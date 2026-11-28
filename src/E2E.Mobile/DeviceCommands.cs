@@ -115,6 +115,10 @@ public static class DeviceCommands
                 return new DeviceCommand("orientation", Take(flags, "orientation"), flags);
             case DeviceMethods.CommandFold:
                 return new DeviceCommand("fold", Take(flags, "pose"), flags);
+            case DeviceMethods.CommandShake:
+                return new DeviceCommand("shake", [], flags);
+            case DeviceMethods.CommandTvRemote:
+                return new DeviceCommand("tv-remote", Take(flags, "button"), flags);
             case DeviceMethods.CommandAppState:
                 return new DeviceCommand("appstate", [], flags);
             case DeviceMethods.CommandClipboard:

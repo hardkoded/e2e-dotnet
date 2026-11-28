@@ -161,6 +161,8 @@ Planned is on the roadmap, and Not yet has no date. Not planned is left out on p
 | `maestro hierarchy` as a terminal command | A one-line test that calls `Screen.DebugAsync()` |
 | `--device-locale` | `app.launchArguments` of `-AppleLanguages (de) -AppleLocale de_DE` on iOS, see [Run the app in another language](/get-started/mobile/#run-the-app-in-another-language); on Android, set the device language before the run |
 | Maestro Cloud | Your CI with a [hosted device provider](/get-started/mobile/#hosted-devices) |
+| `pressKey: Remote Dpad Up`, `Down`, `Left`, `Right`, `Remote Dpad Center` | `Device.PressRemoteAsync(RemoteKey.Up)`, `Down`, `Left`, `Right`, `Select` |
+| `pressKey: Remote Media Play Pause`, `Remote Media Stop`, `Remote Media Next`, `Remote Media Previous`, `Remote Media Rewind`, `Remote Media Fast Forward`, `Remote Menu` | `Device.PressRemoteAsync(RemoteKey.PlayPause)`, `Stop`, `Next`, `Previous`, `Rewind`, `FastForward`, `Menu`; see [Press a TV remote button](/get-started/mobile/#press-a-tv-remote-button) for the rest |
 | `pressKey: power`, `volume up`, `volume down` | `Device.PressButtonAsync(HardwareButton.Power)`, `VolumeUp`, `VolumeDown`; not on an iOS simulator. See [Press a hardware button](/get-started/mobile/#press-a-hardware-button) |
 | JUnit `properties`, `--format html`, a JUnit path with `--output` | Ids in categories or the title; each failed test gets a `trace.md` page under `.e2e/results/`; copy the logger's output after the run |
 | `--shards`, `--shard-split` | The framework's parallelism on one machine; the port has no `--shard` |
@@ -176,7 +178,7 @@ Planned is on the roadmap, and Not yet has no date. Not planned is left out on p
 | Android process death with `killApp` | `Device.HomeAsync()`, then `adb shell am kill <package>`, then `Device.OpenAppAsync(id)` |
 | `assertDarkMode`, `assertLightMode` | Assert on a themed control |
 | `maestro test -c` | `e2e mcp` gives a coding agent a live session on the device, see [Coding agents](/coding-agents/); the port has no `--watch` |
-| TV remote keys | `-` |
+| `Remote System Navigation Up`, `Down`, `Remote Button A`, `B` | `-` |
 
 ### Not planned
 

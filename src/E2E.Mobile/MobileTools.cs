@@ -145,6 +145,91 @@ public static class MobileTools
         return tools.ToDictionary(pair => pair.Name, pair => pair.Tool);
     }
 
+    /// <summary>
+    /// The TV remote as an agent tool, for engines that drive an Android TV or an Apple TV: pass it the same engines as
+    /// <see cref="Create"/> and merge the two. It is a pack of its own, so a config with no TV offers no remote. Tools are offered by
+    /// platform: when a phone target shares the TV's platform, put the pack on a named agent that the TV tests select.
+    /// Upstream's <c>tvTools</c>.
+    /// </summary>
+    public static IReadOnlyDictionary<string, AgentTool> TvTools(params MobileEngine[] engines)
+    {
+        ArgumentNullException.ThrowIfNull(engines);
+        if (engines.Length == 0)
+        {
+            throw new ArgumentException("tvTools needs at least one engine", nameof(engines));
+        }
+
+        var platforms = engines.Select(engine => engine.Platform).Distinct().ToList();
+        var tool = new AgentTool(
+            "Press a button on the TV's remote, up to 20 times in one call. A TV has no touch screen: the D-pad (up, down, left, right) moves the focus and select activates what is focused. back and menu leave a screen, home opens the launcher, and the media keys control playback (an Apple TV has none).",
+            Schema(
+                new JsonObject
+                {
+                    ["key"] = new JsonObject
+                    {
+                        ["type"] = "string",
+                        ["enum"] = new JsonArray([
+                            .. Remote.RemoteKeys.Select(key => (JsonNode?)JsonValue.Create(key.WireName())),
+                        ]),
+                    },
+                    ["times"] = new JsonObject
+                    {
+                        ["type"] = "integer",
+                        ["minimum"] = 1,
+                        ["maximum"] = 20,
+                    },
+                },
+                "key"
+            ),
+            true,
+            async (input, token) =>
+            {
+                var name = RequireString(input, "key");
+                var key = Remote
+                    .RemoteKeys.Cast<RemoteKey?>()
+                    .FirstOrDefault(candidate => candidate!.Value.WireName() == name)
+                    ?? throw new TestException(
+                        "INVALID_ARGUMENT",
+                        $"key must be one of {string.Join(", ", Remote.RemoteKeys.Select(candidate => candidate.WireName()))}"
+                    );
+                var times = 1;
+                if (input.TryGetPropertyValue("times", out var requested))
+                {
+                    times =
+                        requested is JsonValue value
+                        && value.TryGetValue<double>(out var number)
+                        && number == Math.Floor(number)
+                        && number is >= 1 and <= 20
+                            ? (int)number
+                            : throw new TestException("INVALID_ARGUMENT", "times must be an integer from 1 to 20");
+                }
+
+                if (times is < 1 or > 20)
+                {
+                    throw new TestException("INVALID_ARGUMENT", "times must be an integer from 1 to 20");
+                }
+
+                var session = RunningSession(engines);
+                for (var pressed = 0; pressed < times; pressed++)
+                {
+                    await session
+                        .ScreenCommandAsync(
+                            "tv_remote",
+                            (client, signal) => Remote.PressRemoteAsync(client, key, session.Selection, signal),
+                            token
+                        )
+                        .ConfigureAwait(false);
+                }
+
+                return times == 1
+                    ? $"Pressed {name} on the remote."
+                    : $"Pressed {name} on the remote {times.ToString(System.Globalization.CultureInfo.InvariantCulture)} times.";
+            },
+            platforms
+        );
+        return new Dictionary<string, AgentTool> { ["tv_remote"] = tool };
+    }
+
     /// <summary>The app the target pins for <c>app.open()</c>, which <c>open_app</c> returns to when the model names none.</summary>
     private static string AppUnderTest(DeviceSession session) =>
         session.PinnedApp

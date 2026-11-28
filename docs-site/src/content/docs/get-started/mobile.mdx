@@ -436,6 +436,39 @@ On Android a volume press opens the system volume panel over the app, so the nex
 
 There is no agent tool for it: with `Power` the agent could lock the device mid-run.
 
+## Press a TV remote button
+
+`Device.PressRemoteAsync(RemoteKey.Down)` presses one button of an Android TV or Apple TV remote as a `device.pressRemote` step. The keys are `Up`, `Down`, `Left`, `Right`, `Select`, `Back`, `Menu`, `Home`, `Play`, `Pause`, `PlayPause`, `Stop`, `Rewind`, `FastForward`, `Next`, and `Previous`. A TV has no touch screen: the D-pad moves the focus and `Select` activates what is focused. It counts as an action for the transition budget and completes once the press is sent, so assert on what the screen shows next.
+
+```csharp
+await Device.PressRemoteAsync(RemoteKey.Down);
+await Device.PressRemoteAsync(RemoteKey.Select);
+await Device.PressRemoteAsync(RemoteKey.PlayPause);
+```
+
+Most Android TV remotes carry one Play button that toggles: that is `PlayPause`. `Play` is the dedicated Play key. On an Apple TV, `Back` and `Menu` are the same Siri Remote button.
+
+| Throws | When |
+| --- | --- |
+| `INVALID_ARGUMENT` | The value is not a `RemoteKey`. Nothing is sent to the device. |
+| `UNSUPPORTED_CAPABILITY` | The device is not an Android TV or an Apple TV, or the button is one an Apple TV does not take: it takes `Up`, `Down`, `Left`, `Right`, `Select`, `Back`, `Menu`, and `Home`. Android TV takes every button. |
+
+`MobileTools.TvTools(engines)` adds the remote as a `tv_remote` agent tool for engines that drive a TV. It is a pack of its own, so a config with no TV offers no remote. Merge it with the `MobileTools.Create` pack, and put it on a named agent when a phone target shares the TV's platform. `tv_remote` takes a `key` and up to 20 `times` in one call, and is recorded as a replay gap.
+
+## Shake the device
+
+`Device.ShakeAsync()` shakes the device once: the simulator's shake gesture on an iPhone or iPad simulator, the emulator console's accelerometer shake on an Android emulator. It resolves once the shake is sent. An app reads the shake the way it reads one on a real device: a React Native dev build opens its dev menu, and an app with a shake handler runs it.
+
+```csharp
+await Device.ShakeAsync();
+await Expect.That(Screen.GetByText("Report a problem")).ToBeVisibleAsync();
+```
+
+| Throws | When |
+| --- | --- |
+| `UNSUPPORTED_CAPABILITY` | The device is not one agent-device can shake: a physical device, a TV or watch target, or a device a provider drives through its own backend, such as a WebDriver session or a provider's own iOS simulator. |
+| `ENGINE_FAILURE` | The Android emulator's console refused the shake, as an image with no accelerometer does. |
+
 ## Lock and unlock the screen
 
 `Device.LockAsync()` locks the screen and completes once the device reports it locked: the sleep key on an Android phone or tablet, the lock button on an iPhone or iPad simulator. `Device.UnlockAsync()` unlocks it and completes once the device reports it unlocked. Both are recorded steps (`device.lock`, `device.unlock`) and count as actions for `MobileOptions.TransitionMilliseconds`.

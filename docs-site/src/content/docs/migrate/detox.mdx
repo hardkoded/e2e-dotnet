@@ -134,6 +134,7 @@ Calls the port lacks are under [What e2e doesn't have yet](#what-e2e-doesnt-have
 | `device.sendToHome()`, `device.pressBack()` | `Device.HomeAsync()`, `Device.BackAsync()` |
 | `device.setLocation(lat, lon)` | `Device.SetLocationAsync(new Coordinates(latitude, longitude))` |
 | `device.setOrientation('landscape')` | `Device.SetOrientationAsync(DeviceOrientation.LandscapeLeft)` |
+| `device.shake()` | `Device.ShakeAsync()`, on a local simulator or emulator |
 | `device.setBiometricEnrollment(true)` | `Device.EnrollBiometricsAsync(BiometricSensor.FaceId, true)` |
 | `device.matchFace()`, `device.unmatchFace()` | `Device.SetBiometricsAsync(BiometricSensor.FaceId, BiometricResult.Match)` or `NonMatch` |
 | `device.takeScreenshot()` | `App.ScreenshotAsync("label")`, secure fields masked |
@@ -161,7 +162,6 @@ Planned is on the roadmap, and Not yet has no date. Not planned is left out on p
 | `launchApp({ languageAndLocale })` | On iOS, `app.launchArguments` of `["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]`, see [Run the app in another language](/get-started/mobile/#run-the-app-in-another-language) |
 | Jest `globalSetup`, `globalTeardown` | Start dependencies before the run, or in a framework-level one-time setup |
 | `device.reverseTcpPort()` | Run `adb reverse` in a CI step |
-| `device.shake()` | - |
 | `launchArgs` as one key-value map | `["-key", "value"]` on iOS, `["--es", "key", "value"]` on Android |
 | `device.setStatusBar()` | `xcrun simctl status_bar`. The masked screenshot holds the status bar fixed, except on TestMu and .NET MAUI DevFlow |
 

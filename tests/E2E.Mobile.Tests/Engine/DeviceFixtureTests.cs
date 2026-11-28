@@ -14,6 +14,12 @@ public sealed class DeviceFixtureTests
     private static Task Tap(DeviceSession session, SemanticNode node) =>
         session.PerformAsync(node, new LocatorAction.Tap(), OperationContext.Test, CancellationToken.None);
 
+    /// <summary>One <c>tv_remote</c> call, as the agent makes it.</summary>
+    private static Task<string> RemoteTool(Harness h, string key) =>
+        MobileTools
+            .TvTools(h.Engine)["tv_remote"]
+            .ExecuteAsync(new JsonObject { ["key"] = key }, CancellationToken.None);
+
     private static Harness Android(string? bundleId = null, bool pinned = true) =>
         Harness.Create(
             options => options with { Platform = MobilePlatform.Android },
@@ -76,7 +82,7 @@ public sealed class DeviceFixtureTests
     }
 
     [Fact]
-    public async Task Partial_Counts_a_back_home_hardware_button_press_lock_unlock_alert_keyboard_rotation_or_fold_as_an_action_so_a_control_that_arrives_with_it_waits_out_the_transition_budget()
+    public async Task Counts_a_back_home_remote_or_hardware_button_press_shake_lock_unlock_alert_keyboard_rotation_or_fold_as_an_action_so_a_control_that_arrives_with_it_waits_out_the_transition_budget()
     {
         var h = Harness.Create(options => options with { TransitionMilliseconds = 120 });
         var session = await OpenAttempt(h);
@@ -86,7 +92,10 @@ public sealed class DeviceFixtureTests
         [
             () => device.BackAsync(),
             () => device.HomeAsync(),
+            () => device.PressRemoteAsync(RemoteKey.Menu),
+            () => RemoteTool(h, "select"),
             () => device.PressButtonAsync(HardwareButton.VolumeUp),
+            () => device.ShakeAsync(),
             () => device.LockAsync(),
             () => device.UnlockAsync(),
             () => device.AlertAsync(AlertAction.Accept),
@@ -280,7 +289,7 @@ public sealed class DeviceFixtureTests
     }
 
     [Fact]
-    public async Task Partial_Issues_one_settings_or_system_command_per_method()
+    public async Task Issues_one_settings_or_system_command_per_method()
     {
         var h = Harness.Create();
         var session = await OpenAttempt(h);
@@ -311,6 +320,7 @@ public sealed class DeviceFixtureTests
         Assert.Equal(new ForegroundApp("Settings", "com.apple.Preferences"), await device.ForegroundAppAsync());
         await device.HomeAsync();
         await device.BackAsync();
+        await device.ShakeAsync();
         await device.LockAsync();
         await device.UnlockAsync();
         await device.AlertAsync(AlertAction.Accept);
@@ -341,6 +351,7 @@ public sealed class DeviceFixtureTests
             ("command.appState", "{}"),
             ("command.home", """{"platform":"ios"}"""),
             ("command.back", """{"settle":true,"settleQuietMs":150}"""),
+            ("command.shake", """{"platform":"ios"}"""),
             ("command.lockScreen", """{"platform":"ios","action":"lock"}"""),
             ("command.lockScreen", """{"platform":"ios","action":"unlock"}"""),
             ("command.alert", """{"platform":"ios","action":"accept"}"""),
@@ -660,6 +671,9 @@ public sealed class DeviceFixtureTests
                     BiometricResult.Match
                 ),
             () => selected.AlertAsync(AlertAction.Accept),
+            // A remote reaches the launcher, so a test presses it with no app open.
+            () => selected.PressRemoteAsync(RemoteKey.Home),
+            () => RemoteTool(h, "home"),
             () => selected.PressButtonAsync(HardwareButton.VolumeUp),
             () => selected.ClipboardAsync(),
             () => selected.SetClipboardAsync("x"),
@@ -718,7 +732,7 @@ public sealed class DeviceFixtureTests
     }
 
     [Fact]
-    public async Task Names_the_pinned_device_on_device_commands_so_the_ones_after_closeApp_still_reach_it_when_other_devices_are_booted_and_leaves_app_commands_to_the_session_PARTIAL_no_video_recording()
+    public async Task Names_the_pinned_device_on_device_commands_so_the_ones_after_closeApp_still_reach_it_when_other_devices_are_booted_and_leaves_app_commands_to_the_session()
     {
         const string udid = "2BBF3F07-AF66-4F95-82AB-BF442506FC89";
         var h = Harness.Create(options => options with { Device = udid });
@@ -729,23 +743,51 @@ public sealed class DeviceFixtureTests
             ["appName"] = "Settings",
             ["appBundleId"] = "com.apple.Preferences",
         });
-        var session = await OpenAttempt(h);
-        var device = session.Device;
+        h.Fake.Respond(DeviceMethods.RecordingRecord, _ => new JsonObject { ["recording"] = "started" });
+        var artifactsDir = Directory.CreateTempSubdirectory("e2e-device-fixture-").FullName;
+        try
+        {
+            await NamesThePinnedDevice(h, artifactsDir, udid);
+        }
+        finally
+        {
+            Directory.Delete(artifactsDir, recursive: true);
+        }
+    }
+
+    private static async Task NamesThePinnedDevice(Harness h, string artifactsDir, string udid)
+    {
+        var session = await OpenAttempt(h, artifactsDir);
         var before = h.Fake.Calls.Count;
+        try
+        {
+            var device = session.Device;
 
-        // closeApp ends agent-device's session, so from here on only the selection says which device is meant.
-        await device.CloseAppAsync();
-        await device.ClearKeychainAsync();
-        await device.SetAppearanceAsync(Appearance.Dark);
-        await session.ClearStateAsync(CancellationToken.None);
+            // closeApp ends agent-device's session, so from here on only the selection says which device is meant.
+            await device.CloseAppAsync();
+            await device.ClearKeychainAsync();
+            await device.SetAppearanceAsync(Appearance.Dark);
+            await session.StartVideoAsync(CancellationToken.None);
+            await session.ClearStateAsync(CancellationToken.None);
 
-        // These read the app the session has open: with a selection, Android would answer for the launcher after a closeApp.
-        await device.ForegroundAppAsync();
-        await session.ObserveAsync(CancellationToken.None);
+            // These read the app the session has open: with a selection, Android would answer for the launcher after a closeApp.
+            await device.ForegroundAppAsync();
+            await session.ObserveAsync(CancellationToken.None);
+        }
+        catch
+        {
+            await session.DisposeAsync();
+            throw;
+        }
+
         await session.DisposeAsync();
-        const string selection = "\"platform\":\"ios\",\"udid\":\"" + udid + "\"";
+        var selection = "\"platform\":\"ios\",\"udid\":\"" + udid + "\"";
+        // Disposing the session stops the recording it started, which is a second record call.
+        var recording = h.Fake.Calls.First(call => call.Method == DeviceMethods.RecordingRecord);
+        AssertSelected(JsonNode.Parse("{" + selection + "}")!.AsObject(), recording.Args);
+        Assert.Equal("start", recording.Args?["action"]?.GetValue<string>());
         JsonAssert.Calls(
-            h.Fake.Calls,
+            h.Fake.Calls.Where(call => call.Method != DeviceMethods.RecordingRecord),
             before,
             ("apps.close", "{" + selection + ",\"app\":\"com.apple.Preferences\"}"),
             ("settings.update", "{" + selection + ",\"setting\":\"reset-keychain\",\"state\":\"clear\"}"),
@@ -1257,6 +1299,98 @@ public sealed class DeviceFixtureTests
         Assert.Equal("UNSUPPORTED_CAPABILITY", failure.Code);
         Assert.Contains(hint, failure.Message);
         Assert.Contains("command.hardwareButton", h.Fake.Methods());
+    }
+
+    [Theory]
+    [InlineData(RemoteKey.Up, "up")]
+    [InlineData(RemoteKey.Down, "down")]
+    [InlineData(RemoteKey.Left, "left")]
+    [InlineData(RemoteKey.Right, "right")]
+    [InlineData(RemoteKey.Select, "select")]
+    [InlineData(RemoteKey.Back, "back")]
+    [InlineData(RemoteKey.Menu, "menu")]
+    [InlineData(RemoteKey.Home, "home")]
+    [InlineData(RemoteKey.Play, "media-play")]
+    [InlineData(RemoteKey.Pause, "media-pause")]
+    [InlineData(RemoteKey.PlayPause, "media-play-pause")]
+    [InlineData(RemoteKey.Stop, "media-stop")]
+    [InlineData(RemoteKey.Rewind, "media-rewind")]
+    [InlineData(RemoteKey.FastForward, "media-fast-forward")]
+    [InlineData(RemoteKey.Next, "media-next")]
+    [InlineData(RemoteKey.Previous, "media-previous")]
+    public async Task DevicePressRemote_presses_the_agent_device_tv_remote_button(RemoteKey key, string button)
+    {
+        var h = Harness.Create();
+        var session = await OpenAttempt(h);
+        var before = h.Fake.Calls.Count;
+        await session.Device.PressRemoteAsync(key);
+        JsonAssert.Calls(h.Fake.Calls, before, ("command.tvRemote", $$"""{"platform":"ios","button":"{{button}}"}"""));
+    }
+
+    // Upstream also refuses text names such as "Menu" and "toString"; a RemoteKey enum cannot hold those, so only a value outside the enum reaches this check.
+    [Theory]
+    [InlineData(16)]
+    [InlineData(-1)]
+    [InlineData(99)]
+    public async Task Partial_DevicePressRemote_refuses_a_name_outside_the_list_before_any_device_call(int value)
+    {
+        var h = Harness.Create();
+        var session = await OpenAttempt(h);
+        var before = h.Fake.Calls.Count;
+        var failure = await Assert.ThrowsAsync<TestException>(() => session.Device.PressRemoteAsync((RemoteKey)value));
+        Assert.Equal("INVALID_ARGUMENT", failure.Code);
+        Assert.Contains(
+            "not a remote key; press one of up, down, left, right, select, back, menu, home, play",
+            failure.Message
+        );
+        Assert.Equal(before, h.Fake.Calls.Count);
+    }
+
+    [Fact]
+    public async Task Fails_a_remote_key_the_device_has_no_button_for_with_UNSUPPORTED_CAPABILITY()
+    {
+        var h = Harness.Create();
+        var session = await OpenAttempt(h);
+        h.Fake.Respond(DeviceMethods.CommandTvRemote, _ =>
+            throw new AgentDeviceError("UNSUPPORTED_OPERATION", "tv-remote is not supported on this device")
+        );
+        var failure = await Assert.ThrowsAsync<EngineException>(() => session.Device.PressRemoteAsync(RemoteKey.Menu));
+        Assert.Equal("UNSUPPORTED_CAPABILITY", failure.Code);
+        Assert.Contains("command.tvRemote", h.Fake.Methods());
+    }
+
+    [Fact]
+    public async Task Shakes_the_selected_simulator_or_emulator_and_maps_agent_devices_refusal_of_a_physical_device_to_UNSUPPORTED_CAPABILITY_with_its_hint()
+    {
+        var android = Harness.Create(
+            options => options with { Platform = MobilePlatform.Android, Device = "emulator-5554" },
+            true,
+            app => app with { BundleId = "com.example.app" }
+        );
+        var androidSession = await OpenAttempt(android);
+        await androidSession.Device.ShakeAsync();
+        JsonAssert.Args("""{"platform":"android","serial":"emulator-5554"}""", android.Fake.LastArgs("command.shake"));
+
+        var phone = Harness.Create(
+            options => options with { Platform = MobilePlatform.Android, Device = "R58M123ABC" },
+            true,
+            app => app with { BundleId = "com.example.app" }
+        );
+        var phoneSession = await OpenAttempt(phone);
+
+        // agent-device 0.21.42's own refusal: the message names no reason, the details do.
+        const string hint =
+            "shake overrides the accelerometer through the Android emulator console; a physical device has no console, so shake it by hand.";
+        phone.Fake.Respond(DeviceMethods.CommandShake, _ =>
+            throw new AgentDeviceError(
+                "UNSUPPORTED_OPERATION",
+                "Runtime operation shake is unavailable",
+                new Dictionary<string, object?> { ["reason"] = "unsupported-device-kind", ["hint"] = hint }
+            )
+        );
+        var failure = await Assert.ThrowsAsync<EngineException>(() => phoneSession.Device.ShakeAsync());
+        Assert.Equal("UNSUPPORTED_CAPABILITY", failure.Code);
+        Assert.Contains(hint, failure.Message);
     }
 
     [Fact]

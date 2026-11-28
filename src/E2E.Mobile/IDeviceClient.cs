@@ -64,6 +64,8 @@ public static class DeviceMethods
     public const string CommandLockScreen = "command.lockScreen";
     public const string CommandOrientation = "command.orientation";
     public const string CommandFold = "command.fold";
+    public const string CommandShake = "command.shake";
+    public const string CommandTvRemote = "command.tvRemote";
     public const string CommandAppState = "command.appState";
     public const string CommandClipboard = "command.clipboard";
     public const string LeasesAllocate = "leases.allocate";
