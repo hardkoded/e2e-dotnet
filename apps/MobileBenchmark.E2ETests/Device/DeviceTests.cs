@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Runtime.ExceptionServices;
 using E2E.Mobile;
 using E2E.NUnit;
 using MobileBenchmark.E2ETests.Fixtures;
@@ -93,18 +94,11 @@ public sealed class DeviceTests : BenchmarkTest
         {
             await Device.LockAsync();
         }
-        catch
+        catch (Exception error)
         {
-            try
-            {
-                await Device.UnlockAsync();
-            }
-            catch
-            {
-                // The lock's error is the one the test reports.
-            }
-
-            throw;
+            // The lock may have taken effect, so the device still gets its unlock; the lock's error is the one reported.
+            await Device.UnlockAsync().ContinueWith(_ => { }, TaskScheduler.Default);
+            ExceptionDispatchInfo.Capture(error).Throw();
         }
 
         await Device.UnlockAsync();
