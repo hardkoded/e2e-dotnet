@@ -192,7 +192,18 @@ public static class MobileTools
                         "INVALID_ARGUMENT",
                         $"key must be one of {string.Join(", ", Remote.RemoteKeys.Select(candidate => candidate.WireName()))}"
                     );
-                var times = input["times"] is JsonValue value && value.TryGetValue<int>(out var count) ? count : 1;
+                var times = 1;
+                if (input["times"] is { } requested)
+                {
+                    times =
+                        requested is JsonValue value
+                        && value.TryGetValue<double>(out var number)
+                        && number == Math.Floor(number)
+                        && number is >= 1 and <= 20
+                            ? (int)number
+                            : throw new TestException("INVALID_ARGUMENT", "times must be an integer from 1 to 20");
+                }
+
                 if (times is < 1 or > 20)
                 {
                     throw new TestException("INVALID_ARGUMENT", "times must be an integer from 1 to 20");

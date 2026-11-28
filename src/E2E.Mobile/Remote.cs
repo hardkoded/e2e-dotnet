@@ -34,7 +34,7 @@ internal static class Remote
     /// <summary>
     /// Every remote key, in the order the docs and the agent tool list them. Upstream's <c>REMOTE_KEYS</c>.
     /// </summary>
-    public static readonly RemoteKey[] RemoteKeys =
+    public static readonly IReadOnlyList<RemoteKey> RemoteKeys =
     [
         RemoteKey.Up,
         RemoteKey.Down,
@@ -114,7 +114,7 @@ internal static class Remote
     /// <summary>Throws <c>INVALID_ARGUMENT</c> unless <paramref name="key"/> is one of the remote keys. Upstream's <c>requireRemoteKey</c>.</summary>
     public static void RequireRemoteKey(RemoteKey key)
     {
-        if (Array.IndexOf(RemoteKeys, key) >= 0)
+        if (RemoteKeys.Contains(key))
         {
             return;
         }

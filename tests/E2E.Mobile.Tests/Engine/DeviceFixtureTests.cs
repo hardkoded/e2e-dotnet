@@ -758,19 +758,28 @@ public sealed class DeviceFixtureTests
     private static async Task NamesThePinnedDevice(Harness h, string artifactsDir, string udid)
     {
         var session = await OpenAttempt(h, artifactsDir);
-        var device = session.Device;
         var before = h.Fake.Calls.Count;
+        try
+        {
+            var device = session.Device;
 
-        // closeApp ends agent-device's session, so from here on only the selection says which device is meant.
-        await device.CloseAppAsync();
-        await device.ClearKeychainAsync();
-        await device.SetAppearanceAsync(Appearance.Dark);
-        await session.StartVideoAsync(CancellationToken.None);
-        await session.ClearStateAsync(CancellationToken.None);
+            // closeApp ends agent-device's session, so from here on only the selection says which device is meant.
+            await device.CloseAppAsync();
+            await device.ClearKeychainAsync();
+            await device.SetAppearanceAsync(Appearance.Dark);
+            await session.StartVideoAsync(CancellationToken.None);
+            await session.ClearStateAsync(CancellationToken.None);
 
-        // These read the app the session has open: with a selection, Android would answer for the launcher after a closeApp.
-        await device.ForegroundAppAsync();
-        await session.ObserveAsync(CancellationToken.None);
+            // These read the app the session has open: with a selection, Android would answer for the launcher after a closeApp.
+            await device.ForegroundAppAsync();
+            await session.ObserveAsync(CancellationToken.None);
+        }
+        catch
+        {
+            await session.DisposeAsync();
+            throw;
+        }
+
         await session.DisposeAsync();
         var selection = "\"platform\":\"ios\",\"udid\":\"" + udid + "\"";
         // Disposing the session stops the recording it started, which is a second record call.
