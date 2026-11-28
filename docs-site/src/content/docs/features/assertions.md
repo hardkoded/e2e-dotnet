@@ -41,8 +41,8 @@ await Expect
 
 | Option | Type | Default |
 | --- | --- | --- |
-| `Timeout` | `TimeSpan?` | `toPass.timeout` of the config, else `TimeSpan.Zero` |
-| `Intervals` | `IReadOnlyList<TimeSpan>?` | `toPass.intervals` of the config, else 100, 250, 500, then 1000 ms |
+| `Timeout` | `TimeSpan?` | In a test, a suite hook, or a hosted session: `toPass.timeout` of the config. Elsewhere `TimeSpan.Zero`, which is `INVALID_CONFIG` with no token that can end. In the `toPass` config key itself, `TimeSpan.Zero`. |
+| `Intervals` | `IReadOnlyList<TimeSpan>?` | In a test, a suite hook, or a hosted session: `toPass.intervals` of the config. Elsewhere 100, 250, 500, then 1000 ms, as in the `toPass` config key itself. |
 
 - `Timeout` is the deadline, from zero through `2147483647` ms. At zero there is no timeout of its own: the block is retried until the cancellation token you pass ends, so outside a test a positive `Timeout` (or a token that can end) is required, or the call fails with `INVALID_CONFIG`.
 - `Intervals` are the pauses between tries, each a positive whole number of milliseconds. The last pause repeats.
