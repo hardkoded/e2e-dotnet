@@ -55,7 +55,7 @@ This repo is a community .NET port of [tester-army/e2e](https://github.com/teste
 
 ## Development
 
-Requires the .NET 10 SDK (`global.json`). It builds the libraries for `net10.0`; the `net11.0` target needs the .NET 11 SDK, so pass `-p:TargetFrameworks=net10.0` when you only have SDK 10.
+Requires the .NET 10 SDK or newer (`global.json` rolls forward to the newest installed SDK). It builds the libraries for `net10.0` and `net11.0`; the `net11.0` target needs the .NET 11 SDK, so pass `-p:TargetFrameworks=net10.0` when you only have SDK 10.
 
 ```bash
 dotnet restore
