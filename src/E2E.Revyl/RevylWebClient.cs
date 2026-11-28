@@ -256,18 +256,22 @@ internal sealed partial class RevylWebClient
     /// <summary>The <c>detail</c> of a FastAPI error, or the start of the body.</summary>
     private static string ErrorDetail(string body)
     {
+        JsonNode? parsed;
         try
         {
-            if (JsonNode.Parse(body) is JsonObject parsed && parsed.TryGetPropertyValue("detail", out var detail))
-            {
-                return detail is JsonValue value && value.TryGetValue<string>(out var text)
-                    ? text
-                    : Truncate(detail?.ToJsonString() ?? "null");
-            }
+            parsed = JsonNode.Parse(body);
         }
         catch (JsonException)
         {
             // An edge error page, not JSON.
+            parsed = null;
+        }
+
+        if (parsed is JsonObject fields && fields.TryGetPropertyValue("detail", out var detail))
+        {
+            return detail is JsonValue value && value.TryGetValue<string>(out var text)
+                ? text
+                : Truncate(detail?.ToJsonString() ?? "null");
         }
 
         return StartsWithMarkup().IsMatch(body) ? "an HTML error page from Revyl's edge" : Truncate(body).Trim();
@@ -349,9 +353,8 @@ internal sealed partial class RevylWebClient
                 )
             {
                 // Transient: wait and ask again.
+                await Task.Delay(TimeSpan.FromMilliseconds(500 * attempt), cancellationToken).ConfigureAwait(false);
             }
-
-            await Task.Delay(TimeSpan.FromMilliseconds(500 * attempt), cancellationToken).ConfigureAwait(false);
         }
     }
 

@@ -40,13 +40,10 @@ internal static partial class RevylLedger
     /// <summary>Records that <paramref name="sessionId"/> was stopped; called only after Revyl confirmed it.</summary>
     public static Task ForgetAsync(string runId, string targetName, string sessionId)
     {
-        try
+        // A run that recorded nothing has no directory, and nothing to forget.
+        if (Directory.Exists(DirFor(runId, targetName)))
         {
             File.Delete(MarkerFor(runId, targetName, sessionId));
-        }
-        catch (DirectoryNotFoundException)
-        {
-            // Nothing recorded, so nothing to forget.
         }
 
         return Task.CompletedTask;
@@ -83,6 +80,7 @@ internal static partial class RevylLedger
                 catch (IOException) when (Directory.EnumerateFileSystemEntries(empty).Any())
                 {
                     // A marker arrived meanwhile: keep the directory.
+                    break;
                 }
             }
         }
