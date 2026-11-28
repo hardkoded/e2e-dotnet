@@ -734,6 +734,7 @@ public sealed class E2ESession : IAsyncDisposable
                         ? (expression, timeout, token) =>
                             engine.LocateAsync(expression, timeout, OperationContext.Test, token)
                         : null,
+                    Read = engine is EngineSession located && engine.CanLocate ? located.ReadAsync : null,
                     ViewportIntersection = engine.MeasuresViewport ? engine.ViewportIntersectionAsync : null,
                     Perform = engine.PerformAsync,
                     PerformAt = engine.PerformAtAsync,
