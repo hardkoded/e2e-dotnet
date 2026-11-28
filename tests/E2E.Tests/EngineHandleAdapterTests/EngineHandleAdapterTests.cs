@@ -64,4 +64,41 @@ public sealed class EngineHandleAdapterTests
             await handle.EndAttempt!(new EngineCleanupContext(CancellationToken.None, TimeSpan.FromSeconds(5)));
         }
     }
+
+    [Fact]
+    public async Task Refuses_a_ref_of_an_earlier_observation()
+    {
+        var world = new DocumentWorld().Map("/", page => page.Button("Upgrade", () => { }));
+        var handle = E2E.Engine.EngineHandleAdapter.ToHandle(
+            new DocumentEngine(world),
+            new EngineAppInfo { Origin = "https://app.test" }
+        );
+        await handle.StartAttempt!(
+            new EngineAttemptContext
+            {
+                AttemptId = "attempt-1",
+                ArtifactsDir = Path.GetTempPath(),
+                ResolveSecret = (_, _) => Task.FromResult(""),
+                AppLog = _ => { },
+                Navigation = _ => { },
+                Environment = _ => { },
+            }
+        );
+        try
+        {
+            await handle.Session!.Open!("/", Operation);
+            var first = await handle.Observe!(Operation, null);
+            var saved = first.Root.Children![0].Ref;
+            await handle.Observe!(Operation, null);
+
+            var error = await Assert.ThrowsAsync<EngineException>(() =>
+                handle.Perform!(saved, new LocatorAction.Tap(), Operation)
+            );
+            Assert.Equal("NODE_STALE", error.Code);
+        }
+        finally
+        {
+            await handle.EndAttempt!(new EngineCleanupContext(CancellationToken.None, TimeSpan.FromSeconds(5)));
+        }
+    }
 }

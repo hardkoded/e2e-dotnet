@@ -103,6 +103,9 @@ public sealed record MobileStartInfo
 /// </summary>
 public sealed partial class MobileEngine : IPreparableEngine, IDisposableEngine, IDoctorEngine, IEngine<MobileFixtures>
 {
+    /// <inheritdoc/>
+    public IReadOnlyCollection<string> ActionKinds => DeviceActions.NodeActionKinds;
+
     /// <summary>The version of the engine, as upstream's <c>@e2e-dev/mobile</c> numbers the surface this one follows.</summary>
     public const string EngineVersion = "0.11.0";
 

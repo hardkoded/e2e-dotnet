@@ -43,7 +43,7 @@ public static class EngineHandleAdapter
             Observe = holder.ObserveAsync,
             Locate = holder.LocateAsync,
             Perform = holder.PerformAsync,
-            Actions = [.. EngineActionKinds.Locator],
+            Actions = [.. engine.ActionKinds],
             TapModifiers = capabilities.HasFlag(EngineCapabilities.TapModifiers) ? true : null,
             ReadStyle = capabilities.HasFlag(EngineCapabilities.ComputedStyle) ? holder.ReadStyleAsync : null,
             ViewportIntersection = capabilities.HasFlag(EngineCapabilities.ViewportIntersection)
@@ -109,7 +109,7 @@ public static class EngineHandleAdapter
     }
 
     /// <summary>Maps an observation to the snapshot an engine hands the session: the roots under one root node, every ref minted from the engine's.</summary>
-    internal static EngineSnapshot ToSnapshot(Observation observation, Action<SemanticNode> keep)
+    internal static EngineSnapshot ToSnapshot(Observation observation, Func<SemanticNode, string> keep)
     {
         var children = new List<EngineNode>();
         foreach (var root in observation.Roots)
@@ -117,7 +117,9 @@ public static class EngineHandleAdapter
             children.Add(ToNode(root, keep));
         }
 
-        var rootNode = new EngineNode(new NodeRef(RootId, ""), Role: "root", Children: children);
+        var rootNode = observation.TreeUnavailable
+            ? new EngineNode(new NodeRef(RootId, ""), Children: children)
+            : new EngineNode(new NodeRef(RootId, ""), Role: "root", Children: children);
         return new EngineSnapshot(
             rootNode,
             new ViewportSize { Width = observation.Viewport?.Width ?? 0, Height = observation.Viewport?.Height ?? 0 }
@@ -142,12 +144,12 @@ public static class EngineHandleAdapter
     }
 
     /// <summary>Maps one node: states become nullable flags, the ref is minted from the engine's.</summary>
-    internal static EngineNode ToNode(SemanticNode node, Action<SemanticNode> keep)
+    internal static EngineNode ToNode(SemanticNode node, Func<SemanticNode, string> keep)
     {
-        keep(node);
+        var id = keep(node);
         var states = node.States;
         return new EngineNode(
-            new NodeRef(node.Ref, ""),
+            new NodeRef(id, ""),
             node.Role,
             node.Name,
             node.Children.Select(child => ToNode(child, keep)).ToArray(),
@@ -181,6 +183,9 @@ public static class EngineHandleAdapter
     {
         private readonly ConcurrentDictionary<string, SemanticNode> _nodes = new(StringComparer.Ordinal);
         private EngineAttemptContext? _context;
+        private Task? _disposal;
+        private int _generation;
+        private int _observationGeneration;
 
         internal IEngineSession? Session { get; private set; }
 
@@ -188,6 +193,7 @@ public static class EngineHandleAdapter
         {
             _context = context;
             _nodes.Clear();
+            _observationGeneration = 0;
             Session = await engine
                 .StartAsync(
                     new EngineStartOptions
@@ -206,7 +212,7 @@ public static class EngineHandleAdapter
                         Navigation = context.Navigation,
                         Environment = context.Environment,
                         Screen = context.Screen is { } screen
-                            ? observation => screen(ToSnapshot(observation, Keep))
+                            ? observation => screen(ToSnapshot(observation, Qualify(NextGeneration())))
                             : null,
                     },
                     context.Signal
@@ -220,12 +226,29 @@ public static class EngineHandleAdapter
         internal async Task EndAsync(EngineCleanupContext context)
         {
             var session = Session;
+            if (session is null)
+            {
+                return;
+            }
+
+            // The disposal is bounded by the cleanup budget the host hands over. When it runs past it the session stays owned until it
+            // finishes, so a restart cannot reuse the engine under a disposal still running.
+            _disposal ??= session.DisposeAsync().AsTask();
+            var finished = await Task.WhenAny(_disposal, Task.Delay(context.Timeout, context.Signal))
+                .ConfigureAwait(false);
+            if (finished != _disposal)
+            {
+                throw new EngineException(
+                    "CLEANUP_TIMEOUT",
+                    $"the engine session did not end within {context.Timeout.TotalMilliseconds:0} ms."
+                );
+            }
+
+            var disposal = _disposal;
+            _disposal = null;
             Session = null;
             _nodes.Clear();
-            if (session is not null)
-            {
-                await session.DisposeAsync().ConfigureAwait(false);
-            }
+            await disposal.ConfigureAwait(false);
         }
 
         internal async Task<EngineSnapshot> ObserveAsync(OperationContext operation, ObserveOptions? options)
@@ -234,7 +257,9 @@ public static class EngineHandleAdapter
             var observation = await session
                 .ObserveAsync(options, operation.Timeout ?? E2E.Internal.Time.Unbounded, operation, operation.Signal)
                 .ConfigureAwait(false);
-            return ToSnapshot(observation, Keep);
+            var generation = NextGeneration();
+            RetireObservation(generation);
+            return ToSnapshot(observation, node => Keep(generation, node));
         }
 
         internal async Task<IReadOnlyList<EngineNode>> LocateAsync(
@@ -256,10 +281,11 @@ public static class EngineHandleAdapter
                 var observation = await session
                     .ObserveAsync(timeout, operation, operation.Signal)
                     .ConfigureAwait(false);
-                matches = LocatorResolver.Resolve(observation, expression);
+                matches = LocatorResolver.Resolve(observation, expression, expression.IncludeHidden);
             }
 
-            return [.. matches.Select(node => ToNode(node, Keep))];
+            var generation = NextGeneration();
+            return [.. matches.Select(node => ToNode(node, found => Keep(generation, found)))];
         }
 
         internal Task PerformAsync(NodeRef reference, LocatorAction action, OperationContext operation)
@@ -301,7 +327,34 @@ public static class EngineHandleAdapter
                 ? node
                 : throw new EngineException("NODE_STALE", $"node {reference.Id} is not in the current observation.");
 
-        private void Keep(SemanticNode node) => _nodes[node.Ref] = node;
+        // An engine numbers the nodes of each observation from the start, so a ref names a node only within the observation or resolution that
+        // minted it. The adapter qualifies each id with that generation, and an observation retires the nodes of the one before, so a saved ref
+        // fails as stale instead of selecting a node that took its number.
+        private int NextGeneration() => Interlocked.Increment(ref _generation);
+
+        private static Func<SemanticNode, string> Qualify(int generation) => node => generation + "." + node.Ref;
+
+        private string Keep(int generation, SemanticNode node)
+        {
+            var id = generation + "." + node.Ref;
+            _nodes[id] = node;
+            return id;
+        }
+
+        private void RetireObservation(int generation)
+        {
+            var previous = Interlocked.Exchange(ref _observationGeneration, generation);
+            if (previous == 0)
+            {
+                return;
+            }
+
+            var prefix = previous + ".";
+            foreach (var id in _nodes.Keys.Where(id => id.StartsWith(prefix, StringComparison.Ordinal)))
+            {
+                _nodes.TryRemove(id, out _);
+            }
+        }
 
         internal IEngineSession Require() =>
             Session ?? throw new EngineException("ENGINE_FAILURE", "the engine has no attempt started.");
