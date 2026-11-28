@@ -16,6 +16,24 @@ namespace E2E.Engine;
 /// </summary>
 public sealed class DocumentEngine : IEngine
 {
+    internal static readonly string[] DocumentActionKinds =
+    [
+        "tap",
+        "doubleTap",
+        "fill",
+        "clear",
+        "press",
+        "check",
+        "uncheck",
+        "focus",
+        "scrollIntoView",
+        "selectOption",
+        "swipe",
+    ];
+
+    /// <inheritdoc/>
+    public IReadOnlyCollection<string> ActionKinds => DocumentActionKinds;
+
     public const string EngineVersion = "1.0.0";
 
     private readonly DocumentWorld _world;
@@ -129,20 +147,7 @@ public sealed class DocumentEngine : IEngine
         public bool CanLocate => true;
 
         /// <summary>The kinds the document takes. It has no pointer, so a secondary tap, a long press, a hover, and a drag are refused before the node is resolved.</summary>
-        public IReadOnlyCollection<string> ActionKinds { get; } =
-        [
-            "tap",
-            "doubleTap",
-            "fill",
-            "clear",
-            "press",
-            "check",
-            "uncheck",
-            "focus",
-            "scrollIntoView",
-            "selectOption",
-            "swipe",
-        ];
+        public IReadOnlyCollection<string> ActionKinds => DocumentEngine.DocumentActionKinds;
 
         /// <summary>Resolves a locator against the document as it is now, over the observation it takes. Upstream's <c>locate</c>. <paramref name="timeout"/> is not used: the document answers at once.</summary>
         public async Task<IReadOnlyList<SemanticNode>> LocateAsync(

@@ -300,6 +300,20 @@ public sealed class WebEngineOptions
 /// </summary>
 public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 {
+    private static readonly string[] s_webActionKinds =
+    [
+        .. EngineActionKinds.Locator,
+        "blur",
+        "setInputFilePayloads",
+        "multiTap",
+        "scrollTo",
+    ];
+
+    internal static IReadOnlyCollection<string> WebActionKinds => s_webActionKinds;
+
+    /// <inheritdoc/>
+    public IReadOnlyCollection<string> ActionKinds => s_webActionKinds;
+
     /// <summary>The fixtures of a session on this engine: its <c>Browser</c> and its <c>App</c> with the base URL set. A web target always declares <c>app.url</c>, so a session with none is a <c>WORKER_PROTOCOL</c> failure.</summary>
     public WebFixtures CreateFixtures(IEngineSession session, Session controls)
     {
@@ -2871,8 +2885,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         }
 
         /// <summary>A browser honors the SPI v1 actions plus blur, in-memory uploads, multi-taps, and scrolls to an edge. Upstream's <c>actions: [...LOCATOR_ACTION_KINDS, 'blur', 'setInputFilePayloads', 'multiTap', 'scrollTo']</c>.</summary>
-        public IReadOnlyCollection<string> ActionKinds { get; } =
-        [.. EngineActionKinds.Locator, "blur", "setInputFilePayloads", "multiTap", "scrollTo"];
+        public IReadOnlyCollection<string> ActionKinds => WebEngine.WebActionKinds;
 
         /// <summary>A page takes every pointer action of the contract at a bare point too.</summary>
         public IReadOnlyCollection<string> PointerActionKinds => EngineActionKinds.Pointer;

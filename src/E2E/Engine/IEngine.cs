@@ -289,6 +289,13 @@ public interface IEngine
 
     string Version { get; }
 
+    /// <summary>
+    /// The locator action kinds every session of this engine declares (<see cref="IEngineSession.ActionKinds"/>), known before a session starts, so an
+    /// <see cref="EngineHandle"/> built over the engine (<see cref="EngineHandleAdapter"/>) can declare them up front as upstream's <c>actions</c> does.
+    /// .NET-only and transitional, removed with <see cref="IEngine"/> (#2341). The default declares every kind.
+    /// </summary>
+    IReadOnlyCollection<string> ActionKinds => EngineActionKinds.Locator;
+
     EngineCapabilities Capabilities { get; }
 
     /// <summary>

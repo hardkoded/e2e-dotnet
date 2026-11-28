@@ -33,6 +33,9 @@ public interface IWindowActions
 /// </summary>
 public sealed class WinAppEngine : IEngine
 {
+    /// <inheritdoc/>
+    public IReadOnlyCollection<string> ActionKinds => WindowActions.NodeActionKinds;
+
     /// <summary>The version of the engine.</summary>
     public const string EngineVersion = "0.1.0";
 
