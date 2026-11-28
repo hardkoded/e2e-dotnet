@@ -193,7 +193,7 @@ public static class MobileTools
                         $"key must be one of {string.Join(", ", Remote.RemoteKeys.Select(candidate => candidate.WireName()))}"
                     );
                 var times = 1;
-                if (input["times"] is { } requested)
+                if (input.TryGetPropertyValue("times", out var requested))
                 {
                     times =
                         requested is JsonValue value

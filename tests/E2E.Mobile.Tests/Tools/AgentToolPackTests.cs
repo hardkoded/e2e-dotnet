@@ -59,6 +59,16 @@ public sealed class AgentToolPackTests
         tv.Fake.Respond(DeviceMethods.CommandTvRemote, _ =>
             throw new AgentDeviceError("UNSUPPORTED_OPERATION", "tv-remote is not supported on this device")
         );
+        var count = tv.Fake.Calls.Count;
+        foreach (var times in new[] { "null", "2.5", "\"3\"", "0", "21" })
+        {
+            var invalid = await Assert.ThrowsAsync<TestException>(() =>
+                Run(tools, "tv_remote", $$"""{"key":"down","times":{{times}}}""")
+            );
+            Assert.Equal("INVALID_ARGUMENT", invalid.Code);
+        }
+
+        Assert.Equal(count, tv.Fake.Calls.Count);
         var refused = await Assert.ThrowsAsync<EngineException>(() => Run(tools, "tv_remote", """{"key":"menu"}"""));
         Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
         await session.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
