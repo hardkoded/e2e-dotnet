@@ -130,7 +130,8 @@ public interface IAgentDeviceLeases
     );
 
     /// <summary>
-    /// Stops the lease's daemon, and throws unless agent-device confirms it ended the lease's session. <paramref name="context"/> is the
+    /// Releases the lease via its daemon when running, stops the daemon, and throws unless agent-device confirms it ended the lease's
+    /// session. <paramref name="context"/> is the
     /// release context the provider was handed (upstream's <c>release(lease, releaseContext)</c>): the lease needs only its own scope.
     /// </summary>
     Task ReleaseAsync(DeviceLease lease, DeviceReleaseContext context, CancellationToken cancellationToken);
@@ -139,27 +140,48 @@ public interface IAgentDeviceLeases
 /// <summary>
 /// Leases from one service for a <see cref="IDeviceProvider"/> (upstream's <c>agentDeviceLeases()</c>, <c>@e2e-dev/mobile/lease</c>):
 /// one isolated agent-device daemon per lease, allocated with <c>retainOnClose</c> so closing the engine session keeps it, renewed
-/// while held, and stopped on release, which ends the session at the service. The daemon the provider starts is the pinned release.
+/// while held, and ended via RPC on release before stopping the daemon (falling back to daemon stop). The daemon the provider starts is the pinned release.
 /// </summary>
 public sealed class AgentDeviceLeases : IAgentDeviceLeases
 {
-    private static readonly TimeSpan CleanupTimeout = TimeSpan.FromSeconds(30);
+    /// <summary>Upstream's <c>DEFAULT_RELEASE_BUDGET_MS</c>.</summary>
+    private static readonly TimeSpan DefaultReleaseBudget = TimeSpan.FromSeconds(30);
+
+    /// <summary>Upstream's <c>RELEASE_RPC_TIMEOUT_MS</c>.</summary>
+    private static readonly TimeSpan ReleaseRpcTimeout = TimeSpan.FromSeconds(12);
+
+    /// <summary>Skip the RPC when less than this remains, because a cancelled RPC can delete the daemon's lease record just before <c>daemon stop</c> inspects it (upstream's <c>MIN_RELEASE_RPC_MS</c>).</summary>
+    private static readonly TimeSpan MinReleaseRpc = TimeSpan.FromSeconds(5);
+
+    /// <summary>Reserve time <c>daemon stop</c> may need after a hung provider DELETE: graceful drain, then SIGTERM and SIGKILL (upstream's <c>STOP_RESERVE_MS</c>).</summary>
+    private static readonly TimeSpan StopReserve = TimeSpan.FromSeconds(15);
 
     private readonly AgentDeviceLeaseOptions _options;
     private readonly ILeaseHost _host;
+    private readonly TimeProvider _time;
     private readonly ConcurrentDictionary<string, Held> _held = new(StringComparer.Ordinal);
 
     public AgentDeviceLeases(AgentDeviceLeaseOptions options)
         : this(options, LeaseDaemon.Instance) { }
 
-    internal AgentDeviceLeases(AgentDeviceLeaseOptions options, ILeaseHost host)
+    internal AgentDeviceLeases(AgentDeviceLeaseOptions options, ILeaseHost host, TimeProvider? time = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         _options = options;
         _host = host;
+        _time = time ?? TimeProvider.System;
     }
 
-    /// <summary>One lease's daemon. <see cref="Ended"/> once its stop confirmed the session ended, so a retried release only cleans up.</summary>
+    /// <summary>Where one lease's daemon stands: RPC release moves <c>Held</c> to <c>SessionEnded</c>, stop moves it to <c>Stopped</c>, so a retry skips finished steps.</summary>
+    private enum LeaseStage
+    {
+        Acquiring,
+        Held,
+        SessionEnded,
+        Stopped,
+    }
+
+    /// <summary>One lease's daemon lifecycle.</summary>
     private sealed class Held(string directory, string stateDirectory, IReadOnlyDictionary<string, string?> environment)
     {
         public string Directory { get; } = directory;
@@ -172,7 +194,10 @@ public sealed class AgentDeviceLeases : IAgentDeviceLeases
 
         public Task? Releasing { get; set; }
 
-        public bool Ended { get; set; }
+        public LeaseStage Stage { get; set; } = LeaseStage.Acquiring;
+
+        /// <summary>The lease's scope, once granted.</summary>
+        public JsonObject? Scope { get; set; }
     }
 
     public async Task<DeviceLease> AcquireAsync(
@@ -242,15 +267,6 @@ public sealed class AgentDeviceLeases : IAgentDeviceLeases
                 )
                 .ConfigureAwait(false);
             id = grant.LeaseId;
-            _held[id] = resource;
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!grant.RetainOnClose)
-            {
-                throw new InvalidOperationException(
-                    $"agent-device did not acknowledge retainOnClose. Closing the engine session could end the {_options.Label} lease before run-end release"
-                );
-            }
-
             var scope = new JsonObject
             {
                 ["tenant"] = grant.TenantId,
@@ -259,6 +275,16 @@ public sealed class AgentDeviceLeases : IAgentDeviceLeases
                 ["leaseBackend"] = leaseBackend,
                 ["leaseProvider"] = _options.Provider,
             };
+            resource.Scope = scope;
+            resource.Stage = LeaseStage.Held;
+            _held[id] = resource;
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!grant.RetainOnClose)
+            {
+                throw new InvalidOperationException(
+                    $"agent-device did not acknowledge retainOnClose. Closing the engine session could end the {_options.Label} lease before run-end release"
+                );
+            }
 
             // The heartbeat's client is created with the state directory beside the scope.
             var heartbeatScope = new JsonObject { ["stateDir"] = resource.StateDirectory };
@@ -293,10 +319,10 @@ public sealed class AgentDeviceLeases : IAgentDeviceLeases
         catch (Exception cause)
         {
             // The engine releases only leases AcquireAsync returned. Not the request's token: cleanup is owed after an interrupt too.
-            using var cleanup = new CancellationTokenSource(CleanupTimeout);
+            using var cleanup = new CancellationTokenSource(DefaultReleaseBudget);
             try
             {
-                await ReleaseAsync(id, resource, cleanup.Token).ConfigureAwait(false);
+                await ReleaseAsync(id, resource, cleanup.Token, DefaultReleaseBudget).ConfigureAwait(false);
             }
             catch (Exception cleanupCause)
             {
@@ -316,18 +342,18 @@ public sealed class AgentDeviceLeases : IAgentDeviceLeases
         ArgumentNullException.ThrowIfNull(lease);
         if (_held.TryGetValue(lease.Id, out var resource))
         {
-            await ReleaseAsync(lease.Id, resource, cancellationToken).ConfigureAwait(false);
+            await ReleaseAsync(lease.Id, resource, cancellationToken, context?.Timeout).ConfigureAwait(false);
         }
     }
 
     /// <summary>One release per lease, shared by every caller; a failed one may be tried again.</summary>
-    private async Task ReleaseAsync(string? id, Held resource, CancellationToken cancellationToken)
+    private async Task ReleaseAsync(string? id, Held resource, CancellationToken cancellationToken, TimeSpan? timeout)
     {
         Task releasing;
         lock (resource)
         {
             releasing = resource.Releasing ??= Task.Run(
-                () => StopAsync(id, resource, cancellationToken),
+                () => StopAsync(id, resource, cancellationToken, timeout),
                 CancellationToken.None
             );
         }
@@ -350,19 +376,17 @@ public sealed class AgentDeviceLeases : IAgentDeviceLeases
         }
     }
 
-    private async Task StopAsync(string? id, Held resource, CancellationToken cancellationToken)
+    private async Task StopAsync(string? id, Held resource, CancellationToken cancellationToken, TimeSpan? timeout)
     {
         if (resource.StopHeartbeat is { } stopHeartbeat)
         {
             await stopHeartbeat().ConfigureAwait(false);
         }
 
-        if (!resource.Ended)
+        if (resource.Stage != LeaseStage.Stopped)
         {
-            await _host
-                .StopDriverAsync(resource.StateDirectory, resource.Environment, id, _options.Label, cancellationToken)
-                .ConfigureAwait(false);
-            resource.Ended = true;
+            await EndLeaseDaemonAsync(id, resource, cancellationToken, timeout).ConfigureAwait(false);
+            resource.Stage = LeaseStage.Stopped;
         }
 
         // `daemon stop --clean` may have removed it already.
@@ -374,6 +398,98 @@ public sealed class AgentDeviceLeases : IAgentDeviceLeases
         if (id is not null)
         {
             _held.TryRemove(id, out _);
+        }
+    }
+
+    /// <summary>
+    /// The RPC's share of the cleanup budget (upstream's <c>releaseRpcBudgetMs</c>): above 30 s, keep the 18 s stop reserve and give
+    /// the rest to slow provider DELETEs. Zero when too little remains, or when the budget is unknown.
+    /// </summary>
+    private static TimeSpan ReleaseRpcBudget(TimeSpan? timeout)
+    {
+        if (timeout is not { } budget)
+        {
+            return TimeSpan.Zero;
+        }
+
+        var rpc = TimeSpan.FromTicks(
+            Math.Max(
+                Math.Min(ReleaseRpcTimeout.Ticks, (budget - StopReserve).Ticks),
+                (budget - (DefaultReleaseBudget - ReleaseRpcTimeout)).Ticks
+            )
+        );
+        return rpc >= MinReleaseRpc ? rpc : TimeSpan.Zero;
+    }
+
+    private async Task EndLeaseDaemonAsync(
+        string? id,
+        Held resource,
+        CancellationToken cancellationToken,
+        TimeSpan? timeout
+    )
+    {
+        Exception? releaseError = null;
+        var rpcBudget = ReleaseRpcBudget(timeout);
+        if (resource.Stage == LeaseStage.Held && rpcBudget > TimeSpan.Zero && resource.Scope is { } scope)
+        {
+            // Reserve StopReserve for the stop so a hung provider DELETE never exhausts the token before `daemon stop` spawns and exits.
+            using var rpcTimeout = new CancellationTokenSource(rpcBudget, _time);
+            using var rpc = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, rpcTimeout.Token);
+            try
+            {
+                if (await _host.ReleaseLeaseAsync(resource.StateDirectory, scope, rpc.Token).ConfigureAwait(false))
+                {
+                    resource.Stage = LeaseStage.SessionEnded;
+                }
+            }
+            catch (Exception error)
+            {
+                releaseError = rpcTimeout.IsCancellationRequested
+                    ? new TimeoutException(
+                        $"Timed out after {(long)rpcBudget.TotalMilliseconds} ms waiting for lease RPC release",
+                        error
+                    )
+                    : error;
+            }
+        }
+
+        try
+        {
+            await _host
+                .StopDriverAsync(
+                    resource.StateDirectory,
+                    resource.Environment,
+                    id,
+                    _options.Label,
+                    cancellationToken,
+                    new StopDriverOptions(resource.Stage == LeaseStage.SessionEnded)
+                )
+                .ConfigureAwait(false);
+        }
+        catch (Exception stopError)
+            when (!(stopError is OperationCanceledException && cancellationToken.IsCancellationRequested))
+        {
+            // When the daemon died mid-run, StopDriverAsync already reports the missing daemon for the lease.
+            var daemonNotRunning =
+                releaseError is AgentDeviceError { Details: { } details }
+                && details.TryGetValue("reason", out var reason)
+                && reason is "daemon-not-running";
+            if (releaseError is not null && !daemonNotRunning)
+            {
+                throw new AggregateException(
+                    $"{_options.Label} lease release failed: {releaseError.Message}; {stopError.Message}",
+                    releaseError,
+                    stopError
+                );
+            }
+
+            throw;
+        }
+
+        // Warnings from leases.release mean agent-device already ran provider teardown and the service rejected it; daemon stop cannot retry it.
+        if (releaseError is ProviderReleaseWarningError)
+        {
+            throw releaseError;
         }
     }
 

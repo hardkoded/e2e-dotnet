@@ -19,8 +19,20 @@ internal sealed class FakeLeaseHost : ILeaseHost, IDisposable
         IReadOnlyDictionary<string, string?> Env,
         string? LeaseId,
         string Label,
-        CancellationToken Token
+        CancellationToken Token,
+        StopDriverOptions? Options
     )> Stops { get; } = [];
+
+    public List<(string StateDirectory, JsonObject Scope, CancellationToken Token)> Releases { get; } = [];
+
+    /// <summary>Answers the next lease release with this instead, once. Unset, it confirms the release.</summary>
+    public Queue<Func<CancellationToken, Task<bool>>> NextReleases { get; } = [];
+
+    /// <summary>Answers every lease release with this when <see cref="NextReleases"/> is empty.</summary>
+    public Func<CancellationToken, Task<bool>>? Release { get; set; }
+
+    /// <summary>Records the order of the calls: <c>release</c> or <c>stop</c>.</summary>
+    public List<string> Calls { get; } = [];
 
     public List<(JsonObject Scope, Action<string> Log)> Heartbeats { get; } = [];
 
@@ -60,15 +72,29 @@ internal sealed class FakeLeaseHost : ILeaseHost, IDisposable
         );
     }
 
+    public Task<bool> ReleaseLeaseAsync(string stateDirectory, JsonObject scope, CancellationToken cancellationToken)
+    {
+        Releases.Add((stateDirectory, scope, cancellationToken));
+        Calls.Add("release");
+        if (NextReleases.TryDequeue(out var next))
+        {
+            return next(cancellationToken);
+        }
+
+        return Release?.Invoke(cancellationToken) ?? Task.FromResult(true);
+    }
+
     public Task StopDriverAsync(
         string stateDirectory,
         IReadOnlyDictionary<string, string?> environment,
         string? leaseId,
         string label,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        StopDriverOptions? options = null
     )
     {
-        Stops.Add((stateDirectory, environment, leaseId, label, cancellationToken));
+        Stops.Add((stateDirectory, environment, leaseId, label, cancellationToken, options));
+        Calls.Add("stop");
         if (NextStops.TryDequeue(out var next))
         {
             return next(leaseId, Stops.Count);

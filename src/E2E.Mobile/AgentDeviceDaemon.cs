@@ -72,6 +72,25 @@ public static partial class AgentDeviceDaemon
     }
 
     /// <summary>
+    /// The local daemon of a state directory when one runs there, and never a new one (upstream's <c>daemonLifecycle: 'attach'</c>). Throws
+    /// an <see cref="AgentDeviceError"/> with the <c>daemon-not-running</c> reason when none answers.
+    /// </summary>
+    public static async Task<DaemonEndpoint> AttachAsync(string stateDirectory)
+    {
+        if (ReadEndpoint(stateDirectory) is { } running && await IsHealthyAsync(running).ConfigureAwait(false))
+        {
+            CheckVersion(stateDirectory);
+            return running;
+        }
+
+        throw new AgentDeviceError(
+            "COMMAND_FAILED",
+            "No daemon is running.",
+            new Dictionary<string, object?>(StringComparer.Ordinal) { ["reason"] = "daemon-not-running" }
+        );
+    }
+
+    /// <summary>
     /// Asks a daemon who it is and checks it is the version and protocol this client speaks. Throws a
     /// <see cref="ConfigurationException"/> naming the mismatch.
     /// </summary>
@@ -502,6 +521,9 @@ public sealed record DeviceClientConfig
     /// <summary>The transport to the local daemon, <c>auto</c> when a lease's local daemon must not inherit a remote one.</summary>
     public string? DaemonTransport { get; init; }
 
+    /// <summary><c>attach</c> to reach only a daemon already running in the state directory, never start one.</summary>
+    public string? DaemonLifecycle { get; init; }
+
     /// <summary>The lease's client configuration, as it arrived.</summary>
     public JsonObject Settings { get; init; } = [];
 
@@ -569,6 +591,16 @@ public sealed record DeviceClientConfig
         }
 
         var stateDirectory = Settings["stateDir"]?.GetValue<string>();
+        if (DaemonLifecycle == "attach" && stateDirectory is not null)
+        {
+            return new AgentDeviceRpcClient(
+                Session,
+                Settings,
+                _ => AgentDeviceDaemon.AttachAsync(stateDirectory),
+                AgentDeviceDaemon.SharedHttp
+            );
+        }
+
         return new AgentDeviceRpcClient(
             Session,
             Settings,

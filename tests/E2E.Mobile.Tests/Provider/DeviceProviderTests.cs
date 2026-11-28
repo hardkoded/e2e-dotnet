@@ -22,6 +22,8 @@ public sealed class DeviceProviderTests
 
         public List<DeviceLease> Released { get; } = [];
 
+        public List<DeviceReleaseContext> ReleaseContexts { get; } = [];
+
         public async Task<DeviceLease> AcquireAsync(DeviceRequest request, CancellationToken cancellationToken)
         {
             Acquired.Add(request);
@@ -53,6 +55,7 @@ public sealed class DeviceProviderTests
         public Task ReleaseAsync(DeviceLease lease, DeviceReleaseContext context, CancellationToken cancellationToken)
         {
             Released.Add(lease);
+            ReleaseContexts.Add(context);
             return failRelease ? throw new InvalidOperationException("stop failed") : Task.CompletedTask;
         }
     }
@@ -590,6 +593,7 @@ public sealed class DeviceProviderTests
         );
         Assert.Equal([0], cloud.Acquired.Select(request => request.Slot));
         Assert.Equal(["lease-0"], cloud.Released.Select(lease => lease.Id));
+        Assert.Equal([TimeSpan.FromSeconds(5)], cloud.ReleaseContexts.Select(context => context.Timeout));
     }
 
     [Theory]
