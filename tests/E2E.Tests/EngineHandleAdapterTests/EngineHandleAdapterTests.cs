@@ -1,0 +1,58 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using E2E.Engine;
+using E2E.Tests.Helpers;
+
+namespace E2E.Tests.EngineHandleAdapterTests;
+
+/// <summary>
+/// .NET-only (#2410): <see cref="EngineHandleAdapter"/>, which expresses an in-tree <see cref="IEngine"/> as an <see cref="EngineHandle"/>.
+/// Upstream's engines are handles, so it has no <c>it</c>.
+/// </summary>
+public sealed class EngineHandleAdapterTests
+{
+    private static OperationContext Operation { get; } = OperationContext.Test with { Timeout = TimeSpan.FromSeconds(5) };
+
+    [Fact]
+    public async Task Observes_locates_and_performs_through_the_handle()
+    {
+        var clicked = false;
+        var world = new DocumentWorld().Map("/", page => page.Button("Upgrade", () => clicked = true));
+        var handle = E2E.Engine.EngineHandleAdapter.ToHandle(
+            new DocumentEngine(world),
+            new EngineAppInfo { Origin = "https://app.test" }
+        );
+        await handle.StartAttempt!(
+            new EngineAttemptContext
+            {
+                AttemptId = "attempt-1",
+                ArtifactsDir = Path.GetTempPath(),
+                ResolveSecret = (_, _) => Task.FromResult(""),
+                AppLog = _ => { },
+                Navigation = _ => { },
+                Environment = _ => { },
+            }
+        );
+        try
+        {
+            await handle.Session!.Open!("/", Operation);
+            var snapshot = await handle.Observe!(Operation, null);
+            Assert.Equal("root", snapshot.Root.Ref.Id);
+
+            var matches = await handle.Locate!(
+                new LocatorExpression { Kind = "role", Role = "button", Value = TextMatch.FromString("Upgrade") },
+                Operation
+            );
+            var button = Assert.Single(matches);
+            await handle.Perform!(button.Ref, new LocatorAction.Tap(), Operation);
+
+            Assert.True(clicked);
+        }
+        finally
+        {
+            await handle.EndAttempt!(new EngineCleanupContext(CancellationToken.None, TimeSpan.FromSeconds(5)));
+        }
+    }
+}
