@@ -4559,51 +4559,6 @@
       "baselinedAt": "2026-11-27T20:29:22.2506433+00:00"
     },
     {
-      "hash": "967976e5118d312d",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Tests/StepHold/AttemptTimeoutTests.cs",
-      "lineNumber": 31,
-      "codeSnippet": "Task.Delay(20)",
-      "message": "Test uses Task.Delay(20) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-11-27T20:29:22.2507536+00:00"
-    },
-    {
-      "hash": "15d9da3654a290ef",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Tests/StepHold/AttemptTimeoutTests.cs",
-      "lineNumber": 46,
-      "codeSnippet": "Task.Delay(80)",
-      "message": "Test uses Task.Delay(80) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-11-27T20:29:22.2507603+00:00"
-    },
-    {
-      "hash": "e4160904bd95ac83",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Tests/StepHold/AttemptTimeoutTests.cs",
-      "lineNumber": 55,
-      "codeSnippet": "Task.Delay(200)",
-      "message": "Test uses Task.Delay(200) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-11-27T20:29:22.2507641+00:00"
-    },
-    {
-      "hash": "76c1201e0041e38d",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Tests/StepHold/AttemptHoldsTests.cs",
-      "lineNumber": 48,
-      "codeSnippet": "Thread.Sleep(40)",
-      "message": "Test uses Thread.Sleep(40) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-11-27T20:29:22.2507681+00:00"
-    },
-    {
-      "hash": "02d1e18046116a73",
-      "ruleId": "SW004",
-      "filePath": "tests/E2E.Tests/StepHold/AttemptHoldsTests.cs",
-      "lineNumber": 75,
-      "codeSnippet": "Task.Delay(300)",
-      "message": "Test uses Task.Delay(300) which may indicate a timing-dependent test",
-      "baselinedAt": "2026-11-27T20:29:22.2507753+00:00"
-    },
-    {
       "hash": "fb73c83df115f0c5",
       "ruleId": "SW004",
       "filePath": "tests/E2E.Tests/EngineProtocol/OverLoopback.cs",

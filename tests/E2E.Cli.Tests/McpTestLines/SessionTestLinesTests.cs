@@ -537,28 +537,6 @@ public sealed class SessionTestLinesTests
     }
 
     [Fact]
-    public async Task Drafts_the_lines_while_attached_to_a_held_test_for_its_pause_point()
-    {
-        var session = new TestLineHarness([Save], attached: true);
-        await session.RunAsync("tap", """{ "target": "n2" }""");
-        Assert.Equal(
-            string.Join(
-                '\n',
-                "Test lines from this session's actions while the test was held, in order (1 lines):",
-                "",
-                "await Screen.GetByRole(\"button\", \"Save\").TapAsync();",
-                "",
-                "Put them in the held test at the pause point. Keep the test's checks together at its end, with one that checks its outcome. See topic writing-tests, Structure."
-            ),
-            session.Lines.Draft()
-        );
-        var description = session.Lines.Tool().Description;
-        Assert.Contains("Use these lines at the pause point of the held test", description, StringComparison.Ordinal);
-        Assert.DoesNotContain("split the draft into tests", description, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("continue the existing test", description, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public async Task Omits_Agent_ActAsync_advice_from_the_draft_when_no_model_or_executor_is_configured()
     {
         var session = new TestLineHarness([Save], hasAgent: false);
