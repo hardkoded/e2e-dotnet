@@ -20,6 +20,12 @@
         SemanticProperties.Description="Login Form. A two-field form that validates a hardcoded account."
         Clicked="OnLoginFormClicked"
       />
+      <Button
+        AutomationId="Sequential Onboarding"
+        Text="Sequential Onboarding"
+        SemanticProperties.Description="Sequential Onboarding. Multi-step signup wizard where each step auto-focuses a field, so the keyboard covers the Continue button (and the second name field) from the moment the screen opens — occluded taps land on keyboard keys and corrupt the values, and the success screen echoes them exactly."
+        Clicked="OnSequentialOnboardingClicked"
+      />
     </VerticalStackLayout>
   </ScrollView>
 </ContentPage>

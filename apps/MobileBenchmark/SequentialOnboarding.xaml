@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+  xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+  x:Class="MobileBenchmark.SequentialOnboarding"
+  Title="Sequential Onboarding"
+>
+  <!-- A tap on the wizard does not reach its controls while the keyboard is up (upstream: keyboardShouldPersistTaps="never"). -->
+  <ScrollView x:Name="Wizard">
+    <VerticalStackLayout Padding="24" Spacing="8">
+      <VerticalStackLayout x:Name="EmailStep" AutomationId="onboarding-step-email" Spacing="8">
+        <Label Text="Step 1 of 3" FontSize="13" TextColor="#666666" />
+        <Label Text="Let's start with your email" FontSize="22" FontAttributes="Bold" Margin="0,0,0,16" />
+        <Entry
+          x:Name="EmailInput"
+          AutomationId="email-input"
+          Placeholder="e.g. jane@example.com"
+          Keyboard="Email"
+          Completed="OnEntryCompleted"
+        />
+        <BoxView HeightRequest="360" Color="Transparent" />
+      </VerticalStackLayout>
+      <VerticalStackLayout x:Name="NameStep" AutomationId="onboarding-step-name" Spacing="8" IsVisible="False">
+        <Label Text="Step 2 of 3" FontSize="13" TextColor="#666666" />
+        <Label Text="Tell us more about you" FontSize="22" FontAttributes="Bold" Margin="0,0,0,16" />
+        <Label Text="First name" FontSize="13" TextColor="#666666" Margin="0,8,0,0" />
+        <Entry
+          x:Name="FirstNameInput"
+          AutomationId="first-name-input"
+          Placeholder="e.g. Jane"
+          Completed="OnEntryCompleted"
+        />
+        <BoxView HeightRequest="200" Color="Transparent" />
+        <Label Text="Last name" FontSize="13" TextColor="#666666" Margin="0,8,0,0" />
+        <Entry
+          x:Name="LastNameInput"
+          AutomationId="last-name-input"
+          Placeholder="e.g. Merchant"
+          Completed="OnEntryCompleted"
+        />
+      </VerticalStackLayout>
+      <VerticalStackLayout x:Name="PhoneStep" AutomationId="onboarding-step-phone" Spacing="8" IsVisible="False">
+        <Label Text="Step 3 of 3" FontSize="13" TextColor="#666666" />
+        <Label Text="Your phone number" FontSize="22" FontAttributes="Bold" Margin="0,0,0,16" />
+        <Entry
+          x:Name="PhoneInput"
+          AutomationId="phone-input"
+          Placeholder="e.g. 0612435678"
+          Keyboard="Numeric"
+          Completed="OnEntryCompleted"
+        />
+        <BoxView HeightRequest="360" Color="Transparent" />
+      </VerticalStackLayout>
+      <Label x:Name="StepError" AutomationId="step-error" TextColor="#CC0000" FontSize="14" IsVisible="False" />
+      <Button
+        x:Name="ContinueButton"
+        AutomationId="continue-button"
+        Text="Continue"
+        SemanticProperties.Description="Continue"
+        Margin="0,16,0,0"
+        Clicked="OnContinue"
+      />
+      <VerticalStackLayout x:Name="DoneStep" Spacing="8" IsVisible="False">
+        <Label
+          AutomationId="success-message"
+          Text="Onboarding complete"
+          FontSize="20"
+          FontAttributes="Bold"
+          TextColor="#00AA00"
+          HorizontalTextAlignment="Center"
+          Margin="0,48,0,0"
+        />
+        <Label x:Name="EchoEmail" AutomationId="echo-email" HorizontalTextAlignment="Center" />
+        <Label x:Name="EchoName" AutomationId="echo-name" HorizontalTextAlignment="Center" />
+        <Label x:Name="EchoPhone" AutomationId="echo-phone" HorizontalTextAlignment="Center" />
+      </VerticalStackLayout>
+    </VerticalStackLayout>
+  </ScrollView>
+</ContentPage>
