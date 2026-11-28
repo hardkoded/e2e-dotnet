@@ -15,4 +15,7 @@ public partial class ExampleList : ContentPage
 
     private async void OnSequentialOnboardingClicked(object? sender, EventArgs e) =>
         await Shell.Current.GoToAsync(nameof(SequentialOnboarding));
+
+    private async void OnHugeVirtualizedListClicked(object? sender, EventArgs e) =>
+        await Shell.Current.GoToAsync(nameof(HugeVirtualizedList));
 }

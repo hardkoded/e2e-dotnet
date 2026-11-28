@@ -8,5 +8,6 @@ public partial class AppShell : Shell
         Routing.RegisterRoute(nameof(ControlInventory), typeof(ControlInventory));
         Routing.RegisterRoute(nameof(LoginForm), typeof(LoginForm));
         Routing.RegisterRoute(nameof(SequentialOnboarding), typeof(SequentialOnboarding));
+        Routing.RegisterRoute(nameof(HugeVirtualizedList), typeof(HugeVirtualizedList));
     }
 }

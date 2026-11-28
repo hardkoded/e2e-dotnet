@@ -26,6 +26,12 @@
         SemanticProperties.Description="Sequential Onboarding. Multi-step signup wizard where each step auto-focuses a field, so the keyboard covers the Continue button (and the second name field) from the moment the screen opens — occluded taps land on keyboard keys and corrupt the values, and the success screen echoes them exactly."
         Clicked="OnSequentialOnboardingClicked"
       />
+      <Button
+        AutomationId="Huge Virtualized List"
+        Text="Huge Virtualized List"
+        SemanticProperties.Description="Huge Virtualized List. 600 preloaded virtualized rows — the target sits ~28,000px down and off-screen rows never enter the a11y tree, so the agent must size long scroll jumps from the scroll extent."
+        Clicked="OnHugeVirtualizedListClicked"
+      />
     </VerticalStackLayout>
   </ScrollView>
 </ContentPage>
