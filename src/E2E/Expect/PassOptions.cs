@@ -8,14 +8,16 @@ namespace E2E;
 public sealed class PassOptions
 {
     /// <summary>
-    /// Deadline for the block to pass. By default only the test's deadline applies, so it needs a cancellation token that can end (<c>INVALID_CONFIG</c>
-    /// otherwise). The <c>toPass</c> config key sets another default. A negative value is <c>INVALID_CONFIG</c>.
+    /// Timeout. In the <c>toPass</c> config key it defaults to 0: only the test, hook, or session deadline applies. On a call it defaults to the
+    /// configured value when a test, suite hook, or hosted session supplies it, else 0. With none of them active, 0 is <c>INVALID_CONFIG</c>
+    /// (a cancellation token that can end also bounds it). A negative value is <c>INVALID_CONFIG</c>.
     /// </summary>
     public TimeSpan? Timeout { get; init; }
 
     /// <summary>
-    /// Pauses between tries. The default is 100, 250, 500 and 1000 milliseconds, and the last pause repeats. Each is a positive whole number of
-    /// milliseconds, and the list is not empty (<c>INVALID_CONFIG</c> otherwise).
+    /// Pauses between tries. The last pause repeats. In the <c>toPass</c> config key they default to 100, 250, 500 and 1000 milliseconds. On a
+    /// call they default to the configured value when a test, suite hook, or hosted session supplies it, else 100, 250, 500 and 1000. Each is a
+    /// positive whole number of milliseconds, and the list is not empty (<c>INVALID_CONFIG</c> otherwise).
     /// </summary>
     public IReadOnlyList<TimeSpan>? Intervals { get; init; }
 

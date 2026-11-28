@@ -24,7 +24,10 @@ import { Aside } from '@astrojs/starlight/components';
 using E2E;
 using E2E.Engine;
 
-await using var shop = await Launch.LaunchAsync(new WebEngine(), new LaunchOptions { App = new LaunchApp { Url = "https://shop.example.com" } });
+await using var shop = await Launch.LaunchAsync(
+    new WebEngine(),
+    new LaunchOptions { App = new LaunchApp { Url = "https://shop.example.com" } }
+);
 
 foreach (var sku in new[] { "A-1001", "B-2040" })
 {
@@ -58,7 +61,10 @@ Not ported yet: closing the host on SIGINT, SIGTERM, and SIGHUP. Issue [#1677](h
 `CoreAgents.CreateAgent(session, options)` puts an agent over one session. Its `ActAsync`, `AssertAsync`, `WaitForAsync`, and `ExtractAsync` work as they do in a test.
 
 ```csharp
-await using var shop = await Launch.LaunchAsync(new WebEngine(), new LaunchOptions { App = new LaunchApp { Url = "https://shop.example.com" } });
+await using var shop = await Launch.LaunchAsync(
+    new WebEngine(),
+    new LaunchOptions { App = new LaunchApp { Url = "https://shop.example.com" } }
+);
 await using var session = await shop.NewSessionAsync();
 await session.App.OpenAsync("/products/A-1001");
 
@@ -68,7 +74,10 @@ var agent = CoreAgents.CreateAgent(session, new CreateAgentOptions
     Cache = new AgentCacheOptions { Dir = ".shop-bot/cache" },
 });
 
-await agent.ActAsync("Add the item to the cart and apply the coupon with the largest discount", new CachingActOptions { CacheKey = "cart-best-coupon" });
+await agent.ActAsync(
+    "Add the item to the cart and apply the coupon with the largest discount",
+    new CachingActOptions { CacheKey = "cart-best-coupon" }
+);
 // A check after the step lets the cache keep its recording.
 await session.Screen.GetByRole("button", "Pay now").WaitForAsync();
 
@@ -81,7 +90,8 @@ if (order.Total <= 39_000)
     }
     catch (E2EException)
     {
-        // A failed tap may still have reached the server: check the order list, never retry the payment.
+        // A failed tap may still have reached the server:
+        // check the order list, never retry the payment.
         Console.Error.WriteLine("check /my/orders");
         throw;
     }
@@ -187,7 +197,10 @@ Give secret values to `LaunchAsync`, then fill them by name. A host shares its s
 await using var shop = await Launch.LaunchAsync(new WebEngine(), new LaunchOptions
 {
     App = new LaunchApp { Url = "https://shop.example.com" },
-    Secrets = new Dictionary<string, string> { ["SHOP_PASSWORD"] = Environment.GetEnvironmentVariable("SHOP_PASSWORD")! },
+    Secrets = new Dictionary<string, string>
+    {
+        ["SHOP_PASSWORD"] = Environment.GetEnvironmentVariable("SHOP_PASSWORD")!,
+    },
 });
 await session.Screen.GetByLabel("Password").FillAsync(shop.Secret("SHOP_PASSWORD"));
 ```
