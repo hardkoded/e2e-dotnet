@@ -88,12 +88,13 @@ public sealed class WinAppEngine : IEngine
     public string Version => EngineVersion;
 
     /// <summary>
-    /// No <see cref="EngineCapabilities.Location"/>: core resolves locators over <see cref="WindowSession.ObserveAsync(CancellationToken)"/>. No history: a
+    /// Locators resolve in the session (<see cref="WindowSession.LocateAsync(LocatorExpression, TimeSpan, OperationContext, CancellationToken)"/>). No history: a
     /// desktop app has no back stack the engine can see. No video. No tap modifiers: a pattern invoke holds no keys.
     /// </summary>
     public EngineCapabilities Capabilities =>
         EngineCapabilities.Observation
         | EngineCapabilities.Actions
+        | EngineCapabilities.Location
         | EngineCapabilities.Keyboard
         | EngineCapabilities.Scroll
         | EngineCapabilities.Screenshot

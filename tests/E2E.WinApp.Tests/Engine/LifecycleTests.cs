@@ -12,18 +12,18 @@ namespace E2E.WinApp.Tests.Engine;
 public sealed class LifecycleTests
 {
     [Fact]
-    public async Task Declares_the_capabilities_of_a_pinned_app_engine_and_no_location()
+    public async Task Declares_the_capabilities_of_a_pinned_app_engine_that_locates()
     {
         await using var harness = new Harness();
         Assert.Equal("windows", harness.Engine.Platform);
         Assert.Equal(WinAppEngine.EngineVersion, harness.Engine.Version);
         Assert.True(harness.Engine.Capabilities.HasFlag(EngineCapabilities.PinnedApp));
         Assert.True(harness.Engine.Capabilities.HasFlag(EngineCapabilities.Screenshot));
-        Assert.False(harness.Engine.Capabilities.HasFlag(EngineCapabilities.Location));
+        Assert.True(harness.Engine.Capabilities.HasFlag(EngineCapabilities.Location));
         Assert.False(harness.Engine.Capabilities.HasFlag(EngineCapabilities.History));
         Assert.False(harness.Engine.Capabilities.HasFlag(EngineCapabilities.Video));
         var session = await harness.StartAsync();
-        Assert.False(((IEngineSession)session).CanLocate);
+        Assert.True(((IEngineSession)session).CanLocate);
     }
 
     [Fact]

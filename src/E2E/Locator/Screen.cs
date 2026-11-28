@@ -2270,7 +2270,7 @@ internal static class LocatorResolver
     )
     {
         var tree = new TreeIndex(nodes, selector);
-        return Resolve(query, tree.Whole, tree, includeHidden: false);
+        return Resolve(query, tree.Whole, tree, query.IncludeHidden);
     }
 
     public static IEnumerable<SemanticNode> Walk(IEnumerable<SemanticNode> roots)
