@@ -402,7 +402,7 @@ public sealed class AgentDeviceLeases : IAgentDeviceLeases
     }
 
     /// <summary>
-    /// The RPC's share of the cleanup budget (upstream's <c>releaseRpcBudgetMs</c>): above 30 s, keep the 18 s stop reserve and give
+    /// The RPC's share of the cleanup budget (upstream's <c>releaseRpcBudgetMs</c>): above 30 s, keep the 18 s (default budget minus the RPC cap) stop reserve and give
     /// the rest to slow provider DELETEs. Zero when too little remains, or when the budget is unknown.
     /// </summary>
     private static TimeSpan ReleaseRpcBudget(TimeSpan? timeout)

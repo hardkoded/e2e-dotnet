@@ -291,7 +291,13 @@ internal sealed class LeasedDevices(IDeviceProvider provider, MobilePlatform pla
                                     await provider
                                         .ReleaseAsync(
                                             lease,
-                                            ReleaseContext(info.RunId, info.TargetName, info.Env, info.Log),
+                                            ReleaseContext(
+                                                info.RunId,
+                                                info.TargetName,
+                                                info.Env,
+                                                info.Log,
+                                                E2EDefaults.CleanupTimeout
+                                            ),
                                             budget.Token
                                         )
                                         .ConfigureAwait(false);
