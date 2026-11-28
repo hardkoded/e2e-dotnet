@@ -2,6 +2,9 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.RegularExpressions;
+using E2E.Cli.Mcp;
+
 namespace E2E.NUnit.Tests.McpTestRun;
 
 /// <summary>
@@ -77,6 +80,23 @@ public sealed class TheReplayCacheTests
             );
             Assert.That(act.Metrics?.ModelCalls, Is.EqualTo(0));
             Assert.That(model.CallCount, Is.EqualTo(modelCalls));
+
+            // A fresh session with a configured model includes Agent.ActAsync guidance in test_lines.
+            var sessionJson =
+                $$"""{ "cache": { "mode": "read-write", "dir": ".e2e/cache" }, "targets": [{ "name": "web", "app": { "url": "{{E2E.Playground.Testbed.Url}}" } }] }""";
+            var drafted = await DraftFreshSessionAsync(
+                directory,
+                E2EConfig.Parse(sessionJson, directory, _ => null).WithModel(model)
+            );
+            Assert.That(drafted, Does.Contain("Split these lines into tests, one behavior each"));
+            Assert.That(drafted, Does.Contain("Prefer Agent.ActAsync for user flows"));
+
+            // A custom executor without a model also enables Agent.ActAsync guidance in test_lines.
+            var executorDraft = await DraftFreshSessionAsync(
+                directory,
+                E2EConfig.Parse(sessionJson, directory, _ => null).WithExecutor(new StubExecutor())
+            );
+            Assert.That(executorDraft, Does.Contain("Prefer Agent.ActAsync for user flows"));
         }
         finally
         {
@@ -84,6 +104,39 @@ public sealed class TheReplayCacheTests
             {
                 Directory.Delete(directory, recursive: true);
             }
+        }
+    }
+
+    /// <summary>Opens a session with no test on <paramref name="config"/> through <see cref="SessionHost"/>, as upstream's <c>inProcessHost</c> does, and returns what <c>test_lines</c> answers.</summary>
+    private static async Task<string> DraftFreshSessionAsync(string directory, E2EConfig config)
+    {
+        using var sessions = new SessionHost(
+            new SessionHostOptions
+            {
+                LocateConfig = _ => Path.Combine(directory, "e2e.config.json"),
+                LoadConfig = _ => Task.FromResult(config),
+                Log = (_, _) => { },
+            }
+        );
+        try
+        {
+            var opened = await sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions());
+            var id = Regex
+                .Match(opened, @"^Session (\S+) open", RegexOptions.None, TimeSpan.FromSeconds(5))
+                .Groups[1]
+                .Value;
+            Assert.That(id, Is.Not.Empty, opened);
+            var drafted = await sessions.CallAsync(id, "test_lines", null, CancellationToken.None);
+            var text = string.Join(
+                '\n',
+                drafted.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Select(part => part.Text)
+            );
+            Assert.That(drafted.IsError, Is.Not.True, text);
+            return text;
+        }
+        finally
+        {
+            await sessions.CloseAllAsync("done");
         }
     }
 
@@ -102,6 +155,15 @@ public sealed class TheReplayCacheTests
         var session = outcome!.Session!;
         Assert.That(outcome.Failure, Is.Null);
         session.Complete(outcome.Failure);
+    }
+
+    /// <summary>Upstream's <c>{ name: 'stub', runStep: async () => ({ status: 'passed', summary: 'ok' }) }</c>.</summary>
+    private sealed class StubExecutor : IStepExecutor
+    {
+        public string Name => "stub";
+
+        public Task<StepVerdict> RunStepAsync(StepExecutorContext context, CancellationToken cancellationToken) =>
+            Task.FromResult(new StepVerdict(StepVerdictStatus.Passed, "ok"));
     }
 
     /// <summary>The test <see cref="TheReplayCacheTests"/> runs: its own config turns the cache off and names no model, so only the host's applies.</summary>
