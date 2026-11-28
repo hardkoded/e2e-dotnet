@@ -161,35 +161,6 @@ public sealed class StepRecorderGroupTests
     }
 
     [Fact]
-    public async Task Is_never_held_itself_in_a_stepped_run_while_each_call_inside_it_is()
-    {
-        var asked = new List<(StepHoldKind, string, string)>();
-        var steps = new StepRecorder(
-            "a",
-            new StepRecorderOptions
-            {
-                Hold = new RecorderHold(
-                    (request, _) =>
-                    {
-                        asked.Add((request.Kind, request.Api, request.Label));
-                        return Task.CompletedTask;
-                    },
-                    Steps: true
-                ),
-            }
-        )
-        {
-            Holdable = true,
-        };
-        await steps.GroupAsync("Log in", async () =>
-        {
-            await Tap(steps, "user");
-            await Tap(steps, "button");
-        });
-        Assert.Equal([(StepHoldKind.Step, "locator.tap", "user"), (StepHoldKind.Step, "locator.tap", "button")], asked);
-    }
-
-    [Fact]
     public async Task Lets_a_verification_inside_it_prove_the_steps_before_that_verification()
     {
         var steps = new StepRecorder("a");
@@ -443,26 +414,6 @@ public sealed class StepRecorderGroupTests
             steps.All().Select(step => (step.Label, step.Status))
         );
         Assert.Null(steps.AbandonRunning());
-    }
-
-    [Fact]
-    public async Task Stays_the_parent_of_a_held_call_the_test_returned_before_releasing()
-    {
-        var steps = new StepRecorder(
-            "a",
-            new StepRecorderOptions { Hold = new RecorderHold((_, _) => Never(), Steps: true) }
-        )
-        {
-            Holdable = true,
-        };
-        var pending = Fails(() => steps.GroupAsync("Log in", () => Tap(steps, "held")));
-        await Task.Yield();
-        steps.AbandonRunning();
-        var held = steps.All().First(step => step.Label == "held");
-        Assert.Equal(0, held.Parent);
-        Assert.Equal(StepStatus.Failed, held.Status);
-        Assert.Equal("STEP_NOT_AWAITED", held.Error?.Code);
-        Assert.False(pending.IsCompletedSuccessfully);
     }
 
     [Fact]

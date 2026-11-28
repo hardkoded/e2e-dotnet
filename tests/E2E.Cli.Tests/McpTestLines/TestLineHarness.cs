@@ -53,7 +53,6 @@ internal sealed class TestLineHarness
         IReadOnlyList<Fake>? live = null,
         bool observed = true,
         string? testRan = null,
-        bool attached = false,
         bool hasAgent = false
     )
     {
@@ -74,7 +73,6 @@ internal sealed class TestLineHarness
                     ["apiKey"]
                 ),
                 TestRan = testRan,
-                Attached = attached,
                 HasAgent = hasAgent,
                 Resolve = () =>
                     (expression, _) =>
