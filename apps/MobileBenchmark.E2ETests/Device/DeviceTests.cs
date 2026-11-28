@@ -1,0 +1,124 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using E2E.Mobile;
+using E2E.NUnit;
+using MobileBenchmark.E2ETests.Fixtures;
+
+namespace MobileBenchmark.E2ETests.Device;
+
+/// <summary>
+/// The tests of upstream's <c>device.e2e.ts</c> that sit outside a <c>describe</c> and drive the Sequential Onboarding
+/// scenario: the keyboard that covers Continue, and the <c>Device</c> calls around it.
+/// </summary>
+public sealed class DeviceTests : BenchmarkTest
+{
+    // Every step auto-focuses its field and keeps the keyboard up on Return, so the keyboard covers Continue from the
+    // start and DismissKeyboardAsync is the way past it: Android hides the keyboard directly, iOS takes a short drag,
+    // which the wizard's scroll view turns into a dismissal. The success screen echoes the values, so a stray key press
+    // fails it.
+    [Test]
+    public async Task Sequential_onboarding_echoes_the_exact_values()
+    {
+        await OpenScenarioAsync("Sequential Onboarding");
+        await Screen.GetByTestId("email-input").FillAsync("jane@example.com");
+        await Device.DismissKeyboardAsync();
+        await Screen.GetByTestId("continue-button").TapAsync();
+
+        await Screen.GetByTestId("first-name-input").FillAsync("Jane");
+        await Device.DismissKeyboardAsync();
+        await Screen.GetByTestId("last-name-input").FillAsync("Merchant");
+        await Device.DismissKeyboardAsync();
+        await Screen.GetByTestId("continue-button").TapAsync();
+
+        await Screen.GetByTestId("phone-input").FillAsync("0612435678");
+        await Device.DismissKeyboardAsync();
+        await Screen.GetByTestId("continue-button").TapAsync();
+
+        await Expect.That(Screen.GetByTestId("success-message")).ToHaveTextAsync("Onboarding complete");
+        await Expect.That(Screen.GetByTestId("echo-email")).ToHaveTextAsync("jane@example.com");
+        await Expect.That(Screen.GetByTestId("echo-name")).ToHaveTextAsync("Jane Merchant");
+        await Expect.That(Screen.GetByTestId("echo-phone")).ToHaveTextAsync("0612435678");
+    }
+
+    // The Android emulator in CI draws no soft keyboard, even for a tapped field, so the keyboard reads run where one
+    // comes up. The email field autofocuses, and the keyboard slides in and out, so both reads poll.
+    [Test]
+    public async Task IsKeyboardShown_follows_the_keyboard_up_and_through_a_dismissal()
+    {
+        Assume.That(Platform, Is.EqualTo(MobilePlatform.Ios), "the Android emulator in CI draws no soft keyboard");
+        await OpenScenarioAsync("Sequential Onboarding");
+        await Screen.GetByTestId("email-input").FillAsync("jane@example.com");
+        await Expect.Poll(() => Device.IsKeyboardShownAsync()).ToBeAsync(true);
+        await Device.DismissKeyboardAsync();
+        await Expect.Poll(() => Device.IsKeyboardShownAsync()).ToBeAsync(false);
+    }
+
+    // With the keyboard up, Continue sits in the keyboard's band, so it reads as hidden, and a tap on it is refused before
+    // anything is sent: an action failure, and no key is pressed in its place, so the email stays as typed. Once the
+    // keyboard is gone the same button reads and taps.
+    // iOS only, for the same reason as the test above.
+    [Test]
+    public async Task A_control_under_the_keyboard_reads_hidden_and_refuses_a_tap_until_the_keyboard_is_dismissed()
+    {
+        Assume.That(Platform, Is.EqualTo(MobilePlatform.Ios), "the Android emulator in CI draws no soft keyboard");
+        await OpenScenarioAsync("Sequential Onboarding");
+        await Screen.GetByTestId("email-input").FillAsync("jane@example.com");
+        var continueButton = Screen.GetByTestId("continue-button");
+        await Expect.That(continueButton).ToBeHiddenAsync();
+        var error = await Assert.ThrowsAsync<TestException>(async () => await continueButton.TapAsync());
+        Assert.That(error?.Code, Is.EqualTo("ACTION_FAILED"));
+        Assert.That(error?.Message, Does.Contain("keyboard"));
+        await Expect.That(Screen.GetByTestId("email-input")).ToHaveValueAsync("jane@example.com");
+        await Expect.That(Screen.GetByTestId("onboarding-step-email")).ToBeVisibleAsync();
+
+        await Device.DismissKeyboardAsync();
+        await Expect.That(continueButton).ToBeVisibleAsync();
+        await continueButton.TapAsync();
+        await Expect.That(Screen.GetByTestId("first-name-input")).ToBeVisibleAsync();
+    }
+
+    // lock and unlock each return only once the device reports the new state, so passing both is the round trip, and the
+    // screen read afterwards shows the app reads again. A lock that fails after it took effect still gets an unlock, so
+    // the tests after this one do not start locked; the test then fails with the lock's error, and the unlock's own error
+    // stays on its step. Android only: CI's iPhone 17 Pro simulator has an always-on display, where the unlock can leave
+    // the display off, and on its iOS 26.5 runtime every later fill on that simulator then fails its read-back.
+    [Test]
+    public async Task A_lock_and_an_unlock_both_complete_and_leave_the_app_readable()
+    {
+        Assume.That(Platform, Is.EqualTo(MobilePlatform.Android), "the iOS simulator's always-on display");
+        await OpenScenarioAsync("Sequential Onboarding");
+        try
+        {
+            await Device.LockAsync();
+        }
+        catch
+        {
+            try
+            {
+                await Device.UnlockAsync();
+            }
+            catch
+            {
+                // The lock's error is the one the test reports.
+            }
+
+            throw;
+        }
+
+        await Device.UnlockAsync();
+        await Expect.That(Screen.GetByTestId("email-input")).ToBeVisibleAsync();
+    }
+
+    [Test]
+    public async Task Onboarding_rejects_a_malformed_email_before_advancing()
+    {
+        await OpenScenarioAsync("Sequential Onboarding");
+        await Screen.GetByTestId("email-input").FillAsync("jane");
+        await Device.DismissKeyboardAsync();
+        await Screen.GetByTestId("continue-button").TapAsync();
+        await Expect.That(Screen.GetByTestId("step-error")).ToHaveTextAsync("Enter a valid email address");
+        await Expect.That(Screen.GetByTestId("onboarding-step-email")).ToBeVisibleAsync();
+    }
+}

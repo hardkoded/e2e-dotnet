@@ -50,6 +50,7 @@ public partial class App : Application
         var route = uri.Host switch
         {
             "login-form" => nameof(LoginForm),
+            "sequential-onboarding" => nameof(SequentialOnboarding),
             "control-inventory" => nameof(ControlInventory),
             _ => null,
         };
