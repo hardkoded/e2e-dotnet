@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Reflection;
 using System.Text;
 using E2E.Internal;
 using E2E.Reports;
@@ -452,10 +453,8 @@ internal static class HostTestFilters
                     Tags = [.. test.Tags.Distinct(StringComparer.Ordinal)],
                     File = file,
                     Id = id,
-                    Mode =
-                        test.Fixme ? TestMode.Fixme
-                        : test.Only ? TestMode.Only
-                        : TestMode.Normal,
+                    Mode = test.Fixme ? TestMode.Fixme : TestMode.Normal,
+                    Focused = test.Only,
                     Options = new ResolvedTestOptions(
                         null,
                         [],
@@ -484,6 +483,28 @@ internal static class HostTestFilters
             ],
             Tests = tests,
         };
+    }
+
+    /// <summary>
+    /// Whether the test, or a fixture around it, carries the adapter's <c>[Only]</c> (upstream's <c>test.only</c> and <c>describe.only</c>, which reaches nested
+    /// groups). .NET-only: each adapter owns its attribute type, and this walk is shared.
+    /// </summary>
+    internal static bool IsOnly(Type type, MethodInfo method, Type onlyAttribute)
+    {
+        if (method.IsDefined(onlyAttribute, true))
+        {
+            return true;
+        }
+
+        for (var around = (Type?)type; around is not null; around = around.DeclaringType)
+        {
+            if (around.IsDefined(onlyAttribute, true))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

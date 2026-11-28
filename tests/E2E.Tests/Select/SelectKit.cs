@@ -79,10 +79,8 @@ internal static class SelectKit
             Id = setup ? IdHelpers.SetupTestId(file, titlePath) : id,
             SerialId = decl.Serial is null ? null : file + "::serial::" + IdHelpers.EncodeTitle(decl.Serial),
             SerialRoot = decl.Serial is null ? null : new GroupNode(decl.Serial),
-            Mode =
-                decl.Only ? TestMode.Only
-                : decl.Skip ? TestMode.Skip
-                : TestMode.Normal,
+            Mode = decl.Skip ? TestMode.Skip : TestMode.Normal,
+            Focused = decl.Only,
             Options = new ResolvedTestOptions(
                 decl.Platforms,
                 decl.Requires,
