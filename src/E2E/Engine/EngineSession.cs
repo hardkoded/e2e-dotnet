@@ -215,8 +215,7 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
         IReadOnlyList<string> properties,
         OperationContext context,
         CancellationToken cancellationToken
-    ) =>
-        Guard("computed styles", cancellationToken, () =>
+    ) => Guard("computed styles", cancellationToken, () =>
         {
             RejectSuperseded(node);
             return _engine.ReadStyleAsync(node, properties, Stamp(context), cancellationToken);
@@ -302,7 +301,12 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
         CancellationToken cancellationToken
     ) =>
         Guard("locators (screen)", cancellationToken, async () =>
-            Mint(Visible(expression, await _engine.LocateAsync(expression, timeout, cancellationToken).ConfigureAwait(false)))
+            Mint(
+                Visible(
+                    expression,
+                    await _engine.LocateAsync(expression, timeout, cancellationToken).ConfigureAwait(false)
+                )
+            )
         );
 
     public Task<IReadOnlyList<SemanticNode>> LocateAsync(
@@ -315,7 +319,9 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
             Mint(
                 Visible(
                     expression,
-                    await _engine.LocateAsync(expression, timeout, Stamp(context), cancellationToken).ConfigureAwait(false)
+                    await _engine
+                        .LocateAsync(expression, timeout, Stamp(context), cancellationToken)
+                        .ConfigureAwait(false)
                 )
             )
         );
@@ -324,8 +330,10 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
     /// Upstream's top-level <c>visible</c> filter of <c>locate</c>: an engine answers <c>visible</c> inside scopes, filters, and indices, where
     /// only it can; a top-level query is held to the same predicate so a direct query never resolves to a node its own state calls hidden.
     /// </summary>
-    private static IReadOnlyList<SemanticNode> Visible(LocatorExpression expression, IReadOnlyList<SemanticNode> nodes) =>
-        expression.Visible ? nodes.Where(node => node.States?.Hidden != true).ToArray() : nodes;
+    private static IReadOnlyList<SemanticNode> Visible(
+        LocatorExpression expression,
+        IReadOnlyList<SemanticNode> nodes
+    ) => expression.Visible ? nodes.Where(node => node.States?.Hidden != true).ToArray() : nodes;
 
     /// <summary>
     /// Records the nodes one locate answered, newest last, as the resolution <see cref="ReadAsync"/> answers from (upstream's <c>located</c>
@@ -364,7 +372,11 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
     {
         lock (_locatedLock)
         {
-            if (_minted.TryGetValue(node, out _) && _located.TryGetValue(node.Ref, out var known) && !ReferenceEquals(known, node))
+            if (
+                _minted.TryGetValue(node, out _)
+                && _located.TryGetValue(node.Ref, out var known)
+                && !ReferenceEquals(known, node)
+            )
             {
                 throw Stale(node);
             }
@@ -378,7 +390,11 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
     /// Reads one located node from the resolution that minted it (upstream's <c>session.read</c>), failing with <c>NODE_STALE</c> when a
     /// later locate superseded it, which the locator engine treats as retryable.
     /// </summary>
-    internal Task<SemanticNode> ReadAsync(SemanticNode node, OperationContext context, CancellationToken cancellationToken)
+    internal Task<SemanticNode> ReadAsync(
+        SemanticNode node,
+        OperationContext context,
+        CancellationToken cancellationToken
+    )
     {
         if (cancellationToken.IsCancellationRequested)
         {
@@ -388,7 +404,10 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
         if (!_engine.CanLocate)
         {
             return Task.FromException<SemanticNode>(
-                new EngineException(EngineErrorCodes.UnsupportedCapability, "locators (screen) is not supported by this engine.")
+                new EngineException(
+                    EngineErrorCodes.UnsupportedCapability,
+                    "locators (screen) is not supported by this engine."
+                )
             );
         }
 
