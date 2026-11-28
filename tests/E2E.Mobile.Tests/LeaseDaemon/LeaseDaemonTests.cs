@@ -2,7 +2,11 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics;
+using System.Net;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using E2E.Mobile.Lease;
 
 namespace E2E.Mobile.Tests.LeaseDaemon;
@@ -182,5 +186,181 @@ public sealed class LeaseDaemonTests : IDisposable
             "agent-device stopped without a readable shutdown report; BrowserStack sessions may still be running",
             unreadable.Message
         );
+    }
+
+    private static readonly JsonObject BrowserStackScope = new()
+    {
+        ["leaseId"] = "lease-1",
+        ["tenant"] = "browserstack",
+        ["runId"] = "run-1",
+        ["leaseBackend"] = "ios-instance",
+        ["leaseProvider"] = "browserstack",
+    };
+
+    [Fact]
+    public void Accepts_an_unconfirmed_or_missing_lease_stop_report_when_leases_release_already_ended_the_session_while_still_rejecting_pending_or_unreadable_reports()
+    {
+        var unknown = Report(
+            new
+            {
+                stopped = true,
+                mode = "graceful",
+                providerReleases = new
+                {
+                    status = "unknown",
+                    released = Array.Empty<object>(),
+                    pending = (object?)null,
+                },
+                warnings = new[] { "The graceful shutdown report is unavailable." },
+            }
+        );
+        var ended = new StopDriverOptions(SessionEnded: true);
+
+        Mobile.Lease.LeaseDaemon.AssertSessionsEnded(Graceful([]), "l1", "BrowserStack", ended);
+        Mobile.Lease.LeaseDaemon.AssertSessionsEnded(NotRunning, "l1", "BrowserStack", ended);
+        Mobile.Lease.LeaseDaemon.AssertSessionsEnded(unknown, "l1", "BrowserStack", ended);
+        Assert.Equal(
+            "agent-device stopped without ending 1 BrowserStack session(s)",
+            Assert
+                .Throws<InvalidOperationException>(() =>
+                    Mobile.Lease.LeaseDaemon.AssertSessionsEnded(
+                        Graceful([], [new { leaseId = "l1" }]),
+                        "l1",
+                        "BrowserStack",
+                        ended
+                    )
+                )
+                .Message
+        );
+        Assert.Equal(
+            "agent-device could not confirm its BrowserStack sessions ended",
+            Assert
+                .Throws<InvalidOperationException>(() =>
+                    Mobile.Lease.LeaseDaemon.AssertSessionsEnded(
+                        Report(new { stopped = true }),
+                        "l1",
+                        "BrowserStack",
+                        ended
+                    )
+                )
+                .Message
+        );
+        Assert.Equal(
+            "agent-device stopped without a readable shutdown report; BrowserStack sessions may still be running",
+            Assert
+                .Throws<InvalidOperationException>(() =>
+                    Mobile.Lease.LeaseDaemon.AssertSessionsEnded("killed", "l1", "BrowserStack", ended)
+                )
+                .Message
+        );
+    }
+
+    [Fact]
+    public async Task Attaches_to_release_a_lease_without_spawning_a_daemon_when_none_is_running()
+    {
+        var emptyState = Path.Combine(_directory, "empty-state");
+
+        var error = await Assert.ThrowsAsync<AgentDeviceError>(() =>
+            new Mobile.Lease.LeaseDaemon().ReleaseLeaseAsync(
+                emptyState,
+                (JsonObject)BrowserStackScope.DeepClone(),
+                new CancellationTokenSource(TimeSpan.FromSeconds(10)).Token
+            )
+        );
+
+        Assert.Equal("daemon-not-running", error.Details?["reason"]);
+        Assert.False(File.Exists(Path.Combine(emptyState, "daemon.json")));
+    }
+
+    [Fact]
+    public async Task Rejects_when_leases_release_reports_provider_cleanup_warnings_even_if_released_is_true()
+    {
+        var state = Path.Combine(_directory, "warn-state");
+        Directory.CreateDirectory(state);
+        using var listener = new HttpListener();
+        var port = StartListener(listener);
+        File.WriteAllText(
+            Path.Combine(state, "daemon.json"),
+            new JsonObject
+            {
+                ["httpPort"] = port,
+                ["token"] = "t",
+                ["version"] = AgentDeviceVersion.Pinned,
+            }.ToJsonString()
+        );
+        var served = ServeAsync(
+            listener,
+            new JsonObject
+            {
+                ["released"] = true,
+                ["provider"] = new JsonObject
+                {
+                    ["provider"] = "browserstack",
+                    ["providerSessionId"] = "wd-1",
+                    ["warnings"] = new JsonArray(
+                        new JsonObject
+                        {
+                            ["code"] = "WEBDRIVER_SESSION_DELETE_FAILED",
+                            ["message"] = "HTTP 500 on DELETE /session/wd-1",
+                        }
+                    ),
+                },
+            }
+        );
+
+        var error = await Assert.ThrowsAsync<ProviderReleaseWarningError>(() =>
+            new Mobile.Lease.LeaseDaemon().ReleaseLeaseAsync(
+                state,
+                (JsonObject)BrowserStackScope.DeepClone(),
+                new CancellationTokenSource(TimeSpan.FromSeconds(10)).Token
+            )
+        );
+
+        Assert.Equal("WEBDRIVER_SESSION_DELETE_FAILED: HTTP 500 on DELETE /session/wd-1", error.Message);
+        listener.Stop();
+        await served;
+    }
+
+    private static int StartListener(HttpListener listener)
+    {
+        // Ask the OS for a free port, then hand it to the listener.
+        var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        probe.Start();
+        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
+        probe.Stop();
+        listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+        listener.Start();
+        return port;
+    }
+
+    /// <summary>A stand-in for the lease's daemon: answers <c>/health</c> and every RPC with <paramref name="data"/>.</summary>
+    private static async Task ServeAsync(HttpListener listener, JsonObject data)
+    {
+        while (listener.IsListening)
+        {
+            HttpListenerContext context;
+            try
+            {
+                context = await listener.GetContextAsync().ConfigureAwait(false);
+            }
+            catch (Exception cause) when (cause is HttpListenerException or ObjectDisposedException)
+            {
+                return;
+            }
+
+            var body =
+                context.Request.Url?.AbsolutePath == "/health"
+                    ? new JsonObject { ["ok"] = true, ["rpcProtocolVersion"] = AgentDeviceVersion.RpcProtocol }
+                    : new JsonObject
+                    {
+                        ["jsonrpc"] = "2.0",
+                        ["id"] = 1,
+                        ["result"] = new JsonObject { ["ok"] = true, ["data"] = data.DeepClone() },
+                    };
+            var bytes = Encoding.UTF8.GetBytes(body.ToJsonString());
+            context.Response.ContentType = "application/json";
+            await context.Response.OutputStream.WriteAsync(bytes).ConfigureAwait(false);
+            context.Response.Close();
+        }
     }
 }

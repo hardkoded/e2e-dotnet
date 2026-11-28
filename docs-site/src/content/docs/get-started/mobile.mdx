@@ -467,7 +467,7 @@ Set `E2E_MOBILE_PROVIDER=limrun` with `LIMRUN_API_KEY` to run on a hosted Limrun
 
 ### Example: a device cloud that agent-device supports
 
-A device cloud that agent-device itself speaks to needs no session API of your own. `AgentDeviceLeases` (`E2E.Mobile.Lease`) starts an agent-device daemon per worker slot with the credentials in the run's environment, allocates a lease (with `Selectors` when the caller names a device), keeps it alive while the run holds it, and on release fails unless agent-device confirms the session ended. `E2E.TestMu.Mobile` works this way for TestMu AI, and `E2E.BrowserStack` for [BrowserStack](/integrations/browserstack/). The leases are made from the `AgentDeviceLeaseOptions` of the cloud's name; `leasesFactory` is only there so a test can stand in for the service.
+A device cloud that agent-device itself speaks to needs no session API of your own. `AgentDeviceLeases` (`E2E.Mobile.Lease`) starts an agent-device daemon per worker slot with the credentials in the run's environment, allocates a lease (with `Selectors` when the caller names a device), keeps it alive while the run holds it, and on release ends the session through the daemon first, within a capped part of the cleanup budget, then stops the daemon, and fails unless agent-device confirms the session ended. The `DeviceReleaseContext` a provider's `ReleaseAsync` gets carries `Timeout`, the remaining cleanup budget when the release starts. `E2E.TestMu.Mobile` works this way for TestMu AI, and `E2E.BrowserStack` for [BrowserStack](/integrations/browserstack/). The leases are made from the `AgentDeviceLeaseOptions` of the cloud's name; `leasesFactory` is only there so a test can stand in for the service.
 
 ```csharp title="DeviceCloudProvider.cs"
 using E2E.Mobile;

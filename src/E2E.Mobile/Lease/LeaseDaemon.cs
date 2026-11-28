@@ -7,6 +7,13 @@ using System.Text.Json.Nodes;
 
 namespace E2E.Mobile.Lease;
 
+/// <summary>Options for <c>StopDriverAsync</c> and <c>AssertSessionsEnded</c> (upstream's <c>StopDriverOptions</c>).</summary>
+/// <param name="SessionEnded">True when <c>leases.release</c> already confirmed the daemon ended the lease's session.</param>
+internal sealed record StopDriverOptions(bool SessionEnded = false);
+
+/// <summary>Thrown when <c>leases.release</c> ran provider teardown and the cloud service rejected or warned on it (upstream's <c>ProviderReleaseWarningError</c>).</summary>
+internal sealed class ProviderReleaseWarningError(string message) : Exception(message);
+
 /// <summary>
 /// What a lease needs of the machine it runs on: the daemon beside it, its renewals, and its directory. A test swaps it for a fake.
 /// .NET-only: upstream's tests replace the functions of <c>daemon.ts</c> and <c>heartbeat.ts</c> by mocking their modules.
@@ -21,13 +28,20 @@ internal interface ILeaseHost
         CancellationToken cancellationToken
     );
 
+    /// <summary>
+    /// Releases <paramref name="scope"/> on an already running daemon without starting or replacing one, and returns whether the daemon
+    /// confirmed it removed the lease record without provider cleanup warnings (upstream's <c>releaseLease</c>).
+    /// </summary>
+    Task<bool> ReleaseLeaseAsync(string stateDirectory, JsonObject scope, CancellationToken cancellationToken);
+
     /// <summary>Stops the daemon, which ends its leases' sessions, and throws unless it confirms they ended.</summary>
     Task StopDriverAsync(
         string stateDirectory,
         IReadOnlyDictionary<string, string?> environment,
         string? leaseId,
         string label,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        StopDriverOptions? options = null
     );
 
     /// <summary>Starts renewing the lease; the function it returns stops that and waits for it.</summary>
@@ -75,6 +89,65 @@ internal sealed class LeaseDaemon : ILeaseHost
         }
     }
 
+    public async Task<bool> ReleaseLeaseAsync(
+        string stateDirectory,
+        JsonObject scope,
+        CancellationToken cancellationToken
+    )
+    {
+        // Attach-only with empty remote fields reaches only this lease's daemon and never spawns a replacement.
+        var settings = (JsonObject)scope.DeepClone();
+        settings["stateDir"] = stateDirectory;
+        var client = new DeviceClientConfig
+        {
+            Session = LeaseSessions.LeaseSession(stateDirectory),
+            Settings = settings,
+            DaemonBaseUrl = "",
+            DaemonAuthToken = "",
+            DaemonTransport = "auto",
+            DaemonLifecycle = "attach",
+        }.Connect();
+        var response =
+            await client
+                .CallAsync(DeviceMethods.LeasesRelease, new JsonObject(), cancellationToken)
+                .ConfigureAwait(false) as JsonObject;
+        var released = response?["released"] is JsonValue flag && flag.TryGetValue<bool>(out var value) && value;
+        var warnings = ReleaseWarnings(response?["provider"]);
+        if (warnings.Count > 0)
+        {
+            throw new ProviderReleaseWarningError(string.Join("; ", warnings));
+        }
+
+        return released;
+    }
+
+    private static List<string> ReleaseWarnings(JsonNode? provider)
+    {
+        var messages = new List<string>();
+        if (Field(provider, "warnings") is not JsonArray raw)
+        {
+            return messages;
+        }
+
+        foreach (var entry in raw)
+        {
+            if (Text(entry) is { Length: > 0 } plain)
+            {
+                messages.Add(plain);
+                continue;
+            }
+
+            if (Text(Field(entry, "message")) is not { Length: > 0 } message)
+            {
+                continue;
+            }
+
+            messages.Add(Text(Field(entry, "code")) is { Length: > 0 } code ? $"{code}: {message}" : message);
+        }
+
+        return messages;
+    }
+
     /// <summary>
     /// Stops the daemon, which releases its leases and so ends their sessions at the service, and throws unless it confirms they
     /// ended. <paramref name="leaseId"/> is the lease the daemon granted, when it granted one.
@@ -84,13 +157,14 @@ internal sealed class LeaseDaemon : ILeaseHost
         IReadOnlyDictionary<string, string?> environment,
         string? leaseId,
         string label,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        StopDriverOptions? options = null
     )
     {
         var report = await AgentDeviceDaemon
             .StopReportAsync(stateDirectory, environment, cancellationToken)
             .ConfigureAwait(false);
-        AssertSessionsEnded(report, leaseId, label);
+        AssertSessionsEnded(report, leaseId, label, options);
     }
 
     public Task<Func<Task>> StartHeartbeatAsync(
@@ -115,9 +189,15 @@ internal sealed class LeaseDaemon : ILeaseHost
     /// A granted lease also needs the report to list it as released. A daemon that is not running reports nothing pending
     /// (<c>mode: "not-running"</c>), and so does one started after the granting daemon died, while the session may still be open.
     /// Without <paramref name="leaseId"/>, before anything was granted, such a report means there is nothing to release.
+    /// Unless <see cref="StopDriverOptions.SessionEnded"/> confirms an earlier <c>leases.release</c> already ended the session.
     /// </para>
     /// </summary>
-    public static void AssertSessionsEnded(string stdout, string? leaseId, string label)
+    public static void AssertSessionsEnded(
+        string stdout,
+        string? leaseId,
+        string label,
+        StopDriverOptions? options = null
+    )
     {
         JsonNode? report;
         try
@@ -141,7 +221,12 @@ internal sealed class LeaseDaemon : ILeaseHost
             );
         }
 
-        if (Text(Field(releases, "status")) != "completed" || pending is null)
+        var sessionEnded = options?.SessionEnded == true;
+        var status = Text(Field(releases, "status"));
+        var reportComplete = status == "completed" && pending is not null;
+
+        // If leases.release already ended the session, unpatched Windows daemon stop may still lack a shutdown report (status: "unknown").
+        if (!reportComplete && !(sessionEnded && status == "unknown"))
         {
             var warnings = Field(data, "warnings") is JsonArray list
                 ? string.Join(' ', list.Select(Text).OfType<string>())
@@ -151,7 +236,7 @@ internal sealed class LeaseDaemon : ILeaseHost
             );
         }
 
-        if (leaseId is null)
+        if (leaseId is null || sessionEnded)
         {
             return;
         }

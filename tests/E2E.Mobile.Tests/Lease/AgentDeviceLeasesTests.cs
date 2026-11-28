@@ -5,6 +5,7 @@
 using System.Collections;
 using System.Text.Json.Nodes;
 using E2E.Mobile.Lease;
+using Microsoft.Extensions.Time.Testing;
 
 namespace E2E.Mobile.Tests.Lease;
 
@@ -24,14 +25,49 @@ public sealed class AgentDeviceLeasesTests : IDisposable
         RunId = "run-1",
         TargetName = "ios",
         Env = RunEnvironment,
+        Timeout = TimeSpan.FromSeconds(30),
         Log = _ => { },
     };
 
     private readonly FakeLeaseHost _host = new();
+    private readonly FakeTimeProvider _time = new();
 
     public void Dispose() => _host.Dispose();
 
-    private AgentDeviceLeases Leases() => new(Options, _host);
+    private AgentDeviceLeases Leases() => new(Options, _host, _time);
+
+    private static JsonObject Scope(string leaseId = "lease-1") =>
+        new()
+        {
+            ["tenant"] = "cloud",
+            ["runId"] = "run-1",
+            ["leaseId"] = leaseId,
+            ["leaseBackend"] = "android-instance",
+            ["leaseProvider"] = "cloud",
+        };
+
+    /// <summary>Upstream's <c>hangUntilAborted</c>: a lease release that never answers until its token is cancelled.</summary>
+    private static Func<CancellationToken, Task<bool>> HangUntilAborted(Action onCalled) =>
+        token =>
+        {
+            var source = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            onCalled();
+            token.Register(() => source.TrySetException(new OperationCanceledException(token)));
+            return source.Task;
+        };
+
+    /// <summary>Moves the fake clock in steps, letting what each step woke run before the next, as upstream's <c>advanceTimersByTimeAsync</c> does.</summary>
+    private async Task AdvanceAsync(TimeSpan by)
+    {
+        var step = TimeSpan.FromMilliseconds(500);
+        while (by > TimeSpan.Zero)
+        {
+            var next = by < step ? by : step;
+            _time.Advance(next);
+            by -= next;
+            await Task.Delay(2);
+        }
+    }
 
     private static AgentDeviceLeaseRequest Allocation(
         Func<string, CancellationToken, Task>? prepareHome = null,
@@ -138,6 +174,34 @@ public sealed class AgentDeviceLeasesTests : IDisposable
         );
         Assert.Same(_host.Starts[0].Env, stop.Env);
         Assert.Equal(1, _host.HeartbeatsStopped);
+        var release = Assert.Single(_host.Releases);
+        Assert.Equal(_host.Starts[0].Request.StateDirectory, release.StateDirectory);
+        Assert.Equal(Scope().ToJsonString(), release.Scope.ToJsonString());
+        Assert.True(stop.Options?.SessionEnded);
+    }
+
+    [Fact]
+    public async Task Gives_stopDriver_an_un_aborted_signal_during_acquire_cleanup_when_releaseLease_hangs_until_its_RPC_timeout()
+    {
+        var releaseCalled = new TaskCompletionSource();
+        _host.NextReleases.Enqueue(HangUntilAborted(() => releaseCalled.SetResult()));
+        var pending = Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Leases()
+                .AcquireAsync(
+                    Request(log: _ => throw new InvalidOperationException("log closed")),
+                    Allocation(),
+                    CancellationToken.None
+                )
+        );
+        await releaseCalled.Task;
+        await AdvanceAsync(TimeSpan.FromMilliseconds(11_999));
+        Assert.Empty(_host.Stops);
+        await AdvanceAsync(TimeSpan.FromMilliseconds(1));
+        var error = await pending;
+
+        Assert.Equal("log closed", error.Message);
+        var stop = Assert.Single(_host.Stops);
+        Assert.False(stop.Token.IsCancellationRequested);
     }
 
     [Fact]
@@ -241,11 +305,14 @@ public sealed class AgentDeviceLeasesTests : IDisposable
             Leases().AcquireAsync(Request(), Allocation(), cancelled.Token)
         );
 
+        var release = Assert.Single(_host.Releases);
+        Assert.Equal(Scope().ToJsonString(), release.Scope.ToJsonString());
         var stop = Assert.Single(_host.Stops);
         Assert.Equal(
             (_host.Starts[0].Request.StateDirectory, "lease-1", "Cloud"),
             (stop.StateDirectory, stop.LeaseId, stop.Label)
         );
+        Assert.True(stop.Options?.SessionEnded);
         Assert.Empty(_host.Heartbeats);
         Assert.False(Directory.Exists(_host.DirectoryOf()));
     }
@@ -281,6 +348,7 @@ public sealed class AgentDeviceLeasesTests : IDisposable
             (_host.Starts[0].Request.StateDirectory, (string?)null, "Cloud"),
             (stop.StateDirectory, stop.LeaseId, stop.Label)
         );
+        Assert.False(stop.Options?.SessionEnded);
         Assert.Empty(_host.Heartbeats);
 
         _host.NextStarts.Enqueue(_ => throw new InvalidOperationException("no capacity"));
@@ -322,16 +390,22 @@ public sealed class AgentDeviceLeasesTests : IDisposable
         await provider.ReleaseAsync(lease, ReleaseContext, token.Token);
 
         Assert.Equal(1, _host.HeartbeatsStopped);
+        var release = Assert.Single(_host.Releases);
+        Assert.Equal(_host.Starts[0].Request.StateDirectory, release.StateDirectory);
+        Assert.Equal(Scope().ToJsonString(), release.Scope.ToJsonString());
         var stop = Assert.Single(_host.Stops);
+        Assert.Equal(["release", "stop"], _host.Calls);
         Assert.Equal(
             (_host.Starts[0].Request.StateDirectory, "lease-1", "Cloud"),
             (stop.StateDirectory, stop.LeaseId, stop.Label)
         );
+        Assert.Equal(token.Token, stop.Token);
+        Assert.True(stop.Options?.SessionEnded);
         Assert.False(Directory.Exists(_host.DirectoryOf()));
     }
 
     [Fact]
-    public async Task Tries_a_release_again_after_one_failed()
+    public async Task Tries_a_release_again_after_one_failed_without_repeating_an_already_confirmed_RPC_lease_release()
     {
         var provider = Leases();
         var lease = await provider.AcquireAsync(Request(), Allocation(), CancellationToken.None);
@@ -343,7 +417,9 @@ public sealed class AgentDeviceLeasesTests : IDisposable
         await provider.ReleaseAsync(lease, ReleaseContext, CancellationToken.None);
 
         Assert.Equal("daemon busy", error.Message);
+        Assert.Single(_host.Releases);
         Assert.Equal(2, _host.Stops.Count);
+        Assert.True(_host.Stops[^1].Options?.SessionEnded);
     }
 
     [Fact]
@@ -378,6 +454,7 @@ public sealed class AgentDeviceLeasesTests : IDisposable
                 warnings = Array.Empty<string>(),
             }
         );
+        _host.Release = _ => Task.FromResult(false);
         _host.Stop = (leaseId, count) =>
         {
             Mobile.Lease.LeaseDaemon.AssertSessionsEnded(count == 1 ? forced : notRunning, leaseId, "Cloud");
@@ -414,6 +491,244 @@ public sealed class AgentDeviceLeasesTests : IDisposable
         );
         Assert.Equal(3, _host.Stops.Count);
         Assert.True(Directory.Exists(directory));
+    }
+
+    [Fact]
+    public async Task Caps_the_RPC_release_budget_so_a_hung_releaseLease_still_leaves_stopDriver_an_un_aborted_signal_while_honoring_outer_aborts()
+    {
+        var provider = Leases();
+        var lease = await provider.AcquireAsync(Request(), Allocation(), CancellationToken.None);
+        using var outer = new CancellationTokenSource();
+        var releaseCalled = new TaskCompletionSource();
+        _host.NextReleases.Enqueue(HangUntilAborted(() => releaseCalled.SetResult()));
+
+        var pending = provider.ReleaseAsync(lease, ReleaseContext, outer.Token);
+        await releaseCalled.Task;
+        await AdvanceAsync(TimeSpan.FromMilliseconds(11_999));
+        Assert.Empty(_host.Stops);
+        await AdvanceAsync(TimeSpan.FromMilliseconds(1));
+        await pending;
+
+        Assert.Single(_host.Releases);
+        var stop = Assert.Single(_host.Stops);
+        Assert.Equal(outer.Token, stop.Token);
+        Assert.False(stop.Token.IsCancellationRequested);
+
+        var second = await provider.AcquireAsync(Request(slot: 1), Allocation(), CancellationToken.None);
+        using var expiredOuter = new CancellationTokenSource();
+        var secondReleaseCalled = new TaskCompletionSource();
+        _host.NextReleases.Enqueue(HangUntilAborted(() => secondReleaseCalled.SetResult()));
+
+        var pendingExpired = provider.ReleaseAsync(second, ReleaseContext, expiredOuter.Token);
+        await secondReleaseCalled.Task;
+        await expiredOuter.CancelAsync();
+        await pendingExpired;
+
+        Assert.Equal(expiredOuter.Token, _host.Stops[^1].Token);
+        Assert.True(_host.Stops[^1].Token.IsCancellationRequested);
+
+        var shortLease = await provider.AcquireAsync(Request(slot: 2), Allocation(), CancellationToken.None);
+        using var budget20s = new CancellationTokenSource(TimeSpan.FromSeconds(20), _time);
+        var shortReleaseCalled = new TaskCompletionSource();
+        _host.NextReleases.Enqueue(HangUntilAborted(() => shortReleaseCalled.SetResult()));
+
+        var pending20s = provider.ReleaseAsync(shortLease, WithTimeout(TimeSpan.FromSeconds(20)), budget20s.Token);
+        await shortReleaseCalled.Task;
+
+        // 20 s minus the 15 s stop reserve gives the RPC 5 s.
+        await AdvanceAsync(TimeSpan.FromMilliseconds(4_999));
+        Assert.Equal(2, _host.Stops.Count);
+        await AdvanceAsync(TimeSpan.FromMilliseconds(1));
+        Assert.Equal(3, _host.Stops.Count);
+        await pending20s;
+
+        Assert.Equal(budget20s.Token, _host.Stops[^1].Token);
+        Assert.False(_host.Stops[^1].Token.IsCancellationRequested);
+
+        // When the RPC hits its 12 s cap and agent-device rejects with a generic `request canceled`, report the timeout duration instead.
+        var cappedLease = await provider.AcquireAsync(Request(slot: 9), Allocation(), CancellationToken.None);
+        var cappedCalled = new TaskCompletionSource();
+        _host.NextReleases.Enqueue(token =>
+        {
+            cappedCalled.SetResult();
+            var source = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            token.Register(() => source.TrySetException(new InvalidOperationException("request canceled")));
+            return source.Task;
+        });
+        _host.NextStops.Enqueue((_, _) => throw new InvalidOperationException("graceful shutdown report unavailable"));
+        var cappedPending = Assert.ThrowsAsync<AggregateException>(() =>
+            provider.ReleaseAsync(cappedLease, ReleaseContext, CancellationToken.None)
+        );
+        await cappedCalled.Task;
+        await AdvanceAsync(TimeSpan.FromSeconds(12));
+        var capped = await cappedPending;
+        Assert.StartsWith(
+            "Cloud lease release failed: Timed out after 12000 ms waiting for lease RPC release; graceful shutdown report unavailable",
+            capped.Message,
+            StringComparison.Ordinal
+        );
+
+        // Above 30 s, retain the 18 s stop reserve and grant the remaining budget (42 s at 60 s) to the RPC.
+        var largeBudgetLease = await provider.AcquireAsync(Request(slot: 10), Allocation(), CancellationToken.None);
+        var largeBudgetCalled = new TaskCompletionSource();
+        _host.NextReleases.Enqueue(HangUntilAborted(() => largeBudgetCalled.SetResult()));
+        var pending60s = provider.ReleaseAsync(
+            largeBudgetLease,
+            WithTimeout(TimeSpan.FromSeconds(60)),
+            CancellationToken.None
+        );
+        await largeBudgetCalled.Task;
+        await AdvanceAsync(TimeSpan.FromMilliseconds(41_999));
+        Assert.Equal(4, _host.Stops.Count);
+        await AdvanceAsync(TimeSpan.FromMilliseconds(1));
+        Assert.Equal(5, _host.Stops.Count);
+        await pending60s;
+
+        // Budgets with less than 5 s above the 15 s stop reserve, or none, skip the RPC.
+        // Upstream also passes NaN: a TimeSpan has no such value.
+        var slot = 3;
+        foreach (
+            var budget in new TimeSpan?[]
+            {
+                TimeSpan.FromMilliseconds(19_999),
+                TimeSpan.FromSeconds(16),
+                TimeSpan.FromSeconds(10),
+                TimeSpan.FromSeconds(5),
+                null,
+            }
+        )
+        {
+            var releasesBefore = _host.Releases.Count;
+            var stopsBefore = _host.Stops.Count;
+            var skippedLease = await provider.AcquireAsync(Request(slot: slot++), Allocation(), CancellationToken.None);
+            var index = _host.Starts.Count - 1;
+            using var outerSource = new CancellationTokenSource();
+
+            await provider.ReleaseAsync(skippedLease, ReleaseContext with { Timeout = budget }, outerSource.Token);
+
+            Assert.Equal(releasesBefore, _host.Releases.Count);
+            Assert.Equal(stopsBefore + 1, _host.Stops.Count);
+            var last = _host.Stops[^1];
+            Assert.Equal(
+                (_host.Starts[index].Request.StateDirectory, skippedLease.Id, "Cloud", outerSource.Token),
+                (last.StateDirectory, last.LeaseId, last.Label, last.Token)
+            );
+            Assert.False(last.Options?.SessionEnded);
+        }
+    }
+
+    private static DeviceReleaseContext WithTimeout(TimeSpan timeout) => ReleaseContext with { Timeout = timeout };
+
+    [Fact]
+    public async Task Gives_a_slow_POSIX_daemon_stop_9_s_10_5_s_enough_budget_under_10_s_and_20_s_cleanup_timeouts()
+    {
+        var provider = Leases();
+        var slot = 0;
+        foreach (
+            var (budget, stopDuration) in new[]
+            {
+                (TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(9)),
+                (TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(10.5)),
+            }
+        )
+        {
+            var lease = await provider.AcquireAsync(Request(slot: slot++), Allocation(), CancellationToken.None);
+            using var budgetSource = new CancellationTokenSource(budget, _time);
+            var daemonExited = false;
+            if (budget > TimeSpan.FromSeconds(15))
+            {
+                _host.NextReleases.Enqueue(HangUntilAborted(() => { }));
+            }
+
+            _host.NextStops.Enqueue(
+                async (_, _) =>
+                {
+                    var token = _host.Stops[^1].Token;
+                    await Task.Delay(stopDuration, _time, token);
+                    daemonExited = true;
+                }
+            );
+
+            var pendingSlowStop = provider.ReleaseAsync(lease, WithTimeout(budget), budgetSource.Token);
+            await AdvanceAsync(budget - TimeSpan.FromMilliseconds(1));
+
+            Assert.True(daemonExited);
+            await pendingSlowStop;
+        }
+    }
+
+    [Fact]
+    public async Task Falls_back_to_daemon_stop_confirmation_on_non_warning_RPC_errors_or_false_and_combines_both_errors_when_stop_fails()
+    {
+        var provider = Leases();
+        var first = await provider.AcquireAsync(Request(), Allocation(), CancellationToken.None);
+        _host.NextReleases.Enqueue(_ => Task.FromResult(false));
+        await provider.ReleaseAsync(first, ReleaseContext, CancellationToken.None);
+        Assert.False(_host.Stops[^1].Options?.SessionEnded);
+        Assert.Equal("lease-1", _host.Stops[^1].LeaseId);
+
+        var second = await provider.AcquireAsync(Request(slot: 1), Allocation(), CancellationToken.None);
+        _host.NextReleases.Enqueue(_ => throw new HttpRequestException("socket hang up"));
+        await provider.ReleaseAsync(second, ReleaseContext, CancellationToken.None);
+        Assert.False(_host.Stops[^1].Options?.SessionEnded);
+        Assert.Equal("lease-2", _host.Stops[^1].LeaseId);
+
+        var third = await provider.AcquireAsync(Request(slot: 2), Allocation(), CancellationToken.None);
+        _host.NextReleases.Enqueue(_ => throw new TimeoutException("Timed out waiting for lease RPC release"));
+        _host.NextStops.Enqueue((_, _) => throw new InvalidOperationException("graceful shutdown report unavailable"));
+        var combined = await Assert.ThrowsAsync<AggregateException>(() =>
+            provider.ReleaseAsync(third, ReleaseContext, CancellationToken.None)
+        );
+        Assert.StartsWith(
+            "Cloud lease release failed: Timed out waiting for lease RPC release; graceful shutdown report unavailable",
+            combined.Message,
+            StringComparison.Ordinal
+        );
+
+        _host.NextReleases.Enqueue(_ =>
+            throw new AgentDeviceError(
+                "COMMAND_FAILED",
+                "No daemon is running.",
+                new Dictionary<string, object?> { ["reason"] = "daemon-not-running" }
+            )
+        );
+        _host.NextStops.Enqueue(
+            (_, _) => throw new InvalidOperationException("agent-device found no daemon running for lease lease-3")
+        );
+        var daemonNotRunning = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            provider.ReleaseAsync(third, ReleaseContext, CancellationToken.None)
+        );
+        Assert.Equal("agent-device found no daemon running for lease lease-3", daemonNotRunning.Message);
+    }
+
+    [Fact]
+    public async Task Always_fails_on_provider_warning_rejections_even_when_daemon_stop_resolves_and_aggregates_with_stop_failures()
+    {
+        var provider = Leases();
+        var first = await provider.AcquireAsync(Request(), Allocation(), CancellationToken.None);
+        _host.NextReleases.Enqueue(_ =>
+            throw new ProviderReleaseWarningError("WEBDRIVER_SESSION_DELETE_FAILED: DELETE /session returned 500")
+        );
+        var warning = await Assert.ThrowsAsync<ProviderReleaseWarningError>(() =>
+            provider.ReleaseAsync(first, ReleaseContext, CancellationToken.None)
+        );
+        Assert.Equal("WEBDRIVER_SESSION_DELETE_FAILED: DELETE /session returned 500", warning.Message);
+        Assert.Single(_host.Stops);
+        Assert.False(_host.Stops[^1].Options?.SessionEnded);
+
+        var second = await provider.AcquireAsync(Request(slot: 1), Allocation(), CancellationToken.None);
+        _host.NextReleases.Enqueue(_ =>
+            throw new ProviderReleaseWarningError("WEBDRIVER_SESSION_DELETE_FAILED: DELETE /session returned 500")
+        );
+        _host.NextStops.Enqueue((_, _) => throw new InvalidOperationException("graceful shutdown report unavailable"));
+        var combined = await Assert.ThrowsAsync<AggregateException>(() =>
+            provider.ReleaseAsync(second, ReleaseContext, CancellationToken.None)
+        );
+        Assert.StartsWith(
+            "Cloud lease release failed: WEBDRIVER_SESSION_DELETE_FAILED: DELETE /session returned 500; graceful shutdown report unavailable",
+            combined.Message,
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]

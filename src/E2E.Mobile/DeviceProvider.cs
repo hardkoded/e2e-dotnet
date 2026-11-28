@@ -93,6 +93,9 @@ public sealed record DeviceReleaseContext
     /// <summary>The run's environment, the same acquire saw.</summary>
     public required IReadOnlyDictionary<string, string?> Env { get; init; }
 
+    /// <summary>Remaining cleanup budget when <c>ReleaseAsync</c> starts (upstream's <c>timeoutMs</c>).</summary>
+    public TimeSpan? Timeout { get; init; }
+
     public required Action<string> Log { get; init; }
 }
 
@@ -288,7 +291,13 @@ internal sealed class LeasedDevices(IDeviceProvider provider, MobilePlatform pla
                                     await provider
                                         .ReleaseAsync(
                                             lease,
-                                            ReleaseContext(info.RunId, info.TargetName, info.Env, info.Log),
+                                            ReleaseContext(
+                                                info.RunId,
+                                                info.TargetName,
+                                                info.Env,
+                                                info.Log,
+                                                E2EDefaults.CleanupTimeout
+                                            ),
                                             budget.Token
                                         )
                                         .ConfigureAwait(false);
@@ -366,7 +375,7 @@ internal sealed class LeasedDevices(IDeviceProvider provider, MobilePlatform pla
             return;
         }
 
-        var context = ReleaseContext(info.RunId, info.TargetName, info.Env, info.Log);
+        var context = ReleaseContext(info.RunId, info.TargetName, info.Env, info.Log, info.CleanupTimeout);
         await AllOrFirstFailureAsync(
                 leases.Select<DeviceLease, Func<Task<object?>>>(lease =>
                     async () =>
@@ -385,13 +394,15 @@ internal sealed class LeasedDevices(IDeviceProvider provider, MobilePlatform pla
         string runId,
         string targetName,
         IReadOnlyDictionary<string, string?> env,
-        Action<string> log
+        Action<string> log,
+        TimeSpan? timeout = null
     ) =>
         new()
         {
             RunId = runId,
             TargetName = targetName,
             Env = env,
+            Timeout = timeout,
             Log = line => log($"{provider.Name}: {line}"),
         };
 
