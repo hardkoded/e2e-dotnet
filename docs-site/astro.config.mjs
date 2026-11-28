@@ -124,7 +124,7 @@ export default defineConfig({
                         { label: "TesterArmy", slug: "migrate/testerarmy" },
                     ],
                 },
-                { label: "Integrations", items: [{ label: "Limrun", slug: "integrations/limrun" }, { label: "BrowserStack", slug: "integrations/browserstack" }, { label: "Pull request comments", slug: "integrations/github" }, { label: "GitLab CI/CD", slug: "integrations/gitlab" }, { label: "Vercel Previews", slug: "integrations/vercel-previews" }] },
+                { label: "Integrations", items: [{ label: "Limrun", slug: "integrations/limrun" }, { label: "BrowserStack", slug: "integrations/browserstack" }, { label: "Revyl", slug: "integrations/revyl" }, { label: "Pull request comments", slug: "integrations/github" }, { label: "GitLab CI/CD", slug: "integrations/gitlab" }, { label: "Vercel Previews", slug: "integrations/vercel-previews" }] },
                 {
                     label: "Reference",
                     items: [

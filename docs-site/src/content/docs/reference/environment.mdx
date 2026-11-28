@@ -169,6 +169,8 @@ See [Pull request comments](/integrations/github/).
 | `LOCALAPPDATA`, `XDG_CACHE_HOME` | `XDG_CACHE_HOME=~/.cache` | value | Where `e2e doctor` looks for Playwright's default browser cache (`%LOCALAPPDATA%\ms-playwright` on Windows, `$XDG_CACHE_HOME/ms-playwright` or `~/.cache/ms-playwright` on Linux, `~/Library/Caches/ms-playwright` on macOS) |
 | `KERNEL_API_KEY` | `KERNEL_API_KEY=<key>` | value | The API key `KernelProvider` creates browsers with. Unset, the browser lease fails |
 | `KERNEL_BASE_URL` | `KERNEL_BASE_URL=<url>` | value | Another Kernel API. Default `https://api.onkernel.com/`. .NET-only (the Kernel SDK upstream uses reads it) |
+| `REVYL_API_KEY` | `REVYL_API_KEY=<key>` | value | The API key `RevylBrowsers` starts web sessions with. Unset, the lease fails |
+| `REVYL_API_URL` | `REVYL_API_URL=<url>` | value | The Revyl backend `RevylBrowsers` starts web sessions on. Default `https://backend.revyl.ai` |
 | `LT_USERNAME`, `LT_ACCESS_KEY` | `LT_USERNAME=acme` | value | The TestMu AI username and access key `TestMuBrowsers` and the `E2E.TestMu.Mobile` provider lease with. With either unset, the lease fails |
 | `TESTMU_USERNAME`, `TESTMU_ACCESS_KEY` | `TESTMU_USERNAME=acme` | value | Aliases of `LT_USERNAME` and `LT_ACCESS_KEY`, used when those are unset. .NET-only |
 | `E2E_WEB_BROWSERS_<TARGET>_<digest>` | - | value | The web engine writes it in `PrepareAsync`; each worker reads it to find its leased browser. Don't set it by hand |

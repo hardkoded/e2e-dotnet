@@ -13,6 +13,7 @@ This repo is a community .NET port of [tester-army/e2e](https://github.com/teste
 | `src/E2E.Acp` | The ACP step executor (`AcpExecutor`), packed as `E2E.Acp` |
 | `src/E2E.Decision` | Decision-model support: the decide call, the step-budget accounting, the decision executor, and the OpenAI Decisions API model, packed as `E2E.Decision` |
 | `src/E2E.Kernel` | Kernel hosted browsers for `WebEngineOptions.Browser`, packed as `E2E.Kernel` |
+| `src/E2E.Revyl` | Revyl hosted Chrome for `WebEngineOptions.Browser`, packed as `E2E.Revyl` |
 | `src/E2E.Limrun` | Limrun hosted simulators and emulators for `MobileEngine`, packed as `E2E.Limrun` |
 | `src/E2E.BrowserStack` | BrowserStack App Automate real devices for `MobileEngine`, packed as `E2E.BrowserStack` |
 | `src/E2E.TestMu.Mobile` | TestMu AI real and virtual mobile devices for `MobileEngine`, driven through Appium, packed as `E2E.TestMu.Mobile`. No upstream counterpart |
@@ -32,6 +33,7 @@ This repo is a community .NET port of [tester-army/e2e](https://github.com/teste
 | `tests/E2E.Decision.Tests` | Tests of `src/E2E.Decision`. Ported from upstream's `packages/decision/tests`, plus .NET-only tests of the decide call and the OpenAI model. No network, no API key |
 | `tests/E2E.Acp.Tests` | Tests of `src/E2E.Acp` against a scripted fake ACP agent (`tests/E2E.Acp.Tests.Agent`, a console app). No network, no API key. The preset tests start the fake agent through a Node script, so they need Node on the `PATH`. Ported from upstream's `packages/acp/tests`, plus .NET-only tests of the JSON-RPC and MCP pieces |
 | `tests/E2E.Kernel.Tests` | Unit tests of `src/E2E.Kernel`, with a fake Kernel REST API. No browser, no API key. Ported from upstream's `packages/kernel/tests`, plus a few tests of the REST requests that are .NET-only |
+| `tests/E2E.Revyl.Tests` | Unit tests of `src/E2E.Revyl`, with a scripted Revyl API. No browser, no API key. Ported from upstream's `packages/revyl/tests/unit/web.test.ts` |
 | `tests/E2E.BrowserStack.Tests` | Unit tests of `src/E2E.BrowserStack`, with a fake App Automate API and fake leases. No device, no account. The live test is skipped without `BROWSERSTACK_*` variables |
 | `tests/E2E.Limrun.Tests` | Unit tests of `src/E2E.Limrun`, with a fake Limrun API and a scripted device client. No device, no API key |
 | `tests/E2E.TestMu.Mobile.Tests` | Unit tests of `src/E2E.TestMu.Mobile`, with a fake Appium hub. No device, no account, no key |
@@ -100,6 +102,6 @@ That needs the .NET 11 SDK. It runs DocFX metadata, then writes Markdown into `d
 
 ## Release
 
-Push a version tag such as `v0.1.0` (previews use `v0.1.0-preview.1`). `.github/workflows/publish.yml` packs `E2E`, `E2E.NUnit`, `E2E.XUnit.V3`, `E2E.TUnit`, `E2E.Cli`, `E2E.Mobile`, `E2E.Mobile.DevFlow`, `E2E.Mobile.NUnit`, `E2E.Mobile.XUnit.V3`, `E2E.Mobile.TUnit`, `E2E.Limrun`, `E2E.BrowserStack`, `E2E.Expo`, `E2E.GitHub`, `E2E.TestMu`, `E2E.Kernel`, `E2E.Acp`, and `E2E.Decision`, and pushes them to nuget.org with trusted publishing. The workflow runs no tests, so run the test projects before you push the tag. The policy is repository owner `hardkoded`, repository `e2e-dotnet`, workflow file `publish.yml`. The workflow has to be on the default branch before the tag is pushed.
+Push a version tag such as `v0.1.0` (previews use `v0.1.0-preview.1`). `.github/workflows/publish.yml` packs `E2E`, `E2E.NUnit`, `E2E.XUnit.V3`, `E2E.TUnit`, `E2E.Cli`, `E2E.Mobile`, `E2E.Mobile.DevFlow`, `E2E.Mobile.NUnit`, `E2E.Mobile.XUnit.V3`, `E2E.Mobile.TUnit`, `E2E.Limrun`, `E2E.BrowserStack`, `E2E.Expo`, `E2E.GitHub`, `E2E.TestMu`, `E2E.Kernel`, `E2E.Revyl`, `E2E.Acp`, and `E2E.Decision`, and pushes them to nuget.org with trusted publishing. The workflow runs no tests, so run the test projects before you push the tag. The policy is repository owner `hardkoded`, repository `e2e-dotnet`, workflow file `publish.yml`. The workflow has to be on the default branch before the tag is pushed.
 
 Docs are not published by the tag. Vercel publishes them on push to `main`. See [Documentation](#documentation).
