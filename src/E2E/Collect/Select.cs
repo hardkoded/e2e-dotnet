@@ -76,9 +76,6 @@ internal enum TagMode
     All,
 }
 
-/// <summary>One shard of a run split <paramref name="Total"/> ways, <paramref name="Index"/> counted from 1 (<c>--shard 2/3</c>; upstream's <c>Shard</c>).</summary>
-internal sealed record Shard(int Index, int Total);
-
 /// <summary>The flags a selection is made with (upstream's <c>SelectionFilters</c>).</summary>
 internal sealed record SelectionFilters
 {
@@ -101,10 +98,7 @@ internal sealed record SelectionFilters
     /// </summary>
     public IReadOnlySet<string>? LastFailed { get; init; }
 
-    /// <summary>The one shard of the selection to run, cut once every flag applied and before the test filters (<c>--shard</c>).</summary>
-    public Shard? Shard { get; init; }
-
-    /// <summary>Tests the filters left out, by test id. Only the pairs the shard would run are left out, and a serial group with a kept member stays whole.</summary>
+    /// <summary>Tests the filters left out, by test id. A serial group with a kept member stays whole.</summary>
     public IReadOnlyDictionary<string, TestExclusion>? Excluded { get; init; }
 
     public IReadOnlyList<string>? TargetIds { get; init; }
@@ -127,7 +121,6 @@ internal static class Selector
         public const string Grep = "title does not match --grep";
         public const string GrepInvert = "title matches --grep-invert";
         public const string LastFailed = "did not fail in the last run";
-        public const string Shard = "outside the shard";
     }
 
     /// <summary>At most this many file names are spelled out in a <c>NO_TESTS</c> message.</summary>
@@ -229,13 +222,10 @@ internal static class Selector
         }
 
         var withClosure = ApplySerialClosure(pairs);
-        var withShard = filters.Shard is null ? withClosure : ApplyShard(withClosure, filters.Shard);
 
-        // The test filters judged the pairs this shard runs, serial groups already whole, so what they left out is taken from those, and a
-        // group with a kept member comes back whole. The shard is cut before they decide, so shard machines agree on the cut whatever a filter answers.
         var withExclusions = filters.Excluded is null
-            ? withShard
-            : ApplySerialClosure(ApplyExclusions(withShard, filters.Excluded));
+            ? withClosure
+            : ApplySerialClosure(ApplyExclusions(withClosure, filters.Excluded));
         var withSessions = ApplySessionSelection(withExclusions, sessionProducers, collection.Uncollected);
 
         if (
@@ -380,7 +370,6 @@ internal static class Selector
             [FilteredReason.LastFailed] = filters.LastFailed is null
                 ? null
                 : FilteredReason.LastFailed + (filters.LastFailed.Count == 0 ? ", which had no failures" : ""),
-            [FilteredReason.Shard] = filters.Shard is null ? null : DescribeShard(filters.Shard, pairs),
         };
         foreach (var pair in pairs)
         {
@@ -420,16 +409,6 @@ internal static class Selector
 
         var summary = string.Join(", ", reasons.Select(item => $"{item.Ids.Count} {item.Reason}"));
         return $"{collection.Tests.Count} tests were collected but none is runnable: {summary}";
-    }
-
-    /// <summary>The shard that left nothing runnable, with what it was cut from: <c>fall outside shard 4/4 (3 tests split across 4 shards)</c>.</summary>
-    private static string DescribeShard(Shard shard, IReadOnlyList<TestTargetPair> pairs)
-    {
-        // Told after the cut, so the items are the running pairs and the ones the shard itself left out.
-        var items = ShardItems(pairs, pair =>
-            pair.Disposition == Disposition.Run || pair.Skip?.Reason == FilteredReason.Shard
-        ).Count;
-        return $"fall outside shard {shard.Index}/{shard.Total} ({items} {(items == 1 ? "test" : "tests")} split across {shard.Total} shards)";
     }
 
     /// <summary>The <c>file:line</c> positionals that named no test, each with the lines its file declares tests at; null when every named line found its test.</summary>
@@ -713,83 +692,6 @@ internal static class Selector
                     : pair;
             }),
         ];
-    }
-
-    /// <summary>
-    /// What a shard is cut from: the ordinary pairs <paramref name="included"/> (the runnable ones, at the cut), a serial group counting
-    /// once per target and agent so it is never split, in report order. The key doubles as the pair's item id (upstream's <c>shardItems</c>).
-    /// </summary>
-    private static List<string> ShardItems(
-        IReadOnlyList<TestTargetPair> pairs,
-        Func<TestTargetPair, bool>? included = null
-    )
-    {
-        included ??= pair => pair.Disposition == Disposition.Run;
-        var items = new List<string>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var pair in pairs)
-        {
-            if (pair.Test.Kind != TestKind.Test || !included(pair))
-            {
-                continue;
-            }
-
-            var item = ShardItem(pair);
-            if (seen.Add(item))
-            {
-                items.Add(item);
-            }
-        }
-
-        return items;
-    }
-
-    private static string ShardItem(TestTargetPair pair) =>
-        $"{pair.Target.Name}::{pair.Agent}::{pair.Test.SerialId ?? pair.Test.Id}";
-
-    /// <summary>
-    /// Keeps the shard's contiguous slice of the items and leaves the rest unselected. Contiguous rather than dealt round-robin so a
-    /// shard's tests come from as few files as possible; the slices differ in size by at most one item, the first shards taking the
-    /// remainder. Applied after every flag and the serial closure, before the test filters' exclusions and before the setup tests are
-    /// chosen. A skipped test is not an item: the shard holding the item before it in report order reports it, the first shard when none
-    /// comes before, so the shards together report it once (upstream's <c>applyShard</c>).
-    /// </summary>
-    private static List<TestTargetPair> ApplyShard(IReadOnlyList<TestTargetPair> pairs, Shard shard)
-    {
-        var items = ShardItems(pairs);
-        var size = items.Count / shard.Total;
-        var remainder = items.Count % shard.Total;
-        var from = ((shard.Index - 1) * size) + Math.Min(shard.Index - 1, remainder);
-        var to = from + size + (shard.Index - 1 < remainder ? 1 : 0);
-        var kept = new HashSet<string>(items.Skip(from).Take(to - from), StringComparer.Ordinal);
-        var previousKept = shard.Index == 1;
-        var result = new List<TestTargetPair>(pairs.Count);
-        foreach (var pair in pairs)
-        {
-            if (pair.Test.Kind != TestKind.Test || pair.Disposition == Disposition.Filtered)
-            {
-                result.Add(pair);
-            }
-            else if (pair.Disposition == Disposition.Skip)
-            {
-                result.Add(previousKept ? pair : pair with { Disposition = Disposition.Filtered });
-            }
-            else
-            {
-                previousKept = kept.Contains(ShardItem(pair));
-                result.Add(
-                    previousKept
-                        ? pair
-                        : pair with
-                        {
-                            Disposition = Disposition.Filtered,
-                            Skip = new SkipInfo("filtered", FilteredReason.Shard),
-                        }
-                );
-            }
-        }
-
-        return result;
     }
 
     private static List<TestTargetPair> ApplySessionSelection(
