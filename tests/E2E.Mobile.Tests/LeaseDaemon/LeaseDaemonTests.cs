@@ -323,23 +323,14 @@ public sealed class LeaseDaemonTests : IDisposable
 
     private static int StartListener(HttpListener listener)
     {
-        for (var attempt = 0; attempt < 20; attempt++)
-        {
-            var port = Random.Shared.Next(20_000, 60_000);
-            listener.Prefixes.Clear();
-            listener.Prefixes.Add($"http://127.0.0.1:{port}/");
-            try
-            {
-                listener.Start();
-                return port;
-            }
-            catch (HttpListenerException)
-            {
-                // Taken: try another.
-            }
-        }
-
-        throw new InvalidOperationException("no free port");
+        // Ask the OS for a free port, then hand it to the listener.
+        var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        probe.Start();
+        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
+        probe.Stop();
+        listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+        listener.Start();
+        return port;
     }
 
     /// <summary>A stand-in for the lease's daemon: answers <c>/health</c> and every RPC with <paramref name="data"/>.</summary>
