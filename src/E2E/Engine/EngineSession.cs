@@ -22,6 +22,9 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
     private readonly string _runId;
     private readonly string _attemptId;
     private readonly string _engineName;
+    private readonly Lock _locatedLock = new();
+    private readonly OrderedDictionary<string, SemanticNode> _located = new(StringComparer.Ordinal);
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<SemanticNode, object> _minted = new();
 
     private EngineSession(IEngineSession engine, string runId, string attemptId, string engineName)
     {
@@ -178,6 +181,7 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
         Guard("actions", cancellationToken, () =>
         {
             RequireKeyOf(action);
+            RejectSuperseded(node);
             return _engine.PerformAsync(node, action, cancellationToken);
         });
 
@@ -189,6 +193,7 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
     ) => Guard("actions", cancellationToken, () =>
         {
             RequireKeyOf(action);
+            RejectSuperseded(node);
             return _engine.PerformAsync(node, action, Stamp(context), cancellationToken);
         });
 
@@ -210,10 +215,11 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
         IReadOnlyList<string> properties,
         OperationContext context,
         CancellationToken cancellationToken
-    ) =>
-        Guard("computed styles", cancellationToken, () =>
-            _engine.ReadStyleAsync(node, properties, Stamp(context), cancellationToken)
-        );
+    ) => Guard("computed styles", cancellationToken, () =>
+        {
+            RejectSuperseded(node);
+            return _engine.ReadStyleAsync(node, properties, Stamp(context), cancellationToken);
+        });
 
     public bool MeasuresViewport => _engine.MeasuresViewport;
 
@@ -228,8 +234,10 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
     ) =>
         CheckIntersection(
             await Guard("viewport geometry (toBeInViewport)", cancellationToken, () =>
-                    _engine.ViewportIntersectionAsync(node, Stamp(context), cancellationToken)
-                )
+                {
+                    RejectSuperseded(node);
+                    return _engine.ViewportIntersectionAsync(node, Stamp(context), cancellationToken);
+                })
                 .ConfigureAwait(false),
             _engineName
         );
@@ -292,8 +300,13 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
         TimeSpan timeout,
         CancellationToken cancellationToken
     ) =>
-        Guard("locators (screen)", cancellationToken, () =>
-            _engine.LocateAsync(expression, timeout, cancellationToken)
+        Guard("locators (screen)", cancellationToken, async () =>
+            Mint(
+                Visible(
+                    expression,
+                    await _engine.LocateAsync(expression, timeout, cancellationToken).ConfigureAwait(false)
+                )
+            )
         );
 
     public Task<IReadOnlyList<SemanticNode>> LocateAsync(
@@ -302,9 +315,109 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
         OperationContext context,
         CancellationToken cancellationToken
     ) =>
-        Guard("locators (screen)", cancellationToken, () =>
-            _engine.LocateAsync(expression, timeout, Stamp(context), cancellationToken)
+        Guard("locators (screen)", cancellationToken, async () =>
+            Mint(
+                Visible(
+                    expression,
+                    await _engine
+                        .LocateAsync(expression, timeout, Stamp(context), cancellationToken)
+                        .ConfigureAwait(false)
+                )
+            )
         );
+
+    /// <summary>
+    /// Upstream's top-level <c>visible</c> filter of <c>locate</c>: an engine answers <c>visible</c> inside scopes, filters, and indices, where
+    /// only it can; a top-level query is held to the same predicate so a direct query never resolves to a node its own state calls hidden.
+    /// </summary>
+    private static IReadOnlyList<SemanticNode> Visible(
+        LocatorExpression expression,
+        IReadOnlyList<SemanticNode> nodes
+    ) => expression.Visible ? nodes.Where(node => node.States?.Hidden != true).ToArray() : nodes;
+
+    /// <summary>
+    /// Records the nodes one locate answered, newest last, as the resolution <see cref="ReadAsync"/> answers from (upstream's <c>located</c>
+    /// map). A node's revision upstream is the instance here: a node of an older locate is no longer the one held under its id.
+    /// </summary>
+    private IReadOnlyList<SemanticNode> Mint(IReadOnlyList<SemanticNode> nodes)
+    {
+        lock (_locatedLock)
+        {
+            var thisLocate = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var node in nodes)
+            {
+                // A ref a locate names twice stays the first node, so the node the caller got first is not superseded by its own locate.
+                if (!thisLocate.Add(node.Ref))
+                {
+                    continue;
+                }
+
+                _located.Remove(node.Ref);
+                _located[node.Ref] = node;
+                _minted.AddOrUpdate(node, node);
+            }
+
+            var keep = Math.Max(EngineSessions.MaxLocatedRefs, nodes.Count);
+            while (_located.Count > keep)
+            {
+                _located.RemoveAt(0);
+            }
+        }
+
+        return nodes;
+    }
+
+    /// <summary>Upstream's <c>rejectSupersededLocate</c>: a located node that a later locate replaced never reaches the engine.</summary>
+    private void RejectSuperseded(SemanticNode node)
+    {
+        lock (_locatedLock)
+        {
+            if (
+                _minted.TryGetValue(node, out _)
+                && _located.TryGetValue(node.Ref, out var known)
+                && !ReferenceEquals(known, node)
+            )
+            {
+                throw Stale(node);
+            }
+        }
+    }
+
+    private static EngineException Stale(SemanticNode node) =>
+        new(EngineErrorCodes.NodeStale, $"node {node.Ref} is stale; re-resolve", retryable: true);
+
+    /// <summary>
+    /// Reads one located node from the resolution that minted it (upstream's <c>session.read</c>), failing with <c>NODE_STALE</c> when a
+    /// later locate superseded it, which the locator engine treats as retryable.
+    /// </summary>
+    internal Task<SemanticNode> ReadAsync(
+        SemanticNode node,
+        OperationContext context,
+        CancellationToken cancellationToken
+    )
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<SemanticNode>(cancellationToken);
+        }
+
+        if (!_engine.CanLocate)
+        {
+            return Task.FromException<SemanticNode>(
+                new EngineException(
+                    EngineErrorCodes.UnsupportedCapability,
+                    "locators (screen) is not supported by this engine."
+                )
+            );
+        }
+
+        lock (_locatedLock)
+        {
+            return _located.TryGetValue(node.Ref, out var known) && ReferenceEquals(known, node)
+                ? Task.FromResult(known)
+                : Task.FromException<SemanticNode>(Stale(node));
+        }
+    }
 
     public Task SwipeAsync(ScrollDirection direction, CancellationToken cancellationToken) =>
         Guard("actions", cancellationToken, () => _engine.SwipeAsync(direction, cancellationToken));
