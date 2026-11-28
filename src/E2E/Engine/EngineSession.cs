@@ -302,7 +302,7 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
         CancellationToken cancellationToken
     ) =>
         Guard("locators (screen)", cancellationToken, async () =>
-            Mint(await _engine.LocateAsync(expression, timeout, cancellationToken).ConfigureAwait(false))
+            Mint(Visible(expression, await _engine.LocateAsync(expression, timeout, cancellationToken).ConfigureAwait(false)))
         );
 
     public Task<IReadOnlyList<SemanticNode>> LocateAsync(
@@ -312,13 +312,20 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
         CancellationToken cancellationToken
     ) =>
         Guard("locators (screen)", cancellationToken, async () =>
-            Mint(await _engine.LocateAsync(expression, timeout, Stamp(context), cancellationToken).ConfigureAwait(false))
+            Mint(
+                Visible(
+                    expression,
+                    await _engine.LocateAsync(expression, timeout, Stamp(context), cancellationToken).ConfigureAwait(false)
+                )
+            )
         );
 
     /// <summary>
-    /// Upstream's <c>MAX_LOCATED_REFS</c> (<c>engine/session.ts</c>): the located nodes the adapter keeps for <c>read(ref)</c>.
+    /// Upstream's top-level <c>visible</c> filter of <c>locate</c>: an engine answers <c>visible</c> inside scopes, filters, and indices, where
+    /// only it can; a top-level query is held to the same predicate so a direct query never resolves to a node its own state calls hidden.
     /// </summary>
-    private const int MaxLocatedRefs = 2048;
+    private static IReadOnlyList<SemanticNode> Visible(LocatorExpression expression, IReadOnlyList<SemanticNode> nodes) =>
+        expression.Visible ? nodes.Where(node => node.States?.Hidden != true).ToArray() : nodes;
 
     /// <summary>
     /// Records the nodes one locate answered, newest last, as the resolution <see cref="ReadAsync"/> answers from (upstream's <c>located</c>
@@ -328,14 +335,21 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
     {
         lock (_locatedLock)
         {
+            var thisLocate = new HashSet<string>(StringComparer.Ordinal);
             foreach (var node in nodes)
             {
+                // A ref a locate names twice stays the first node, so the node the caller got first is not superseded by its own locate.
+                if (!thisLocate.Add(node.Ref))
+                {
+                    continue;
+                }
+
                 _located.Remove(node.Ref);
                 _located[node.Ref] = node;
                 _minted.AddOrUpdate(node, node);
             }
 
-            var keep = Math.Max(MaxLocatedRefs, nodes.Count);
+            var keep = Math.Max(EngineSessions.MaxLocatedRefs, nodes.Count);
             while (_located.Count > keep)
             {
                 _located.RemoveAt(0);
@@ -366,17 +380,23 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
     /// </summary>
     internal Task<SemanticNode> ReadAsync(SemanticNode node, OperationContext context, CancellationToken cancellationToken)
     {
-        cancellationToken.ThrowIfCancellationRequested();
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<SemanticNode>(cancellationToken);
+        }
+
         if (!_engine.CanLocate)
         {
-            throw new EngineException(EngineErrorCodes.UnsupportedCapability, "locators (screen) is not supported by this engine.");
+            return Task.FromException<SemanticNode>(
+                new EngineException(EngineErrorCodes.UnsupportedCapability, "locators (screen) is not supported by this engine.")
+            );
         }
 
         lock (_locatedLock)
         {
             return _located.TryGetValue(node.Ref, out var known) && ReferenceEquals(known, node)
                 ? Task.FromResult(known)
-                : throw Stale(node);
+                : Task.FromException<SemanticNode>(Stale(node));
         }
     }
 
