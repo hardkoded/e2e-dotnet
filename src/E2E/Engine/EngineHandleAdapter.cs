@@ -135,8 +135,8 @@ public static class EngineHandleAdapter
                 ? new ObservationPixels(
                     pixels.Png,
                     "image/png",
-                    observation.Viewport?.Width ?? 0,
-                    observation.Viewport?.Height ?? 0,
+                    (int)Math.Round((observation.Viewport?.Width ?? 0) * pixels.Scale),
+                    (int)Math.Round((observation.Viewport?.Height ?? 0) * pixels.Scale),
                     pixels.Scale
                 )
                 : null,
@@ -182,7 +182,7 @@ public static class EngineHandleAdapter
     private sealed class AttemptHolder(IEngine engine, EngineAppInfo? app)
     {
         private readonly ConcurrentDictionary<string, SemanticNode> _nodes = new(StringComparer.Ordinal);
-        private EngineAttemptContext? _context;
+        private readonly Queue<string> _locatedOrder = new();
         private Task? _disposal;
         private int _generation;
         private int _observationGeneration;
@@ -191,8 +191,16 @@ public static class EngineHandleAdapter
 
         internal async Task StartAttemptAsync(EngineAttemptContext context)
         {
-            _context = context;
+            if (Session is not null || _disposal is not null)
+            {
+                throw new EngineException(
+                    "ENGINE_FAILURE",
+                    "the previous attempt of this engine has not ended; it cannot start another."
+                );
+            }
+
             _nodes.Clear();
+            _locatedOrder.Clear();
             _observationGeneration = 0;
             Session = await engine
                 .StartAsync(
@@ -211,6 +219,7 @@ public static class EngineHandleAdapter
                         AppLog = context.AppLog,
                         Navigation = context.Navigation,
                         Environment = context.Environment,
+                        // A screen the engine reports for the trace is display-only: its refs are never kept, so none can be acted on.
                         Screen = context.Screen is { } screen
                             ? observation => screen(ToSnapshot(observation, Qualify(NextGeneration())))
                             : null,
@@ -234,8 +243,10 @@ public static class EngineHandleAdapter
             // The disposal is bounded by the cleanup budget the host hands over. When it runs past it the session stays owned until it
             // finishes, so a restart cannot reuse the engine under a disposal still running.
             _disposal ??= session.DisposeAsync().AsTask();
-            var finished = await Task.WhenAny(_disposal, Task.Delay(context.Timeout, context.Signal))
+            using var budget = CancellationTokenSource.CreateLinkedTokenSource(context.Signal);
+            var finished = await Task.WhenAny(_disposal, Task.Delay(context.Timeout, budget.Token))
                 .ConfigureAwait(false);
+            budget.Cancel();
             if (finished != _disposal)
             {
                 throw new EngineException(
@@ -285,7 +296,7 @@ public static class EngineHandleAdapter
             }
 
             var generation = NextGeneration();
-            return [.. matches.Select(node => ToNode(node, found => Keep(generation, found)))];
+            return [.. matches.Select(node => ToNode(node, found => KeepLocated(generation, found)))];
         }
 
         internal Task PerformAsync(NodeRef reference, LocatorAction action, OperationContext operation)
@@ -338,6 +349,22 @@ public static class EngineHandleAdapter
         {
             var id = generation + "." + node.Ref;
             _nodes[id] = node;
+            return id;
+        }
+
+        // Located refs outlive an observation, as upstream's do, but only the newest MaxLocatedRefs stay, so a polling wait cannot grow the map.
+        private string KeepLocated(int generation, SemanticNode node)
+        {
+            var id = Keep(generation, node);
+            lock (_locatedOrder)
+            {
+                _locatedOrder.Enqueue(id);
+                while (_locatedOrder.Count > EngineSessions.MaxLocatedRefs)
+                {
+                    _nodes.TryRemove(_locatedOrder.Dequeue(), out _);
+                }
+            }
+
             return id;
         }
 
