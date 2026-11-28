@@ -2,6 +2,10 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using E2E.Cli.Mcp;
+
 namespace E2E.NUnit.Tests.McpTestRun;
 
 /// <summary>
@@ -20,7 +24,8 @@ namespace E2E.NUnit.Tests.McpTestRun;
 /// 5 s timeout (upstream's is 1 s, and the port's clock starts before the engine launches, so the first page must open inside it). It checks the
 /// <c>TEST_TIMEOUT</c> failure, the step count, and the screen the session observes after its body timed out, but not the opening text; NUnit awaits the body, so the outcome
 /// lands after it, and not at the timeout. "runs the test files as they are now when the session opens again" is <c>Partial_</c>: it loads the test assembly twice through
-/// <c>SessionTests.Load</c> and checks the second load is a new one, not the server's open twice (an assembly loads once per server; hardkoded/e2e-dotnet#1411).
+/// <c>SessionTests.Load</c> and checks the second load is a new one, not the server's open twice (an assembly loads once per server; hardkoded/e2e-dotnet#1411). It also checks, through <see cref="SessionHost"/> in process, the
+/// <c>test_lines</c> of the session it opens: the draft that continues the test, its tool description, and the draft of a fresh session (hardkoded/e2e-dotnet#2331); the test is not rewritten between opens, so the rewritten-file half stays as the assembly check.
 /// Not ported, with the issue that extracts what each needs:
 /// "records a session's agent steps for the next session and for e2e run" (describe 'the replay cache'; ported in part as `TheReplayCacheTests`, which lacks the `e2e run` half until the run seam of #1336),
 /// the two <c>test.fail</c> <c>it</c>s ("tells a test that
@@ -376,8 +381,11 @@ public sealed class OpenSessionTestOverE2eMcpTests
     }
 
     [Test]
-    public void Partial_Runs_the_test_files_as_they_are_now_when_the_session_opens_again()
+    [NonParallelizable]
+    public async Task Partial_Runs_the_test_files_as_they_are_now_when_the_session_opens_again()
     {
+        await CheckTestLinesAsync();
+
         // The test assembly is collected again on every open, from the bytes on disk now: a rebuilt test replaces the file even while a session holds the old one.
         var directory = Path.Combine(Path.GetTempPath(), "e2e-reload-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -403,6 +411,80 @@ public sealed class OpenSessionTestOverE2eMcpTests
             Directory.Delete(directory, recursive: true);
         }
     }
+
+    /// <summary>
+    /// The second half of "runs the test files as they are now when the session opens again": test lines carry on from the test
+    /// by the ids on the screen it stopped on, and a fresh session drafts tests of its own. The port's test is not rewritten between opens.
+    /// </summary>
+    private static async Task CheckTestLinesAsync()
+    {
+        var dir = Directory.CreateTempSubdirectory("e2e-test-lines-").FullName;
+        var name = typeof(ResumedCounterFixture).FullName + "." + nameof(ResumedCounterFixture.Counts);
+        using var sessions = SessionsSideBySideTests.Host(dir);
+        try
+        {
+            var opened = await sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions { Test = name });
+            Assert.That(opened, Does.StartWith("Test \"" + name + "\" ended without failing"));
+            var id = SessionId(opened);
+            var screen = Text(await sessions.CallAsync(id, "observe", null, CancellationToken.None));
+            Assert.That(screen, Does.Contain("Count"));
+            var increment = Regex
+                .Match(screen, @"#([a-z]\d+) button ""Increment""", RegexOptions.None, TimeSpan.FromSeconds(5))
+                .Groups[1]
+                .Value;
+            Assert.That(increment, Is.Not.Empty, screen);
+
+            // Test lines carry on from the test, by the ids on the screen it stopped on; the test's own steps print none.
+            var tapped = Text(
+                await sessions.CallAsync(
+                    id,
+                    "tap",
+                    JsonDocument.Parse($$"""{ "target": "{{increment}}" }""").RootElement,
+                    CancellationToken.None
+                )
+            );
+            Assert.That(
+                tapped.Split('\n')[1],
+                Is.EqualTo("Test line: await Screen.GetByRole(\"button\", \"Increment\").TapAsync();"),
+                tapped
+            );
+            var drafted = Text(await sessions.CallAsync(id, "test_lines", null, CancellationToken.None));
+            var continuation = sessions.Catalog(id, "test_lines");
+            await sessions.CloseAsync("done", id);
+            Assert.That(
+                drafted,
+                Does.Contain(
+                    "stopped, in order (1 lines):\n\nawait Screen.GetByRole(\"button\", \"Increment\").TapAsync();\n\nPut them in that test where it stopped"
+                )
+            );
+            Assert.That(drafted, Does.Contain(name));
+            Assert.That(continuation, Does.Contain("Use these lines to continue the existing test"));
+            Assert.That(continuation, Does.Not.Match("(?i)split the draft into tests"));
+
+            var recording = SessionId(await sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions()));
+            var draftTool = sessions.Catalog(recording, "test_lines");
+            var freshDraft = Text(await sessions.CallAsync(recording, "test_lines", null, CancellationToken.None));
+            await sessions.CloseAsync("done", recording);
+            Assert.That(draftTool, Does.Contain("Split the draft into tests, one behavior each"));
+            Assert.That(draftTool, Does.Not.Contain("continue the existing test"));
+            Assert.That(freshDraft, Does.Contain("Split these lines into tests, one behavior each"));
+            Assert.That(freshDraft, Does.Not.Contain("Agent.ActAsync"));
+        }
+        finally
+        {
+            await sessions.CloseAllAsync("done");
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    private static string SessionId(string opened) =>
+        Regex.Match(opened, @"Session (\S+) open", RegexOptions.None, TimeSpan.FromSeconds(5)).Groups[1].Value;
+
+    private static string Text(ModelContextProtocol.Protocol.CallToolResult result) =>
+        string.Join(
+            '\n',
+            result.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Select(part => part.Text)
+        );
 
     [Test]
     public void Selects_a_test_by_file_and_line_and_refuses_a_line_inside_its_body()
@@ -832,4 +914,22 @@ public sealed class MarkedHooksFixture : E2ETest
     [Test]
     [Property("E2E.Fail", "the database gap")]
     public async Task Needs_the_database() => await App.OpenAsync("/");
+}
+
+/// <summary>The test <see cref="OpenSessionTestOverE2eMcpTests"/> resumes: it stops on a screen with an Increment button.</summary>
+[Explicit("Run by OpenSessionTestOverE2eMcpTests")]
+public sealed class ResumedCounterFixture : E2ETest
+{
+    private static readonly E2EConfig FixtureConfig = E2EConfig.Parse(
+        """{ "cache": { "mode": "off" } }""",
+        Path.GetTempPath(),
+        _ => null
+    );
+
+    protected override E2EConfig Config => FixtureConfig;
+
+    protected override string? BaseUrl => E2E.Playground.Testbed.Url;
+
+    [Test]
+    public async Task Counts() => await App.OpenAsync("/speed");
 }
