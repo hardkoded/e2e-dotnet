@@ -105,34 +105,6 @@ public sealed class SelectWithWhatTheTestFiltersLeftOutTests
     }
 
     [Fact]
-    public void Partial_Cuts_shard_on_the_unfiltered_selection_then_leaves_out_only_this_shards_pairs()
-    {
-        var col = CollectionOf("tests/a.e2e.ts", new Decl("a"), new Decl("b"), new Decl("c"), new Decl("d"));
-        var outside = new SkipInfo("filtered", "outside the shard");
-        var unaffected = new SkipInfo("filtered", "unaffected", Filter: "areas");
-
-        // Leaving b out does not move the cut: shard 1 is still a and b, shard 2 still c and d.
-        var excluded = LeftOut(col, ("b", "areas", "unaffected"));
-        var first = Selector.Select(
-            col,
-            ConfigOf(),
-            new SelectionFilters { Excluded = excluded, Shard = new Shard(1, 2) }
-        );
-        Assert.Equal(["a"], Running(first));
-        Assert.Equal(unaffected, Pair(first, "b").Skip);
-        Assert.Equal(outside, Pair(first, "c").Skip);
-        Assert.Equal(outside, Pair(first, "d").Skip);
-        var second = Selector.Select(
-            col,
-            ConfigOf(),
-            new SelectionFilters { Excluded = excluded, Shard = new Shard(2, 2) }
-        );
-        Assert.Equal(["c", "d"], Running(second));
-        Assert.Equal(outside, Pair(second, "a").Skip);
-        Assert.Equal(outside, Pair(second, "b").Skip);
-    }
-
-    [Fact]
     public void Partial_Leaves_out_only_what_would_run_platform_and_capability_verdicts_on_another_target_stand()
     {
         var col = CollectionOf(

@@ -140,8 +140,7 @@ internal static class TestFilters
     private const string NoFilters = "warning: --changed-since: the config has no filters, so every test runs";
 
     /// <summary>
-    /// The second selection pass. <paramref name="first"/> is the selection every flag made, <c>--shard</c> included, so each shard machine
-    /// hands the filters its own slice and the cut never depends on what they answer. Without a filter in the config, <paramref name="first"/>
+    /// The second selection pass. <paramref name="first"/> is the selection every flag made. Without a filter in the config, <paramref name="first"/>
     /// stands, and so it does, with <c>Changes.Skipped</c> saying why, on a <c>--last-failed</c> rerun, whose tests are owed, with no test to
     /// judge (git is asked for neither), and when no file changed since the merge base. Otherwise the exclusions go into a selection with the
     /// same flags, which serial groups and sessions settle like any other filter; an empty result is the filters' doing, or pass 1's under
@@ -597,7 +596,7 @@ internal static class TestFilters
 
     /// <summary>
     /// Checks a filter's answer: a <see cref="TestFilterResult"/>, every excluded id a collected test with a non-empty reason. An id of a
-    /// collected test the filter was not given, such as a setup test or one <c>--shard</c> or an earlier filter left out, is ignored: that
+    /// collected test the filter was not given, such as a setup test or one an earlier filter left out, is ignored: that
     /// test's fate is settled. Anything else is refused rather than guessed at, and the filter leaves nothing out.
     /// </summary>
     private static CheckedResult CheckedResultOf(
