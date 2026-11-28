@@ -91,18 +91,18 @@ public static class EngineHandleAdapter
                 : null,
             Artifacts = capabilities.HasFlag(EngineCapabilities.Screenshot)
                 ? new EngineArtifactsSpec
-            {
-                Screenshot = (label, op) =>
-                    holder
-                        .Require()
-                        .ScreenshotArtifactAsync(label, op.Timeout ?? E2E.Internal.Time.Unbounded, op, op.Signal),
-                StartVideo = capabilities.HasFlag(EngineCapabilities.Video)
-                    ? op => holder.Require().StartVideoAsync(op, op.Signal)
-                    : null,
-                StopVideo = capabilities.HasFlag(EngineCapabilities.Video)
-                    ? op => holder.Require().StopVideoAsync(op, op.Signal)
-                    : null,
-            }
+                {
+                    Screenshot = (label, op) =>
+                        holder
+                            .Require()
+                            .ScreenshotArtifactAsync(label, op.Timeout ?? E2E.Internal.Time.Unbounded, op, op.Signal),
+                    StartVideo = capabilities.HasFlag(EngineCapabilities.Video)
+                        ? op => holder.Require().StartVideoAsync(op, op.Signal)
+                        : null,
+                    StopVideo = capabilities.HasFlag(EngineCapabilities.Video)
+                        ? op => holder.Require().StopVideoAsync(op, op.Signal)
+                        : null,
+                }
                 : null,
         };
         return EngineManifest.DefineEngine(spec);
@@ -237,18 +237,25 @@ public static class EngineHandleAdapter
             return ToSnapshot(observation, Keep);
         }
 
-        internal async Task<IReadOnlyList<EngineNode>> LocateAsync(LocatorExpression expression, OperationContext operation)
+        internal async Task<IReadOnlyList<EngineNode>> LocateAsync(
+            LocatorExpression expression,
+            OperationContext operation
+        )
         {
             var session = Require();
             var timeout = operation.Timeout ?? E2E.Internal.Time.Unbounded;
             IReadOnlyList<SemanticNode> matches;
             if (session.CanLocate)
             {
-                matches = await session.LocateAsync(expression, timeout, operation, operation.Signal).ConfigureAwait(false);
+                matches = await session
+                    .LocateAsync(expression, timeout, operation, operation.Signal)
+                    .ConfigureAwait(false);
             }
             else
             {
-                var observation = await session.ObserveAsync(timeout, operation, operation.Signal).ConfigureAwait(false);
+                var observation = await session
+                    .ObserveAsync(timeout, operation, operation.Signal)
+                    .ConfigureAwait(false);
                 matches = LocatorResolver.Resolve(observation, expression);
             }
 
@@ -262,8 +269,17 @@ public static class EngineHandleAdapter
             {
                 return action switch
                 {
-                    LocatorAction.ScrollTo scrollTo => session.ScrollToAsync(scrollTo.Edge, operation, operation.Signal),
-                    LocatorAction.Swipe swipe => session.SwipeAsync(swipe.Direction, swipe.Momentum, operation, operation.Signal),
+                    LocatorAction.ScrollTo scrollTo => session.ScrollToAsync(
+                        scrollTo.Edge,
+                        operation,
+                        operation.Signal
+                    ),
+                    LocatorAction.Swipe swipe => session.SwipeAsync(
+                        swipe.Direction,
+                        swipe.Momentum,
+                        operation,
+                        operation.Signal
+                    ),
                     _ => throw new EngineException("NODE_STALE", "the screen root takes only a swipe or a scrollTo."),
                 };
             }

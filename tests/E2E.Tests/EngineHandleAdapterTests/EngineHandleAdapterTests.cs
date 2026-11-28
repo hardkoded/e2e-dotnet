@@ -13,7 +13,11 @@ namespace E2E.Tests.EngineHandleAdapterTests;
 /// </summary>
 public sealed class EngineHandleAdapterTests
 {
-    private static OperationContext Operation { get; } = OperationContext.Test with { Timeout = TimeSpan.FromSeconds(5) };
+    private static OperationContext Operation { get; } =
+        OperationContext.Test with
+        {
+            Timeout = TimeSpan.FromSeconds(5),
+        };
 
     [Fact]
     public async Task Observes_locates_and_performs_through_the_handle()
@@ -42,7 +46,12 @@ public sealed class EngineHandleAdapterTests
             Assert.Equal("root", snapshot.Root.Ref.Id);
 
             var matches = await handle.Locate!(
-                new LocatorExpression { Kind = "role", Role = "button", Value = TextMatch.FromString("Upgrade") },
+                new LocatorExpression
+                {
+                    Kind = "role",
+                    Role = "button",
+                    Value = TextMatch.FromString("Upgrade"),
+                },
                 Operation
             );
             var button = Assert.Single(matches);
