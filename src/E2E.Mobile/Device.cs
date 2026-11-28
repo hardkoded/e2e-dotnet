@@ -564,6 +564,44 @@ public sealed class Device
             );
         });
 
+    /// <summary>
+    /// Presses one TV remote button: the D-pad's <see cref="RemoteKey.Up"/>, <see cref="RemoteKey.Down"/>, <see cref="RemoteKey.Left"/>
+    /// and <see cref="RemoteKey.Right"/>, <see cref="RemoteKey.Select"/> to activate what is focused, <see cref="RemoteKey.Back"/>,
+    /// <see cref="RemoteKey.Menu"/> and <see cref="RemoteKey.Home"/>, and the media keys. On an Apple TV, <see cref="RemoteKey.Back"/>
+    /// and <see cref="RemoteKey.Menu"/> press the same Siri Remote button; any other button or device is
+    /// <c>UNSUPPORTED_CAPABILITY</c>: agent-device serves a remote on Android TV and tvOS targets only, and an Apple TV has no media
+    /// buttons. A value outside the enum is <c>INVALID_ARGUMENT</c>. It completes once the press is sent, so assert on what the
+    /// screen shows next.
+    /// </summary>
+    /// <exception cref="TestException"><c>INVALID_ARGUMENT</c>: a value that is not one of the remote keys. Nothing is sent to the device.</exception>
+    public Task PressRemoteAsync(RemoteKey key, CancellationToken cancellationToken = default) =>
+        RunAsync("device.pressRemote", Enum.IsDefined(key) ? key.WireName() : key.ToString(), () =>
+        {
+            Remote.RequireRemoteKey(key);
+            var input = _session.InputBudget("device.pressRemote", cancellationToken);
+            return _session.ScreenCommandAsync(
+                "device.pressRemote",
+                (client, token) =>
+                    input.SendAsync(signal => Remote.PressRemoteAsync(client, key, _session.Selection, signal), token),
+                cancellationToken
+            );
+        });
+
+    /// <summary>
+    /// Shakes the device once: the simulator's shake gesture on an iPhone or iPad simulator, the emulator console's accelerometer
+    /// shake on an Android emulator. A physical device, a TV or watch target, and a device a provider drives through its own
+    /// backend are <c>UNSUPPORTED_CAPABILITY</c>. It completes once the shake is sent, so assert on what the app shows next: a
+    /// React Native dev build opens its dev menu, and an app with a shake handler runs it.
+    /// </summary>
+    public Task ShakeAsync(CancellationToken cancellationToken = default) =>
+        RunAsync("device.shake", "", () =>
+            _session.ScreenCommandAsync(
+                "device.shake",
+                (client, token) => client.CallAsync(DeviceMethods.CommandShake, _session.Selection.ToArgs(), token),
+                cancellationToken
+            )
+        );
+
     /// <summary>Navigates back once (in-app back). It settles as <see cref="MobileOptions.Settle"/> and <see cref="MobileOptions.SettleMilliseconds"/> say, which a test's own steps do not.</summary>
     public Task BackAsync(CancellationToken cancellationToken = default) =>
         RunAsync("device.back", "", () =>

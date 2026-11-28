@@ -27,6 +27,44 @@ public sealed class AgentToolPackTests
     }
 
     [Fact]
+    public async Task Keeps_the_TV_remote_in_a_pack_of_its_own_which_presses_the_button_on_the_running_device_once_per_press()
+    {
+        var tv = Android();
+        Assert.DoesNotContain("tv_remote", MobileTools.Create(tv.Engine).Keys);
+        var tools = MobileTools.TvTools(tv.Engine);
+        Assert.Equal(["tv_remote"], tools.Keys);
+        Assert.Equal(["android"], tools["tv_remote"].Platforms);
+        Assert.True(tools["tv_remote"].Mutates);
+
+        var idle = await Assert.ThrowsAsync<EngineException>(() => Run(tools, "tv_remote", """{"key":"down"}"""));
+        Assert.Equal("INVALID_STATE", idle.Code);
+
+        var session = await tv.Boot("android");
+        var before = tv.Fake.Calls.Count;
+        Assert.Equal("Pressed play-pause on the remote.", await Run(tools, "tv_remote", """{"key":"play-pause"}"""));
+        Assert.Equal(
+            "Pressed down on the remote 3 times.",
+            await Run(tools, "tv_remote", """{"key":"down","times":3}""")
+        );
+        const string selection = "\"platform\":\"android\",\"serial\":\"emulator-5554\"";
+        JsonAssert.Calls(
+            tv.Fake.Calls,
+            before,
+            ("command.tvRemote", "{" + selection + ",\"button\":\"media-play-pause\"}"),
+            ("command.tvRemote", "{" + selection + ",\"button\":\"down\"}"),
+            ("command.tvRemote", "{" + selection + ",\"button\":\"down\"}"),
+            ("command.tvRemote", "{" + selection + ",\"button\":\"down\"}")
+        );
+
+        tv.Fake.Respond(DeviceMethods.CommandTvRemote, _ =>
+            throw new AgentDeviceError("UNSUPPORTED_OPERATION", "tv-remote is not supported on this device")
+        );
+        var refused = await Assert.ThrowsAsync<EngineException>(() => Run(tools, "tv_remote", """{"key":"menu"}"""));
+        Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
+        await session.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+    }
+
+    [Fact]
     public async Task Dispatches_to_the_engine_whose_attempt_is_running_and_refuses_outside_an_attempt()
     {
         var iosHarness = Harness.Create();
