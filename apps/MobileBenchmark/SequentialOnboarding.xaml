@@ -6,9 +6,9 @@
   Title="Sequential Onboarding"
 >
   <!-- A tap on the wizard does not reach its controls while the keyboard is up (upstream: keyboardShouldPersistTaps="never"). -->
-  <ScrollView x:Name="Wizard" AutomationId="onboarding-step-email">
+  <ScrollView x:Name="Wizard">
     <VerticalStackLayout Padding="24" Spacing="8">
-      <VerticalStackLayout x:Name="EmailStep" Spacing="8">
+      <VerticalStackLayout x:Name="EmailStep" AutomationId="onboarding-step-email" Spacing="8">
         <Label Text="Step 1 of 3" FontSize="13" TextColor="#666666" />
         <Label Text="Let's start with your email" FontSize="22" FontAttributes="Bold" Margin="0,0,0,16" />
         <Entry
@@ -20,7 +20,7 @@
         />
         <BoxView HeightRequest="360" Color="Transparent" />
       </VerticalStackLayout>
-      <VerticalStackLayout x:Name="NameStep" Spacing="8" IsVisible="False">
+      <VerticalStackLayout x:Name="NameStep" AutomationId="onboarding-step-name" Spacing="8" IsVisible="False">
         <Label Text="Step 2 of 3" FontSize="13" TextColor="#666666" />
         <Label Text="Tell us more about you" FontSize="22" FontAttributes="Bold" Margin="0,0,0,16" />
         <Label Text="First name" FontSize="13" TextColor="#666666" Margin="0,8,0,0" />
@@ -39,7 +39,7 @@
           Completed="OnEntryCompleted"
         />
       </VerticalStackLayout>
-      <VerticalStackLayout x:Name="PhoneStep" Spacing="8" IsVisible="False">
+      <VerticalStackLayout x:Name="PhoneStep" AutomationId="onboarding-step-phone" Spacing="8" IsVisible="False">
         <Label Text="Step 3 of 3" FontSize="13" TextColor="#666666" />
         <Label Text="Your phone number" FontSize="22" FontAttributes="Bold" Margin="0,0,0,16" />
         <Entry

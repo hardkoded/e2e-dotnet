@@ -23,6 +23,16 @@ public partial class SequentialOnboarding : ContentPage
     public SequentialOnboarding()
     {
         InitializeComponent();
+#if IOS
+        // UIKit's scroll view keeps the keyboard up on a drag unless told otherwise; a short drag on this one dismisses it.
+        Wizard.HandlerChanged += (_, _) =>
+        {
+            if (Wizard.Handler?.PlatformView is UIKit.UIScrollView scrollView)
+            {
+                scrollView.KeyboardDismissMode = UIKit.UIScrollViewKeyboardDismissMode.OnDrag;
+            }
+        };
+#endif
     }
 
     protected override void OnAppearing()
@@ -58,7 +68,6 @@ public partial class SequentialOnboarding : ContentPage
         EmailStep.IsVisible = next == "email";
         NameStep.IsVisible = next == "name";
         PhoneStep.IsVisible = next == "phone";
-        Wizard.AutomationId = $"onboarding-step-{next}";
         if (next == "done")
         {
             ContinueButton.IsVisible = false;
