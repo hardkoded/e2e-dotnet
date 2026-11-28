@@ -428,6 +428,22 @@ protected override IEngine CreateEngine() => new WebEngine(new WebEngineOptions
   the attempt's `video/replay.mp4`. Downloads are implemented, but the engine
   reads a download through them with `Browser.WaitForDownloadAsync`. The calls were not checked against a live Kernel account.
 
+- To run on Revyl's hosted Chrome, add the `E2E.Revyl` package and set
+  `Browser = new RevylBrowsers(new RevylBrowsersOptions { App = "<Revyl Web app id>", Url = "https://staging.example.com" })`
+  (`using E2E.Revyl;`) with `Viewport = null`; Revyl keeps the size its session
+  opened with, so give it through `RevylBrowsersOptions.Viewport` (320 to 3840
+  by 240 to 2160, default 1280 by 800). Set `REVYL_API_KEY` in the environment
+  that starts the tests, and `REVYL_API_URL` for another backend. The scope is
+  always `Attempt`: every attempt, retries included, starts a new session on
+  one browser context, and the single-use CDP URL cannot be reattached, so a
+  dropped connection fails the attempt. `IdleTimeoutSeconds` (default 600, at
+  least 60) is how long Revyl keeps a session the run left. Downloads are
+  unavailable, and the site must be reachable from Revyl's network, so use a
+  deployed URL, not `localhost`. An attempt that records video gets Revyl's
+  recording as `video/recording.mp4`, and stopping it ends the session. A sweep
+  at the end of the run stops the sessions a dead worker left. The calls were
+  not checked against a live Revyl account.
+
 - To run on the TestMu AI web grid, add the `E2E.TestMu` package and set
   `Browser = new TestMuBrowsers()` (`using E2E.TestMu;`) with `Viewport = null`.
   Set `LT_USERNAME` and `LT_ACCESS_KEY` (or `TESTMU_USERNAME` and
