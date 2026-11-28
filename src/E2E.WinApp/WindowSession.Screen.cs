@@ -16,6 +16,32 @@ public sealed partial class WindowSession
     /// </summary>
     public Task<Observation> ObserveAsync(CancellationToken cancellationToken) => ObserveAsync(null, cancellationToken);
 
+    /// <inheritdoc />
+    public bool CanLocate => true;
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<SemanticNode>> LocateAsync(
+        LocatorExpression expression,
+        TimeSpan timeout,
+        CancellationToken cancellationToken
+    ) => LocateAsync(expression, timeout, OperationContext.Test, cancellationToken);
+
+    /// <summary>
+    /// Resolves a locator against the window as it is now: the reference semantics (<see cref="ExpressionResolution.ResolveExpression"/>)
+    /// over the tree the window reports, as upstream's engines over a semantic tree do.
+    /// </summary>
+    public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
+        LocatorExpression expression,
+        TimeSpan timeout,
+        OperationContext context,
+        CancellationToken cancellationToken
+    )
+    {
+        ArgumentNullException.ThrowIfNull(expression);
+        var observation = await ObserveAsync(null, timeout, cancellationToken).ConfigureAwait(false);
+        return ExpressionResolution.ResolveExpression(expression, observation.Roots);
+    }
+
     /// <summary>
     /// <see cref="ObserveAsync(CancellationToken)"/> with <paramref name="options"/>: with <see cref="ObserveOptions.Pixels"/> the main window's
     /// screenshot is taken with the tree, every secure field painted over. A secure field with no box cannot be covered, so the observation

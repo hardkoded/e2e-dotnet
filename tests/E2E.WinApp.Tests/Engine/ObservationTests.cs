@@ -165,4 +165,44 @@ public sealed class ObservationTests
         Assert.Equal(EngineErrorCodes.EngineFailure, error.Code);
         Assert.Contains("observe failed: COM call failed", error.Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task Locates_the_nodes_a_query_names_in_the_window_it_reports()
+    {
+        await using var harness = new Harness();
+        var session = await harness.OpenAsync();
+        var matches = await session.LocateAsync(
+            new LocatorExpression
+            {
+                Kind = "role",
+                Role = "window",
+                Value = TextMatch.FromString("Settings"),
+            },
+            TimeSpan.FromSeconds(5),
+            CancellationToken.None
+        );
+        var window = Assert.Single(matches);
+        Assert.Equal("window", window.Role);
+        Assert.Equal("Settings", window.Name);
+    }
+
+    [Fact]
+    public void Resolves_a_hidden_node_only_when_the_expression_asks_for_it()
+    {
+        var hidden = new SemanticNode
+        {
+            Ref = "n1",
+            Role = "button",
+            Name = "Ghost",
+            States = new NodeStates { Hidden = true },
+        };
+        var expression = new LocatorExpression
+        {
+            Kind = "role",
+            Role = "button",
+            Value = TextMatch.FromString("Ghost"),
+        };
+        Assert.Empty(ExpressionResolution.ResolveExpression(expression, [hidden]));
+        Assert.Single(ExpressionResolution.ResolveExpression(expression with { IncludeHidden = true }, [hidden]));
+    }
 }
