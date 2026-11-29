@@ -502,7 +502,10 @@ internal static class HostTestFilters
         var markers = tests.Select(test => test.OnlyMarkers ?? []).ToList();
 
         // A focused group with a marker below it on some test's path keeps only that marker's tests.
-        var narrowed = new HashSet<string>(markers.SelectMany(onPath => onPath.Take(onPath.Count - 1)), StringComparer.Ordinal);
+        var narrowed = new HashSet<string>(
+            markers.SelectMany(onPath => onPath.Take(onPath.Count - 1)),
+            StringComparer.Ordinal
+        );
         return
         [
             .. markers.Select(

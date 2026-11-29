@@ -160,7 +160,12 @@ internal static class RunSelection
                             ? E2E.Internal.Skip.FixmeReason(fixme.Reason)
                             : OutrightSkip(method) ?? OutrightSkip(type),
                         method.IsDefined(typeof(FixmeAttribute), true),
-                        OnlyMarkers: HostTestFilters.OnlyMarkers(type, method, typeof(OnlyAttribute), KeyOf(type, method.Name))
+                        OnlyMarkers: HostTestFilters.OnlyMarkers(
+                            type,
+                            method,
+                            typeof(OnlyAttribute),
+                            KeyOf(type, method.Name)
+                        )
                     )
                 );
             }

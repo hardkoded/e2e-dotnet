@@ -194,14 +194,12 @@ public sealed class HostTestFiltersTests : IDisposable
         static DiscoveredTest Make(string key, params string[] markers) =>
             new(key, "N", "T", key, [], OnlyMarkers: markers);
 
-        var focused = HostTestFilters.FocusedTests(
-            [
-                Make("outerOnly", "type:Outer"),
-                Make("innerOnly", "type:Outer", "innerOnly"),
-                Make("unmarked"),
-                Make("nestedFixture", "type:Outer", "type:Outer+Inner"),
-            ]
-        );
+        var focused = HostTestFilters.FocusedTests([
+            Make("outerOnly", "type:Outer"),
+            Make("innerOnly", "type:Outer", "innerOnly"),
+            Make("unmarked"),
+            Make("nestedFixture", "type:Outer", "type:Outer+Inner"),
+        ]);
 
         // Outer is narrowed by what is marked inside it, so only the innermost markers stay focused.
         Assert.Equal([false, true, false, true], focused);
@@ -210,9 +208,10 @@ public sealed class HostTestFiltersTests : IDisposable
     [Fact]
     public void A_focused_fixture_without_a_nested_marker_focuses_all_its_tests()
     {
-        var focused = HostTestFilters.FocusedTests(
-            [new("a", "N", "T", "a", [], OnlyMarkers: ["type:T"]), new("b", "N", "T", "b", [], OnlyMarkers: ["type:T"])]
-        );
+        var focused = HostTestFilters.FocusedTests([
+            new("a", "N", "T", "a", [], OnlyMarkers: ["type:T"]),
+            new("b", "N", "T", "b", [], OnlyMarkers: ["type:T"]),
+        ]);
 
         Assert.Equal([true, true], focused);
     }
