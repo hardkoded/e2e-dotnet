@@ -810,6 +810,7 @@ internal sealed partial class DesktopSurface
             when (cause.NotDelivered && cause.Code == "WINDOW_NOT_FOUND" && cause.Details?.ContainsKey("kind") != true)
         {
             // Already closed: the driver found no such window, and pressed nothing. One accessibility cannot read is still open.
+            return;
         }
         catch (DriverFailure cause)
             when (cause.NotDelivered && cause.Code is "WINDOW_NOT_FOUND" or "ACTION_NOT_SUPPORTED")

@@ -159,6 +159,7 @@ internal sealed partial class DesktopSurface
             catch (DriverFailure cause) when (NoWindowCodes.Contains(cause.Code))
             {
                 // A panel accessibility cannot read, or a window that just closed: try the next one.
+                continue;
             }
             catch (Exception cause) when (cause is not OperationCanceledException)
             {
