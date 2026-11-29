@@ -739,7 +739,7 @@ public sealed partial class WebEngine
                 next = ReturnTo(tab);
                 if (next is null)
                 {
-                    _refs.Clear();
+                    Invalidate();
                     _page = null;
                 }
                 else
@@ -830,7 +830,7 @@ public sealed partial class WebEngine
         /// <summary>Makes <paramref name="tab"/> the session's page: every reference and read in flight belongs to the page shown before (upstream's <c>publish</c>).</summary>
         private void Publish(AttemptTab tab)
         {
-            _refs.Clear();
+            Invalidate();
             tab.ShownAt = Interlocked.Increment(ref _shownCount);
             _target = tab.Target ?? _target;
             _page = tab.Page;

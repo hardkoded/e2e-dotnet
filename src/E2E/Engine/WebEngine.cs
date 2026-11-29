@@ -1868,6 +1868,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private bool _observed = true;
         private bool _firstPage = true;
         private bool _disposed;
+        private object _generation = new();
 
         public WebSession(
             IPlaywright playwright,
@@ -3111,32 +3112,22 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     ArgumentNullException.ThrowIfNull(text);
                     RequireObservation();
                     await InputAsync(
-                            () => RequireEditableFocusAsync(),
-                            "keyboard.type",
-                            cancellationToken,
-                            context.Timeout
-                        )
-                        .ConfigureAwait(false);
-                    if (replace)
-                    {
-                        await InputAsync(
-                                () => Page.Keyboard.PressAsync("ControlOrMeta+A"),
-                                "keyboard.type",
-                                cancellationToken,
-                                context.Timeout
-                            )
-                            .ConfigureAwait(false);
-                        await InputAsync(
-                                () => Page.Keyboard.PressAsync("Delete"),
-                                "keyboard.type",
-                                cancellationToken,
-                                context.Timeout
-                            )
-                            .ConfigureAwait(false);
-                    }
+                            async budget =>
+                            {
+                                var checkpoint = Checkpoint(budget, cancellationToken);
+                                var page = Page;
+                                await RequireEditableFocusAsync().ConfigureAwait(false);
+                                checkpoint();
+                                if (replace)
+                                {
+                                    await page.Keyboard.PressAsync("ControlOrMeta+A").ConfigureAwait(false);
+                                    checkpoint();
+                                    await page.Keyboard.PressAsync("Delete").ConfigureAwait(false);
+                                    checkpoint();
+                                }
 
-                    await InputAsync(
-                            () => Page.Keyboard.TypeAsync(text),
+                                await page.Keyboard.TypeAsync(text).ConfigureAwait(false);
+                            },
                             "keyboard.type",
                             cancellationToken,
                             context.Timeout
@@ -3352,7 +3343,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 await VideoPageClosingAsync().ConfigureAwait(false);
 
                 // The old page's nodes are gone with it: refs observed there read as stale, not as a closed target.
-                _refs.Clear();
+                Invalidate();
                 _page = null;
                 ForgetTabs();
                 foreach (var page in context.Pages.ToList())
@@ -3395,7 +3386,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             _context = null;
 
             // The old context's nodes are gone with it: refs observed there read as stale, not as a closed target.
-            _refs.Clear();
+            Invalidate();
             _page = null;
             ForgetTabs();
             if (context is not null)
@@ -4778,7 +4769,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
             // Late recovery and page work can only reach this retired session.
             _disposed = true;
-            _refs.Clear();
+            Invalidate();
             ForgetTabs();
             var connected = _lease is not null && _browser.IsConnected;
             await _lifetime.CancelAsync().ConfigureAwait(false);
@@ -5069,13 +5060,41 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
         }
 
-        // A check for between the steps of one input: a delayed focus read or key must not continue input past the operation's end (upstream's `AttemptSession.checkpoint`).
-        private static Action Checkpoint(OperationBudget budget, CancellationToken cancellationToken) =>
-            () =>
+        // A check for between the steps of one input: a delayed focus read or key must not continue input past the operation's end
+        // or into a retired connection (upstream's `AttemptSession.checkpoint`).
+        private Action Checkpoint(OperationBudget budget, CancellationToken cancellationToken)
+        {
+            var token = Token();
+            return () =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 budget.ThrowIfExpired();
+                Check(token);
             };
+        }
+
+        // Captures an immutable connection generation for publication after asynchronous reads (upstream's `AttemptSession.token`).
+        private object Token() => _generation;
+
+        // Rejects work belonging to a superseded connection or an ended attempt (upstream's `AttemptSession.check`).
+        private void Check(object token)
+        {
+            if (!ReferenceEquals(_generation, token) || _disposed)
+            {
+                throw new EngineException(
+                    EngineErrorCodes.NodeStale,
+                    "the connection changed while reading the screen",
+                    retryable: true
+                );
+            }
+        }
+
+        // Invalidates every asynchronous read and reference at a connection or page transition (upstream's `AttemptSession.invalidate`).
+        private void Invalidate()
+        {
+            _generation = new object();
+            _refs.Clear();
+        }
 
         /// <summary>Sends one action to the element, each Playwright call within what is left of the operation's budget.</summary>
         private async Task DispatchAsync(IElementHandle element, LocatorAction action, OperationBudget budget)
@@ -5773,7 +5792,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 ? new ViewportSize { Width = current.Width, Height = current.Height }
                 : _viewport;
             _observed = false;
-            _refs.Clear();
+            Invalidate();
             _strict.Clear();
             try
             {
