@@ -4,6 +4,7 @@
 
 using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
+using E2E.Engine;
 
 namespace E2E.Mobile.Lease;
 
@@ -115,6 +116,13 @@ public sealed record AgentDeviceLeaseRequest
 
     /// <summary>Runs on the daemon's empty agent-device home before it starts, to install a plugin there.</summary>
     public Func<string, CancellationToken, Task>? PrepareHome { get; init; }
+
+    /// <summary>
+    /// Installs the request's <see cref="DeviceRequest.AppPath"/>, when it has one, through the lease's own daemon once the lease is
+    /// granted, and reports the app as <see cref="DeviceLease.InstalledApp"/>: for a service whose devices start without the build and
+    /// take it from the daemon afterwards. Each lease uploads the build itself.
+    /// </summary>
+    public bool InstallAppPath { get; init; }
 }
 
 /// <summary>
@@ -159,17 +167,24 @@ public sealed class AgentDeviceLeases : IAgentDeviceLeases
     private readonly AgentDeviceLeaseOptions _options;
     private readonly ILeaseHost _host;
     private readonly TimeProvider _time;
+    private readonly DeviceClientFactory _connect;
     private readonly ConcurrentDictionary<string, Held> _held = new(StringComparer.Ordinal);
 
     public AgentDeviceLeases(AgentDeviceLeaseOptions options)
         : this(options, LeaseDaemon.Instance) { }
 
-    internal AgentDeviceLeases(AgentDeviceLeaseOptions options, ILeaseHost host, TimeProvider? time = null)
+    internal AgentDeviceLeases(
+        AgentDeviceLeaseOptions options,
+        ILeaseHost host,
+        TimeProvider? time = null,
+        DeviceClientFactory? connect = null
+    )
     {
         ArgumentNullException.ThrowIfNull(options);
         _options = options;
         _host = host;
         _time = time ?? TimeProvider.System;
+        _connect = connect ?? (static (session, connection) => DeviceClientConfig.For(session, connection).Connect());
     }
 
     /// <summary>Where one lease's daemon stands: RPC release moves <c>Held</c> to <c>SessionEnded</c>, stop moves it to <c>Stopped</c>, so a retry skips finished steps.</summary>
@@ -308,13 +323,21 @@ public sealed class AgentDeviceLeases : IAgentDeviceLeases
 
             if (lease.Selectors is not null)
             {
+                // The lease scope picks the one device the daemon holds, which a plugin may list under its own name, so the
+                // device selector stays out of the client (upstream's `const { device: _device, ...clientSelectors } = allocated`).
                 foreach (var (key, value) in allocated)
                 {
-                    client[key] = value?.DeepClone();
+                    if (key != "device")
+                    {
+                        client[key] = value?.DeepClone();
+                    }
                 }
             }
 
-            return new DeviceLease { Id = id, Client = client };
+            var leased = new DeviceLease { Id = id, Client = client };
+            return lease.InstallAppPath
+                ? await InstallLeasedAppAsync(_connect, request, leased, cancellationToken).ConfigureAwait(false)
+                : leased;
         }
         catch (Exception cause)
         {
@@ -336,6 +359,86 @@ public sealed class AgentDeviceLeases : IAgentDeviceLeases
             throw;
         }
     }
+
+    /// <summary>
+    /// Installs the request's <c>AppPath</c> on a leased device through the lease's own daemon, and resolves to the lease with the app as
+    /// <see cref="DeviceLease.InstalledApp"/>; without an <c>AppPath</c>, to the lease as it is (upstream's <c>installLeasedApp</c>). For a
+    /// service whose devices start without the build: each lease uploads it. The install runs in a session of its own, closed before the
+    /// worker opens its session on the device. A lease whose install throws is still the caller's to release.
+    /// </summary>
+    public static async Task<DeviceLease> InstallLeasedAppAsync(
+        DeviceClientFactory connect,
+        DeviceRequest request,
+        DeviceLease lease,
+        CancellationToken cancellationToken
+    )
+    {
+        ArgumentNullException.ThrowIfNull(connect);
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(lease);
+        if (request.AppPath is not { } appPath)
+        {
+            return lease;
+        }
+
+        // Without a daemon address, the client selects the lease's stateDir instead of an ambient remote daemon.
+        var installer = connect(
+            $"e2e-install-{lease.Id}",
+            new DeviceConnection { Client = lease.Client, Daemon = lease.Daemon }
+        );
+        try
+        {
+            var selection = DevicePool.DeviceSelectionFor(
+                request.Platform,
+                new SlotBinding { Device = lease.Device, DeviceId = lease.DeviceId }
+            );
+            var installed = await installer
+                .CallAsync(
+                    DeviceMethods.AppsInstall,
+                    selection.ToArgs(
+                        ("appPath", JsonValue.Create(appPath)),
+                        ("app", request.App is null ? null : JsonValue.Create(request.App))
+                    ),
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+            var identity = Text(installed?["bundleId"]) ?? Text(installed?["package"]) ?? Text(installed?["appId"]);
+            var opensBy = identity
+                ?? request.App
+                ?? throw new EngineException(
+                    EngineErrorCodes.EngineFailure,
+                    $"installed {appPath}, but agent-device reported no bundle id or package for it, so nothing can open it: name the app with the target's `app.bundleId`",
+                    retryable: false
+                );
+            return new DeviceLease
+            {
+                Id = lease.Id,
+                Daemon = lease.Daemon,
+                Client = lease.Client,
+                Device = lease.Device,
+                DeviceId = lease.DeviceId,
+                InstalledApp = opensBy,
+            };
+        }
+        finally
+        {
+            using var close = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+            // A failed close is not the caller's concern: the install's own outcome is (upstream's `.catch(() => {})`).
+            await installer
+                .CallAsync(DeviceMethods.SessionsClose, null, close.Token)
+                .ContinueWith(
+                    static _ => { },
+                    CancellationToken.None,
+                    TaskContinuationOptions.None,
+                    TaskScheduler.Default
+                )
+                .ConfigureAwait(false);
+        }
+    }
+
+    private static string? Text(JsonNode? node) =>
+        node is JsonValue value && value.TryGetValue<string>(out var text) && text.Length > 0 ? text : null;
 
     public async Task ReleaseAsync(DeviceLease lease, DeviceReleaseContext context, CancellationToken cancellationToken)
     {
