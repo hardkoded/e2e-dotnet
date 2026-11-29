@@ -528,7 +528,8 @@ lines you changed:
 - An engine written as a set of functions (upstream's `defineEngine`) is
   `EngineManifest.DefineEngine(EngineSpec)`: it checks the spec when it is built
   (`SpiVersion` must be `1`, `Version` is required, a declared member needs the
-  members it depends on, and the fixture names are lower-camel) and returns an
+  members it depends on, and the fixture names are lower-camel and not `agent`, `app`,
+  `screen`, `platform`, `request`, `services`, or `session`) and returns an
   `EngineHandle` with the computed `Capabilities`. `EngineSessions.CreateEngineSession`
   (upstream's `createEngineSession`) wraps a handle as an `ITargetSession`: it
   mints the refs' revisions, routes each verb to the member that implements it,

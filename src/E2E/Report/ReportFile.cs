@@ -501,6 +501,8 @@ internal static class ReportFile
                         .Parse(await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false))!
                         .AsObject()
                 );
+                // Each test's own redaction, one after the other: a text a reporter adds is cleaned of every secret the run's sessions held.
+                var redactions = state.Results.Values.Select(entry => entry.Redact).ToArray();
                 Dictionary<string, string> traces;
                 lock (state.Traces)
                 {
@@ -519,6 +521,8 @@ internal static class ReportFile
                     {
                         Traces = traces,
                         AiTracePath = AiTrace.WrittenPath(Path.GetDirectoryName(resultsRoot)!),
+                        OutputDir = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(resultsRoot))!,
+                        Redact = text => redactions.Aggregate(text, (current, redact) => redact(current)),
                         LastRun = state.Previous?.Report,
                     }
                 );
