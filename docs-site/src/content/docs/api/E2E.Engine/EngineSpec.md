@@ -148,7 +148,7 @@ public IReadOnlyDictionary<string, Delegate>? Fixtures { get; init; }
 
 
 Fixture factories, by name. A name is lower-camel and not one a universal fixture uses (`agent`, `app`, `screen`,
-`platform`, `session`).
+`platform`, `request`, `services`, `session`).
 
 **Value:** [IReadOnlyDictionary&lt;string, Delegate&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 
