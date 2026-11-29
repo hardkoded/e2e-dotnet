@@ -474,6 +474,7 @@ public sealed class LeaseDaemonTests : IDisposable
             when (cause is HttpListenerException or ObjectDisposedException or InvalidOperationException)
         {
             // The client gave up first.
+            Debug.WriteLine(cause.Message);
         }
     }
 
@@ -557,6 +558,7 @@ public sealed class LeaseDaemonTests : IDisposable
                 catch (Exception cause) when (cause is IOException or JsonException)
                 {
                     // Unreadable: nothing to kill by.
+                    Debug.WriteLine(cause.Message);
                 }
             }
 
@@ -570,6 +572,7 @@ public sealed class LeaseDaemonTests : IDisposable
                 catch (Exception cause) when (cause is ArgumentException or InvalidOperationException)
                 {
                     // Already gone.
+                    Debug.WriteLine(cause.Message);
                 }
             }
 
