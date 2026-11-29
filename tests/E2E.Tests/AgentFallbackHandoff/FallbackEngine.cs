@@ -97,8 +97,6 @@ internal sealed class FallbackEngine : IEngine
                 : observation;
         }
 
-        public bool CanLocate => engine.Locate is not null;
-
         public bool MeasuresViewport => engine.ViewportIntersection is not null;
 
         public Task<E2E.Engine.ViewportIntersection> ViewportIntersectionAsync(
@@ -110,11 +108,18 @@ internal sealed class FallbackEngine : IEngine
                 ? Task.FromResult(measure(node))
                 : Task.FromException<E2E.Engine.ViewportIntersection>(new InvalidOperationException("cannot measure"));
 
-        public Task<IReadOnlyList<SemanticNode>> LocateAsync(
+        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
             LocatorExpression expression,
             TimeSpan timeout,
             CancellationToken cancellationToken
-        ) => Task.FromResult(engine.Locate?.Invoke(expression) ?? []);
+        ) =>
+            engine.Locate is { } locate
+                ? locate(expression)
+                : E2E.LocatorResolver.Resolve(
+                    await ObserveAsync(cancellationToken),
+                    expression,
+                    expression.IncludeHidden
+                );
 
         public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)
         {
