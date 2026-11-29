@@ -13,7 +13,7 @@ namespace E2E.Tests.Reporters;
 /// Upstream's <c>describe('reporter objects')</c> (<c>tests/integration/reporters.test.ts</c>). The port has no runner: a run is what the run fixtures drive,
 /// so each test starts a run, runs a passing test as a session over a fake engine, and ends the run (see <see cref="ReporterRunKit"/>). Not ported: the
 /// <c>scalar</c> reporter of the third <c>it</c>, whose <c>onRunFinished</c> answers with something other than rows (untyped JavaScript); a C# reporter
-/// returns a list of <see cref="ReporterSummaryRow"/> or nothing, so the case cannot be written.
+/// returns a list of <see cref="ReporterSummaryRow"/> or nothing, so the case cannot be written. Not ported: the <c>onSummary</c> one, since the port has no <c>onSummary</c> hook, and the quiet-run one, since the port has no quiet run.
 /// </summary>
 [Collection(nameof(ConsoleCollection))]
 public sealed class ReporterObjectsTests : IDisposable
@@ -154,6 +154,116 @@ public sealed class ReporterObjectsTests : IDisposable
             stderr,
             StringComparison.Ordinal
         );
+    }
+
+    [Fact]
+    public async Task Gives_report_files_a_few_seconds_after_a_forced_stop_then_gives_up_on_them()
+    {
+        using var force = new CancellationTokenSource();
+        var stuck = new StuckFilesReporter { OnRunFinished = force.Cancel, Results = _kit.Results };
+
+        var (finished, stderr) = await _kit.RunAsync([stuck], TimeSpan.FromMinutes(1), force.Token);
+
+        Assert.Equal(0, finished.ExitCode);
+        Assert.Contains(
+            "e2e: reporter \"stuck\" abandoned: the run was forced to stop",
+            stderr,
+            StringComparison.Ordinal
+        );
+
+        // Far short of the one-minute budget, and not at once.
+        Assert.True(stuck.Waited >= TimeSpan.FromMilliseconds(4_500), stuck.Waited.ToString());
+        Assert.True(stuck.Waited < TimeSpan.FromSeconds(30), stuck.Waited.ToString());
+        Assert.True(stuck.Aborted);
+    }
+
+    [Fact]
+    public async Task Writes_report_files_after_a_forced_stop_but_never_over_report_json()
+    {
+        using var force = new CancellationTokenSource();
+
+        // The second Ctrl-C lands once the report is on disk, before the reporters finish.
+        var pages = new PagesReporter { OnRunFinished = force.Cancel };
+
+        var (finished, stderr) = await _kit.RunAsync([pages], TimeSpan.FromMinutes(1), force.Token);
+
+        Assert.True(force.IsCancellationRequested);
+        Assert.Equal("passed", await File.ReadAllTextAsync(Path.Combine(_kit.ProjectRoot, "reports", "run.txt")));
+        var report = JsonNode.Parse(await File.ReadAllTextAsync(finished.ReportPath))!;
+        Assert.Equal(finished.Report.Run.Id, (string)report["run"]!["id"]!);
+        Assert.Contains(
+            $"e2e: reporter \"pages\" cannot write {Path.Combine(_kit.ProjectRoot, "report.json")}: it is the run's report",
+            stderr,
+            StringComparison.Ordinal
+        );
+    }
+
+    private sealed class StuckFilesReporter : Reporter
+    {
+        private DateTimeOffset _started;
+
+        public override string Name => "stuck";
+
+        public Action? OnRunFinished { get; init; }
+
+        /// <summary>The run this reporter sticks on: the process holds the report of every run its tests wrote, and each would wait out the grace.</summary>
+        public string Results { get; init; } = "";
+
+        public TimeSpan Waited { get; private set; }
+
+        public bool Aborted { get; private set; }
+
+        public override void OnEvent(RunEvent runEvent)
+        {
+            // The stop comes before the call, which is what the clock runs from.
+            if (runEvent.Fact is RunFinishedEvent)
+            {
+                OnRunFinished?.Invoke();
+            }
+        }
+
+        public override Task<IReadOnlyList<ReportFileRequest>> ReportFilesAsync(
+            FinishedRun run,
+            CancellationToken cancellationToken
+        )
+        {
+            if (run.ArtifactsRoot != Results)
+            {
+                return Task.FromResult<IReadOnlyList<ReportFileRequest>>([]);
+            }
+
+            _started = DateTimeOffset.UtcNow;
+            cancellationToken.Register(() =>
+            {
+                Aborted = true;
+                Waited = DateTimeOffset.UtcNow - _started;
+            });
+            return new TaskCompletionSource<IReadOnlyList<ReportFileRequest>>().Task;
+        }
+    }
+
+    private sealed class PagesReporter : Reporter
+    {
+        public override string Name => "pages";
+
+        public Action? OnRunFinished { get; init; }
+
+        public override void OnEvent(RunEvent runEvent)
+        {
+            if (runEvent.Fact is RunFinishedEvent)
+            {
+                OnRunFinished?.Invoke();
+            }
+        }
+
+        public override Task<IReadOnlyList<ReportFileRequest>> ReportFilesAsync(
+            FinishedRun run,
+            CancellationToken cancellationToken
+        ) =>
+            Task.FromResult<IReadOnlyList<ReportFileRequest>>([
+                new ReportFileRequest("reports/run.txt", run.Status.ToString().ToLowerInvariant()),
+                new ReportFileRequest(Path.Combine(run.OutputDir, "report.json"), "clobbered"),
+            ]);
     }
 
     private sealed class RecordingReporter : Reporter
