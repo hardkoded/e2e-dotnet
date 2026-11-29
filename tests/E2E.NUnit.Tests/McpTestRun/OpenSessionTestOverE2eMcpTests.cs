@@ -10,7 +10,7 @@ namespace E2E.NUnit.Tests.McpTestRun;
 
 /// <summary>
 /// <c>describe('open_session {test}')</c> &gt; <c>describe('over e2e mcp')</c> of <c>tests/integration/mcp-test-run.test.ts</c> (tester-army/e2e#1315).
-/// All eight ported <c>it</c>s are <c>Partial_</c>: seven run <see cref="NUnitSessionTestRunner"/>, the seam <c>e2e mcp</c> uses, and the eighth loads the assembly through <c>SessionTests.Load</c>; none runs the MCP server
+/// "opens a failing test with its code, line, code frame, and nearest nodes, on the screen it failed on" runs through <see cref="SessionHost"/> and checks the opening text, the code frame, the nearest nodes, and the session going on from the failure. The other ported <c>it</c>s are <c>Partial_</c>: seven run <see cref="NUnitSessionTestRunner"/>, the seam <c>e2e mcp</c> uses, and the eighth loads the assembly through <c>SessionTests.Load</c>; none runs the MCP server
 /// (the server path was checked by hand; <c>McpSessionTest/SessionTestsTests</c> covers the loading and the refusals, and
 /// <c>McpTestOutcome/TestOutcomeTests</c> the opening text). The first leaves out <c>afterEach</c> at <c>close_session</c> (hooks run before the
 /// hand-over). The second checks the session holds the failing step's line and the evidence the text prints, not the text itself. The third
@@ -53,28 +53,52 @@ public sealed class OpenSessionTestOverE2eMcpTests
     }
 
     [Test]
-    public async Task Partial_Opens_a_failing_test_with_its_code_line_code_frame_and_nearest_nodes_on_the_screen_it_failed_on()
+    public async Task Opens_a_failing_test_with_its_code_line_code_frame_and_nearest_nodes_on_the_screen_it_failed_on()
     {
-        var outcome = await new NUnitSessionTestRunner().RunAsync(
-            typeof(SessionFixture).Assembly,
-            typeof(SessionFixture).FullName + "." + nameof(SessionFixture.Fails_on_the_browser_page),
-            CancellationToken.None
-        );
+        // The project root is where the test sources are, as the fixture's own config has it, so the frame finds the line.
+        var dir = SourceDirectory();
+        var sessions = SessionsSideBySideTests.Host(dir);
+        try
+        {
+            var name = typeof(SessionFixture).FullName + "." + nameof(SessionFixture.Fails_on_the_browser_page);
+            var opened = await sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions { Test = name });
+            var lines = opened.Split('\n');
+            Assert.That(lines[0], Does.Match("^Test \"" + Regex.Escape(name) + "\" failed after \\S+; \\d+ steps? ran\\.$"));
+            Assert.That(lines[1], Does.Match("^LOCATOR_NOT_FOUND: .*Go to abut, soon"));
+            Assert.That(lines[2], Does.Match(@"^At .*OpenSessionTestOverE2eMcpTests\.cs:\d+:\d+$"));
+            Assert.That(opened, Does.Match(@"\n  \s*\d+\|"));
+            Assert.That(opened, Does.Contain(".TapAsync(new ActionOptions"));
+            Assert.That(opened, Does.Match(@"\nOn screen, closest to what the locator asked for:\n {2}#[a-z]\d+ button ""Go to about, soon"".*\n"));
+            Assert.That(opened, Does.Match(@"\n  \d+\. ✗ locator\.tap .*LOCATOR_NOT_FOUND \(.*OpenSessionTestOverE2eMcpTests\.cs:\d+\)\n"));
+            Assert.That(opened, Does.Contain("To run the fixed test from the start, close_session, then open_session {test: \"" + name + "\"}."));
 
-        Assert.That(outcome, Is.Not.Null);
-        await using var closing = outcome!;
-        var session = outcome!.Session!;
-        Assert.That(outcome.Failure, Is.Not.Null);
-        Assert.That(outcome.Failure!.Message, Does.Contain("the count"));
-
-        // What the opening text prints: the line of the failing step, and the screen the failure landed on.
-        Assert.That(
-            session.StepRecords.Last(step => step.Status != StepStatus.Passed).Source?.File,
-            Does.EndWith("OpenSessionTestOverE2eMcpTests.cs")
-        );
-        Assert.That(session.Evidence?.Url, Does.Contain("/browser"));
-        await Expect.That(session.Screen.GetByLabel("Loads")).ToBeVisibleAsync();
+            // The session goes on as a session from the failure.
+            var id = SessionId(opened);
+            Assert.That(
+                Text(await sessions.CallAsync(id, "observe", null, CancellationToken.None)),
+                Does.Contain("button \"Go to about, soon\"")
+            );
+            Assert.That(
+                Text(
+                    await sessions.CallAsync(
+                        id,
+                        "locate",
+                        JsonDocument.Parse("""{ "role": "button", "name": "Go to about, soon" }""").RootElement,
+                        CancellationToken.None
+                    )
+                ),
+                Does.Contain("1 node matches")
+            );
+        }
+        finally
+        {
+            await sessions.CloseAllAsync("done");
+            sessions.Dispose();
+        }
     }
+
+    private static string SourceDirectory([System.Runtime.CompilerServices.CallerFilePath] string path = "") =>
+        Path.GetDirectoryName(path)!;
 
     [Test]
     public void Partial_Refuses_a_name_that_selects_no_test_several_or_one_a_session_cannot_run_alone_before_anything_boots()
@@ -643,11 +667,11 @@ public sealed class SessionFixture : E2ETest
     public async Task Fails_on_the_browser_page()
     {
         await App.OpenAsync("/browser");
-        // The element is there before the short wait for its text starts, so a slow runner fails on the text and not on finding it.
+        // The button is there under another name, so the failure lists it among the nodes nearest what the locator asked for.
         await Expect.That(Screen.GetByLabel("Loads")).ToBeVisibleAsync();
-        await Expect
-            .That(Screen.GetByLabel("Loads"))
-            .ToHaveTextAsync("the count", timeout: TimeSpan.FromMilliseconds(200));
+        await Screen
+            .GetByRole("button", "Go to abut, soon")
+            .TapAsync(new ActionOptions { Timeout = TimeSpan.FromMilliseconds(200) });
     }
 }
 
