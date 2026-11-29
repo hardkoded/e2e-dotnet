@@ -1355,6 +1355,7 @@ internal sealed class StepRecorder
                 Status = record.Status,
                 DurationMs = record.DurationMs,
                 ModelCalls = record.Events.Count(item => item.Kind == StepEventKind.Model),
+                Cache = record.Cache is { } cache ? new StepProgressCache(cache.Mode, cache.Reason) : null,
                 Error = record.Error,
                 Explanation = record.Explanation,
             }

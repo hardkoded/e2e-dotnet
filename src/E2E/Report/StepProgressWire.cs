@@ -36,6 +36,12 @@ internal static class StepProgressWire
             Status = progress.Status is { } status ? Enum.Parse<Reports.StepStatus>(status.ToString()) : null,
             DurationMs = progress.DurationMs,
             ModelCalls = progress.ModelCalls,
+            Cache = progress.Cache is { } cache
+                ? new Reports.StepProgressCache(
+                    Enum.Parse<Reports.CacheMode>(Pascal(cache.Mode)),
+                    cache.Reason is { } reason ? Enum.Parse<Reports.CacheMissReason>(Pascal(reason)) : null
+                )
+                : null,
             Error = progress.Error is { } error
                 ? Read<Reports.ReportError>(ReportWire.Error(ReportError.Of(error)))
                 : null,
@@ -48,6 +54,12 @@ internal static class StepProgressWire
 
     /// <summary>The step as the report tells it.</summary>
     public static Reports.ReportStep Public(StepRecord step) => Read<Reports.ReportStep>(ReportWire.Step(step));
+
+    // "agent-concluded" -> "AgentConcluded": the schema spells an enum value in kebab case.
+    private static string Pascal(string kebab) =>
+        string.Concat(
+            kebab.Split('-').Select(part => string.Concat(char.ToUpperInvariant(part[0]).ToString(), part.AsSpan(1)))
+        );
 
     private static T Read<T>(JsonObject node) =>
         node.Deserialize<T>(ReportSerializer.Options)

@@ -668,7 +668,9 @@ continues when the app no longer matches. `AssertAsync`, `WaitForAsync`, and
   project tool, see below), `truncated` (the recording hit a limit and never
   replays: more than 50 actions, a typed value or URL over 4,096 characters or
   one that holds a registered secret, or a control with no usable description;
-  split the step, or pass the secret as a `Secret`).
+  split the step, or pass the secret as a `Secret`). The list reporter ends the line of a step with a `truncated`
+  recording with `not replayed: truncated`, on every run until the step changes;
+  `StepProgress.Cache` of its `End` progress carries the `Mode` and `Reason`.
   `ActResult.Cache.Detail` says where the replay stopped and why
   (`at action 2 of 3, tap button "Apply": ...`). After an `end-mismatch` it
   names what did not hold: the recorded nodes that did not show, the ones that did not go away, and

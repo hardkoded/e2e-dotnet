@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Cache;
 using E2E.Internal;
 
 namespace E2E.Cli.Report;
@@ -61,6 +62,13 @@ internal static class ListSteps
         $"\"{FitLabel(label, maxColumns)}\"";
 
     /// <summary>
+    /// <c> · not replayed: truncated</c> for a step whose miss no later run ends. Any other miss or hand-off is told by the summary row and the
+    /// trace page (upstream's <c>missNotice</c>).
+    /// </summary>
+    private static string MissNotice(Colors pc, StepOutcome outcome) =>
+        Decide.MissesEveryRun(outcome.Cache) ? pc.Dim(" · ") + pc.Yellow("not replayed: truncated") : string.Empty;
+
+    /// <summary>
     /// One listed step: outcome glyph, api, quoted label, then duration, model calls, and a non-passed status (upstream's <c>stepLine</c>). A
     /// <c>Step</c> is its title alone, with nothing after it while it runs. <paramref name="context"/> is the text before the api, naming the test
     /// when the line prints away from it; <paramref name="maxWidth"/> is the printed width the line may take, so the label is clipped and the tail
@@ -76,6 +84,12 @@ internal static class ListSteps
         var titled = step.Kind == Reports.StepKind.Step;
         var call = titled ? "" : pc.Dim(ReportFormat.WithActor(step.Actor, step.Api)) + " ";
         var head = string.Concat(Enumerable.Repeat(DepthIndent, depth)) + $"{glyph} {context}{call}";
+        // A title takes no quotes.
+        var chrome = titled ? LabelChrome - 2 : LabelChrome;
+        int RoomBeside(string tail) =>
+            maxWidth is { } width
+                ? width - Format.VisibleWidth(head) - Format.VisibleWidth(tail) - chrome
+                : MaxStepLabelColumns;
         var tail = "";
         if (outcome is not null)
         {
@@ -83,15 +97,22 @@ internal static class ListSteps
                 outcome.ModelCalls > 0
                     ? $" · {outcome.ModelCalls} model call{(outcome.ModelCalls == 1 ? string.Empty : "s")}"
                     : string.Empty;
-            var status = outcome.Status == StepStatus.Passed ? string.Empty : " " + StepNames.Of(outcome.Status);
-            tail = pc.Dim($"{Format.FormatTime(TimeSpan.FromMilliseconds(outcome.DurationMs))}{calls}{status}");
+            var notice = MissNotice(pc, outcome);
+            var status =
+                outcome.Status == StepStatus.Passed ? string.Empty : pc.Dim(" " + StepNames.Of(outcome.Status));
+            string TailOf(string shownCalls) =>
+                pc.Dim($"{Format.FormatTime(TimeSpan.FromMilliseconds(outcome.DurationMs))}{shownCalls}")
+                + notice
+                + status;
+            tail = TailOf(calls);
+            // On a narrow row the notice outranks the model calls, which the summary counts.
+            if (notice.Length > 0 && maxWidth is not null && RoomBeside(tail) < MinStepLabelColumns)
+            {
+                tail = TailOf("");
+            }
         }
 
-        // A title takes no quotes.
-        var chrome = titled ? LabelChrome - 2 : LabelChrome;
-        var room = maxWidth is { } width
-            ? width - Format.VisibleWidth(head) - Format.VisibleWidth(tail) - chrome
-            : MaxStepLabelColumns;
+        var room = RoomBeside(tail);
         return head
             + (titled ? FitLabel(step.Label, room) : QuotedLabel(step.Label, room))
             + (tail.Length == 0 ? "" : " " + tail);
