@@ -29,7 +29,7 @@ public sealed class LifecycleTests
     public async Task Refuses_an_observation_before_the_app_is_open()
     {
         await using var harness = new Harness();
-        await harness.StartAsync();
+        var session = await harness.StartAsync();
         var error = await Assert.ThrowsAsync<EngineException>(() => session.ObserveAsync(CancellationToken.None));
         Assert.Equal(EngineErrorCodes.InvalidState, error.Code);
         Assert.Contains("call app.open()", error.Message, StringComparison.Ordinal);
@@ -39,7 +39,7 @@ public sealed class LifecycleTests
     public async Task Open_launches_the_executable_of_the_target_with_its_arguments_and_brings_it_forward()
     {
         await using var harness = new Harness(Harness.Options(launchArguments: ["--benchmark"]));
-        await harness.StartAsync();
+        var session = await harness.StartAsync();
         await session.OpenAsync("", CancellationToken.None);
         Assert.Equal("launch Desk.exe --benchmark", harness.Driver.Calls[0]);
         Assert.Contains($"foreground {FakeWindowDriver.MainHandle}", harness.Driver.Calls);
@@ -56,7 +56,7 @@ public sealed class LifecycleTests
     public async Task Registers_the_session_while_it_runs_and_tells_the_trace_the_platform()
     {
         await using var harness = new Harness();
-        await harness.StartAsync();
+        var session = await harness.StartAsync();
         Assert.Same(session, Assert.Single(harness.Engine.ActiveSessions));
         var facts = Assert.Single(harness.Environment);
         Assert.Equal("windows", facts["platform"]);
@@ -103,7 +103,7 @@ public sealed class LifecycleTests
             "Untitled - Notepad",
             RawElements.Window("Untitled - Notepad")
         );
-        await harness.StartAsync();
+        var session = await harness.StartAsync();
         await session.OpenAsync("", CancellationToken.None);
         Assert.Equal("attach Notepad", harness.Driver.Calls[0]);
         Assert.False(session.App!.Owned);
@@ -117,7 +117,7 @@ public sealed class LifecycleTests
     public async Task An_attach_that_finds_no_app_says_so_as_invalid_state()
     {
         await using var harness = new Harness(Harness.Options(appPath: null, bundleId: "Ghost"));
-        await harness.StartAsync();
+        var session = await harness.StartAsync();
         var error = await Assert.ThrowsAsync<EngineException>(() => session.OpenAsync("", CancellationToken.None));
         Assert.Equal(EngineErrorCodes.InvalidState, error.Code);
         Assert.Contains("call app.open()", error.Message, StringComparison.Ordinal);
@@ -128,7 +128,7 @@ public sealed class LifecycleTests
     {
         await using var harness = new Harness();
         harness.Driver.Launch = LaunchBehavior.Fail;
-        await harness.StartAsync();
+        var session = await harness.StartAsync();
         var error = await Assert.ThrowsAsync<EngineException>(() => session.OpenAsync("", CancellationToken.None));
         Assert.Equal("ENVIRONMENT_UNAVAILABLE", error.Code);
         Assert.Contains("exited with code 1", error.Message, StringComparison.Ordinal);
@@ -140,7 +140,7 @@ public sealed class LifecycleTests
     {
         await using var harness = new Harness();
         harness.Driver.Launch = LaunchBehavior.Hang;
-        await harness.StartAsync();
+        var session = await harness.StartAsync();
         using var cancel = new CancellationTokenSource();
         var opening = session.OpenAsync("", cancel.Token);
         await cancel.CancelAsync();
@@ -152,7 +152,7 @@ public sealed class LifecycleTests
     public async Task Open_refuses_a_url_since_a_desktop_app_has_none()
     {
         await using var harness = new Harness();
-        await harness.StartAsync();
+        var session = await harness.StartAsync();
         var error = await Assert.ThrowsAsync<EngineException>(() =>
             session.OpenAsync("https://example.test/", CancellationToken.None)
         );
