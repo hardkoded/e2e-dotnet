@@ -1,8 +1,8 @@
 # Running tests
 
-A `Full reference: <path>.` line names a docs page: read
-`docs-site/src/content/docs/<path>` in the repository, or the same page on the
-published docs site.
+A `Full reference: <page>.` line names a page of the docs site: read it only
+when you need an option, matcher, or code this file does not show. See
+SKILL.md for where those pages live.
 
 ## Contents
 
@@ -33,35 +33,27 @@ e2e explore [goal] [options]                         # explore the app toward a 
 e2e cache ls|clear|stats                             # inspect or empty the replay cache
 ```
 
-- Selection, retries, and parallelism are the test framework's: `--filter`
-  (by name, class, or category), NUnit `[Retry]`, `[Category]`, and
-  `[Parallelizable(ParallelScope.Fixtures)]`, or xUnit v3 traits. There is no
-  `e2e run`, `e2e list`, or `e2e feedback`. `e2e init` only scaffolds (topic
-  `setup`).
-- The first attempt replays the cache; a retry replays only under
-  `cache.strict` and otherwise runs every agent step live (SKILL.md,
-  "Rerunning a test while you fix it").
-- NUnit shares one fixture instance among its tests, so a test class with
+- Selection, retries, and parallelism are the test framework's: `--filter`,
+  NUnit `[Retry]`, `[Category]`, `[Parallelizable(ParallelScope.Fixtures)]`, or
+  xUnit v3 traits. There is no `e2e run`, `e2e list`, or `e2e feedback`;
+  `e2e init` only scaffolds (topic `setup`). The first attempt replays the
+  cache; a retry replays only under `cache.strict` and otherwise runs every
+  agent step live (SKILL.md, "Rerunning a test while you fix it").
+- NUnit shares one fixture instance among its tests, so a class with
   `ParallelScope.Children` or `All` fails at setup unless it also has
   `[FixtureLifeCycle(LifeCycle.InstancePerTestCase)]`.
 - `E2E_UPDATE_SNAPSHOTS=1` rewrites the stored screenshots
-  `ToHaveScreenshotAsync` finds missing or different, and the assertion passes.
-- To watch a run, set `E2E_HEADLESS=0`, or pass
-  `new WebEngineOptions { Headless = false }` in `CreateEngine()`.
-- The flags `--trace`, `--video`, `--debug`, and `--ai-trace` of `e2e explore`
-  are `E2E_TRACE`, `E2E_VIDEO`, `E2E_DEBUG=1`, and `E2E_AI_TRACE=1` for a test
-  run, for example `E2E_VIDEO=on dotnet test`, or `<EnvironmentVariables>` in a
-  `.runsettings` file. `trace` is `retain-on-failure` by default: every attempt
-  that does not pass writes `.e2e/results/<result>/trace.md`; `E2E_TRACE=on`
-  writes one for a passing attempt too, `off` none. The retry modes
-  (`on-first-retry`, `on-all-retries`) need NUnit `[Retry]`. `E2E_DEBUG` prints
-  phase timings and the agent step table to stderr when a test ends: read it
-  with `--logger "console;verbosity=detailed"` (MTP: `--output Detailed`). See
-  topic `debugging`.
-- `e2e explore --output <dir>` overrides the config's `output` (default `.e2e`).
-  It must be inside the project root, not the root itself (`INVALID_CONFIG`).
+  `ToHaveScreenshotAsync` finds missing or different. `E2E_HEADLESS=0` (or
+  `WebEngineOptions { Headless = false }`) shows the browser.
+- The `e2e explore` flags `--trace`, `--video`, `--debug`, and `--ai-trace` are
+  `E2E_TRACE`, `E2E_VIDEO`, `E2E_DEBUG=1`, and `E2E_AI_TRACE=1` for a test run
+  (`E2E_VIDEO=on dotnet test`, or `<EnvironmentVariables>` in `.runsettings`).
+  `trace` is `retain-on-failure` by default; `E2E_TRACE=on` also writes
+  `trace.md` for a passing attempt. The retry modes need NUnit `[Retry]`.
+  `E2E_DEBUG` output shows with `--logger "console;verbosity=detailed"` (MTP:
+  `--output Detailed`). See topic `debugging`.
 
-Full reference: reference/cli.mdx.
+Full reference: docs/reference/cli.mdx.
 
 ## The replay cache
 
@@ -88,19 +80,17 @@ upstream's `--cache-dir` for one run (.NET-only name; the flag itself is
 - An entry's file name is the SHA-256 of a key that holds the cache format, the
   replay policy version, the test, the target, the engine's name and contract
   version, the app's identity, the normalized instruction, its params, which
-  repeat of the same call it is, and the agent (its name and a hash of its
-  redacted `context`). Another agent, or a changed `context`, records again.
-  The engine's package version is not in the key. This port has no `projectId`,
-  `app.identity`, or `environment`, so those parts are constants. An entry also
-  records the parts of the key outside the step (`keyedBy`), which
-  `cache.strict` reads to say what changed.
-- Upgrading from a version before this key invalidates every recording: it sits
-  under a file name no run derives. Re-record in a `read-write` run without
-  `cache.strict`, commit the new entries, and delete the old files. Under
-  `cache.strict`, a step whose only recording is an old one runs live; it does
-  not fail as `REPLAY_STALE`.
+  repeat of the call it is, and the agent (its name and a hash of its redacted
+  `context`). The engine's package version is not in the key. This port has no
+  `projectId`, `app.identity`, or `environment`, so those parts are constants.
+  An entry also records the parts of the key outside the step (`keyedBy`),
+  which `cache.strict` reads to say what changed.
+- Upgrading from a version before this key invalidates every recording.
+  Re-record in a `read-write` run without `cache.strict`, commit the new
+  entries, and delete the old files. Under `cache.strict`, a step whose only
+  recording is an old one runs live; it does not fail as `REPLAY_STALE`.
 
-Full reference: features/caching.md, reference/environment.mdx.
+Full reference: docs/features/caching.md, docs/reference/environment.mdx.
 
 ## Output
 
@@ -108,12 +98,10 @@ Full reference: features/caching.md, reference/environment.mdx.
 `results/<result>/` with its `trace.md` and an `attempt-<n>/` per attempt
 (screenshots, videos, `--debug` transcripts).
 
-- The port writes no `junit.xml` of its own. Use the test runner's reporters.
-  On VSTest (NUnit and xUnit v3 by default):
-  `dotnet test --logger "trx;LogFileName=e2e.trx"` (add the
-  `JunitXml.TestLogger` package for `--logger "junit"`). On MTP (TUnit always):
+- The port writes no `junit.xml` of its own: use the test runner's reporters.
+  VSTest (NUnit and xUnit v3): `dotnet test --logger "trx;LogFileName=e2e.trx"`
+  (`JunitXml.TestLogger` adds `--logger "junit"`). MTP (TUnit):
   `dotnet test --report-trx --report-trx-filename e2e.trx`.
-  `--results-directory <dir>` picks where the `.trx` goes.
 - With the default `trace` mode, a failed, timed-out, interrupted, or flaky
   attempt gets `trace.md`: every step, the cache's decisions, the app's log,
   and the screen at failure. Read it first (topic `debugging`).
@@ -122,7 +110,7 @@ Full reference: features/caching.md, reference/environment.mdx.
   run that stops early leaves the attempts so far. Processes that share an
   output directory overwrite one another's report.
 
-Full reference: features/caching.md, features/video.md.
+Full reference: docs/features/caching.md, docs/features/video.md.
 
 ## Microsoft.Testing.Platform
 
@@ -143,7 +131,7 @@ test NUnit's `--filter`, xUnit v3's `--filter-class "*.Class"`, or TUnit's
   `--report-trx`, at or above the `Microsoft.Testing.Platform` version the
   runner brings, or the run fails with a `TypeLoadException`.
 
-Full reference: testing-frameworks/index.mdx.
+Full reference: docs/testing-frameworks/index.mdx.
 
 ## Exit codes
 
@@ -177,7 +165,7 @@ exit 3 is worth a job-level retry.
   interrupted. `e2e doctor` exits 0 when no check failed (`warn`, `skip`, and
   `unknown` never fail), 2 when one did, and 130 when interrupted.
 
-Full reference: reference/errors.mdx, reference/cli.mdx, docs/doctor.mdx.
+Full reference: docs/reference/errors.mdx, docs/reference/cli.mdx, docs/docs/doctor.mdx.
 
 ## Continuous integration
 
@@ -197,7 +185,7 @@ CI mode is on when `CI` is set (not `0` or `false`): the replay cache is
 - Upload `.e2e/report.json` and `.e2e/results/` so a test that passed on retry
   keeps its evidence.
 
-Full reference: integrations/github.mdx, integrations/gitlab.mdx, coding-agents.mdx.
+Full reference: docs/integrations/github.mdx, docs/integrations/gitlab.mdx, docs/coding-agents.mdx.
 
 ## Test filters
 
@@ -218,4 +206,4 @@ Full reference: integrations/github.mdx, integrations/gitlab.mdx, coding-agents.
 - A test's `File` is a guess from the layout (`<TypeName>.cs` in folders that
   follow the namespace): wrong when a class lives in a file of another name.
 
-Full reference: docs/test-filters.mdx, docs/decision-models.mdx.
+Full reference: docs/docs/test-filters.mdx, docs/docs/decision-models.mdx.

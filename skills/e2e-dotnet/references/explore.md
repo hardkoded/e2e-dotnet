@@ -1,8 +1,8 @@
 # Exploring without a test
 
-A `Full reference: <path>.` line names a docs page: read
-`docs-site/src/content/docs/<path>` in the repository, or the same page on the
-published docs site.
+A `Full reference: <page>.` line names a page of the docs site: read it only
+when you need an option, matcher, or code this file does not show. See
+SKILL.md for where those pages live.
 
 `e2e explore` and `Explore.ExploreAsync` run the agent against the app with a
 goal instead of a test: see what it can do with an app before tests exist,
@@ -70,7 +70,7 @@ budget out of range, and an agent with no model throw before anything starts.
 Set a model of your own or a project tool through `Agents`, in code:
 `e2e.config.json` names only a provider and a model id.
 
-Full reference: reference/runner.mdx, api/E2E/ExploreOptions.md.
+Full reference: docs/reference/runner.mdx, docs/api/E2E/ExploreOptions.md.
 
 ## The command
 
@@ -91,7 +91,7 @@ and `--video`. A flag out of range exits 2 and names the range; `--session` and
   environment is an account the explorer can sign in with, named `<name>` in
   lower case; a username with no password (or a short one) exits 2.
 
-Full reference: reference/cli.mdx.
+Full reference: docs/reference/cli.mdx.
 
 ## Budgets
 
@@ -115,7 +115,7 @@ planner skipped passes with 0. An `issue` is a functional defect; a `warning` is
 cosmetic. `ExploreOutcome.Error` is the `E2EException` that ended the run, or
 null for a pass.
 
-Full reference: reference/cli.mdx, reference/runner.mdx.
+Full reference: docs/reference/cli.mdx, docs/reference/runner.mdx.
 
 ## Reading the result
 
@@ -131,7 +131,7 @@ then a `Findings` section (issues first, most severe first) and the
 Turn a finding into a test: its `Reproduction` steps are the `ActAsync`
 instructions or `Screen` actions, and `Expected` is the assertion.
 
-Full reference: reference/runner.mdx, api/E2E/ReportExplore.md.
+Full reference: docs/reference/runner.mdx, docs/api/E2E/ReportExplore.md.
 
 ## Your config applies
 
@@ -176,7 +176,7 @@ elsewhere is a `warning`.
   on `pull_request_target`: that run holds your secrets, and the model reads the
   diff and commit messages a fork wrote.
 
-Full reference: docs/explore.mdx.
+Full reference: docs/docs/explore.mdx.
 
 ## Writing a good goal
 
@@ -194,4 +194,4 @@ you pass: the planner and the explorer are told the app starts signed in. A
 whole-app bug hunt is many of these runs at once, then a repro test for each
 finding (topic `bug-bash`).
 
-Full reference: docs/bug-bash.mdx.
+Full reference: docs/docs/bug-bash.mdx.
