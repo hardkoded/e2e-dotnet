@@ -28,6 +28,15 @@ public sealed record FinishedRun(
     /// </summary>
     public IReadOnlyDictionary<string, string> Traces { get; init; } = new Dictionary<string, string>();
 
+    /// <summary>Absolute output directory (<c>.e2e</c> unless <c>output</c> says otherwise), where <c>report.json</c> and the report files go. Upstream's <c>outputDir</c>.</summary>
+    public string OutputDir { get; init; } = "";
+
+    /// <summary>
+    /// Replaces every fixed-value secret and credential password in a text, and any run of 8 or more consecutive characters of one. The report is
+    /// redacted already; this is for text a reporter adds from elsewhere. Upstream's <c>redact</c>.
+    /// </summary>
+    public Func<string, string> Redact { get; init; } = static text => text;
+
     /// <summary>
     /// Where <c>E2E_AI_TRACE=1</c> wrote the process's model calls, once the file exists (<c>ai-trace-&lt;process id&gt;.json</c> in the output directory,
     /// one file for the whole process); null when the process recorded none. Upstream's <c>aiTracePath</c>.
@@ -40,6 +49,17 @@ public sealed record FinishedRun(
     /// </summary>
     public Report? LastRun { get; init; }
 }
+
+/// <summary>
+/// One file a reporter's <see cref="Reporter.ReportFilesAsync"/> asks the runner to write (upstream's <c>ReportFile</c>, <c>types.ts</c>; renamed since
+/// <c>E2E.ReportFile</c> is the port's <c>report.json</c> writer). The runner writes it atomically, creating its directory, and its row prints under
+/// the summary when it has a <see cref="Label"/>.
+/// </summary>
+/// <param name="Path">Where it goes: absolute, or relative to the project root. Never <c>report.json</c> itself.</param>
+/// <param name="Content">What the file holds.</param>
+/// <param name="Label">The summary row's label; its text is the path from the project root. No row without one.</param>
+/// <param name="Note">Printed after the path in the summary row, such as <c>(one file, 2.1 MB)</c>.</param>
+public sealed record ReportFileRequest(string Path, string Content, string? Label = null, string? Note = null);
 
 /// <summary>One row a reporter hands back for the terminal summary: a label and its text, a URL or a path (upstream's <c>ReporterSummary</c> element).</summary>
 public sealed record ReporterSummaryRow(string Label, string Text);
@@ -65,6 +85,15 @@ public abstract class Reporter
     /// emitted them. A retried test emits <see cref="TestStartedEvent"/> and <see cref="TestFinishedEvent"/> once per attempt, the later result holding every attempt so far.
     /// </summary>
     public virtual void OnEvent(RunEvent runEvent) { }
+
+    /// <summary>
+    /// The files to write for the finished run, which the runner writes (upstream's <c>reportFiles</c>); awaited one minute, or a few seconds once the
+    /// run is forced to stop. It runs before every <see cref="OnRunFinishedAsync"/>, which then runs once the files are written.
+    /// </summary>
+    public virtual Task<IReadOnlyList<ReportFileRequest>> ReportFilesAsync(
+        FinishedRun run,
+        CancellationToken cancellationToken
+    ) => Task.FromResult<IReadOnlyList<ReportFileRequest>>([]);
 
     /// <summary>Runs once the report is written; the returned rows print under the run's output. Null prints nothing.</summary>
     public virtual Task<IReadOnlyList<ReporterSummaryRow>?> OnRunFinishedAsync(

@@ -29,6 +29,8 @@ builds the reporters when the run starts, so [OnEvent(RunEvent)](#E2E_Reports_Re
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
+**Derived:** [CtrfReporter](/api/E2E.Reports/CtrfReporter/)
+
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Report/Reporter.cs)
 
 ## Properties
@@ -93,3 +95,26 @@ Runs once the report is written; the returned rows print under the run's output.
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task&lt;IReadOnlyList&lt;ReporterSummaryRow&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Reports_Reporter_ReportFilesAsync_"></a>
+<a id="E2E_Reports_Reporter_ReportFilesAsync_E2E_Reports_FinishedRun_System_Threading_CancellationToken_"></a>
+
+### ReportFilesAsync(FinishedRun, CancellationToken)
+
+
+```csharp
+public virtual Task<IReadOnlyList<ReportFileRequest>> ReportFilesAsync(FinishedRun run, CancellationToken cancellationToken)
+```
+
+
+The files to write for the finished run, which the runner writes (upstream's `reportFiles`); awaited one minute, or a few seconds once the
+run is forced to stop. It runs before every `OnRunFinishedAsync`, which then runs once the files are written.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `run` | [FinishedRun](/api/E2E.Reports/FinishedRun/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task&lt;IReadOnlyList&lt;ReportFileRequest&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)

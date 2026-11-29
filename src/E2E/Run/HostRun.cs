@@ -211,9 +211,14 @@ internal sealed class HostRun : IDisposable
                     continue;
                 }
 
-                var rows = await Runner
-                    .RunReportersAsync(_reporters, finished, timeout ?? Runner.ReporterTimeout, force)
+                var fileRows = await Runner
+                    .WriteReportFilesAsync(_reporters, finished, timeout ?? Runner.ReporterTimeout, force)
                     .ConfigureAwait(false);
+                var rows = fileRows.Concat(
+                    await Runner
+                        .RunReportersAsync(_reporters, finished, timeout ?? Runner.ReporterTimeout, force)
+                        .ConfigureAwait(false)
+                );
                 foreach (var row in rows)
                 {
                     Console.Out.WriteLine($"{row.Label}  {row.Text}");
