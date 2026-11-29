@@ -17,7 +17,7 @@ namespace E2E.Cli.Tests.Services;
 /// the test that reads a service through it is partial and the test that runs a test through <c>open_session</c> is not ported; the stdin-close
 /// tests need the host as a child process and the credentials test needs the secret registry held while service code runs (follow-up issues).
 /// </summary>
-public sealed partial class ServicesE2eMcpTests : IAsyncLifetime
+public sealed partial class E2eMcpTests : IAsyncLifetime
 {
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
 
