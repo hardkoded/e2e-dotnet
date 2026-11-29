@@ -33,6 +33,7 @@ internal sealed class StepRecorder
     private readonly CancellationToken _cancellation;
     private readonly Func<CancellationToken>? _signal;
     private readonly Func<Exception?>? _reason;
+    private readonly bool _cancelsOnTestTimeout;
     private readonly AiTraceScope? _aiTrace;
     private readonly bool _redactThrown;
     private readonly int? _retainSteps;
@@ -104,6 +105,7 @@ internal sealed class StepRecorder
         _cancellation = options.Cancellation;
         _signal = options.Signal;
         _reason = options.Reason;
+        _cancelsOnTestTimeout = options.CancelsOnTestTimeout;
         _aiTrace = options.AiTrace;
         _redactThrown = options.RedactThrown;
         _retainSteps = options.RetainSteps;
@@ -580,7 +582,7 @@ internal sealed class StepRecorder
     // A call the test's own timeout cut ends cancelled with the code CANCELLED; the timeout is the test's verdict, not the call's (upstream aborts the
     // calls with a plain abort and rejects the test with TestTimeoutError).
     private Exception Recorded(Exception cause) =>
-        _reason?.Invoke() is { } timedOut && ReferenceEquals(timedOut, cause)
+        _cancelsOnTestTimeout && _reason?.Invoke() is { } timedOut && ReferenceEquals(timedOut, cause)
             ? new TestException(ErrorSerializer.Cancelled, "operation cancelled")
             : cause;
 

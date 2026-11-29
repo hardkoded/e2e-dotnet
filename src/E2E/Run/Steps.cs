@@ -471,6 +471,12 @@ internal sealed record StepRecorderOptions
     /// </summary>
     public Func<Exception?>? Reason { get; init; }
 
+    /// <summary>
+    /// Whether a call that <see cref="Reason"/> names the test's own timeout for ends <c>cancelled</c> with <c>CANCELLED</c>, as upstream's calls do when the test
+    /// timeout aborts them. A hosted session's deadline cuts its calls as <c>failed</c> with <c>TEST_TIMEOUT</c>.
+    /// </summary>
+    public bool CancelsOnTestTimeout { get; init; }
+
     /// <summary>The attempt's AI trace attribution; each step narrows it to its own api and label. Null when the attempt is not traced.</summary>
     public AiTraceScope? AiTrace { get; init; }
 

@@ -2076,6 +2076,9 @@ internal sealed class AttemptScope : ISecretFillRuntime
     /// <summary>What <see cref="Token"/> aborted with, when it carries a reason (upstream's <c>signal.reason</c>); the steps cut by it fail with it.</summary>
     public Func<Exception?>? Reason { get; init; }
 
+    /// <summary>See <see cref="StepRecorderOptions.CancelsOnTestTimeout"/>.</summary>
+    public bool CancelsOnTestTimeout { get; init; }
+
     /// <summary>True once the test has failed. Verification stops there, so a later teardown check proves nothing.</summary>
     public Func<bool> TestFailed { get; init; } = static () => false;
 
@@ -2134,6 +2137,7 @@ internal sealed class AttemptScope : ISecretFillRuntime
                     AiTrace = AiTraceScope,
                     Signal = () => Token(),
                     Reason = Reason,
+                    CancelsOnTestTimeout = CancelsOnTestTimeout,
                     RedactThrown = RedactThrown,
                     RetainSteps = RetainSteps,
                 }

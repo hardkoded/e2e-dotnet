@@ -657,6 +657,7 @@ public sealed class E2ESession : IAsyncDisposable
                 StepTimeout = options.StepTimeout,
                 Token = () => budget.Token,
                 Reason = reason,
+                CancelsOnTestTimeout = !options.PublishesAttempt,
                 TestFailed = () => softFailures.Any || testFailed(),
             };
             created = scope;
