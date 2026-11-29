@@ -477,8 +477,6 @@ public sealed partial class DeviceSession : IEngineSession, IEngineFixtureHost
         MarkAction(before);
     }
 
-    public bool CanLocate => true;
-
     public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
         ObserveAsync(ActionTimeout, cancellationToken);
 

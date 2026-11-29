@@ -47,8 +47,6 @@ internal sealed class HookedEngine(IEngine inner) : IEngine
 
         public IReadOnlyCollection<string> PointerActionKinds => inner.PointerActionKinds;
 
-        public bool CanLocate => inner.CanLocate;
-
         public Task OpenAsync(string url, CancellationToken cancellationToken) =>
             inner.OpenAsync(url, cancellationToken);
 

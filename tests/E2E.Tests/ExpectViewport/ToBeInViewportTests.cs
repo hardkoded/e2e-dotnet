@@ -46,6 +46,8 @@ public sealed class ToBeInViewportTests
             new LocatorEngineOptions
             {
                 Observe = _ => Task.FromResult(new Observation { Route = "/", Roots = present() ? [node] : [] }),
+                Locate = (expression, _, _) =>
+                    Task.FromResult(ExpressionResolution.ResolveExpression(expression, present() ? [node] : [])),
                 ViewportIntersection = session.MeasuresViewport ? session.ViewportIntersectionAsync : null,
                 Perform = (_, _, _, _) => Task.CompletedTask,
                 Cancellation = () => CancellationToken.None,

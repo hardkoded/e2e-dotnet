@@ -22,8 +22,7 @@ public sealed class LifecycleTests
         Assert.True(harness.Engine.Capabilities.HasFlag(EngineCapabilities.Location));
         Assert.False(harness.Engine.Capabilities.HasFlag(EngineCapabilities.History));
         Assert.False(harness.Engine.Capabilities.HasFlag(EngineCapabilities.Video));
-        var session = await harness.StartAsync();
-        Assert.True(((IEngineSession)session).CanLocate);
+        await harness.StartAsync();
     }
 
     [Fact]

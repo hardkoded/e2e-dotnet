@@ -35,6 +35,12 @@ internal sealed class SlowCaptureEngine(DocumentWorld world, TimeSpan captureTim
         public Task OpenAsync(string url, CancellationToken cancellationToken) =>
             inner.OpenAsync(url, cancellationToken);
 
+        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
+            LocatorExpression expression,
+            TimeSpan timeout,
+            CancellationToken cancellationToken
+        ) => E2E.LocatorResolver.Resolve(await ObserveAsync(cancellationToken), expression, expression.IncludeHidden);
+
         public async Task<Observation> ObserveAsync(CancellationToken cancellationToken)
         {
             if (engine._scrolled)

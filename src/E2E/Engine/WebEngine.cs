@@ -2152,8 +2152,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
         }
 
-        public bool CanLocate => true;
-
         /// <summary>
         /// Resolves a locator against the page as it is now, in the engine: it projects the expression onto a Playwright locator over the
         /// selector engines (<see cref="WebLocators.ProjectExpression"/>) and reads every match, fully, in one in-page round trip (upstream's

@@ -31,7 +31,6 @@ public sealed class WebAndDocumentEngineLocateTests
     {
         using var site = await TinySite.StartAsync(Page);
         await using var session = await WebSemanticsTests.OpenAsync(site.Url, new WebEngineOptions { Headless = true });
-        Assert.True(session.CanLocate);
 
         var located = await session.LocateAsync(
             LocatorExpression.ForRole("button", null, new RoleOptions()),
@@ -215,7 +214,6 @@ public sealed class WebAndDocumentEngineLocateTests
             CancellationToken.None
         );
         await session.OpenAsync("/", CancellationToken.None);
-        Assert.True(session.CanLocate);
 
         var located = await session.LocateAsync(
             LocatorExpression.ForRole("button", null, new RoleOptions()),
@@ -251,7 +249,6 @@ public sealed class WebAndDocumentEngineLocateTests
         await WebEngineTests.RunAsync(session, async () =>
         {
             await session.App.OpenAsync("/");
-            Assert.True(session.Screen.Engine.LocatesInEngine);
             Assert.Equal(0, await session.Screen.GetByRole("status").CountAsync());
             await Expect.That(session.Screen.GetByRole("status")).ToBeAttachedAsync();
             await session

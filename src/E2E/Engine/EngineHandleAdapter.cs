@@ -286,20 +286,9 @@ public static class EngineHandleAdapter
         {
             var session = Require();
             var timeout = operation.Timeout ?? E2E.Internal.Time.Unbounded;
-            IReadOnlyList<SemanticNode> matches;
-            if (session.CanLocate)
-            {
-                matches = await session
-                    .LocateAsync(expression, timeout, operation, operation.Signal)
-                    .ConfigureAwait(false);
-            }
-            else
-            {
-                var observation = await session
-                    .ObserveAsync(timeout, operation, operation.Signal)
-                    .ConfigureAwait(false);
-                matches = LocatorResolver.Resolve(observation, expression, expression.IncludeHidden);
-            }
+            var matches = await session
+                .LocateAsync(expression, timeout, operation, operation.Signal)
+                .ConfigureAwait(false);
 
             var generation = NextGeneration();
             return [.. matches.Select(node => ToNode(node, found => KeepLocated(generation, found)))];

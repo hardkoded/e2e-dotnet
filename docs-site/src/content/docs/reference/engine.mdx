@@ -91,7 +91,7 @@ One attempt's session with the app, disposed at the end of the attempt after `af
 | `PressAsync(key, ct)` | always | `keyboard.press` |
 | `TypeTextAsync(text, replace, ct)` | `Keyboard` | `keyboard.type` |
 | `CanDismissKeyboard`, `DismissKeyboardAsync(ct)` | `Keyboard` | `keyboard.dismiss` |
-| `CanLocate`, `LocateAsync(expression, timeout, ct)` | `Location` | `locate` |
+| `LocateAsync(expression, timeout, ct)` | `Location` | `locate` |
 | `SwipeAsync(direction, ct)`, `(direction, momentum, ct)`, `(direction, momentum, context, ct)` | `Scroll` | `perform(root, swipe)` |
 | `BackAsync(ct)`, `BackAsync(context, ct)` | `History` | `session.back` |
 | `ResizeAsync(size, context, ct)` | `Resize` | `session.resize` |
@@ -144,7 +144,7 @@ public enum OperationOrigin { Test, Agent }
 | `ComputedStyle` | `ReadStyleAsync` | Allow-listed rendered properties of an observed node for read-only project tools (`AgentToolContext.ReadAsync`). Named `computed-style` in `requires`. |
 | `ViewportIntersection` | `MeasuresViewport`, `ViewportIntersectionAsync` | `Expect.That(locator).ToBeInViewportAsync()`. Named `viewport-intersection` in `requires`. |
 | `Actions` | `PerformAsync`, `ActionKinds` | Node actions of the declared kinds. |
-| `Location` | `CanLocate`, `LocateAsync` | Locator resolution by the engine. Without `CanLocate` the harness resolves queries in core over `ObserveAsync`. |
+| `Location` | `LocateAsync` | Locator resolution by the engine. Core always resolves queries through it. |
 | `Keyboard` | `TypeTextAsync`; `PressAsync` | Input to whatever holds focus; the agent's `type` and `press` without a target. |
 | `Scroll` | `SwipeAsync` | The viewport swipe, `LocatorAction.Swipe`, `LocatorAction.ScrollIntoView`; the agent's `scroll` and `scroll_to`. |
 | `History` | `BackAsync` | `App.BackAsync()`, the agent's `back`. |
@@ -217,7 +217,7 @@ The scroll verbs, `upload`, `navigate`, and `back` follow `EngineCapabilities` w
 
 | API | Needs |
 | --- | --- |
-| `Screen`, `Locator`, `Expect.That(locator)` | `Observation`, or `CanLocate` |
+| `Screen`, `Locator`, `Expect.That(locator)` | `LocateAsync` |
 | `Screen` and `Locator` actions | `PerformAsync`, each only for a kind in `ActionKinds` |
 | `Screen.SwipeAsync(SwipeOptions)` | `Scroll` |
 | `Modifiers` on a tap | `TapModifiers`; the keys are held for the click |
@@ -541,7 +541,7 @@ Upstream exports helpers that keep behavior consistent across engines. The port 
 | `rejectUnknownKeys`, `rejectUnknownOptions`, `obj` | Not in the port: typed options need no key check. |
 | `isProviderRecording`, `stopProviderRecording` | `ProviderRecordings.StopProviderRecordingAsync`, public. See [Provider recordings](#provider-recordings). |
 
-An engine with no `CanLocate` needs none of these: set `CanLocate` to `false` and the harness resolves queries over the tree `ObserveAsync` returns, with the same rules the first-party engines use.
+An engine resolves queries in `LocateAsync`. Over a semantic tree, `ExpressionResolution.ResolveExpression` applies the same rules the first-party engines use.
 
 ### State
 

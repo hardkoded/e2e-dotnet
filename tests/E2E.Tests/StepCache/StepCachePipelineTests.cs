@@ -1259,6 +1259,17 @@ public sealed class StepCachePipelineTests
             public Task OpenAsync(string url, CancellationToken cancellationToken) =>
                 inner.OpenAsync(url, cancellationToken);
 
+            public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
+                LocatorExpression expression,
+                TimeSpan timeout,
+                CancellationToken cancellationToken
+            ) =>
+                E2E.LocatorResolver.Resolve(
+                    await ObserveAsync(cancellationToken),
+                    expression,
+                    expression.IncludeHidden
+                );
+
             public Task<Observation> ObserveAsync(CancellationToken cancellationToken)
             {
                 if (lost())

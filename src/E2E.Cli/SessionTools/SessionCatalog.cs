@@ -1141,14 +1141,7 @@ internal sealed class SessionCatalog
         IEngineSession engine
     )
     {
-        if (engine.CanLocate)
-        {
-            return (expression, token) => engine.LocateAsync(expression, LineLocateBudget, token);
-        }
-
-        Task<Observation>? look = null;
-        return async (expression, token) =>
-            LocatorResolver.Resolve(await (look ??= engine.ObserveAsync(token)).ConfigureAwait(false), expression);
+        return (expression, token) => engine.LocateAsync(expression, LineLocateBudget, token);
     }
 
     private static string? Text(JsonElement args, string name) =>

@@ -55,6 +55,17 @@ public sealed class EngineFixtureHostTests
             public Task OpenAsync(string url, CancellationToken cancellationToken) =>
                 session.OpenAsync(url, cancellationToken);
 
+            public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
+                LocatorExpression expression,
+                TimeSpan timeout,
+                CancellationToken cancellationToken
+            ) =>
+                E2E.LocatorResolver.Resolve(
+                    await ObserveAsync(cancellationToken),
+                    expression,
+                    expression.IncludeHidden
+                );
+
             public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
                 session.ObserveAsync(cancellationToken);
 
