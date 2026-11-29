@@ -13,7 +13,9 @@ public sealed class ArtifactRedactionLabelsTests : ArtifactStoreHarness
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Marks_files_that_never_appeared_incomplete_and_keeps_reports_schema_valid_store(bool withStore)
+    public async Task Partial_Marks_files_that_never_appeared_incomplete_and_keeps_reports_schema_valid_store(
+        bool withStore
+    )
     {
         var store = Capturing();
         var ledger = Redactor.For(new (string Name, string Value)[] { ("api-key", "missing-download-secret-9921") });
@@ -35,8 +37,10 @@ public sealed class ArtifactRedactionLabelsTests : ArtifactStoreHarness
         artifacts.Sink.Register(ArtifactKind.Screenshot, "present.png");
         artifacts.Sink.Register(ArtifactKind.Log, "present.txt");
 
-        // Before settlement no path, size, or digest exists yet, so records stay incomplete.
-        foreach (var record in artifacts.Records)
+        // Before settlement no path, size, or digest exists yet for a file that never appears, so its record stays incomplete. Upstream checks
+        // every record here, and its single thread guarantees a present file is not measured yet; the port measures off the caller's thread, so
+        // a present file may already be settled and only the three missing ones can be checked (partial; hardkoded/e2e-dotnet#2459).
+        foreach (var record in artifacts.Records.Take(3))
         {
             Assert.Null(record.Path);
             Assert.Equal(ArtifactRedaction.Incomplete, record.Redaction);
