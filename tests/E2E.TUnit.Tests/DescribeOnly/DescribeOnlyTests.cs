@@ -101,6 +101,7 @@ public sealed class DescribeOnlyTests
 
         var outcome = await Runner.RunDiscoveredAsync(config, discovered, test => Invoke(test, Focus));
 
+        E2E.Tests.ReportSchema.AssertValidReport(outcome.Document!);
         await Assert.That(outcome.Report.Run.Errors).IsEmpty();
         await Assert.That(outcome.ExitCode).IsEqualTo(0);
         var ran = outcome
@@ -110,12 +111,15 @@ public sealed class DescribeOnlyTests
             .ToList();
         await Assert
             .That(ran)
-            .IsEquivalentTo([
-                "CheckoutFixture > Pays",
-                "CheckoutFixture > Refunds > Refunds_a_card",
-                "ProfileFixture > Renames",
-                "SettingsFixture > Focused_elsewhere",
-            ]);
+            .IsEquivalentTo(
+                [
+                    "CheckoutFixture > Pays",
+                    "CheckoutFixture > Refunds > Refunds_a_card",
+                    "ProfileFixture > Renames",
+                    "SettingsFixture > Focused_elsewhere",
+                ],
+                global::TUnit.Assertions.Enums.CollectionOrdering.Matching
+            );
     }
 
     [Test]

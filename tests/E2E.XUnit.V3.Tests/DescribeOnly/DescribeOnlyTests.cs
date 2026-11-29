@@ -95,6 +95,7 @@ public sealed class DescribeOnlyTests
 
         var outcome = await Runner.RunDiscoveredAsync(config, discovered, test => Invoke(test, Focus));
 
+        E2E.Tests.ReportSchema.AssertValidReport(outcome.Document!);
         Assert.Empty(outcome.Report.Run.Errors);
         Assert.Equal(0, outcome.ExitCode);
         var ran = outcome

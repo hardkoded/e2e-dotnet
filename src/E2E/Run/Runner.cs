@@ -84,7 +84,11 @@ internal sealed record RunOptions
 /// <param name="ExitCode">0 when every test passed, 1 for a test failure, 2 for a configuration or agent policy error, 3 for an engine, app, or model provider failure; a failure of closing a test's session joins it by the precedence 130, 4, 3, 2, 1, 0.</param>
 /// <param name="Status">The same status <c>report.run.status</c> carries.</param>
 /// <param name="Report">The report of the tests that ran, one result each, with the attempt of each.</param>
-internal sealed record RunOutcome(int ExitCode, RunStatus Status, Report Report);
+internal sealed record RunOutcome(int ExitCode, RunStatus Status, Report Report)
+{
+    /// <summary>The report as its <c>report.json</c> document, when the run built one from the report's records (.NET-only: <see cref="Runner.RunDiscoveredAsync"/>); null otherwise.</summary>
+    public System.Text.Json.Nodes.JsonObject? Document { get; init; }
+}
 
 /// <summary>How a run ended. Upstream's <c>RunStatus</c>, with the values a single run in the port can have.</summary>
 public enum RunStatus
@@ -330,10 +334,12 @@ internal static class Runner
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(discovered);
         ArgumentNullException.ThrowIfNull(body);
-        var results = new List<E2E.Reports.ReportResult>();
-        var errors = new List<E2E.Reports.ReportError>();
+        var results = new List<ReportResult>();
+        var errors = new List<ReportError>();
+        var redact = Redactor.For(config.AllSecrets).Redact;
         E2EException? failure = null;
         var failedAny = false;
+        var startedAt = DateTimeOffset.UtcNow;
         try
         {
             var selection = await HostTestFilters
@@ -342,8 +348,8 @@ internal static class Runner
             foreach (var test in discovered)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var skipped = selection.Excluded.ContainsKey(test.Key);
-                E2E.Reports.ReportError? failed = null;
+                var skipped = selection.Excluded.TryGetValue(test.Key, out var reason);
+                ReportError? failed = null;
                 if (!skipped)
                 {
                     try
@@ -352,30 +358,34 @@ internal static class Runner
                     }
                     catch (Exception error) when (error is not OperationCanceledException)
                     {
-                        failed = EventWire.Error(error, config.ProjectRoot, Redactor.For(config.AllSecrets).Redact);
+                        failed = ReportError.Of(ErrorSerializer.Serialize(error, config.ProjectRoot, redact));
                         failedAny = true;
                     }
                 }
 
                 results.Add(
-                    new E2E.Reports.ReportResult
+                    new ReportResult
                     {
-                        Id = test.Key,
+                        Id = Guid.CreateVersion7().ToString(),
+                        File = test.Namespace.Length == 0 ? test.TypeName : test.Namespace,
                         TestId = test.Key,
                         TitlePath = [.. test.TypeName.Split('+'), test.Title],
                         Selected = !skipped,
                         Status =
-                            skipped ? E2E.Reports.ResultStatus.Skipped
-                            : failed is null ? E2E.Reports.ResultStatus.Passed
-                            : E2E.Reports.ResultStatus.Failed,
-                        Skip = skipped ? new E2E.Reports.SkipInfo { Reason = selection.Excluded[test.Key] } : null,
-                        Attempts = failed is null
+                            skipped ? ResultStatus.Skipped
+                            : failed is null ? ResultStatus.Passed
+                            : ResultStatus.Failed,
+                        Skip = skipped ? new ReportSkip("filtered", reason!) : null,
+                        Attempts = skipped
                             ? []
                             :
                             [
-                                new E2E.Reports.ReportAttempt
+                                new ReportAttempt
                                 {
-                                    Status = E2E.Reports.AttemptStatus.Failed,
+                                    Id = Guid.CreateVersion7().ToString(),
+                                    Status = failed is null
+                                        ? Internal.AttemptStatus.Passed
+                                        : Internal.AttemptStatus.Failed,
                                     Error = failed,
                                 },
                             ],
@@ -386,28 +396,29 @@ internal static class Runner
         catch (E2EException error)
         {
             failure = error;
-            errors.Add(EventWire.Error(error, config.ProjectRoot, Redactor.For(config.AllSecrets).Redact));
+            errors.Add(ReportError.Of(ErrorSerializer.Serialize(error, config.ProjectRoot, redact)));
         }
 
         var exitCode = failure is null && failedAny ? 1 : ExitCodeOf(failure);
         var status = failure is null && failedAny ? RunStatus.Failed : StatusOf(failure);
-        return new RunOutcome(
-            exitCode,
-            status,
-            new Report
+        var document = BuildReport.Build(
+            new BuildReportOptions
             {
-                Run = new E2E.Reports.ReportRun
-                {
-                    Results = results,
-                    Errors = errors,
-                    ExitCode = exitCode,
-                    Status =
-                        status == RunStatus.Passed ? E2E.ReportRunStatus.Passed
-                        : status == RunStatus.Blocked ? E2E.ReportRunStatus.Blocked
-                        : E2E.ReportRunStatus.Failed,
-                },
+                RunId = Guid.CreateVersion7().ToString(),
+                ProjectRoot = config.ProjectRoot,
+                StartedAt = startedAt,
+                Status =
+                    status == RunStatus.Passed ? E2E.ReportRunStatus.Passed
+                    : status == RunStatus.Blocked ? E2E.ReportRunStatus.Blocked
+                    : E2E.ReportRunStatus.Failed,
+                ExitCode = exitCode,
+                Results = results,
+                RunErrors = errors,
+                Ci = config.Ci,
             }
         );
+        var wire = ReportWire.Document(document, "results");
+        return new RunOutcome(exitCode, status, ReportSerializer.Read(wire)) { Document = wire };
     }
 
     /// <summary>

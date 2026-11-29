@@ -97,6 +97,7 @@ public sealed class DescribeOnlyTests
 
         var outcome = await Runner.RunDiscoveredAsync(config, discovered, test => Invoke(test, Focus));
 
+        E2E.Tests.ReportSchema.AssertValidReport(outcome.Document!);
         Assert.That(outcome.Report.Run.Errors, Is.Empty);
         Assert.That(outcome.ExitCode, Is.EqualTo(0));
         var ran = outcome
@@ -119,7 +120,7 @@ public sealed class DescribeOnlyTests
         );
         Assert.That(
             ran,
-            Is.EquivalentTo(
+            Is.EqualTo(
                 new[]
                 {
                     "CheckoutFixture > Pays",
