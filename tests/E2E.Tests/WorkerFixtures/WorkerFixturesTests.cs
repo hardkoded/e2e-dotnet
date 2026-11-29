@@ -91,7 +91,10 @@ public sealed class WorkerFixturesTests
             );
             Assert.Equal(E2E.Reports.ResultStatus.Passed, RunProject.ResultByTitle(outcome, "first").Status);
             Assert.Equal(E2E.Reports.ResultStatus.Failed, RunProject.ResultByTitle(outcome, "fails").Status);
-            Assert.Equal(E2E.Reports.ResultStatus.Passed, RunProject.ResultByTitle(outcome, "after the failure").Status);
+            Assert.Equal(
+                E2E.Reports.ResultStatus.Passed,
+                RunProject.ResultByTitle(outcome, "after the failure").Status
+            );
             Assert.Empty(outcome.Report.Run.Errors);
             Assert.Equal(
                 [

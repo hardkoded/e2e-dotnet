@@ -227,7 +227,9 @@ internal static class Runner
                     exitCodes.AddRange(
                         FailureCodes(
                             error is null
-                                ? await scopes.LeaveAsync(test.Scopes.Intersect(following.SelectMany(next => next.Scopes))).ConfigureAwait(false)
+                                ? await scopes
+                                    .LeaveAsync(test.Scopes.Intersect(following.SelectMany(next => next.Scopes)))
+                                    .ConfigureAwait(false)
                                 : await scopes.LeaveAsync([]).ConfigureAwait(false),
                             config
                         )
@@ -383,7 +385,10 @@ internal static class Runner
         private readonly List<InMemoryScope> _entered = [];
 
         /// <summary>Enters, outermost first, each of <paramref name="scopes"/> not entered yet and runs its <c>beforeAll</c> hooks. Returns the failure of the first hook that failed, or null.</summary>
-        public async Task<Exception?> EnterAsync(IReadOnlyList<InMemoryScope> scopes, CancellationToken cancellationToken)
+        public async Task<Exception?> EnterAsync(
+            IReadOnlyList<InMemoryScope> scopes,
+            CancellationToken cancellationToken
+        )
         {
             foreach (var scope in scopes.Where(scope => !_entered.Contains(scope)))
             {
@@ -395,7 +400,8 @@ internal static class Runner
                     {
                         await RunHookAsync(hook, cancellationToken).ConfigureAwait(false);
                     }
-                    catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+                    catch (Exception ex)
+                        when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                     {
                         return ex;
                     }
@@ -417,7 +423,9 @@ internal static class Runner
                 {
                     try
                     {
-                        await RunHookAsync(hook, CancellationToken.None).WaitAsync(E2EDefaults.CleanupTimeout).ConfigureAwait(false);
+                        await RunHookAsync(hook, CancellationToken.None)
+                            .WaitAsync(E2EDefaults.CleanupTimeout)
+                            .ConfigureAwait(false);
                     }
                     catch (Exception ex)
                     {
@@ -437,11 +445,10 @@ internal static class Runner
                     FixturePool.AttemptlessBuiltIns(
                         target,
                         new Dictionary<string, object?>(),
-                        name =>
-                            new ConfigurationException(
-                                "UNSUPPORTED_CAPABILITY",
-                                $"\"{name}\" is not available to a suite hook of this run"
-                            )
+                        name => new ConfigurationException(
+                            "UNSUPPORTED_CAPABILITY",
+                            $"\"{name}\" is not available to a suite hook of this run"
+                        )
                     ),
                     workers,
                     cancellationToken
@@ -584,9 +591,7 @@ internal static class Runner
                     Title = test.Title,
                     TitlePath = [test.Title],
                     Fn = fixtures =>
-                        test.FixtureBody is { } withFixtures
-                            ? withFixtures(current!, fixtures)
-                            : test.Body(current!),
+                        test.FixtureBody is { } withFixtures ? withFixtures(current!, fixtures) : test.Body(current!),
                     Names = [.. test.Names, .. test.WorkerFixtures.Select(fixture => fixture.Name)],
                     Fixtures = chain,
                 };
@@ -614,11 +619,10 @@ internal static class Runner
                     FixturePool.AttemptlessBuiltIns(
                         workerTarget,
                         new Dictionary<string, object?>(),
-                        name =>
-                            new ConfigurationException(
-                                "UNSUPPORTED_CAPABILITY",
-                                $"\"{name}\" is not available to this test's fixtures"
-                            )
+                        name => new ConfigurationException(
+                            "UNSUPPORTED_CAPABILITY",
+                            $"\"{name}\" is not available to this test's fixtures"
+                        )
                     ),
                     workers,
                     cancellationToken
