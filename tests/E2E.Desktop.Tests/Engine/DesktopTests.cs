@@ -11,10 +11,10 @@ namespace E2E.Desktop.Tests.Engine;
 public sealed class DesktopTests : SurfaceTestBase
 {
     [Fact]
-    public void Offers_keys_without_headed_and_the_pointer_only_actions_with_headed_alone()
+    public void Offers_keys_without_physicalInput_and_the_pointer_only_actions_with_physicalInput_alone()
     {
         var plain = new DesktopEngine();
-        var headed = new DesktopEngine(new DesktopOptions { Headed = true });
+        var headed = new DesktopEngine(new DesktopOptions { PhysicalInput = true });
         Assert.DoesNotContain("doubleTap", plain.ActionKinds);
         Assert.DoesNotContain("hover", plain.ActionKinds);
         // A key goes into the app's own event queue, which reaches its key window while it stays in the background.
@@ -43,7 +43,10 @@ public sealed class DesktopTests : SurfaceTestBase
         // Upstream's `snapshot: 'all'`: an enum value no member names.
         Invalid(new DesktopOptions { Snapshot = (DesktopSnapshotMode)7 });
         var withoutSettle = DesktopOptionsResolver.Resolve(new DesktopOptions { Settle = false });
-        Assert.Equal((0, false, false), (withoutSettle.SettleMs, withoutSettle.Headed, withoutSettle.InteractiveOnly));
+        Assert.Equal(
+            (0, false, false),
+            (withoutSettle.SettleMs, withoutSettle.PhysicalInput, withoutSettle.InteractiveOnly)
+        );
         Assert.Equal(24, DesktopOptionsResolver.Resolve(new DesktopOptions()).MaxDepth);
         Assert.Equal(50, DesktopOptionsResolver.Resolve(new DesktopOptions { MaxDepth = 50 }).MaxDepth);
         foreach (var maxDepth in new[] { 0, 51 })

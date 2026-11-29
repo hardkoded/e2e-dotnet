@@ -260,6 +260,9 @@ public interface IDesktopDriver
 
     Task<Envelope<Nothing>> FocusWindowAsync(int pid, string windowId, uint? inputId = null, int? timeoutMs = null);
 
+    /// <summary>Closes a window as its close button does, and answers once it left the app's windows. <paramref name="inputId"/> names the call, so <see cref="CancelInput"/> stops it before the button is pressed.</summary>
+    Task<Envelope<Nothing>> CloseWindowAsync(int pid, string windowId, uint? inputId = null, int? timeoutMs = null);
+
     Task<Envelope<Nothing>> PointerAsync(
         double x,
         double y,

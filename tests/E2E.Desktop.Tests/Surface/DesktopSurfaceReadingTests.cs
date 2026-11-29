@@ -223,10 +223,10 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
         var both = Windows(_ => [new { id = "w-mine", is_focused = true }, new { id = "w-panel" }]);
         var fake = NewFake(new Scenario { ["listWindows"] = [both, both, Ok(Array.Empty<object>())] });
         var (surface, _, _) = await Launched(fake, new LaunchOptions { Observe = false });
-        await surface.UseWindowAsync("w-panel", Operation(timeoutMs: 5_000));
+        await surface.ActivateWindowAsync("w-panel", Operation(timeoutMs: 5_000));
         fake.Locked = true;
         await Rejects(surface.LocateAsync(TestId("username"), Operation()), "NODE_STALE", "screen is locked", true);
-        await surface.UseWindowAsync(null, Operation(timeoutMs: 5_000));
+        // The window stays the active one: a locked screen lists none, which is no proof that it closed.
         await Rejects(surface.LocateAsync(TestId("username"), Operation()), "NODE_STALE", "screen is locked", true);
     }
 
@@ -270,7 +270,7 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
             }
         );
         var (surface, _, _) = await Launched(fake, new LaunchOptions { Observe = false });
-        await surface.UseWindowAsync("w-panel", Operation(timeoutMs: 5_000));
+        await surface.ActivateWindowAsync("w-panel", Operation(timeoutMs: 5_000));
         fake.Locked = true;
         await Rejects(surface.LocateAsync(TestId("username"), Operation()), "NODE_STALE", "screen is locked", true);
     }
@@ -346,7 +346,7 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
     }
 
     [Fact]
-    public async Task Reads_the_apps_own_window_not_the_Siri_dialog_macOS_put_in_focus_over_it_unless_the_test_picks_the_dialog()
+    public async Task Reads_the_apps_own_window_not_the_Siri_dialog_macOS_put_in_focus_over_it_unless_the_test_makes_the_dialog_active()
     {
         var list = Windows(_ =>
             [
@@ -365,7 +365,7 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
         );
         await surface.ObserveAsync(Operation(), null);
         Assert.Equal("w-doc", Last<SnapshotRequest>(fake, "snapshot")!.WindowId);
-        await surface.UseWindowAsync("w-siri", Operation(timeoutMs: 5_000));
+        await surface.ActivateWindowAsync("w-siri", Operation(timeoutMs: 5_000));
         await surface.ObserveAsync(Operation(), null);
         Assert.Equal("w-siri", Last<SnapshotRequest>(fake, "snapshot")!.WindowId);
     }
@@ -639,9 +639,9 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
         );
         Assert.Equal(
             [
-                new DesktopWindow("w-mine", "Spike Form", true),
-                new DesktopWindow("w-prefs", "Preferences", false),
-                new DesktopWindow("w-untitled", "", false),
+                new OpenWindow("w-mine", "Spike Form", true, true),
+                new OpenWindow("w-prefs", "Preferences", false, true),
+                new OpenWindow("w-untitled", "", false, true),
             ],
             await surface.WindowsAsync(Operation(timeoutMs: 5_000))
         );

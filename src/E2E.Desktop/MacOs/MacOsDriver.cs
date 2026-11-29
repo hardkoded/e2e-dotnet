@@ -253,6 +253,23 @@ public sealed class MacOsDriver : IDesktopDriver
     }
 
     /// <inheritdoc />
+    /// <remarks>Closes a window as its close button does. <paramref name="inputId"/> names it, so <see cref="CancelInput"/> stops it before the button is pressed.</remarks>
+    public Task<Envelope<Nothing>> CloseWindowAsync(
+        int pid,
+        string windowId,
+        uint? inputId = null,
+        int? timeoutMs = null
+    )
+    {
+        var deadline = Deadline(timeoutMs ?? 60_000);
+        return Blocking(() =>
+        {
+            Actions.CloseWindow(pid, WindowId(windowId), inputId, deadline);
+            return Nothing.Value;
+        });
+    }
+
+    /// <inheritdoc />
     /// <remarks>
     /// Physical pointer input at a point on screen: <c>tap</c>, <c>doubleTap</c>, <c>secondaryTap</c>, or <c>hover</c>. With a target, no
     /// click goes once another window, a new sheet, or another app took the focus from that window.

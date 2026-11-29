@@ -13,7 +13,7 @@ public sealed class DesktopSurfacePointsTests : SurfaceTestBase
     private static readonly LaunchOptions Headed = new()
     {
         Observe = false,
-        Options = new DesktopOptions { Headed = true },
+        Options = new DesktopOptions { PhysicalInput = true },
     };
 
     private static object Box(double x, double y, double width, double height) =>
@@ -381,7 +381,7 @@ public sealed class DesktopSurfacePointsTests : SurfaceTestBase
                 ],
                 ["listWindows"] = [pair],
             },
-            new LaunchOptions { Options = new DesktopOptions { Headed = true } }
+            new LaunchOptions { Options = new DesktopOptions { PhysicalInput = true } }
         );
         await surface.LocateAsync(TestId("sign-in"), Operation());
         await surface.PerformAtAsync(new Point(11.5, 16.25), new PointerAction.Tap(), Operation());
@@ -390,7 +390,7 @@ public sealed class DesktopSurfacePointsTests : SurfaceTestBase
     }
 
     [Fact]
-    public async Task Taps_a_point_in_the_window_a_test_chose_after_a_read_of_another_one()
+    public async Task Taps_a_point_in_the_window_a_test_made_active_after_a_read_of_another_one()
     {
         static Scripted Pair(bool panel = false) =>
             Windows(_ =>
@@ -412,10 +412,10 @@ public sealed class DesktopSurfacePointsTests : SurfaceTestBase
         // The panel has focus once it is brought forward, the fifth listing.
         var (surface, fake, _) = await Launched(
             new Scenario { ["listWindows"] = [Pair(), Pair(), Pair(), Pair(), Pair(true)] },
-            new LaunchOptions { Options = new DesktopOptions { Headed = true } }
+            new LaunchOptions { Options = new DesktopOptions { PhysicalInput = true } }
         );
         await surface.LocateAsync(TestId("sign-in"), Operation());
-        await surface.UseWindowAsync("w-panel", Operation(timeoutMs: 5_000));
+        await surface.ActivateWindowAsync("w-panel", Operation(timeoutMs: 5_000));
         await surface.PerformAtAsync(new Point(10, 20), new PointerAction.Tap(), Operation());
         Assert.Equal("w-panel", fake.Of("focusWindow")[^1].Args[1]);
         Assert.Equal(new object[] { 610d, 120d, "tap" }, PointerArgs(fake));
@@ -458,7 +458,7 @@ public sealed class DesktopSurfacePointsTests : SurfaceTestBase
                 ["snapshot"] = [Renamed("macos/appkit-form", "w-8032", "w-mine")],
                 ["listWindows"] = [List(false), List(false), List(false), List(true)],
             },
-            new LaunchOptions { Options = new DesktopOptions { Headed = true } }
+            new LaunchOptions { Options = new DesktopOptions { PhysicalInput = true } }
         );
         await Rejects(
             surface.PerformAtAsync(new Point(10, 20), new PointerAction.Tap(), Operation()),
@@ -488,7 +488,7 @@ public sealed class DesktopSurfacePointsTests : SurfaceTestBase
                 ["snapshot"] = [Renamed("macos/appkit-form", "w-8032", "w-mine")],
                 ["listWindows"] = [At(100), At(100), At(100), At(500)],
             },
-            new LaunchOptions { Options = new DesktopOptions { Headed = true } }
+            new LaunchOptions { Options = new DesktopOptions { PhysicalInput = true } }
         );
         await surface.PerformAtAsync(new Point(10, 20), new PointerAction.Tap(), Operation());
         Assert.Equal(new object[] { 510d, 220d, "tap" }, PointerArgs(fake));

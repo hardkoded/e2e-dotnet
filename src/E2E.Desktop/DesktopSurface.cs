@@ -7,11 +7,12 @@ using E2E.Engine;
 
 namespace E2E.Desktop;
 
-/// <summary>One window of the app under test, as <c>desktop.windows()</c> lists it. Upstream's <c>DesktopWindow</c>.</summary>
+/// <summary>One open window of the app under test, as the <c>desktop</c> fixture's window handles read it. Upstream's <c>OpenWindow</c>.</summary>
 /// <param name="Id">The window server's id of the window, valid while the window stays open.</param>
 /// <param name="Title">The window's title.</param>
-/// <param name="Focused">Whether it is the app's key window.</param>
-public sealed record DesktopWindow(string Id, string Title, bool Focused);
+/// <param name="Active">Whether it is the active window, the one <c>screen</c> reads.</param>
+/// <param name="Readable">Whether it is a window of the app's own that accessibility reads: not a dialog macOS put over the app, nor one only the window server lists.</param>
+public sealed record OpenWindow(string Id, string Title, bool Active, bool Readable);
 
 /// <summary>What a desktop worker is given when it initializes. Upstream's <c>EngineInitInfo</c>, which the port's engine builds from its start options.</summary>
 internal sealed record DesktopInitInfo
@@ -42,7 +43,7 @@ internal sealed record DesktopAttemptContext
 /// <summary>
 /// One worker's desktop session: the macOS app the target declares, driven through the engine's native driver (<see cref="IDesktopDriver"/>). The
 /// app is launched in the background, and every action goes through the accessibility API or into the app's own event queue, so the user's
-/// pointer, focus, and typing stay where they are, unless the target opts into physical input with <c>headed</c>. Port of upstream's
+/// pointer, focus, and typing stay where they are, unless the target opts into physical input with <c>physicalInput</c>. Port of upstream's
 /// <c>DesktopSurface</c> in <c>surface.ts</c>.
 /// </summary>
 internal sealed partial class DesktopSurface
@@ -93,7 +94,7 @@ internal sealed partial class DesktopSurface
     /// <summary>What <c>app.open()</c> launches: the target's <c>appPath</c> bundle, resolved, else its <c>bundleId</c>.</summary>
     private LaunchTarget? _launchTarget;
 
-    /// <summary>Whether the app is launched in the foreground: with <c>desktop({ headed })</c>, or a run that asked for a visible surface (<c>--headed</c>). Physical input stays with <c>desktop({ headed })</c> alone, since the engine declares it when it is created.</summary>
+    /// <summary>Whether the app is launched in the foreground: with <c>desktop({ physicalInput })</c>, or a run that asked for a visible surface (<c>--headed</c>). Physical input stays with <c>desktop({ physicalInput })</c> alone, since the engine declares it when it is created.</summary>
     private bool _foreground;
 
     /// <summary>The app's name, for messages and the observed location.</summary>
@@ -121,7 +122,7 @@ internal sealed partial class DesktopSurface
 
     private readonly object _lifecycleLock = new();
 
-    /// <summary>The window a test chose with <c>desktop.useWindow</c>, which every read and command then uses until the app quits.</summary>
+    /// <summary>The window a test made active with <c>window.activate()</c>, which every read and command then uses until it closes or the app quits.</summary>
     private string? _chosenWindow;
 
     /// <summary>
@@ -214,7 +215,7 @@ internal sealed partial class DesktopSurface
         _token = null;
         _pending = null;
         Forget();
-        _foreground = Options.Headed || info.Headed;
+        _foreground = Options.PhysicalInput || info.Headed;
         var driver = _driver = _loadDriver();
         _appEnv = LaunchOwnership.InheritedEnv(info.Env);
         // A worker that was killed left its launch record behind, and maybe the app it launched.
@@ -405,7 +406,7 @@ internal sealed partial class DesktopSurface
     // --- the app ---
 
     /// <summary>
-    /// <c>app.open()</c>: the copy of the app the engine launched is quit, and the app launched fresh, in the background unless <c>headed</c> or the
+    /// <c>app.open()</c>: the copy of the app the engine launched is quit, and the app launched fresh, in the background unless <c>physicalInput</c> or the
     /// run's <c>--headed</c>, with the target's launch arguments. A copy the engine did not launch (the developer's own) is left alone, and never
     /// read or driven. A launch that failed after the app started still leaves the engine owning the new process, so the end of the attempt quits
     /// it. Upstream's <c>restart</c>.
@@ -468,7 +469,7 @@ internal sealed partial class DesktopSurface
                     Arguments = [.. FreshStateArguments, .. DesktopLaunchArguments.LaunchArgumentList(_app)],
                     Environment = _appEnv,
                     Token = token,
-                    // In the background unless `headed` or the run's `--headed`: otherwise the app takes the keyboard from whoever is at the Mac.
+                    // In the background unless `physicalInput` or the run's `--headed`: otherwise the app takes the keyboard from whoever is at the Mac.
                     Activate = _foreground,
                     TimeoutMs = operation.TimeoutMs,
                     ClaimMs = LaunchReadyMs,
@@ -605,7 +606,7 @@ internal sealed partial class DesktopSurface
     /// later, and an observation then would show the agent an empty screen. A window that stays unreadable for <c>LAUNCH_READY_MS</c> fails the open:
     /// every later step would only time out on an empty screen. Any other failure of a read is reported as it is. An app in the background is never
     /// brought forward: one that opens no window there (a document-based app opens its first one only when it comes forward) fails the open, and
-    /// needs <c>headed</c>.
+    /// needs <c>physicalInput</c>.
     /// </summary>
     private async Task WindowReadableAsync(DesktopOperation operation)
     {
@@ -722,7 +723,7 @@ internal sealed partial class DesktopSurface
         {
             throw new EngineException(
                 "ENGINE_FAILURE",
-                $"{_appName ?? "the app"} launched in the background and opened no window. Some apps, such as document-based ones, show a window only once they come forward; set desktop({{ headed: true }}) for them, or run with --headed",
+                $"{_appName ?? "the app"} launched in the background and opened no window. Some apps, such as document-based ones, show a window only once they come forward; run with --headed for them, or set desktop({{ physicalInput: true }})",
                 retryable: false
             );
         }
@@ -745,28 +746,31 @@ internal sealed partial class DesktopSurface
     }
 
     /// <summary>The windows of the app the engine launched, for the <c>desktop</c> fixture; none while it is not running. Upstream's <c>windows</c>.</summary>
-    public async Task<IReadOnlyList<DesktopWindow>> WindowsAsync(DesktopOperation operation)
+    public async Task<IReadOnlyList<OpenWindow>> WindowsAsync(DesktopOperation operation)
     {
         var windows = await OwnWindowsAsync(operation).ConfigureAwait(false);
+        var active = ActiveWindow(windows)?.Id;
         return
         [
-            .. windows.Select(window => new DesktopWindow(window.Id, window.Title ?? "", window.IsFocused == true)),
+            .. windows.Select(window => new OpenWindow(
+                window.Id,
+                window.Title ?? "",
+                window.Id == active,
+                window.System != true && window.Accessible != false
+            )),
         ];
     }
 
     /// <summary>
-    /// <c>desktop.useWindow()</c>: reads and acts in the window <paramref name="id"/> names from now on, until the app quits, rather than the focused
-    /// one. With no id, goes back to the focused window. Upstream's <c>useWindow</c>.
+    /// <c>window.activate()</c>: reads and acts in the window <paramref name="id"/> names from now on, rather than the focused one, until it closes
+    /// or the app quits. Upstream's <c>activateWindow</c>.
     /// </summary>
-    public async Task UseWindowAsync(string? id, DesktopOperation operation)
+    public async Task ActivateWindowAsync(string id, DesktopOperation operation)
     {
-        if (id is not null)
+        var windows = await OwnWindowsAsync(operation).ConfigureAwait(false);
+        if (!windows.Any(window => window.Id == id))
         {
-            var windows = await OwnWindowsAsync(operation).ConfigureAwait(false);
-            if (!windows.Any(window => window.Id == id))
-            {
-                throw NotActionable($"the app has no window {id}; desktop.windows() lists the ones it has");
-            }
+            throw NotActionable("the window has closed; desktop.windows() lists the open ones");
         }
 
         _chosenWindow = id;
@@ -774,10 +778,79 @@ internal sealed partial class DesktopSurface
         _pointWindow = null;
     }
 
-    private EngineException ChosenClosed() =>
-        InvalidState(
-            $"the window desktop.useWindow() chose ({_chosenWindow ?? ""}) is closed; choose another, or call desktop.useWindow() to go back to the focused one"
-        );
+    /// <summary>
+    /// <c>window.close()</c>: closes the window <paramref name="id"/> names as its close button does. One that already closed is left alone.
+    /// Upstream's <c>closeWindow</c>.
+    /// </summary>
+    public async Task CloseWindowAsync(string id, DesktopOperation operation)
+    {
+        if (_pid is not { } pid)
+        {
+            return;
+        }
+
+        var driver = RequireDriver();
+        var inputId = driver.InputId();
+        try
+        {
+            await InputAsync(
+                    (d, timeoutMs) => d.CloseWindowAsync(pid, id, inputId, timeoutMs),
+                    new DriverCall
+                    {
+                        Label = "close window",
+                        Input = true,
+                        Signal = operation.Signal,
+                        TimeoutMs = operation.TimeoutMs,
+                        OnCutOff = () => _driver?.CancelInput(inputId),
+                    }
+                )
+                .ConfigureAwait(false);
+        }
+        catch (DriverFailure cause)
+            when (cause.NotDelivered && cause.Code == "WINDOW_NOT_FOUND" && cause.Details?.ContainsKey("kind") != true)
+        {
+            // Already closed: the driver found no such window, and pressed nothing. One accessibility cannot read is still open.
+            return;
+        }
+        catch (DriverFailure cause)
+            when (cause.NotDelivered && cause.Code is "WINDOW_NOT_FOUND" or "ACTION_NOT_SUPPORTED")
+        {
+            // The app is open and the window is there: it has no close button, or accessibility cannot reach it.
+            throw NotActionable($"close window: {cause.Message}");
+        }
+        catch (Exception cause) when (cause is not OperationCanceledException)
+        {
+            throw DesktopDriverCalls.Translate(cause, "close window", true);
+        }
+    }
+
+    /// <summary>
+    /// The window a test made active, while the app still lists it. Once it closed, commands follow the focused window again, as a closed tab hands
+    /// the screen to another. A locked screen lists no window, which is no proof that one closed: it is a retryable <c>NODE_STALE</c>.
+    /// Upstream's <c>activeChoice</c>.
+    /// </summary>
+    private string? ActiveChoice(IReadOnlyList<RawWindow> windows)
+    {
+        var chosen = _chosenWindow;
+        if (chosen is null || windows.Any(window => window.Id == chosen))
+        {
+            return chosen;
+        }
+
+        UnlessLocked();
+        _chosenWindow = null;
+        _pointWindow = null;
+        return null;
+    }
+
+    /// <summary>The window a command reads or acts in: the one the test made active, else the first by <see cref="ByPreference"/>. Upstream's <c>activeWindow</c>.</summary>
+    private RawWindow? ActiveWindow(IReadOnlyList<RawWindow> windows)
+    {
+        var chosen = ActiveChoice(windows);
+        return chosen is null
+            ? ByPreference(windows).FirstOrDefault()
+            : windows.FirstOrDefault(window => window.Id == chosen);
+    }
 
     /// <summary><c>desktop.closeApp()</c>: the app quit, as at the end of every test. Upstream's <c>closeApp</c>.</summary>
     public Task CloseAppAsync(DesktopOperation operation) => QuitAsync(operation.Signal, operation.TimeoutMs);

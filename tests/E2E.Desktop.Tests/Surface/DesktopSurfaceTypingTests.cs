@@ -23,7 +23,7 @@ public sealed class DesktopSurfaceTypingTests : SurfaceTestBase
         );
 
     [Fact]
-    public async Task Types_keystrokes_into_the_focused_field_into_the_app_without_headed_and_through_the_real_keyboard_with_it()
+    public async Task Types_keystrokes_into_the_focused_field_into_the_app_without_physicalInput_and_through_the_real_keyboard_with_it()
     {
         var (surface, fake, _) = await Launched();
         await surface.TypeTextAsync("ada", false, Operation());
@@ -32,7 +32,7 @@ public sealed class DesktopSurfaceTypingTests : SurfaceTestBase
             ("@s1y1hxmo5pexrl:e1", "type", "ada", false),
             (typed.Ref, typed.Action, typed.Value, typed.Physical)
         );
-        var headed = await Launched([], new LaunchOptions { Options = new DesktopOptions { Headed = true } });
+        var headed = await Launched([], new LaunchOptions { Options = new DesktopOptions { PhysicalInput = true } });
         await headed.Surface.TypeTextAsync("ada", false, Operation());
         var physical = Last<ActRequest>(headed.Fake, "act")!;
         Assert.Equal(("type", true), (physical.Action, physical.Physical));
@@ -92,7 +92,10 @@ public sealed class DesktopSurfaceTypingTests : SurfaceTestBase
                 ["snapshot"] = [Renamed("macos/appkit-form", "w-8032", "w-mine")],
                 ["act"] = [Failure("ACTION_NOT_SUPPORTED", "not_delivered"), Ok(null)],
             };
-        var keys = await Launched(Refused(), new LaunchOptions { Options = new DesktopOptions { Headed = true } });
+        var keys = await Launched(
+            Refused(),
+            new LaunchOptions { Options = new DesktopOptions { PhysicalInput = true } }
+        );
         await keys.Surface.TypeTextAsync("ada", true, Operation());
         Assert.Equal(["selectAll", "press cmd+a", "press backspace", "type"], Inputs(keys.Fake));
         var background = await Launched(Refused());
