@@ -53,13 +53,97 @@ internal static class Config
             );
         }
 
-        var target = new JsonObject { ["platform"] = PlatformOf(session.Engine) };
+        var platform = PlatformOf(session.Engine);
+        if (DeviceProviderOf(session.Engine) is not null && platform is not ("ios" or "android"))
+        {
+            throw new ConfigurationException(
+                "INVALID_ARGUMENT",
+                "open_session: engine option \"device\" is a device provider, which only a mobile engine (ios or android) takes"
+            );
+        }
+
+        var target = new JsonObject { ["platform"] = platform };
         if (session.App is { } app)
         {
             target["app"] = JsonNode.Parse(app.GetRawText());
         }
 
         return E2EConfig.Parse(new JsonObject { ["targets"] = new JsonArray(target) }.ToJsonString(), cwd);
+    }
+
+    /// <summary>
+    /// The hosted device provider an engine's <c>options.device</c> names, as a factory call written as data (upstream's nested factory
+    /// option, <c>device: {package: "@e2e-dev/limrun"}</c>): <c>limrun</c> or <c>devflow</c>, or null when the engine names none. The port has no
+    /// package loader, so only the providers it ships are known, and they take no options.
+    /// </summary>
+    public static string? DeviceProviderOf(EngineRef engine)
+    {
+        ArgumentNullException.ThrowIfNull(engine);
+        if (
+            engine.Options is not { ValueKind: JsonValueKind.Object } options
+            || !options.TryGetProperty("device", out var device)
+        )
+        {
+            return null;
+        }
+
+        if (device.ValueKind != JsonValueKind.Object)
+        {
+            throw new ConfigurationException(
+                "INVALID_ARGUMENT",
+                "open_session: engine option \"device\" is a factory call such as {package: \"@e2e-dev/limrun\"}"
+            );
+        }
+
+        string? package = null;
+        foreach (var property in device.EnumerateObject())
+        {
+            switch (property.Name)
+            {
+                case "export" or "options" when property.Value.ValueKind == JsonValueKind.Null:
+                    break;
+                case "package" when property.Value.ValueKind == JsonValueKind.String:
+                    package = property.Value.GetString();
+                    break;
+                case "export" when property.Value.ValueKind == JsonValueKind.String:
+                    if (property.Value.GetString() is not "default")
+                    {
+                        throw new ConfigurationException(
+                            "INVALID_ARGUMENT",
+                            "open_session: device export is not supported; the port runs the default export"
+                        );
+                    }
+
+                    break;
+                case "options" when property.Value.ValueKind == JsonValueKind.Object:
+                    if (property.Value.EnumerateObject().Any())
+                    {
+                        throw new ConfigurationException(
+                            "INVALID_ARGUMENT",
+                            "open_session: device options are not supported; the port's device providers take none"
+                        );
+                    }
+
+                    break;
+                default:
+                    throw new ConfigurationException(
+                        "INVALID_ARGUMENT",
+                        "open_session: device is a factory call with only package, export, and options keys"
+                    );
+            }
+        }
+
+        return package switch
+        {
+            "@e2e-dev/limrun" => "limrun",
+            "@e2e-dev/devflow" => "devflow",
+            _ => throw new ConfigurationException(
+                "INVALID_ARGUMENT",
+                "open_session: device \""
+                    + package
+                    + "\" is not one of the port's device providers: @e2e-dev/limrun, @e2e-dev/devflow"
+            ),
+        };
     }
 
     private static string PlatformOf(EngineRef engine)
@@ -70,13 +154,18 @@ internal static class Config
         {
             foreach (var property in bag.EnumerateObject())
             {
+                if (property.Name == "device")
+                {
+                    continue;
+                }
+
                 if (property.Name != "platform" || property.Value.ValueKind != JsonValueKind.String)
                 {
                     throw new ConfigurationException(
                         "INVALID_ARGUMENT",
                         "open_session: engine option \""
                             + property.Name
-                            + "\" is not supported; the port takes only options.platform"
+                            + "\" is not supported; the port takes only options.platform and options.device"
                     );
                 }
 
