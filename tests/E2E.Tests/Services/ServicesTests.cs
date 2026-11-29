@@ -396,7 +396,11 @@ public sealed class ServicesTests
                 }
             )
         );
-        Assert.Contains("fixture name \"services\" shadows a universal fixture", refused.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            "fixture name \"services\" shadows a universal fixture",
+            refused.Message,
+            StringComparison.Ordinal
+        );
     }
 
     private static Service Yielding(object value) => Define.DefineService(_ => Once(value));
