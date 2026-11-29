@@ -86,12 +86,15 @@ public sealed class DescribeOnlyTests
             .Select(result => string.Join(" > ", result.TitlePath))
             .Order(StringComparer.Ordinal)
             .ToList();
-        Assert.Equal([
-            "CheckoutFixture > Pays",
-            "CheckoutFixture > Refunds > Refunds_a_card",
-            "ProfileFixture > Renames",
-            "SettingsFixture > Focused_elsewhere",
-        ], ran);
+        Assert.Equal(
+            [
+                "CheckoutFixture > Pays",
+                "CheckoutFixture > Refunds > Refunds_a_card",
+                "ProfileFixture > Renames",
+                "SettingsFixture > Focused_elsewhere",
+            ],
+            ran
+        );
     }
 
     [Fact]

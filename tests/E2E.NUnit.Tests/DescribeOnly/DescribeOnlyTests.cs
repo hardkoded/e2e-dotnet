@@ -114,6 +114,9 @@ public sealed class DescribeOnlyTests
 
         Assert.That(outcome.ExitCode, Is.EqualTo(2));
         Assert.That(outcome.Report.Run.Errors.Select(error => error.Code), Is.EqualTo(new[] { "ONLY_IN_CI" }));
-        Assert.That(outcome.Report.Run.Results.Where(result => result.Status == E2E.Reports.ResultStatus.Passed), Is.Empty);
+        Assert.That(
+            outcome.Report.Run.Results.Where(result => result.Status == E2E.Reports.ResultStatus.Passed),
+            Is.Empty
+        );
     }
 }

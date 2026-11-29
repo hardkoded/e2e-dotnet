@@ -92,12 +92,14 @@ public sealed class DescribeOnlyTests
             .Select(result => string.Join(" > ", result.TitlePath))
             .Order(StringComparer.Ordinal)
             .ToList();
-        await Assert.That(ran).IsEquivalentTo([
-            "CheckoutFixture > Pays",
-            "CheckoutFixture > Refunds > Refunds_a_card",
-            "ProfileFixture > Renames",
-            "SettingsFixture > Focused_elsewhere",
-        ]);
+        await Assert
+            .That(ran)
+            .IsEquivalentTo([
+                "CheckoutFixture > Pays",
+                "CheckoutFixture > Refunds > Refunds_a_card",
+                "ProfileFixture > Renames",
+                "SettingsFixture > Focused_elsewhere",
+            ]);
     }
 
     [Test]
