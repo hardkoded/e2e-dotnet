@@ -16,6 +16,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\E2E.TUnit\E2E.TUnit.csproj" />
+    <ProjectReference Include="..\E2E.Tests.Schema\E2E.Tests.Schema.csproj" />
     <ProjectReference Include="..\..\src\E2E.Mobile.TUnit\E2E.Mobile.TUnit.csproj" />
     <ProjectReference Include="..\..\src\E2E.WinApp.TUnit\E2E.WinApp.TUnit.csproj" />
   </ItemGroup>

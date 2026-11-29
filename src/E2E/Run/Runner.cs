@@ -84,7 +84,11 @@ internal sealed record RunOptions
 /// <param name="ExitCode">0 when every test passed, 1 for a test failure, 2 for a configuration or agent policy error, 3 for an engine, app, or model provider failure; a failure of closing a test's session joins it by the precedence 130, 4, 3, 2, 1, 0.</param>
 /// <param name="Status">The same status <c>report.run.status</c> carries.</param>
 /// <param name="Report">The report of the tests that ran, one result each, with the attempt of each.</param>
-internal sealed record RunOutcome(int ExitCode, RunStatus Status, Report Report);
+internal sealed record RunOutcome(int ExitCode, RunStatus Status, Report Report)
+{
+    /// <summary>The report as its <c>report.json</c> document, when the run built one from the report's records (.NET-only: <see cref="Runner.RunDiscoveredAsync"/>); null otherwise.</summary>
+    public System.Text.Json.Nodes.JsonObject? Document { get; init; }
+}
 
 /// <summary>How a run ended. Upstream's <c>RunStatus</c>, with the values a single run in the port can have.</summary>
 public enum RunStatus
@@ -312,6 +316,109 @@ internal static class Runner
                 },
             };
         return new RunOutcome(exitCode, status, merged);
+    }
+
+    /// <summary>
+    /// Runs the tests a framework adapter discovered, as upstream's <c>run</c> runs the tests it collected (.NET-only shape: the adapter's host runs
+    /// each test itself, so <paramref name="body"/> stands for that run). The selection is made first, as the host's does with none of those: a <c>.only</c> keeps only the
+    /// focused tests and is refused in CI with <c>ONLY_IN_CI</c>, which ends the run with exit code 2 and the error in the report's <c>run.errors</c>.
+    /// Each test that is not left out passes when <paramref name="body"/> returns and fails (exit code 1) when it throws; a test left out is skipped and unselected, with the reason the selection gave. The selection is the host's with no filters, no changed-since and no last-failed.
+    /// </summary>
+    public static async Task<RunOutcome> RunDiscoveredAsync(
+        E2EConfig config,
+        IReadOnlyList<DiscoveredTest> discovered,
+        Func<DiscoveredTest, Task> body,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(discovered);
+        ArgumentNullException.ThrowIfNull(body);
+        var results = new List<ReportResult>();
+        var errors = new List<ReportError>();
+        var redact = Redactor.For(config.AllSecrets).Redact;
+        E2EException? failure = null;
+        var failedAny = false;
+        var startedAt = DateTimeOffset.UtcNow;
+        try
+        {
+            var selection = await HostTestFilters
+                .ExcludeAsync(config, [], null, discovered, _ => { }, cancellationToken)
+                .ConfigureAwait(false);
+            foreach (var test in discovered)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var skipped = selection.Excluded.TryGetValue(test.Key, out var reason);
+                ReportError? failed = null;
+                if (!skipped)
+                {
+                    try
+                    {
+                        await body(test).ConfigureAwait(false);
+                    }
+                    catch (Exception error) when (error is not OperationCanceledException)
+                    {
+                        failed = ReportError.Of(ErrorSerializer.Serialize(error, config.ProjectRoot, redact));
+                        failedAny = true;
+                    }
+                }
+
+                results.Add(
+                    new ReportResult
+                    {
+                        Id = Guid.CreateVersion7().ToString(),
+                        File = test.Namespace.Length == 0 ? test.TypeName : test.Namespace,
+                        TestId = test.Key,
+                        TitlePath = [.. test.TypeName.Split('+'), test.Title],
+                        Selected = !skipped,
+                        Status =
+                            skipped ? ResultStatus.Skipped
+                            : failed is null ? ResultStatus.Passed
+                            : ResultStatus.Failed,
+                        Skip = skipped ? new ReportSkip("filtered", reason!) : null,
+                        Attempts = skipped
+                            ? []
+                            :
+                            [
+                                new ReportAttempt
+                                {
+                                    Id = Guid.CreateVersion7().ToString(),
+                                    Status = failed is null
+                                        ? Internal.AttemptStatus.Passed
+                                        : Internal.AttemptStatus.Failed,
+                                    Error = failed,
+                                },
+                            ],
+                    }
+                );
+            }
+        }
+        catch (E2EException error)
+        {
+            failure = error;
+            errors.Add(ReportError.Of(ErrorSerializer.Serialize(error, config.ProjectRoot, redact)));
+        }
+
+        var exitCode = failure is null && failedAny ? 1 : ExitCodeOf(failure);
+        var status = failure is null && failedAny ? RunStatus.Failed : StatusOf(failure);
+        var document = BuildReport.Build(
+            new BuildReportOptions
+            {
+                RunId = Guid.CreateVersion7().ToString(),
+                ProjectRoot = config.ProjectRoot,
+                StartedAt = startedAt,
+                Status =
+                    status == RunStatus.Passed ? E2E.ReportRunStatus.Passed
+                    : status == RunStatus.Blocked ? E2E.ReportRunStatus.Blocked
+                    : E2E.ReportRunStatus.Failed,
+                ExitCode = exitCode,
+                Results = results,
+                RunErrors = errors,
+                Ci = config.Ci,
+            }
+        );
+        var wire = ReportWire.Document(document, "results");
+        return new RunOutcome(exitCode, status, ReportSerializer.Read(wire)) { Document = wire };
     }
 
     /// <summary>
