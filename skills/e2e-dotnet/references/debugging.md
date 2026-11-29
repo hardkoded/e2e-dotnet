@@ -161,8 +161,7 @@ attempt, oldest first: tool calls (arguments cut to 200 characters), results
 (cut to 600), and the loop's `[loop]` notes, among them `loop guard warned
 before turn 5` and `the step was stopped before turn 7`. The built-in agent and
 any `ToolLoop.CreateToolLoopExecutor` executor record them; an executor of your
-own uses `AttachTurns`. What became of a step's recording is not recorded yet. (The caching page's
-"agent turns are not recorded" means the recording, not this section.)
+own uses `AttachTurns`. What became of a step's recording is not recorded yet.
 Text from the app is shown as code or escaped, and secrets are redacted. Add
 `.e2e/results/` to `.gitignore`.
 
