@@ -370,7 +370,10 @@ internal sealed partial class RevylWebClient
         message.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
         if (body is not null)
         {
-            message.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
+            message.Content = new StringContent(body.ToJsonString(), Encoding.UTF8);
+
+            // Upstream sends a bare `application/json`, with no charset parameter.
+            message.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         }
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
