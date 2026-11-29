@@ -392,34 +392,21 @@ public sealed class ToHaveScreenshotTests
     }
 
     [Fact]
-    public async Task Passes_a_not_whose_screen_differed_long_enough_when_its_last_capture_runs_past_the_deadline()
+    public async Task Passes_a_not_on_the_first_capture_that_differs()
     {
         var engine = new ScreenEngine();
         using var project = new ScreenProject(engine);
         await project.RunAsync("home", "home", Home);
         var captures = 0;
         engine.Current = () => ScreenEngine.Shot(ScreenEngine.White, ScreenEngine.Red);
-
-        // The captures and the polls wait on a clock the test moves, as upstream's fake timers do. The 1 s budget is also the negation
-        // grace, and the third capture must start in the last 300 ms of it, a window a loaded runner misses when the waits are real.
-        var clock = new SteppingTime();
-        engine.BeforeCapture = async () =>
+        engine.BeforeCapture = () =>
         {
             captures++;
-            await Task.Delay(TimeSpan.FromMilliseconds(300), clock);
-            if (captures < 3)
-            {
-                return;
-            }
-
-            await Task.Delay(TimeSpan.FromMilliseconds(300), clock);
-            throw new EngineException(EngineErrorCodes.OperationTimeout, "the screenshot outlived its budget");
+            return Task.CompletedTask;
         };
-        await using var open = await project.OpenScreenAsync("home", "home", clock);
-        var matching = Expect.That(open.Screen).Not.ToHaveScreenshotAsync("home.png", Quick);
-        await clock.RunAsync(matching.ContinueWith(_ => { }, TaskScheduler.Default));
-        Assert.Null(await Record.ExceptionAsync(() => matching));
-        Assert.Equal(3, captures);
+        await using var open = await project.OpenScreenAsync("home", "home", TimeProvider.System);
+        await Expect.That(open.Screen).Not.ToHaveScreenshotAsync("home.png", Quick);
+        Assert.Equal(1, captures);
     }
 
     [Fact]

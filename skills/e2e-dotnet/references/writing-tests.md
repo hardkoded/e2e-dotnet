@@ -566,7 +566,7 @@ engine.
 `ToBeEnabledAsync`, `ToBeDisabledAsync`, `ToBeEditableAsync`, `ToBeCheckedAsync`,
 `ToContainTextAsync`, `ToHaveTextAsync`, `ToHaveValueAsync`,
 `ToHaveCountAsync`, `ToHaveAttributeAsync`, and more. `.Not` inverts a
-matcher. On a device, a node whose centre the soft keyboard covers is hidden for
+matcher and passes on the first read that satisfies the negation, and fails when none does before the timeout. On a device, a node whose centre the soft keyboard covers is hidden for
 `ToBeVisibleAsync` and `ToBeHiddenAsync`, except the keyboard's own keys,
 suggestion bar, and dock, the focused field, and a container with a child still
 showing (see the mobile reference).

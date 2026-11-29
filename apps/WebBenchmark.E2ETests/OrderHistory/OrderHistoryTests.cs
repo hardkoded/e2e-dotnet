@@ -30,9 +30,14 @@ public sealed class OrderHistoryTests : BenchmarkTest
     {
         await Screen.GetByRole("button", "Orders").TapAsync();
         var orders = Screen.GetByTestId("orders-panel");
-        // A negated matcher passes only after 1000 ms of continuous truth: the
-        // dwell that tells a stuck loading state from a slow one.
-        await Expect.That(orders.GetByText("Loading your orders...")).Not.ToBeHiddenAsync();
+        var loader = orders.GetByText("Loading your orders...");
+        await Expect.That(loader).ToBeVisibleAsync();
+
+        // Stuck, not slow: a second later the loader is still up and no order came.
+        var stuck = Assert.ThrowsAsync<TestException>(async () =>
+            await Expect.That(loader).ToBeHiddenAsync(timeout: TimeSpan.FromSeconds(1))
+        );
+        Assert.That(stuck.Code, Is.EqualTo("ASSERTION_FAILED"));
         await Expect.That(orders.GetByRole("listitem")).ToHaveCountAsync(0);
 
         await Screen.GetByRole("button", "Settings").TapAsync();

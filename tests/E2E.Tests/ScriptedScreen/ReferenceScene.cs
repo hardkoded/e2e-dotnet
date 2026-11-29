@@ -85,6 +85,30 @@ internal static class ReferenceScene
             ],
         };
 
+        var banner = new ScriptedNode
+        {
+            Id = "banner",
+            Role = "status",
+            Name = "Banner",
+            Text = "Saved",
+        };
+
+        // Hidden for 900 ms, then back for good: a read in that window is the only one that sees it gone.
+        var blink = new ScriptedNode
+        {
+            Id = "blink",
+            Role = "button",
+            Name = "Blink",
+            On = (action, _) =>
+            {
+                if (action is LocatorAction.Tap)
+                {
+                    stage.After(200, () => banner.Hidden = true);
+                    stage.After(1_100, () => banner.Hidden = false);
+                }
+            },
+        };
+
         var reveal = new ScriptedNode
         {
             Id = "reveal",
@@ -424,6 +448,8 @@ internal static class ReferenceScene
                 Name = "City",
                 Value = "",
             },
+            blink,
+            banner,
             reveal,
             advance,
             loadMore,

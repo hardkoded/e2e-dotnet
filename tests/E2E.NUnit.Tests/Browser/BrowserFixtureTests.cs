@@ -5,6 +5,7 @@
 using System.Text.RegularExpressions;
 using E2E;
 using E2E.Engine;
+using static E2E.NUnit.Tests.Helpers;
 
 namespace E2E.NUnit.Tests.Browser;
 
@@ -42,6 +43,29 @@ public sealed class BrowserFixtureTests : E2ETest
         await Expect.That(Browser).ToHaveURLAsync("/browser");
         await Browser.ForwardAsync();
         await Expect.That(Browser).ToHaveURLAsync(new Regex("about$"));
+    }
+
+    [Test]
+    public async Task A_negated_matcher_passes_on_the_first_read_that_sees_the_negation()
+    {
+        // Each save hides the banner and renames the page for 900 ms, then puts both back.
+        await Browser.GotoAsync(
+            Content(
+                """
+                <title>Idle</title>
+                <button onclick="setTimeout(() => { banner.hidden = true; document.title = 'Saving'; }, 200); setTimeout(() => { banner.hidden = false; document.title = 'Idle'; }, 1100)">Save</button>
+                <p id="banner" role="status">All changes saved</p>
+                """
+            )
+        );
+        var banner = Screen.GetByRole("status");
+        await Screen.GetByRole("button", "Save").TapAsync();
+        await Expect.That(banner).Not.ToBeVisibleAsync();
+        await Expect.That(banner).ToBeVisibleAsync();
+
+        await Screen.GetByRole("button", "Save").TapAsync();
+        await Expect.That(Browser).Not.ToHaveTitleAsync("Idle");
+        await Expect.That(Browser).ToHaveTitleAsync("Idle");
     }
 
     [Test]
