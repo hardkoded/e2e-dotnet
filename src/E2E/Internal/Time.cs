@@ -108,7 +108,7 @@ internal sealed class PollReadsOptions
 
     /// <summary>
     /// Evaluates the positive condition once, every read run through the window. Returns null when the condition cannot be evaluated
-    /// yet: the positive poll keeps waiting and the negation grace window resets.
+    /// yet: the poll keeps waiting, negated or not.
     /// </summary>
     public required Func<ReadWindow, Task<bool?>> Evaluate { get; init; }
 
@@ -132,8 +132,7 @@ public sealed class PollConditionOptions
 
     /// <summary>
     /// Evaluates the positive condition once, every read bounded by the deadline: a read on a longer budget outlasts
-    /// the poll. Returns null when the condition cannot be evaluated yet: the positive poll keeps waiting and the
-    /// negation grace window resets.
+    /// the poll. Returns null when the condition cannot be evaluated yet: the poll keeps waiting, negated or not.
     /// </summary>
     public required Func<Task<bool?>> Evaluate { get; init; }
 
@@ -283,23 +282,17 @@ public static class Time
         return TimeSpan.FromMilliseconds(Math.Min(next - elapsedMs, interval));
     }
 
-    /// <summary>How long a negated assertion must hold before it passes.</summary>
-    public static readonly TimeSpan NegationGrace = TimeSpan.FromMilliseconds(1000);
-
     /// <summary>Whether <paramref name="cause"/> is the engine's <c>OPERATION_TIMEOUT</c>, bare or wrapped by the locator failure it was translated into (upstream's <c>isOperationTimeout</c>).</summary>
     public static bool IsOperationTimeout(Exception cause) =>
         (cause as EngineException ?? cause.InnerException as EngineException)
             is { Code: EngineErrorCodes.OperationTimeout };
 
     /// <summary>
-    /// Polls a condition until it holds (or, when negated, until its negation has held continuously for the negation
-    /// grace window), throwing the caller's error at the deadline. No sleep runs past the deadline, so the last read
-    /// starts at it and never sees a state that arrived later.
-    /// A negation holds from the moment the read that first saw it was issued, so a slow read counts toward the
-    /// window. A budget shorter than the window still has to be satisfiable: the negation then only needs to hold for
-    /// the whole budget, and passes at the deadline on what it has seen, since a read past the deadline has no budget
-    /// left. A read the deadline cut off (see <see cref="ReadWindow.CutOff"/>) after an earlier one completed saw
-    /// nothing: the poll ends there, and a negation passes if it had held long enough by then.
+    /// Polls a condition until a read sees it hold (or, when negated, until a read sees it not hold), throwing the
+    /// caller's error at the deadline. No sleep runs past the deadline, so the last read starts at it and never sees
+    /// a state that arrived later.
+    /// A read the deadline cut off (see <see cref="ReadWindow.CutOff"/>) after an earlier one completed saw nothing:
+    /// the poll ends there with the caller's error.
     /// </summary>
     public static Task PollConditionAsync(PollConditionOptions options) =>
         PollReadsAsync(
@@ -331,16 +324,12 @@ public static class Time
             options.Negated
         );
         var startedAt = clock.GetUtcNow();
-        var grace = deadline.Remaining(startedAt) < NegationGrace ? deadline.Remaining(startedAt) : NegationGrace;
-        var readAt = startedAt;
-        DateTimeOffset? holdingSince = null;
         var sampled = false;
-        bool Holds(DateTimeOffset now) => holdingSince is { } since && now - since >= grace;
         while (true)
         {
             token.ThrowIfCancellationRequested();
             bool? value;
-            reads.Starting(readAt);
+            reads.Starting();
             try
             {
                 value = await options.Evaluate(reads).ConfigureAwait(false);
@@ -348,34 +337,15 @@ public static class Time
             }
             catch (Exception ex) when (sampled && reads.CutOff(ex))
             {
-                var now = clock.GetUtcNow();
-                if (negated && Holds(now < deadline.EndsAt ? now : deadline.EndsAt))
-                {
-                    return;
-                }
-
                 throw options.OnTimeout(ex);
             }
 
-            if (!negated)
-            {
-                if (value == true)
-                {
-                    return;
-                }
-            }
-            else
-            {
-                // False from the first sample means false for the whole budget so far, so the clock starts with the budget.
-                holdingSince = value == false ? holdingSince ?? readAt : null;
-            }
-
-            var current = clock.GetUtcNow();
-            if (Holds(current < deadline.EndsAt ? current : deadline.EndsAt))
+            if (value == !negated)
             {
                 return;
             }
 
+            var current = clock.GetUtcNow();
             if (deadline.Expired(current))
             {
                 throw options.OnTimeout(null);
@@ -390,18 +360,6 @@ public static class Time
             }
 
             await Task.Delay(remaining < pause ? remaining : pause, clock, token).ConfigureAwait(false);
-
-            // A read past the deadline has no budget left, so a negation decides at the deadline on what it has seen.
-            readAt = clock.GetUtcNow();
-            if (negated && deadline.Expired(readAt))
-            {
-                if (Holds(readAt < deadline.EndsAt ? readAt : deadline.EndsAt))
-                {
-                    return;
-                }
-
-                throw options.OnTimeout(null);
-            }
         }
     }
 

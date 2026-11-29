@@ -218,7 +218,7 @@ public sealed class LocatorExpect
         _message = message;
     }
 
-    /// <summary>Inverts the matcher. A negated matcher passes after its condition has been false for 1000 ms in a row.</summary>
+    /// <summary>Inverts the matcher. A negated matcher passes on the first read that satisfies the negation.</summary>
     public LocatorExpect Not => new(_locator, !_negated, _message);
 
     /// <summary>
@@ -765,9 +765,8 @@ public sealed class LocatorExpect
     }
 
     /// <summary>
-    /// Polls until the condition holds, or, negated, until it has been false for the negation grace in a row
-    /// (see <see cref="Time.PollReadsAsync"/>). A sample that cannot answer resets the negation clock:
-    /// <c>not.toBeChecked</c> on no node is not a pass.
+    /// Polls until a read sees the condition hold, or, negated, not hold (see <see cref="Time.PollReadsAsync"/>).
+    /// A sample that cannot answer keeps the poll waiting: <c>not.toBeChecked</c> on no node is not a pass.
     /// </summary>
     private Task PollAsync(
         string matcher,

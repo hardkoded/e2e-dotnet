@@ -39,7 +39,7 @@ public LocatorExpect Not { get; }
 ```
 
 
-Inverts the matcher. A negated matcher passes after its condition has been false for 1000 ms in a row.
+Inverts the matcher. A negated matcher passes on the first read that satisfies the negation.
 
 **Value:** [LocatorExpect](./)
 

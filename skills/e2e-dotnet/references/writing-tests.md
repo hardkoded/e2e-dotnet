@@ -423,13 +423,15 @@ Full reference: docs/api/E2E/Locator.md, docs/api/E2E/Screen.md, docs/api/E2E/Te
 `ToBeEnabledAsync`, `ToBeDisabledAsync`, `ToBeEditableAsync`, `ToBeCheckedAsync`,
 `ToContainTextAsync`, `ToHaveTextAsync`, `ToHaveValueAsync`,
 `ToHaveCountAsync`, `ToHaveAttributeAsync`, and more. `.Not` inverts a
-matcher. `ToHaveTextAsync` compares the whole normalized text,
+matcher. A negated matcher passes on the first read that satisfies the
+negation, and fails when none does before the timeout. `ToHaveTextAsync` compares the whole normalized text,
 `ToContainTextAsync` a substring or `Regex`. List forms:
 `ToHaveTextAsync(["Alpha", "Beta"])` needs exactly those matches in order;
 `ToContainTextAsync(["Alpha", "Beta"])` needs each entry in a distinct match,
 in order, extra matches allowed. On a device, a node whose centre the soft
-keyboard covers is hidden for `ToBeVisibleAsync` and `ToBeHiddenAsync` (topic
-`mobile`).
+keyboard covers is hidden for `ToBeVisibleAsync` and `ToBeHiddenAsync`, except the keyboard's
+own keys, suggestion bar, and dock, the focused field, and a container with a
+child still showing (topic `mobile`).
 
 - `ToBeInViewportAsync(ratio)` waits for part of the one match, or that share
   of its box (0 to 1), to be inside the viewport, without scrolling. `.Not`

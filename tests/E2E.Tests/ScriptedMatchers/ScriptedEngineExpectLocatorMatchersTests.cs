@@ -58,7 +58,7 @@ public sealed class ScriptedEngineExpectLocatorMatchersTests
         await Expect.That(screen.GetByTestId("missing")).ToHaveTextAsync([]);
         await Expect.That(screen.GetByTestId("missing")).ToHaveCountAsync(0);
 
-        // Half a second: a negation holds for the smaller of the grace window and the budget.
+        // Half a second: the first observation must land inside the budget on a loaded CI box.
         var soon = TimeSpan.FromMilliseconds(500);
         await Expect.That(screen.GetByText("Hidden content")).Not.ToBeVisibleAsync(timeout: soon);
         await Expect.That(screen.GetByLabel("Notes")).Not.ToHaveValueAsync("line1 line2", timeout: soon);

@@ -15,8 +15,6 @@ namespace E2E.Tests.Time;
 /// </summary>
 public sealed class PollConditionTests
 {
-    private static readonly TimeSpan Grace = TimeSpan.FromMilliseconds(1000);
-
     private static readonly SemanticNode Shown = new()
     {
         Ref = "s",
@@ -90,88 +88,62 @@ public sealed class PollConditionTests
     }
 
     [Fact]
-    public async Task Negated_a_budget_shorter_than_the_grace_window_is_still_satisfiable()
-    {
-        var screen = Scripted(_ => []);
-        await Drive(
-            Expect.That(screen.GetByRole("status")).Not.ToBeVisibleAsync(timeout: TimeSpan.FromMilliseconds(400))
-        );
-        Assert.InRange(_time.Elapsed, TimeSpan.FromMilliseconds(400), Grace);
-    }
-
-    [Fact]
-    public async Task Negated_passes_only_after_the_grace_window_holds_continuously()
-    {
-        var screen = Scripted(_ => []);
-        await Drive(Expect.That(screen.GetByRole("status")).Not.ToBeVisibleAsync(timeout: TimeSpan.FromSeconds(60)));
-        Assert.InRange(_time.Elapsed, Grace, Grace * 2);
-    }
-
-    [Fact]
-    public async Task Negated_an_undefined_evaluation_resets_the_grace_window()
-    {
-        // Unchecked for a while, no node to judge on the 8th read, then unchecked again.
-        var screen = Scripted(call => call == 8 ? [] : [Unchecked]);
-        await Drive(Expect.That(screen.GetByRole("checkbox")).Not.ToBeCheckedAsync(timeout: TimeSpan.FromSeconds(60)));
-        Assert.InRange(_time.Elapsed, Grace + TimeSpan.FromMilliseconds(300), Grace * 3);
-    }
-
-    [Fact]
-    public async Task Negated_a_true_evaluation_clears_accumulated_grace()
-    {
-        var screen = Scripted(call => call == 8 ? [Shown] : []);
-        await Drive(Expect.That(screen.GetByRole("status")).Not.ToBeVisibleAsync(timeout: TimeSpan.FromSeconds(60)));
-        Assert.InRange(_time.Elapsed, Grace + TimeSpan.FromMilliseconds(300), Grace * 3);
-    }
-
-    [Fact]
-    public async Task Negated_a_slow_first_read_counts_toward_a_budget_shorter_than_the_grace_window()
-    {
-        var issued = new List<TimeSpan>();
-        var screen = Slow(issued, first: 80, rest: 10);
-        await Drive(
-            Expect.That(screen.GetByRole("status")).Not.ToBeVisibleAsync(timeout: TimeSpan.FromMilliseconds(500))
-        );
-        Assert.Equal(TimeSpan.FromMilliseconds(500), _time.Elapsed);
-        Assert.All(issued, at => Assert.True(at < TimeSpan.FromMilliseconds(500), "a read was issued at " + at));
-    }
-
-    [Fact]
-    public async Task Negated_a_slow_first_read_counts_toward_the_grace_window_under_a_longer_budget()
-    {
-        var screen = Slow([], first: 80, rest: 10);
-        await Drive(
-            Expect.That(screen.GetByRole("status")).Not.ToBeVisibleAsync(timeout: TimeSpan.FromMilliseconds(1500))
-        );
-        Assert.InRange(_time.Elapsed, Grace, TimeSpan.FromMilliseconds(1500));
-    }
-
-    [Fact]
-    public async Task Negated_fast_reads_under_a_short_budget_pass_at_the_deadline_not_before()
-    {
-        var screen = Slow([], first: 0, rest: 0);
-        await Drive(
-            Expect.That(screen.GetByRole("status")).Not.ToBeVisibleAsync(timeout: TimeSpan.FromMilliseconds(500))
-        );
-        Assert.Equal(TimeSpan.FromMilliseconds(500), _time.Elapsed);
-    }
-
-    [Fact]
-    public async Task Negated_a_budget_shorter_than_the_grace_window_still_fails_when_the_positive_state_was_seen()
+    public async Task Negated_passes_on_the_first_read_that_sees_the_negation()
     {
         var calls = 0;
         var screen = Scripted(call =>
         {
             calls = call;
-            return call == 3 ? [Shown] : [];
+            return [];
+        });
+        await Drive(Expect.That(screen.GetByRole("status")).Not.ToBeVisibleAsync());
+        Assert.Equal(1, calls);
+        Assert.Equal(TimeSpan.Zero, _time.Elapsed);
+    }
+
+    [Fact]
+    public async Task Negated_reads_while_the_condition_holds_and_passes_on_the_read_that_sees_it_gone()
+    {
+        var readsAt = new List<double>();
+        var screen = Over(_ =>
+        {
+            readsAt.Add(_time.Elapsed.TotalMilliseconds);
+            return Task.FromResult<SemanticNode[]>(_time.Elapsed < TimeSpan.FromMilliseconds(290) ? [Shown] : []);
+        });
+        await Drive(Expect.That(screen.GetByRole("status")).Not.ToBeVisibleAsync(timeout: TimeSpan.FromSeconds(1)));
+        Assert.Equal([0, 20, 50, 100, 200, 300], readsAt);
+        Assert.Equal(TimeSpan.FromMilliseconds(300), _time.Elapsed);
+    }
+
+    [Fact]
+    public async Task Negated_an_evaluation_that_cannot_answer_keeps_the_poll_waiting()
+    {
+        var calls = 0;
+
+        // No node to judge on the first two reads: not.toBeChecked on no node is not a pass.
+        var screen = Scripted(call =>
+        {
+            calls = call;
+            return call < 3 ? [] : [Unchecked];
+        });
+        await Drive(Expect.That(screen.GetByRole("checkbox")).Not.ToBeCheckedAsync());
+        Assert.Equal(3, calls);
+    }
+
+    [Fact]
+    public async Task Negated_fails_at_the_deadline_while_the_condition_holds_its_last_read_at_the_deadline()
+    {
+        var readsAt = new List<double>();
+        var screen = Over(_ =>
+        {
+            readsAt.Add(_time.Elapsed.TotalMilliseconds);
+            return Task.FromResult<SemanticNode[]>([Shown]);
         });
         var error = await Assert.ThrowsAsync<TestException>(() =>
-            Drive(Expect.That(screen.GetByRole("status")).Not.ToBeVisibleAsync(timeout: TimeSpan.FromMilliseconds(500)))
+            Drive(Expect.That(screen.GetByRole("status")).Not.ToBeVisibleAsync(timeout: TimeSpan.FromMilliseconds(350)))
         );
         Assert.Equal("ASSERTION_FAILED", error.Code);
-
-        // It decided at the deadline instead of reading past it: reads at 0, 20, 50, 100, 200, 300, and 400 ms.
-        Assert.Equal(7, calls);
+        Assert.Equal([0, 20, 50, 100, 200, 300, 350], readsAt);
     }
 
     [Fact]
@@ -231,7 +203,7 @@ public sealed class PollConditionTests
     }
 
     [Fact]
-    public async Task Keeps_a_read_that_hung_most_of_the_wait_a_failure_and_never_lets_a_negation_pass_on_it()
+    public async Task Negated_keeps_a_read_that_hung_most_of_the_wait_a_failure()
     {
         var cut = new EngineException("OPERATION_TIMEOUT", "locate timed out");
         var budget = TimeSpan.FromMilliseconds(2_000);
@@ -241,7 +213,7 @@ public sealed class PollConditionTests
             calls++;
             if (calls == 1)
             {
-                return [];
+                return [Shown];
             }
 
             // The page froze: this read takes the rest of the wait and is cut at its deadline.
@@ -257,58 +229,30 @@ public sealed class PollConditionTests
     }
 
     [Fact]
-    public async Task Negated_a_read_the_deadline_cut_off_ends_the_poll_on_what_held_until_it_was_cut()
+    public async Task Negated_a_read_the_deadline_cut_off_ends_the_poll_as_a_timeout_the_read_its_cause()
     {
         var cut = new EngineException("OPERATION_TIMEOUT", "locate timed out");
-        Task Run(int cutAfterMs)
+        var budget = TimeSpan.FromMilliseconds(1_950);
+        var from = _time.Elapsed;
+
+        // Still there on every read; the read that starts with under a 100 ms tick left is cut.
+        var screen = Over(_ =>
         {
-            var budget = TimeSpan.FromMilliseconds(1_950);
-            var from = _time.Elapsed;
-
-            // Visible for the first cutAfterMs, then gone; the read that starts with under a 100 ms tick left is cut.
-            var screen = Over(_ =>
+            if (budget - (_time.Elapsed - from) < TimeSpan.FromMilliseconds(100))
             {
-                if (budget - (_time.Elapsed - from) < TimeSpan.FromMilliseconds(100))
-                {
-                    throw cut;
-                }
+                throw cut;
+            }
 
-                return Task.FromResult<SemanticNode[]>(
-                    (_time.Elapsed - from).TotalMilliseconds < cutAfterMs ? [Shown] : []
-                );
-            });
-            return Drive(Expect.That(screen.GetByRole("status")).Not.ToBeVisibleAsync(timeout: budget));
-        }
-
-        // Gone from 900 ms: the grace window had run when the read was cut off at 1900 ms.
-        await Run(900);
-
-        // Gone from 1000 ms: it had not, and the poll fails with the cut-off read as its cause.
-        var error = await Assert.ThrowsAsync<TestException>(() => Run(1_000));
+            return Task.FromResult<SemanticNode[]>([Shown]);
+        });
+        var error = await Assert.ThrowsAsync<TestException>(() =>
+            Drive(Expect.That(screen.GetByRole("status")).Not.ToBeVisibleAsync(timeout: budget))
+        );
         Assert.Equal("ASSERTION_FAILED", error.Code);
 
         // The locator reports the cut-off read as ACTION_FAILED over the engine's OPERATION_TIMEOUT.
         Assert.Equal("ACTION_FAILED", Assert.IsType<TestException>(error.InnerException).Code);
         Assert.Same(cut, error.InnerException.InnerException);
-    }
-
-    [Fact]
-    public async Task Negated_a_budget_shorter_than_the_grace_window_still_passes_when_its_last_read_is_cut_off()
-    {
-        var cut = new EngineException("OPERATION_TIMEOUT", "locate timed out");
-        var budget = TimeSpan.FromMilliseconds(350);
-        var screen = Over(async token =>
-        {
-            var rest = budget - _time.Elapsed;
-            if (rest < TimeSpan.FromMilliseconds(100))
-            {
-                await Task.Delay(rest > TimeSpan.Zero ? rest : TimeSpan.Zero, _time, token);
-                throw cut;
-            }
-
-            return [];
-        });
-        await Drive(Expect.That(screen.GetByRole("status")).Not.ToBeVisibleAsync(timeout: budget));
     }
 
     [Fact]
@@ -394,7 +338,7 @@ public sealed class PollConditionTests
     }
 
     [Fact]
-    public async Task Counts_a_negation_as_held_only_until_the_deadline_not_through_a_last_read_past_it()
+    public async Task Negated_passes_on_a_last_read_the_window_let_run_past_the_deadline()
     {
         var deadline = new Deadline(TimeSpan.FromMilliseconds(3_000), _time);
         var samples = 0;
@@ -417,48 +361,8 @@ public sealed class PollConditionTests
                 OnTimeout = _ => new InvalidOperationException("negation timed out"),
             }
         );
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Drive(poll));
-        Assert.Equal("negation timed out", error.Message);
-    }
-
-    [Fact]
-    public async Task Counts_a_negation_as_held_only_until_the_deadline_when_the_sleep_before_the_last_read_wakes_late()
-    {
-        var reads = new List<double>();
-        var poll = InternalTime.PollConditionAsync(
-            new PollConditionOptions
-            {
-                Deadline = new Deadline(TimeSpan.FromMilliseconds(3_000), _time),
-                Clock = _time,
-                Token = CancellationToken.None,
-                Negated = true,
-                Evaluate = () =>
-                {
-                    reads.Add(_time.Elapsed.TotalMilliseconds);
-                    return Task.FromResult<bool?>(_time.Elapsed < TimeSpan.FromMilliseconds(2_050));
-                },
-                OnTimeout = _ => new InvalidOperationException("negation timed out"),
-            }
-        );
-        var settled = Assert.ThrowsAsync<InvalidOperationException>(() => poll);
-
-        // The last read at 2.9 s sleeps until the deadline; a loaded event loop wakes it 150 ms late.
-        while (!poll.IsCompleted)
-        {
-            await Task.Delay(1);
-            if (!_time.HasTimer)
-            {
-                continue;
-            }
-
-            _time.Advance(
-                reads.Count > 0 && reads[^1] >= 2_900 ? TimeSpan.FromMilliseconds(250) : TimeSpan.FromMilliseconds(1)
-            );
-        }
-
-        Assert.Equal("negation timed out", (await settled).Message);
-        Assert.Equal(2_100, reads.Find(at => at >= 2_050));
-        Assert.Equal(2_900, reads[^1]);
+        await Drive(poll);
+        Assert.Equal(2, samples);
     }
 
     [Fact]
@@ -538,17 +442,6 @@ public sealed class PollConditionTests
     {
         var calls = 0;
         return Over(_ => Task.FromResult(read(Interlocked.Increment(ref calls))));
-    }
-
-    /// <summary>A screen showing nothing, whose first read takes <paramref name="first"/> ms and the rest <paramref name="rest"/> ms.</summary>
-    private Screen Slow(List<TimeSpan> issued, int first, int rest)
-    {
-        return Over(async token =>
-        {
-            issued.Add(_time.Elapsed);
-            await Task.Delay(TimeSpan.FromMilliseconds(issued.Count == 1 ? first : rest), _time, token);
-            return [];
-        });
     }
 
     private Screen Over(Func<CancellationToken, Task<SemanticNode[]>> read)
