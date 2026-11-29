@@ -380,6 +380,9 @@ internal enum StepProgressPhase
     Replay,
 }
 
+/// <summary>Upstream's <c>Pick&lt;StepCacheInfo, 'mode' | 'reason'&gt;</c>: the cache part of an end progress.</summary>
+internal sealed record StepProgressCache(string Mode, string? Reason = null);
+
 /// <summary>
 /// Live progress notification for one step, streamed to reporters as the step runs. Derived from the same records the report
 /// persists; the report stays the canonical record. Which members are set depends on <see cref="Phase"/>.
@@ -406,6 +409,9 @@ internal sealed record StepProgress
 
     /// <summary>End.</summary>
     public int ModelCalls { get; init; }
+
+    /// <summary>End: how the trace cache took part, as the finished step records it. Null when the cache was not consulted.</summary>
+    public StepProgressCache? Cache { get; init; }
 
     /// <summary>End: the same redacted error the finished step records.</summary>
     public SerializedError? Error { get; init; }

@@ -835,11 +835,7 @@ internal sealed partial class ListReporter
                     );
                 var listed = new ListedStep(
                     call,
-                    new StepOutcome(
-                        progress.Status is { } status ? Enum.Parse<StepStatus>(status.ToString()) : StepStatus.Passed,
-                        progress.DurationMs,
-                        progress.ModelCalls
-                    )
+                    StepOutcome.Of(progress)
                 );
                 List(running, listed);
                 if (_live || !ListModel.PrintsAtEnd(kind))

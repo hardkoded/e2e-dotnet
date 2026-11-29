@@ -70,6 +70,9 @@ public sealed record StepProgress
     /// <summary>End.</summary>
     public int ModelCalls { get; init; }
 
+    /// <summary>End: the <see cref="CacheMode"/> and reason of the step's cache info. Null when the cache was not consulted.</summary>
+    public StepProgressCache? Cache { get; init; }
+
     /// <summary>End: the same redacted error the finished step records.</summary>
     public ReportError? Error { get; init; }
 
@@ -85,3 +88,6 @@ public sealed record StepProgress
     /// <summary>Replay: whether the trace cache has the step.</summary>
     public bool Active { get; init; }
 }
+
+/// <summary>Upstream's <c>Pick&lt;StepCacheInfo, 'mode' | 'reason'&gt;</c>: how the replay cache took part in a step.</summary>
+public sealed record StepProgressCache(CacheMode Mode, CacheMissReason? Reason = null);

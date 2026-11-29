@@ -42,6 +42,33 @@ public sealed class StepRecorderProgressIdentityTests
         }
     }
 
+    [Fact]
+    public async Task Tells_reporters_how_the_cache_took_part_as_the_step_ends_its_mode_and_reason_nothing_else()
+    {
+        var (steps, heard) = StepKit.UnrootedRecorder();
+        await steps.RunAsync(StepKind.Agent, "agent.act", "pay", () =>
+        {
+            steps.AttachAgentDetails(
+                new StepAgentDetails
+                {
+                    Cache = new CacheInfo
+                    {
+                        Mode = "missed",
+                        Reason = "truncated",
+                        ReplayedActions = 0,
+                        TotalActions = 2,
+                        Entry = "abc",
+                    },
+                }
+            );
+            return Task.CompletedTask;
+        });
+        await steps.RunAsync(StepKind.Agent, "agent.act", "leave", () => Task.CompletedTask);
+        var ends = heard.Where(progress => progress.Phase == StepProgressPhase.End).ToList();
+        Assert.Equal(new StepProgressCache("missed", "truncated"), ends[0].Cache);
+        Assert.Null(ends[1].Cache);
+    }
+
     [Theory]
     [InlineData("AUTH_CREDENTIAL_UNAVAILABLE", true, "blocked")]
     [InlineData("CANCELLED", false, "cancelled")]
