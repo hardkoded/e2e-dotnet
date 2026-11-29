@@ -844,6 +844,33 @@ public sealed partial class E2eInitTests : CliInitTestBase
     }
 
     [Fact]
+    public async Task Removes_a_file_an_earlier_e2e_shipped_and_this_one_does_not_and_keeps_the_users_own()
+    {
+        WriteCopy(".agents/skills");
+        File.WriteAllText(Path_(".agents/skills/e2e-dotnet/references/notes.md"), "mine\n");
+        var bundle = E2E.Cli.Skill.ReadFiles();
+        Assert.Contains(bundle, file => file.Relative == "references/explore.md");
+        var remaining = bundle.Where(file => file.Relative != "references/explore.md").ToList();
+        var outcome = await RunInitAsync(
+            new InitOptions
+            {
+                Yes = true,
+                Skills = [".agents/skills"],
+                Mcp = [],
+                ReadSkillFiles = () => remaining,
+            }
+        );
+        Assert.Equal(0, outcome.ExitCode);
+        Assert.False(Exists(".agents/skills/e2e-dotnet/references/explore.md"));
+        Assert.Equal("mine\n", Read(".agents/skills/e2e-dotnet/references/notes.md"));
+        Assert.Contains(
+            "Updated .agents/skills/e2e-dotnet/ (" + remaining.Count + " files; removed references/explore.md)",
+            Output,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
     public void Plans_a_location_outside_the_project_as_links_even_with_no_symlink_on_the_way()
     {
         var elsewhere = Directory.CreateTempSubdirectory("e2e-init-elsewhere-").FullName;
