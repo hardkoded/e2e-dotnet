@@ -59,8 +59,8 @@ public sealed class CiCheckoutFixture : E2E.TUnit.E2ETest
 }
 
 /// <summary>
-/// Upstream's <c>describe-only.test.ts</c>, <c>describe('describe.only')</c>. Both tests are partial: upstream runs a project with the <c>e2e</c> runner and checks the
-/// report's passed results and the exit code (2 for <c>ONLY_IN_CI</c>), and the port has no runner to spawn, so these check discovery and <c>HostTestFilters.ExcludeAsync</c>.
+/// Upstream's <c>describe-only.test.ts</c>, <c>describe('describe.only')</c>. Upstream's <c>runProject</c> runs the file with the <c>e2e</c> runner; the port runs
+/// the discovered fixtures through <c>Runner.RunDiscoveredAsync</c>, which makes the host's selection and reports each test it keeps as passed.
 /// </summary>
 public sealed class DescribeOnlyTests
 {
@@ -74,7 +74,7 @@ public sealed class DescribeOnlyTests
     ];
 
     [Test]
-    public async Task Partial_runs_the_focused_groups_and_a_test_only_beside_them_and_nothing_else()
+    public async Task Runs_the_focused_groups_and_a_test_only_beside_them_and_nothing_else()
     {
         var config = E2EConfig.Parse("{}", AppContext.BaseDirectory, _ => null);
         var discovered = E2E.TUnit.RunSelection.Discover(
@@ -83,39 +83,25 @@ public sealed class DescribeOnlyTests
             includeExplicit: true
         );
 
-        var selection = await HostTestFilters.ExcludeAsync(
-            config,
-            [],
-            null,
-            discovered,
-            _ => { },
-            CancellationToken.None
-        );
+        var outcome = await Runner.RunDiscoveredAsync(config, discovered, _ => Task.CompletedTask);
 
-        var ran = discovered
-            .Where(test => !selection.Excluded.ContainsKey(test.Key))
-            .Select(test => $"{test.TypeName}.{test.Title}")
+        await Assert.That(outcome.Report.Run.Errors).IsEmpty();
+        await Assert.That(outcome.ExitCode).IsEqualTo(0);
+        var ran = outcome
+            .Report.Run.Results.Where(result => result.Status == E2E.Reports.ResultStatus.Passed)
+            .Select(result => string.Join(" > ", result.TitlePath))
             .Order(StringComparer.Ordinal)
             .ToList();
-        await Assert
-            .That(ran)
-            .IsEquivalentTo([
-                "CheckoutFixture+Refunds.Refunds_a_card",
-                "CheckoutFixture.Pays",
-                "ProfileFixture.Renames",
-                "SettingsFixture.Focused_elsewhere",
-            ]);
-        await Assert.That(selection.Excluded.Values.Distinct()).IsEquivalentTo(["not focused by .only"]);
-        await Assert
-            .That(selection.Excluded.Keys)
-            .IsEquivalentTo([
-                $"{typeof(OutsideFixture).FullName}.Outside",
-                $"{typeof(SettingsFixture).FullName}.Sibling",
-            ]);
+        await Assert.That(ran).IsEquivalentTo([
+            "CheckoutFixture > Pays",
+            "CheckoutFixture > Refunds > Refunds_a_card",
+            "ProfileFixture > Renames",
+            "SettingsFixture > Focused_elsewhere",
+        ]);
     }
 
     [Test]
-    public async Task Partial_is_refused_in_CI_with_ONLY_IN_CI()
+    public async Task Is_refused_in_CI_with_ONLY_IN_CI()
     {
         var config = E2EConfig.Parse("{}", AppContext.BaseDirectory, name => name == "CI" ? "1" : null);
         var discovered = E2E.TUnit.RunSelection.Discover(
@@ -124,10 +110,12 @@ public sealed class DescribeOnlyTests
             includeExplicit: true
         );
 
-        var error = await Assert.ThrowsAsync<ConfigurationException>(async () =>
-            await HostTestFilters.ExcludeAsync(config, [], null, discovered, _ => { }, CancellationToken.None)
-        );
+        var outcome = await Runner.RunDiscoveredAsync(config, discovered, _ => Task.CompletedTask);
 
-        await Assert.That(error!.Code).IsEqualTo("ONLY_IN_CI");
+        await Assert.That(outcome.ExitCode).IsEqualTo(2);
+        await Assert.That(outcome.Report.Run.Errors.Select(error => error.Code)).IsEquivalentTo(["ONLY_IN_CI"]);
+        await Assert
+            .That(outcome.Report.Run.Results.Any(result => result.Status == E2E.Reports.ResultStatus.Passed))
+            .IsFalse();
     }
 }

@@ -315,6 +315,78 @@ internal static class Runner
     }
 
     /// <summary>
+    /// Runs the tests a framework adapter discovered, as upstream's <c>run</c> runs the tests it collected (.NET-only shape: the adapter's host runs
+    /// each test itself, so <paramref name="body"/> stands for that run). The selection is made first, as the host's: a <c>.only</c> keeps only the
+    /// focused tests and is refused in CI with <c>ONLY_IN_CI</c>, which ends the run with exit code 2 and the error in the report's <c>run.errors</c>.
+    /// Each test that is not left out passes when <paramref name="body"/> returns; a test left out is skipped and unselected.
+    /// </summary>
+    public static async Task<RunOutcome> RunDiscoveredAsync(
+        E2EConfig config,
+        IReadOnlyList<DiscoveredTest> discovered,
+        Func<DiscoveredTest, Task> body,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(discovered);
+        ArgumentNullException.ThrowIfNull(body);
+        var results = new List<E2E.Reports.ReportResult>();
+        var errors = new List<E2E.Reports.ReportError>();
+        E2EException? failure = null;
+        try
+        {
+            var selection = await HostTestFilters
+                .ExcludeAsync(config, [], null, discovered, _ => { }, cancellationToken)
+                .ConfigureAwait(false);
+            foreach (var test in discovered)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var skipped = selection.Excluded.ContainsKey(test.Key);
+                if (!skipped)
+                {
+                    await body(test).ConfigureAwait(false);
+                }
+
+                results.Add(
+                    new E2E.Reports.ReportResult
+                    {
+                        Id = test.Key,
+                        TestId = test.Key,
+                        TitlePath = [.. test.TypeName.Split('+'), test.Title],
+                        Selected = !skipped,
+                        Status = skipped ? E2E.Reports.ResultStatus.Skipped : E2E.Reports.ResultStatus.Passed,
+                    }
+                );
+            }
+        }
+        catch (E2EException error)
+        {
+            failure = error;
+            errors.Add(EventWire.Error(error, config.ProjectRoot, Redactor.For(config.AllSecrets).Redact));
+        }
+
+        var exitCode = ExitCodeOf(failure);
+        var status = StatusOf(failure);
+        return new RunOutcome(
+            exitCode,
+            status,
+            new Report
+            {
+                Run = new E2E.Reports.ReportRun
+                {
+                    Results = results,
+                    Errors = errors,
+                    ExitCode = exitCode,
+                    Status =
+                        status == RunStatus.Passed ? E2E.ReportRunStatus.Passed
+                        : status == RunStatus.Blocked ? E2E.ReportRunStatus.Blocked
+                        : E2E.ReportRunStatus.Failed,
+                },
+            }
+        );
+    }
+
+    /// <summary>
     /// The fixture one in-memory test runs in (.NET-only: upstream's worker builds the test's fixtures from the resolved config; in the port a
     /// session is started by <see cref="E2EFixture"/>, whose settings this takes from the run's options).
     /// </summary>
