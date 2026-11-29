@@ -222,7 +222,7 @@ public sealed class RevylTests
     [Theory]
     [InlineData(" ")]
     [InlineData("")]
-    public void Requires_device_with_INVALID_CONFIG(string device)
+    public void Requires_device_with_INVALID_CONFIG_PARTIAL_a_missing_device_is_a_compile_error(string device)
     {
         var error = Invalid(() => Provider(Options with { Device = device }));
 
@@ -230,7 +230,7 @@ public sealed class RevylTests
     }
 
     [Fact]
-    public void Refuses_an_empty_osVersion_with_INVALID_CONFIG()
+    public void Refuses_an_empty_or_non_string_osVersion_with_INVALID_CONFIG_PARTIAL_a_non_string_osVersion_is_a_compile_error()
     {
         var error = Invalid(() => Provider(Options with { OsVersion = " " }));
 
@@ -244,7 +244,7 @@ public sealed class RevylTests
     [InlineData("https://user:pass@builds.example.com/app.apk")]
     [InlineData("lt://APP123")]
     [InlineData(" ")]
-    public void Refuses_an_app_Revyl_cannot_download_over_https(string app)
+    public void Refuses_an_app_Revyl_cannot_download_over_https_PARTIAL_a_non_string_app_is_a_compile_error(string app)
     {
         var error = Invalid(() => Provider(Options with { App = app }));
 
