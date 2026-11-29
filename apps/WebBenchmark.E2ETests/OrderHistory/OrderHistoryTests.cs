@@ -37,7 +37,7 @@ public sealed class OrderHistoryTests : BenchmarkTest
         var stuck = await Assert.ThrowsAsync<TestException>(async () =>
             await Expect.That(loader).ToBeHiddenAsync(timeout: TimeSpan.FromSeconds(1))
         );
-        Assert.That(stuck.Code, Is.EqualTo("ASSERTION_FAILED"));
+        Assert.That(stuck?.Code, Is.EqualTo("ASSERTION_FAILED"));
         await Expect.That(orders.GetByRole("listitem")).ToHaveCountAsync(0);
 
         await Screen.GetByRole("button", "Settings").TapAsync();
