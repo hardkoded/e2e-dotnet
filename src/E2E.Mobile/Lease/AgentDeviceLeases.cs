@@ -418,14 +418,17 @@ public sealed class AgentDeviceLeases : IAgentDeviceLeases
         finally
         {
             using var close = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            try
-            {
-                await installer.CallAsync(DeviceMethods.SessionsClose, null, close.Token).ConfigureAwait(false);
-            }
-            catch (Exception)
-            {
-                // The install's own outcome is what the caller needs.
-            }
+
+            // A failed close is not the caller's concern: the install's own outcome is (upstream's `.catch(() => {})`).
+            await installer
+                .CallAsync(DeviceMethods.SessionsClose, null, close.Token)
+                .ContinueWith(
+                    static _ => { },
+                    CancellationToken.None,
+                    TaskContinuationOptions.None,
+                    TaskScheduler.Default
+                )
+                .ConfigureAwait(false);
         }
     }
 
