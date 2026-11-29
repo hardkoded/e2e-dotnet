@@ -695,6 +695,42 @@ public sealed class SessionHostTests : IAsyncLifetime
         await host.CloseAsync("done");
     }
 
+    /// <summary>
+    /// Partial port of upstream's <c>catalogs and runs the project tools of a custom engine target, with only the verbs it declares</c>:
+    /// only its <c>open_session {path}</c> refusal, as the port has no custom-engine config.
+    /// </summary>
+    [Fact]
+    public async Task Refuses_an_open_session_path_on_an_engine_that_has_no_navigate()
+    {
+        var fake = new FakeEngine { Also = EngineCapabilities.PinnedApp };
+        var host = Host(fake);
+        var refused = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            host.OpenAsync(new Mcp.OpenSessionOptions { Path = "/menu" })
+        );
+        Assert.Equal("INVALID_ARGUMENT", refused.Code);
+        Assert.Contains("open_session: path opens a page", refused.Message, StringComparison.Ordinal);
+        Assert.False(host.IsOpen);
+        var opened = await host.OpenAsync(new Mcp.OpenSessionOptions());
+        Assert.Contains("Session ", opened, StringComparison.Ordinal);
+        await host.CloseAsync("done");
+    }
+
+    /// <summary>.NET-only: no upstream <c>it</c> covers the refusal of <c>open_session {path}</c> on a target that declares no <c>app.url</c>.</summary>
+    [Fact]
+    public async Task Refuses_an_open_session_path_on_a_target_that_declares_no_app_url()
+    {
+        var host = Host(
+            new FakeEngine { Device = true },
+            config: """{ "targets": [{ "name": "device", "platform": "ios", "app": { "bundleId": "com.example.greeter" } }] }"""
+        );
+        var refused = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            host.OpenAsync(new Mcp.OpenSessionOptions { Path = "/menu" })
+        );
+        Assert.Equal("INVALID_ARGUMENT", refused.Code);
+        Assert.Contains("declares no app.url", refused.Message, StringComparison.Ordinal);
+        Assert.False(host.IsOpen);
+    }
+
     /// <summary>.NET-only: upstream refuses a second session on one engine instance (<c>ENGINE_IN_USE</c>); the port refuses a second on one device.</summary>
     [Fact]
     public async Task Refuses_a_second_session_on_a_device_target_until_the_first_closes()
