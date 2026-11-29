@@ -274,6 +274,58 @@ public sealed class SessionHostTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Opens_sessions_on_a_named_engine_without_a_config_file_apart_from_sessions_on_one()
+    {
+        var asked = new List<Mcp.EngineSession>();
+        var app = JsonDocument.Parse("""{"url":"http://127.0.0.1:1"}""").RootElement;
+        var bare = Host(new FakeEngine(), maxSessions: 3, onEngineSession: asked.Add);
+        var text = await bare.OpenAsync(
+            new Mcp.OpenSessionOptions { Engine = new EngineRef("@e2e-dev/web"), App = app }
+        );
+        Assert.Contains(
+            "), headless; no config file: one target on @e2e-dev/web, every other setting at its default.",
+            text,
+            StringComparison.Ordinal
+        );
+        Assert.Contains("http://127.0.0.1:1", text, StringComparison.Ordinal);
+        Assert.Equal("@e2e-dev/web", Assert.Single(asked).Engine.Package);
+        // Engine sessions hold no secrets, so a second one opens beside the first; a config's session does not.
+        var second = SessionId(await bare.OpenAsync(new Mcp.OpenSessionOptions { Engine = new EngineRef("@e2e-dev/web") }));
+        var refused = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            bare.OpenAsync(new Mcp.OpenSessionOptions())
+        );
+        Assert.Equal("CONFIG_IN_USE", refused.Code);
+        Assert.Contains("is open on engine defaults, with no config file;", refused.Message, StringComparison.Ordinal);
+        Assert.Null(asked[1].App);
+        await bare.CloseAsync("done", second);
+        await bare.CloseAsync("done");
+    }
+
+    [Theory]
+    [InlineData("target", "target names part of a config file")]
+    [InlineData("config", "config names part of a config file")]
+    [InlineData("test", "test names part of a config file")]
+    [InlineData("app", "app describes the session engine opens")]
+    public async Task Refuses_an_engine_session_with_part_of_a_config_file_before_anything_loads(
+        string argument,
+        string message
+    )
+    {
+        var fake = new FakeEngine();
+        var options = argument switch
+        {
+            "target" => new Mcp.OpenSessionOptions { Engine = new EngineRef("@e2e-dev/web"), Target = "web" },
+            "config" => new Mcp.OpenSessionOptions { Engine = new EngineRef("@e2e-dev/web"), Config = "e2e.config.json" },
+            "test" => new Mcp.OpenSessionOptions { Engine = new EngineRef("@e2e-dev/web"), Test = "A.B.C" },
+            _ => new Mcp.OpenSessionOptions { App = JsonDocument.Parse("""{"url":"http://127.0.0.1:1"}""").RootElement },
+        };
+        var refused = await Assert.ThrowsAsync<ConfigurationException>(() => Host(fake).OpenAsync(options));
+        Assert.Equal("INVALID_ARGUMENT", refused.Code);
+        Assert.Contains(message, refused.Message, StringComparison.Ordinal);
+        Assert.Equal(0, fake.AttemptsStarted);
+    }
+
+    [Fact]
     public async Task Refuses_a_session_on_another_config_before_reading_it()
     {
         var read = new List<string>();
@@ -773,7 +825,8 @@ public sealed class SessionHostTests : IAsyncLifetime
         string secrets = "",
         Func<FakeEngine>? create = null,
         List<FakeEngine>? made = null,
-        string? config = null
+        string? config = null,
+        Action<Mcp.EngineSession>? onEngineSession = null
     )
     {
         var host = new SessionHost(
@@ -789,6 +842,11 @@ public sealed class SessionHostTests : IAsyncLifetime
 
                     onLoad?.Invoke(path);
                     return E2EConfig.Parse(config ?? FixtureProject.Config(Url, secrets), _dir);
+                },
+                LoadEngineConfig = session =>
+                {
+                    onEngineSession?.Invoke(session);
+                    return Task.FromResult(E2EConfig.Parse(config ?? FixtureProject.Config(Url, secrets), _dir));
                 },
                 CreateEngine = (_, value) =>
                 {

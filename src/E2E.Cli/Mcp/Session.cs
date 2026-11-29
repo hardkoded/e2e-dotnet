@@ -27,7 +27,25 @@ internal sealed class OpenSessionOptions
 
     /// <summary>The full name of one test of the config's <c>testAssembly</c> to run before the session is handed over, e.g. <c>Shop.CheckoutTests.MemberChecksOut</c>.</summary>
     public string? Test { get; init; }
+
+    /// <summary>
+    /// Only where the project has no config file: the engine to open on, written as data (upstream's <c>engine</c>). Excludes
+    /// <see cref="Target"/>, <see cref="Config"/>, and <see cref="Test"/>.
+    /// </summary>
+    public EngineRef? Engine { get; init; }
+
+    /// <summary>With <see cref="Engine"/>: the app under test, any key of a config target's <c>app</c>, as the call wrote it (upstream's <c>app</c>).</summary>
+    public JsonElement? App { get; init; }
 }
+
+/// <summary>
+/// The engine <c>open_session</c> names where the project has no config file (upstream's <c>FactoryRef</c>): a package, and the options its
+/// factory is called with. The port has no package loader, so the package names one of its built-in platforms.
+/// </summary>
+internal sealed record EngineRef(string Package, string? Export = null, JsonElement? Options = null);
+
+/// <summary>What <c>open_session</c> names to open a session without a config file: the engine's factory call, and the app (upstream's <c>EngineSession</c>).</summary>
+internal sealed record EngineSession(EngineRef Engine, JsonElement? App);
 
 /// <summary>How a <see cref="SessionHost"/> finds the config, boots the engine, and reports.</summary>
 internal sealed class SessionHostOptions
@@ -37,6 +55,9 @@ internal sealed class SessionHostOptions
 
     /// <summary>Loads the config at an absolute path fresh for each session, so an edited config applies without a restart.</summary>
     public Func<string, Task<E2EConfig>> LoadConfig { get; init; } = path => Task.Run(() => E2EConfig.Load(path));
+
+    /// <summary>The config of a session opened with <c>engine</c>: one target on that engine, every other setting at its default (upstream's <c>loadEngineConfig</c>).</summary>
+    public Func<EngineSession, Task<E2EConfig>>? LoadEngineConfig { get; init; }
 
     /// <summary>
     /// Runs one config load that registers the config's secrets, holding what anyone prints until it ends. Upstream's
@@ -103,6 +124,9 @@ internal sealed class SessionHost : IDisposable
     internal static readonly TimeSpan SessionTtl = TimeSpan.FromHours(4);
 
     /// <summary>How long the attempt outlives the session's lifetime, so a session that hit it is still closed in order.</summary>
+    /// <summary>What sessions opened with <c>engine</c> claim as their config: they hold no secrets, so they share it whatever the engine.</summary>
+    private const string EngineDefaults = "engine defaults, with no config file";
+
     private static readonly TimeSpan CloseGrace = TimeSpan.FromMinutes(1);
 
     private static readonly JsonElement OpenSchema = Parse(
@@ -113,7 +137,27 @@ internal sealed class SessionHost : IDisposable
             "target": { "type": "string", "minLength": 1, "description": "Target name from the config; required when the config declares several" },
             "config": { "type": "string", "minLength": 1, "description": "Path to an e2e config file, absolute or relative to the server's working directory; default: the nearest e2e.config.json" },
             "headed": { "type": "boolean", "description": "Show the browser or simulator, when the engine supports it; pass true when the user wants to watch. Default: headless, unless the server was started with --headed" },
-            "test": { "type": "string", "minLength": 1, "description": "The full name of one test (Namespace.Class.Method) of the config's testAssembly to run first; the session stops on the screen where it passed or failed" }
+            "test": { "type": "string", "minLength": 1, "description": "The full name of one test (Namespace.Class.Method) of the config's testAssembly to run first; the session stops on the screen where it passed or failed" },
+            "engine": {
+              "description": "Only where the project has no config file: the engine to open on. A package name calls its default export with no options: \"@e2e-dev/web\". An object passes options: {package: \"@e2e-dev/mobile\", options: {platform: \"ios\"}}. The port runs @e2e-dev/web, @e2e-dev/mobile (options.platform ios or android), and @e2e-dev/desktop (options.platform windows or macos). Excludes target, config, and test",
+              "oneOf": [
+                { "type": "string", "minLength": 1 },
+                {
+                  "type": "object",
+                  "properties": {
+                    "package": { "type": "string", "minLength": 1, "description": "The package: @e2e-dev/web, @e2e-dev/mobile, or @e2e-dev/desktop" },
+                    "export": { "type": "string", "minLength": 1, "description": "The export to call; default: the default export" },
+                    "options": { "type": "object", "description": "What the factory is called with, as in an e2e config" }
+                  },
+                  "required": ["package"],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "app": {
+              "type": "object",
+              "description": "With engine: the app under test, with any key of a config target's app, such as url, bundleId, appPath, launchArguments, permissions, or command. @e2e-dev/web needs url; @e2e-dev/mobile and @e2e-dev/desktop need bundleId or appPath"
+            }
           },
           "additionalProperties": false
         }
@@ -355,20 +399,32 @@ internal sealed class SessionHost : IDisposable
             );
         }
 
-        var configPath = _options.LocateConfig(options.Config);
-        _sessions.ClaimConfig(id, configPath);
+        var source = ConfigSourceOf(options);
+        var configPath = source.File;
+        _sessions.ClaimConfig(id, source.File is { } file ? "config " + file : EngineDefaults);
+        var origin = source.File is { } located
+            ? "config " + located + ", read with the e2e mcp server's environment, not your shell's."
+            : "no config file: one target on "
+                + source.Engine!.Engine.Package
+                + ", every other setting at its default. e2e run and open_session {test} need an e2e.config.json (e2e init writes one).";
         // Known to the process before anything can fail with one, so an open failure is redacted like any other text, and before what the load printed is released.
         var config = await _options
             .WithholdOutput(async () =>
             {
-                var loaded = await _options.LoadConfig(configPath).ConfigureAwait(false);
+                var loaded = source.File is { } path
+                    ? await _options.LoadConfig(path).ConfigureAwait(false)
+                    : await (
+                        _options.LoadEngineConfig
+                        ?? throw new ConfigurationException("INVALID_ARGUMENT", "open_session: this server opens no session without a config file")
+                    )(source.Engine!)
+                        .ConfigureAwait(false);
                 _secrets.Add(loaded.AllSecrets);
                 _secrets.Add(_options.Credentials());
                 return loaded;
             })
             .ConfigureAwait(false);
         var secrets = config.AllSecrets;
-        var target = ResolveTarget(config, options.Target);
+        var target = ResolveTarget(config, options.Target, source.File is not null);
         var abort = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token, request);
         StandaloneAttempt? attempt = null;
         IAppProcesses? apps = null;
@@ -481,7 +537,7 @@ internal sealed class SessionHost : IDisposable
             }
 
             var attemptDir = session.App.ArtifactsDir ?? config.ProjectRoot;
-            var live = new LiveSession(id, target.Name, configPath, headed, engine, attempt, abort, apps!)
+            var live = new LiveSession(id, target.Name, origin, headed, engine, attempt, abort, apps!)
             {
                 TestFailure = ran?.Failure,
                 CleanupTimeout = config.CleanupTimeout,
@@ -871,9 +927,8 @@ internal sealed class SessionHost : IDisposable
                 + DescribeEngine(live.Engine)
                 + "), "
                 + (live.Headed ? "headed" : "headless")
-                + "; config "
-                + live.ConfigPath
-                + ", read with the e2e mcp server's environment, not your shell's.",
+                + "; "
+                + live.Origin,
         };
         lines.AddRange(AppLines.For(app, TargetEngines.LaunchesPinnedApp(target, live.Engine)));
 
@@ -920,11 +975,48 @@ internal sealed class SessionHost : IDisposable
             Tools.CatalogLine(pair.Key, pair.Value, live.Catalog.ReadOnly.Contains(pair.Key))
         );
 
-    private TargetConfig ResolveTarget(E2EConfig config, string? requested)
+    /// <summary>
+    /// The project's config file, or the engine the call names for a project without one. Naming an engine excludes what only a config file
+    /// gives: a path to one, a target of it, a test it discovers (upstream's <c>configSource</c>).
+    /// </summary>
+    private ConfigSource ConfigSourceOf(OpenSessionOptions options)
     {
+        if (options.Engine is not { } engine)
+        {
+            if (options.App is not null)
+            {
+                throw new ConfigurationException(
+                    "INVALID_ARGUMENT",
+                    "open_session: app describes the session engine opens; pass engine with it, or leave it out"
+                );
+            }
+
+            return new ConfigSource(_options.LocateConfig(options.Config), null);
+        }
+
+        var needsConfig = options.Config is not null ? "config"
+            : options.Target is not null ? "target"
+            : options.Test is not null ? "test"
+            : null;
+        if (needsConfig is not null)
+        {
+            throw new ConfigurationException(
+                "INVALID_ARGUMENT",
+                "open_session: "
+                    + needsConfig
+                    + " names part of a config file, and engine opens a session without one; pass one or the other"
+            );
+        }
+
+        return new ConfigSource(null, new EngineSession(engine, options.App));
+    }
+
+    private TargetConfig ResolveTarget(E2EConfig config, string? requested, bool fromFile)
+    {
+        // An engine session has one target, whatever --target names in a config.
         return SelectTarget.Select(
             config.Targets,
-            requested ?? _options.DefaultTarget,
+            fromFile ? requested ?? _options.DefaultTarget : null,
             "pass target to open_session, or start e2e mcp --target <name>"
         );
     }
@@ -964,7 +1056,7 @@ internal sealed class SessionHost : IDisposable
         {
             Name = "open_session",
             Description =
-                "Open a live session on one target of an e2e project. The reply has the session ID and its tools. The target's config decides the engine, the app URL or pinned app, and any app command. Pass test to run one test first; the session opens on the screen where it passed or failed, and a failure and its line lead the reply.",
+                "Open a live session on one target of an e2e project. The reply has the session ID and its tools. The target's config decides the engine, the app URL or pinned app, and any app command. In a project without an e2e config file, pass engine and app: {engine: \"@e2e-dev/web\", app: {url: \"http://localhost:3000\"}}. Pass test to run one test first; the session opens on the screen where it passed or failed, and a failure and its line lead the reply.",
             InputSchema = OpenSchema,
             ReadOnly = false,
             Call = async (args, token) =>
@@ -976,12 +1068,33 @@ internal sealed class SessionHost : IDisposable
                                 Config = String(args, "config"),
                                 Headed = args.TryGetProperty("headed", out var headed) ? headed.GetBoolean() : null,
                                 Test = String(args, "test"),
+                                Engine = ReadEngine(args),
+                                App = args.TryGetProperty("app", out var app) ? app.Clone() : null,
                             },
                             token
                         )
                         .ConfigureAwait(false)
                 ),
         };
+    }
+
+    private static EngineRef? ReadEngine(JsonElement args)
+    {
+        if (!args.TryGetProperty("engine", out var engine))
+        {
+            return null;
+        }
+
+        if (engine.ValueKind == JsonValueKind.String)
+        {
+            return new EngineRef(engine.GetString()!);
+        }
+
+        return new EngineRef(
+            engine.GetProperty("package").GetString()!,
+            String(engine, "export"),
+            engine.TryGetProperty("options", out var options) ? options.Clone() : null
+        );
     }
 
     private McpToolSpec CatalogSpec()
@@ -1043,11 +1156,14 @@ internal sealed class SessionHost : IDisposable
         public Task StopAsync(Action<Exception> onFailure) => Task.CompletedTask;
     }
 
+    /// <summary>Where a session's config comes from: the project's file, or the engine the call names (upstream's <c>ConfigSource</c>).</summary>
+    private sealed record ConfigSource(string? File, EngineSession? Engine);
+
     /// <summary>One open session: its attempt, its catalog, and the timers that end it.</summary>
     private sealed class LiveSession(
         string id,
         string targetName,
-        string configPath,
+        string origin,
         bool headed,
         IEngine engine,
         StandaloneAttempt attempt,
@@ -1059,7 +1175,7 @@ internal sealed class SessionHost : IDisposable
 
         public string TargetName { get; } = targetName;
 
-        public string ConfigPath { get; } = configPath;
+        public string Origin { get; } = origin;
 
         public bool Headed { get; } = headed;
 
