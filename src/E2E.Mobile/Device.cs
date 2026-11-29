@@ -430,15 +430,18 @@ public sealed class Device
         );
 
     /// <summary>
-    /// Installs a build (an iOS <c>.app</c> bundle or an Android <c>.apk</c>, resolved against the project root) on the
-    /// device. Without a path it installs the target's <c>AppPath</c>. The engine installs nothing on its own, so a suite
-    /// that runs against a build calls this once per device, in a fixture or a test. <see cref="InstallAppOptions.Reinstall"/>
-    /// removes the app first so it starts with no data. A plain install replaces the binary and keeps its data. Resolves
-    /// to the identity to <see cref="OpenAppAsync"/> it by, which becomes the app <c>app.open()</c> launches when the
-    /// target's build is installed and no bundle id is pinned. Fails with <c>INVALID_STATE</c> (a test's fixture reports it as <c>APP_NOT_OPEN</c>) when no path is passed and the target has no
-    /// <c>AppPath</c>, or when <see cref="InstallAppOptions.Reinstall"/> is set with no <see cref="InstallAppOptions.App"/> and no app
-    /// pinned (no <c>BundleId</c>, build not installed yet). Fails with <c>INVALID_ARGUMENT</c> when a path was passed and
-    /// nothing exists at it on the machine running e2e, resolved against the project root, before any device command.
+    /// Installs an iOS <c>.app</c> bundle or Android <c>.apk</c> on the device. Relative paths resolve against the
+    /// project root. With no path, installs the target's <c>AppPath</c>. With a remote agent-device daemon from a device
+    /// provider, a path absolute on the runner can also name a build on that daemon. It reports the install error if
+    /// the build is missing. The engine installs nothing on its own, so call this once per device in a fixture or test.
+    /// <see cref="InstallAppOptions.Reinstall"/> removes the app first so it starts with no data. A plain install replaces
+    /// the binary and keeps its data. Resolves to the identity to <see cref="OpenAppAsync"/> it by, which becomes the app
+    /// <c>app.open()</c> launches when the target's build is installed and no bundle id is pinned. Fails with
+    /// <c>INVALID_STATE</c> (a test's fixture reports it as <c>APP_NOT_OPEN</c>) when no path is passed and the target has
+    /// no <c>AppPath</c>, or when <see cref="InstallAppOptions.Reinstall"/> is set with no
+    /// <see cref="InstallAppOptions.App"/> and no app pinned (no <c>BundleId</c>, build not installed yet). Fails with
+    /// <c>INVALID_ARGUMENT</c>, before any device command, when the explicit path is empty or blank, or a required
+    /// runner-side build is missing.
     /// </summary>
     public Task<InstalledApp> InstallAppAsync(
         string? appPath = null,
