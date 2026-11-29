@@ -13,7 +13,7 @@ using System.Text;
 //   spawn <port>                   starts `serve <port>` as a child, then exits at once
 //   serve-logged <port>            appends `app` to startup.log in the working directory, then serves like `serve`
 //   serve-graceful <port> <file>   serves; on SIGTERM it writes `finished` to the file 50 ms later and exits 0
-//   serve-hold <port>              serves; on SIGTERM it writes `stopping` to the working directory, then exits 0 once `release-stop` exists there
+//   serve-hold <port>              serves; on SIGTERM it writes `stopping` to the working directory, then writes `stopped` and exits 0 once `release-stop` exists there
 //   serve-receipt <port> <file> <dir>  serves; on SIGTERM it writes {"projectExists":<whether dir exists>} to the file 100 ms later and exits 0
 //   wrap <pidFile> <mode> <arg>... starts `<mode> <arg>...` as a child, writes its pid to the file, and exits 0 on SIGTERM, staying up until then
 //   idle                           stays up and answers nothing
@@ -186,6 +186,7 @@ static async Task<int> ServeHold(int port)
             Thread.Sleep(10);
         }
 
+        File.WriteAllText("stopped", "stopped");
         Environment.Exit(0);
     });
     return await Serve(port, false);

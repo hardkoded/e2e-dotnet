@@ -22,7 +22,8 @@ namespace E2E;
 /// </summary>
 internal static class RunApps
 {
-    private static readonly SharedAppProcesses Pool = new();
+    // Sessions hold services the app depends on, so a cancelled attempt waits for the start it abandoned to stop (upstream's MCP `SessionHost` pool).
+    private static readonly SharedAppProcesses Pool = new(waitForAbandonedStart: true);
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> Gates = new(StringComparer.Ordinal);
 
     // The target as the run sees it, resolved once per target so every caller reads the one port a free port was assigned.

@@ -82,6 +82,21 @@ internal static class AppProgram
         }
     }
 
+    /// <summary>Resolves once <paramref name="condition"/> holds (upstream's <c>expect.poll</c> with a 5 s timeout).</summary>
+    public static async Task WaitFor(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (!condition())
+        {
+            if (DateTime.UtcNow > deadline)
+            {
+                throw new TimeoutException("the condition never held");
+            }
+
+            await Task.Delay(10);
+        }
+    }
+
     /// <summary>Resolves once the file holds <paramref name="text"/>.</summary>
     public static async Task Logged(string file, string text)
     {

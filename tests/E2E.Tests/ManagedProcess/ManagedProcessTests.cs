@@ -68,4 +68,51 @@ public sealed class ManagedProcessTests
         Assert.True(DateTime.UtcNow - startedAt < TimeSpan.FromSeconds(5));
         await app.StopAsync();
     }
+
+    [Fact]
+    public async Task Waits_for_an_in_flight_stop_when_stop_is_called_a_second_time_concurrently()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            // Upstream skips it there (it.skipIf(win32)): Windows has no SIGTERM handler to hold the shutdown.
+            return;
+        }
+
+        var dir = Directory.CreateTempSubdirectory("e2e-mp-stop-race-").FullName;
+        var stoppingFile = Path.Combine(dir, "stopping");
+        var releaseFile = Path.Combine(dir, "release-stop");
+        var stoppedFile = Path.Combine(dir, "stopped");
+        var port = AppProgram.FreePort();
+        var app = new ManagedProcessUnderTest(
+            "app.command",
+            AppProgram.Command(
+                ["serve-hold", port.ToString(System.Globalization.CultureInfo.InvariantCulture)],
+                TimeSpan.FromSeconds(10),
+                TimeSpan.FromSeconds(10)
+            ),
+            dir,
+            new Readiness("http://127.0.0.1:" + port.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/")
+        );
+        try
+        {
+            await app.StartAsync();
+            var firstStop = app.StopAsync();
+            await AppProgram.WaitFor(() => File.Exists(stoppingFile));
+            var secondReturned = false;
+            var secondStop = app.StopAsync().ContinueWith(_ => secondReturned = true, TaskScheduler.Default);
+            await Task.Delay(150);
+            Assert.False(secondReturned);
+            Assert.False(File.Exists(stoppedFile));
+            await File.WriteAllTextAsync(releaseFile, "1");
+            await Task.WhenAll(firstStop, secondStop);
+            Assert.True(secondReturned);
+            Assert.True(File.Exists(stoppedFile));
+        }
+        finally
+        {
+            await File.WriteAllTextAsync(releaseFile, "1");
+            await app.StopAsync();
+            Directory.Delete(dir, true);
+        }
+    }
 }

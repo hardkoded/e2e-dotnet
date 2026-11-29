@@ -254,6 +254,136 @@ public sealed class SharedAppProcessesTests : IAsyncLifetime
         }
     }
 
+    [Fact]
+    public async Task Cancels_a_queued_acquire_immediately_while_an_earlier_stop_is_draining_without_calling_start()
+    {
+        var pool = new SharedPool(waitForAbandonedStart: true);
+        var firstStopGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var first = await pool.AcquireAsync(
+            "app:queued",
+            _ => Task.FromResult<IAppProcesses>(new FakeProcesses(_ => firstStopGate.Task)),
+            CancellationToken.None
+        );
+        var stoppingFirst = first.StopAsync(_ => { });
+
+        var secondStartCalls = 0;
+        using var cancel = new CancellationTokenSource();
+        var second = pool.AcquireAsync(
+            "app:queued",
+            _ =>
+            {
+                Interlocked.Increment(ref secondStartCalls);
+                return Task.FromResult<IAppProcesses>(new FakeProcesses(_ => Task.CompletedTask));
+            },
+            cancel.Token
+        );
+        await Task.Delay(20);
+        await cancel.CancelAsync();
+
+        var outcome = await Task.WhenAny(second, Task.Delay(250)) == second ? "settled" : "still-blocked";
+
+        firstStopGate.SetResult();
+        await stoppingFirst;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second);
+        await pool.DrainedAsync();
+
+        Assert.Equal("settled", outcome);
+        Assert.Equal(0, secondStartCalls);
+    }
+
+    [Fact]
+    public async Task Waits_for_stop_and_never_double_stops_when_abort_fires_in_the_microtask_right_as_start_resolves()
+    {
+        var pool = new SharedPool(waitForAbandonedStart: true);
+        using var cancel = new CancellationTokenSource();
+        var stopCalls = 0;
+        var stopFinished = false;
+        var stopGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var held = new FakeProcesses(async _ =>
+        {
+            if (Interlocked.Increment(ref stopCalls) == 1)
+            {
+                await stopGate.Task;
+                stopFinished = true;
+            }
+        });
+
+        var pending = pool.AcquireAsync(
+            "app:race",
+            _ =>
+            {
+                // Right as the start resolves: the one attempt waiting on it gives up.
+                cancel.Cancel();
+                return Task.FromResult<IAppProcesses>(held);
+            },
+            cancel.Token
+        );
+        using var releaseTimer = new Timer(_ => stopGate.TrySetResult(), null, 150, Timeout.Infinite);
+
+        try
+        {
+            var proc = await pending;
+            if (cancel.IsCancellationRequested)
+            {
+                await proc.StopAsync(_ => { });
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Cancelled path waited for the abandoned stop.
+        }
+        finally
+        {
+            stopGate.TrySetResult();
+        }
+
+        Assert.True(stopFinished);
+        Assert.Equal(1, stopCalls);
+        await pool.DrainedAsync();
+    }
+
+    [Fact]
+    public async Task Clears_settled_abandoned_starts_from_draining_so_ephemeral_keys_are_not_retained()
+    {
+        var pool = new SharedPool(waitForAbandonedStart: true);
+        for (var index = 0; index < 3; index++)
+        {
+            using var cancel = new CancellationTokenSource();
+            var pending = pool.AcquireAsync(
+                "app:ephemeral-" + index.ToString(CultureInfo.InvariantCulture),
+                async scope =>
+                {
+                    var aborted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    using var registration = scope.Register(() => aborted.TrySetResult());
+                    await aborted.Task;
+                    return new FakeProcesses(_ => Task.CompletedTask);
+                },
+                cancel.Token
+            );
+            await Task.Delay(10);
+            await cancel.CancelAsync();
+            await Settled(pending);
+        }
+
+        await pool.DrainedAsync();
+        var draining = (System.Collections.IDictionary)
+            typeof(SharedPool)
+                .GetField(
+                    "_draining",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic
+                )!
+                .GetValue(pool)!;
+        Assert.Empty(draining);
+    }
+
+    // Held processes whose stop is the test's own.
+    private sealed class FakeProcesses(Func<Action<Exception>, Task> stop) : IAppProcesses
+    {
+        public bool Running => true;
+
+        public Task StopAsync(Action<Exception> onFailure) => stop(onFailure);
+    }
+
     private CommandConfig Command(TimeSpan? startupTimeout = null) =>
         new()
         {
