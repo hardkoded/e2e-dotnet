@@ -22,13 +22,9 @@ public static class MobileTools
     /// replays with no model turn, so prefer the target's <c>app.bundleId</c> over <c>open_app</c> when a test always starts
     /// in the same app.
     /// </summary>
-    public static IReadOnlyDictionary<string, AgentTool> Create(params MobileEngine[] engines)
+    public static IReadOnlyDictionary<string, AgentTool> Create(params IEngine[] handles)
     {
-        ArgumentNullException.ThrowIfNull(engines);
-        if (engines.Length == 0)
-        {
-            throw new ArgumentException("mobileTools needs at least one engine", nameof(engines));
-        }
+        var engines = RequireEngines(handles, "mobileTools");
 
         var platforms = engines.Select(engine => engine.Platform).Distinct().ToList();
 
@@ -151,13 +147,9 @@ public static class MobileTools
     /// platform: when a phone target shares the TV's platform, put the pack on a named agent that the TV tests select.
     /// Upstream's <c>tvTools</c>.
     /// </summary>
-    public static IReadOnlyDictionary<string, AgentTool> TvTools(params MobileEngine[] engines)
+    public static IReadOnlyDictionary<string, AgentTool> TvTools(params IEngine[] handles)
     {
-        ArgumentNullException.ThrowIfNull(engines);
-        if (engines.Length == 0)
-        {
-            throw new ArgumentException("tvTools needs at least one engine", nameof(engines));
-        }
+        var engines = RequireEngines(handles, "tvTools");
 
         var platforms = engines.Select(engine => engine.Platform).Distinct().ToList();
         var tool = new AgentTool(
@@ -245,15 +237,33 @@ public static class MobileTools
     /// Pass every device engine the config declares. Outside an attempt it throws <c>INVALID_STATE</c>. Client calls are not steps, and like
     /// <c>UnstableRaw</c> this can change in any release.
     /// </summary>
-    public static RawDeviceSession UnstableDeviceSession(params MobileEngine[] engines)
+    public static RawDeviceSession UnstableDeviceSession(params IEngine[] handles)
     {
-        ArgumentNullException.ThrowIfNull(engines);
-        if (engines.Length == 0)
-        {
-            throw new ArgumentException("unstable_deviceSession needs at least one engine", nameof(engines));
-        }
+        var engines = RequireEngines(handles, "unstable_deviceSession");
 
         return Device.RawSession(RunningSession(engines));
+    }
+
+    /// <summary>Upstream's <c>requireSurface</c>: every handle must be a <see cref="MobileEngine"/>, else <c>INVALID_STATE</c>.</summary>
+    private static MobileEngine[] RequireEngines(IEngine[] handles, string tool)
+    {
+        ArgumentNullException.ThrowIfNull(handles);
+        if (handles.Length == 0)
+        {
+            throw new ArgumentException($"{tool} needs at least one engine", nameof(handles));
+        }
+
+        return
+        [
+            .. handles.Select(handle =>
+                handle as MobileEngine
+                ?? throw new EngineException(
+                    EngineErrorCodes.InvalidState,
+                    "device tools need handles returned by mobile()",
+                    retryable: false
+                )
+            ),
+        ];
     }
 
     /// <summary>The one session whose attempt is running. A worker runs one attempt at a time, so a tool call made inside a step belongs to that attempt.</summary>

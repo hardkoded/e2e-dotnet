@@ -346,8 +346,8 @@ App = new MobileApp
 | NativeScript | `testID` |
 
 - On Android, a native `android:id` and a .NET MAUI `AutomationId` read as `<package>:id/<id>`. `GetByTestId("greet")` finds them without the app's package, as on iOS, when nothing matches the full id. Framework ids such as `android:id/content` match only in full.
-- On Android, Compose hides test tags until a root composable sets `Modifier.semantics { testTagsAsResourceId = true }`. Without it, `GetByTestId` finds nothing. iOS reads a Compose Multiplatform tag as is, so a shared screen sets the flag in its Android activity.
-- In SwiftUI, an `.accessibilityIdentifier()` on a container such as a `VStack` replaces the ids of every element inside it. `GetByTestId` then fails with `LOCATOR_AMBIGUOUS` on the container's id and finds nothing for the children's ids. Put `.accessibilityElement(children: .contain)` before the identifier to keep both.
+- On Android, Compose hides test tags until a root composable sets `Modifier.semantics { testTagsAsResourceId = true }`. Without it, `GetByTestId` won't find them. (iOS reads Compose Multiplatform tags as-is, so only your Android activity needs this flag.)
+- In SwiftUI, putting `.accessibilityIdentifier()` on a container like a `VStack` overrides its children's identifiers, causing ambiguous matches (`LOCATOR_AMBIGUOUS`). Add `.accessibilityElement(children: .contain)` before the identifier to preserve both.
 - In Flutter, wrap a button's `Semantics` in `MergeSemantics` so the id and the button role land on one node.
 
 ## Roles
@@ -463,7 +463,7 @@ Most Android TV remotes carry one Play button that toggles: that is `PlayPause`.
 | `INVALID_ARGUMENT` | The value is not a `RemoteKey`. Nothing is sent to the device. |
 | `UNSUPPORTED_CAPABILITY` | The device is not an Android TV or an Apple TV, or the button is one an Apple TV does not take: it takes `Up`, `Down`, `Left`, `Right`, `Select`, `Back`, `Menu`, and `Home`. Android TV takes every button. |
 
-`MobileTools.TvTools(engines)` adds the remote as a `tv_remote` agent tool for engines that drive a TV. It is a pack of its own, so a config with no TV offers no remote. Merge it with the `MobileTools.Create` pack, and put it on a named agent when a phone target shares the TV's platform. `tv_remote` takes a `key` and up to 20 `times` in one call, and is recorded as a replay gap.
+`MobileTools.TvTools(engines)` adds the remote as a `tv_remote` agent tool for engines that drive a TV. It is a pack of its own, so a config with no TV offers no remote. Merge it with the `MobileTools.Create` pack, and put it on a named agent when a phone target shares the TV's platform. `tv_remote` takes a `key` and up to 20 `times` in one call, and is recorded as a replay gap. `MobileTools.Create`, `TvTools` and `UnstableDeviceSession` take any engine handle and throw `INVALID_STATE` for one that is not a `MobileEngine`.
 
 ## Shake the device
 

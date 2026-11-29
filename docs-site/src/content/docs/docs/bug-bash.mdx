@@ -9,10 +9,10 @@ A bug bash runs many `e2e explore` sessions at the same time, each on one area o
 
 ## Before you start
 
-- Make sure the app can serve many explorers at the same time. Start the app one time and set `reuseExisting: true` on the target's `app.command`, or set port `0` in the app URL so each run starts its own copy. When `CI` is set, e2e ignores `reuseExisting`. Use port `0`.
-- On mobile, declare one target for each simulator or emulator. Each explorer needs its own device.
-- Each explore session uses model calls.
-- On a deployed site that other people use, do not change data.
+- Make sure your app can serve several explorers at once. Either start the app once with `reuseExisting: true` on `app.command`, or use port `0` in the URL so each run gets its own copy. Don't combine the two: port `0` is a new port every run, so config validation rejects `reuseExisting` with it. (In CI, e2e ignores `reuseExisting`, so use port `0` without it.)
+- On mobile, configure one target per simulator or emulator so each explorer has its own device.
+- Each explore session makes model calls.
+- Don't mutate data on a shared or production site.
 
 The agent does the rest of the setup, such as seeded accounts and the bug-bash config, from the skill.
 
@@ -40,7 +40,7 @@ Bug bash the checkout and account settings on this branch.
 4. Merges the findings of all charters.
 5. Rejects findings that have a known cause. The cause can be a limit of the explorer (for example, a link that opens a new tab), the local environment, the intended design, or the seed data.
 6. Writes a repro test for each remaining finding: the finding's steps as `Agent.ActAsync` calls and its expected behavior as the closing `Agent.AssertAsync`. It can start one subagent per area.
-7. Runs the repro tests. The finding is a bug only when its test fails on the reported defect: `ASSERTION_FAILED` from the closing `Agent.AssertAsync`, or an `Agent.ActAsync` that fails on the defect itself.
+7. Runs the repro tests. A finding is only confirmed as a bug if its repro test actually fails on the reported defect.
 8. Reports, in this order: confirmed bugs, production risks that it cannot verify locally, rejected findings by reason, and warnings.
 
 Each confirmed bug has its repro test and steps. It also has the explorer's screenshot and video when the engine records them.

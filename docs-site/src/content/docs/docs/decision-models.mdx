@@ -5,7 +5,7 @@ description: Run bounded actions with a decision model and a small text model in
 
 `E2E.Decision` runs `ActAsync` and `AssertAsync` through a decision model instead of an LLM agent. For each action, the decision model picks an operation, then an element, from the goal, the recent actions, and the newest semantic tree. It never writes free text: a small text model writes field values. The runner still authorizes every action. This ports upstream's `@e2e-dev/decision` (`decisionExecutor`). The same package holds `Filter.DecisionFilter`, which runs only the tests a change can affect: see [Test filters](/docs/test-filters/#the-decision-filter).
 
-Any decision model that answers `choice` questions with probabilities works, such as TypeSafe Jev (`DecisionTypeSafeAiModel`), `OpenAIDecisionModel` with `gpt-6-luna`, or a Vercel AI Gateway model (`GatewayDecisionProvider`) such as `typesafe-ai/jev`. A model id string or a language model in `Model` fails the executor's construction with `INVALID_CONFIG`.
+Any decision model that answers `choice` questions with probabilities works, such as TypeSafe Jev (`DecisionTypeSafeAiModel`), `OpenAIDecisionModel` with `gpt-6-luna`, or a Vercel AI Gateway model (`GatewayDecisionProvider`) such as `typesafe-ai/jev`. Passing a plain string or a standard language model as `Model` fails the executor's construction with `INVALID_CONFIG`.
 
 ## Install and configure
 
@@ -57,9 +57,7 @@ The text model also answers `WaitForAsync` and `ExtractAsync`. Instead of `TextM
 
 ## Finishing a step
 
-When the decision model answers `done` or `failed`, the executor checks the claim on a fresh screen with one question: is the step's task complete? The check never sees model reasoning or a secret.
-
-A confirmed `done` passes the step, and a confirmed `failed` fails it with `ACTION_FAILED`. An unconfirmed claim goes back to the decision model as history. A second one ends the step: `ACTION_FAILED` when the screen contradicts the goal, else `blocked` with `AUTOMATION_UNSUPPORTED`.
+When the decision model says `done` or `failed`, the executor double-checks on a fresh screen whether the task is actually complete (without seeing model reasoning or secrets). A confirmed `done` passes the step, and a confirmed `failed` fails it with `ACTION_FAILED`. An unconfirmed claim goes back to the model once. A second one ends the step: `ACTION_FAILED` when the screen contradicts the goal, else `blocked` with `AUTOMATION_UNSUPPORTED`.
 
 ## Gates
 
@@ -175,12 +173,11 @@ The download refuses a non-http(s) URL, `localhost` and internal names, and lite
 
 ## Limits
 
-- No `navigate`. In-app navigation is a `tap` on a link. URLs belong in test code.
-- No multi-select `listbox` and no `scrollUntil`. `type_at` never clears a drawn field first, so it suits empty fields.
-- The text model that names a drawn control doesn't see pixels. It can't follow an instruction that exists only as drawn text, such as a wizard that paints "tap the circle".
-- Every decide call and text call counts against `MaxModelCalls`.
-- Three actions in a row that fail or change nothing block the step with `AUTOMATION_UNSUPPORTED`.
-- A question the provider refuses fails the step with `MODEL_OUTPUT_INVALID`.
-- A question has at most 255 options, TypeSafe's limit. On a larger screen, nodes in the viewport come first and the rest count as omitted, so the model can scroll.
+- No `navigate` tool: click links in-app, and put URLs in test code.
+- No multi-select `listbox` or `scrollUntil`, and `type_at` never clears a drawn field first (it suits empty fields).
+- The text model doesn't see screenshots, so it can't read instructions that only exist as drawn pixels (like a canvas prompt).
+- Every decision call and text call counts toward `MaxModelCalls`.
+- Three consecutive actions that fail or change nothing block the step with `AUTOMATION_UNSUPPORTED`.
+- Each question is capped at 255 options (TypeSafe's limit); on huge pages, visible elements come first so the model can scroll to reach the rest.
 - The tree the executor reads lists the page's top-level nodes. It has no root node of its own, so unlike upstream a top-level labeled node is a target for pointer operations too.
 - The port ships `OpenAIDecisionModel`, `DecisionTypeSafeAiModel`, and `GatewayDecisionProvider`, which serves the Gateway's decision model through the `Vercel.AI` package. `DecisionTypeSafeAiModel.WorkflowSerialize` and `WorkflowDeserialize` carry a TypeSafe model across a workflow boundary (upstream's `WORKFLOW_SERIALIZE` and `WORKFLOW_DESERIALIZE`). The `HttpClient` is not serialized, so a restored model uses its own default client unless you pass one. The headers are resolved when serialized; without them, the restored model reads `TYPESAFE_AI_API_KEY` at each call.
