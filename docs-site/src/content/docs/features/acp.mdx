@@ -75,7 +75,7 @@ Set one executor as `E2ESessionOptions.AgentExecutor`, `AgentOptions.Executor`, 
 
 ## What the agent can use
 
-Because actions taken with a coding agent's own tools (shell, filesystem, web search) aren't recorded and can't replay safely, e2e restricts the agent strictly to step tools:
+An action the agent takes with its own tools (shell, filesystem, web search) isn't recorded, can't replay, and can reach files or the web. The agent's own tools can run without asking, and e2e only notices after they start. So e2e keeps the agent to the step tools:
 
 - The agent process starts in your project. Its session opens in an empty temporary directory, and e2e offers it no file system or terminal access.
 - Only step-tool permission requests are approved; all others are rejected.

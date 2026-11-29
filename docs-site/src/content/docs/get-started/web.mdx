@@ -208,7 +208,7 @@ A screenshot masks secure fields only, after a secret fill too. This holds for t
 
 ## Checkboxes and radios under their label
 
-Styled checkboxes and radios whose native input is visually hidden under a label still show up for the agent, with their checked state (and tapping them clicks the label), unless that label also wraps a link or another control. For locators, check those with `ToBeCheckedAsync()` instead of `ToBeVisibleAsync()`.
+The agent also sees a checkbox or radio that a component library shrinks to no size under its own label, with its checked state, and tapping it clicks the label. Inputs hidden with `display: none` are not listed. When the label wraps a link or another control, the agent sees that control but not the checkbox. For locators, check a zero-size input with `ToBeCheckedAsync()`, not `ToBeVisibleAsync()`.
 
 ## Inspecting upstream in a route
 
