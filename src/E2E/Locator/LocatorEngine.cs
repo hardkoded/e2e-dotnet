@@ -34,13 +34,13 @@ internal sealed class LocatorEngineOptions
     /// <summary>One observation within a budget the engine bounds its reads by (upstream's <c>operation.timeoutMs</c>); null answers with <see cref="Observe"/>.</summary>
     public Func<TimeSpan, CancellationToken, Task<Observation>>? ObserveWithin { get; init; }
 
-    /// <summary>The engine's own resolve (upstream's <c>session.locate</c>); null resolves over <see cref="Observe"/>.</summary>
-    public Func<
+    /// <summary>The engine's own resolve (upstream's <c>session.locate</c>).</summary>
+    public required Func<
         LocatorExpression,
         TimeSpan,
         CancellationToken,
         Task<IReadOnlyList<SemanticNode>>
-    >? Locate { get; init; }
+    > Locate { get; init; }
 
     /// <summary>
     /// Reads one located node from the resolution that minted it (upstream's <c>session.read</c>), failing with <c>NODE_STALE</c> when the
@@ -153,12 +153,6 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
 
     /// <summary>Replaces secret values in text an event quotes from the screen, before it is clipped (upstream's <c>redact</c>); identity outside a session.</summary>
     internal Func<string, string> Redact { get; set; } = static text => text;
-
-    /// <summary>
-    /// Whether the engine resolves a locator itself. Upstream's engines all do; a port engine that does not has its locator resolved
-    /// over <see cref="ObserveAsync(CancellationToken)"/> (.NET-only), until it implements <see cref="IEngineSession.LocateAsync(LocatorExpression, TimeSpan, CancellationToken)"/>.
-    /// </summary>
-    internal bool LocatesInEngine => options.Locate is not null;
 
     /// <summary>Canonical visibility predicate over a semantic node snapshot (upstream's <c>isNodeVisible</c>).</summary>
     internal static bool IsNodeVisible(SemanticNode? node) => node is { States: { Hidden: false, EmptyBox: false } };
@@ -300,7 +294,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
     {
         return await AppNotOpen
             .GuardAsync(() =>
-                options.Locate!(
+                options.Locate(
                     expression,
                     timeout,
                     cancellationToken == default ? options.Cancellation() : cancellationToken
@@ -415,9 +409,8 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
     }
 
     /// <summary>
-    /// One immediate resolve, retrying a retryable engine error within the deadline (upstream's <c>resolveOnce</c>). The engine answers it
-    /// when it resolves locators, and a role query of its skips a hidden node unless <paramref name="includeHidden"/> asks for it; any
-    /// other engine is resolved over its observation. <paramref name="reads"/> bounds the retries and the budget of each read, and defaults
+    /// One immediate resolve, retrying a retryable engine error within the deadline (upstream's <c>resolveOnce</c>). The engine answers it,
+    /// and a role query of its skips a hidden node unless <paramref name="includeHidden"/> asks for it. <paramref name="reads"/> bounds the retries and the budget of each read, and defaults
     /// to a window of the action timeout. With <see cref="MissingFrame.Empty"/> a retryable <c>FRAME_NOT_FOUND</c> is zero matches instead:
     /// nothing under a frame that is not in the document matches, and a read that promised not to wait must not wait for it.
     /// </summary>
@@ -430,27 +423,6 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
     )
     {
         reads ??= Reads(new Deadline(ActionTimeout, Clock));
-        if (!LocatesInEngine)
-        {
-            Observation observation;
-            try
-            {
-                observation = await reads.ReadAsync(budget => ObserveAsync(budget, token)).ConfigureAwait(false);
-            }
-            catch (EngineException ex) when (!token.IsCancellationRequested)
-            {
-                var translated = TranslateLocatorError(ex, expression);
-                if (ReferenceEquals(translated, ex))
-                {
-                    throw;
-                }
-
-                throw translated;
-            }
-
-            return LocatorResolver.Resolve(observation, expression, includeHidden);
-        }
-
         var query = includeHidden ? expression with { IncludeHidden = true } : expression;
         EngineException? retried = null;
         var pollStarted = Clock.GetTimestamp();

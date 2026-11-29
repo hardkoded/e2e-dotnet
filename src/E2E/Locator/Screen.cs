@@ -49,7 +49,18 @@ public class Screen
                 {
                     Observe = observe,
                     ObserveWithin = observeWithin,
-                    Locate = locate,
+                    Locate =
+                        locate
+                        ?? (
+                            async (expression, timeout, token) =>
+                                LocatorResolver.Resolve(
+                                    await (
+                                        observeWithin is null ? observe(token) : observeWithin(timeout, token)
+                                    ).ConfigureAwait(false),
+                                    expression,
+                                    expression.IncludeHidden
+                                )
+                        ),
                     Perform = (node, action, _, token) => perform(node, action, token),
                     PerformAt = performAt is null ? null : (point, action, _, token) => performAt(point, action, token),
                     TypeText = typeText,

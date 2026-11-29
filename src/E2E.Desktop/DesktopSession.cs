@@ -46,9 +46,6 @@ public sealed class DesktopSession : IEngineSession, IEngineFixtureHost
     /// <inheritdoc />
     public IReadOnlyCollection<string> PointerActionKinds => _engine.PointerActionKinds;
 
-    /// <inheritdoc />
-    public bool CanLocate => true;
-
     private DesktopOperation Operation(
         OperationContext context,
         TimeSpan? timeout,

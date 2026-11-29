@@ -98,8 +98,6 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
 
     public bool CanDismissKeyboard => _engine.CanDismissKeyboard;
 
-    public bool CanLocate => _engine.CanLocate;
-
     public Task OpenAsync(string url, CancellationToken cancellationToken) =>
         Guard("navigation", cancellationToken, () => _engine.OpenAsync(url, cancellationToken));
 
@@ -399,16 +397,6 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
         if (cancellationToken.IsCancellationRequested)
         {
             return Task.FromCanceled<SemanticNode>(cancellationToken);
-        }
-
-        if (!_engine.CanLocate)
-        {
-            return Task.FromException<SemanticNode>(
-                new EngineException(
-                    EngineErrorCodes.UnsupportedCapability,
-                    "locators (screen) is not supported by this engine."
-                )
-            );
         }
 
         lock (_locatedLock)
