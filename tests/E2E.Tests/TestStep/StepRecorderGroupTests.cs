@@ -149,16 +149,11 @@ public sealed class StepRecorderGroupTests
         var before = Environment.GetEnvironmentVariable("OPENAI_API_KEY");
         try
         {
-            _ = await Fails(() =>
-                steps.GroupAsync(
-                    "Call the provider",
-                    () =>
-                    {
-                        Environment.SetEnvironmentVariable("OPENAI_API_KEY", key);
-                        throw new InvalidOperationException($"request failed with key {key}");
-                    }
-                )
-            );
+            _ = await Fails(() => steps.GroupAsync("Call the provider", () =>
+                {
+                    Environment.SetEnvironmentVariable("OPENAI_API_KEY", key);
+                    throw new InvalidOperationException($"request failed with key {key}");
+                }));
         }
         finally
         {

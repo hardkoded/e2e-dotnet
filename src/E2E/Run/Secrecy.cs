@@ -161,15 +161,55 @@ internal static class Secrecy
     /// </summary>
     private static readonly string[] ProviderKeyVariables =
     [
-        "AIHUBMIX_API_KEY", "AIMLAPI_API_KEY", "AI_GATEWAY_API_KEY", "ALIBABA_API_KEY", "ANTHROPIC_API_KEY",
-        "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_AWS_API_KEY", "AWS_BEARER_TOKEN_BEDROCK", "AZURE_API_KEY", "BASETEN_API_KEY",
-        "CENCORI_API_KEY", "CEREBRAS_API_KEY", "CHEAPER_INFERENCE_API_KEY", "CLARIFAI_PAT", "CLAUDE_CODE_OAUTH_TOKEN",
-        "CODEX_API_KEY", "COHERE_API_KEY", "CRUSOE_API_KEY", "DEEPINFRA_API_KEY", "DEEPSEEK_API_KEY", "FIREWORKS_API_KEY",
-        "FRIENDLI_TOKEN", "GMI_CLOUD_APIKEY", "GOOGLE_GENERATIVE_AI_API_KEY", "GROQ_API_KEY", "HELICONE_API_KEY",
-        "HUGGINGFACE_API_KEY", "INFERENCE_KEY", "INTERFAZE_API_KEY", "LLM_API_KEY", "MINIMAX_API_KEY", "MISTRAL_API_KEY",
-        "MODELRUSH_API_KEY", "MOONSHOT_API_KEY", "NEARAI_API_KEY", "NEON_AI_GATEWAY_TOKEN", "NIM_API_KEY", "OLLM_API_KEY",
-        "OPENAI_API_KEY", "OPENCODE_API_KEY", "OPENROUTER_API_KEY", "RUNPOD_API_KEY", "SAMBANOVA_API_KEY", "TELNYX_API_KEY",
-        "TOGETHER_API_KEY", "VERCEL_OIDC_TOKEN", "XAI_API_KEY", "ZAI_API_KEY", "ZHIPU_API_KEY",
+        "AIHUBMIX_API_KEY",
+        "AIMLAPI_API_KEY",
+        "AI_GATEWAY_API_KEY",
+        "ALIBABA_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN",
+        "ANTHROPIC_AWS_API_KEY",
+        "AWS_BEARER_TOKEN_BEDROCK",
+        "AZURE_API_KEY",
+        "BASETEN_API_KEY",
+        "CENCORI_API_KEY",
+        "CEREBRAS_API_KEY",
+        "CHEAPER_INFERENCE_API_KEY",
+        "CLARIFAI_PAT",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "CODEX_API_KEY",
+        "COHERE_API_KEY",
+        "CRUSOE_API_KEY",
+        "DEEPINFRA_API_KEY",
+        "DEEPSEEK_API_KEY",
+        "FIREWORKS_API_KEY",
+        "FRIENDLI_TOKEN",
+        "GMI_CLOUD_APIKEY",
+        "GOOGLE_GENERATIVE_AI_API_KEY",
+        "GROQ_API_KEY",
+        "HELICONE_API_KEY",
+        "HUGGINGFACE_API_KEY",
+        "INFERENCE_KEY",
+        "INTERFAZE_API_KEY",
+        "LLM_API_KEY",
+        "MINIMAX_API_KEY",
+        "MISTRAL_API_KEY",
+        "MODELRUSH_API_KEY",
+        "MOONSHOT_API_KEY",
+        "NEARAI_API_KEY",
+        "NEON_AI_GATEWAY_TOKEN",
+        "NIM_API_KEY",
+        "OLLM_API_KEY",
+        "OPENAI_API_KEY",
+        "OPENCODE_API_KEY",
+        "OPENROUTER_API_KEY",
+        "RUNPOD_API_KEY",
+        "SAMBANOVA_API_KEY",
+        "TELNYX_API_KEY",
+        "TOGETHER_API_KEY",
+        "VERCEL_OIDC_TOKEN",
+        "XAI_API_KEY",
+        "ZAI_API_KEY",
+        "ZHIPU_API_KEY",
     ];
 
     /// <summary>The fewest characters a provider key may have to be redacted; a local model server takes any short placeholder. Upstream's <c>MIN_PROVIDER_KEY_LENGTH</c>.</summary>
@@ -178,21 +218,28 @@ internal static class Secrecy
     /// <summary>The most characters a provider key may have to be redacted. Upstream's <c>MAX_PROVIDER_KEY_LENGTH</c>.</summary>
     private const int MaxProviderKeyLength = 8192;
 
-    private static readonly RealmSlot<Tuple<Dictionary<(string Name, string Value), bool>, HashSet<(string Name, string Value)>>> ProviderKeySlot =
-        new("e2e.providerKeys.v1");
+    private static readonly RealmSlot<
+        Tuple<Dictionary<(string Name, string Value), bool>, HashSet<(string Name, string Value)>>
+    > ProviderKeySlot = new("e2e.providerKeys.v1");
 
     /// <summary>
     /// The provider keys this process knows, for as long as it lives, and the ones no pattern could be built for. Upstream's
     /// <c>providerKeys</c>. The values dictionary is the lock.
     /// </summary>
-    private static Tuple<Dictionary<(string Name, string Value), bool>, HashSet<(string Name, string Value)>> ProviderKeyState()
+    private static Tuple<
+        Dictionary<(string Name, string Value), bool>,
+        HashSet<(string Name, string Value)>
+    > ProviderKeyState()
     {
         lock (RealmSlot<SharedSecrets>.Gate)
         {
             var state = ProviderKeySlot.Get();
             if (state is null)
             {
-                state = Tuple.Create(new Dictionary<(string Name, string Value), bool>(), new HashSet<(string Name, string Value)>());
+                state = Tuple.Create(
+                    new Dictionary<(string Name, string Value), bool>(),
+                    new HashSet<(string Name, string Value)>()
+                );
                 ProviderKeySlot.Set(state);
             }
 
