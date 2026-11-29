@@ -700,7 +700,7 @@ public sealed class SessionHostTests : IAsyncLifetime
     /// only its <c>open_session {path}</c> refusal, as the port has no custom-engine config.
     /// </summary>
     [Fact]
-    public async Task Refuses_an_open_session_path_on_an_engine_that_has_no_navigate()
+    public async Task Partial_Refuses_an_open_session_path_on_an_engine_that_has_no_navigate()
     {
         var fake = new FakeEngine { Also = EngineCapabilities.PinnedApp };
         var host = Host(fake);
