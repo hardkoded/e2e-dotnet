@@ -415,7 +415,10 @@ internal sealed class SessionHost : IDisposable
                     ? await _options.LoadConfig(path).ConfigureAwait(false)
                     : await (
                         _options.LoadEngineConfig
-                        ?? throw new ConfigurationException("INVALID_ARGUMENT", "open_session: this server opens no session without a config file")
+                        ?? throw new ConfigurationException(
+                            "INVALID_ARGUMENT",
+                            "open_session: this server opens no session without a config file"
+                        )
                     )(source.Engine!)
                         .ConfigureAwait(false);
                 _secrets.Add(loaded.AllSecrets);
@@ -994,7 +997,8 @@ internal sealed class SessionHost : IDisposable
             return new ConfigSource(_options.LocateConfig(options.Config), null);
         }
 
-        var needsConfig = options.Config is not null ? "config"
+        var needsConfig =
+            options.Config is not null ? "config"
             : options.Target is not null ? "target"
             : options.Test is not null ? "test"
             : null;

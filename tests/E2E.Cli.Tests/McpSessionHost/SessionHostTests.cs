@@ -290,7 +290,9 @@ public sealed class SessionHostTests : IAsyncLifetime
         Assert.Contains("http://127.0.0.1:1", text, StringComparison.Ordinal);
         Assert.Equal("@e2e-dev/web", Assert.Single(asked).Engine.Package);
         // Engine sessions hold no secrets, so a second one opens beside the first; a config's session does not.
-        var second = SessionId(await bare.OpenAsync(new Mcp.OpenSessionOptions { Engine = new EngineRef("@e2e-dev/web") }));
+        var second = SessionId(
+            await bare.OpenAsync(new Mcp.OpenSessionOptions { Engine = new EngineRef("@e2e-dev/web") })
+        );
         var refused = await Assert.ThrowsAsync<ConfigurationException>(() =>
             bare.OpenAsync(new Mcp.OpenSessionOptions())
         );
@@ -315,9 +317,16 @@ public sealed class SessionHostTests : IAsyncLifetime
         var options = argument switch
         {
             "target" => new Mcp.OpenSessionOptions { Engine = new EngineRef("@e2e-dev/web"), Target = "web" },
-            "config" => new Mcp.OpenSessionOptions { Engine = new EngineRef("@e2e-dev/web"), Config = "e2e.config.json" },
+            "config" => new Mcp.OpenSessionOptions
+            {
+                Engine = new EngineRef("@e2e-dev/web"),
+                Config = "e2e.config.json",
+            },
             "test" => new Mcp.OpenSessionOptions { Engine = new EngineRef("@e2e-dev/web"), Test = "A.B.C" },
-            _ => new Mcp.OpenSessionOptions { App = JsonDocument.Parse("""{"url":"http://127.0.0.1:1"}""").RootElement },
+            _ => new Mcp.OpenSessionOptions
+            {
+                App = JsonDocument.Parse("""{"url":"http://127.0.0.1:1"}""").RootElement,
+            },
         };
         var refused = await Assert.ThrowsAsync<ConfigurationException>(() => Host(fake).OpenAsync(options));
         Assert.Equal("INVALID_ARGUMENT", refused.Code);

@@ -74,7 +74,9 @@ internal static class Config
                 {
                     throw new ConfigurationException(
                         "INVALID_ARGUMENT",
-                        "open_session: engine option \"" + property.Name + "\" is not supported; the port takes only options.platform"
+                        "open_session: engine option \""
+                            + property.Name
+                            + "\" is not supported; the port takes only options.platform"
                     );
                 }
 
@@ -84,7 +86,10 @@ internal static class Config
 
         if (engine.Export is not null and not "default")
         {
-            throw new ConfigurationException("INVALID_ARGUMENT", "open_session: engine export is not supported; the port runs the default export");
+            throw new ConfigurationException(
+                "INVALID_ARGUMENT",
+                "open_session: engine export is not supported; the port runs the default export"
+            );
         }
 
         return engine.Package switch
