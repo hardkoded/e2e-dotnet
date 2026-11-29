@@ -56,7 +56,7 @@ actual, reproduction steps). This repeats until the planner finishes, the step
 limit, the clock, or three failed or blocked steps in a row that reported
 nothing; then it asks for a closing assessment. A failed step does not end the
 run: only reported issues fail the verdict. A run whose charters were all
-blocked stays blocked. A step that hits its action or time budget counts as
+blocked and reported no `issue` stays blocked. A step that hits its action or time budget counts as
 neither.
 
 ## Run one
