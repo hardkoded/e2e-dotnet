@@ -10,9 +10,10 @@ using System.Text.Json.Nodes;
 // A scripted ACP agent on stdio, for tests: the C# shape of upstream's tests/fixtures/scripted-agent.ts (tester-army/e2e, packages/acp).
 // ACP_SCRIPT is a JSON array with one entry per prompt turn, or an object keyed by text the prompt contains, each a list of moves:
 // call one of the client's MCP tools, or several at once (batch), ask permission for a tool of the agent's own (own), run one without
-// asking (ran), say something, fail the turn with a message in the error's data, or hang until cancelled or for good. Every prompt and
+// asking (ran), say something, refuse the turn, fail the turn with a message in the error's data, or hang until cancelled or for good. Every prompt and
 // tool result is appended to ACP_LOG as JSON lines, with the tool list the session saw, and the E2E_ variables and CODEX_CONFIG it
-// started with. ACP_USAGE is the usage each turn reports. With ACP_HANG_INIT set, the agent never answers initialize. The agent speaks
+// started with. ACP_USAGE is the usage each turn reports. With ACP_HANG_INIT set, the agent never answers initialize; with ACP_IMAGES=1 it
+// takes images in a prompt and logs their types. The agent speaks
 // raw newline-delimited JSON-RPC and, as a client of the MCP server it is given, raw streamable HTTP, as the real agents do.
 var script = JsonNode.Parse(Environment.GetEnvironmentVariable("ACP_SCRIPT") ?? "[]")!;
 var logFile = Environment.GetEnvironmentVariable("ACP_LOG");
@@ -144,6 +145,16 @@ async Task<JsonNode> Prompt(JsonNode parameters)
             .Select(block => block!["type"]!.GetValue<string>() == "text" ? block["text"]!.GetValue<string>() : "")
     );
     Log(new JsonObject { ["prompt"] = text });
+    var images = parameters["prompt"]!
+        .AsArray()
+        .Where(block => block!["type"]!.GetValue<string>() == "image")
+        .Select(block => (JsonNode)block!["mimeType"]!.GetValue<string>())
+        .ToArray();
+    if (images.Length > 0)
+    {
+        Log(new JsonObject { ["images"] = new JsonArray(images) });
+    }
+
     cancelRequested = false;
     var number = ++turn;
     foreach (var move in MovesFor(text, number - 1))
@@ -259,6 +270,10 @@ async Task<JsonNode> Prompt(JsonNode parameters)
             }
 
             await Task.WhenAll(calls);
+        }
+        else if (node.ContainsKey("refuse"))
+        {
+            return new JsonObject { ["stopReason"] = "refusal" };
         }
         else if (node.ContainsKey("ignoreCancel"))
         {
@@ -397,6 +412,10 @@ async Task Handle(JsonObject message)
                     {
                         ["mcpCapabilities"] = new JsonObject { ["http"] = true },
                         ["sessionCapabilities"] = new JsonObject { ["close"] = new JsonObject() },
+                        ["promptCapabilities"] = new JsonObject
+                        {
+                            ["image"] = Environment.GetEnvironmentVariable("ACP_IMAGES") == "1",
+                        },
                     },
                     ["agentInfo"] = new JsonObject { ["name"] = "scripted-agent", ["version"] = "1" },
                     ["authMethods"] = new JsonArray(),

@@ -99,15 +99,7 @@ internal sealed partial class ActContext : StepExecutorContext
             Secrets = declared.Select(secret => new ExecutorSecret(secret.Name, secret.Purpose)).ToList(),
             Vision = spec.Vision,
         };
-        Attempt = new ExecutorAttempt
-        {
-            TestId = scope.TestTitle,
-            AttemptId = scope.AttemptId,
-            TitlePath = scope.TitlePath,
-            Index = scope.Attempt - 1,
-            CancellationToken = scope.Ended.Token,
-            Memory = scope.ExecutorMemory,
-        };
+        Attempt = scope.ToExecutorAttempt();
         Target = new ExecutorTargetInfo
         {
             Name = scope.TargetName,

@@ -413,7 +413,7 @@ public sealed partial class Agent
         for (var call = 1; ; call++)
         {
             var response = await CallModelAsync(
-                    agent.Judge,
+                    JudgeOf(agent),
                     ExtractSystemFor(agent),
                     messages,
                     tools,
@@ -597,7 +597,7 @@ public sealed partial class Agent
         };
         var system = JudgeSystemFor(agent);
         var response = await CallModelAsync(
-                agent.Judge,
+                JudgeOf(agent),
                 system,
                 messages,
                 [],
@@ -637,7 +637,7 @@ public sealed partial class Agent
             }
         );
         response = await CallModelAsync(
-                agent.Judge,
+                JudgeOf(agent),
                 system,
                 messages,
                 [],
@@ -1237,6 +1237,11 @@ public sealed partial class Agent
         return matches;
     }
 
+    // The model an agent's judgments call: its judge model, else its executor when that answers questions itself (upstream's
+    // models.judge). One per attempt, so the report names the model the executor named.
+    private IAgentModel? JudgeOf(ResolvedAgent agent) =>
+        agent.Judge ?? (ExecutorJudge.AnsweringExecutor(agent) is { } executor ? _scope.ExecutorJudge(executor) : null);
+
     internal async Task<ModelResponse> CallModelAsync(
         IAgentModel? model,
         string system,
@@ -1272,6 +1277,7 @@ public sealed partial class Agent
                 MarkLatest = markLatest,
                 Schema = schema,
                 SchemaName = schema is null ? null : AgentProtocol.JudgmentSchemaName,
+                MaxInputTokens = agent.MaxInputTokens,
                 Redactor = _scope.Redactor,
             };
             response = await _scope
@@ -1295,6 +1301,7 @@ public sealed partial class Agent
                 EstimatedCostUsd = response.Usage?.EstimatedCostUsd,
                 StartedAt = started,
                 DurationMs = (int)(DateTimeOffset.UtcNow - started).TotalMilliseconds,
+                Provider = (model as ExecutorJudge)?.Provider,
                 ModelId = model.Name,
                 Reasoning = response.ReasoningText,
             }
@@ -2039,6 +2046,34 @@ internal sealed class AttemptScope : ISecretFillRuntime
 
     /// <summary>Ends when the attempt does: the test is cancelled or timed out, or the session is completed or disposed.</summary>
     public CancellationTokenSource Ended { get; init; } = new();
+
+    private readonly Dictionary<IStepExecutor, ExecutorJudge> _executorJudges = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>The judgment model that runs on <paramref name="executor"/> in this attempt, made on first use.</summary>
+    public ExecutorJudge ExecutorJudge(IStepExecutor executor)
+    {
+        lock (_executorJudges)
+        {
+            if (!_executorJudges.TryGetValue(executor, out var judge))
+            {
+                _executorJudges[executor] = judge = Internal.ExecutorJudge.Create(executor, ToExecutorAttempt());
+            }
+
+            return judge;
+        }
+    }
+
+    /// <summary>What an executor reads of this attempt.</summary>
+    public ExecutorAttempt ToExecutorAttempt() =>
+        new()
+        {
+            TestId = TestTitle,
+            AttemptId = AttemptId,
+            TitlePath = TitlePath,
+            Index = Attempt - 1,
+            CancellationToken = Ended.Token,
+            Memory = ExecutorMemory,
+        };
 
     /// <summary>The scratch space executors keep for the attempt. Never persisted, reported, or shown to a model.</summary>
     public Dictionary<string, object?> ExecutorMemory { get; } = new(StringComparer.Ordinal);

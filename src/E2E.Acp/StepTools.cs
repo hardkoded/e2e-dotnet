@@ -23,7 +23,11 @@ internal static class StepTools
     private const string StepEnded = "The step has ended. Wait for the next instruction.";
 
     /// <summary>The session's tools, listed from its first step. Upstream's <c>stepTools</c>.</summary>
-    public static IReadOnlyList<ServedTool> Create(StepSlot slot, StepExecutorContext first)
+    public static IReadOnlyList<ServedTool> Create(
+        StepSlot slot,
+        StepExecutorContext first,
+        IReadOnlyDictionary<string, AgentTool> extra
+    )
     {
         var tools = new List<ServedTool>();
         // The tools an assertion offers change nothing in the app (upstream's `name in readOnlyTools`); the listing is of an act's, the widest.
@@ -31,16 +35,13 @@ internal static class StepTools
             .CreateGrammarTools(first, new GrammarToolsOptions { Kind = ExecutorStepKind.Assert })
             .Select(tool => tool.Definition.Name)
             .ToHashSet(StringComparer.Ordinal);
-        foreach (
-            var listed in AgentTools.CreateGrammarTools(
-                first,
-                new GrammarToolsOptions
-                {
-                    Kind = ExecutorStepKind.Act,
-                    Secrets = [new ExecutorSecret("secret", "password")],
-                }
-            )
-        )
+        var widest = new GrammarToolsOptions
+        {
+            Kind = ExecutorStepKind.Act,
+            Secrets = [new ExecutorSecret("secret", "password")],
+        };
+        var actions = AgentTools.CreateGrammarTools(first, widest);
+        foreach (var listed in actions)
         {
             var name = listed.Definition.Name;
             var readOnly = readOnlyTools.Contains(name);
@@ -64,6 +65,53 @@ internal static class StepTools
                             try
                             {
                                 return ResultOf(await RunAsync(active, name, arguments, token).ConfigureAwait(false));
+                            }
+                            finally
+                            {
+                                active.Gate.Release();
+                            }
+                        })
+                )
+            );
+        }
+
+        var reserved = actions
+            .Select(tool => tool.Definition.Name)
+            .Append(VerdictTool.Name)
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (var name in extra.Keys.Where(reserved.Contains))
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                $"the {name} tool name is reserved for the agent's own tools: an extension cannot take it"
+            );
+        }
+
+        foreach (var offered in AgentTools.CreateProjectTools(first, extra, widest))
+        {
+            var name = offered.Definition.Name;
+            var readOnly = !extra[name].Mutates;
+            tools.Add(
+                new ServedTool(
+                    name,
+                    offered.Definition.Description,
+                    offered.Definition.Parameters,
+                    readOnly,
+                    (arguments, token) => GuardedAsync(slot, name, async active =>
+                        {
+                            if (!readOnly && active.Context.Step.Kind == ExecutorStepKind.Assert)
+                            {
+                                throw new InvalidOperationException(
+                                    "this step is an assertion: read the screen and conclude, do not change it"
+                                );
+                            }
+
+                            await active.Gate.WaitAsync(token).ConfigureAwait(false);
+                            try
+                            {
+                                var result = await RunAsync(active, name, arguments, token).ConfigureAwait(false);
+                                // An extension's tool is the project's code, and what it throws or returns may quote a secret.
+                                return new ToolResult(Redact(active.Context, result.Content), null, result.Failed);
                             }
                             finally
                             {
@@ -124,13 +172,45 @@ internal static class StepTools
     private static IReadOnlyDictionary<string, ToolLoopTool> ToolsOf(ActiveStep active) => active.Tools.Value;
 
     /// <summary>The action tools of a step. The guard runs when a call's turn comes, so a call batched behind the verdict or a stop is skipped.</summary>
-    internal static IReadOnlyDictionary<string, ToolLoopTool> BuildTools(ActiveStep active) =>
+    internal static IReadOnlyDictionary<string, ToolLoopTool> BuildTools(
+        ActiveStep active,
+        IReadOnlyDictionary<string, AgentTool> extra
+    ) =>
         AgentTools
-            .CreateGrammarTools(
+            .GrammarTools(
                 active.Context,
+                GuardedExtra(active, extra),
                 new GrammarToolsOptions { Guard = body => Stopped(active) ? Task.FromResult(StepEnded) : body() }
             )
             .ToDictionary(tool => tool.Definition.Name, StringComparer.Ordinal);
+
+    /// <summary>
+    /// The extra tools with the guard around each body: the runner queues a mutating one behind the action in flight, and the guard runs
+    /// when its turn comes, so a call batched behind the verdict or a stop is skipped. Upstream's <c>guardedExtra</c>.
+    /// </summary>
+    private static Dictionary<string, AgentTool> GuardedExtra(
+        ActiveStep active,
+        IReadOnlyDictionary<string, AgentTool> extra
+    ) =>
+        extra.ToDictionary(
+            pair => pair.Key,
+            pair =>
+            {
+                var tool = pair.Value;
+                return new AgentTool(
+                    tool.Description,
+                    tool.InputSchema,
+                    tool.Mutates,
+                    (input, context, token) =>
+                        Stopped(active) ? Task.FromResult(StepEnded) : tool.RunAsync(input, context, token),
+                    tool.Platforms
+                )
+                {
+                    IsHarness = tool.IsHarness,
+                };
+            },
+            StringComparer.Ordinal
+        );
 
     private static async Task<ToolLoopResult> RunAsync(
         ActiveStep active,
@@ -171,9 +251,18 @@ internal static class StepTools
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
-            return new ToolResult($"{name} failed: {error.Message.Split('\n')[0]}", IsError: true);
+            // Redacted whole, before the first line is taken: an extension's tool is the project's code, and its error may quote a secret.
+            var said = active is null ? error.Message : Redact(active.Context, error.Message);
+            return new ToolResult($"{name} failed: {said.Split('\n')[0]}", IsError: true);
         }
     }
+
+    /// <summary>
+    /// <paramref name="text"/> with what the step's own redactor covers, and every provider key known now. Upstream's <c>redactStepText</c>
+    /// (<c>provider-keys.ts</c>).
+    /// </summary>
+    internal static string Redact(StepExecutorContext context, string text) =>
+        Secrecy.RedactProviderKeys(context.Host?.Scope.Redactor.Redact(text) ?? text);
 
     private static ActiveStep Current(StepSlot slot, string name)
     {
@@ -215,12 +304,12 @@ internal sealed class ActiveStep
     private Exception? _halted;
     private string? _denied;
 
-    public ActiveStep(StepExecutorContext context)
+    public ActiveStep(StepExecutorContext context, IReadOnlyDictionary<string, AgentTool> extra)
     {
         Context = context;
         Conclusion = AgentTools.CreateVerdictTool(context.Step.Kind);
         Tools = new Lazy<IReadOnlyDictionary<string, ToolLoopTool>>(
-            () => StepTools.BuildTools(this),
+            () => StepTools.BuildTools(this, extra),
             LazyThreadSafetyMode.ExecutionAndPublication
         );
     }
@@ -233,7 +322,7 @@ internal sealed class ActiveStep
     /// <summary>Runs one action at a time.</summary>
     public SemaphoreSlim Gate { get; } = new(1, 1);
 
-    /// <summary>The step's own action tools, built on its first look.</summary>
+    /// <summary>The step's own action tools and the extra ones it offers, built on its first look; its screens report changes against the one before.</summary>
     public Lazy<IReadOnlyDictionary<string, ToolLoopTool>> Tools { get; }
 
     /// <summary>A runtime error a tool hit; the turn is cancelled and the step rethrows it.</summary>

@@ -919,6 +919,162 @@ public sealed class AcpTests : IDisposable
     }
 
     [Fact]
+    public async Task Offers_the_tools_of_an_extension_beside_its_own_and_follows_its_guidance()
+    {
+        var reported = new List<string>();
+        var report = new AgentTool("Report a defect.", TitleSchema(), mutates: false, (input, _) =>
+        {
+            reported.Add(input["title"]!.GetValue<string>());
+            return Task.FromResult("{\"recorded\":1}");
+        });
+        var agent = Scripted(
+            _directory,
+            Turns([Call("report_finding", new { title = "Total is $0.00" }), Pass]),
+            new AcpOptions { System = "Use short titles." }
+        );
+        var extended = agent.Executor.Extend(
+            new ExecutorExtension
+            {
+                System = "Hunt for bugs.",
+                Tools = new Dictionary<string, AgentTool> { ["report_finding"] = report },
+            }
+        )!;
+        await using var session = await StartAsync(extended, new TodoPage().World());
+
+        var result = await session.Agent.ActAsync("add a todo");
+
+        Assert.Equal("added", result.Summary);
+        Assert.Equal(["Total is $0.00"], reported);
+        var offered = Assert.Single(agent.Sessions())["session"]!;
+        Assert.Contains(offered["tools"]!.AsArray(), tool => tool!.GetValue<string>() == "report_finding");
+        Assert.Contains(offered["readOnly"]!.AsArray(), tool => tool!.GetValue<string>() == "report_finding");
+        var prompt = agent.Prompts()[0];
+        Assert.True(prompt.Contains("Use short titles.", StringComparison.Ordinal));
+        Assert.True(
+            prompt.IndexOf("Hunt for bugs.", StringComparison.Ordinal)
+                > prompt.IndexOf("Use short titles.", StringComparison.Ordinal)
+        );
+        Assert.Contains("{\"recorded\":1}", agent.TextOf("report_finding"), StringComparison.Ordinal);
+
+        // The executor it came from is unchanged.
+        Assert.Equal(agent.Executor.Name, extended.Name);
+    }
+
+    [Fact]
+    public async Task Answers_judgments_in_a_session_apart_from_the_steps_of_the_same_attempt_with_no_tools()
+    {
+        var agent = Scripted(
+            _directory,
+            new Dictionary<string, object[]>
+            {
+                ["add a todo"] = [Pass],
+                ["Is the cart empty?"] = [new { say = "{\"met\":true}" }],
+            }
+        );
+        await using var session = await StartAsync(agent.Executor, new TodoPage().World());
+        using var attempt = new TestAttempt();
+
+        await session.Agent.ActAsync("add a todo");
+        var answer = await agent.Executor.AnswerAsync(
+            new ExecutorQuestion
+            {
+                System = "Reply with JSON.",
+                Prompt = "Is the cart empty?",
+                Attempt = attempt.Attempt,
+            },
+            CancellationToken.None
+        );
+
+        Assert.Equal("{\"met\":true}", answer.Text);
+        var tools = agent
+            .Sessions()
+            .Select(entry => entry["session"]!["tools"]!.AsArray().Select(tool => tool!.GetValue<string>()).ToList())
+            .ToList();
+        Assert.Equal(2, tools.Count);
+        Assert.Contains("complete_step", tools[0]);
+        Assert.Empty(tools[1]);
+    }
+
+    [Fact]
+    public async Task Skips_a_mutating_extension_tool_whose_turn_in_the_queue_comes_after_the_verdict()
+    {
+        var ran = 0;
+        var seed = new AgentTool(
+            "Seeds",
+            new JsonObject { ["type"] = "object", ["properties"] = new JsonObject() },
+            mutates: true,
+            (_, _) =>
+            {
+                Interlocked.Increment(ref ran);
+                return Task.FromResult("seeded");
+            }
+        );
+        var page = new TodoPage();
+        var agent = Scripted(_directory, Turns([new { batch = new[] { Tap("Slow"), Call("seed"), Pass } }]));
+        var extended = agent.Executor.Extend(
+            new ExecutorExtension { Tools = new Dictionary<string, AgentTool> { ["seed"] = seed } }
+        )!;
+        await using var session = await StartAsync(extended, page.World());
+
+        // The runner queues a mutating tool behind the action in flight: here, until the verdict is in.
+        var result = await session.Agent.ActAsync("add a todo");
+
+        Assert.Equal("added", result.Summary);
+        await EventuallyAsync(() =>
+            Assert.Contains("The step has ended", agent.ResultOf("seed"), StringComparison.Ordinal)
+        );
+        Assert.Equal(0, Volatile.Read(ref ran));
+    }
+
+    [Theory]
+    [InlineData("tap")]
+    [InlineData("complete_step")]
+    public async Task Refuses_an_extension_tool_under_the_name_of_one_of_the_step_tools(string name)
+    {
+        var tool = new AgentTool(
+            "Mine",
+            new JsonObject { ["type"] = "object", ["properties"] = new JsonObject() },
+            mutates: false,
+            (_, _) => Task.FromResult("done")
+        );
+        var agent = Scripted(_directory, Turns([Pass]));
+        var extended = agent.Executor.Extend(
+            new ExecutorExtension { Tools = new Dictionary<string, AgentTool> { [name] = tool } }
+        )!;
+        await using var session = await StartAsync(extended, new TodoPage().World());
+
+        var error = await Assert.ThrowsAsync<AgentException>(() => session.Agent.ActAsync("add a todo"));
+
+        // The runner reports an INVALID_CONFIG from an executor as POLICY_DENIED.
+        Assert.Equal("POLICY_DENIED", error.Code);
+        Assert.Contains(name, error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Redacts_what_an_extension_tool_throws_before_the_agent_reads_it()
+    {
+        const string key = "sk-extension-7c41d9e0b2a6f385";
+        Secrecy.RegisterProviderKey("extension.test-key", key);
+        var failing = new AgentTool(
+            "Fails",
+            new JsonObject { ["type"] = "object", ["properties"] = new JsonObject() },
+            mutates: false,
+            (_, _) => Task.FromException<string>(new InvalidOperationException($"fetch ?token={key} failed"))
+        );
+        var agent = Scripted(_directory, Turns([Call("seed"), Pass]));
+        var extended = agent.Executor.Extend(
+            new ExecutorExtension { Tools = new Dictionary<string, AgentTool> { ["seed"] = failing } }
+        )!;
+        await using var session = await StartAsync(extended, new TodoPage().World());
+
+        await session.Agent.ActAsync("add a todo");
+
+        var result = agent.TextOf("seed")!;
+        Assert.Contains("seed failed: fetch ?token=<secret:", result, StringComparison.Ordinal);
+        Assert.DoesNotContain(key, result, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Launches_the_agent_from_the_project_directory_and_opens_the_session_in_an_empty_one()
     {
         // A relative command resolves against the project, as `npx` finds a locally installed adapter.
@@ -1002,6 +1158,14 @@ public sealed class AcpTests : IDisposable
 
         Assert.Equal("MODEL_PROVIDER_FAILED", error.Code);
     }
+
+    private static JsonObject TitleSchema() =>
+        new()
+        {
+            ["type"] = "object",
+            ["properties"] = new JsonObject { ["title"] = new JsonObject { ["type"] = "string" } },
+            ["required"] = new JsonArray("title"),
+        };
 
     private static object Call(string tool, object? args = null) => new { call = tool, args = args ?? new { } };
 

@@ -137,7 +137,7 @@ Pick the model in `agents.<name>.provider` and `model`:
 - `e2e models github-copilot` marks `not enabled` and `no chat or responses`,
   but it cannot see what the plan serves. On Copilot Free, GitHub serves models
   through auto model selection only, so a model called by id is usually
-  refused. The step then fails with `MODEL_UNAVAILABLE` naming the model. Pick
+  refused. The step then fails with `MODEL_UNAVAILABLE` naming the model. (A model-less custom executor fails only `WaitForAsync` and `ExtractAsync` this way, and not when it answers them itself as `E2E.Acp` does.) Pick
   another id or an API provider.
 - A Claude Pro or Max plan cannot serve the agent. Use Copilot or an API key.
 - Logins live in `~/.config/e2e/oauth.json`, the file upstream's
