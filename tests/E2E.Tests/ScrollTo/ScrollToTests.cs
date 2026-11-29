@@ -8,9 +8,7 @@ namespace E2E.Tests.ScrollTo;
 
 /// <summary>
 /// Upstream's <c>describe('scrollTo')</c> of <c>scroll-to.test.ts</c>: <c>screen.scrollTo</c> and <c>locator.scrollTo</c> over a fake engine.
-/// Not ported here: "gives the scroll only what the first observation left of the timeout" and "keeps a first observation that outlasts the timeout
-/// as what it is, and scrolls nothing", because the port's screen has no <c>rootRef</c> step to observe in (an engine observes for itself); the
-/// swipe pair ("gives a first screen swipe only what the observation left of the timeout", "sends no screen swipe once the first observation spent
+/// The swipe pair ("gives a first screen swipe only what the observation left of the timeout", "sends no screen swipe once the first observation spent
 /// the timeout") is in <c>CreateEngineSessionTests</c>. Of "refuses the edge %j before any lookup, action, or step" the values an enum cannot hold
 /// ('middle', 'bottomRight', 0, undefined) are not ported: <see cref="ScrollEdge"/> is typed, so the undefined members of the enum are checked.
 /// "refuses an option it does not take on the screen" is not ported: <see cref="ActionOptions"/> is a typed class.
@@ -39,15 +37,21 @@ public sealed class ScrollToTests
             IReadOnlyCollection<string>? actions = null,
             Func<LocatorAction, Task>? perform = null,
             Func<Task<IReadOnlyList<SemanticNode>>>? relocate = null,
-            TimeSpan? timeout = null
+            TimeSpan? timeout = null,
+            TimeSpan? observeFor = null
         )
         {
             var locates = 0;
             Screen = new Screen(
-                _ =>
+                async _ =>
                 {
                     Observes++;
-                    return Task.FromResult(new Observation { Route = "/", Roots = [Title, Feed] });
+                    if (observeFor is { } delay)
+                    {
+                        await Task.Delay(delay);
+                    }
+
+                    return new Observation { Route = "/", Roots = [Title, Feed] };
                 },
                 async (node, action, _) =>
                 {
@@ -68,8 +72,9 @@ public sealed class ScrollToTests
                         Locates++;
                         return ++locates > 1 ? relocate() : Task.FromResult<IReadOnlyList<SemanticNode>>([Feed]);
                     },
-                scrollTo: async (edge, _) =>
+                scrollTo: async (edge, operation, _) =>
                 {
+                    ScrollBudget = operation.Timeout;
                     var action = new LocatorAction.ScrollTo(edge);
                     Received.Add(("root", action));
                     if (perform is not null)
@@ -91,6 +96,8 @@ public sealed class ScrollToTests
         public int Locates { get; private set; }
 
         public int Observes { get; private set; }
+
+        public TimeSpan? ScrollBudget { get; private set; }
     }
 
     [Fact]
@@ -103,6 +110,31 @@ public sealed class ScrollToTests
         Assert.Equal([("root", (LocatorAction)new LocatorAction.ScrollTo(ScrollEdge.Bottom))], feed.Received);
         var step = Assert.Single(feed.Screen.Steps!.All());
         Assert.Equal(("screen.scrollTo", "bottom", StepStatus.Passed), (step.Api, step.Label, step.Status));
+    }
+
+    [Fact]
+    public async Task Gives_the_scroll_only_what_the_first_observation_left_of_the_timeout()
+    {
+        var feed = new FeedScreen(observeFor: TimeSpan.FromMilliseconds(300));
+
+        await feed.Screen.ScrollToAsync(ScrollEdge.Bottom, new ActionOptions { Timeout = TimeSpan.FromSeconds(1) });
+
+        Assert.NotNull(feed.ScrollBudget);
+        Assert.True(feed.ScrollBudget <= TimeSpan.FromMilliseconds(720), feed.ScrollBudget.ToString());
+    }
+
+    [Fact]
+    public async Task Keeps_a_first_observation_that_outlasts_the_timeout_as_what_it_is_and_scrolls_nothing()
+    {
+        var feed = new FeedScreen(observeFor: TimeSpan.FromMilliseconds(300));
+
+        var failure = await Assert.ThrowsAsync<TestException>(() =>
+            feed.Screen.ScrollToAsync(ScrollEdge.Bottom, new ActionOptions { Timeout = TimeSpan.FromMilliseconds(100) })
+        );
+
+        Assert.Equal("ACTION_FAILED", failure.Code);
+        Assert.Equal("operation timed out before the scrollTo was sent: the screen", failure.Message);
+        Assert.Empty(feed.Received);
     }
 
     [Fact]

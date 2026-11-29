@@ -98,7 +98,7 @@ internal sealed class SessionRegistry<TSession>(int limit)
                     "CONFIG_IN_USE",
                     "session "
                         + holder.Key
-                        + " is open on config "
+                        + " is open on "
                         + holder.Value.ConfigPath
                         + "; sessions open at once share one config, because the secrets they redact are shared process-wide; open this one on that config, or close every session on it first"
                 );

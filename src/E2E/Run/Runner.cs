@@ -582,6 +582,123 @@ internal static class Runner
     private static int AgentCodeExit(string code) =>
         ErrorSerializer.ExitCodeForCategory(AgentError.CategoryByCode.GetValueOrDefault(code, "test"));
 
+    /// <summary>What a reporter's <c>ReportFilesAsync</c> has left once the run is forced to stop (upstream's <c>FORCED_REPORT_FILES_MS</c>).</summary>
+    private static readonly TimeSpan ForcedReportFiles = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Writes the files every reporter's <see cref="Reporter.ReportFilesAsync"/> renders, atomically and each within <paramref name="timeout"/>, and answers
+    /// the rows naming the ones with a label (the file part of upstream's <c>finishReporters</c>, <c>run/reporter-host.ts</c>). A forced stop leaves each
+    /// reporter a few seconds more. A reporter that throws or runs out of time, and a file that cannot be written, is one line on stderr; it can never change
+    /// the run's outcome.
+    /// </summary>
+    internal static async Task<IReadOnlyList<ReporterSummaryRow>> WriteReportFilesAsync(
+        IReadOnlyList<Reporter> reporters,
+        FinishedRun finished,
+        TimeSpan timeout,
+        CancellationToken force
+    )
+    {
+        var budget = Time.BudgetText((long)timeout.TotalMilliseconds);
+        const string forced = "abandoned: the run was forced to stop";
+        var outcomes = await Task.WhenAll(
+                reporters.Select(
+                    async Task<IReadOnlyList<ReporterSummaryRow>> (reporter) =>
+                    {
+                        using var abandon = new CancellationTokenSource(timeout);
+                        await using var onForce = force
+                            .Register(() => abandon.CancelAfter(ForcedReportFiles))
+                            .ConfigureAwait(false);
+                        IReadOnlyList<ReportFileRequest> files;
+                        try
+                        {
+                            var running = Task.Run(
+                                () => reporter.ReportFilesAsync(finished, abandon.Token),
+                                CancellationToken.None
+                            );
+                            var gone = new TaskCompletionSource();
+                            using var registration = abandon.Token.Register(() => gone.TrySetResult());
+                            if (await Task.WhenAny(running, gone.Task).ConfigureAwait(false) != running)
+                            {
+                                _ = running.ContinueWith(
+                                    static task => _ = task.Exception,
+                                    TaskContinuationOptions.OnlyOnFaulted
+                                );
+                                AbandonedWork.LeaveWorkBehind();
+                                Warn(
+                                    reporter,
+                                    force.IsCancellationRequested ? forced : $"did not finish within {budget}"
+                                );
+                                return [];
+                            }
+
+                            files = await running.ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException) when (abandon.IsCancellationRequested)
+                        {
+                            AbandonedWork.LeaveWorkBehind();
+                            Warn(reporter, force.IsCancellationRequested ? forced : $"did not finish within {budget}");
+                            return [];
+                        }
+                        catch (Exception ex)
+                        {
+                            Warn(reporter, $"failed: {ex.Message}");
+                            return [];
+                        }
+
+                        // Every entry is checked before any is written, as upstream's `files.every(isReportFile)`.
+                        if (
+                            files is null
+                            || files.Any(file => string.IsNullOrEmpty(file?.Path) || file.Content is null)
+                        )
+                        {
+                            Warn(reporter, "returned something other than report files; wrote none");
+                            return [];
+                        }
+
+                        List<ReporterSummaryRow> rows = [];
+                        foreach (var file in files)
+                        {
+                            try
+                            {
+                                var target = Path.GetFullPath(file.Path, finished.ProjectRoot);
+                                if (
+                                    !string.IsNullOrEmpty(finished.ReportPath)
+                                    && target == Path.GetFullPath(finished.ReportPath)
+                                )
+                                {
+                                    Warn(reporter, $"cannot write {file.Path}: it is the run's report");
+                                    continue;
+                                }
+
+                                await WriteReport
+                                    .WriteTextReportAsync(target, file.Content, CancellationToken.None)
+                                    .ConfigureAwait(false);
+                                if (!string.IsNullOrEmpty(file.Label))
+                                {
+                                    var relative = Path.GetRelativePath(finished.ProjectRoot, target);
+                                    var shown = relative.Length == 0 ? target : relative;
+                                    rows.Add(
+                                        new ReporterSummaryRow(
+                                            file.Label,
+                                            file.Note is { Length: > 0 } ? $"{shown} {file.Note}" : shown
+                                        )
+                                    );
+                                }
+                            }
+                            catch (Exception ex) when (ex is not OperationCanceledException)
+                            {
+                                Warn(reporter, $"could not write {file.Path}: {ex.Message}");
+                            }
+                        }
+
+                        return rows;
+                    }
+                )
+            )
+            .ConfigureAwait(false);
+        return [.. outcomes.SelectMany(rows => rows)];
+    }
+
     /// <summary>How long a reporter's <c>OnRunFinishedAsync</c> may take before the run stops waiting for it (upstream's <c>REPORTER_TIMEOUT_MS</c>).</summary>
     public static readonly TimeSpan ReporterTimeout = TimeSpan.FromMinutes(1);
 

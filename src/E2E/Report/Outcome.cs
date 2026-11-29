@@ -25,6 +25,12 @@ internal sealed record Outcome(
     int FailedAttempts
 )
 {
+    /// <summary>
+    /// Whether a file for CI (JUnit, CTRF) lists the result: the run selected it, or a test filter left it out, which reads as a skip naming the
+    /// filter. Other unselected results are report-only. Upstream's <c>listedInCi</c>.
+    /// </summary>
+    public static bool ListedInCi(ReportResult result) => result.Selected || result.Skip?.Filter is not null;
+
     /// <summary>What a result that never ran an attempt reads as.</summary>
     private static readonly ReportAttempt NoAttempt = new() { Status = AttemptStatus.Skipped };
 

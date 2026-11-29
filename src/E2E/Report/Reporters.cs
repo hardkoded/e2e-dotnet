@@ -61,6 +61,12 @@ internal sealed record ReporterEntry(string Name, JsonElement? Options)
     )]
     private static Type? Find(string name)
     {
+        // A built-in reporter is named by its id, as upstream's `reporters: ['ctrf']` names it (builtin-id.ts).
+        if (name == "ctrf")
+        {
+            return typeof(CtrfReporter);
+        }
+
         if (Type.GetType(name, throwOnError: false) is { } type)
         {
             return type;

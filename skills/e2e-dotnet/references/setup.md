@@ -188,7 +188,7 @@ unknown key fails with `INVALID_CONFIG`.
 | `services` | none | Takes no key: a service is code. `config.WithService(name, Define.DefineService(start))`: an async iterator that yields one object. Services start in the order set, before the app commands, and stop in reverse after them. Read the values in a test with `Context.Services.Get<T>(name)`. `config.WithCommandEnv(target, (services, ct) => Task<IReadOnlyDictionary<string, string?>>)` makes `app.command.env` a function of them. Topic: docs `services`. |
 | `credentials` | `{}` | Accounts by name, each `{ username, password }`. `E2E_USER_<NAME>_USERNAME` and `E2E_USER_<NAME>_PASSWORD` win over the config, and `username` or `password` may be left out when its variable sets it, so the config file need not hold a password. The password is the secret `<name>.password` (at least 6 characters). The runner redacts it from the model's prompts, reports, errors, and cache entries; it does not redact the output of your own app process. A `secrets` entry cannot have that name. Two names that map to one variable (`svc-a` and `svc_a`) are `INVALID_CONFIG`. `E2EConfig.Credentials` gives the resolved accounts; `Credentials.User(name)` still reads the variables only. A password provider is set in code: `config.WithCredential(name, username, ct => Task<string>)` (a `SecretProvider`, asked on every fill); the variables still win over it. |
 | `output` | `.e2e` | The directory results go to, relative to the config: `results/` (attempt artifacts), `sessions/`, and `videos/` (`e2e mcp` recordings) under it. It must be a directory inside the project, not the project root, and apart from the cache directory: it is not the cache directory or inside it, and it does not wrap the cache in `results/`, `sessions/`, or `videos/`, which a run clears or owns. Symlinks are followed, so one directory spelled two ways is one directory. A violation is `INVALID_CONFIG` naming the reason. `e2e explore --output <dir>` replaces it. |
-| `reporters` | none | Reporters to run when the run ends, in this order: a type name, or `{ "type": "Namespace.Type, Assembly", "options": { ... } }` (below). |
+| `reporters` | none | Reporters to run when the run ends, in this order: a type name, or `{ "type": "Namespace.Type, Assembly", "options": { ... } }` (below). The built-in `ctrf` writes `ctrf.json` (CTRF 0.3.0) beside `report.json`; its option is `outputFile`. |
 | `trace`, `video` | `retain-on-failure`, `off` | Which attempts record: `off`, `on`, `retain-on-failure`, `on-first-retry`, or `on-all-retries`. Also allowed on the target. The web engine records `video` (topic `debugging`, "Watch it happen"); the port writes no trace page yet. The old `all` and `retries` spellings of `trace` are `INVALID_CONFIG`. |
 
 For `trace` and `video`, `E2E_TRACE` and `E2E_VIDEO` win over the target's
@@ -272,7 +272,13 @@ and in CI.
   stderr line naming the type string. The other reporters still run and the
   outcome is unchanged. The file is committed: put no token in `options`.
   Reflection needs the type kept in a trimmed or AOT app. The same type listed
-  twice runs twice; no config file means no reporters. A reporter built in code
+  twice runs twice; no config file means no reporters. `ctrf` (upstream's
+  built-in id) is the built-in `CtrfReporter`: it writes `ctrf.json` beside
+  `report.json`, takes `{ "outputFile": "reports/ctrf.json" }`, and writes
+  nothing when `report.json` was not written. A reporter writes files by
+  overriding `ReportFilesAsync(FinishedRun, ct)` and returning
+  `ReportFileRequest(path, content, label, note)`; the runner writes them
+  atomically, never over `report.json`, before any `OnRunFinishedAsync`. A reporter built in code
   (upstream's reporter object in `reporters`) is added with
   `E2EConfig.WithReporter(reporter)`: it runs after the ones the file names, and
   never enters the config digest, whatever it holds. The run

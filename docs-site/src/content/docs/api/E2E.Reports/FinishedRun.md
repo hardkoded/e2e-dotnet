@@ -117,6 +117,21 @@ run replaced it. A reporter can fold the two into one view of the suite. Null fo
 
 **Value:** [Report](/api/E2E.Reports/Report/)
 
+<a id="E2E_Reports_FinishedRun_OutputDir_"></a>
+<a id="E2E_Reports_FinishedRun_OutputDir"></a>
+
+### OutputDir
+
+
+```csharp
+public string OutputDir { get; init; }
+```
+
+
+Absolute output directory (`.e2e` unless `output` says otherwise), where `report.json` and the report files go. Upstream's `outputDir`.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 <a id="E2E_Reports_FinishedRun_ProjectRoot_"></a>
 <a id="E2E_Reports_FinishedRun_ProjectRoot"></a>
 
@@ -131,6 +146,22 @@ public string ProjectRoot { get; init; }
 Absolute project root, what the terminal shows paths relative to.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_Reports_FinishedRun_Redact_"></a>
+<a id="E2E_Reports_FinishedRun_Redact"></a>
+
+### Redact
+
+
+```csharp
+public Func<string, string> Redact { get; init; }
+```
+
+
+Replaces every fixed-value secret and credential password in a text, and any run of 8 or more consecutive characters of one. The report is
+redacted already; this is for text a reporter adds from elsewhere. Upstream's `redact`.
+
+**Value:** [Func&lt;string, string&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
 <a id="E2E_Reports_FinishedRun_Report_"></a>
 <a id="E2E_Reports_FinishedRun_Report"></a>

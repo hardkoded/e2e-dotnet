@@ -79,6 +79,8 @@ internal static class Server
             new SessionHostOptions
             {
                 LocateConfig = configPath => Config.LocateProjectConfig(options.Cwd, configPath ?? options.ConfigPath),
+                LoadEngineConfig = session =>
+                    Task.Run(() => Config.LoadEngineConfig(options.Cwd, options.ConfigPath, session)),
                 Headed = options.Headed,
                 DefaultTarget = options.Target,
                 MaxSessions = options.MaxSessions,
