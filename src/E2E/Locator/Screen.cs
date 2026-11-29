@@ -49,8 +49,7 @@ public class Screen
                 {
                     Observe = observe,
                     ObserveWithin = observeWithin,
-                    Locate =
-                        locate
+                    Locate = locate
                         ?? (
                             async (expression, timeout, token) =>
                                 LocatorResolver.Resolve(
