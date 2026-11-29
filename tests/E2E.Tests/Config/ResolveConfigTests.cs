@@ -919,14 +919,13 @@ public sealed class ResolveConfigTests
         Assert.Equal("target \"web\" app.command.inheritEnv[0] must be a string, got 42", number.Message);
     }
 
-    /// <summary>Partial: a misspelled key of the app is named in the port's own words, <c>unknown targets[0].app key</c>, where upstream says <c>target "web" app has unknown key</c>. The command's own message is upstream's.</summary>
     [Fact]
-    public void Partial_Rejects_an_app_or_command_key_the_contract_does_not_know_naming_the_nearest()
+    public void Rejects_an_app_or_command_key_the_contract_does_not_know_naming_the_nearest()
     {
         const string url = "http://localhost:3000";
         var app = Assert.Throws<ConfigurationException>(() => App($$"""{ "url": "{{url}}", "readyURL": "{{url}}" }"""));
         Assert.Equal("INVALID_CONFIG", app.Code);
-        Assert.Equal("unknown targets[0].app key \"readyURL\"; did you mean \"readyUrl\"?", app.Message);
+        Assert.Equal("target \"web\" app has unknown key \"readyURL\"; did you mean \"readyUrl\"?", app.Message);
         var arg = Assert.Throws<ConfigurationException>(() =>
             App($$"""{ "url": "{{url}}", "command": { "executable": "node", "arg": ["server.mjs"] } }""")
         );

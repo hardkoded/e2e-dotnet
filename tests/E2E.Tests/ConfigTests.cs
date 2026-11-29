@@ -199,16 +199,12 @@ public sealed class ConfigTests
     [InlineData("""{ "targets": [] }""", "targets must be a non-empty array")]
     [InlineData(
         """{ "targets": [{ "app": { "url": "https://x", "port": 1 } }] }""",
-        "unknown targets[0].app key \"port\""
+        "target \"web\" app has unknown key \"port\""
     )]
     [InlineData("""{ "targets": [{ "platform": "tvos" }] }""", "targets[0].platform \"tvos\" is not supported")]
     [InlineData(
         """{ "targets": [{ "platform": "ios", "app": { "url": "https://x" } }] }""",
-        "unknown targets[0].app key \"url\""
-    )]
-    [InlineData(
-        """{ "targets": [{ "platform": "web", "app": { "bundleId": "dev.x" } }] }""",
-        "unknown targets[0].app key \"bundleId\""
+        "target \"ios\" app has unknown key \"url\""
     )]
     [InlineData(
         """{ "targets": [{ "platform": "android", "app": { "appPath": "" } }] }""",

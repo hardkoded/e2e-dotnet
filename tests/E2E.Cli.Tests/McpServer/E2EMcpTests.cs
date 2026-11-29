@@ -583,6 +583,120 @@ public sealed class E2EMcpTests : IClassFixture<E2EMcpTests.Served>
     }
 
     [Fact]
+    public async Task Partial_Hands_the_app_of_a_session_opened_with_no_config_to_the_configs_own_checks_whatever_its_keys()
+    {
+        using var bare = new FixtureProject(new Dictionary<string, string>());
+        await using var other = await ServedCli.StartAsync(bare.Directory);
+        var mobile = new Dictionary<string, object?>
+        {
+            ["package"] = "@e2e-dev/mobile",
+            ["options"] = new Dictionary<string, object?> { ["platform"] = "ios" },
+        };
+
+        var dashed = await other.InvokeAsync(
+            "open_session",
+            new()
+            {
+                ["engine"] = mobile,
+                ["app"] = new Dictionary<string, object?>
+                {
+                    ["bundleId"] = "com.example.greeter",
+                    ["launchArguments"] = new Dictionary<string, object?> { ["-profile"] = "a" },
+                },
+            }
+        );
+        Assert.True(dashed.IsError);
+        Assert.Contains("app.launchArguments argument name \"-profile\" starts with a dash", dashed.Text);
+
+        // The schema names no key but the three it describes: a typo and a bad value are the config's to refuse.
+        var typo = await other.InvokeAsync(
+            "open_session",
+            new()
+            {
+                ["engine"] = mobile,
+                ["app"] = new Dictionary<string, object?>
+                {
+                    ["bundleId"] = "com.example.greeter",
+                    ["launchArgument"] = new[] { "-e2e" },
+                },
+            }
+        );
+        Assert.True(typo.IsError);
+        Assert.Contains("INVALID_CONFIG", typo.Text);
+        Assert.Contains("unknown key \"launchArgument\"", typo.Text);
+        Assert.Contains("launchArguments", typo.Text);
+
+        var denied = await other.InvokeAsync(
+            "open_session",
+            new()
+            {
+                ["engine"] = mobile,
+                ["app"] = new Dictionary<string, object?>
+                {
+                    ["bundleId"] = "com.example.greeter",
+                    ["permissions"] = new Dictionary<string, object?> { ["camera"] = "yes" },
+                },
+            }
+        );
+        Assert.True(denied.IsError);
+        Assert.Contains("app.permissions.camera must be grant, deny, or reset", denied.Text);
+
+        var list = await other.InvokeAsync(
+            "open_session",
+            new()
+            {
+                ["engine"] = "@e2e-dev/web",
+                ["app"] = new Dictionary<string, object?>
+                {
+                    ["url"] = _served.App.Url,
+                    ["launchArguments"] = new[] { "-e2e", "YES" },
+                },
+            }
+        );
+        Assert.True(list.IsError);
+        Assert.Contains("INVALID_CONFIG", list.Text);
+        Assert.Contains("declares app.launchArguments, which describes an installed device app", list.Text);
+
+        var named = await other.InvokeAsync(
+            "open_session",
+            new()
+            {
+                ["engine"] = "@e2e-dev/web",
+                ["app"] = new Dictionary<string, object?>
+                {
+                    ["url"] = _served.App.Url,
+                    ["launchArguments"] = new Dictionary<string, object?> { ["e2e"] = true, ["tags"] = new[] { "a" } },
+                },
+            }
+        );
+        Assert.True(named.IsError);
+        Assert.Contains("INVALID_CONFIG", named.Text);
+        Assert.Contains(
+            "app.launchArguments is an object, and engine \"web\" takes only a list of strings",
+            named.Text
+        );
+
+        var nested = await other.InvokeAsync(
+            "open_session",
+            new()
+            {
+                ["engine"] = "@e2e-dev/web",
+                ["app"] = new Dictionary<string, object?>
+                {
+                    ["url"] = _served.App.Url,
+                    ["launchArguments"] = new Dictionary<string, object?>
+                    {
+                        ["e2e"] = new Dictionary<string, object?> { ["on"] = true },
+                    },
+                },
+            }
+        );
+        Assert.True(nested.IsError);
+        Assert.Contains("INVALID_CONFIG", nested.Text);
+        Assert.Contains("app.launchArguments", nested.Text);
+    }
+
+    [Fact]
     public async Task Kept_stdout_for_the_protocol_the_servers_diagnostics_landed_on_stderr()
     {
         await _served.InvokeAsync("tools");
