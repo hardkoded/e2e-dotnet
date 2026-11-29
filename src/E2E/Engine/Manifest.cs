@@ -202,7 +202,7 @@ public sealed record EngineSpec
 
     /// <summary>
     /// Fixture factories, by name. A name is lower-camel and not one a universal fixture uses (<c>agent</c>, <c>app</c>, <c>screen</c>,
-    /// <c>platform</c>, <c>session</c>).
+    /// <c>platform</c>, <c>request</c>, <c>services</c>, <c>session</c>).
     /// </summary>
     public IReadOnlyDictionary<string, Delegate>? Fixtures { get; init; }
 }
