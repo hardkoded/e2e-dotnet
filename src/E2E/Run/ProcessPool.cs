@@ -45,7 +45,7 @@ internal static class ProcessPools
 /// releases it, so closing one live session never takes the dev server out from under another. A shared start outlives the attempt that began it
 /// while another still waits on it, and is cancelled once every attempt waiting on it gave up (a cancelled request, a server shutting down), so a
 /// hung start never leaves what it started behind; the next attempt starts it afresh. An attempt that arrives while a process stops starts a fresh
-/// one once the stop is done.
+/// one once the stop is done. An attempt that gives up while an earlier stop still drains never calls <c>start</c>.
 /// </summary>
 internal sealed class SharedAppProcesses : IProcessPool
 {
@@ -54,6 +54,10 @@ internal sealed class SharedAppProcesses : IProcessPool
 
     // Stops still running, and starts abandoned, by key.
     private readonly Dictionary<string, Task> _draining = new(StringComparer.Ordinal);
+    private readonly bool _waitForAbandonedStart;
+
+    /// <summary>Wait on cancellation when the caller still holds dependencies of the process it abandons (upstream's <c>waitForAbandonedStart</c>).</summary>
+    public SharedAppProcesses(bool waitForAbandonedStart = false) => _waitForAbandonedStart = waitForAbandonedStart;
 
     public async Task<IAppProcesses> AcquireAsync(
         string key,
@@ -71,22 +75,20 @@ internal sealed class SharedAppProcesses : IProcessPool
                 // A stop that failed has still ended its process: the fresh start goes ahead.
                 var drained = _draining.GetValueOrDefault(key) ?? Task.CompletedTask;
                 var abandon = new CancellationTokenSource();
-                existing = new SharedEntry(abandon) { Started = StartAfterAsync(drained, start, abandon.Token) };
+                existing = new SharedEntry(abandon);
                 var created = existing;
+                created.Started = StartAfterAsync(key, created, drained, start);
+
+                // An abandoned start settles without callers; keep the rejection handled.
                 _ = created.Started.ContinueWith(
-                    task =>
+                    _ =>
                     {
+                        // Settled, so no attempt giving up can cancel it any more.
                         lock (_gate)
                         {
                             created.Settled = true;
-                            if (task.Status != TaskStatus.RanToCompletion)
-                            {
-                                Forget(key, created);
-                            }
+                            created.Abandon.Dispose();
                         }
-
-                        // Settled, so no attempt giving up can cancel it any more.
-                        created.Abandon.Dispose();
                     },
                     CancellationToken.None,
                     TaskContinuationOptions.ExecuteSynchronously,
@@ -101,9 +103,9 @@ internal sealed class SharedAppProcesses : IProcessPool
         }
 
         var waiting = true;
+        Task? abandoned = null;
         void GiveUp()
         {
-            var abandonStart = false;
             lock (_gate)
             {
                 if (!waiting)
@@ -118,23 +120,18 @@ internal sealed class SharedAppProcesses : IProcessPool
                     return;
                 }
 
-                abandonStart = true;
+                shared.Abandoned = true;
                 Forget(key, shared);
 
-                // A start that completes despite the cancel has nobody left to stop it: it stops here.
-                _draining[key] = StopAbandonedAsync(shared.Started);
-            }
+                // Nothing was started yet while waiting on an earlier drain: keep the prior drain entry intact.
+                if (shared.StartedWork)
+                {
+                    // A start that completes despite the cancel has nobody left to stop it: it stops here.
+                    abandoned = TrackAbandoned(key, shared.Started);
+                }
 
-            if (abandonStart)
-            {
-                try
-                {
-                    shared.Abandon.Cancel();
-                }
-                catch (ObjectDisposedException)
-                {
-                    // The start settled in the meantime: it has nothing left to cancel.
-                }
+                // Not settled yet, so the source is not disposed: the start gets its cancel.
+                shared.Abandon.Cancel();
             }
         }
 
@@ -145,6 +142,19 @@ internal sealed class SharedAppProcesses : IProcessPool
             {
                 // An attempt that gives up stops waiting at once, whether or not others still wait on the start.
                 processes = await shared.Started.WaitAsync(cancellationToken).ConfigureAwait(false);
+                bool cancelled;
+                lock (_gate)
+                {
+                    cancelled = abandoned is not null || shared.Abandoned;
+                }
+
+                if (cancelled)
+                {
+                    throw new OperationCanceledException(
+                        "gave up waiting on a shared process start",
+                        cancellationToken
+                    );
+                }
             }
             catch
             {
@@ -154,9 +164,35 @@ internal sealed class SharedAppProcesses : IProcessPool
                     GiveUp();
                 }
 
+                Task? release = null;
+                Task? waitOn = null;
                 lock (_gate)
                 {
-                    shared.Users--;
+                    if (abandoned is not null)
+                    {
+                        shared.Users--;
+                        waitOn = abandoned;
+                    }
+                    else if (shared.Settled && !shared.Abandoned && shared.Started.IsCompletedSuccessfully)
+                    {
+                        // The start can settle a tick before this attempt's cancel wins the race: nothing was abandoned then, so the
+                        // attempt gives back its hold like any other, or nobody stops the process.
+                        release = ReleaseAsync(key, shared, shared.Started.Result, _ => { });
+                        waitOn = release;
+                    }
+                    else
+                    {
+                        shared.Users--;
+                    }
+                }
+
+                if (_waitForAbandonedStart && waitOn is not null)
+                {
+                    await Quietly(waitOn).ConfigureAwait(false);
+                }
+                else if (release is not null)
+                {
+                    _ = Quietly(release);
                 }
 
                 throw;
@@ -177,22 +213,98 @@ internal sealed class SharedAppProcesses : IProcessPool
         return new Hold(this, key, shared, processes);
     }
 
-    private static async Task<IAppProcesses> StartAfterAsync(
+    /// <summary>
+    /// Completes once every stop still running, and every abandoned start's cleanup, has finished, including ones that begin while it waits
+    /// (upstream's <c>drained</c>). A server that is shutting down waits here so it doesn't exit while a process is still being stopped.
+    /// </summary>
+    public async Task DrainedAsync()
+    {
+        var waited = new HashSet<Task>();
+        while (true)
+        {
+            Task[] pending;
+            lock (_gate)
+            {
+                pending = [.. _draining.Values.Where(stopping => !waited.Contains(stopping))];
+            }
+
+            if (pending.Length == 0)
+            {
+                return;
+            }
+
+            foreach (var stopping in pending)
+            {
+                await Quietly(stopping).ConfigureAwait(false);
+                waited.Add(stopping);
+            }
+        }
+    }
+
+    private static async Task Quietly(Task task)
+    {
+        // A failed stop was reported to its own caller.
+        await task.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+    }
+
+    private async Task<IAppProcesses> StartAfterAsync(
+        string key,
+        SharedEntry entry,
         Task drained,
-        Func<CancellationToken, Task<IAppProcesses>> start,
-        CancellationToken cancellationToken
+        Func<CancellationToken, Task<IAppProcesses>> start
     )
     {
+        await Quietly(drained).ConfigureAwait(false);
+        lock (_gate)
+        {
+            if (entry.Abandoned)
+            {
+                throw new OperationCanceledException("gave up waiting on a shared process start");
+            }
+
+            entry.StartedWork = true;
+        }
+
         try
         {
-            await drained.ConfigureAwait(false);
+            return await start(entry.Abandon.Token).ConfigureAwait(false);
         }
         catch
         {
-            // The earlier stop reported its failure to its own caller.
-        }
+            lock (_gate)
+            {
+                Forget(key, entry);
+            }
 
-        return await start(cancellationToken).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    // Stops a start that completes after its last waiter gave up, and keeps the stop in the draining map until it is done. Callers hold the gate.
+    private Task TrackAbandoned(string key, Task<IAppProcesses> started)
+    {
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _draining[key] = done.Task;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await StopAbandonedAsync(started).ConfigureAwait(false);
+            }
+            finally
+            {
+                lock (_gate)
+                {
+                    if (_draining.TryGetValue(key, out var current) && ReferenceEquals(current, done.Task))
+                    {
+                        _draining.Remove(key);
+                    }
+                }
+
+                done.TrySetResult();
+            }
+        });
+        return done.Task;
     }
 
     private static async Task StopAbandonedAsync(Task<IAppProcesses> started)
@@ -217,12 +329,59 @@ internal sealed class SharedAppProcesses : IProcessPool
         }
     }
 
+    // Gives back one hold on entry; the last one stops the process and keeps the stop in the draining map until it is done. Callers hold the gate
+    // for the part that decides, and the returned task is the stop.
+    private Task ReleaseAsync(string key, SharedEntry entry, IAppProcesses processes, Action<Exception> onFailure)
+    {
+        TaskCompletionSource done;
+        lock (_gate)
+        {
+            entry.Users--;
+            if (entry.Users > 0)
+            {
+                return Task.CompletedTask;
+            }
+
+            Forget(key, entry);
+            done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _draining[key] = done.Task;
+        }
+
+        return StopAndClearAsync();
+
+        async Task StopAndClearAsync()
+        {
+            try
+            {
+                await processes.StopAsync(onFailure).ConfigureAwait(false);
+            }
+            finally
+            {
+                lock (_gate)
+                {
+                    if (_draining.TryGetValue(key, out var current) && ReferenceEquals(current, done.Task))
+                    {
+                        _draining.Remove(key);
+                    }
+                }
+
+                done.TrySetResult();
+            }
+        }
+    }
+
     private sealed class SharedEntry(CancellationTokenSource abandon)
     {
         public int Users { get; set; }
 
+        // Set once start has actually been called after any earlier stop finished draining.
+        public bool StartedWork { get; set; }
+
         // Set once the start settled: from then on an attempt giving up abandons nothing.
         public bool Settled { get; set; }
+
+        // Set once every attempt waiting on the start gave up.
+        public bool Abandoned { get; set; }
 
         // Attempts still waiting on the start whose own token has not been cancelled.
         public int Waiting { get; set; }
@@ -240,44 +399,10 @@ internal sealed class SharedAppProcesses : IProcessPool
 
         public bool Running => processes.Running;
 
-        public async Task StopAsync(Action<Exception> onFailure)
-        {
+        public Task StopAsync(Action<Exception> onFailure) =>
             // One hold releases once, however often it is stopped.
-            if (Interlocked.Exchange(ref _released, 1) != 0)
-            {
-                return;
-            }
-
-            TaskCompletionSource? done = null;
-            lock (pool._gate)
-            {
-                shared.Users--;
-                if (shared.Users > 0)
-                {
-                    return;
-                }
-
-                pool.Forget(key, shared);
-                done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                pool._draining[key] = done.Task;
-            }
-
-            try
-            {
-                await processes.StopAsync(onFailure).ConfigureAwait(false);
-            }
-            finally
-            {
-                lock (pool._gate)
-                {
-                    if (pool._draining.TryGetValue(key, out var current) && ReferenceEquals(current, done.Task))
-                    {
-                        pool._draining.Remove(key);
-                    }
-                }
-
-                done.TrySetResult();
-            }
-        }
+            Interlocked.Exchange(ref _released, 1) != 0
+                ? Task.CompletedTask
+                : pool.ReleaseAsync(key, shared, processes, onFailure);
     }
 }

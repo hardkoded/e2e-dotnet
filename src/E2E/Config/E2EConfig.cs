@@ -85,14 +85,18 @@ public sealed class E2EConfig
 
     private static readonly string[] CredentialKeys = ["username", "password"];
 
+    // Every key a target's app takes (upstream's TARGET_APP_KEYS): a web target that names a device key is refused by the web engine, as upstream does.
     private static readonly string[] AppKeys =
     [
         "url",
+        "bundleId",
+        "appPath",
         "linkBase",
         "command",
         "readyUrl",
         "identity",
         "environment",
+        "launchArguments",
         "permissions",
     ];
 
@@ -974,7 +978,8 @@ public sealed class E2EConfig
                     : platform is "windows" or "macos" ? WindowsAppKeys
                     : MobileAppKeys,
                 UnsupportedAppKeys,
-                null
+                null,
+                namedAs: "target \"" + name + "\" app"
             );
             var where = "target \"" + name + "\" app";
             var launchArguments = LaunchArgumentRules.CheckLaunchArguments(
@@ -1866,7 +1871,8 @@ public sealed class E2EConfig
         string[] allowed,
         string[] unsupported,
         Dictionary<string, string>? moved,
-        Dictionary<string, string>? removed = null
+        Dictionary<string, string>? removed = null,
+        string? namedAs = null
     )
     {
         foreach (var property in value.EnumerateObject())
@@ -1901,6 +1907,19 @@ public sealed class E2EConfig
                                 _ => "",
                             }
                         )
+                );
+            }
+
+            if (namedAs is not null && (moved is null || !moved.ContainsKey(key)))
+            {
+                // Upstream's unknownKeyMessage: the label, the key, the nearest known key or the list of keys.
+                var nearest = Suggestions.DidYouMean(key, allowed);
+                throw Invalid(
+                    namedAs
+                        + " has unknown key \""
+                        + key
+                        + "\""
+                        + (nearest.Length == 0 ? "; expected one of " + string.Join(", ", allowed) : nearest)
                 );
             }
 

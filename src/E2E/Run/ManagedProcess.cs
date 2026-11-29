@@ -102,8 +102,10 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
     private readonly string _projectRoot;
     private readonly Readiness _readiness;
     private readonly ManagedProcessHooks _hooks;
+    private readonly Lock _stopGate = new();
     private Process? _process;
     private OutputPump? _pump;
+    private Task? _stopping;
     private ProcessJob? _job;
     private bool _reusedExisting;
     private bool _spawned;
@@ -190,13 +192,45 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
             return;
         }
 
-        var process = Interlocked.Exchange(ref _process, null);
-        var pump = Interlocked.Exchange(ref _pump, null);
-        if (process is null)
+        Task stopped;
+        lock (_stopGate)
         {
-            return;
+            // A second stop while one is in flight waits for it, so it never returns before the process is gone.
+            if (_stopping is not null)
+            {
+                stopped = _stopping;
+            }
+            else
+            {
+                var process = Interlocked.Exchange(ref _process, null);
+                var pump = Interlocked.Exchange(ref _pump, null);
+                if (process is null)
+                {
+                    return;
+                }
+
+                stopped = _stopping = TerminateAsync(process, pump);
+            }
         }
 
+        try
+        {
+            await stopped.ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_stopGate)
+            {
+                if (ReferenceEquals(_stopping, stopped))
+                {
+                    _stopping = null;
+                }
+            }
+        }
+    }
+
+    private async Task TerminateAsync(Process process, OutputPump? pump)
+    {
         try
         {
             var shutdownTimeout = _command.ShutdownTimeout ?? DefaultShutdownTimeout;

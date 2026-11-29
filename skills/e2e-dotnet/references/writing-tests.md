@@ -317,7 +317,9 @@ misconfigured target into a green skip.
   echoing its child does not count twice: `GetByText("$42.00")` finds the
   `<strong>` in `<p>Order total: <strong>$42.00</strong></p>`. On a web page,
   `GetByText` matches the DOM text only: the `<label>` answers, not the control
-  it names, and a placeholder, a title, or an `aria-label` is no text.
+  it names, and a placeholder, a title, or an `aria-label` is no text. On a
+  device or a desktop app, `GetByText` matches the text a node shows, and its
+  name only when it shows none, so use `GetByLabel` for a name.
   `GetByLabel` finds a control by its `aria-label`, its `aria-labelledby`
   target, or its `<label>`.
 - Roles follow HTML-AAM, and `img` aliases `image`. An inline `<svg>` is an
