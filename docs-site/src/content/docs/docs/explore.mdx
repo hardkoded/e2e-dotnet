@@ -15,7 +15,7 @@ Name the flow and the user goal, and add limits if necessary:
 e2e explore 'Explore the checkout flow like a first-time buyer and report anything off'
 ```
 
-A limit can be "stop before placing the order." With no goal, explore uses `Explore the app and find bugs`. A failed step does not stop the run.
+Add any limits right in the prompt (for example, "stop before placing the order"). Without a prompt, `e2e explore` defaults to `"Explore the app and find bugs"`. Individual failed steps don't abort the exploration.
 
 ## Read the results
 
@@ -43,15 +43,13 @@ From code, set `ExploreOptions.ChangedSince`:
 var outcome = await Explore.ExploreAsync(new ExploreOptions { ChangedSince = "origin/main", MaxSteps = 4 });
 ```
 
-Only a defect the change can cause is an `issue`. A defect elsewhere in the app is a `warning` and doesn't fail the run.
+Only defects that the change could have caused count as an `issue`; unrelated issues elsewhere in the app are reported as `warning`s and won't fail the run.
 
-With no goal, the goal is `Explore what this change affects and find bugs in it`. The planner can then skip a change no user can see, such as docs or tests only. The run ends `Skipped` and passes. It skips only when it read the whole change. A large diff, a binary file, or an uncommitted file rules a skip out.
-
-The branch's own commit messages and code can sway the call. To tell a skip from a clean exploration, read `outcome.Explore.Ended` (`Skipped` for a skip).
+Without an explicit prompt, the goal is `Explore what this change affects and find bugs in it`, and the planner may skip changes users can't see (like docs-only or test-only PRs) if the working tree is clean and the whole diff fits. A skipped run ends `Skipped` and passes; the branch's own commit messages and code can sway that call (read `outcome.Explore.Ended` to tell a skip from a clean exploration).
 
 What the model reads: the commit messages, the changed files' names, and the committed patches since the base, cut to fit its context. A file no commit changed, such as one CI wrote, and a committed file's later local edits go by name only, never read. Secret values the config gives as strings, and runs of 8 or more of their characters, are redacted. A secret a provider returns reaches the model.
 
-On GitHub Actions, run it in its own job on `pull_request`. The GitHub reporter posts the findings as their own pull request comment, as upstream does: `e2e explore` runs the reporters the config lists in `reporters`. The `--reporter` flag is not supported, so list the reporter in the config.
+On GitHub Actions, run `explore` in its own `pull_request` job. The GitHub reporter posts the findings as their own pull request comment, as upstream does: `e2e explore` runs the reporters the config lists in `reporters`. The `--reporter` flag is not supported, so list the reporter in the config.
 
 ```yaml
 # .github/workflows/explore.yml
@@ -75,9 +73,9 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
 ```
 
-`fetch-depth: 0` puts the base branch in the checkout. Without it, the run fails with `INVALID_CHANGED_SINCE`.
+`fetch-depth: 0` gives git the base branch history it needs to diff your branch; without it, the run fails with `INVALID_CHANGED_SINCE`.
 
-Keep the working tree clean after install and build, or the run is never skipped. Ignore `.e2e/` and build output.
+Keep the working tree clean after install and build so docs-only PRs can still be skipped. Ignore `.e2e/` and build output.
 
 <Aside type="caution">
 Never run it on `pull_request_target`. That run holds your secrets, and the model reads the diff and commit messages a fork wrote.
