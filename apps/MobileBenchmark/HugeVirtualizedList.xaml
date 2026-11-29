@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+  xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+  x:Class="MobileBenchmark.HugeVirtualizedList"
+  Title="Huge Virtualized List"
+>
+  <!-- Upstream's FlatList of 600 rows: a CollectionView only materializes the rows near the viewport, so the rest never enter the tree. -->
+  <Grid>
+    <CollectionView x:Name="List" AutomationId="huge-list" ItemSizingStrategy="MeasureFirstItem">
+      <CollectionView.Header>
+        <Label x:Name="Hint" Padding="16" FontSize="13" TextColor="#666666" />
+      </CollectionView.Header>
+      <CollectionView.ItemTemplate>
+        <DataTemplate x:DataType="x:Int32">
+          <Button
+            AutomationId="{Binding ., StringFormat='row-{0}'}"
+            Text="{Binding ., StringFormat='Row {0:D4}'}"
+            HeightRequest="56"
+            BackgroundColor="Transparent"
+            TextColor="Black"
+            HorizontalOptions="Fill"
+            Clicked="OnRowClicked"
+          />
+        </DataTemplate>
+      </CollectionView.ItemTemplate>
+    </CollectionView>
+    <Label
+      x:Name="Success"
+      AutomationId="success-message"
+      IsVisible="False"
+      FontSize="20"
+      FontAttributes="Bold"
+      TextColor="#00AA00"
+      HorizontalOptions="Center"
+      VerticalOptions="Center"
+    />
+  </Grid>
+</ContentPage>
