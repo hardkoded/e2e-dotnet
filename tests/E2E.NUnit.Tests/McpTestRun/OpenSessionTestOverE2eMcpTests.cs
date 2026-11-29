@@ -85,11 +85,15 @@ public sealed class OpenSessionTestOverE2eMcpTests
             Assert.That(opened, Does.Match(@"\nAt OpenSessionTestOverE2eMcpTests\.cs:\d+:\d+\n"));
             Assert.That(
                 opened,
-                Does.Match(@"\n {2}3\. ✗ expect\.toHaveText getByLabel\(""Loads""\) ASSERTION_FAILED \(OpenSessionTestOverE2eMcpTests\.cs:\d+\)\n")
+                Does.Match(
+                    @"\n {2}3\. ✗ expect\.toHaveText getByLabel\(""Loads""\) ASSERTION_FAILED \(OpenSessionTestOverE2eMcpTests\.cs:\d+\)\n"
+                )
             );
             Assert.That(
                 opened,
-                Does.Contain("To run the fixed test from the start, close_session, then open_session {test: \"" + name + "\"}.")
+                Does.Contain(
+                    "To run the fixed test from the start, close_session, then open_session {test: \"" + name + "\"}."
+                )
             );
             Assert.That(opened, Does.Match(@"\n\nScreen: revision b\d+, path /browser, \d+ nodes, not listed\."));
             // The session goes on as a session from the failure.
@@ -109,7 +113,10 @@ public sealed class OpenSessionTestOverE2eMcpTests
         Assert.That(id, Is.Not.Empty, opened);
         using var args = JsonDocument.Parse("{}");
         var result = await sessions.CallAsync(id, "observe", args.RootElement, CancellationToken.None);
-        return string.Join("\n", result.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Select(part => part.Text));
+        return string.Join(
+            "\n",
+            result.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Select(part => part.Text)
+        );
     }
 
     [Test]
