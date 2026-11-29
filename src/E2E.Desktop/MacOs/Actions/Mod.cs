@@ -996,4 +996,51 @@ internal static partial class Actions
             Raise(pid, element);
             return 0;
         });
+
+    /// <summary>
+    /// Closes a window of <paramref name="pid"/> as its close button does, and waits for it to leave the app's windows. A window that asks before it
+    /// closes (unsaved changes) stays open: the press landed, and the failure says so. Upstream's <c>close_window</c>.
+    /// </summary>
+    public static void CloseWindow(int pid, uint window, uint? inputId, Instant deadline) =>
+        Guarded(inputId, deadline, () =>
+        {
+            // A call given up on before it began reads nothing either.
+            Go("close the window");
+            var element = Windows.Find(pid, window);
+            var button = element.ElementAttribute("AXCloseButton")
+                ?? throw Failure.Refused(Codes.ActionNotSupported, "the window has no close button");
+            if (button.Boolean("AXEnabled") == false)
+            {
+                throw Failure.Refused(
+                    Codes.ActionFailed,
+                    "the window's close button is disabled, as it is while a sheet is open on the window"
+                );
+            }
+
+            // A press that closes its own window may answer with an error: the window lists tell whether it closed.
+            Failure? pressed = null;
+            try
+            {
+                Perform(button, "AXPress", "close the window");
+            }
+            catch (Failure failure)
+            {
+                pressed = failure;
+            }
+
+            if (Until(deadline, () => Windows.Closed(pid, window)))
+            {
+                return 0;
+            }
+
+            if (pressed is not null)
+            {
+                throw pressed;
+            }
+
+            throw Failure.Unconfirmed(
+                Codes.ActionFailed,
+                "the window stayed open after its close button was pressed; it may be asking to save its changes"
+            );
+        });
 }

@@ -110,6 +110,9 @@ public abstract class SurfaceTestBase : IAsyncLifetime
         CancellationToken signal = default
     ) => new(origin, timeoutMs, signal);
 
+    /// <summary>The <c>desktop</c> fixture on a surface, every call on the test's own budget and nothing recorded. Upstream's <c>fixtureContext</c> with <c>createDesktopFixture</c>.</summary>
+    internal static Desktop FixtureOf(DesktopSurface surface) => new(surface, () => null, TimeSpan.FromSeconds(10));
+
     internal static Answer Ok(object? data) => Answer.Of(data);
 
     internal static Answer Failure(

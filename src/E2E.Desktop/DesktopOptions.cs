@@ -41,7 +41,7 @@ public sealed record DesktopOptions
     /// On, <c>app.open()</c> brings the app forward, which some apps need before they show a window, keys and typing go through the real
     /// keyboard, and the engine also offers <c>doubleTap</c>, <c>hover</c>, and point-addressed taps.
     /// </summary>
-    public bool? Headed { get; init; }
+    public bool? PhysicalInput { get; init; }
 
     /// <summary>
     /// How long the engine waits after an action the agent took before the agent observes again, in milliseconds. A test's own steps never wait:
@@ -60,7 +60,7 @@ public sealed record DesktopOptions
 }
 
 /// <summary>The options with defaults applied, checked once at config load. Port of upstream's <c>ResolvedDesktopOptions</c>.</summary>
-public sealed record ResolvedDesktopOptions(bool InteractiveOnly, bool Headed, int SettleMs, int MaxDepth);
+public sealed record ResolvedDesktopOptions(bool InteractiveOnly, bool PhysicalInput, int SettleMs, int MaxDepth);
 
 /// <summary>
 /// .NET-only holder name (C# has no free functions): upstream's <c>resolveOptions</c>, <c>unsupportedPlatform</c> and <c>requireMacOS</c> in
@@ -102,7 +102,7 @@ public static class DesktopOptionsResolver
 
         return new ResolvedDesktopOptions(
             bag.Snapshot == DesktopSnapshotMode.Interactive,
-            bag.Headed == true,
+            bag.PhysicalInput == true,
             bag.Settle ? bag.SettleMilliseconds ?? DesktopOptions.DefaultSettleMilliseconds : 0,
             bag.MaxDepth ?? DesktopOptions.DefaultMaxDepth
         );

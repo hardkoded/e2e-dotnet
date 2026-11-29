@@ -22,6 +22,7 @@ public sealed class DesktopOperation
     {
         Origin = origin;
         Signal = signal;
+        BudgetMs = Math.Max(timeoutMs, 0);
         _deadline = Stopwatch.GetTimestamp() + (long)(Math.Max(timeoutMs, 0) * (Stopwatch.Frequency / 1000.0));
     }
 
@@ -31,7 +32,13 @@ public sealed class DesktopOperation
     /// <summary>The caller's cancellation. Upstream's <c>signal</c>.</summary>
     public CancellationToken Signal { get; }
 
-    /// <summary>What is left of the budget, in milliseconds, never below zero. Upstream's <c>timeoutMs</c>.</summary>
+    /// <summary>The budget the operation started with, in milliseconds. Upstream's <c>timeoutMs</c>, which does not count down.</summary>
+    public int BudgetMs { get; }
+
+    /// <summary>This operation with its whole budget again, counted from now: what a read of a wait gets, as upstream's constant <c>timeoutMs</c> does. .NET-only.</summary>
+    public DesktopOperation Fresh() => new(Origin, BudgetMs, Signal);
+
+    /// <summary>What is left of the budget, in milliseconds, never below zero.</summary>
     public int TimeoutMs
     {
         get

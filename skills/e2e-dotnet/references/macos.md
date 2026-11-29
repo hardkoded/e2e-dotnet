@@ -34,7 +34,7 @@ Install `E2E.Desktop.NUnit` (or `E2E.Desktop.XUnit.V3` or `E2E.Desktop.TUnit`). 
 
 ## A test
 
-Derive from `DesktopTest`. By default `App.OpenAsync()` leaves the app in the background; a test launches the app itself, and every test ends with the app quit. Override `CreateDesktopOptions()` to return `new DesktopOptions { Headed = true }` for apps that need to come forward before they show a window (`--headed` also launches in the foreground, but only `Headed` turns on physical input).
+Derive from `DesktopTest`. By default `App.OpenAsync()` leaves the app in the background; a test launches the app itself, and every test ends with the app quit. Run with `--headed` for apps that need to come forward before they show a window. Override `CreateDesktopOptions()` to return `new DesktopOptions { PhysicalInput = true }` to bring the app forward too and turn on physical input.
 
 ```csharp
 using E2E.Desktop.NUnit;
@@ -56,14 +56,38 @@ Roles use the names the web uses: `textbox`, `checkbox`, `combobox`, `button`. S
 
 ## The `Desktop` fixture
 
-`Desktop.WindowsAsync()` lists the app's windows, `Desktop.UseWindowAsync(window)` picks the one `Screen` reads (until the app quits; no argument goes back to the focused one), `Desktop.PressAsync("ControlOrMeta+2")` presses a key into the app's window for an app with no control that takes keyboard focus, and `Desktop.CloseAppAsync()` quits it. Each call is a `desktop.<method>` step.
+| Method | What it does |
+| --- | --- |
+| `WindowsAsync()` | The app's open windows |
+| `WaitForWindowAsync(trigger, timeout)` | Runs `trigger`, waits for the window it opens, and makes that window active |
+| `WindowAsync(new WindowMatcher { Title = ... }, timeout)` | Waits for a window by title and returns it, without making it active |
+| `Keyboard.PressAsync(key)` | Presses a key or a combo such as `ControlOrMeta+2` into the active window, for an app with no control that takes keyboard focus |
+| `Keyboard.TypeAsync(text)` | Types text into the focused field |
+| `CloseAppAsync()` | Quits the app. `App.OpenAsync()` launches it again |
+| `Platform` | The OS the app runs on, `macos` |
+
+### Work with several windows
+
+`Screen` reads the active window. Until a test picks one, that is the app's focused window, so a dialog that takes focus is read without a step of its own. `Desktop.WaitForWindowAsync()` runs the step that opens a window and makes that window active. It then stays active, whichever window has focus, until it closes. After that, `Screen` reads the focused window again.
+
+```csharp
+var settings = await Desktop.WaitForWindowAsync(() =>
+    Screen.GetByRole("button", new() { Name = "Settings…" }).TapAsync());
+await Expect.That(Screen.GetByRole("checkbox", new() { Name = "Launch at login" })).ToBeVisibleAsync();
+
+var main = await Desktop.WindowAsync(new WindowMatcher { Title = "My App" });
+await main.ActivateAsync();
+await settings.CloseAsync();
+```
+
+A `DesktopWindow` has `TitleAsync()`, `IsActiveAsync()`, `IsClosedAsync()`, `ActivateAsync()`, and `CloseAsync()`. Each one asks macOS. `CloseAsync()` presses the window's close button, so it fails on a window that stays open to ask about unsaved changes. A `WindowMatcher` takes an exact `Title` or a `TitlePattern` (a `Regex`). Use `Desktop.WindowAsync()` for a window the app opens by itself.
 
 ## What differs from the web
 
-- **Input.** The app runs in the background. Actions use the Accessibility API and keys go into the app's own event queue, so your mouse and keyboard stay free. `DoubleTap`, `Hover`, and taps at a point need `Headed`, which brings the app forward and uses the real pointer and keyboard. An action on a disabled control waits within the action's timeout for the app to enable it, then fails with `ACTION_FAILED` (nothing was sent). A click is refused when another window, or a control inside the element, is under the pointer.
-- **Keys.** Named keys, letters, digits, and ``, . / ; ' [ ] \ - = ` `` only. System shortcuts such as `ControlOrMeta+q` are refused: use `Desktop.CloseAppAsync()`. A shortcut's letter is the one on the Mac's keyboard layout; one with a digit or punctuation that the layout types only with Shift (`ControlOrMeta+2` on AZERTY) fails as unsupported. Without `Headed`, a `ControlOrMeta` shortcut reaches only the app's menu bar, so one that the focused control or key window handles (Copy, Paste, Select All) does nothing and `PressAsync` still succeeds. A locator's `PressAsync` needs a control that takes keyboard focus; for an app with none, use `Desktop.PressAsync()`.
+- **Input.** The app runs in the background. Actions use the Accessibility API and keys go into the app's own event queue, so your mouse and keyboard stay free. `DoubleTap`, `Hover`, and taps at a point need `PhysicalInput`, which brings the app forward and uses the real pointer and keyboard. An action on a disabled control waits within the action's timeout for the app to enable it, then fails with `ACTION_FAILED` (nothing was sent). A click is refused when another window, or a control inside the element, is under the pointer.
+- **Keys.** Named keys, letters, digits, and ``, . / ; ' [ ] \ - = ` `` only. System shortcuts such as `ControlOrMeta+q` are refused: use `Desktop.CloseAppAsync()`. A shortcut's letter is the one on the Mac's keyboard layout; one with a digit or punctuation that the layout types only with Shift (`ControlOrMeta+2` on AZERTY) fails as unsupported. Without `PhysicalInput`, a `ControlOrMeta` shortcut reaches only the app's menu bar, so one that the focused control or key window handles (Copy, Paste, Select All) does nothing and `PressAsync` still succeeds. A locator's `PressAsync` needs a control that takes keyboard focus; for an app with none, use `Desktop.Keyboard.PressAsync()`.
 - **Select.** `SelectOptionAsync` matches by option label, not index. A table row's label is all the text it shows, and a label two rows show is refused. A disabled option fails with `ACTION_FAILED` naming it, and the menu closes. For an editable combo box, use `FillAsync`.
-- **Windows.** `Screen` reads the window picked with `UseWindowAsync`, else the focused window, else the app's main window, else the first visible window. Sheets and open menus are included; window chrome is excluded. Minimized windows and rows scrolled out of their list read as hidden, so `GetByRole` skips them, while `GetByText` and `GetByTestId` still match them. A tap, `CheckAsync`, or `UncheckAsync` on a hidden node scrolls it into view first or is refused, and a failure after that scroll is `ACTION_FAILED` as an action that may have taken effect, and never retried, since the list moved. The Siri dialog macOS 27 can put over an app is read only when picked with `UseWindowAsync`.
+- **Windows.** `Screen` reads the active window (the one a test made active with `ActivateAsync()`), else the focused window, else the app's main window, else the first visible window. Sheets and open menus are included; window chrome is excluded. Minimized windows and rows scrolled out of their list read as hidden, so `GetByRole` skips them, while `GetByText` and `GetByTestId` still match them. A tap, `CheckAsync`, or `UncheckAsync` on a hidden node scrolls it into view first or is refused, and a failure after that scroll is `ACTION_FAILED` as an action that may have taken effect, and never retried, since the list moved. The Siri dialog macOS 27 can put over an app is read only when a test makes it active.
 - **Reading.** A locked screen, a window deeper than `MaxDepth`, or one with more than the 8,000 elements a read takes makes locators keep retrying until timeout, and refuses screenshots of that window.
 - **Not supported.** The menu bar, web content (use `WebEngine`), `App.ClearStateAsync`, `App.BackAsync`, video, tap modifiers, `GetByPlaceholder`, `ToBeInViewportAsync`, `BlurAsync`, `LongPressAsync`, `DragToAsync`, `SetInputFilesAsync`, and `SelectOptionAsync` by index. One worker per target.
 - **Secrets.** A password field never exposes its value and is painted black in screenshots. A screenshot that cannot cover one is refused.
@@ -73,7 +97,7 @@ Roles use the names the web uses: `textbox`, `checkbox`, `combobox`, `button`. S
 | `DesktopOptions` | Type | Default |
 | --- | --- | --- |
 | `Snapshot` | `DesktopSnapshotMode` (`Full` or `Interactive`) | `Full` |
-| `Headed` | `bool` | `false` |
+| `PhysicalInput` | `bool` | `false` |
 | `Settle` and `SettleMilliseconds` | `bool`, `int` | `true`, `150` |
 | `MaxDepth` | `int`, 1 to 50 | `24` |
 
