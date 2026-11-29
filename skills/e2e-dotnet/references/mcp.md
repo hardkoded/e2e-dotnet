@@ -73,8 +73,18 @@ In a clone of the e2e-dotnet repo, run it as
 `dotnet run --project src/E2E.Cli -- mcp`.
 
 Sessions run on the project's config (`e2e.config.json`): in a project
-without one, `open_session` fails with `CONFIG_NOT_FOUND`, so set it up
-first (topic `setup`). `open_session {config}` and `--config` take an
+without one, plain `open_session` fails with `CONFIG_NOT_FOUND`; name the
+engine instead: `open_session {engine: "@e2e-dev/web", app: {url: "http://localhost:3000"}}`,
+or `{engine: {package: "@e2e-dev/mobile", options: {platform: "ios"}}, app: {bundleId: "<app>"}}`.
+The port has no package loader, so `engine` names one of its built-in
+engines: `@e2e-dev/web`, `@e2e-dev/mobile` (`options.platform` `ios` or
+`android`), or `@e2e-dev/desktop` (`options.platform` `windows` or `macos`);
+any other package, export, or option is `INVALID_ARGUMENT`. `app` takes any
+key of a config target's `app`. That session has no credentials, secrets, or
+project tools, and `engine` excludes `target`, `config`, and `test`; where a
+config file exists, `engine` is refused. `dotnet test` and
+`open_session {test}` still need a config, so set the project up before
+writing tests (topic `setup`). `open_session {config}` and `--config` take an
 absolute path or one relative to the server's working directory (`cwd` in the
 client's MCP config); a missing file fails `CONFIG_NOT_FOUND` naming the
 resolved path and that directory.

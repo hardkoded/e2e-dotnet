@@ -63,8 +63,8 @@ internal sealed class LocatorEngineOptions
     public required Func<SemanticNode, LocatorAction, OperationContext, CancellationToken, Task> Perform { get; init; }
 
     /// <summary>
-    /// <see cref="LocatorAction.ScrollTo"/> on the screen: upstream's <c>session.rootRef</c> followed by <c>session.perform(root, scrollTo)</c>, which
-    /// the port's engines take as one call (as <see cref="IEngineSession.SwipeAsync(ScrollDirection, Momentum?, OperationContext, CancellationToken)"/>
+    /// <see cref="LocatorAction.ScrollTo"/> on the screen: upstream's <c>session.perform(root, scrollTo)</c>, which the port's engines take as one call, after
+    /// <see cref="LocatorEngine"/> observed for the root inside the step's budget (upstream's <c>session.rootRef</c>) (as <see cref="IEngineSession.SwipeAsync(ScrollDirection, Momentum?, OperationContext, CancellationToken)"/>
     /// does for the viewport swipe). Null when the engine has no such action.
     /// </summary>
     public Func<ScrollEdge, OperationContext, CancellationToken, Task>? ScrollTo { get; init; }
@@ -100,6 +100,9 @@ internal sealed class LocatorEngineOptions
 /// <summary>Per-attempt locator execution engine: runner-owned query polling, strictness, and action retry (upstream's <c>LocatorEngine</c>, <c>locator/engine.ts</c>).</summary>
 internal sealed class LocatorEngine(LocatorEngineOptions options)
 {
+    /// <summary>Whether an observation has named the root yet, so a screen-wide action need not observe for it (upstream's session keeps the root).</summary>
+    private bool _rootKnown;
+
     /// <summary>How long an action waits for its node.</summary>
     internal TimeSpan ActionTimeout { get; private set; } = options.ActionTimeout;
 
@@ -268,20 +271,24 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
     /// <summary>One observation of the screen, an unopened app reported as <c>APP_NOT_OPEN</c>.</summary>
     internal async Task<Observation> ObserveAsync(CancellationToken cancellationToken)
     {
-        return await AppNotOpen
+        var observation = await AppNotOpen
             .GuardAsync(() =>
                 options.Observe(cancellationToken == default ? options.Cancellation() : cancellationToken)
             )
             .ConfigureAwait(false);
+        _rootKnown = true;
+        return observation;
     }
 
     /// <summary><see cref="ObserveAsync(CancellationToken)"/> within <paramref name="timeout"/>, the budget the engine bounds its reads by (upstream's <c>operation.timeoutMs</c>).</summary>
     internal async Task<Observation> ObserveAsync(TimeSpan timeout, CancellationToken cancellationToken)
     {
         var token = cancellationToken == default ? options.Cancellation() : cancellationToken;
-        return await AppNotOpen
+        var observation = await AppNotOpen
             .GuardAsync(() => options.ObserveWithin is { } within ? within(timeout, token) : options.Observe(token))
             .ConfigureAwait(false);
+        _rootKnown = true;
+        return observation;
     }
 
     /// <summary>One immediate engine resolve: the nodes the query matches now, within <paramref name="timeout"/> of the engine's own work. Upstream's <c>session.locate</c>.</summary>
@@ -1057,6 +1064,31 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
                 EngineErrorCodes.UnsupportedCapability,
                 "scroll is not supported by this engine."
             );
+
+        // Upstream's session.rootRef: observe first when no observation named the root, inside the step's budget, so a slow first observation
+        // comes out of the scroll's. A failure of that observation stays what it was; it is not an edge not reached.
+        if (!_rootKnown)
+        {
+            try
+            {
+                await ObserveAsync(OperationWithin(deadline).Timeout!.Value, token).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                var failure = TranslateLocatorError(ex);
+                Record(
+                    token.IsCancellationRequested ? StepEventStatus.Cancelled : StepEventStatus.Failed,
+                    ErrorSerializer.Classify(failure).Code
+                );
+                if (ReferenceEquals(failure, ex))
+                {
+                    throw;
+                }
+
+                throw failure;
+            }
+        }
+
         if (deadline.Expired(Clock.GetUtcNow()))
         {
             var late = LateAction("scrollTo", "the screen");
