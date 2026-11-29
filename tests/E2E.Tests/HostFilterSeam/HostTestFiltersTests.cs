@@ -186,4 +186,34 @@ public sealed class HostTestFiltersTests : IDisposable
 
     private static DiscoveredTest Found(string ns, string type, string method = "Runs") =>
         new($"{ns}.{type}.{method}", ns, type, method, []);
+
+    // .NET-only: upstream has no `it` for focusedTests narrowing.
+    [Fact]
+    public void A_nested_only_narrows_a_focused_fixture_to_the_innermost_marker()
+    {
+        static DiscoveredTest Make(string key, params string[] markers) =>
+            new(key, "N", "T", key, [], OnlyMarkers: markers);
+
+        var focused = HostTestFilters.FocusedTests(
+            [
+                Make("outerOnly", "type:Outer"),
+                Make("innerOnly", "type:Outer", "innerOnly"),
+                Make("unmarked"),
+                Make("nestedFixture", "type:Outer", "type:Outer+Inner"),
+            ]
+        );
+
+        // Outer is narrowed by what is marked inside it, so only the innermost markers stay focused.
+        Assert.Equal([false, true, false, true], focused);
+    }
+
+    [Fact]
+    public void A_focused_fixture_without_a_nested_marker_focuses_all_its_tests()
+    {
+        var focused = HostTestFilters.FocusedTests(
+            [new("a", "N", "T", "a", [], OnlyMarkers: ["type:T"]), new("b", "N", "T", "b", [], OnlyMarkers: ["type:T"])]
+        );
+
+        Assert.Equal([true, true], focused);
+    }
 }
