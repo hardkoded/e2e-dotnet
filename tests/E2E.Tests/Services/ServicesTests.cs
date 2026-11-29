@@ -4,6 +4,7 @@
 
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using E2E.Engine;
 using E2E.Tests.ManagedProcess;
 
 namespace E2E.Tests.Services;
@@ -378,6 +379,24 @@ public sealed class ServicesTests
         }
 
         return config;
+    }
+
+    [Fact]
+    public void Refuses_an_engine_fixture_named_services()
+    {
+        var refused = Assert.ThrowsAny<Exception>(() =>
+            EngineManifest.DefineEngine(
+                new EngineSpec
+                {
+                    Name = "shadow",
+                    Version = "1.0.0",
+                    SpiVersion = 1,
+                    Platform = "shadow",
+                    Fixtures = new Dictionary<string, Delegate> { ["services"] = new Func<object>(() => new object()) },
+                }
+            )
+        );
+        Assert.Contains("fixture name \"services\" shadows a universal fixture", refused.Message, StringComparison.Ordinal);
     }
 
     private static Service Yielding(object value) => Define.DefineService(_ => Once(value));

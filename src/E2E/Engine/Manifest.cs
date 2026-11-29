@@ -330,7 +330,7 @@ public static partial class EngineManifest
     public const int SpiVersion = 1;
 
     /// <summary>Fixture names an engine may not shadow: the universal fixtures.</summary>
-    private static readonly HashSet<string> ReservedFixtures = ["agent", "app", "screen", "platform", "session"];
+    private static readonly HashSet<string> ReservedFixtures = ["agent", "app", "screen", "platform", "request", "services", "session"];
 
     /// <summary>
     /// The methods an <c>@e2e-dev/core</c> session holds beside its fixtures. A session is one flat object, so a fixture may not take one of these
