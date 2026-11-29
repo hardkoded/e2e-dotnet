@@ -78,7 +78,9 @@ public sealed class TestFixturesTests
             log.Add("body");
         });
         var stopped = Assert.ThrowsAsync<ConfigurationException>(() => continuation);
-        await Task.Yield();
+
+        // Task.Run starts on the thread pool, not at once as a JS microtask does: wait until the slow setup is running before it is abandoned.
+        await WaitFor(() => Assert.Equal(["setup:slow"], log.Lines));
         Assert.Empty(bound.Teardowns());
         waiting.SetResult();
         Assert.Equal("TEST_SETUP_FAILED", (await stopped).Code);
