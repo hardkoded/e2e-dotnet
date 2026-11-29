@@ -463,7 +463,7 @@ Most Android TV remotes carry one Play button that toggles: that is `PlayPause`.
 | `INVALID_ARGUMENT` | The value is not a `RemoteKey`. Nothing is sent to the device. |
 | `UNSUPPORTED_CAPABILITY` | The device is not an Android TV or an Apple TV, or the button is one an Apple TV does not take: it takes `Up`, `Down`, `Left`, `Right`, `Select`, `Back`, `Menu`, and `Home`. Android TV takes every button. |
 
-`MobileTools.TvTools(engines)` adds the remote as a `tv_remote` agent tool for engines that drive a TV. It is a pack of its own, so a config with no TV offers no remote. Merge it with the `MobileTools.Create` pack, and put it on a named agent when a phone target shares the TV's platform. `tv_remote` takes a `key` and up to 20 `times` in one call, and is recorded as a replay gap.
+`MobileTools.TvTools(engines)` adds the remote as a `tv_remote` agent tool for engines that drive a TV. It is a pack of its own, so a config with no TV offers no remote. Merge it with the `MobileTools.Create` pack, and put it on a named agent when a phone target shares the TV's platform. `tv_remote` takes a `key` and up to 20 `times` in one call, and is recorded as a replay gap. `MobileTools.Create`, `TvTools` and `UnstableDeviceSession` take any engine handle and throw `INVALID_STATE` for one that is not a `MobileEngine`.
 
 ## Shake the device
 

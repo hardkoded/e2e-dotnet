@@ -9,6 +9,18 @@ namespace E2E.Mobile.Tests.Tools;
 
 public sealed class AgentToolPackTests
 {
+    private sealed class ForeignEngine : IEngine
+    {
+        public string Platform => "other";
+
+        public string Version => "1";
+
+        public EngineCapabilities Capabilities => default;
+
+        public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
+
     private static Harness Android() =>
         Harness.Create(options => options with { Platform = MobilePlatform.Android, Device = "emulator-5554" });
 
@@ -16,7 +28,7 @@ public sealed class AgentToolPackTests
         tools[name].ExecuteAsync((JsonObject)JsonNode.Parse(input)!, CancellationToken.None);
 
     [Fact]
-    public void Scopes_every_tool_to_the_platforms_of_its_engines()
+    public void Scopes_every_tool_to_the_platforms_of_its_engines_and_rejects_a_foreign_handle()
     {
         var ios = Harness.Create().Engine;
         var android = Android().Engine;
@@ -24,6 +36,8 @@ public sealed class AgentToolPackTests
         Assert.Equal(["alert", "open_app", "swipe"], tools.Keys.Order());
         Assert.All(tools.Values, tool => Assert.Equal(["ios"], tool.Platforms));
         Assert.All(MobileTools.Create(ios, android).Values, tool => Assert.Equal(["ios", "android"], tool.Platforms));
+        var foreign = Assert.Throws<EngineException>(() => MobileTools.Create(new ForeignEngine()));
+        Assert.Equal("INVALID_STATE", foreign.Code);
     }
 
     [Fact]
@@ -35,6 +49,8 @@ public sealed class AgentToolPackTests
         Assert.Equal(["tv_remote"], tools.Keys);
         Assert.Equal(["android"], tools["tv_remote"].Platforms);
         Assert.True(tools["tv_remote"].Mutates);
+        var foreign = Assert.Throws<EngineException>(() => MobileTools.TvTools(new ForeignEngine()));
+        Assert.Equal("INVALID_STATE", foreign.Code);
 
         var idle = await Assert.ThrowsAsync<EngineException>(() => Run(tools, "tv_remote", """{"key":"down"}"""));
         Assert.Equal("INVALID_STATE", idle.Code);
