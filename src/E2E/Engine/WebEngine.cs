@@ -314,6 +314,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     /// <inheritdoc/>
     public IReadOnlyCollection<string> ActionKinds => s_webActionKinds;
 
+    /// <summary>A page takes every pointer action of the contract at a bare point too.</summary>
+    public IReadOnlyCollection<string> PointerActionKinds => EngineActionKinds.Pointer;
+
     /// <summary>The fixtures of a session on this engine: its <c>Browser</c> and its <c>App</c> with the base URL set. A web target always declares <c>app.url</c>, so a session with none is a <c>WORKER_PROTOCOL</c> failure.</summary>
     public WebFixtures CreateFixtures(IEngineSession session, Session controls)
     {

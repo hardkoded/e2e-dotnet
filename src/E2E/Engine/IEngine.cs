@@ -296,6 +296,19 @@ public interface IEngine
     /// </summary>
     IReadOnlyCollection<string> ActionKinds => EngineActionKinds.Locator;
 
+    /// <summary>
+    /// The pointer action kinds every session of this engine declares (<see cref="IEngineSession.PointerActionKinds"/>), known before a session starts, so an
+    /// <see cref="EngineHandle"/> built over the engine can declare <c>performAt</c> and <c>pointerActions</c> up front as upstream does. .NET-only and
+    /// transitional, removed with <see cref="IEngine"/> (#2341). The default declares none.
+    /// </summary>
+    IReadOnlyCollection<string> PointerActionKinds => [];
+
+    /// <summary>
+    /// Whether every session of this engine hides an on-screen keyboard (<see cref="IEngineSession.CanDismissKeyboard"/>), known before a session starts,
+    /// so a handle can define <c>keyboard.dismiss</c> up front. .NET-only and transitional, removed with <see cref="IEngine"/> (#2341). The default is false.
+    /// </summary>
+    bool CanDismissKeyboard => false;
+
     EngineCapabilities Capabilities { get; }
 
     /// <summary>
