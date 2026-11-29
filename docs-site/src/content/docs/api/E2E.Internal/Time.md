@@ -27,20 +27,6 @@ Deadline and polling helpers, as upstream's `internal/time.ts`.
 
 ## Fields
 
-<a id="E2E_Internal_Time_NegationGrace"></a>
-
-### NegationGrace
-
-
-```csharp
-public static readonly TimeSpan NegationGrace
-```
-
-
-How long a negated assertion must hold before it passes.
-
-**Value:** [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan)
-
 <a id="E2E_Internal_Time_Never"></a>
 
 ### Never
@@ -208,14 +194,11 @@ public static Task PollConditionAsync(PollConditionOptions options)
 ```
 
 
-Polls a condition until it holds (or, when negated, until its negation has held continuously for the negation
-grace window), throwing the caller's error at the deadline. No sleep runs past the deadline, so the last read
-starts at it and never sees a state that arrived later.
-A negation holds from the moment the read that first saw it was issued, so a slow read counts toward the
-window. A budget shorter than the window still has to be satisfiable: the negation then only needs to hold for
-the whole budget, and passes at the deadline on what it has seen, since a read past the deadline has no budget
-left. A read the deadline cut off (see [CutOff(Exception)](https://learn.microsoft.com/dotnet/api/system.exception)) after an earlier one completed saw
-nothing: the poll ends there, and a negation passes if it had held long enough by then.
+Polls a condition until a read sees it hold (or, when negated, until a read sees it not hold), throwing the
+caller's error at the deadline. No sleep runs past the deadline, so the last read starts at it and never sees
+a state that arrived later.
+A read the deadline cut off (see [CutOff(Exception)](https://learn.microsoft.com/dotnet/api/system.exception)) after an earlier one completed saw nothing:
+the poll ends there with the caller's error.
 
 **Parameters**
 
