@@ -73,6 +73,22 @@ public sealed class DescribeOnlyTests
         typeof(SettingsFixture),
     ];
 
+    private static Task Invoke(DiscoveredTest test, IEnumerable<Type> types)
+    {
+        foreach (var type in types)
+        {
+            foreach (var method in type.GetMethods())
+            {
+                if (test.Key == $"{type.FullName}.{method.Name}")
+                {
+                    return Task.FromResult(method.Invoke(Activator.CreateInstance(type), null));
+                }
+            }
+        }
+
+        throw new InvalidOperationException($"No test {test.Key}.");
+    }
+
     [Test]
     public async Task Runs_the_focused_groups_and_a_test_only_beside_them_and_nothing_else()
     {
@@ -83,7 +99,7 @@ public sealed class DescribeOnlyTests
             includeExplicit: true
         );
 
-        var outcome = await Runner.RunDiscoveredAsync(config, discovered, _ => Task.CompletedTask);
+        var outcome = await Runner.RunDiscoveredAsync(config, discovered, test => Invoke(test, Focus));
 
         await Assert.That(outcome.Report.Run.Errors).IsEmpty();
         await Assert.That(outcome.ExitCode).IsEqualTo(0);
@@ -112,7 +128,9 @@ public sealed class DescribeOnlyTests
             includeExplicit: true
         );
 
-        var outcome = await Runner.RunDiscoveredAsync(config, discovered, _ => Task.CompletedTask);
+        var outcome = await Runner.RunDiscoveredAsync(config, discovered, test =>
+            Invoke(test, [typeof(CiCheckoutFixture), typeof(OutsideFixture)])
+        );
 
         await Assert.That(outcome.ExitCode).IsEqualTo(2);
         await Assert.That(outcome.Report.Run.Errors.Select(error => error.Code)).IsEquivalentTo(["ONLY_IN_CI"]);

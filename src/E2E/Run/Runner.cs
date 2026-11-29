@@ -316,9 +316,9 @@ internal static class Runner
 
     /// <summary>
     /// Runs the tests a framework adapter discovered, as upstream's <c>run</c> runs the tests it collected (.NET-only shape: the adapter's host runs
-    /// each test itself, so <paramref name="body"/> stands for that run). The selection is made first, as the host's: a <c>.only</c> keeps only the
+    /// each test itself, so <paramref name="body"/> stands for that run). The selection is made first, as the host's does with none of those: a <c>.only</c> keeps only the
     /// focused tests and is refused in CI with <c>ONLY_IN_CI</c>, which ends the run with exit code 2 and the error in the report's <c>run.errors</c>.
-    /// Each test that is not left out passes when <paramref name="body"/> returns; a test left out is skipped and unselected.
+    /// Each test that is not left out passes when <paramref name="body"/> returns and fails (exit code 1) when it throws; a test left out is skipped and unselected, with the reason the selection gave. The selection is the host's with no filters, no changed-since and no last-failed.
     /// </summary>
     public static async Task<RunOutcome> RunDiscoveredAsync(
         E2EConfig config,
@@ -333,6 +333,7 @@ internal static class Runner
         var results = new List<E2E.Reports.ReportResult>();
         var errors = new List<E2E.Reports.ReportError>();
         E2EException? failure = null;
+        var failedAny = false;
         try
         {
             var selection = await HostTestFilters
@@ -342,9 +343,18 @@ internal static class Runner
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var skipped = selection.Excluded.ContainsKey(test.Key);
+                E2E.Reports.ReportError? failed = null;
                 if (!skipped)
                 {
-                    await body(test).ConfigureAwait(false);
+                    try
+                    {
+                        await body(test).ConfigureAwait(false);
+                    }
+                    catch (Exception error) when (error is not OperationCanceledException)
+                    {
+                        failed = EventWire.Error(error, config.ProjectRoot, Redactor.For(config.AllSecrets).Redact);
+                        failedAny = true;
+                    }
                 }
 
                 results.Add(
@@ -354,7 +364,21 @@ internal static class Runner
                         TestId = test.Key,
                         TitlePath = [.. test.TypeName.Split('+'), test.Title],
                         Selected = !skipped,
-                        Status = skipped ? E2E.Reports.ResultStatus.Skipped : E2E.Reports.ResultStatus.Passed,
+                        Status =
+                            skipped ? E2E.Reports.ResultStatus.Skipped
+                            : failed is null ? E2E.Reports.ResultStatus.Passed
+                            : E2E.Reports.ResultStatus.Failed,
+                        Skip = skipped ? new E2E.Reports.SkipInfo { Reason = selection.Excluded[test.Key] } : null,
+                        Attempts = failed is null
+                            ? []
+                            :
+                            [
+                                new E2E.Reports.ReportAttempt
+                                {
+                                    Status = E2E.Reports.AttemptStatus.Failed,
+                                    Error = failed,
+                                },
+                            ],
                     }
                 );
             }
@@ -365,8 +389,8 @@ internal static class Runner
             errors.Add(EventWire.Error(error, config.ProjectRoot, Redactor.For(config.AllSecrets).Redact));
         }
 
-        var exitCode = ExitCodeOf(failure);
-        var status = StatusOf(failure);
+        var exitCode = failure is null && failedAny ? 1 : ExitCodeOf(failure);
+        var status = failure is null && failedAny ? RunStatus.Failed : StatusOf(failure);
         return new RunOutcome(
             exitCode,
             status,

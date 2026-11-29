@@ -73,13 +73,29 @@ public sealed class DescribeOnlyTests
         typeof(SettingsFixture),
     ];
 
+    private static Task Invoke(DiscoveredTest test, IEnumerable<Type> types)
+    {
+        foreach (var type in types)
+        {
+            foreach (var method in type.GetMethods())
+            {
+                if (test.Key == $"{type.FullName}.{method.Name}")
+                {
+                    return Task.FromResult(method.Invoke(Activator.CreateInstance(type), null));
+                }
+            }
+        }
+
+        throw new InvalidOperationException($"No test {test.Key}.");
+    }
+
     [Test]
     public async Task Runs_the_focused_groups_and_a_test_only_beside_them_and_nothing_else()
     {
         var config = E2EConfig.Parse("{}", AppContext.BaseDirectory, _ => null);
         var discovered = E2E.NUnit.RunSelection.Discover(Focus, typeof(DescribeOnlyTests).Assembly);
 
-        var outcome = await Runner.RunDiscoveredAsync(config, discovered, _ => Task.CompletedTask);
+        var outcome = await Runner.RunDiscoveredAsync(config, discovered, test => Invoke(test, Focus));
 
         Assert.That(outcome.Report.Run.Errors, Is.Empty);
         Assert.That(outcome.ExitCode, Is.EqualTo(0));
@@ -87,6 +103,20 @@ public sealed class DescribeOnlyTests
             .Report.Run.Results.Where(result => result.Status == E2E.Reports.ResultStatus.Passed)
             .Select(result => string.Join(" > ", result.TitlePath))
             .ToList();
+        var unselected = outcome
+            .Report.Run.Results.Where(result => !result.Selected)
+            .Select(result => $"{string.Join(" > ", result.TitlePath)}: {result.Status}: {result.Skip?.Reason}")
+            .ToList();
+        Assert.That(
+            unselected,
+            Is.EquivalentTo(
+                new[]
+                {
+                    "OutsideFixture > Outside: Skipped: not focused by .only",
+                    "SettingsFixture > Sibling: Skipped: not focused by .only",
+                }
+            )
+        );
         Assert.That(
             ran,
             Is.EquivalentTo(
@@ -110,7 +140,9 @@ public sealed class DescribeOnlyTests
             typeof(DescribeOnlyTests).Assembly
         );
 
-        var outcome = await Runner.RunDiscoveredAsync(config, discovered, _ => Task.CompletedTask);
+        var outcome = await Runner.RunDiscoveredAsync(config, discovered, test =>
+            Invoke(test, [typeof(CiCheckoutFixture), typeof(OutsideFixture)])
+        );
 
         Assert.That(outcome.ExitCode, Is.EqualTo(2));
         Assert.That(outcome.Report.Run.Errors.Select(error => error.Code), Is.EqualTo(new[] { "ONLY_IN_CI" }));
