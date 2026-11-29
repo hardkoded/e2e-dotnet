@@ -126,22 +126,19 @@ Full reference: features/caching.md, features/video.md.
 
 ## Microsoft.Testing.Platform
 
-MTP is the runner TUnit uses. NUnit and xUnit v3 can run on it too. The VSTest
+MTP is the runner TUnit uses; NUnit and xUnit v3 can run on it too. The VSTest
 `--logger` and `--filter` options do not exist on MTP: use
-`--report-trx --report-trx-filename e2e.trx` for a TRX file, `--output Detailed`
-for detailed console output, and, to pick a test, NUnit's same `--filter`, xUnit
-v3's `--filter-class "*.Class"` and `--filter-method`, or TUnit's
+`--report-trx --report-trx-filename e2e.trx`, `--output Detailed`, and to pick a
+test NUnit's `--filter`, xUnit v3's `--filter-class "*.Class"`, or TUnit's
 `--treenode-filter`.
 
-- Turn MTP on for `dotnet test` (.NET 10 SDK or later) in a `global.json` next
-  to the solution: `{ "test": { "runner": "Microsoft.Testing.Platform" } }`.
-  It is all or nothing: a VSTest project under it fails with
-  `All projects must use that test runner`. From .NET 11,
-  `DOTNET_TEST_RUNNER=Microsoft.Testing.Platform` does the same for one run.
+- Turn it on (.NET 10 SDK or later) with `{ "test": { "runner":
+  "Microsoft.Testing.Platform" } }` in a `global.json` next to the solution. It
+  is all or nothing: a VSTest project under it fails with
+  `All projects must use that test runner`.
 - NUnit needs `<OutputType>Exe</OutputType>`,
   `<EnableNUnitRunner>true</EnableNUnitRunner>`, and `NUnit3TestAdapter` 5.0 or
-  later. xUnit v3 needs `xunit.v3` in place of `xunit.v3.mtp-off`. TUnit needs
-  nothing more.
+  later; xUnit v3 needs `xunit.v3` in place of `xunit.v3.mtp-off`.
 - NUnit and xUnit v3 need `Microsoft.Testing.Extensions.TrxReport` for
   `--report-trx`, at or above the `Microsoft.Testing.Platform` version the
   runner brings, or the run fails with a `TypeLoadException`.
@@ -186,49 +183,39 @@ Full reference: reference/errors.mdx, reference/cli.mdx, docs/doctor.mdx.
 
 CI mode is on when `CI` is set (not `0` or `false`): the replay cache is
 `read-only` unless the config sets a mode, and `[Only]` fails with
-`ONLY_IN_CI`. Nothing retries on its own; use NUnit `[Retry]` for that.
+`ONLY_IN_CI`. Nothing retries on its own; use NUnit `[Retry]`.
 
 - `e2e init --yes --ci github-actions` (or `--ci gitlab`) writes a pipeline with
-  a job per platform the targets run on. A job that runs one target sets
-  `E2E_TARGET` to its name. It leaves existing pipeline files alone.
-- Install the browser in its own step (`e2e install --with-deps chromium`, or
-  the project's `playwright.ps1`), so the download stays out of the launch
-  timeout, and set `E2E_SKIP_BROWSER_INSTALL=1` on the test step. Cache
-  `~/.cache/ms-playwright` (the Linux path), keyed on the project files that
-  pin the Playwright version.
-- Let `app.command` start the app (topic `setup`), or start it before
-  `dotnet test`.
-- Pass the provider's API key from the CI secrets, and commit `.e2e/cache/` so
-  recorded steps replay with no model call. Subscriptions are for local runs.
+  a job per platform the targets run on; a job that runs one target sets
+  `E2E_TARGET`. It leaves existing pipeline files alone.
+- Install the browser in its own step (`e2e install --with-deps chromium`) so
+  the download stays out of the launch timeout, and set
+  `E2E_SKIP_BROWSER_INSTALL=1` on the test step.
+- Let `app.command` start the app (topic `setup`), pass the provider's API key
+  from the CI secrets, and commit `.e2e/cache/` so recorded steps replay with
+  no model call. Subscriptions are for local runs.
 - Upload `.e2e/report.json` and `.e2e/results/` so a test that passed on retry
-  keeps its evidence. The generated jobs also write `.e2e/junit.xml` with
-  `JunitXml.TestLogger` (not for TUnit, nor for a project with central package
-  versions, which init leaves unchanged).
+  keeps its evidence.
 
 Full reference: integrations/github.mdx, integrations/gitlab.mdx, coding-agents.mdx.
 
 ## Test filters
 
-- `E2E_LAST_FAILED=1` (or `true`), or `protected virtual bool LastFailed` on
-  the run fixture, reruns only the tests the last run did not pass; the rest
-  skip with `did not fail in the last run`. No previous `report.json` is
-  `NO_LAST_RUN`. The evidence of the failed attempt stays: the rerun files its
-  attempts under `results/<test>/rerun-<n>/`.
-- Filters leave out the tests a pull request cannot affect. Give the run fixture
-  (`E2ERunFixture`) a `Filters` override, and optionally `ChangedSince`
-  (unset: `E2E_CHANGED_SINCE`, for example
-  `E2E_CHANGED_SINCE=origin/main dotnet test`). NUnit: a `[SetUpFixture]`
-  outside any namespace. xUnit v3: derive it (not sealed) and register it with
+- `E2E_LAST_FAILED=1` (or `true`), or `protected virtual bool LastFailed` on the
+  run fixture, reruns only the tests the last run did not pass; the rest skip
+  with `did not fail in the last run`. No previous `report.json` is
+  `NO_LAST_RUN`.
+- Filters leave out the tests a pull request cannot affect: override `Filters`
+  (and optionally `ChangedSince`, else `E2E_CHANGED_SINCE`) on the run fixture,
+  `E2ERunFixture`. NUnit: a `[SetUpFixture]` outside any namespace. xUnit v3:
+  derive it (not sealed) and register it with
   `[assembly: AssemblyFixture(typeof(...))]`. TUnit: a public derived class with
   a public parameterless constructor, nothing to register. With no base ref no
   filter runs.
 - `Filter.DecisionFilter(new DecisionFilterOptions { Model = ... })` from
-  `E2E.Decision` asks a decision model that answers `boolean` questions. It runs
-  every test on a change to the config, an `e2e.config.*` file, or a lockfile,
-  or when the diff is over 60 kB. `ModelId` (a string) is refused at config load
-  as `INVALID_CONFIG`.
+  `E2E.Decision` needs a decision model that answers `boolean` questions;
+  `ModelId` (a string) is refused at config load as `INVALID_CONFIG`.
 - A test's `File` is a guess from the layout (`<TypeName>.cs` in folders that
-  follow the namespace): it is wrong when a class lives in a file of another
-  name or shares a file.
+  follow the namespace): wrong when a class lives in a file of another name.
 
 Full reference: docs/test-filters.mdx, docs/decision-models.mdx.

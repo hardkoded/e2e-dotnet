@@ -46,33 +46,29 @@ combined with 3 (precedence 130, 4, 3, 2, 1, 0), and the findings stay.
 
 ## What a run does
 
-1. Opens the app: the target's URL, or on a device the pinned app, launched
-   fresh. Explore installs no build, so a local device target needs
-   `app.bundleId`; an `appPath` alone leaves nothing to launch.
-2. Plans one step: a structured model call (`ExtractAsync`) answers with a
-   title and a charter for one flow, or decides the goal is covered.
-3. Runs the charter as an `ActAsync` step with the agent's project tools plus
-   `report_finding` (title, `issue` or `warning`, severity 1 to 5, expected,
-   actual, reproduction steps).
-4. Repeats until the planner finishes, the step limit, the clock, or three
-   failed or blocked steps in a row that reported nothing; then asks for a
-   closing assessment.
-
-A failed step does not end the run: only reported issues fail the verdict. A
-run whose charters were all blocked stays blocked. A step that hits its action
-or time budget counts as neither.
+It opens the app (the target's URL, or on a device the pinned app, launched
+fresh: explore installs no build, so a local device target needs
+`app.bundleId`; an `appPath` alone leaves nothing to launch). A structured
+model call (`ExtractAsync`) plans one flow as a charter, or decides the goal is
+covered. The charter runs as an `ActAsync` step with the agent's project tools
+plus `report_finding` (title, `issue` or `warning`, severity 1 to 5, expected,
+actual, reproduction steps). This repeats until the planner finishes, the step
+limit, the clock, or three failed or blocked steps in a row that reported
+nothing; then it asks for a closing assessment. A failed step does not end the
+run: only reported issues fail the verdict. A run whose charters were all
+blocked stays blocked. A step that hits its action or time budget counts as
+neither.
 
 ## Run one
 
 `Explore.ExploreAsync(new ExploreOptions { Goal = ..., MaxSteps = 4 })` returns
-an `ExploreOutcome`; iterate `outcome.Explore.Findings`. It finds the nearest
+an `ExploreOutcome`; read `outcome.Explore.Findings`. It finds the nearest
 `e2e.config.json` from `Cwd` (or reads `ConfigPath`), drives a `WebEngine`
 unless `Engine` names another, and runs as the config's `default` agent, or the
 one `Agent` names. An unknown agent or target, a goal over 2000 characters, a
 budget out of range, and an agent with no model throw before anything starts.
-`Agents` gives agents in code, by name, over the config's: a model of your own
-or a project tool is set there, since `e2e.config.json` names only a provider
-and a model id.
+Set a model of your own or a project tool through `Agents`, in code:
+`e2e.config.json` names only a provider and a model id.
 
 Full reference: reference/runner.mdx, api/E2E/ExploreOptions.md.
 
@@ -184,11 +180,9 @@ Full reference: docs/explore.mdx.
 
 ## Writing a good goal
 
-Name the flow and the user's goal, for example, "Explore checkout as a
-first-time buyer and check that totals match the cart." Include boundaries when
-needed, such as "stop before placing the order." Without a goal,
-`Explore.DefaultGoal` is used. A secret value the goal spells out is redacted
-before it reaches a title, a file name, the record, or a model.
+Name the flow and the user's goal, with boundaries when needed ("stop before
+placing the order"). A secret value the goal spells out is redacted before it
+reaches a title, a file name, the record, or a model.
 
 ## When it does not fit
 
