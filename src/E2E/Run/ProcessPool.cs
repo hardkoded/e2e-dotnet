@@ -87,9 +87,8 @@ internal sealed class SharedAppProcesses : IProcessPool
                         lock (_gate)
                         {
                             created.Settled = true;
+                            created.Abandon.Dispose();
                         }
-
-                        created.Abandon.Dispose();
                     },
                     CancellationToken.None,
                     TaskContinuationOptions.ExecuteSynchronously,
@@ -130,15 +129,9 @@ internal sealed class SharedAppProcesses : IProcessPool
                     // A start that completes despite the cancel has nobody left to stop it: it stops here.
                     abandoned = TrackAbandoned(key, shared.Started);
                 }
-            }
 
-            try
-            {
+                // Not settled yet, so the source is not disposed: the start gets its cancel.
                 shared.Abandon.Cancel();
-            }
-            catch (ObjectDisposedException)
-            {
-                // The start settled in the meantime: it has nothing left to cancel.
             }
         }
 
@@ -250,14 +243,8 @@ internal sealed class SharedAppProcesses : IProcessPool
 
     private static async Task Quietly(Task task)
     {
-        try
-        {
-            await task.ConfigureAwait(false);
-        }
-        catch
-        {
-            // A failed stop was reported to its own caller.
-        }
+        // A failed stop was reported to its own caller.
+        await task.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
     private async Task<IAppProcesses> StartAfterAsync(

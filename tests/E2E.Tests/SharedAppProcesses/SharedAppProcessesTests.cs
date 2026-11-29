@@ -320,22 +320,17 @@ public sealed class SharedAppProcessesTests : IAsyncLifetime
         );
         using var releaseTimer = new Timer(_ => stopGate.TrySetResult(), null, 150, Timeout.Infinite);
 
-        try
+        // The cancelled path waited for the abandoned stop, so it throws; a start that won the race hands the hold back to stop.
+        var failure = await Record.ExceptionAsync(async () =>
         {
             var proc = await pending;
             if (cancel.IsCancellationRequested)
             {
                 await proc.StopAsync(_ => { });
             }
-        }
-        catch (OperationCanceledException)
-        {
-            // Cancelled path waited for the abandoned stop.
-        }
-        finally
-        {
-            stopGate.TrySetResult();
-        }
+        });
+        stopGate.TrySetResult();
+        Assert.True(failure is null or OperationCanceledException);
 
         Assert.True(stopFinished);
         Assert.Equal(1, stopCalls);
