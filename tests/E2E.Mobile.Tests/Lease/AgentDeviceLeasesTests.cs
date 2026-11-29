@@ -635,22 +635,39 @@ public sealed class AgentDeviceLeasesTests : IDisposable
             var lease = await provider.AcquireAsync(Request(slot: slot++), Allocation(), CancellationToken.None);
             using var budgetSource = new CancellationTokenSource(budget, _time);
             var daemonExited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releaseCalled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             if (budget > TimeSpan.FromSeconds(15))
             {
-                _host.NextReleases.Enqueue(HangUntilAborted(() => { }));
+                _host.NextReleases.Enqueue(HangUntilAborted(() => releaseCalled.TrySetResult()));
+            }
+            else
+            {
+                releaseCalled.SetResult();
             }
 
+            var stopStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             _host.NextStops.Enqueue(
                 async (_, _) =>
                 {
                     var token = _host.Stops[^1].Token;
-                    await Task.Delay(stopDuration, _time, token);
+
+                    // The delay is registered on the fake clock right after this signal, before the test moves the clock on.
+                    var delay = Task.Delay(stopDuration, _time, token);
+                    stopStarted.TrySetResult();
+                    await delay;
                     daemonExited.TrySetResult();
                 }
             );
 
             var pendingSlowStop = provider.ReleaseAsync(lease, WithTimeout(budget), budgetSource.Token);
-            await AdvanceAsync(budget - TimeSpan.FromMilliseconds(1));
+
+            // The stop starts at once, or, with a hung RPC release, when the RPC's share of the budget (5 s of 20 s) is spent. Under load
+            // the stop trails the clock, and a delay registered after the last advance never fires, so the clock waits for it.
+            await releaseCalled.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            var stopStartsAt = budget > TimeSpan.FromSeconds(15) ? TimeSpan.FromSeconds(5) : TimeSpan.Zero;
+            await AdvanceAsync(stopStartsAt);
+            await stopStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            await AdvanceAsync(budget - stopStartsAt - TimeSpan.FromMilliseconds(1));
 
             // The continuation of the fake-clock delay runs on the pool: under load it can trail the last advance, so the exit is awaited, bounded.
             await daemonExited.Task.WaitAsync(TimeSpan.FromSeconds(30));
