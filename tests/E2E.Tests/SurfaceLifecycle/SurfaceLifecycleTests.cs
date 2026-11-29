@@ -72,7 +72,10 @@ public sealed class SurfaceLifecycleTests
         }
 
         await Task.Yield();
-        var expected = stage == "focus" ? [] : stage == "select-all" ? new[] { "ControlOrMeta+A" } : ["ControlOrMeta+A", "Delete"];
+        var expected =
+            stage == "focus" ? []
+            : stage == "select-all" ? new[] { "ControlOrMeta+A" }
+            : ["ControlOrMeta+A", "Delete"];
         Assert.Equal(expected, world.Pressed);
         Assert.Empty(world.Typed);
     }
@@ -112,7 +115,10 @@ public sealed class SurfaceLifecycleTests
         var paused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         world.PauseCdpSessionOnce(entered, paused);
         using var cancel = new CancellationTokenSource();
-        var operation = OperationContext.Test with { Timeout = ending == "past its deadline" ? TimeSpan.FromMilliseconds(50) : null };
+        var operation = OperationContext.Test with
+        {
+            Timeout = ending == "past its deadline" ? TimeSpan.FromMilliseconds(50) : null,
+        };
         var pending = world.Session.PressAsync("é", operation, cancel.Token);
         try
         {
