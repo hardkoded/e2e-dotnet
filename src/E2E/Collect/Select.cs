@@ -173,7 +173,7 @@ internal static class Selector
         var targets = SelectTargets(config.Targets, filters.TargetIds);
 
         // Focus is decided among the tests positionals selected: a `.only` left in a file the run did not name neither runs nor silences the named files.
-        var focused = collection.Tests.Where(test => test.Mode == TestMode.Only && test.Selected).ToList();
+        var focused = collection.Tests.Where(test => test.Focused && test.Selected).ToList();
         if (focused.Count > 0 && config.Ci)
         {
             throw new ConfigurationException(
@@ -561,7 +561,7 @@ internal static class Selector
                 return Filtered(selectedFiles.Contains(test.File) ? FilteredReason.Line : FilteredReason.File);
             }
 
-            if (focused.Count > 0 && test.Mode != TestMode.Only)
+            if (focused.Count > 0 && !test.Focused)
             {
                 return Filtered(FilteredReason.Focus);
             }

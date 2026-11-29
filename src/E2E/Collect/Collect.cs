@@ -11,13 +11,12 @@ internal enum TestKind
     Setup,
 }
 
-/// <summary>How a test was declared (upstream's <c>TestMode</c>, <c>collect/registry.ts</c>): plainly, skipped, skipped as <c>fixme</c>, or <c>.only</c>.</summary>
+/// <summary>How a test was declared (upstream's <c>TestMode</c>, <c>collect/registry.ts</c>): plainly, skipped, or skipped as <c>fixme</c>. Focus is separate (<see cref="CollectedTest.Focused"/>).</summary>
 internal enum TestMode
 {
     Normal,
     Skip,
     Fixme,
-    Only,
 }
 
 /// <summary>A <c>describe</c> group; the selection reads its title to name a serial group (upstream's <c>GroupNode</c>, <c>collect/registry.ts</c>, which also holds the group's options and parent).</summary>
@@ -53,6 +52,9 @@ internal sealed record CollectedTest
     public string? SerialId { get; init; }
 
     public TestMode Mode { get; init; } = TestMode.Normal;
+
+    /// <summary>Whether <c>.only</c> focuses this test (upstream's <c>focused</c>); a focused test in the run filters every unfocused one. A skipped test stays focused.</summary>
+    public bool Focused { get; init; }
 
     /// <summary>Outermost serial group, when the test is a serial-group member.</summary>
     public GroupNode? SerialRoot { get; init; }
