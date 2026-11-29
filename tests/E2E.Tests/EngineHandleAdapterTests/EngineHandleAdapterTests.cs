@@ -101,4 +101,24 @@ public sealed class EngineHandleAdapterTests
             await handle.EndAttempt!(new EngineCleanupContext(CancellationToken.None, TimeSpan.FromSeconds(5)));
         }
     }
+
+    [Fact]
+    public void Carries_the_pointer_actions_a_web_engine_declares()
+    {
+        var handle = E2E.Engine.EngineHandleAdapter.ToHandle(new WebEngine(headless: true));
+
+        Assert.NotNull(handle.PerformAt);
+        Assert.Equal(EngineActionKinds.Pointer, handle.PointerActions);
+        Assert.Null(handle.Keyboard!.Dismiss);
+    }
+
+    [Fact]
+    public void Declares_no_pointer_actions_or_dismissal_for_an_engine_without_them()
+    {
+        var handle = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(new DocumentWorld()));
+
+        Assert.Null(handle.PerformAt);
+        Assert.Null(handle.PointerActions);
+        Assert.Null(handle.Keyboard?.Dismiss);
+    }
 }

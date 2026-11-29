@@ -10,7 +10,7 @@ namespace E2E.Engine;
 /// <summary>
 /// .NET-only (#2410): expresses an in-tree <see cref="IEngine"/> as an <see cref="EngineHandle"/>, so
 /// <see cref="EngineSessions.CreateEngineSession(EngineSessionOptions)"/> has an input before #2341 defines the engines as handles. Upstream's engines
-/// are handles; this adapter is removed with <see cref="IEngine"/>. The handle serves one attempt at a time, as one worker does. Not carried yet: the pointer actions and the keyboard dismissal, which an <see cref="IEngine"/> declares per session and a handle declares up front (#2341). Each node an
+/// are handles; this adapter is removed with <see cref="IEngine"/>. The handle serves one attempt at a time, as one worker does. The pointer actions and the keyboard dismissal an <see cref="IEngineSession"/> declares per session are declared on the <see cref="IEngine"/> up front (<see cref="IEngine.PointerActionKinds"/>, <see cref="IEngine.CanDismissKeyboard"/>), as a handle declares them. Each node an
 /// observation or a locate returns is minted a <see cref="NodeRef"/> whose id is the engine's own <see cref="SemanticNode.Ref"/>, and the
 /// adapter keeps the nodes by id so a <c>Perform</c> or <c>ReadStyle</c> on a ref reaches the engine with the node it minted. A locator an
 /// engine does not resolve itself is resolved over its observation, so every handle has <c>Locate</c>, as upstream's engines do.
@@ -26,6 +26,7 @@ public static class EngineHandleAdapter
         ArgumentNullException.ThrowIfNull(engine);
         var holder = new AttemptHolder(engine, app);
         var capabilities = engine.Capabilities;
+        var pointerActions = engine.PointerActionKinds.ToArray();
         var spec = new EngineSpec
         {
             Name = engine.Name,
@@ -49,9 +50,14 @@ public static class EngineHandleAdapter
             ViewportIntersection = capabilities.HasFlag(EngineCapabilities.ViewportIntersection)
                 ? holder.ViewportIntersectionAsync
                 : null,
+            PerformAt = pointerActions.Length == 0 ? null : holder.PerformAtAsync,
+            PointerActions = pointerActions.Length == 0 ? null : pointerActions,
             Keyboard = capabilities.HasFlag(EngineCapabilities.Keyboard)
                 ? new EngineKeyboardSpec
                 {
+                    Dismiss = engine.CanDismissKeyboard
+                        ? op => holder.Require().DismissKeyboardAsync(op, op.Signal)
+                        : null,
                     Type = (text, replace, op) => holder.Require().TypeTextAsync(text, replace, op, op.Signal),
                     Press = (key, op) => holder.Require().PressAsync(key, op, op.Signal),
                 }
@@ -323,6 +329,9 @@ public static class EngineHandleAdapter
 
             return session.PerformAsync(Node(reference), action, operation, operation.Signal);
         }
+
+        internal Task PerformAtAsync(Point point, PointerAction action, OperationContext operation) =>
+            Require().PerformAtAsync(point, action, operation, operation.Signal);
 
         internal Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(
             NodeRef reference,
