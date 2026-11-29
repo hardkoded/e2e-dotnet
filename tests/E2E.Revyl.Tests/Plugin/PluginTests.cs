@@ -27,15 +27,15 @@ public sealed class PluginTests : IDisposable
 
         await new AgentDevicePlugin("@agent-device/revyl").PrepareHomeAsync(home, CancellationToken.None);
 
-        var start = new ProcessStartInfo(OperatingSystem.IsWindows() ? "npx.cmd" : "npx")
+        // The resolved path the daemon is started with: a bare npx.cmd fails under dotnet test on Windows.
+        var (program, launcherArguments) = AgentDeviceDaemon.Launcher();
+        var start = new ProcessStartInfo(program)
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
         };
-        foreach (
-            var argument in new[] { "--yes", $"agent-device@{AgentDeviceVersion.Pinned}", "plugins", "list", "--json" }
-        )
+        foreach (var argument in launcherArguments.Concat(["plugins", "list", "--json"]))
         {
             start.ArgumentList.Add(argument);
         }

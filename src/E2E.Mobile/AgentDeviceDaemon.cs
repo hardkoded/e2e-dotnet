@@ -428,7 +428,7 @@ public static partial class AgentDeviceDaemon
     }
 
     /// <summary>The command that runs agent-device: the binary <see cref="BinaryVariable"/> names under node, else the pinned release through npx.</summary>
-    private static (string Program, string[] Arguments) Launcher() =>
+    internal static (string Program, string[] Arguments) Launcher() =>
         Environment.GetEnvironmentVariable(BinaryVariable) is { Length: > 0 } binary
             ? (ResolveProgram(OperatingSystem.IsWindows() ? "node.exe" : "node"), [binary])
             : (
