@@ -697,6 +697,57 @@ public sealed class E2EMcpTests : IClassFixture<E2EMcpTests.Served>
     }
 
     [Fact]
+    public async Task Partial_Reads_the_device_option_of_a_session_opened_with_no_config_as_a_factory_call_of_a_provider_the_port_ships()
+    {
+        using var bare = new FixtureProject(new Dictionary<string, string>());
+        await using var other = await ServedCli.StartAsync(bare.Directory);
+
+        static Dictionary<string, object?> Engine(string platform, object? device) =>
+            new()
+            {
+                ["package"] = platform == "web" ? "@e2e-dev/web" : "@e2e-dev/mobile",
+                ["options"] = new Dictionary<string, object?> { ["platform"] = platform, ["device"] = device },
+            };
+
+        static Dictionary<string, object?> Call(string package, Dictionary<string, object?>? options = null) =>
+            new() { ["package"] = package, ["options"] = options };
+
+        var app = new Dictionary<string, object?> { ["bundleId"] = "com.example.greeter" };
+
+        var unknown = await other.InvokeAsync(
+            "open_session",
+            new() { ["engine"] = Engine("ios", Call("@e2e-dev/nowhere")), ["app"] = app }
+        );
+        Assert.True(unknown.IsError);
+        Assert.Contains("is not one of the port's device providers: @e2e-dev/limrun, @e2e-dev/devflow", unknown.Text);
+
+        var options = await other.InvokeAsync(
+            "open_session",
+            new()
+            {
+                ["engine"] = Engine(
+                    "ios",
+                    Call("@e2e-dev/limrun", new Dictionary<string, object?> { ["apiKey"] = "x" })
+                ),
+                ["app"] = app,
+            }
+        );
+        Assert.True(options.IsError);
+        Assert.Contains("device options are not supported", options.Text);
+
+        var web = await other.InvokeAsync(
+            "open_session",
+            new()
+            {
+                ["engine"] = Engine("web", Call("@e2e-dev/limrun")),
+                ["app"] = new Dictionary<string, object?> { ["url"] = _served.App.Url },
+            }
+        );
+        Assert.True(web.IsError);
+        Assert.Contains("only a mobile engine (ios or android) takes", web.Text);
+    }
+
+    [Fact]
     public async Task Kept_stdout_for_the_protocol_the_servers_diagnostics_landed_on_stderr()
     {
         await _served.InvokeAsync("tools");

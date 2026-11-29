@@ -60,8 +60,10 @@ engine instead: `open_session {engine: "@e2e-dev/web", app: {url: "http://localh
 or `{engine: {package: "@e2e-dev/mobile", options: {platform: "ios"}}, app: {bundleId: "<app>"}}`.
 The port has no package loader, so `engine` names a built-in engine:
 `@e2e-dev/web`, `@e2e-dev/mobile` (`options.platform` `ios` or `android`), or
-`@e2e-dev/desktop` (`options.platform` `windows` or `macos`); any other
-package, export, or option is `INVALID_ARGUMENT`. `app` takes any key of a
+`@e2e-dev/desktop` (`options.platform` `windows` or `macos`). A mobile engine's
+`options.device` is a factory call that names a hosted device provider the port
+ships, `{package: "@e2e-dev/limrun"}` or `{package: "@e2e-dev/devflow"}`; they
+take no options. Any other package, export, or option is `INVALID_ARGUMENT`. `app` takes any key of a
 config target's `app`. That session has no credentials, secrets, or project
 tools; `engine` excludes `target`, `config`, and `test` and is refused where a
 config file exists. `dotnet test` and `open_session {test}` still need a

@@ -19,6 +19,10 @@ internal static class DeviceTargets
     /// <summary>Builds the engine of <paramref name="target"/>. A hosted device is leased when the session opens, not here.</summary>
     public static MobileEngine Create(TargetConfig target) => Create(target, Environment.GetEnvironmentVariable);
 
+    /// <summary>Builds the engine of <paramref name="target"/> on the hosted provider <paramref name="provider"/> names (<c>open_session</c>'s <c>engine.options.device</c>), whatever <c>E2E_MOBILE_PROVIDER</c> says.</summary>
+    public static MobileEngine Create(TargetConfig target, string provider) =>
+        Create(target, name => name == "E2E_MOBILE_PROVIDER" ? provider : Environment.GetEnvironmentVariable(name));
+
     internal static MobileEngine Create(TargetConfig target, Func<string, string?> environment) =>
         MobileTargetEngine.Create(target, environment, name => Provider(name, environment));
 

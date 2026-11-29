@@ -79,6 +79,9 @@ internal sealed class SessionHostOptions
         (target, headed) =>
             TargetEngines.Create(target, !headed, DeviceTargets.Create, WindowsTargets.Create, MacosTargets.Create);
 
+    /// <summary>Creates the device engine of a session whose <c>engine.options.device</c> names a hosted provider (<c>limrun</c> or <c>devflow</c>).</summary>
+    public Func<TargetConfig, string, IEngine> CreateDeviceEngine { get; init; } = DeviceTargets.Create;
+
     /// <summary>The credentials of the hosted device services the session may lease from, redacted wherever the server returns or logs text.</summary>
     public Func<IReadOnlyList<Secret>> Credentials { get; init; } = DeviceTargets.Credentials;
 
@@ -507,7 +510,10 @@ internal sealed class SessionHost : IDisposable
             // A test that never started a session (its beforeAll failed) leaves none: the session opens on the app as a fresh one does.
             if (attempt is null)
             {
-                engine = _options.CreateEngine(target, headed);
+                engine =
+                    source.Engine is { } named && Config.DeviceProviderOf(named.Engine) is { } device
+                        ? _options.CreateDeviceEngine(target, device)
+                        : _options.CreateEngine(target, headed);
                 if (engine.Capabilities.HasFlag(EngineCapabilities.PinnedApp))
                 {
                     _sessions.ClaimEngine(id, target.Name);
