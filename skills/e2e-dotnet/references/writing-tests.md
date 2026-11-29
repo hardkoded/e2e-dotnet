@@ -372,7 +372,7 @@ misconfigured target into a green skip.
   sets `visibility: visible` under a hidden parent is visible, and a
   `display: contents` element is visible when something under it is. An
   `aria-hidden` node that paints is visible, as upstream, but the tree leaves
-  it out, so role queries and the agent never see it. Everything inside a hidden `<iframe>` is hidden too, cross-origin frames
+  it out, so role queries and the agent never see it. On a device or a desktop app a role query skips every node the engine marks hidden, which can include one scrolled out of view (see Visibility in `mobile.md` and `macos.md`); `GetByText` and `GetByTestId` still match it. Everything inside a hidden `<iframe>` is hidden too, cross-origin frames
   included. Unlike upstream, a box with no size reads as visible.
 - On the web a `contenteditable` editing host, the root a TipTap, ProseMirror,
   Lexical, or Slate editor renders into, is a `textbox` for the agent. Its value is its text as rendered, spaces and newlines kept, so
