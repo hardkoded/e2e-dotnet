@@ -35,9 +35,9 @@ public sealed partial class DesktopEngine : IEngine<DesktopFixtures>, IDoctorEng
     ];
 
     /// <summary>What physical input adds: a double click and the pointer over a control, which need the real pointer, and taps at a point.</summary>
-    private static readonly string[] HeadedActions = [.. Actions, "doubleTap", "hover"];
+    private static readonly string[] PhysicalActions = [.. Actions, "doubleTap", "hover"];
 
-    private static readonly string[] HeadedPointerActions = ["tap", "doubleTap", "secondaryTap", "hover"];
+    private static readonly string[] PhysicalPointerActions = ["tap", "doubleTap", "secondaryTap", "hover"];
 
     private readonly Func<IDesktopDriver>? _loadDriver;
     private readonly List<DesktopSession> _sessions = [];
@@ -97,10 +97,10 @@ public sealed partial class DesktopEngine : IEngine<DesktopFixtures>, IDoctorEng
     bool IEngine.LaunchArgumentValues => true;
 
     /// <summary>The locator action kinds this engine declares. Upstream's <c>actions</c>.</summary>
-    public IReadOnlyCollection<string> ActionKinds => Options.Headed ? HeadedActions : Actions;
+    public IReadOnlyCollection<string> ActionKinds => Options.PhysicalInput ? PhysicalActions : Actions;
 
-    /// <summary>The pointer action kinds this engine declares: only with <c>Headed</c>. Upstream's <c>pointerActions</c>.</summary>
-    public IReadOnlyCollection<string> PointerActionKinds => Options.Headed ? HeadedPointerActions : [];
+    /// <summary>The pointer action kinds this engine declares: only with <c>PhysicalInput</c>. Upstream's <c>pointerActions</c>.</summary>
+    public IReadOnlyCollection<string> PointerActionKinds => Options.PhysicalInput ? PhysicalPointerActions : [];
 
     /// <summary>
     /// A desktop target launches an app: <c>bundleId</c> names an installed one (a bundle id or an app name), or <c>appPath</c> names a built

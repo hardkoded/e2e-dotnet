@@ -14,7 +14,7 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
     private static readonly LaunchOptions Headed = new()
     {
         Observe = false,
-        Options = new DesktopOptions { Headed = true },
+        Options = new DesktopOptions { PhysicalInput = true },
     };
 
     private static List<SemanticNode> Every(SemanticNode node) => [node, .. node.Children.SelectMany(Every)];
@@ -99,7 +99,7 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
     {
         var (surface, fake, byTestId) = await Launched(
             [],
-            new LaunchOptions { Options = new DesktopOptions { Headed = true } }
+            new LaunchOptions { Options = new DesktopOptions { PhysicalInput = true } }
         );
         var signIn = byTestId("sign-in");
         LocatorAction[] kinds =

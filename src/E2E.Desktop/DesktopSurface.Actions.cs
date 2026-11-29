@@ -118,7 +118,7 @@ internal sealed partial class DesktopSurface
                 await RefCommandAsync("rightClick", binding, operation).ConfigureAwait(false);
                 break;
             case LocatorAction.DoubleTap:
-                // A double click needs the real pointer; declared with `headed` alone. A node with no ref (a plain view, text) takes it at its center.
+                // A double click needs the real pointer; declared with `physicalInput` alone. A node with no ref (a plain view, text) takes it at its center.
                 if (binding.Ref is null)
                 {
                     await PointAtNodeAsync(binding, "doubleTap", operation).ConfigureAwait(false);
@@ -190,9 +190,9 @@ internal sealed partial class DesktopSurface
                     throw DesktopDriverCalls.Translate(cause, "press", false);
                 }
 
-                // With `headed` the key goes through the real keyboard to the window in front: the control's window comes forward first, so a control in a
-                // window useWindow() picked while another held the keyboard can take focus. The checks below still run before the key.
-                if (Options.Headed && _pid is { } pid)
+                // With `physicalInput` the key goes through the real keyboard to the window in front: the control's window comes forward first, so a control in a
+                // window a test made active while another held the keyboard can take focus. The checks below still run before the key.
+                if (Options.PhysicalInput && _pid is { } pid)
                 {
                     var focusId = RequireDriver().InputId();
                     try
@@ -220,7 +220,7 @@ internal sealed partial class DesktopSurface
                 try
                 {
                     // The key goes to the process, which hands it to its key window: with another window that could be it, the control's must be the one
-                    // shown focused. A window on another Space, which the window list shows as not visible, is still the control's: with `headed` the press
+                    // shown focused. A window on another Space, which the window list shows as not visible, is still the control's: with `physicalInput` the press
                     // brings it forward.
                     var windows = await OwnWindowsAsync(operation).ConfigureAwait(false);
                     var home = windows.FirstOrDefault(candidate => candidate.Id == window)
@@ -557,7 +557,7 @@ internal sealed partial class DesktopSurface
         await PointerAtAsync(center, kind, operation, content: kind == "doubleTap").ConfigureAwait(false);
     }
 
-    /// <summary>Physical pointer input at a point in the window: only with <c>headed</c>, and only then declared. Upstream's <c>performAt</c>.</summary>
+    /// <summary>Physical pointer input at a point in the window: only with <c>physicalInput</c>, and only then declared. Upstream's <c>performAt</c>.</summary>
     public Task PerformAtAsync(Point point, PointerAction action, DesktopOperation context)
     {
         ArgumentNullException.ThrowIfNull(action);
@@ -733,9 +733,9 @@ internal sealed partial class DesktopSurface
             );
         }
 
-        // Keystrokes, so the app's key handlers run; with `headed` they go through the real keyboard.
+        // Keystrokes, so the app's key handlers run; with `physicalInput` they go through the real keyboard.
         Task Type() =>
-            TryRefAsync("type", focused, operation, new ActExtras { Value = text, Physical = Options.Headed });
+            TryRefAsync("type", focused, operation, new ActExtras { Value = text, Physical = Options.PhysicalInput });
         if (replace)
         {
             // Cleared as on a keyboard, select all and then delete: the app's key handlers see the delete, and a field that takes keys but refuses
@@ -743,9 +743,7 @@ internal sealed partial class DesktopSurface
             var window = focused.WindowId ?? (await OwnWindowAsync(operation).ConfigureAwait(false))?.Id;
             if (window is null)
             {
-                throw _chosenWindow is null
-                    ? InvalidState("the app is not running; open it with app.open()")
-                    : ChosenClosed();
+                throw InvalidState("the app is not running; open it with app.open()");
             }
 
             await SelectAllAsync(focused, window, operation).ConfigureAwait(false);
@@ -792,7 +790,7 @@ internal sealed partial class DesktopSurface
     /// <summary>
     /// Selects all the text of the focused field. Through accessibility first: Cmd+A sent to an app in the background goes to its menu bar, not the
     /// field, and selects nothing, so the delete after it would remove one character. A field whose selection cannot be set gets the key only with
-    /// <c>headed</c>, through the real keyboard; without it, nothing is sent.
+    /// <c>physicalInput</c>, through the real keyboard; without it, nothing is sent.
     /// </summary>
     private async Task SelectAllAsync(NodeBinding focused, string window, DesktopOperation operation)
     {
@@ -807,10 +805,10 @@ internal sealed partial class DesktopSurface
                 throw DesktopDriverCalls.Translate(cause, "select all", true);
             }
 
-            if (!Options.Headed)
+            if (!Options.PhysicalInput)
             {
                 throw NotActionable(
-                    "the focused field's text cannot be selected through accessibility, and Cmd+A sent to an app in the background selects nothing; use fill(), or run headed"
+                    "the focused field's text cannot be selected through accessibility, and Cmd+A sent to an app in the background selects nothing; use fill(), or set desktop({ physicalInput: true })"
                 );
             }
 
@@ -824,9 +822,7 @@ internal sealed partial class DesktopSurface
         var operation = context.WithDeadline();
         var combo = DesktopKeys.ToCombo(key);
         var window = await OwnWindowAsync(operation).ConfigureAwait(false)
-            ?? throw (
-                _chosenWindow is null ? InvalidState("the app is not running; open it with app.open()") : ChosenClosed()
-            );
+            ?? throw InvalidState("the app is not running; open it with app.open()");
         await SendKeyAsync(combo, window.Id, $"press {key}", operation, null).ConfigureAwait(false);
         // As after every other agent action: the app reacts to the key before the agent reads the screen again.
         await SettleAsync(operation).ConfigureAwait(false);
@@ -834,8 +830,8 @@ internal sealed partial class DesktopSurface
 
     /// <summary>
     /// Sends one key combo to the launched process's window; with <paramref name="focusedRef"/>, only while that control still holds the app's
-    /// focus, checked by the driver right before the key goes. Without <c>headed</c> the key goes into the process's event queue, which hands it to
-    /// its key window, so the driver sends it only while the window named is that one. With <c>headed</c>, the driver brings the window forward and
+    /// focus, checked by the driver right before the key goes. Without <c>physicalInput</c> the key goes into the process's event queue, which hands it to
+    /// its key window, so the driver sends it only while the window named is that one. With <c>physicalInput</c>, the driver brings the window forward and
     /// presses the key on the real keyboard.
     /// </summary>
     private async Task SendKeyAsync(
@@ -847,7 +843,7 @@ internal sealed partial class DesktopSurface
     )
     {
         var pid = _pid ?? throw InvalidState("the app is not running; open it with app.open()");
-        var physical = Options.Headed;
+        var physical = Options.PhysicalInput;
         // As for `TryRefAsync`: a key still unsent once the call is given up is never sent.
         var inputId = RequireDriver().InputId();
         try

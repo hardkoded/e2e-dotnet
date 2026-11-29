@@ -27,6 +27,7 @@ public sealed class LoadNativeDriverTests
         "PressAsync",
         "CheckComboAsync",
         "FocusWindowAsync",
+        "CloseWindowAsync",
         "PointerAsync",
         "ScreenshotAsync",
     ];

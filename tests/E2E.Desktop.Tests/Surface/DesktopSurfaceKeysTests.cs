@@ -89,11 +89,11 @@ public sealed class DesktopSurfaceKeysTests : SurfaceTestBase
     }
 
     [Fact]
-    public async Task Presses_keys_through_the_real_keyboard_with_headed()
+    public async Task Presses_keys_through_the_real_keyboard_with_physicalInput()
     {
         var (surface, fake, _) = await Launched(
             [],
-            new LaunchOptions { Options = new DesktopOptions { Headed = true } }
+            new LaunchOptions { Options = new DesktopOptions { PhysicalInput = true } }
         );
         await surface.PressKeyAsync("Enter", Operation());
         var press = LastPress(fake);
@@ -144,11 +144,11 @@ public sealed class DesktopSurfaceKeysTests : SurfaceTestBase
     }
 
     [Fact]
-    public async Task Brings_a_controls_window_forward_before_it_focuses_the_control_for_a_headed_press()
+    public async Task Brings_a_controls_window_forward_before_it_focuses_the_control_for_a_physical_press()
     {
         var (surface, fake, byTestId) = await Launched(
             new Scenario { ["snapshot"] = [Renamed("macos/appkit-form", "w-8032", "w-mine")] },
-            new LaunchOptions { Options = new DesktopOptions { Headed = true } }
+            new LaunchOptions { Options = new DesktopOptions { PhysicalInput = true } }
         );
         await surface.PerformAsync(byTestId("username"), new LocatorAction.Press("Enter"), Operation());
         // The window comes forward first, so a control in a window another held the keyboard from can take focus.
@@ -266,7 +266,7 @@ public sealed class DesktopSurfaceKeysTests : SurfaceTestBase
                     ),
                 ],
             },
-            new LaunchOptions { Options = new DesktopOptions { Headed = true } }
+            new LaunchOptions { Options = new DesktopOptions { PhysicalInput = true } }
         );
         await surface.PerformAsync(byTestId("username"), new LocatorAction.Press("Enter"), Operation());
         var press = LastPress(fake);
@@ -343,7 +343,7 @@ public sealed class DesktopSurfaceKeysTests : SurfaceTestBase
             new LaunchOptions
             {
                 Observe = false,
-                Options = new DesktopOptions { Headed = true },
+                Options = new DesktopOptions { PhysicalInput = true },
             }
         );
         var observed = await surface.ObserveAsync(Operation(), null);
@@ -481,7 +481,7 @@ public sealed class DesktopSurfaceKeysTests : SurfaceTestBase
             new LaunchOptions
             {
                 Observe = false,
-                Options = new DesktopOptions { Snapshot = DesktopSnapshotMode.Interactive, Headed = true },
+                Options = new DesktopOptions { Snapshot = DesktopSnapshotMode.Interactive, PhysicalInput = true },
             }
         );
         var before = await surface.ObserveAsync(Operation(), null);

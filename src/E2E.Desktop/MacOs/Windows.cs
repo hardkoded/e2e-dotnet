@@ -327,6 +327,31 @@ internal static unsafe class Windows
         }
     }
 
+    /// <summary>
+    /// Whether a window of <paramref name="pid"/> has left both lists <see cref="List"/> reads: the app's accessibility windows, and the window server's
+    /// windows on screen, which keeps a closing window through its animation. An app that quits with its last window, as Calculator does, took the
+    /// window with it: its accessibility then answers nothing, so the process is asked first. Upstream's <c>windows::closed</c>.
+    /// </summary>
+    public static bool Closed(int pid, uint id)
+    {
+        if (!ProcessInfo.Alive(pid))
+        {
+            return true;
+        }
+
+        bool listed;
+        try
+        {
+            listed = AxWindows(Element.Application(pid)).Any(window => window.Id == id);
+        }
+        catch (Failure failure)
+        {
+            listed = failure.Code != Codes.AppNotFound;
+        }
+
+        return !listed && !ServerWindows().Any(window => window.Pid == pid && window.Id == id && window.Onscreen);
+    }
+
     /// <summary>The accessibility element of a window of <paramref name="pid"/> by its window server id.</summary>
     public static Element Find(int pid, uint id)
     {

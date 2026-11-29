@@ -34,10 +34,10 @@ public sealed class CalculatorTests : CalculatorTest
     [Test]
     public async Task Presses_keys_into_the_apps_window()
     {
-        await Desktop.PressAsync("2");
-        await Desktop.PressAsync("Shift+=");
-        await Desktop.PressAsync("3");
-        await Desktop.PressAsync("Enter");
+        await Desktop.Keyboard.PressAsync("2");
+        await Desktop.Keyboard.PressAsync("Shift+=");
+        await Desktop.Keyboard.PressAsync("3");
+        await Desktop.Keyboard.PressAsync("Enter");
 
         Assert.That(await Desktop.WindowsAsync(), Is.Not.Empty);
     }
