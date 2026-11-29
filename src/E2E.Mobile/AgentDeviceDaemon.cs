@@ -221,6 +221,52 @@ public static partial class AgentDeviceDaemon
         return output;
     }
 
+    /// <summary>
+    /// Installs the npm provider plugin <paramref name="package"/> (<c>@agent-device/revyl@0.21.36</c>) in the agent-device home
+    /// <paramref name="home"/>, as <c>agent-device plugins add</c> does, so the daemon started with that home loads it. .NET-only:
+    /// upstream links the plugin its integration package installed, and this port has no npm install to link.
+    /// </summary>
+    internal static async Task AddPluginAsync(string home, string package, CancellationToken cancellationToken)
+    {
+        var (program, arguments) = Launcher();
+        var start = new ProcessStartInfo(program)
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        foreach (var argument in arguments.Concat(["plugins", "add", package, "--json"]))
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        // The home is the child's own, and no daemon setting of this process may select another.
+        var environment = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (System.Collections.DictionaryEntry entry in Environment.GetEnvironmentVariables())
+        {
+            if (
+                entry.Key is string key
+                && entry.Value is string value
+                && !key.StartsWith("AGENT_DEVICE_", StringComparison.Ordinal)
+            )
+            {
+                environment[key] = value;
+            }
+        }
+
+        environment["AGENT_DEVICE_HOME"] = home;
+        Isolate(start, environment);
+        var (exitCode, output, error) = await RunAsync(start, TimeSpan.FromMinutes(3), cancellationToken)
+            .ConfigureAwait(false);
+        if (exitCode != 0)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                $"Could not install the agent-device plugin {package} (exit code {exitCode}): {Excerpt(FailureOutput(output, error), environment)}"
+            );
+        }
+    }
+
     /// <summary>A child that sees exactly <paramref name="environment"/>, not this process's own variables.</summary>
     private static void Isolate(ProcessStartInfo start, IReadOnlyDictionary<string, string?> environment)
     {

@@ -1,20 +1,94 @@
 ---
 title: Revyl
-description: Run web tests in Revyl's hosted Chrome.
+description: Run mobile tests on Revyl's hosted iOS simulators and Android emulators, and web tests in Revyl's hosted Chrome.
 ---
 
-`E2E.Revyl` is a browser provider for the web engine. It ports the web part of upstream's `@e2e-dev/revyl` (`revylBrowsers()`, `docs/integrations/revyl.mdx`). `RevylBrowsers` starts a Revyl web session for each test attempt and attaches the web engine to its Chrome over CDP, so web tests use the same `App`, `Screen`, `Browser`, and `Expect` APIs as on a local browser. Upstream's mobile device provider, `revyl()`, is not ported.
+`E2E.Revyl` ports upstream's `@e2e-dev/revyl` (`docs/integrations/revyl.mdx`). `RevylDevices` (upstream's `revyl()`) is a hosted device provider for the mobile engine: it starts a Revyl device for each worker, installs your app on it, and releases the device when the run ends. `RevylBrowsers` (upstream's `revylBrowsers()`) is a browser provider for the web engine ([Run web targets in browsers](#run-web-targets-in-browsers)).
 
 ## Install and authenticate
 
 ```bash
-dotnet add package E2E.NUnit      # or E2E.XUnit.V3, E2E.TUnit
+dotnet add package E2E.Mobile.NUnit      # or E2E.Mobile.XUnit.V3, E2E.Mobile.TUnit
 dotnet add package E2E.Revyl
 ```
 
 Set `REVYL_API_KEY` in the environment that starts the tests. In CI, store it as a secret. Without it, the lease fails before any test starts. `REVYL_API_URL` reaches another Revyl backend.
 
-## Configure the engine
+The test runner needs the .NET SDK and Node 22.12 or newer: no Mac, Xcode, or Android SDK. Build your app separately, as a zipped iOS simulator `.app` or an Android `.apk`, and host it at an `https` URL Revyl can download. Each device's daemon loads agent-device's `@agent-device/revyl` plugin, which the port installs from the npm registry for each lease (upstream links the package its integration installed), so the runner needs network access to the registry.
+
+## Configure a target
+
+A test class that derives from `MobileAppTest` (see [Mobile](/get-started/mobile/)) builds its `MobileOptions` in `CreateMobileOptions(IDeviceProvider? provider)`. Set `Provider` to a `RevylDevices`. `App` is the build's `https` URL, and `Device` is a model from Revyl's catalog. To test a local build instead, leave `App` out and set the target's `App.AppPath`.
+
+```csharp
+using E2E.Mobile;
+using E2E.Revyl;
+
+var ios = new MobileOptions
+{
+    Platform = MobilePlatform.Ios,
+    Provider = new RevylDevices(
+        new RevylDevicesOptions
+        {
+            App = "https://builds.example.com/MyApp-simulator.zip",
+            Device = "iPhone 17 Pro Max",
+            OsVersion = "iOS 27.0",
+        }
+    ),
+    App = new MobileApp { BundleId = "com.example.app" },
+};
+
+var android = new MobileOptions
+{
+    Platform = MobilePlatform.Android,
+    Provider = new RevylDevices(
+        new RevylDevicesOptions { App = "https://builds.example.com/app.apk", Device = "Pixel 7" }
+    ),
+    App = new MobileApp { BundleId = "com.example.app" },
+};
+```
+
+Revyl installs `App` when it starts each device, so leave `App.AppPath` off the target. For Android, `BundleId` is the app's package name.
+
+Without `App`, each device starts with no app, and the provider uploads the target's `App.AppPath` to it and installs it there: a zipped iOS simulator `.app` or an Android `.apk`. Do not also call `Device.InstallAppAsync()` for that build, because that uploads it a second time.
+
+```csharp
+var local = new MobileOptions
+{
+    Platform = MobilePlatform.Android,
+    Provider = new RevylDevices(new RevylDevicesOptions { Device = "Pixel 7" }),
+    App = new MobileApp { AppPath = "./build/app-debug.apk", BundleId = "com.example.app" },
+};
+```
+
+A screen read on a Revyl device takes about 2.5 s (occasionally over 5 s), so raise the assertion timeout to 15 seconds. With the default 5 s, an `Expect` can time out before it even reads the screen once.
+
+| Option | Default | Purpose |
+| --- | --- | --- |
+| `App` | null, so the target's `App.AppPath` is installed | `https` URL of the build. A local path is refused, since Revyl cannot read it; use `App.AppPath` for a local build. |
+| `Device` | required | Device model as Revyl lists it, such as `iPhone 17 Pro Max` or `Pixel 7`. |
+| `OsVersion` | Revyl's default for the model | OS version as Revyl lists it, such as `iOS 27.0` or `Android 14`. |
+
+An invalid option fails at construction with `INVALID_CONFIG`.
+
+### Mobile limits
+
+- Keep the number of workers within the number of concurrent devices your Revyl plan allows.
+- A device runs from lease until release. The engine releases every acquired device when the run finishes or is interrupted.
+- If the runner is killed before it releases a device, nothing sends the session another command, and Revyl ends it after 5 minutes idle.
+- A release fails the run when agent-device can't confirm it ended the session, even when every test passed. This happens when Revyl session cleanup fails (with more than 20 seconds of `CleanupTimeout` remaining) or goes unconfirmed across daemon stop, or when the daemon exits during the run. On Windows, ending the session before daemon stop also requires more than 20 seconds of remaining `CleanupTimeout` (keep the default 30 seconds).
+- `App` must be reachable over `https` without credentials in the URL. A presigned storage URL works. Set `App` or `App.AppPath`, not both.
+- An `App.AppPath` build is uploaded to each device's own session, so a run with 4 workers uploads it four times. To upload a large build once, host it at an `https` URL and pass that as `App`.
+- The app runs on Revyl's network, not yours, and port reverse is not available, so it cannot reach `localhost` or a server on your network. Point it at a server it can reach over `https`.
+- Revyl devices do not record video: an attempt that records one fails with `UNSUPPORTED_CAPABILITY`. Use `App.ScreenshotAsync()` for evidence instead.
+- Revyl enters text at a point. Use `Fill`. `PressSequentially` and typing into the focused field fail with `UNSUPPORTED_CAPABILITY`.
+- `SetAppearance` and `SetPermission` work on both platforms, but Revyl's iOS simulators refuse the `camera` and `notifications` permissions. `SetOrientation` turns an Android device to all four sides, and an iOS device to `portrait` and `landscape-left` only. `SetLocation` works on iOS, and `ClearKeychain` works on iOS only.
+- These `Device` methods fail with `UNSUPPORTED_CAPABILITY`: `SetNetwork`, `SetAirplaneMode`, `SetLocation` on Android, `ClearLocation`, `SetBiometrics`, `EnrollBiometrics`, `Clipboard`, and `SetClipboard`. `ForegroundApp` fails on Android, and `Back` fails on iOS.
+- Not checked against a live Revyl account: the daemon, plugin, and lease follow upstream, but no `REVYL_API_KEY` was available.
+
+## Run web targets in browsers
+
+`RevylBrowsers` starts a Revyl web session for each test attempt and attaches the web engine to its Chrome over CDP, so web tests use the same `App`, `Screen`, `Browser`, and `Expect` APIs as on a local browser. Install `E2E.NUnit` (or `E2E.XUnit.V3`, `E2E.TUnit`) beside `E2E.Revyl`.
 
 Create a Web app in Revyl, for example with `revyl app create --name "My site" --platform web`, and pass its id as `App`. `Url` is the page each session opens on; Revyl registers it as a build of the app and checks that it loads before the test starts. Set the engine's `Viewport` to `null` and give the session's size to `RevylBrowsersOptions`, since a Revyl browser keeps the size its session opened with.
 
@@ -47,7 +121,7 @@ The reporter logs `session <id>, watch at <link>` for each session. The link ope
 
 A value out of range fails at construction with `INVALID_CONFIG`.
 
-## Limits
+### Web limits
 
 - Every attempt, retries included, starts a new session, on the session's one browser context and its first tab. Each test pays for a session start, and the limits of a per-attempt lease apply (see [Browser](/features/browser/)).
 - The web engine's `Viewport` must be `null`. Revyl refuses to resize the browser: `Browser.SetViewportAsync` fails at once, and a set engine `Viewport` leaves the attempt waiting until the test times out.

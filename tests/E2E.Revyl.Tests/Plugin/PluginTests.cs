@@ -1,0 +1,55 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Diagnostics;
+using System.Text.Json.Nodes;
+using E2E.Mobile;
+using E2E.Mobile.Lease;
+
+namespace E2E.Revyl.Tests.Plugin;
+
+/// <summary>
+/// Ports <c>packages/revyl/tests/unit/plugin.test.ts</c> against the real agent-device and plugin: the plugin home a lease's daemon
+/// loads <c>@agent-device/revyl</c> from. Upstream links the installed package; this port installs the pinned release from the npm
+/// registry, so the test needs Node, npx, and network access.
+/// </summary>
+public sealed class PluginTests : IDisposable
+{
+    private readonly string _directory = Directory.CreateTempSubdirectory("revyl-plugin-").FullName;
+
+    public void Dispose() => Directory.Delete(_directory, recursive: true);
+
+    [Fact]
+    public async Task Registers_the_installed_plugin_in_a_home_agent_device_lists_as_compatible_without_the_registry_PARTIAL_the_plugin_comes_from_the_npm_registry()
+    {
+        var home = Path.Combine(_directory, "home");
+
+        await new AgentDevicePlugin("@agent-device/revyl").PrepareHomeAsync(home, CancellationToken.None);
+
+        var start = new ProcessStartInfo(OperatingSystem.IsWindows() ? "npx.cmd" : "npx")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        foreach (
+            var argument in new[] { "--yes", $"agent-device@{AgentDeviceVersion.Pinned}", "plugins", "list", "--json" }
+        )
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        start.Environment["HOME"] = _directory;
+        start.Environment["AGENT_DEVICE_HOME"] = home;
+        using var process = Process.Start(start)!;
+        var output = await process.StandardOutput.ReadToEndAsync();
+        await process.WaitForExitAsync();
+
+        Assert.Equal(0, process.ExitCode);
+        var plugin = Assert.Single(JsonNode.Parse(output)!["data"]!["plugins"]!.AsArray())!;
+        Assert.Equal("@agent-device/revyl", plugin["name"]!.GetValue<string>());
+        Assert.Equal("revyl", plugin["provider"]!.GetValue<string>());
+        Assert.True(plugin["compatible"]!.GetValue<bool>());
+    }
+}
