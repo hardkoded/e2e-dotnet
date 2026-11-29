@@ -301,6 +301,7 @@ public static class AcpExecutor
             catch (Exception) when (turn.IsCompleted)
             {
                 // A turn that failed has stopped.
+                return true;
             }
 
             return true;

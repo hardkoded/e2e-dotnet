@@ -115,6 +115,7 @@ public sealed class JudgmentsOnACustomExecutorTests : IAsyncLifetime
         catch (IOException)
         {
             // The attempt may still hold a file.
+            return Task.CompletedTask;
         }
 
         return Task.CompletedTask;

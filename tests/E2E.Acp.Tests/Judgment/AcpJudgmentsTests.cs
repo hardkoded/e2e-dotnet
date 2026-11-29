@@ -30,6 +30,7 @@ public sealed class AcpJudgmentsTests : IDisposable
         catch (IOException)
         {
             // The scripted agent may still hold its log open.
+            return;
         }
     }
 
