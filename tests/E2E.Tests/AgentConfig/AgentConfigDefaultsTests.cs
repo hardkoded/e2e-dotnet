@@ -189,13 +189,12 @@ public sealed class AgentConfigDefaultsTests
 
         var config = Parse(
             Config(
-                "\"default\": { " + Entry(40_000, ", \"maxContextBytes\": 40000") + " }, \"ux\": { \"context\": \"short\" }"
+                "\"default\": { "
+                    + Entry(40_000, ", \"maxContextBytes\": 40000")
+                    + " }, \"ux\": { \"context\": \"short\" }"
             )
         );
-        Assert.Equal(
-            65_536,
-            Parse(Config("\"default\": { " + Entry(65_536, AtCeiling) + " }")).Agent.Context!.Length
-        );
+        Assert.Equal(65_536, Parse(Config("\"default\": { " + Entry(65_536, AtCeiling) + " }")).Agent.Context!.Length);
         Assert.Equal(
             "agents.default.context is 65537 bytes; the maximum is 65536",
             Invalid(Config("\"default\": { " + Entry(65_537, AtCeiling) + " }"))
@@ -206,9 +205,7 @@ public sealed class AgentConfigDefaultsTests
         Assert.Equal(
             "agents.ux.context is 40000 bytes; the maximum is 16384, raise it with agents.ux.maxContextBytes (up to 65536)",
             Invalid(
-                Config(
-                    "\"default\": { \"maxContextBytes\": 40000 }, \"ux\": { " + Entry(40_000, string.Empty) + " }"
-                )
+                Config("\"default\": { \"maxContextBytes\": 40000 }, \"ux\": { " + Entry(40_000, string.Empty) + " }")
             )
         );
         Assert.Equal(
@@ -222,7 +219,9 @@ public sealed class AgentConfigDefaultsTests
         Assert.Equal(
             65_120,
             Parse(
-                Config("\"default\": { " + Entry(60_000, ", \"maxContextBytes\": 65536, \"maxInputTokens\": 65120") + " }")
+                Config(
+                    "\"default\": { " + Entry(60_000, ", \"maxContextBytes\": 65536, \"maxInputTokens\": 65120") + " }"
+                )
             ).Agent.MaxInputTokens
         );
         foreach (var bytes in new[] { "1023", "65537", "2000.5" })
