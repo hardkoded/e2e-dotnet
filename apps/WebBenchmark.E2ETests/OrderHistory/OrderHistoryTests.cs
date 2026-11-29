@@ -34,7 +34,7 @@ public sealed class OrderHistoryTests : BenchmarkTest
         await Expect.That(loader).ToBeVisibleAsync();
 
         // Stuck, not slow: a second later the loader is still up and no order came.
-        var stuck = Assert.ThrowsAsync<TestException>(async () =>
+        var stuck = await Assert.ThrowsAsync<TestException>(async () =>
             await Expect.That(loader).ToBeHiddenAsync(timeout: TimeSpan.FromSeconds(1))
         );
         Assert.That(stuck.Code, Is.EqualTo("ASSERTION_FAILED"));
