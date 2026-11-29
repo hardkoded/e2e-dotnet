@@ -60,23 +60,6 @@ before the member keeps compiling.
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
-<a id="E2E_Engine_IEngineSession_CanLocate_"></a>
-<a id="E2E_Engine_IEngineSession_CanLocate"></a>
-
-### CanLocate
-
-
-```csharp
-bool CanLocate { get; }
-```
-
-
-Whether `LocateAsync` is implemented. A session that says false has its locators resolved in core over
-[ObserveAsync(CancellationToken)](#E2E_Engine_IEngineSession_ObserveAsync_System_Threading_CancellationToken_). .NET-only and transitional: upstream's engines all locate, and this goes once the web and document
-engines do.
-
-**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
-
 <a id="E2E_Engine_IEngineSession_MeasuresViewport_"></a>
 <a id="E2E_Engine_IEngineSession_MeasuresViewport"></a>
 
@@ -366,7 +349,7 @@ budget left for the resolve, which an engine uses to tell a screen that is still
 waiting call's last locate can get more than its deadline leaves: as long as the slowest one it has seen, within the test timeout.
 An engine ends the resolve at this budget, with `OPERATION_TIMEOUT`, and does not let a hung device hold it longer. A
 `union` expression matches either branch in document order, without duplicate nodes. Engines that declare
-[Location](/api/E2E.Engine/EngineCapabilities/#E2E_Engine_EngineCapabilities_Location) and set [CanLocate](#E2E_Engine_IEngineSession_CanLocate) implement it. Upstream's `locate`.
+[Location](/api/E2E.Engine/EngineCapabilities/#E2E_Engine_EngineCapabilities_Location) implement it. Upstream's `locate`.
 
 **Parameters**
 
