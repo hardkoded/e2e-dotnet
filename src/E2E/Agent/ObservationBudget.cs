@@ -27,7 +27,7 @@ internal static class ObservationBudget
     /// reserved for: a long extract instruction outgrows any fixed figure, and the pre-flight refuses the request instead of the screen
     /// being cut to fit.
     /// </summary>
-    private const int InstructionReserve = 4_096;
+    internal const int InstructionReserve = 4_096;
 
     /// <summary>
     /// Headroom reserved for one attached screenshot on a vision call, in the same units. The exact cost is only known once the
@@ -37,7 +37,7 @@ internal static class ObservationBudget
     private static readonly int PixelReserve = ModelAdapter.ImageTokenUpperBound(2_560, 1_440);
 
     /// <summary>Floor below which a clamped budget never falls; a tree this small still names the visible controls.</summary>
-    private const int MinObservationBytes = 1_024;
+    internal const int MinObservationBytes = 1_024;
 
     /// <summary>
     /// Bytes one observation may contribute to a request. <c>agent.maxObservationBytes</c> is the configured ceiling, but the per-call

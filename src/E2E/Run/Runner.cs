@@ -368,6 +368,8 @@ internal static class Runner
 
         protected override int MaxInputTokens => Default.MaxInputTokens;
 
+        protected override int MaxContextBytes => Default.MaxContextBytes;
+
         protected override IReadOnlyDictionary<string, System.Text.Json.JsonElement>? ProviderOptions =>
             Default.ProviderOptions;
 

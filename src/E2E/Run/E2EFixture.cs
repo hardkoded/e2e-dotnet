@@ -97,6 +97,7 @@ public abstract class E2EFixture
                 JudgmentTimeout = JudgmentTimeout,
                 MaxObservationBytes = MaxObservationBytes,
                 MaxInputTokens = MaxInputTokens,
+                MaxContextBytes = MaxContextBytes,
                 ProviderOptions = ProviderOptions,
                 Tools = AgentTools,
             },
@@ -139,6 +140,9 @@ public abstract class E2EFixture
 
     /// <summary><c>agents.default.maxInputTokens</c>.</summary>
     protected virtual int MaxInputTokens => HostedConfig.Agent.MaxInputTokens;
+
+    /// <summary><c>agents.default.maxContextBytes</c>.</summary>
+    protected virtual int MaxContextBytes => HostedConfig.Agent.MaxContextBytes;
 
     /// <summary><c>agents.default.providerOptions</c>.</summary>
     protected virtual IReadOnlyDictionary<string, System.Text.Json.JsonElement>? ProviderOptions =>
@@ -401,6 +405,7 @@ public abstract class E2EFixture
                     JudgmentTimeout = JudgmentTimeout,
                     MaxObservationBytes = MaxObservationBytes,
                     MaxInputTokens = MaxInputTokens,
+                    MaxContextBytes = MaxContextBytes,
                     ProviderOptions = ProviderOptions,
                     Agents = agents,
                     Agent = TestAgentOptions.Agent(GetType(), testMethod) ?? RunAgent,

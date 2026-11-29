@@ -298,6 +298,7 @@ public sealed class E2EHost : IAsyncDisposable
             JudgmentTimeout = agent.JudgmentTimeout,
             MaxObservationBytes = agent.MaxObservationBytes,
             MaxInputTokens = agent.MaxInputTokens,
+            MaxContextBytes = agent.MaxContextBytes,
             ProviderOptions = agent.ProviderOptions,
             Agents = _config
                 .Agents.Where(pair => !string.Equals(pair.Key, "default", StringComparison.Ordinal))

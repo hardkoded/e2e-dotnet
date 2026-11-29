@@ -51,4 +51,7 @@ public static class E2EDefaults
 
     /// <summary>Upstream's <c>DEFAULT_INPUT_TOKENS</c>, the default of <c>maxInputTokens</c>: the input one model request may carry.</summary>
     public const int MaxInputTokens = 64_000;
+
+    /// <summary>Upstream's <c>DEFAULT_CONTEXT_BYTES</c>, the default of <c>maxContextBytes</c>: the bytes an agent's <c>context</c> may take.</summary>
+    public const int MaxContextBytes = 16_384;
 }

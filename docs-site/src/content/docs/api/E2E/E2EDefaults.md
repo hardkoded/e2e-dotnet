@@ -98,6 +98,20 @@ Upstream `launchTimeout`.
 
 **Value:** [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan)
 
+<a id="E2E_E2EDefaults_MaxContextBytes"></a>
+
+### MaxContextBytes
+
+
+```csharp
+public const int MaxContextBytes = 16384
+```
+
+
+Upstream's `DEFAULT_CONTEXT_BYTES`, the default of `maxContextBytes`: the bytes an agent's `context` may take.
+
+**Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)
+
 <a id="E2E_E2EDefaults_MaxInputTokens"></a>
 
 ### MaxInputTokens

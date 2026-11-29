@@ -386,7 +386,7 @@ internal sealed record ReportLimits(
     /// </summary>
     public static ReportLimits Default { get; } =
         new(
-            ResolvedAgent.MaxContextBytes,
+            E2EDefaults.MaxContextBytes,
             Ledger.MaxLedgerBytes,
             E2EDefaults.MaxObservationBytes,
             1_000,

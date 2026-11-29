@@ -162,7 +162,10 @@ public sealed class AgentConfigDefaultsTests
     {
         var json = "{ \"agents\": { \"default\": { \"context\": \"" + new string('a', 16_385) + "\" } } }";
 
-        Assert.Equal("agents.default.context is 16385 bytes; the maximum is 16384", Invalid(json));
+        Assert.Equal(
+            "agents.default.context is 16385 bytes; the maximum is 16384, raise it with agents.default.maxContextBytes (up to 65536)",
+            Invalid(json)
+        );
         Assert.Equal(
             16_384,
             Parse(
@@ -173,6 +176,66 @@ public sealed class AgentConfigDefaultsTests
         Assert.Equal(
             "agents.default.context must be a string",
             Invalid("""{ "agents": { "default": { "context": 5 } } }""")
+        );
+    }
+
+    [Fact]
+    public void Moves_the_agent_context_limit_per_agent_with_maxContextBytes()
+    {
+        static string Config(string agents) => "{ \"agents\": { " + agents + " } }";
+        static string Entry(int contextLength, string options) =>
+            "\"context\": \"" + new string('x', contextLength) + "\"" + options;
+        const string AtCeiling = ", \"maxContextBytes\": 65536, \"maxInputTokens\": 200000";
+
+        var config = Parse(
+            Config(
+                "\"default\": { " + Entry(40_000, ", \"maxContextBytes\": 40000") + " }, \"ux\": { \"context\": \"short\" }"
+            )
+        );
+        Assert.Equal(
+            65_536,
+            Parse(Config("\"default\": { " + Entry(65_536, AtCeiling) + " }")).Agent.Context!.Length
+        );
+        Assert.Equal(
+            "agents.default.context is 65537 bytes; the maximum is 65536",
+            Invalid(Config("\"default\": { " + Entry(65_537, AtCeiling) + " }"))
+        );
+        Assert.Equal(40_000, config.Agent.Context!.Length);
+        Assert.Equal(40_000, config.Agent.MaxContextBytes);
+        Assert.Equal(16_384, config.Agents["ux"].MaxContextBytes);
+        Assert.Equal(
+            "agents.ux.context is 40000 bytes; the maximum is 16384, raise it with agents.ux.maxContextBytes (up to 65536)",
+            Invalid(
+                Config(
+                    "\"default\": { \"maxContextBytes\": 40000 }, \"ux\": { " + Entry(40_000, string.Empty) + " }"
+                )
+            )
+        );
+        Assert.Equal(
+            "agents.default.context is 2000 bytes; the maximum is 1024, raise it with agents.default.maxContextBytes (up to 65536)",
+            Invalid(Config("\"default\": { " + Entry(2_000, ", \"maxContextBytes\": 1024") + " }"))
+        );
+        Assert.Equal(
+            "agents.default.context is 60000 bytes, which leaves no room for the screen under agents.default.maxInputTokens 64000 (a request is counted in bytes); set agents.default.maxInputTokens to at least 65120, more for dense screens",
+            Invalid(Config("\"default\": { " + Entry(60_000, ", \"maxContextBytes\": 65536") + " }"))
+        );
+        Assert.Equal(
+            65_120,
+            Parse(
+                Config("\"default\": { " + Entry(60_000, ", \"maxContextBytes\": 65536, \"maxInputTokens\": 65120") + " }")
+            ).Agent.MaxInputTokens
+        );
+        foreach (var bytes in new[] { "1023", "65537", "2000.5" })
+        {
+            Assert.Equal(
+                "agents.default.maxContextBytes must be an integer from 1024 through 65536",
+                Invalid(Config("\"default\": { \"maxContextBytes\": " + bytes + " }"))
+            );
+        }
+
+        Assert.Equal(
+            "agents.default.maxAgentContextBytes was removed: use maxContextBytes",
+            Invalid("""{ "agents": { "default": { "maxAgentContextBytes": 40000 } } }""")
         );
     }
 
