@@ -65,7 +65,8 @@ public sealed class AgentDeviceLeasesTests : IDisposable
             var next = by < step ? by : step;
             _time.Advance(next);
             by -= next;
-            await Task.Delay(2);
+            // Real time for what the step woke to run; 2 ms was not enough on a loaded runner.
+            await Task.Delay(25);
         }
     }
 
