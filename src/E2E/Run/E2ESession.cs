@@ -1704,6 +1704,7 @@ public sealed class E2ESession : IAsyncDisposable
                     JudgmentTimeout = options.JudgmentTimeout,
                     MaxObservationBytes = options.MaxObservationBytes,
                     MaxInputTokens = options.MaxInputTokens,
+                    MaxContextBytes = options.MaxContextBytes,
                     ProviderOptions = options.ProviderOptions,
                     Tools = options.AgentTools,
                 }
@@ -2381,7 +2382,7 @@ public sealed class E2ESessionOptions
     /// <summary>The default agent's custom brain, upstream's <c>executor</c>. See <see cref="AgentOptions.Executor"/>.</summary>
     public IStepExecutor? AgentExecutor { get; init; }
 
-    /// <summary>The default agent's upstream <c>context</c>: told to every model call, at most 16384 UTF-8 bytes.</summary>
+    /// <summary>The default agent's upstream <c>context</c>: told to every model call, at most <see cref="MaxContextBytes"/> UTF-8 bytes.</summary>
     public string? AgentContext { get; init; }
 
     /// <summary>The default agent's <c>judgmentTimeout</c>: the deadline of one <c>assert</c>, <c>waitFor</c>, or <c>extract</c>.</summary>
@@ -2392,6 +2393,9 @@ public sealed class E2ESessionOptions
 
     /// <summary>The default agent's <c>maxInputTokens</c>. See <see cref="AgentOptions.MaxInputTokens"/>.</summary>
     public int MaxInputTokens { get; init; } = E2EDefaults.MaxInputTokens;
+
+    /// <summary>The default agent's <c>maxContextBytes</c>. See <see cref="AgentOptions.MaxContextBytes"/>.</summary>
+    public int MaxContextBytes { get; init; } = E2EDefaults.MaxContextBytes;
 
     /// <summary>The default agent's provider options, keyed by provider. See <see cref="ModelRequest.ProviderOptions"/>.</summary>
     public IReadOnlyDictionary<string, JsonElement>? ProviderOptions { get; init; }

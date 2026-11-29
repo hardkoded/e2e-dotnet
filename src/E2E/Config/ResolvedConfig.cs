@@ -309,6 +309,7 @@ internal sealed record ResolvedConfig
                 ["judgmentTimeout"] = (long)entry.JudgmentTimeout.TotalMilliseconds,
                 ["maxObservationBytes"] = entry.MaxObservationBytes,
                 ["maxInputTokens"] = entry.MaxInputTokens,
+                ["maxContextBytes"] = entry.MaxContextBytes,
             };
             if (entry.System is not null)
             {

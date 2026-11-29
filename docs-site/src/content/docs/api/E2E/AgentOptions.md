@@ -42,7 +42,7 @@ public string? Context { get; init; }
 
 
 What the app calls things, told to every model call this agent makes, act turns and judgments
-alike. At most 16384 UTF-8 bytes.
+alike. At most [MaxContextBytes](#E2E_AgentOptions_MaxContextBytes) UTF-8 bytes.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
@@ -93,6 +93,23 @@ public TimeSpan JudgmentTimeout { get; init; }
 Deadline of one `assert`, `waitFor`, or `extract`.
 
 **Value:** [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan)
+
+<a id="E2E_AgentOptions_MaxContextBytes_"></a>
+<a id="E2E_AgentOptions_MaxContextBytes"></a>
+
+### MaxContextBytes
+
+
+```csharp
+public int MaxContextBytes { get; init; }
+```
+
+
+The bytes [Context](#E2E_AgentOptions_Context) may take, upstream's `maxContextBytes`, 1024 through 65536. The context counts against
+[MaxInputTokens](#E2E_AgentOptions_MaxInputTokens) byte for byte and leaves the screen less room, so raise both together. A context that leaves the
+screen no room under [MaxInputTokens](#E2E_AgentOptions_MaxInputTokens) fails the config load.
+
+**Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)
 
 <a id="E2E_AgentOptions_MaxInputTokens_"></a>
 <a id="E2E_AgentOptions_MaxInputTokens"></a>

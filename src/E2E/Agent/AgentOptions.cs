@@ -41,7 +41,7 @@ public class AgentOptions
 
     /// <summary>
     /// What the app calls things, told to every model call this agent makes, act turns and judgments
-    /// alike. At most 16384 UTF-8 bytes.
+    /// alike. At most <see cref="MaxContextBytes"/> UTF-8 bytes.
     /// </summary>
     public string? Context { get; init; }
 
@@ -68,6 +68,13 @@ public class AgentOptions
     public int MaxInputTokens { get; init; } = E2EDefaults.MaxInputTokens;
 
     /// <summary>
+    /// The bytes <see cref="Context"/> may take, upstream's <c>maxContextBytes</c>, 1024 through 65536. The context counts against
+    /// <see cref="MaxInputTokens"/> byte for byte and leaves the screen less room, so raise both together. A context that leaves the
+    /// screen no room under <see cref="MaxInputTokens"/> fails the config load.
+    /// </summary>
+    public int MaxContextBytes { get; init; } = E2EDefaults.MaxContextBytes;
+
+    /// <summary>
     /// Provider options every model call carries, keyed by provider. <see cref="OpenAiCompatibleModel"/>
     /// adds the fields under its <see cref="OpenAiCompatibleModelOptions.Provider"/> key to the request body as given.
     /// </summary>
@@ -83,8 +90,11 @@ public class AgentOptions
 /// <summary>An agent with its settings checked and its judge resolved.</summary>
 internal sealed class ResolvedAgent
 {
-    /// <summary>The most bytes <see cref="AgentOptions.Context"/> may hold.</summary>
-    public const int MaxContextBytes = 16_384;
+    /// <summary>The smallest <c>maxContextBytes</c> an agent may configure (upstream's <c>MIN_CONTEXT_BYTES</c>).</summary>
+    public const int MinContextBytes = 1_024;
+
+    /// <summary>The largest <c>maxContextBytes</c> an agent may configure (upstream's <c>MAX_CONTEXT_BYTES</c>, the report schema's ceiling).</summary>
+    public const int MaxContextBytesLimit = 65_536;
 
     /// <summary>The largest <c>maxSteps</c> and <c>maxModelCalls</c> an agent may configure.</summary>
     public const int MaxBudget = 100;
@@ -107,6 +117,9 @@ internal sealed class ResolvedAgent
     public string? System { get; init; }
 
     public string? Context { get; init; }
+
+    /// <summary>The bytes <see cref="Context"/> may take.</summary>
+    public int MaxContextBytes { get; init; } = E2EDefaults.MaxContextBytes;
 
     /// <summary>The custom brain, or null for the built-in agent.</summary>
     public IStepExecutor? Executor { get; init; }
@@ -138,6 +151,7 @@ internal sealed class ResolvedAgent
             ? ReportLimits.Default
             : ReportLimits.Default with
             {
+                MaxAgentContextBytes = all.Max(agent => agent.MaxContextBytes),
                 MaxObservationBytes = all.Max(agent => agent.MaxObservationBytes),
                 MaxModelTokensPerCall = all.Max(agent => agent.MaxInputTokens),
             };
@@ -163,6 +177,7 @@ internal sealed class ResolvedAgent
             JudgmentTimeout = JudgmentTimeout,
             MaxObservationBytes = MaxObservationBytes,
             MaxInputTokens = MaxInputTokens,
+            MaxContextBytes = MaxContextBytes,
             ProviderOptions = ProviderOptions,
             Tools = Tools,
         };
@@ -211,7 +226,8 @@ internal sealed class ResolvedAgent
             MaxObservationBytesLimit
         );
         Check(options.MaxInputTokens, label + ".maxInputTokens", 1, MaxInputTokensLimit);
-        CheckContext(options.Context, label + ".context");
+        Check(options.MaxContextBytes, label + ".maxContextBytes", MinContextBytes, MaxContextBytesLimit);
+        CheckContext(options.Context, label, options.MaxContextBytes, options.MaxInputTokens);
         CheckProviderOptions(options.ProviderOptions, label);
         CheckTools(options.Tools, label);
         var executor = CheckExecutor(options, label);
@@ -224,6 +240,7 @@ internal sealed class ResolvedAgent
             Executor = executor,
             System = options.System,
             Context = options.Context,
+            MaxContextBytes = options.MaxContextBytes,
             MaxSteps = options.MaxSteps ?? E2EDefaults.MaxSteps,
             MaxModelCalls = options.MaxModelCalls ?? E2EDefaults.MaxModelCalls,
             JudgmentTimeout = options.JudgmentTimeout,
@@ -349,23 +366,59 @@ internal sealed class ResolvedAgent
         }
     }
 
-    internal static void CheckContext(string? context, string label)
+    /// <summary>
+    /// Upstream's <c>validateContext</c>: the agent's app vocabulary, within its context budget and with room left for the screen under
+    /// <paramref name="maxInputTokens"/>. <paramref name="agent"/> is the entry's label, such as <c>agents.default</c>.
+    /// </summary>
+    internal static void CheckContext(string? context, string agent, int maxContextBytes, int maxInputTokens)
     {
         if (context is null)
         {
             return;
         }
 
+        var label = agent + ".context";
         var bytes = Encoding.UTF8.GetByteCount(context);
-        if (bytes > MaxContextBytes)
+        if (bytes > maxContextBytes)
         {
+            var raise =
+                maxContextBytes < MaxContextBytesLimit
+                    ? ", raise it with "
+                        + agent
+                        + ".maxContextBytes (up to "
+                        + MaxContextBytesLimit.ToString(CultureInfo.InvariantCulture)
+                        + ")"
+                    : string.Empty;
             throw new ConfigurationException(
                 "INVALID_CONFIG",
                 label
                     + " is "
                     + bytes.ToString(CultureInfo.InvariantCulture)
                     + " bytes; the maximum is "
-                    + MaxContextBytes.ToString(CultureInfo.InvariantCulture)
+                    + maxContextBytes.ToString(CultureInfo.InvariantCulture)
+                    + raise
+            );
+        }
+
+        // The context rides in every model request, and maxInputTokens counts a request in bytes: past this point the screen is
+        // already cut to its floor.
+        var needed = (long)bytes + ObservationBudget.InstructionReserve + ObservationBudget.MinObservationBytes;
+        if (needed > maxInputTokens)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                label
+                    + " is "
+                    + bytes.ToString(CultureInfo.InvariantCulture)
+                    + " bytes, which leaves no room for the screen under "
+                    + agent
+                    + ".maxInputTokens "
+                    + maxInputTokens.ToString(CultureInfo.InvariantCulture)
+                    + " (a request is counted in bytes); set "
+                    + agent
+                    + ".maxInputTokens to at least "
+                    + needed.ToString(CultureInfo.InvariantCulture)
+                    + ", more for dense screens"
             );
         }
     }

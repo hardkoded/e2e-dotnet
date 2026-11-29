@@ -371,6 +371,21 @@ protected virtual TimeSpan LaunchTimeout { get; }
 
 **Value:** [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan)
 
+<a id="E2E_E2EFixture_MaxContextBytes_"></a>
+<a id="E2E_E2EFixture_MaxContextBytes"></a>
+
+### MaxContextBytes
+
+
+```csharp
+protected virtual int MaxContextBytes { get; }
+```
+
+
+`agents.default.maxContextBytes`.
+
+**Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)
+
 <a id="E2E_E2EFixture_MaxInputTokens_"></a>
 <a id="E2E_E2EFixture_MaxInputTokens"></a>
 

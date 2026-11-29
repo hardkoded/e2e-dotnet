@@ -33,7 +33,7 @@ providers and their logins):
 
 - An agents entry takes `provider`, `model`, `judge`, `baseUrl`, `apiKeyEnv`,
   `system`, `context`, `maxSteps`, `maxModelCalls`, `judgmentTimeout`,
-  `maxObservationBytes`, `maxInputTokens`, `providerOptions`, and `tools`. None inherits
+  `maxObservationBytes`, `maxInputTokens`, `maxContextBytes`, `providerOptions`, and `tools`. None inherits
   from `default`.
 - `tools` declares project tools as commands: `{ "description", "mutates", "command": [program, args...], "inputSchema"?, "platforms"? }`.
   The command runs in the project root with the model's input as JSON on stdin; its stdout is the answer, its stderr is printed (redacted by `e2e mcp`), and a
@@ -50,6 +50,13 @@ providers and their logins):
   request is still over `maxInputTokens` fails with `STEP_BUDGET_EXHAUSTED`
   before it is sent. `AgentOptions`, `E2ESessionOptions`, and the fixture take
   the same two values as `MaxObservationBytes` and `MaxInputTokens`.
+- `maxContextBytes` (1024 through 65536, default 16384) is the bytes `context`
+  may take; a longer one fails the config load. The context counts against
+  `maxInputTokens` byte for byte and leaves the screen less room, so raise both
+  together. A context that leaves the screen no room under `maxInputTokens`
+  fails the config load with `INVALID_CONFIG`. `AgentOptions`,
+  `E2ESessionOptions`, and the fixture take it as `MaxContextBytes`. The
+  report's `limits.maxAgentContextBytes` is the largest any agent allows.
 - `model` drives `ActAsync`. Judgments use `judge` when set, else `model`. An
   exploring `AssertAsync` (`Explore = true`) uses `model` even when `judge` is set.
 - No model and no replay that finishes the step is `MODEL_UNAVAILABLE`, and so
@@ -713,7 +720,7 @@ continues when the app no longer matches. `AssertAsync`, `WaitForAsync`, and
 1. **The goal.** A failed step usually named something the screen does not
    show; reword it with on-screen labels.
 2. **`context`.** Vocabulary every step needs (plan names, what a
-   "workspace" is), once on `agents.<name>.context` (at most 16 KiB).
+   "workspace" is), once on `agents.<name>.context` (at most 16 KiB unless `maxContextBytes` raises it).
 3. **`system`.** How carefully the agent verifies and what it never does.
    A careful QA persona and a fast smoke agent are two `system` prompts on
    one model.
