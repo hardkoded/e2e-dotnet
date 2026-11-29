@@ -42,6 +42,15 @@ trip. The installed tool prints the same text with `e2e guide <topic>`
 | Testing a native macOS app: `DesktopEngine`, `DesktopTest`, the `Desktop` fixture, `DesktopOptions` (`Snapshot`, `Headed`, `Settle`, `MaxDepth`), the `macos` target in `e2e explore` and `e2e mcp`, the Accessibility and Screen Recording permissions, known limits | `macos` | [references/macos.md](references/macos.md) |
 | Asked to bug bash or hunt for bugs: the bug-bash config, many `e2e explore` runs at once, proving each bug with a repro test | `bug-bash` | [references/bug-bash.md](references/bug-bash.md) |
 
+References keep the rules and point to the docs for full API tables. A
+pointer such as `Full reference: docs/reference/cli.mdx.` names a page of the
+docs site: it is `docs-site/src/content/docs/reference/cli.mdx` in the
+e2e-dotnet repo and online at https://www.hardkoded.com/e2e-dotnet/reference/cli/.
+Pages under `docs/api/` are the generated API reference. Read the page only
+when you need an option, matcher, or flag the reference does not show. A topic
+printed alone by `e2e guide <topic>` or `e2e://guide/<topic>` never shows this
+page, so each pointer stands on its own.
+
 Two sibling skills install with `npx skills add hardkoded/e2e-dotnet --skill <name>`. `create-verification-skill` writes a project-local `verify-<app>` skill. `migrate-to-e2e` moves an existing Playwright .NET, Selenium .NET, Appium, Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time, with the old suite running beside the new one and a `MIGRATION.md` progress file. It reads the migration guide for the source runner first: the docs site's Migrate section (`https://www.hardkoded.com/e2e-dotnet/migrate/`) has `playwright`, `selenium`, `cypress`, `appium`, `detox`, `maestro`, and `testerarmy`. Hosted Limrun devices are covered in topic `mobile`.
 
 Text downloads are redacted only when they are UTF-8 without NUL bytes; other files stay as served and `incomplete`. `Browser.WaitForDownloadAsync` returns one file; `Browser.WaitForDownloadsAsync(trigger, count)` calls the trigger once and returns `count` files in start order, each its own artifact. See `writing-tests` for download handling.
