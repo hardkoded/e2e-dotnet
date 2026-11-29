@@ -61,9 +61,16 @@ public sealed class OpenSessionTestOverE2eMcpTests
         }
         finally
         {
-            await sessions.CloseAllAsync("done");
-            sessions.Dispose();
-            Directory.Delete(dir, recursive: true);
+            // One throw must not skip the next disposal.
+            try
+            {
+                await sessions.CloseAllAsync("done");
+            }
+            finally
+            {
+                sessions.Dispose();
+                Directory.Delete(dir, recursive: true);
+            }
         }
     }
 
@@ -101,9 +108,16 @@ public sealed class OpenSessionTestOverE2eMcpTests
         }
         finally
         {
-            await sessions.CloseAllAsync("done");
-            sessions.Dispose();
-            Directory.Delete(dir, recursive: true);
+            // One throw must not skip the next disposal.
+            try
+            {
+                await sessions.CloseAllAsync("done");
+            }
+            finally
+            {
+                sessions.Dispose();
+                Directory.Delete(dir, recursive: true);
+            }
         }
     }
 
