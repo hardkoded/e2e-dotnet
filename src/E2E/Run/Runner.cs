@@ -47,7 +47,7 @@ internal sealed record InMemoryTest(string Title, Func<E2ESession, Task> Body)
 
 /// <summary>
 /// A describe block's suite hooks (<c>beforeAll</c> and <c>afterAll</c>), as the in-memory run reads them. A scope is entered before the first test that sits in it and left once
-/// the last has run, or as soon as a test fails: the suite instance is then discarded and the next test enters it again (upstream's <c>Realms.enterScopes</c> and <c>leave</c>, <c>run/execute.ts</c>).
+/// the last has run, or as soon as a test fails: the suite instance is then discarded and the next test enters it again (upstream's <c>RealmManager.enterScopes</c>, <c>leaveFinished</c> and <c>leave</c>, <c>run/realm.ts</c>).
 /// </summary>
 internal sealed record InMemoryScope(IReadOnlyList<SuiteHook> BeforeAll, IReadOnlyList<SuiteHook> AfterAll);
 
@@ -176,7 +176,7 @@ internal static class Runner
             new Dictionary<string, string>()
         );
         var workers = new WorkerFixturePool(workerTarget);
-        var scopes = new SuiteScopes(workers, workerTarget);
+        var realms = new RealmManager(workers, workerTarget);
         try
         {
             for (var index = 0; index < options.Tests.Tests.Count; index++)
@@ -193,7 +193,9 @@ internal static class Runner
                     var fixture = new InMemoryFixture(config, options, options.Tests.File, prepared, test);
                     IReadOnlyList<Exception> cleanup;
                     // A scope's beforeAll runs once per instance of it: before the first test that sits in it, and again for a test that follows a failure.
-                    var hookFailure = await scopes.EnterAsync(test.Scopes, cancellationToken).ConfigureAwait(false);
+                    var hookFailure = await realms
+                        .EnterScopesAsync(test.Scopes, cancellationToken)
+                        .ConfigureAwait(false);
                     if (hookFailure is not null)
                     {
                         report = null;
@@ -227,10 +229,8 @@ internal static class Runner
                     exitCodes.AddRange(
                         FailureCodes(
                             error is null
-                                ? await scopes
-                                    .LeaveAsync(test.Scopes.Intersect(following.SelectMany(next => next.Scopes)))
-                                    .ConfigureAwait(false)
-                                : await scopes.LeaveAsync([]).ConfigureAwait(false),
+                                ? await realms.LeaveFinishedAsync(following).ConfigureAwait(false)
+                                : await realms.LeaveAsync().ConfigureAwait(false),
                             config
                         )
                     );
@@ -289,7 +289,7 @@ internal static class Runner
         finally
         {
             // A scope still entered ends with the run, before the worker's fixtures its hooks may name.
-            exitCodes.AddRange(FailureCodes(await scopes.LeaveAsync([]).ConfigureAwait(false), config));
+            exitCodes.AddRange(FailureCodes(await realms.LeaveAsync().ConfigureAwait(false), config));
             // The worker's fixtures end with the worker, after the last test and before what the run prepared: a failure is a cleanup failure of the run.
             foreach (var teardown in workers.Close())
             {
@@ -373,97 +373,6 @@ internal static class Runner
         {
             Console.Error.WriteLine($"e2e: afterAll failed: {Redactor.For(config.AllSecrets).Redact(failure.Message)}");
             yield return ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category);
-        }
-    }
-
-    /// <summary>
-    /// The scopes a run has entered, in order (upstream's <c>Realms</c>, <c>run/execute.ts</c>, for the one worker of an in-memory run). A suite hook runs with the worker
-    /// fixtures it names and no attempt (<c>planSuiteHook</c> and <c>bindFixtures</c>).
-    /// </summary>
-    private sealed class SuiteScopes(WorkerFixturePool workers, BuiltInTarget target)
-    {
-        private readonly List<InMemoryScope> _entered = [];
-
-        /// <summary>Enters, outermost first, each of <paramref name="scopes"/> not entered yet and runs its <c>beforeAll</c> hooks. Returns the failure of the first hook that failed, or null.</summary>
-        public async Task<Exception?> EnterAsync(
-            IReadOnlyList<InMemoryScope> scopes,
-            CancellationToken cancellationToken
-        )
-        {
-            foreach (var scope in scopes.Where(scope => !_entered.Contains(scope)))
-            {
-                // The scope counts as entered once its first hook started: its afterAll runs even when a hook fails.
-                _entered.Add(scope);
-                foreach (var hook in scope.BeforeAll)
-                {
-                    try
-                    {
-                        await RunHookAsync(hook, cancellationToken).ConfigureAwait(false);
-                    }
-                    catch (Exception ex)
-                        when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-                    {
-                        return ex;
-                    }
-                }
-            }
-
-            return null;
-        }
-
-        /// <summary>Leaves every entered scope not in <paramref name="keep"/>, innermost first, running its <c>afterAll</c> hooks. Returns the failures of the hooks that failed.</summary>
-        public async Task<IReadOnlyList<Exception>> LeaveAsync(IEnumerable<InMemoryScope> keep)
-        {
-            var kept = keep.ToList();
-            var failures = new List<Exception>();
-            foreach (var scope in Enumerable.Reverse(_entered.ToList()).Where(scope => !kept.Contains(scope)))
-            {
-                _entered.Remove(scope);
-                foreach (var hook in scope.AfterAll)
-                {
-                    try
-                    {
-                        await RunHookAsync(hook, CancellationToken.None)
-                            .WaitAsync(E2EDefaults.CleanupTimeout)
-                            .ConfigureAwait(false);
-                    }
-                    catch (Exception ex)
-                    {
-                        failures.Add(ex);
-                    }
-                }
-            }
-
-            return failures;
-        }
-
-        private async Task RunHookAsync(SuiteHook hook, CancellationToken cancellationToken)
-        {
-            var bound = FixturePool.BindFixtures(
-                new BindOptions(
-                    FixturePlanner.PlanSuiteHook(target, hook),
-                    FixturePool.AttemptlessBuiltIns(
-                        target,
-                        new Dictionary<string, object?>(),
-                        name => new ConfigurationException(
-                            "UNSUPPORTED_CAPABILITY",
-                            $"\"{name}\" is not available to a suite hook of this run"
-                        )
-                    ),
-                    workers,
-                    cancellationToken
-                )
-            );
-            try
-            {
-                await bound.SetUpAsync().ConfigureAwait(false);
-                await bound.CallAsync(hook).ConfigureAwait(false);
-            }
-            finally
-            {
-                // A suite hook sees worker fixtures only: the pool owns their teardown, and taking the (empty) list ends the binding.
-                _ = bound.Teardowns();
-            }
         }
     }
 
