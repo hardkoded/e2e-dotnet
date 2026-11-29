@@ -160,7 +160,7 @@ public sealed class ReporterObjectsTests : IDisposable
     public async Task Gives_report_files_a_few_seconds_after_a_forced_stop_then_gives_up_on_them()
     {
         using var force = new CancellationTokenSource();
-        var stuck = new StuckFilesReporter { OnRunFinished = force.Cancel };
+        var stuck = new StuckFilesReporter { OnRunFinished = force.Cancel, Results = _kit.Results };
 
         var (finished, stderr) = await _kit.RunAsync([stuck], TimeSpan.FromMinutes(1), force.Token);
 
@@ -206,6 +206,9 @@ public sealed class ReporterObjectsTests : IDisposable
 
         public Action? OnRunFinished { get; init; }
 
+        /// <summary>The run this reporter sticks on: the process holds the report of every run its tests wrote, and each would wait out the grace.</summary>
+        public string Results { get; init; } = "";
+
         public TimeSpan Waited { get; private set; }
 
         public bool Aborted { get; private set; }
@@ -224,6 +227,11 @@ public sealed class ReporterObjectsTests : IDisposable
             CancellationToken cancellationToken
         )
         {
+            if (run.ArtifactsRoot != Results)
+            {
+                return Task.FromResult<IReadOnlyList<ReportFileRequest>>([]);
+            }
+
             _started = DateTimeOffset.UtcNow;
             cancellationToken.Register(() =>
             {
