@@ -645,47 +645,50 @@ internal static class Runner
                             return [];
                         }
 
-                        List<ReporterSummaryRow> rows = [];
-                        foreach (var file in files ?? [])
+                        // Every entry is checked before any is written, as upstream's `files.every(isReportFile)`.
+                        if (
+                            files is null
+                            || files.Any(file => string.IsNullOrEmpty(file?.Path) || file.Content is null)
+                        )
                         {
-                            if (string.IsNullOrEmpty(file?.Path) || file.Content is null)
-                            {
-                                Warn(reporter, "returned something other than report files; wrote none");
-                                return [];
-                            }
+                            Warn(reporter, "returned something other than report files; wrote none");
+                            return [];
+                        }
 
-                            var target = Path.GetFullPath(file.Path, finished.ProjectRoot);
-                            if (target == Path.GetFullPath(finished.ReportPath))
-                            {
-                                Warn(reporter, $"cannot write {file.Path}: it is the run's report");
-                                continue;
-                            }
-
+                        List<ReporterSummaryRow> rows = [];
+                        foreach (var file in files)
+                        {
                             try
                             {
+                                var target = Path.GetFullPath(file.Path, finished.ProjectRoot);
+                                if (
+                                    !string.IsNullOrEmpty(finished.ReportPath)
+                                    && target == Path.GetFullPath(finished.ReportPath)
+                                )
+                                {
+                                    Warn(reporter, $"cannot write {file.Path}: it is the run's report");
+                                    continue;
+                                }
+
                                 await WriteReport
                                     .WriteTextReportAsync(target, file.Content, CancellationToken.None)
                                     .ConfigureAwait(false);
+                                if (!string.IsNullOrEmpty(file.Label))
+                                {
+                                    var relative = Path.GetRelativePath(finished.ProjectRoot, target);
+                                    var shown = relative.Length == 0 ? target : relative;
+                                    rows.Add(
+                                        new ReporterSummaryRow(
+                                            file.Label,
+                                            file.Note is { Length: > 0 } ? $"{shown} {file.Note}" : shown
+                                        )
+                                    );
+                                }
                             }
-                            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                            catch (Exception ex) when (ex is not OperationCanceledException)
                             {
                                 Warn(reporter, $"could not write {file.Path}: {ex.Message}");
-                                continue;
                             }
-
-                            if (string.IsNullOrEmpty(file.Label))
-                            {
-                                continue;
-                            }
-
-                            var relative = Path.GetRelativePath(finished.ProjectRoot, target);
-                            var shown = relative.Length == 0 ? target : relative;
-                            rows.Add(
-                                new ReporterSummaryRow(
-                                    file.Label,
-                                    file.Note is { Length: > 0 } ? $"{shown} {file.Note}" : shown
-                                )
-                            );
                         }
 
                         return rows;
