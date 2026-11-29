@@ -634,7 +634,7 @@ public sealed class AgentDeviceLeasesTests : IDisposable
         {
             var lease = await provider.AcquireAsync(Request(slot: slot++), Allocation(), CancellationToken.None);
             using var budgetSource = new CancellationTokenSource(budget, _time);
-            var daemonExited = false;
+            var daemonExited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             if (budget > TimeSpan.FromSeconds(15))
             {
                 _host.NextReleases.Enqueue(HangUntilAborted(() => { }));
@@ -645,14 +645,15 @@ public sealed class AgentDeviceLeasesTests : IDisposable
                 {
                     var token = _host.Stops[^1].Token;
                     await Task.Delay(stopDuration, _time, token);
-                    daemonExited = true;
+                    daemonExited.TrySetResult();
                 }
             );
 
             var pendingSlowStop = provider.ReleaseAsync(lease, WithTimeout(budget), budgetSource.Token);
             await AdvanceAsync(budget - TimeSpan.FromMilliseconds(1));
 
-            Assert.True(daemonExited);
+            // The continuation of the fake-clock delay runs on the pool: under load it can trail the last advance, so the exit is awaited, bounded.
+            await daemonExited.Task.WaitAsync(TimeSpan.FromSeconds(30));
             await pendingSlowStop;
         }
     }

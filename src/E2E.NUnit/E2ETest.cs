@@ -521,6 +521,10 @@ public abstract partial class E2ETest : E2EFixture
         }
     }
 
+    // NUnit's own skips: Assert.Ignore and Assert.Inconclusive (upstream's isRuntimeSkip).
+    internal override bool IsRuntimeSkip(Exception thrown) =>
+        thrown is global::NUnit.Framework.IgnoreException or global::NUnit.Framework.InconclusiveException;
+
     // NUnit counts both [Retry] and [Repeat] in CurrentRepeatCount. Only a retry is a later attempt.
     private int AttemptOf(global::NUnit.Framework.TestContext current)
     {
