@@ -339,6 +339,8 @@ internal sealed class StepRecorder
     {
         if (_signal?.Invoke() is not { IsCancellationRequested: true } cut)
         {
+            // Upstream's refuseInAbortedRead ends with registerProviderKeys(process.env) when the step may start.
+            Secrecy.RegisterProviderKeys();
             return null;
         }
 
@@ -370,6 +372,8 @@ internal sealed class StepRecorder
         }
         catch (Exception thrown)
         {
+            // The body may have set a provider key since the step started, and quote it in what it threw.
+            Secrecy.RegisterProviderKeys();
             var cause = NamedFailure(record, thrown);
             if (IsAbandoned(record))
             {
@@ -708,6 +712,7 @@ internal sealed class StepRecorder
         }
         catch (Exception thrown)
         {
+            Secrecy.RegisterProviderKeys();
             // A step that failed on its own keeps that failure: only the cancellation a close caused is replaced by the name.
             var cause = NamedFailure(record, thrown);
             if (IsAbandoned(record))
