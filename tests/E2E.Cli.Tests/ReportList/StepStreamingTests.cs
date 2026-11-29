@@ -147,15 +147,7 @@ public sealed class StepStreamingTests
                 )
             );
         End(new StepProgressCache("missed", "truncated"));
-        foreach (
-            var reason in new[]
-            {
-                "wrong-context",
-                "invalid-entry",
-                "no-entry",
-                "retry",
-            }
-        )
+        foreach (var reason in new[] { "wrong-context", "invalid-entry", "no-entry", "retry" })
         {
             End(new StepProgressCache("missed", reason));
         }

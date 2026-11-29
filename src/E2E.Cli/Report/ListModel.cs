@@ -46,7 +46,12 @@ internal record StepCall(
 );
 
 /// <summary>How a step ended, as its <c>End</c> progress reported it (upstream's <c>StepOutcome</c>).</summary>
-internal sealed record StepOutcome(StepStatus Status, long DurationMs, int ModelCalls, Reports.StepProgressCache? Cache = null)
+internal sealed record StepOutcome(
+    StepStatus Status,
+    long DurationMs,
+    int ModelCalls,
+    Reports.StepProgressCache? Cache = null
+)
 {
     /// <summary>Reads an <c>End</c> progress as an outcome (upstream's <c>stepOutcome</c>).</summary>
     public static StepOutcome Of(Reports.StepProgress progress) =>

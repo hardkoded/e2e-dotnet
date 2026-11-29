@@ -833,10 +833,7 @@ internal sealed partial class ListReporter
                         progress.Identity is { } identity ? [identity.AttemptIndex, identity.StepIndex] : null,
                         []
                     );
-                var listed = new ListedStep(
-                    call,
-                    StepOutcome.Of(progress)
-                );
+                var listed = new ListedStep(call, StepOutcome.Of(progress));
                 List(running, listed);
                 if (_live || !ListModel.PrintsAtEnd(kind))
                 {

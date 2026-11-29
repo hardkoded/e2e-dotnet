@@ -66,9 +66,7 @@ internal static class ListSteps
     /// trace page (upstream's <c>missNotice</c>).
     /// </summary>
     private static string MissNotice(Colors pc, StepOutcome outcome) =>
-        Decide.MissesEveryRun(outcome.Cache)
-            ? pc.Dim(" · ") + pc.Yellow("not replayed: truncated")
-            : string.Empty;
+        Decide.MissesEveryRun(outcome.Cache) ? pc.Dim(" · ") + pc.Yellow("not replayed: truncated") : string.Empty;
 
     /// <summary>
     /// One listed step: outcome glyph, api, quoted label, then duration, model calls, and a non-passed status (upstream's <c>stepLine</c>). A
@@ -100,9 +98,12 @@ internal static class ListSteps
                     ? $" · {outcome.ModelCalls} model call{(outcome.ModelCalls == 1 ? string.Empty : "s")}"
                     : string.Empty;
             var notice = MissNotice(pc, outcome);
-            var status = outcome.Status == StepStatus.Passed ? string.Empty : pc.Dim(" " + StepNames.Of(outcome.Status));
+            var status =
+                outcome.Status == StepStatus.Passed ? string.Empty : pc.Dim(" " + StepNames.Of(outcome.Status));
             string TailOf(string shownCalls) =>
-                pc.Dim($"{Format.FormatTime(TimeSpan.FromMilliseconds(outcome.DurationMs))}{shownCalls}") + notice + status;
+                pc.Dim($"{Format.FormatTime(TimeSpan.FromMilliseconds(outcome.DurationMs))}{shownCalls}")
+                + notice
+                + status;
             tail = TailOf(calls);
             // On a narrow row the notice outranks the model calls, which the summary counts.
             if (notice.Length > 0 && maxWidth is not null && RoomBeside(tail) < MinStepLabelColumns)
