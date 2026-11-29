@@ -248,7 +248,7 @@ public sealed record TodoSummary(IReadOnlyList<string> Titles, int Remaining);
   than the snapshot has secure fields.
 - `WaitForAsync` judges when the screen or its location changes, up to
   `Timeout` (default `judgmentTimeout`, 30 s), then `STEP_TIMEOUT`. It needs a
-  model even under a custom executor, is never cached, and spends judgments
+  model (or a custom executor that answers it itself, `IStepExecutor.Answers`), is never cached, and spends judgments
   every run; raise `Interval` (default 3 s) for a screen that keeps changing.
   It waits for content that loads after the step, which `AssertAsync` (one
   look) does not.
@@ -335,7 +335,8 @@ your `context`. Never raw HTML, cookies, headers, environment values, or a
 a link's `href`, and the `placeholder` of a field with no name. An `href` on
 the app's origin shows as its path, any other as the whole URL reduced to
 origin and path (`?…`, `#…`, `data:…` for what was dropped), so a token in a
-link never reaches the model; `GetAttributeAsync("href")` still reads the
+link's query or fragment never reaches the model (one in the path of an
+app-origin link does, unless it is a registered secret); `GetAttributeAsync("href")` still reads the
 whole value. The text selected in the focused field is listed as
 `selection="..."` when the engine reports one; a secure field or a field
 holding a registered secret has none. Nothing the model returns runs as code

@@ -92,7 +92,7 @@ session does is a catalog tool run through
   `app.url`, or with no `navigate`); `headed: true` when the user wants to
   watch; `test` runs one NUnit test first (Fixing a failing test). The config
   reads the MCP server's environment, not your shell's. A device target needs
-  `app.bundleId`: e2e installs no build.
+  `app.bundleId` or `app.appPath`; with only `bundleId`, e2e installs no build.
 - `observe`: one node per line as `#id role "name" ...`. Node ids are valid
   only for the newest observation; an action reports what changed.
 - `call` fails with `INVALID_ARGUMENT` for a wrong type or an argument the tool
@@ -230,7 +230,9 @@ The loop is:
    Write the class as topic `writing-tests` ("Structure") shapes it: each check
    in its assert block, after every step. A second behavior goes into a second
    test method with its own assert block: `navigate` back to the path its
-   `App.OpenAsync` names first. One walk, in order:
+   `App.OpenAsync` names first (on a device or Windows target, which has no
+   `navigate`, return to the starting screen with the app's own controls or a
+   new session). One walk, in order:
 
    ```text
    write   MembersTests.cs: usings, the test method Invites_a_member_as_an_editor, App.OpenAsync("/settings/members")
@@ -241,7 +243,8 @@ The loop is:
    edit    + await Expect.That(Screen.GetByRole("status")).ToContainTextAsync("Invite sent");   in the assert block
    write   + the test method Clears_the_filter_with_Escape, App.OpenAsync("/settings/members")
    call    navigate {url: "/settings/members"}      the new test's fresh start
-   call    type {target: "n40", text: "grace"}      exact key mechanics under test; prints Test line: ...FillAsync("grace");
+   call    type {target: "n40", text: "grace"}      the filter is filled first; prints Test line: ...FillAsync("grace");
+   call    press {key: "Escape"}                    the key under test; prints Test line: ...PressAsync("Escape");
    edit    + that line, then the assertion on a locator tried with locate
    ```
 
@@ -260,7 +263,8 @@ The loop is:
 5. Leave the session open through those runs, on the screen under test,
    wherever Rules lets a run go beside it. `observe` does not reload:
    `navigate` even to the screen the session is on when a run or a fix may have
-   changed what it shows. A live look's actions print test lines too: copy a
+   changed what it shows (a device or Windows session has no `navigate`: close
+   and open a new session). A live look's actions print test lines too: copy a
    fixed line from its action, since `test_lines` also lists the looks after
    the first walk. `close_session` once the test passes.
 

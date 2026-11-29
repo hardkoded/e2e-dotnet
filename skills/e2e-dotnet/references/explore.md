@@ -107,7 +107,7 @@ account. The replay cache is off for the exploration, and so are retries.
 
 Exit 0 (`Passed`): steps ran, no `issue` was reported, and not every step was
 blocked; warnings do not count. Exit 1 (`Failed`): at least one `issue`. A run
-with no step or every step blocked is `Blocked` and exits 1, 2, or 3 from the
+with no step, or with every step blocked and no `issue`, is `Blocked` and exits 1, 2, or 3 from the
 first blocker. Exit 3 (`Failed`): an engine, app, or model provider error, or a
 passed run whose closing failed (a device lease not released); the verdict's
 code wins when higher. 130 is interrupted. With `--changed-since`, a change the
@@ -123,7 +123,8 @@ Full reference: docs/reference/cli.mdx, docs/reference/runner.mdx.
 goal, the budgets, why the run ended (`Finished`, `Skipped`, `StepLimit`,
 `Time`, `Stuck`, `Aborted`), `Change`, the assessment in `Summary`, the `Steps`,
 and the `Findings`. A finding's `ArtifactId` is its screenshot artifact, under
-`.e2e/results/explore-<goal words>-<id>/attempt-1/screenshots/`; the screenshot
+`results/explore-<goal words>-<id>/attempt-1/screenshots/` of the output
+directory (`.e2e`, or `--output`); the screenshot
 masks secure fields only. The terminal lists each finding as it is reported,
 then a `Findings` section (issues first, most severe first) and the
 `Assessment`.

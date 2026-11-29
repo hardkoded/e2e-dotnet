@@ -144,7 +144,7 @@ framework owns both).
 }
 ```
 
-- `targets` holds one entry: `name`, `platform` (`web`, `ios`, `android`,
+- `targets` holds one or more entries (several need `E2E_TARGET` to pick one for a run), each with `name`, `platform` (`web`, `ios`, `android`,
   `windows`, or `macos`), and `app`. A web `app` takes `url`, `command`, and
   `readyUrl`; a device or Windows target takes `appPath` and `bundleId`; any
   target takes `identity` and `environment`; a device target takes
@@ -232,7 +232,9 @@ and in CI.
   class with a public parameterless constructor, `public sealed class
   AppCommands : E2ERunFixture;` (`E2E.TUnit`), which a test-session hook finds
   by reflection. Two processes, such as `dotnet test` and `e2e mcp`, still
-  start one app each: give a shared app a fixed port and `reuseExisting`.
+  start one app each: give a shared app a fixed port and `reuseExisting`
+  (CI ignores `reuseExisting`, so a second process there gets
+  `APP_ALREADY_RUNNING`: start the app outside both and use `url` alone).
 - `executable` is started directly, never through a shell, and each `args`
   entry is passed as it is: name the server itself, not a wrapper script, and
   on Windows `pnpm.cmd` is not `pnpm`.
@@ -395,8 +397,9 @@ iOS and Android are driven by `MobileEngine` in the `E2E.Mobile` project.
 Install `E2E.Mobile.NUnit`, `E2E.Mobile.XUnit.V3`, or `E2E.Mobile.TUnit`,
 declare the app as `"targets": [{ "platform": "ios", "app": { "bundleId":
 "...", "appPath": "..." } }]`, and derive from its `MobileAppTest`. It needs
-Node 22.12 or newer, and a booted simulator or emulator that no other
-agent-device session holds. For device selection, `Device.UnstableRaw`,
+Node 22.12 or newer, and a simulator or emulator that no other
+agent-device session holds (agent-device boots a shut-down one when none is
+booted). For device selection, `Device.UnstableRaw`,
 hosted Limrun devices, and known limits, read [mobile.md](mobile.md).
 
 Full reference: docs/get-started/mobile.mdx.

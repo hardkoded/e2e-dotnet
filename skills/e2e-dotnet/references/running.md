@@ -81,8 +81,9 @@ upstream's `--cache-dir` for one run (.NET-only name; the flag itself is
   replay policy version, the test, the target, the engine's name and contract
   version, the app's identity, the normalized instruction, its params, which
   repeat of the call it is, and the agent (its name and a hash of its redacted
-  `context`). The engine's package version is not in the key. This port has no
-  `projectId`, `app.identity`, or `environment`, so those parts are constants.
+  `context`). The engine's package version is not in the key. The app identity (`app.identity`, resolved
+  from the URL, bundle id, or app path) and `app.environment` are in the key; this
+  port has no `projectId`, so that part is a constant.
   An entry also records the parts of the key outside the step (`keyedBy`),
   which `cache.strict` reads to say what changed.
 - Upgrading from a version before this key invalidates every recording.

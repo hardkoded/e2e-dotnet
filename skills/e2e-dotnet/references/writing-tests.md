@@ -317,7 +317,8 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
   also offers every query, scoped to its matches' descendants.
 - **Exactly one match** per action, read, or assertion: a locator resolves when
   it is used. Two fail with `LOCATOR_AMBIGUOUS`; none fails with
-  `LOCATOR_NOT_FOUND`. Any number is fine for `ToHaveCountAsync`, list-form
+  `LOCATOR_NOT_FOUND`. Any number is fine for `ToHaveCountAsync`, a negated matcher such as
+  `.Not.ToBeInViewportAsync()` (zero matches pass),, list-form
   text matchers, `CountAsync`, `AllAsync`, and `AllTextContentsAsync`.
 - `Browser.Locator(css)` and `Browser.FrameLocator(css)` (see the browser
   fixture) reach a control a role, label, or text query cannot name, and an

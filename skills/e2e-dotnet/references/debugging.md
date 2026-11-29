@@ -96,8 +96,9 @@ default), `on-first-retry`, `on-all-retries`. A kept attempt writes
 `trace.md` when its session is released, beside the `attempt-<n>` directories.
 A retry is its own attempt, and the page tells every attempt the test has had:
 a test that passed on a retry reads "Passed after 1 failed attempt" with the
-last failure; one that failed every attempt says whether they failed alike (a
-bug, not a flake). The time and verdict come from the attempt that decided the
+last failure; one that failed every attempt says whether they failed alike (evidence
+of a bug rather than a flake, not proof: a timing-sensitive test can time out
+twice under load). The time and verdict come from the attempt that decided the
 outcome (`Outcome.Verdict`): a test that failed (or timed out) and whose retry
 was interrupted stays `failed` (or `timed-out`), as upstream's `retryVerdict`
 reads it; one whose first attempt was interrupted is `interrupted`. Open the
@@ -160,7 +161,8 @@ attempt, oldest first: tool calls (arguments cut to 200 characters), results
 (cut to 600), and the loop's `[loop]` notes, among them `loop guard warned
 before turn 5` and `the step was stopped before turn 7`. The built-in agent and
 any `ToolLoop.CreateToolLoopExecutor` executor record them; an executor of your
-own uses `AttachTurns`. What became of a step's recording is not recorded yet.
+own uses `AttachTurns`. What became of a step's recording is not recorded yet. (The caching page's
+"agent turns are not recorded" means the recording, not this section.)
 Text from the app is shown as code or escaped, and secrets are redacted. Add
 `.e2e/results/` to `.gitignore`.
 
@@ -239,7 +241,7 @@ Full reference: docs/api/E2E.Reports/Report.md.
 | `STEP_NO_CONCLUSION` | The agent used every model turn without calling `complete_step`. A failed verdict, not a budget stop | Split the goal or raise `maxModelCalls`; read the step's turns |
 | `CONTEXT_OVERFLOW` | The provider refused the request as too large | Lower `agents.<name>.maxObservationBytes`, split the goal, or use a larger-context model |
 | `MODEL_UNAVAILABLE` | No model is set and no replay finished the step (a model-less custom executor fails only `WaitForAsync` and `ExtractAsync`, unless it answers them itself as `E2E.Acp` does; `Explore` on one without `Extend` runs the built-in agent, which needs a model), or Copilot does not serve the model to the account (`model_not_supported`) | Set `agents.default.model`; for Copilot, pick an id the plan serves (`e2e models <login>`) |
-| `MODEL_PROVIDER_FAILED` | Network error, 408, 409, 429, 5xx, or no answer in 120 s, after up to 5 transport retries (exit 3); 401 or a missing key; 400 "not scoped to a workspace" (an `sk-ant-usr-` key); `NOT_LOGGED_IN` or `LOGIN_REQUIRED`; a 4xx naming the model | Check the provider's status and quota, then run again; set the provider's variable (remove a stale `apiKeyEnv`); use a workspace key or `provider: copilot`; `e2e login <provider>`; pick an id from `e2e models <login>`. Never rewrite tests to get around it |
+| `MODEL_PROVIDER_FAILED` | Network error, 408, 409, 429, or 5xx after up to 5 transport retries, or no answer in 120 s (not retried) (exit 3); 401 or a missing key; 400 "not scoped to a workspace" (an `sk-ant-usr-` key); `NOT_LOGGED_IN` or `LOGIN_REQUIRED`; a 4xx naming the model | Check the provider's status and quota, then run again; set the provider's variable (remove a stale `apiKeyEnv`); use a workspace key or `provider: copilot`; `e2e login <provider>`; pick an id from `e2e models <login>`. Never rewrite tests to get around it |
 | `MODEL_REFUSED` | The model refused the prompt (`content-filter`). Exit 1 | Rephrase the prompt or switch model |
 | `INVALID_CONFIG`, `INVALID_ARGUMENT` | Unknown key or bad value in `e2e.config.json`; a step argument failed validation | Fix what the message names |
 | `SECRET_UNAVAILABLE`, `AUTH_CREDENTIAL_UNAVAILABLE` | `Secrets.Get` named an undeclared secret, or `Credentials.User(name)` found no `E2E_USER_<NAME>_USERNAME` or `_PASSWORD`; or a provider returned less than 6 code points | Declare it under `secrets`, set both variables, or fix the provider |
