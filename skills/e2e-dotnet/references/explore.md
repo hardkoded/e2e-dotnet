@@ -119,7 +119,7 @@ Full reference: docs/reference/cli.mdx, docs/reference/runner.mdx.
 
 ## Reading the result
 
-`ExploreOutcome.Explore` (also `run.explore` in `.e2e/report.json`) holds the
+`ExploreOutcome.Explore` (also `run.explore` in `report.json` of the output directory, `.e2e` by default) holds the
 goal, the budgets, why the run ended (`Finished`, `Skipped`, `StepLimit`,
 `Time`, `Stuck`, `Aborted`), `Change`, the assessment in `Summary`, the `Steps`,
 and the `Findings`. A finding's `ArtifactId` is its screenshot artifact, under

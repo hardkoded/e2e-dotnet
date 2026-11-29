@@ -244,8 +244,8 @@ The loop is:
    write   + the test method Clears_the_filter_with_Escape, App.OpenAsync("/settings/members")
    call    navigate {url: "/settings/members"}      the new test's fresh start
    call    type {target: "n40", text: "grace"}      the filter is filled first; prints Test line: ...FillAsync("grace");
-   call    press {key: "Escape"}                    the key under test; prints Test line: ...PressAsync("Escape");
-   edit    + that line, then the assertion on a locator tried with locate
+   call    press {target: "n40", key: "Escape"}     the key under test, on the same field; prints Test line: ...PressAsync("Escape");
+   edit    + both lines (FillAsync, then PressAsync), then the assertion on a locator tried with locate
    ```
 
    If you missed a line, `test_lines` returns every line printed so far. Before
