@@ -63,14 +63,32 @@ public sealed class OpenSessionTestOverE2eMcpTests
             var name = typeof(SessionFixture).FullName + "." + nameof(SessionFixture.Fails_on_the_browser_page);
             var opened = await sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions { Test = name });
             var lines = opened.Split('\n');
-            Assert.That(lines[0], Does.Match("^Test \"" + Regex.Escape(name) + "\" failed after \\S+; \\d+ steps? ran\\.$"));
+            Assert.That(
+                lines[0],
+                Does.Match("^Test \"" + Regex.Escape(name) + "\" failed after \\S+; \\d+ steps? ran\\.$")
+            );
             Assert.That(lines[1], Does.Match("^LOCATOR_NOT_FOUND: .*Go to abut, soon"));
             Assert.That(lines[2], Does.Match(@"^At .*OpenSessionTestOverE2eMcpTests\.cs:\d+:\d+$"));
             Assert.That(opened, Does.Match(@"\n  \s*\d+\|"));
             Assert.That(opened, Does.Contain(".TapAsync(new ActionOptions"));
-            Assert.That(opened, Does.Match(@"\nOn screen, closest to what the locator asked for:\n {2}#[a-z]\d+ button ""Go to about, soon"".*\n"));
-            Assert.That(opened, Does.Match(@"\n  \d+\. ✗ locator\.tap .*LOCATOR_NOT_FOUND \(.*OpenSessionTestOverE2eMcpTests\.cs:\d+\)\n"));
-            Assert.That(opened, Does.Contain("To run the fixed test from the start, close_session, then open_session {test: \"" + name + "\"}."));
+            Assert.That(
+                opened,
+                Does.Match(
+                    @"\nOn screen, closest to what the locator asked for:\n {2}#[a-z]\d+ button ""Go to about, soon"".*\n"
+                )
+            );
+            Assert.That(
+                opened,
+                Does.Match(
+                    @"\n  \d+\. ✗ locator\.tap .*LOCATOR_NOT_FOUND \(.*OpenSessionTestOverE2eMcpTests\.cs:\d+\)\n"
+                )
+            );
+            Assert.That(
+                opened,
+                Does.Contain(
+                    "To run the fixed test from the start, close_session, then open_session {test: \"" + name + "\"}."
+                )
+            );
 
             // The session goes on as a session from the failure.
             var id = SessionId(opened);
