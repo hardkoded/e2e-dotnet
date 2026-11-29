@@ -26,6 +26,19 @@ internal sealed class TestExecutor(string name, Func<StepExecutorContext, Cancel
 
     public bool Vision { get; init; }
 
+    /// <summary>Upstream's <c>answer</c>: answers the judgment questions, when set.</summary>
+    public Func<ExecutorQuestion, CancellationToken, Task<ExecutorAnswer>>? Answer { get; init; }
+
+    /// <summary>Upstream's <c>extend</c>: the executor that follows an extension, when set.</summary>
+    public Func<ExecutorExtension, IStepExecutor>? Extension { get; init; }
+
+    public bool Answers => Answer is not null;
+
+    public Task<ExecutorAnswer> AnswerAsync(ExecutorQuestion question, CancellationToken cancellationToken) =>
+        (Answer ?? throw new NotSupportedException())(question, cancellationToken);
+
+    public IStepExecutor? Extend(ExecutorExtension extension) => Extension?.Invoke(extension);
+
     public Task<StepVerdict> RunStepAsync(StepExecutorContext context, CancellationToken cancellationToken) =>
         run(context, cancellationToken);
 }

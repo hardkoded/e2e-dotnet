@@ -349,7 +349,7 @@ Upstream's `EngineDisposeContext` is in the port with `ReuseSignal` in place of 
 
 ### ValidateApp
 
-`ValidateApp` checks the app a target declares against what the engine can drive, at config load: it throws `INVALID_CONFIG` naming `EngineAppCheckInfo.TargetName` for a field the platform needs and the target left out (a URL, a bundle id), or one it cannot drive. Upstream's `validateApp(app, { targetName })`. The default checks nothing. The harness calls it once per target, before any session starts (`TargetEngines.Create`), and the app it passes is the `EngineAppDeclaration` the target declared: `Url`, `Site`, `BundleId`, `AppPath`, `LaunchArguments`, `LaunchArgumentValues`, and `Permissions`.
+`ValidateApp` checks the app a target declares against what the engine can drive, at config load: it throws `INVALID_CONFIG` naming `EngineAppCheckInfo.TargetName` for a field the platform needs and the target left out (a URL, a bundle id), or one it cannot drive. Upstream's `validateApp(app, { targetName })`. The default checks nothing. The harness calls it once per target, before any session starts (`TargetEngines.Create`), and the app it passes is the `EngineAppDeclaration` the target declared: `Url`, `Site`, `BundleId`, `AppPath`, `LaunchArguments`, `LaunchArgumentValues`, and `Permissions`. `EngineAppCheckInfo.FileApp` (upstream's `fileApp`) is true when the app's `url` names a file on the runner's disk; only an engine that declares `FileApps` is handed one, so refuse here what cannot read that disk, such as a browser on another machine.
 
 ```csharp
 void IEngine.ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info)
@@ -517,7 +517,7 @@ An `OPERATION_TIMEOUT` on a locate or read that started with under one poll tick
 | an action, `WaitForAsync` | `LOCATOR_NOT_FOUND`, with the timeout as its cause |
 | an assertion | `ASSERTION_FAILED`, with the timeout as its cause |
 
-A negated assertion passes there if its negation had held long enough by the time the read was cut off. A wait reads at 0, 20, and 50 ms, then at every multiple of 100 ms from its start. Each read starts at least 10 ms and at most 100 ms after the one before ends. Actions and `WaitForAsync` wait for their node the same way.
+`Time.PollConditionAsync` polls by these rules. A wait reads at 0, 20, and 50 ms, then at every multiple of 100 ms from its start. Each read starts at least 10 ms and at most 100 ms after the one before ends. Actions and `WaitForAsync` wait for their node the same way.
 
 #### Harness error classes
 

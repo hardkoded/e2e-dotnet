@@ -340,6 +340,9 @@ internal static class Secrecy
         }
     }
 
+    /// <summary><paramref name="text"/> with every provider key known now replaced by its marker. Upstream's <c>redactProviderKeys</c>.</summary>
+    public static string RedactProviderKeys(string text) => Redactor.For(ProviderKeys()).Redact(text);
+
     /// <summary>Every value shared now. Upstream's <c>SecretsBeside.values</c>.</summary>
     public static IReadOnlyList<(string Name, string Value)> Beside()
     {

@@ -18,12 +18,13 @@ public sealed class NewsletterSignupTests : BenchmarkTest
         await email.FillAsync("maria.novak@example.com");
         await Screen.GetByRole("button", "Subscribe").TapAsync();
 
-        await Expect.That(Screen.GetByTestId("success-message")).Not.ToBeVisibleAsync();
-        await Expect.That(Screen.GetByTestId("error-message")).Not.ToBeVisibleAsync();
-        await Expect.That(email).ToHaveValueAsync("maria.novak@example.com");
         await Expect
             .Poll(async () => string.Join('\n', await consoleErrors()))
             .ToMatchAsync(Does.Contain("Cannot read properties of undefined (reading 'subscribe')"));
+        // Read once the handler has run: a negation passes on the first read.
+        await Expect.That(Screen.GetByTestId("success-message")).Not.ToBeVisibleAsync();
+        await Expect.That(Screen.GetByTestId("error-message")).Not.ToBeVisibleAsync();
+        await Expect.That(email).ToHaveValueAsync("maria.novak@example.com");
     }
 
     /// <summary>

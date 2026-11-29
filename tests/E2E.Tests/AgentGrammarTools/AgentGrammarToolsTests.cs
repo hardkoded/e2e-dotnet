@@ -145,6 +145,31 @@ public sealed class AgentGrammarToolsTests
             .Where(name => name.EndsWith("_status", StringComparison.Ordinal))
             .Order(StringComparer.Ordinal);
         Assert.Equal(["read_status", "write_status"], actTools);
+
+        // Upstream's own check: createProjectTools offers an assertion the tools that read and an act all of them.
+        var offered = new Dictionary<ExecutorStepKind, string[]>();
+        var capturing = new TestExecutor("capturing", (context, _) =>
+        {
+            offered[context.Step.Kind] =
+            [
+                .. AgentTools.CreateProjectTools(context, tools).Select(tool => tool.Definition.Name),
+            ];
+            return Task.FromResult(new StepVerdict(StepVerdictStatus.Passed, "looked"));
+        });
+        await using var custom = await E2ESession.StartAsync(
+            new E2ESessionOptions
+            {
+                Engine = new DocumentEngine(CounterPage.World()),
+                AgentExecutor = capturing,
+                BaseUrl = "https://billing.test",
+                TestTitle = "grammar",
+            }
+        );
+        await custom.Context.App.OpenAsync("/");
+        await custom.Context.Agent.ActAsync("update the status");
+        await custom.Context.Agent.AssertAsync("the status reads");
+        Assert.Equal(["read_status"], offered[ExecutorStepKind.Assert]);
+        Assert.Equal(["read_status", "write_status"], offered[ExecutorStepKind.Act]);
     }
 
     [Fact]

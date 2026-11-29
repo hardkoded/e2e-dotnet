@@ -137,7 +137,7 @@ Pick the model in `agents.<name>.provider` and `model`:
 - `e2e models github-copilot` marks `not enabled` and `no chat or responses`,
   but it cannot see what the plan serves. On Copilot Free, GitHub serves models
   through auto model selection only, so a model called by id is usually
-  refused. The step then fails with `MODEL_UNAVAILABLE` naming the model. Pick
+  refused. The step then fails with `MODEL_UNAVAILABLE` naming the model. (A model-less custom executor fails only `WaitForAsync` and `ExtractAsync` this way, and not when it answers them itself as `E2E.Acp` does.) Pick
   another id or an API provider.
 - A Claude Pro or Max plan cannot serve the agent. Use Copilot or an API key.
 - Logins live in `~/.config/e2e/oauth.json`, the file upstream's
@@ -496,7 +496,7 @@ The full list, with each variable's default and effect, is the docs site's "Envi
 
 ## App identity and environment
 
-`app.identity` is the stable name that keys the replay cache: the recordings of one app are found again by it. Unset, it is the URL's origin and path as declared (a port-`0` URL keeps the `:0`, so the port changing every run never misses the cache), else `app.bundleId`, else `app.appPath`. Declare it when the origin changes per deploy (a PR preview), so the preview shares the entries of the app it deploys; different apps need different identities. `app.environment` is `test`, `staging`, or `production`. Unset, it is `test` for a loopback, `.localhost`, or `.test` host and for a target without a URL, and `production` for any other host. The environment always joins the cache key, so an identity never shares entries across environments. The site of the URL (the last two labels of its host, three for `example.co.uk`) is derived, not declared.
+`app.identity` is the stable name that keys the replay cache: the recordings of one app are found again by it. Unset, it is, for an HTTP(S) `url`, its origin and base path as declared (a port-`0` URL keeps the `:0`, so the port changing every run never misses the cache); for a `file:` `url`, the file's URL; with no `url`, `app.bundleId`, else `app.appPath`. Declare it when the origin changes per deploy (a PR preview), so the preview shares the entries of the app it deploys; different apps need different identities. `app.environment` is `test`, `staging`, or `production`. Unset, it is `test` for a loopback, `.localhost`, or `.test` host and for a target without a URL, and `production` for any other host. The environment always joins the cache key, so an identity never shares entries across environments. The site of the URL (the last two labels of its host, three for `example.co.uk`) is derived, not declared.
 
 ```json
 { "targets": [{ "platform": "web", "app": { "url": "https://pr-12.preview.example.dev", "identity": "shop", "environment": "staging" } }] }

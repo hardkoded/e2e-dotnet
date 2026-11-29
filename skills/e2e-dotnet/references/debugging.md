@@ -269,7 +269,7 @@ failed before it read a screen has `observationRevision` `unrecorded`. See
 | `MODEL_PROVIDER_FAILED` with 400 "not scoped to a workspace" | An Anthropic user key (`sk-ant-usr-`) | Use a workspace key, or `provider: copilot` |
 | `MODEL_PROVIDER_FAILED` with "The subscription login failed (NOT_LOGGED_IN)" or `LOGIN_REQUIRED` | No login is stored, or it was rejected | `e2e login <provider>` |
 | `MODEL_PROVIDER_FAILED` with a 4xx that names the model | The plan or key does not serve that model id | Pick an id from `e2e models <login>` |
-| `MODEL_UNAVAILABLE` | No model is set and no replay finished the step, or GitHub Copilot does not serve the model to the account (`model_not_supported`, a plan or settings limit `e2e models` cannot show) | Set `agents.default.model`; for Copilot, pick an id the plan serves |
+| `MODEL_UNAVAILABLE` | No model is set and no replay finished the step (a model-less custom executor fails only `WaitForAsync` and `ExtractAsync`, unless it answers them itself as `E2E.Acp` does; `Explore` on one without `Extend` runs the built-in agent, which needs a model), or GitHub Copilot does not serve the model to the account (`model_not_supported`, a plan or settings limit `e2e models` cannot show) | Set `agents.default.model`; for Copilot, pick an id the plan serves |
 | `INVALID_CONFIG` | Unknown key or bad value in `e2e.config.json` | Fix the key the message names |
 | `INVALID_ARGUMENT` | A step argument failed validation (an unknown agent, a budget above the agent's) | Fix the call |
 | `SECRET_UNAVAILABLE` | `Secrets.Get` named a secret the config does not declare, or the secret's provider returned less than 6 code points | Add it under `secrets`; fix the provider |

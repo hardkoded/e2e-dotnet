@@ -107,6 +107,7 @@ An assertion cannot change the screen. `observe`, `screenshot`, and scrolling st
 ## Limits
 
 - The Agent Client Protocol does not report model requests. Each prompt turn counts as one model call against `MaxModelCalls`, with its tokens and cost when the agent reports them. The step timeout bounds the turn.
-- `WaitForAsync` and `ExtractAsync` use the built-in judgments, so they need the agent's `Model`.
+- `WaitForAsync` and `ExtractAsync` run on the agent entry's `Judge` or `Model` when it has one. Otherwise the agent answers them (`IStepExecutor.AnswerAsync`) in a second session per test attempt that has no tools. There, `Vision` needs an agent that takes images in a prompt.
+- `Explore` runs on the executor too: `Extend` gives it the exploration rules and `report_finding`, so it needs no model.
 - An executor takes no `Tools`, so the agent gets no project tools.
 - Upstream's `tests/cli.test.ts` is not ported: a config file cannot hold an executor, so the `e2e` CLI cannot run one.

@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Reflection;
 using System.Text.Json;
 using E2E.Engine;
 using E2E.Internal;
@@ -133,15 +134,27 @@ public sealed class CdpSessionRecoveryTests
     }
 
     [Fact]
-    public async Task Partial_identifies_the_persistent_browser_by_its_own_endpoint_after_reconnect_too()
+    public async Task Identifies_the_persistent_browser_by_its_own_endpoint_after_reconnect_too()
     {
         using var app = await FixtureApp.StartAsync();
         await using var remote = await RemoteChrome.LaunchAsync();
         var reported = await BrowserInfo.BrowserIdentityOverCdpTests.RemoteVersionAsync(remote);
-        await using var session = await StartAsync(
-            app,
-            new WebEngine(new WebEngineOptions { Connect = Fixed(remote) })
-        );
+        var dials = new List<IBrowser>();
+        var engine = new WebEngine(new WebEngineOptions { Connect = Fixed(remote) })
+        {
+            ConnectCdp = async (playwright, target, timeout, cancellationToken) =>
+            {
+                var browser = await BrowserConnection.ConnectCdpAsync(playwright, target, timeout, cancellationToken);
+                var spied = VersionSpy.Wrap(browser);
+                lock (dials)
+                {
+                    dials.Add(spied);
+                }
+
+                return spied;
+            },
+        };
+        await using var session = await StartAsync(app, engine);
 
         // One fixture, as a test body keeps it across the reconnect.
         var fixture = BrowserInfo.BrowserInfoHarness.FixtureOf(session, app.Url, None);
@@ -150,10 +163,52 @@ public sealed class CdpSessionRecoveryTests
         await dropped.CloseAsync();
         Assert.Equal("Login", await EvaluateAsync<string>(session, "() => document.querySelector('h1').textContent"));
 
-        // Both connections reach the same Chrome, so the value cannot tell them apart. Upstream spies on the replacement's `version` to
-        // prove it was asked; Playwright's .NET IBrowser cannot be spied, so only the replacement being another browser is checked.
+        // Both connections reach the same Chrome, so the value cannot tell them apart: the replacement has to be the one asked.
         Assert.NotSame(dropped, WebEngine.SurfaceOf(session)!.Context().Browser);
+        IBrowser spy;
+        lock (dials)
+        {
+            Assert.Equal(2, dials.Count);
+            spy = dials[1];
+        }
+
+        var before = VersionSpy.Reads(spy);
         Assert.Equal((BrowserName.Chromium, reported), (fixture.Name, fixture.Version));
+        Assert.True(VersionSpy.Reads(spy) > before);
+    }
+
+    /// <summary>Counts the <c>Version</c> reads of a Playwright browser, the seam upstream's <c>vi.spyOn(browser, 'version')</c> gives.</summary>
+    private class VersionSpy : DispatchProxy
+    {
+        private IBrowser _target = null!;
+        private int _reads;
+
+        public static IBrowser Wrap(IBrowser browser)
+        {
+            var proxy = Create<IBrowser, VersionSpy>();
+            ((VersionSpy)(object)proxy)._target = browser;
+            return proxy;
+        }
+
+        public static int Reads(IBrowser browser) => Volatile.Read(ref ((VersionSpy)(object)browser)._reads);
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            if (targetMethod!.Name == "get_" + nameof(IBrowser.Version))
+            {
+                Interlocked.Increment(ref _reads);
+            }
+
+            try
+            {
+                return targetMethod.Invoke(_target, args);
+            }
+            catch (TargetInvocationException error) when (error.InnerException is not null)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error.InnerException).Throw();
+                throw;
+            }
+        }
     }
 
     [Fact]

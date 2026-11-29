@@ -205,7 +205,8 @@ instructions or `Screen` actions, and `Expected` is the assertion.
 ## Your config applies
 
 The agent's `system` and `context` carry over to the explorer, and so do the
-project tools of `AgentOptions.Tools`. A custom `Executor` is replaced by the
+project tools of `AgentOptions.Tools`. An `E2E.Acp` executor (`AcpExecutor.ClaudeCode()`, `AcpExecutor.Codex()`) explores itself and
+needs no model. A custom `Executor` without `Extend` is replaced by the
 built-in agent for the run, with a notice (`Notice`), and needs a model on
 the entry or the executor, or the run throws `MODEL_UNAVAILABLE` before it
 starts. A project tool may not be named `report_finding`, nor any other name
