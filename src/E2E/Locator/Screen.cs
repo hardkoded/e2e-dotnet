@@ -41,7 +41,7 @@ public class Screen
         Func<TimeSpan, CancellationToken, Task<Observation>>? observeWithin = null,
         Func<Point, PointerAction, CancellationToken, Task>? performAt = null,
         Func<string, bool, CancellationToken, Task>? typeText = null,
-        Func<ScrollEdge, CancellationToken, Task>? scrollTo = null
+        Func<ScrollEdge, OperationContext, CancellationToken, Task>? scrollTo = null
     )
         : this(
             new LocatorEngine(
@@ -53,7 +53,7 @@ public class Screen
                     Perform = (node, action, _, token) => perform(node, action, token),
                     PerformAt = performAt is null ? null : (point, action, _, token) => performAt(point, action, token),
                     TypeText = typeText,
-                    ScrollTo = scrollTo is null ? null : (edge, _, token) => scrollTo(edge, token),
+                    ScrollTo = scrollTo is null ? null : scrollTo,
                     Cancellation = cancellation,
                     ActionTimeout = actionTimeout,
                     AssertionTimeout = assertionTimeout,
