@@ -49,8 +49,8 @@ public static partial class LaunchArgumentRules
         "an array of strings or an object of argument name to string, number, boolean, or array of strings";
 
     /// <summary>
-    /// Checks launch arguments as declared in code: a list of strings, or an object of argument name (non-empty, no leading dash, no whitespace
-    /// or control characters) to string, finite number below 2^53 in magnitude, boolean, or list of strings, none holding a NUL character. A
+    /// Checks launch arguments as declared in code: a list of strings, or an object of argument name (non-empty, no leading dash, no control characters, no
+    /// whitespace but spaces inside it) to string, finite number below 2^53 in magnitude, boolean, or list of strings, none holding a NUL character. A
     /// null value is the entry left out. <paramref name="code"/> picks the error: a target's config fails with <c>INVALID_CONFIG</c>, a test's own
     /// launch with <c>INVALID_ARGUMENT</c>. Declaring both <paramref name="list"/> and <paramref name="values"/> is refused: .NET-only, since upstream's
     /// one property holds one form.
@@ -289,12 +289,17 @@ public static partial class LaunchArgumentRules
             throw Fail(code, $"{label} has an empty argument name");
         }
 
-        if (name.Any(character => char.IsWhiteSpace(character) || char.IsControl(character) || character == '﻿'))
+        if (name.Any(IsControlOrNonSpaceWhitespace))
         {
             throw Fail(
                 code,
-                $"{label} argument name {JsonQuote.Of(name)} must have no whitespace or control characters"
+                $"{label} argument name {JsonQuote.Of(name)} must have no control characters and no whitespace other than a space"
             );
+        }
+
+        if (name[0] == ' ' || name[^1] == ' ')
+        {
+            throw Fail(code, $"{label} argument name {JsonQuote.Of(name)} must not start or end with a space");
         }
 
         if (name[0] == '-')
@@ -305,6 +310,10 @@ public static partial class LaunchArgumentRules
             );
         }
     }
+
+    /// <summary>What an argument name may not hold (upstream's <c>CONTROL_OR_NON_SPACE_WHITESPACE</c>): a control character, or whitespace other than a plain space.</summary>
+    private static bool IsControlOrNonSpaceWhitespace(char character) =>
+        character != ' ' && (char.IsWhiteSpace(character) || char.IsControl(character) || character == '\uFEFF');
 
     private static void CheckNumber(string code, string label, string name, double number)
     {
