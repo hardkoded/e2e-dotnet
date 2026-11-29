@@ -222,6 +222,9 @@ public static partial class DesktopNodes
     /// <summary>Roles the driver reads text into <c>value</c>, which the contract calls <c>text</c>. Upstream's <c>TEXT_ROLES</c>.</summary>
     private static readonly HashSet<string> TextRoles = ["statictext", "heading"];
 
+    /// <summary>Roles the driver names by the text inside them when they have no name of their own. Upstream's <c>CONTENT_ROLES</c>.</summary>
+    private static readonly HashSet<string> ContentRoles = ["row", "cell", "treeitem", "option", "listitem"];
+
     private enum Hiding
     {
         None,
@@ -234,6 +237,59 @@ public static partial class DesktopNodes
     /// the harness cuts what it shows the agent.
     /// </summary>
     private static string? Label(string? value) => value is null || value.Trim().Length == 0 ? null : value;
+
+    /// <summary>What a text node shows: its value, which the app may name otherwise (a <c>5</c> named <c>Words</c>). Upstream's <c>shownText</c> (<c>nodes.ts</c>).</summary>
+    private static string? ShownText(RawNode node) => Label(node.Value ?? node.Name);
+
+    /// <summary>
+    /// A control collapsed to no width or height draws nothing. Only a leaf: a container with no box can still hold drawn children, listed or
+    /// cut off at the depth limit. Upstream's <c>collapsed</c>.
+    /// </summary>
+    private static bool Collapsed(RawNode node) =>
+        node.Bounds is { } box
+        && (box.Width <= 0 || box.Height <= 0)
+        && (node.Children ?? []).Count == 0
+        && (node.ChildrenCount ?? 0) == 0;
+
+    /// <summary>Whether a node, and so everything inside it, is off screen by its own account, whatever its ancestors are. Upstream's <c>concealed</c>.</summary>
+    private static bool Concealed(RawNode node) =>
+        HasState(node, "offscreen") || HasState(node, "hidden") || Collapsed(node);
+
+    /// <summary>
+    /// What a row or a cell shows: every text inside it in reading order, joined by spaces, as the driver joins the names of those texts into its
+    /// name. The two differ when a text inside has a name of its own, and then the name is not text the row shows. A heading with no text of its
+    /// own gives the text inside it. A row on screen shows only the text inside it that is on screen too, so text scrolled out of it is no visible
+    /// match through the row; a row that is itself hidden keeps all of it, which is what a query finds it by to scroll to. Null with no text to
+    /// show. Upstream's <c>contentText</c>.
+    /// </summary>
+    private static string? ContentText(RawNode node, bool hidden)
+    {
+        var texts = new List<string>();
+
+        void Collect(RawNode parent)
+        {
+            foreach (var child in parent.Children ?? [])
+            {
+                if (!hidden && Concealed(child))
+                {
+                    continue;
+                }
+
+                var shown = TextRoles.Contains(child.Role) ? ShownText(child) : null;
+                if (shown is null)
+                {
+                    Collect(child);
+                }
+                else
+                {
+                    texts.Add(shown.Trim());
+                }
+            }
+        }
+
+        Collect(node);
+        return Label(string.Join(' ', texts));
+    }
 
     /// <summary>A node the driver reports but nothing reads: a wrapper with no name, value, id, ref, or text of its own.</summary>
     private static bool Transparent(RawNode raw)
@@ -310,13 +366,8 @@ public static partial class DesktopNodes
             var hidden = HasState(node, "hidden") || offscreen || options.Minimized || hiddenAbove != Hiding.None;
             // A control collapsed to no width or height draws nothing, and the driver will not act on it. Only a leaf: a container with no box can still
             // hold drawn children, listed or cut off at the depth limit.
-            var collapsed =
-                id != RootId
-                && node.Bounds is { } box
-                && (box.Width <= 0 || box.Height <= 0)
-                && (node.Children ?? []).Count == 0
-                && (node.ChildrenCount ?? 0) == 0;
-            if (collapsed)
+            var drawsNothing = id != RootId && Collapsed(node);
+            if (drawsNothing)
             {
                 hidden = true;
             }
@@ -325,7 +376,7 @@ public static partial class DesktopNodes
                 (offscreen || hiddenAbove == Hiding.Scrolled)
                 && !options.Minimized
                 && hiddenAbove != Hiding.Other
-                && !collapsed;
+                && !drawsNothing;
             // A mixed checkbox is neither checked nor unchecked: no state, so check() and uncheck() always reach the control.
             bool? isChecked = null;
             if (CheckableRoles.Contains(node.Role) && !HasState(node, "indeterminate"))
@@ -370,9 +421,9 @@ public static partial class DesktopNodes
             var name = Label(node.Name ?? (isText ? node.Value : null));
             // A control shows its name (a button's title) as its text, as on a device; an input's name is a label, not what it holds.
             var text =
-                isText ? Label(node.Value ?? node.Name)
+                isText ? ShownText(node)
                 : InputRoles.Contains(node.Role) ? null
-                : name;
+                : (ContentRoles.Contains(node.Role) ? ContentText(node, hidden) : null) ?? name;
             // A checkbox's value is its state ("0", "1"), already in `checked`; a secure field's is never reported. A snapshot may leave out the
             // value of an empty text field; it is the empty string, as inputValue() reads it, so getByDisplayValue('') finds the field.
             var value =

@@ -236,8 +236,8 @@ internal static partial class DeviceLocator
             case "placeholder":
                 return node.Placeholder is not null && query.Value!.Matches(node.Placeholder, query.Exact);
             case "text":
-                return (node.Name is not null && query.Value!.Matches(node.Name, query.Exact))
-                    || (node.Text is not null && query.Value!.Matches(node.Text, query.Exact));
+                var shown = ExpressionResolution.ShownText(node);
+                return shown is not null && query.Value!.Matches(shown, query.Exact);
             case "displayValue":
                 return node.Value is not null && query.Value!.Matches(node.Value, query.Exact);
             case "testid":

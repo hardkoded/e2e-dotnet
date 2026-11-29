@@ -52,7 +52,7 @@ public sealed class SignInTests : DesktopTest
 }
 ```
 
-Roles use the names the web uses: `textbox`, `checkbox`, `combobox`, `button`. Static text is `text`, which is not a `GetByRole` role: find it with `GetByText`. A control's name is the one macOS accessibility gives it: its title, or its accessibility label. `GetByPlaceholder` is not supported: find a field with no label with `GetByRole("textbox", name)`. `GetByTestId` finds the control's `AXIdentifier`.
+Roles use the names the web uses: `textbox`, `checkbox`, `combobox`, `button`. Static text is `text`, which is not a `GetByRole` role: find it with `GetByText`. A control's name is the one macOS accessibility gives it: its title, or its accessibility label. On the desktop engine `GetByText` matches the text a node shows, and its name only when it shows none (a field has no text of its own, so it answers by its name). A row or a cell reads the text inside it as its text, without the text scrolled out of it while the row itself is on screen. `GetByPlaceholder` is not supported: find a field with no label with `GetByRole("textbox", name)`. `GetByTestId` finds the control's `AXIdentifier`.
 
 ## The `Desktop` fixture
 

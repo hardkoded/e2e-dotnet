@@ -143,6 +143,56 @@ public sealed class ResolveExpressionTests
         Assert.Empty(await Ids(Screen.GetByRole("listitem", new RoleOptions { Level = 1 })));
     }
 
+    [Fact]
+    public async Task Matches_a_text_query_against_what_a_node_shows_and_against_its_name_only_when_it_shows_nothing()
+    {
+        SemanticNode[] pair =
+        [
+            new()
+            {
+                Ref = "label",
+                Role = "text",
+                Name = "Words",
+                Text = "Words",
+            },
+            new()
+            {
+                Ref = "count",
+                Role = "text",
+                Name = "Words",
+                Text = "5",
+            },
+            new()
+            {
+                Ref = "omitted",
+                Role = "button",
+                Name = "Close",
+            },
+            new()
+            {
+                Ref = "empty",
+                Role = "button",
+                Name = "Close",
+                Text = "",
+            },
+            new()
+            {
+                Ref = "blank",
+                Role = "button",
+                Name = "Close",
+                Text = " \n\t",
+            },
+        ];
+        var screen = ScreenFixture.Create(pair);
+        Assert.Equal(["label"], await Ids(screen.GetByText("Words")));
+        Assert.Equal(["count"], await Ids(screen.GetByText("5")));
+        Assert.Equal(["label", "count"], await Ids(screen.GetByLabel("Words")));
+        Assert.Equal(["omitted", "empty", "blank"], await Ids(screen.GetByText("Close")));
+        Assert.Equal(["Words", "5", "Close", "Close", "Close"], pair.Select(ExpressionResolution.ShownText));
+        // `hasText` reads the name too, so it keeps the value a text query for its label skips.
+        Assert.Equal(["label", "count"], await Ids(screen.GetByRole("text").Filter("Words")));
+    }
+
     /// <summary>Partial: the port's role options cannot ask for the hidden state, so the role part is not checked.</summary>
     [Fact]
     public async Task Drops_hidden_nodes_from_the_text_label_and_index_queries_when_it_says_visible()
