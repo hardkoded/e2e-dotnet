@@ -157,6 +157,13 @@ internal static class Presets
             var command = codexPath ?? "node";
             List<string> args = codexPath is null ? [ResolveCodexBin(adapter)] : [];
             args.AddRange(["mcp", "list", "--json"]);
+
+            // Codex lists the servers its features add, such as the plugins' own. Off, they are not there to turn off.
+            foreach (var feature in CodexFeaturesOff)
+            {
+                args.AddRange(["--disable", feature]);
+            }
+
             var stdout = await RunAsync(command, args, env, CodexListTimeout, token).ConfigureAwait(false);
             using var list = JsonDocument.Parse(stdout);
             return
