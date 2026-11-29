@@ -105,6 +105,17 @@ public sealed class AgentObservationReportFieldsTests
             public Task OpenAsync(string url, CancellationToken cancellationToken) =>
                 session.OpenAsync(url, cancellationToken);
 
+            public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
+                LocatorExpression expression,
+                TimeSpan timeout,
+                CancellationToken cancellationToken
+            ) =>
+                E2E.LocatorResolver.Resolve(
+                    await ObserveAsync(cancellationToken),
+                    expression,
+                    expression.IncludeHidden
+                );
+
             public async Task<Observation> ObserveAsync(CancellationToken cancellationToken)
             {
                 var observation = await session.ObserveAsync(cancellationToken).ConfigureAwait(false);

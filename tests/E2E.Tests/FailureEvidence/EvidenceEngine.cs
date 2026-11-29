@@ -63,6 +63,12 @@ internal sealed class EvidenceEngine(params string[] buttons) : IEngine
 
         public Task OpenAsync(string url, CancellationToken cancellationToken) => Task.CompletedTask;
 
+        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
+            LocatorExpression expression,
+            TimeSpan timeout,
+            CancellationToken cancellationToken
+        ) => E2E.LocatorResolver.Resolve(await ObserveAsync(cancellationToken), expression, expression.IncludeHidden);
+
         public async Task<Observation> ObserveAsync(CancellationToken cancellationToken)
         {
             engine.Note("observe");

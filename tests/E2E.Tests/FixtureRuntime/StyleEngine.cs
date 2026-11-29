@@ -51,6 +51,12 @@ internal sealed class StyleEngine : IEngine
 
         public Task OpenAsync(string url, CancellationToken cancellationToken) => Task.CompletedTask;
 
+        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
+            LocatorExpression expression,
+            TimeSpan timeout,
+            CancellationToken cancellationToken
+        ) => E2E.LocatorResolver.Resolve(await ObserveAsync(cancellationToken), expression, expression.IncludeHidden);
+
         public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
             Task.FromResult(
                 new Observation { Route = "/", Roots = engine.Nodes(Interlocked.Increment(ref _generation)) }
