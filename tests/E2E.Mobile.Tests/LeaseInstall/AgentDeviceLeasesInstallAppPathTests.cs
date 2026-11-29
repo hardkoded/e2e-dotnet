@@ -30,7 +30,7 @@ public sealed class AgentDeviceLeasesInstallAppPathTests : IDisposable
         Assert.Equal("e2e-install-lease-1", session);
         Assert.Null(connection!.Daemon);
         JsonAssert.Args(
-            $$"""{"stateDir":{{JsonValue.Create(stateDirectory)!.ToJsonString()}},"tenant":"cloud","runId":"run-1","leaseId":"lease-1","leaseBackend":"android-instance","leaseProvider":"cloud","platform":"android","target":"mobile","device":"Pixel 7"}""",
+            $$"""{"stateDir":{{JsonValue.Create(stateDirectory)!.ToJsonString()}},"tenant":"cloud","runId":"run-1","leaseId":"lease-1","leaseBackend":"android-instance","leaseProvider":"cloud","platform":"android","target":"mobile"}""",
             connection.Client
         );
         var install = _harness.Client.LastArgs(DeviceMethods.AppsInstall)!;

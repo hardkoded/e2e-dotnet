@@ -43,11 +43,21 @@ public sealed class PluginTests : IDisposable
         start.Environment["HOME"] = _directory;
         start.Environment["AGENT_DEVICE_HOME"] = home;
         using var process = Process.Start(start)!;
-        var output = await process.StandardOutput.ReadToEndAsync();
-        await process.WaitForExitAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+        var output = process.StandardOutput.ReadToEndAsync(timeout.Token);
+        var error = process.StandardError.ReadToEndAsync(timeout.Token);
+        try
+        {
+            await process.WaitForExitAsync(timeout.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            process.Kill(entireProcessTree: true);
+            throw;
+        }
 
-        Assert.Equal(0, process.ExitCode);
-        var plugin = Assert.Single(JsonNode.Parse(output)!["data"]!["plugins"]!.AsArray())!;
+        Assert.True(process.ExitCode == 0, await error);
+        var plugin = Assert.Single(JsonNode.Parse(await output)!["data"]!["plugins"]!.AsArray())!;
         Assert.Equal("@agent-device/revyl", plugin["name"]!.GetValue<string>());
         Assert.Equal("revyl", plugin["provider"]!.GetValue<string>());
         Assert.True(plugin["compatible"]!.GetValue<bool>());

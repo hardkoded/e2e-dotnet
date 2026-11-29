@@ -132,7 +132,7 @@ public sealed class AgentDeviceLeasesTests : IDisposable
         var stateDirectory = _host.Starts[0].Request.StateDirectory;
         Assert.Equal("lease-1", lease.Id);
         JsonAssert.Args(
-            $$"""{"stateDir":{{JsonValue.Create(stateDirectory)!.ToJsonString()}},"tenant":"cloud","runId":"run-1","leaseId":"lease-1","leaseBackend":"android-instance","leaseProvider":"cloud","platform":"android","target":"mobile","device":"Google Pixel 9","providerOsVersion":"16.0","providerApp":"cloud://APP0"}""",
+            $$"""{"stateDir":{{JsonValue.Create(stateDirectory)!.ToJsonString()}},"tenant":"cloud","runId":"run-1","leaseId":"lease-1","leaseBackend":"android-instance","leaseProvider":"cloud","platform":"android","target":"mobile","providerOsVersion":"16.0","providerApp":"cloud://APP0"}""",
             lease.Client
         );
         Assert.DoesNotContain("cloud-key", lease.Client!.ToJsonString(), StringComparison.Ordinal);

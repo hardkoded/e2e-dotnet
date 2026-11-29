@@ -323,9 +323,14 @@ public sealed class AgentDeviceLeases : IAgentDeviceLeases
 
             if (lease.Selectors is not null)
             {
+                // The lease scope picks the one device the daemon holds, which a plugin may list under its own name, so the
+                // device selector stays out of the client (upstream's `const { device: _device, ...clientSelectors } = allocated`).
                 foreach (var (key, value) in allocated)
                 {
-                    client[key] = value?.DeepClone();
+                    if (key != "device")
+                    {
+                        client[key] = value?.DeepClone();
+                    }
                 }
             }
 
