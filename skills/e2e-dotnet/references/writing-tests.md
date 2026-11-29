@@ -329,7 +329,10 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
   `visible`, `content-visibility: hidden`, a closed `details` body, and
   everything inside a hidden `<iframe>`. An `aria-hidden` node that paints is
   visible, as upstream, but the tree leaves it out, so role queries and the
-  agent never see it. Unlike upstream, a box with no size reads as visible.
+  agent never see it. On a device or a desktop app a role query skips every node
+  the engine marks hidden, which can include one scrolled out of view (see
+  Visibility in `mobile.md` and `macos.md`); `GetByText` and `GetByTestId` still
+  match it. Unlike upstream, a box with no size reads as visible.
 - On the web a `contenteditable` editing host, the root a TipTap, ProseMirror,
   Lexical, or Slate editor renders into, is a `textbox` for the agent. Its
   value is its text as rendered, so `ToHaveValueAsync`, `InputValueAsync`, and

@@ -1361,12 +1361,7 @@ internal static partial class Init
         }
 
         var copy = (SkillCopy)skill;
-        foreach (var file in copy.Files)
-        {
-            System.IO.Directory.CreateDirectory(Path.GetDirectoryName(file.Absolute)!);
-            WriteFile(file.Absolute, file.Content);
-        }
-
+        AgentSkill.WriteSkillCopy(cwd, copy, WriteFile);
         log.Success(
             (
                 copy.Links.Count > 0 ? "Replaced "
@@ -1375,8 +1370,8 @@ internal static partial class Init
             )
                 + copy.Relative
                 + "/ ("
-                + copy.Files.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                + " files)"
+                + AgentSkill.DescribeCopy(copy)
+                + ")"
         );
     }
 

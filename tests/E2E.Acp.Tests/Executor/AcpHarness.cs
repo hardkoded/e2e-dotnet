@@ -49,6 +49,12 @@ internal sealed class ScriptedAgent(IStepExecutor executor, string logFile)
     public IReadOnlyList<int> Pids() =>
         [.. Log().Where(entry => entry.ContainsKey("pid")).Select(entry => entry["pid"]!.GetValue<int>())];
 
+    /// <summary>The text of the first tool result the agent logged for a call of <paramref name="tool"/>.</summary>
+    public string? TextOf(string tool) =>
+        Log()
+            .FirstOrDefault(entry => entry["call"]?.GetValue<string>() == tool)
+            ?["result"]?["content"]?[0]?["text"]?.GetValue<string>();
+
     /// <summary>The first tool result the agent logged for a call of <paramref name="tool"/>, as the text the agent read.</summary>
     public string? ResultOf(string tool) =>
         Log().FirstOrDefault(entry => entry["call"]?.GetValue<string>() == tool)?["result"]?.ToJsonString();
@@ -136,6 +142,33 @@ internal sealed class PixelSite : IDisposable
                 // A client that hung up does not stop the site.
             }
         }
+    }
+}
+
+/// <summary>An attempt a test ends. Upstream's <c>attemptOf</c> (<c>scripted.ts</c>).</summary>
+internal sealed class TestAttempt : IDisposable
+{
+    private readonly CancellationTokenSource _ended = new();
+
+    public TestAttempt()
+    {
+        Attempt = new ExecutorAttempt
+        {
+            TestId = "t",
+            AttemptId = "a",
+            CancellationToken = _ended.Token,
+        };
+    }
+
+    public ExecutorAttempt Attempt { get; }
+
+    /// <summary>Ends the attempt, which closes what it holds.</summary>
+    public void End() => _ended.Cancel();
+
+    public void Dispose()
+    {
+        _ended.Cancel();
+        _ended.Dispose();
     }
 }
 

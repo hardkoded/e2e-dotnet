@@ -58,6 +58,12 @@ public sealed class ModelRequest
     /// </summary>
     public ModelToolChoice? ToolChoice { get; init; }
 
+    /// <summary>
+    /// Upstream's <c>ModelCall.maxInputTokens</c>: the agent's ceiling for one request, for a model that renders the request itself
+    /// (<c>ExecutorJudge</c>) and so only knows its final size. Null checks nothing.
+    /// </summary>
+    internal int? MaxInputTokens { get; init; }
+
     /// <summary>Redacts the secrets of the step from a provider failure that quotes the response body.</summary>
     internal Redactor Redactor { get; init; } = Redactor.None;
 }

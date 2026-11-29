@@ -535,8 +535,8 @@ when `System` and project tools are not enough.
 | `AcpExecutor.ClaudeCode(options)`, `AcpExecutor.Codex(options)`, `AcpExecutor.Create(command, args, options)` (`E2E.Acp`) | Nothing for a preset. | The same as `IStepExecutor`; the agent gets the built-in action tools as an MCP server |
 
 A coding agent the user already signs in to runs agent steps with no model
-provider (`AcpExecutor.ClaudeCode(...)`, `AcpExecutor.Codex()`); `WaitForAsync`
-and `ExtractAsync` still need `Model`.
+provider (`AcpExecutor.ClaudeCode(...)`, `AcpExecutor.Codex()`), and answers
+`WaitForAsync` and `ExtractAsync` itself (`IStepExecutor.Answers`).
 
 Set one as `AgentOptions.Executor` for a named agent,
 `E2ESessionOptions.AgentExecutor` for the default agent, or override
@@ -544,7 +544,19 @@ Set one as `AgentOptions.Executor` for a named agent,
 `E2EConfig.WithExecutor(executor, agent)` puts one on a loaded config. The
 entry still takes `Model`, `Judge`, `Context`, and the budgets, and refuses
 `System` and `Tools` beside an executor (`INVALID_CONFIG`): pass those to the
-executor. `WaitForAsync` and `ExtractAsync` keep using the judge.
+executor. `WaitForAsync` and `ExtractAsync` use the judge, or the model. With
+neither, they reach the executor's optional `AnswerAsync(ExecutorQuestion, token)`
+when `Answers` is true: e2e sends the redacted screen and the instruction as text
+(`Prompt`, with the response schema in it, after `System`), plus the screenshot in
+`Images` (`ExecutorImage`) when the call asks for `Vision`, and validates the JSON
+in the returned `ExecutorAnswer.Text`, asking again when it is invalid. Without
+`AnswerAsync` they fail with `MODEL_UNAVAILABLE`. A custom executor with no model
+fails only those two this way.
+
+`Explore` runs on an executor whose `Extend(ExecutorExtension)` returns a copy that
+follows `extension.System` and offers `extension.Tools`;
+`AgentTools.CreateProjectTools(context, tools)` runs those tools under the step's
+accounting. Without `Extend`, explore runs the built-in agent in the executor's place.
 
 Keep the loop, change the vocabulary. This agent has two tools: one reads the
 screen, one taps a node by its id.

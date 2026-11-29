@@ -110,7 +110,7 @@ Pick the model in `agents.<name>.provider` and `model`:
   `provider`, or the client sends no key and gets a 401.
 - A model GitHub Copilot does not serve to the account (common on Copilot
   Free, which serves models through auto selection only) fails the step with
-  `MODEL_UNAVAILABLE` naming the model, though `e2e models github-copilot`
+  `MODEL_UNAVAILABLE` naming the model (a model-less custom executor fails only `WaitForAsync` and `ExtractAsync` this way, and not when it answers them itself as `E2E.Acp` does), though `e2e models github-copilot`
   lists it. Pick another id or an API provider.
 - A Claude Pro or Max plan cannot serve the agent. Use Copilot or an API key.
 - A model request that fails on the network or with a 408, 409, 429, or 5xx
@@ -354,8 +354,10 @@ Full reference: docs/reference/environment.mdx.
 
 ## App identity and environment
 
-`app.identity` is the stable name that keys the replay cache. Unset, it is the
-URL's origin and path as declared, else `app.bundleId`, else `app.appPath`.
+`app.identity` is the stable name that keys the replay cache. Unset, it is, for an
+HTTP(S) `url`, its origin and base path as declared (a port-`0` URL keeps the
+`:0`, so the port changing every run never misses the cache); for a `file:`
+`url`, the file's URL; with no `url`, `app.bundleId`, else `app.appPath`.
 Declare it when the origin changes per deploy (a PR preview), so the preview
 shares the entries of the app it deploys; different apps need different
 identities. `app.environment` is `test`, `staging`, or `production` and always

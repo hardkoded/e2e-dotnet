@@ -136,7 +136,8 @@ Full reference: docs/reference/runner.mdx, docs/api/E2E/ReportExplore.md.
 ## Your config applies
 
 The agent's `system`, `context`, and the project tools of `AgentOptions.Tools`
-carry over to the explorer. A custom `Executor` is replaced by the built-in
+carry over to the explorer. An `E2E.Acp` executor (`AcpExecutor.ClaudeCode()`, `AcpExecutor.Codex()`) explores itself and
+needs no model. A custom `Executor` without `Extend` is replaced by the built-in
 agent for the run, with a notice (`Notice`), and needs a model on the entry or
 the executor, or the run throws `MODEL_UNAVAILABLE`. A project tool may not be
 named `report_finding`, nor any other name the harness adds (see the agent
