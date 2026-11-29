@@ -12,7 +12,7 @@ namespace E2E.Tests.WorkerFixtures;
 public sealed class WorkerFixturesTests
 {
     [Fact]
-    public async Task Sets_a_worker_fixture_up_once_per_worker_shares_it_with_the_suite_hooks_and_tears_it_down_after_the_last_test_without_the_report_schema_check()
+    public async Task Partial_Sets_a_worker_fixture_up_once_per_worker_shares_it_with_the_suite_hooks_and_tears_it_down_after_the_last_test()
     {
         var log = new Log();
         var starts = 0;
