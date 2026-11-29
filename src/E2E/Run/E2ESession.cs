@@ -937,7 +937,11 @@ public sealed class E2ESession : IAsyncDisposable
         _scope.Steps.GroupAsync(
             title,
             body,
-            new StepGroupOptions { PassesThrough = _ => RuntimeSkip is not null, Signal = _budget.Token }
+            new StepGroupOptions
+            {
+                PassesThrough = thrown => RuntimeSkip is not null || IsRuntimeSkip?.Invoke(thrown) == true,
+                Signal = _budget.Token,
+            }
         );
 
     /// <summary>
@@ -1393,6 +1397,12 @@ public sealed class E2ESession : IAsyncDisposable
     /// <c>explicit</c> (upstream's <c>RuntimeSkip.cause</c>), with its reason as the host's own skip message may carry a prefix.
     /// </summary>
     internal RuntimeSkip? RuntimeSkip { get; set; }
+
+    /// <summary>
+    /// Whether an exception is the host's own skip of the running test (upstream's <c>isRuntimeSkip</c>): a <c>Step</c> it leaves passes it through
+    /// and records the step passed. Set by the fixture, whose test framework names its skip; null for a session no framework hosts.
+    /// </summary>
+    internal Func<Exception, bool>? IsRuntimeSkip { get; set; }
 
     /// <summary>Whether this is a setup test: the one that declares the sessions others restore.</summary>
     internal bool IsSetup => _sessions is { Staging: not null };
@@ -2054,9 +2064,10 @@ public sealed class E2ESession : IAsyncDisposable
     /// </summary>
     internal Exception? VerdictOf(Exception? error, CancellationToken cancellationToken)
     {
-        // A step the session's own timeout cut short fails with its CANCELLED error: that is the timeout.
+        // A call the session's own timeout cut short fails with its CANCELLED error or a bare cancellation: that is the timeout (upstream's race
+        // rejects with TestTimeoutError while the cut calls end cancelled).
         if (
-            error is E2EException { Code: "CANCELLED" }
+            (error is E2EException { Code: "CANCELLED" } || error is OperationCanceledException)
             && !cancellationToken.IsCancellationRequested
             && _timeout.IsCancellationRequested
         )

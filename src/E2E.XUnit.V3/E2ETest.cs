@@ -437,6 +437,10 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
 
     // xUnit keeps only the failure's type and message. The session itself knows when an agent call hit
     // a model outage or a stale replay, so the cache still keeps its entries then.
+    // xUnit's own skips: Assert.Skip and Skip.Test (upstream's isRuntimeSkip).
+    internal override bool IsRuntimeSkip(Exception thrown) =>
+        thrown is SkipException || thrown.Message.StartsWith(RunSelection.DynamicSkipToken, StringComparison.Ordinal);
+
     private static Exception? ErrorForCache(TestResultState? state, TestException? soft, TestException? refused = null)
     {
         // A soft failure outranks a skip: xUnit fails the test at dispose, so the cache sees a failure.

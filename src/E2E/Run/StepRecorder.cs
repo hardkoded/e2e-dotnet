@@ -384,7 +384,8 @@ internal sealed class StepRecorder
 
             if (options.PassesThrough?.Invoke(thrown) != true)
             {
-                record.Status = FailedStatus(cause);
+                var recorded = Recorded(cause);
+                record.Status = FailedStatus(recorded);
                 bool again;
                 lock (_gate)
                 {
@@ -394,7 +395,7 @@ internal sealed class StepRecorder
                 if (!again)
                 {
                     record.Error = ErrorSerializer.Serialize(
-                        cause,
+                        recorded,
                         _projectRoot,
                         _redact,
                         IsNamed(record, cause) ? record.Source : null
@@ -576,6 +577,13 @@ internal sealed class StepRecorder
     }
 
     // How a step that threw ended. A blocked verdict is a distinct outcome, not a product failure: the step's error names what stood in the way.
+    // A call the test's own timeout cut ends cancelled with the code CANCELLED; the timeout is the test's verdict, not the call's (upstream aborts the
+    // calls with a plain abort and rejects the test with TestTimeoutError).
+    private Exception Recorded(Exception cause) =>
+        _reason?.Invoke() is { } timedOut && ReferenceEquals(timedOut, cause)
+            ? new TestException(ErrorSerializer.Cancelled, "operation cancelled")
+            : cause;
+
     private static StepStatus FailedStatus(Exception cause) =>
         string.Equals(ErrorSerializer.Classify(cause).Code, ErrorSerializer.Cancelled, StringComparison.Ordinal)
             ? StepStatus.Cancelled
@@ -724,9 +732,10 @@ internal sealed class StepRecorder
             record.DurationMs = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
 
             // A blocked verdict is a distinct outcome, not a product failure: the step's error names what stood in the way, and the report says so.
-            record.Status = FailedStatus(cause);
+            var recorded = Recorded(cause);
+            record.Status = FailedStatus(recorded);
             record.Error = ErrorSerializer.Serialize(
-                cause,
+                recorded,
                 _projectRoot,
                 _redact,
                 IsNamed(record, cause) ? record.Source : null

@@ -239,6 +239,9 @@ public abstract class E2EFixture
     /// <summary>The file the test is reported in: its class by default (.NET-only: a .NET test has no source file of its own, see <see cref="E2ESessionOptions.TestFile"/>).</summary>
     internal virtual string? TestFile => GetType().FullName;
 
+    /// <summary>Whether <paramref name="thrown"/> is the skip of the running test that this framework throws (upstream's <c>isRuntimeSkip</c>).</summary>
+    internal virtual bool IsRuntimeSkip(Exception thrown) => false;
+
     private E2ESession Session =>
         _session ?? throw new InvalidOperationException("The E2E session is available after setup, during the test.");
 
@@ -448,6 +451,7 @@ public abstract class E2EFixture
                 cancellationToken
             )
             .ConfigureAwait(false);
+        _session.IsRuntimeSkip = IsRuntimeSkip;
     }
 
     private void PrepareNotice(string targetName, string line) =>
