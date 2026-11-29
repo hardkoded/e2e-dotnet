@@ -27,8 +27,11 @@ public sealed class InstallPathsTests
                 }
             );
 
-        public Task ReleaseAsync(DeviceLease lease, DeviceReleaseContext context, CancellationToken cancellationToken) =>
-            Task.CompletedTask;
+        public Task ReleaseAsync(
+            DeviceLease lease,
+            DeviceReleaseContext context,
+            CancellationToken cancellationToken
+        ) => Task.CompletedTask;
     }
 
     [Theory]
@@ -63,7 +66,10 @@ public sealed class InstallPathsTests
         }
 
         var before = h.Fake.Calls.Count;
-        Assert.Equal("INVALID_ARGUMENT", (await Assert.ThrowsAsync<TestException>(() => session.InstallAppAsync(""))).Code);
+        Assert.Equal(
+            "INVALID_ARGUMENT",
+            (await Assert.ThrowsAsync<TestException>(() => session.InstallAppAsync(""))).Code
+        );
         Assert.Equal(
             "INVALID_ARGUMENT",
             (await Assert.ThrowsAsync<TestException>(() => session.InstallAppAsync("daemon.apk", options))).Code
