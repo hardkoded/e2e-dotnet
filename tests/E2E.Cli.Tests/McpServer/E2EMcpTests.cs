@@ -494,6 +494,33 @@ public sealed class E2EMcpTests : IClassFixture<E2EMcpTests.Served>
     }
 
     [Fact]
+    public async Task Opens_on_a_path_of_the_app_and_writes_that_opening_as_the_first_test_line()
+    {
+        var both = await _served.InvokeAsync(
+            "open_session",
+            new() { ["path"] = "/echo", ["test"] = "Shop.Tests.Method" }
+        );
+        Assert.True(both.IsError);
+        Assert.Contains(
+            "INVALID_ARGUMENT: open_session: test leaves the session on the screen where the test stopped",
+            both.Text,
+            StringComparison.Ordinal
+        );
+
+        var opened = await _served.InvokeAsync("open_session", new() { ["path"] = "/echo" });
+        Assert.False(opened.IsError, opened.Text);
+        Assert.Matches(@"\n\nScreen: revision b\d+, path /echo, \d+ nodes, not listed\..*\z", opened.Text);
+        Assert.Contains("textbox \"Token\"", (await _served.CallAsync("observe")).Text, StringComparison.Ordinal);
+        var drafted = await _served.CallAsync("test_lines");
+        Assert.Equal(
+            ["await App.OpenAsync(\"/echo\");"],
+            drafted.Text.Split('\n').Where(line => line.StartsWith("await ", StringComparison.Ordinal))
+        );
+        var closed = await _served.InvokeAsync("close_session");
+        Assert.False(closed.IsError, closed.Text);
+    }
+
+    [Fact]
     public async Task Shows_a_configured_secret_typed_into_a_plain_textbox_by_name_in_locate_and_observe_never_the_plaintext()
     {
         var opened = await _served.InvokeAsync("open_session");
