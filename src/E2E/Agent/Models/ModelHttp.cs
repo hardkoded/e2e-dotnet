@@ -29,7 +29,7 @@ internal static class ModelHttp
     )
     {
         ["User-Agent"] = UserAgent + " runtime/dotnet/" + System.Environment.Version,
-        ["HTTP-Referer"] = "https://github.com/hardkoded/e2e-dotnet",
+        ["HTTP-Referer"] = "https://e2e.com",
         ["X-Title"] = "e2e-dotnet",
     };
 

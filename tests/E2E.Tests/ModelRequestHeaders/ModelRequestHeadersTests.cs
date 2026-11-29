@@ -47,7 +47,7 @@ public sealed class ModelRequestHeadersTests
         Assert.Matches(new Regex(@"^e2e-dotnet/\S+ \(\S+; \S+\)$"), ModelHttp.UserAgent);
         Assert.StartsWith(ModelHttp.UserAgent + " ", request.Headers["User-Agent"], StringComparison.Ordinal);
         Assert.Contains(" runtime/dotnet/", request.Headers["User-Agent"], StringComparison.Ordinal);
-        Assert.Equal("https://github.com/hardkoded/e2e-dotnet", request.Headers["HTTP-Referer"]);
+        Assert.Equal("https://e2e.com", request.Headers["HTTP-Referer"]);
         Assert.Equal("e2e-dotnet", request.Headers["X-Title"]);
     }
 
