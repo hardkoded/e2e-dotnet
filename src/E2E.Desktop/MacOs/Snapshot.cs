@@ -154,6 +154,13 @@ internal static class Snapshot
         );
     }
 
+    /// <summary>
+    /// The value a node shows as text. A web view reports a heading's level as its value, a number, and the heading's text as its title, so a
+    /// heading's number is its level and never its text. Upstream's <c>shown_value</c> (<c>snapshot.rs</c>).
+    /// </summary>
+    internal static string? ShownValue(string role, AxValue? value) =>
+        value is AxValue.NumberValue && role == "heading" ? null : value?.Display();
+
     /// <summary>A heading level an app answered: a whole number from 1 up. Anything else is no level.</summary>
     internal static int? LevelOf(AxValue? value) =>
         value is AxValue.NumberValue { Value: var number }
@@ -863,7 +870,7 @@ internal static class Snapshot
                 }
             }
 
-            var textValue = secure ? null : read.Value?.Display();
+            var textValue = secure ? null : ShownValue(role, read.Value);
             var name = read.Title
                 ?? labelled
                 ?? read.Description
@@ -1074,7 +1081,7 @@ internal static class Snapshot
                 Value = textValue,
                 Description = description,
                 Hint = read.Help,
-                Level = role == "heading" ? read.HeadingLevel : null,
+                Level = role == "heading" ? read.HeadingLevel ?? LevelOf(read.Value) : null,
                 Placeholder = read.Placeholder,
                 NativeId = read.Identifier is { } identifier ? new NativeId("ax_identifier", identifier) : null,
                 States = states.Count == 0 ? null : states,

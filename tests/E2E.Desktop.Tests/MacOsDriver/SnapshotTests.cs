@@ -39,6 +39,18 @@ public sealed class SnapshotTests
     }
 
     [Fact]
+    public void Reads_a_headings_number_as_its_level_and_not_its_text()
+    {
+        var level = new AxValue.NumberValue(2.0);
+        Assert.Null(Snapshot.ShownValue("heading", level));
+        Assert.Equal(2, Snapshot.LevelOf(level));
+        Assert.Equal("Settings", Snapshot.ShownValue("heading", new AxValue.TextValue("Settings")));
+        Assert.Equal("2", Snapshot.ShownValue("statictext", level));
+        Assert.Equal("2", Snapshot.ShownValue("slider", level));
+        Assert.Null(Snapshot.ShownValue("heading", null));
+    }
+
+    [Fact]
     public void Reads_a_node_past_the_clip_as_outside()
     {
         Assert.True(Snapshot.Outside(new Rect(0.0, 700.0, 100.0, 20.0), Window));

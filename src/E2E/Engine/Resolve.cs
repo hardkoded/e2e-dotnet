@@ -37,4 +37,15 @@ public static class ExpressionResolution
         ArgumentNullException.ThrowIfNull(nodes);
         return LocatorResolver.ResolveExpression(expression, nodes, options?.Selector);
     }
+
+    /// <summary>
+    /// The text a <c>text</c> query reads a node by: its <c>text</c>, or its <c>name</c> when it has no text of its own (omitted, empty, or
+    /// all whitespace). So a value named by the label beside it (a <c>5</c> named <c>Words</c>) is found by <c>5</c>, and an icon button by
+    /// its name. Upstream's <c>shownText</c> (<c>engine/resolve.ts</c>).
+    /// </summary>
+    public static string? ShownText(SemanticNode node)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        return node.Text is not null && node.Text.Any(static c => !char.IsWhiteSpace(c)) ? node.Text : node.Name;
+    }
 }

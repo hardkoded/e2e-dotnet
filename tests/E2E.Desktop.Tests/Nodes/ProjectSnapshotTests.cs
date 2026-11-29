@@ -535,6 +535,210 @@ public sealed class ProjectSnapshotTests
         Assert.Null(ByTestId(root, "username")?.Text);
     }
 
+    private static List<string> Find(
+        SemanticNode root,
+        string kind,
+        string value,
+        bool exact = true,
+        bool visible = false,
+        bool roles = true
+    ) =>
+        [
+            .. ExpressionResolution
+                .ResolveExpression(
+                    LocatorExpression.For(
+                        kind,
+                        TextMatch.FromString(value),
+                        new TextMatchOptions { Exact = exact, Visible = visible },
+                        nameof(value)
+                    ),
+                    [root]
+                )
+                .Select(node => roles ? $"{node.Role} {node.Text}" : node.Text ?? ""),
+        ];
+
+    [Fact]
+    public void Finds_a_value_by_its_text_and_by_its_label_and_the_labels_text_only_once()
+    {
+        var root = Project(
+            Node(
+                "window",
+                name: "W",
+                children: [Node("statictext", value: "Words"), Node("statictext", name: "Words", value: "5")]
+            )
+        ).Root;
+        Assert.Equal("text", root.Children[1].Role);
+        Assert.Equal("Words", root.Children[1].Name);
+        Assert.Equal("5", root.Children[1].Text);
+        Assert.Equal(["Words"], Find(root, "text", "Words", roles: false));
+        Assert.Equal(["5"], Find(root, "text", "5", roles: false));
+        Assert.Equal(["Words", "5"], Find(root, "label", "Words", roles: false));
+    }
+
+    [Fact]
+    public void Reads_a_row_and_a_cell_by_the_text_inside_them_where_the_driver_names_them_by_the_names_inside()
+    {
+        var root = Project(
+            Node(
+                "window",
+                name: "W",
+                children:
+                [
+                    Node("statictext", value: "Words"),
+                    Node(
+                        "table",
+                        children:
+                        [
+                            Node(
+                                "row",
+                                name: "Words Total",
+                                children:
+                                [
+                                    Node(
+                                        "cell",
+                                        name: "Words",
+                                        children: [Node("statictext", name: "Words", value: "5")]
+                                    ),
+                                    Node(
+                                        "cell",
+                                        name: "Total",
+                                        children: [Node("group", children: [Node("statictext", value: " Total ")])]
+                                    ),
+                                    Node("cell", name: "Delete", children: [Node("button", name: "Delete")]),
+                                ]
+                            ),
+                        ]
+                    ),
+                ]
+            )
+        ).Root;
+        Assert.Equal(["text Words"], Find(root, "text", "Words"));
+        Assert.Equal(["text 5"], Find(root, "text", "5"));
+        Assert.Equal(["row 5 Total"], Find(root, "text", "5 Total"));
+        Assert.Equal(["text Words", "text 5"], Find(root, "label", "Words"));
+        // A cell with no text inside shows nothing of its own, so its name stands in.
+        Assert.Equal(["button Delete"], Find(root, "text", "Delete"));
+    }
+
+    [Fact]
+    public void Leaves_text_that_is_off_screen_out_of_the_text_of_a_row_that_is_on_screen()
+    {
+        string[] offscreen = ["offscreen"];
+        var root = Project(
+            Node(
+                "window",
+                name: "W",
+                children:
+                [
+                    Node(
+                        "table",
+                        children:
+                        [
+                            Node(
+                                "row",
+                                name: "Inventory Archived Old Gone",
+                                children:
+                                [
+                                    Node("cell", name: "Inventory", children: [Node("statictext", value: "Inventory")]),
+                                    Node(
+                                        "cell",
+                                        name: "Archived",
+                                        states: offscreen,
+                                        children: [Node("statictext", value: "Archived", states: offscreen)]
+                                    ),
+                                    Node("group", states: offscreen, children: [Node("statictext", value: "Old")]),
+                                    Node("statictext", value: "Gone", bounds: R(0, 0, 0, 12)),
+                                ]
+                            ),
+                            Node(
+                                "row",
+                                name: "Stock",
+                                children: [Node("statictext", value: "Sold out", states: offscreen)]
+                            ),
+                            Node(
+                                "row",
+                                name: "Orders Shipped",
+                                states: offscreen,
+                                children:
+                                [
+                                    Node("statictext", name: "Orders", value: "7", states: offscreen),
+                                    Node("statictext", value: "Shipped", states: offscreen),
+                                ]
+                            ),
+                        ]
+                    ),
+                ]
+            )
+        ).Root;
+        Assert.Equal(["text Inventory"], Find(root, "text", "Inventory", exact: false, visible: true));
+        foreach (var hidden in new[] { "Archived", "Old", "Gone", "Sold out" })
+        {
+            Assert.Empty(Find(root, "text", hidden, exact: false, visible: true));
+        }
+
+        Assert.Equal(["text Archived"], Find(root, "text", "Archived", exact: false));
+        // A row with none of its text on screen shows nothing, so its name stands in.
+        Assert.Equal(["row Stock"], Find(root, "text", "Stock", exact: false, visible: true));
+        // A row that is off screen itself keeps its text, which is how a query finds it to scroll to.
+        Assert.Equal(["row 7 Shipped"], Find(root, "text", "7 Shipped", exact: false));
+        Assert.Empty(Find(root, "text", "7 Shipped", exact: false, visible: true));
+    }
+
+    [Fact]
+    public void Reads_the_text_under_a_heading_that_has_none_of_its_own_into_its_row_and_cell()
+    {
+        var root = Project(
+            Node(
+                "window",
+                name: "W",
+                children:
+                [
+                    Node(
+                        "table",
+                        children:
+                        [
+                            Node(
+                                "row",
+                                children:
+                                [
+                                    Node(
+                                        "cell",
+                                        children:
+                                        [
+                                            Node(
+                                                "heading",
+                                                level: 2,
+                                                children: [Node("statictext", value: "Settings")]
+                                            ),
+                                            Node("statictext", value: "Badge"),
+                                        ]
+                                    ),
+                                    Node(
+                                        "cell",
+                                        children:
+                                        [
+                                            Node(
+                                                "heading",
+                                                name: "Billing",
+                                                level: 2,
+                                                children: [Node("statictext", value: "Billing")]
+                                            ),
+                                            Node("statictext", value: "New"),
+                                        ]
+                                    ),
+                                ]
+                            ),
+                        ]
+                    ),
+                ]
+            )
+        ).Root;
+        Assert.Equal(["cell Settings Badge"], Find(root, "text", "Settings Badge"));
+        // A heading with text of its own is read once, not again through the text inside it.
+        Assert.Equal(["cell Billing New"], Find(root, "text", "Billing New"));
+        Assert.Equal(["row Settings Badge Billing New"], Find(root, "text", "Settings Badge Billing New"));
+    }
+
     [Fact]
     public void Withholds_masking_when_a_secure_field_has_no_bounds_and_measures_rects_from_the_window()
     {

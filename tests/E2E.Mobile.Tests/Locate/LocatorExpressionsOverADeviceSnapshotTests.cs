@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using E2E.Engine;
 using static E2E.Mobile.Tests.RawNodes;
@@ -22,6 +23,28 @@ public sealed class LocatorExpressionsOverADeviceSnapshotTests
             new TextMatchOptions { Exact = exact, Visible = visible },
             nameof(value)
         );
+
+    private sealed record Capture(RawNode[] Nodes, ViewportSize? Viewport);
+
+    /// <summary>A query over a snapshot captured on a real device, answered with the matches' test ids.</summary>
+    private static Func<string, string, List<string?>> Captured(MobilePlatform platform, string scenario)
+    {
+        var path = Path.Combine(
+            AppContext.BaseDirectory,
+            "Fixtures",
+            "snapshots",
+            platform == MobilePlatform.Android ? "android" : "ios",
+            scenario + ".json"
+        );
+        var raw = JsonSerializer.Deserialize<Capture>(
+            File.ReadAllText(path),
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true }
+        )!;
+        var counter = 0;
+        var index = SnapshotProjection.ProjectSnapshot(raw.Nodes, () => $"n{++counter}", raw.Viewport).Index;
+        return (kind, value) =>
+            [.. DeviceLocator.ResolveExpression(Text(kind, value), index, platform).Select(entry => entry.Node.TestId)];
+    }
 
     private static List<string> Names(LocatorExpression expression)
     {
@@ -76,6 +99,45 @@ public sealed class LocatorExpressionsOverADeviceSnapshotTests
         Assert.Empty(Names(Text("displayValue", "hunter2")));
         Assert.Equal(["About"], Names(Text("testid", "ABOUT")));
         Assert.Empty(Names(Text("placeholder", "anything")));
+    }
+
+    [Fact]
+    public void Finds_a_described_Android_node_by_the_text_it_shows_and_by_its_description_only_as_a_label()
+    {
+        var found = Captured(MobilePlatform.Android, "control-inventory");
+        // A text view the app describes.
+        Assert.Equal(["inventory-header"], found("text", "Plain controls, every state exposed"));
+        Assert.Empty(found("text", "Inventory heading"));
+        Assert.Equal(["inventory-header"], found("label", "Inventory heading"));
+        // A filled field shows what was typed, an empty one its hint.
+        Assert.Equal(["name-input"], found("text", "Ada Lovelace"));
+        Assert.Empty(found("text", "Name field"));
+        Assert.Equal(["name-input"], found("label", "Name field"));
+        Assert.Equal(["key-input"], found("text", "Key echo"));
+        Assert.Empty(found("text", "Key echo field"));
+        Assert.Equal(["key-input"], found("label", "Key echo field"));
+        Assert.Equal(["key-input"], found("placeholder", "Key echo"));
+    }
+
+    [Fact]
+    public void Finds_an_iOS_node_by_its_one_label_as_text_and_as_label()
+    {
+        var found = Captured(MobilePlatform.Ios, "control-inventory");
+        Assert.Equal(["name-input"], found("text", "Name field"));
+        Assert.Equal(["name-input"], found("label", "Name field"));
+        Assert.Empty(found("text", "Ada Lovelace"));
+        Assert.Equal(["name-input"], found("displayValue", "Ada Lovelace"));
+    }
+
+    [Fact]
+    public void Finds_a_node_that_shows_no_text_by_its_name()
+    {
+        var index = Project(
+            N("e1", index: 0, depth: 0, type: "android.widget.ImageButton", contentDescription: "Close")
+        ).Index;
+        Assert.Equal("Close", index[0].Node.Name);
+        Assert.Null(index[0].Node.Text);
+        Assert.Single(DeviceLocator.ResolveExpression(Text("text", "Close"), index, MobilePlatform.Android));
     }
 
     [Fact]

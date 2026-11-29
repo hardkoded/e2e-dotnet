@@ -2449,7 +2449,7 @@ internal static class LocatorResolver
             case "role":
                 return node => RoleMatches(node, query, matcher, includeHidden);
             case "text":
-                return node => HasText(node, matcher!);
+                return node => TextQueryMatches(node, matcher!);
             case "label":
                 return node => node.Labels is { } labels ? labels.Any(label => matcher!(label)) : matcher!(node.Name);
             case "testid":
@@ -2502,8 +2502,14 @@ internal static class LocatorResolver
             && (query.Level is null || node.Level == query.Level);
     }
 
+    // A text query: a node with DOM text (the web) answers to that text, as Playwright's text engine does, and any other node to the text
+    // it shows (ExpressionResolution.ShownText): its name only when it shows nothing.
+    private static bool TextQueryMatches(SemanticNode node, Func<string?, bool> matches) =>
+        node.DomText is { } domText ? matches(domText) : matches(ExpressionResolution.ShownText(node));
+
     // A node with DOM text (the web) answers to that text, as Playwright's text engine does: a placeholder, a title, or the label a
-    // control is named by is no text. Any other node answers to its accessible name or its text.
+    // control is named by is no text. Any other node answers to its accessible name or its text, so a hasText filter keeps a node a
+    // text query skips.
     private static bool HasText(SemanticNode node, Func<string?, bool> matches) =>
         node.DomText is { } domText ? matches(domText) : matches(node.Name) || matches(node.Text);
 

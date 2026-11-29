@@ -388,6 +388,16 @@ React Native writes a role the platform has no type for into the accessibility v
 
 `StaticText` and `Text` on iOS and `TextView` on Android are `text`, and an Android `WebView` is `document`. Find text with `GetByText`.
 
+On a device or a desktop app, `GetByText` matches the text a node shows, not its accessible name. A text that an app gives another accessible name (`5` named `Words`, or an Android text with a content description) answers `GetByText("5")` and `GetByLabel("Words")`, never `GetByText("Words")`. Only a node that shows no text, such as an icon button, matches by its accessible name. In a browser `GetByText` reads text content only. `Filter(hasText: ...)` still reads names, text, and values, so it keeps a node `GetByText` does not find by that string. This is a breaking change: replace `GetByText(name)` with `GetByLabel(name)`, or query the text the node shows.
+
+What a text field shows depends on the platform:
+
+| Platform | `GetByText` finds a field by |
+| --- | --- |
+| Android | What it holds, or its hint while it is empty. Its content description answers `GetByLabel`. |
+| iOS | Its label, the one string iOS reports for it. |
+| macOS | Its accessible name: a field has no text of its own. |
+
 ## Visibility
 
 A device node is hidden when the platform reports it off screen, or when the soft keyboard covers its centre. So `ToBeVisibleAsync`, `ScrollUntilVisibleAsync`, and `GetByRole` treat a field under the keyboard like a field scrolled out of view. The keyboard's own keys, suggestion bar, and dock stay visible, and so does the focused field.
