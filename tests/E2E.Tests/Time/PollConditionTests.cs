@@ -444,17 +444,6 @@ public sealed class PollConditionTests
         return Over(_ => Task.FromResult(read(Interlocked.Increment(ref calls))));
     }
 
-    /// <summary>A screen showing nothing, whose first read takes <paramref name="first"/> ms and the rest <paramref name="rest"/> ms.</summary>
-    private Screen Slow(List<TimeSpan> issued, int first, int rest)
-    {
-        return Over(async token =>
-        {
-            issued.Add(_time.Elapsed);
-            await Task.Delay(TimeSpan.FromMilliseconds(issued.Count == 1 ? first : rest), _time, token);
-            return [];
-        });
-    }
-
     private Screen Over(Func<CancellationToken, Task<SemanticNode[]>> read)
     {
         return new Screen(
