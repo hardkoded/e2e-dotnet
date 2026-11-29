@@ -68,17 +68,17 @@ Set one executor as `E2ESessionOptions.AgentExecutor`, `AgentOptions.Executor`, 
 
 | Option | What it does |
 | --- | --- |
-| `Model` | A model the agent offers, such as `sonnet`. When the agent does not offer it, the session fails to start and the error lists the models it does offer. Unset, the agent's default runs. |
-| `Env` | Variables added to the agent's environment. |
-| `System` | Text appended to the rules the agent gets with the first step. |
-| `Name` | The executor name in reports. |
+| `Model` | Which model to use (for example `sonnet`). Defaults to the agent's own default; if unsupported, the session fails to start and the error lists available models. |
+| `Env` | Extra environment variables for the agent process. |
+| `System` | Extra instructions appended to the agent's initial prompt. |
+| `Name` | Label shown for this executor in reports. |
 
 ## What the agent can use
 
-An action the agent takes with its own tools is not recorded, cannot replay, and can reach files or the web. So e2e keeps the agent to the step tools:
+Because actions taken with a coding agent's own tools (shell, filesystem, web search) aren't recorded and can't replay safely, e2e restricts the agent strictly to step tools:
 
 - The agent process starts in your project. Its session opens in an empty temporary directory, and e2e offers it no file system or terminal access.
-- e2e allows permission requests for step tools and rejects all others.
+- Only step-tool permission requests are approved; all others are rejected.
 - When a tool of the agent's own runs without asking, e2e stops the turn and fails the step with `POLICY_DENIED`. Later step tool calls take no action. The session closes, so the next step starts a fresh agent that never saw what the tool read.
 
 Each preset also turns off the agent's own tools that run without asking:

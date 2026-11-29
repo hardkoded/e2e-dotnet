@@ -118,7 +118,7 @@ See the [README](/guide/#coding-agents-mcp) and [COMPATIBILITY.md](/compatibilit
 
 ## Generate a verification skill for your app
 
-The e2e skill teaches the runner, not your app. The `create-verification-skill` skill writes a project-local `.agents/skills/verify-<app>/` skill that does, and tests it one time before it hands over.
+The e2e skill teaches the framework, not your app. The `create-verification-skill` skill generates a project-local `.agents/skills/verify-<app>/` skill tailored to your app and tests it once before finishing.
 
 ```bash
 npx skills add hardkoded/e2e-dotnet --skill create-verification-skill

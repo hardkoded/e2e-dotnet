@@ -137,8 +137,8 @@ Headless Chromium refuses a permission the target doesn't grant, so `navigator.c
 }
 ```
 
-- Every page of every attempt holds the grant, on any origin.
-- A web target takes `grant` only. `deny` and `reset` are `INVALID_CONFIG`: leave the permission out instead.
+- Permissions apply to every page and origin for that target.
+- Web targets only accept `grant` (leave a permission out instead of passing `deny` or `reset`, which are `INVALID_CONFIG`).
 - `"permissions": "all"` grants every permission the engine's browser grants (the names below), in place of the map. A Chromium older than the list refuses the whole grant over a name it does not know (a CDP attach to an older Chrome); for `"all"` that name is left out and the rest granted, while a named grant keeps the refusal.
 - The names are Playwright's, and each browser grants its own set:
 
@@ -208,7 +208,7 @@ A screenshot masks secure fields only, after a secret fill too. This holds for t
 
 ## Checkboxes and radios under their label
 
-The agent also sees a checkbox or radio that a component library shrinks to no size under its own label, as Element Plus does, with its checked state. A tap on it clicks the label. When that label is or holds a link or another control, the agent sees the label's text and that control but not the checkbox, since a click on the label could land on the link. Locators still call that control hidden, as Playwright does, so check it with `ToBeCheckedAsync()`, not `ToBeVisibleAsync()`.
+Styled checkboxes and radios whose native input is visually hidden under a label still show up for the agent, with their checked state (and tapping them clicks the label), unless that label also wraps a link or another control. For locators, check those with `ToBeCheckedAsync()` instead of `ToBeVisibleAsync()`.
 
 ## Inspecting upstream in a route
 
