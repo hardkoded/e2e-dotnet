@@ -108,6 +108,9 @@ internal sealed class FixtureApp : IDisposable
 
     private const string About = "<!doctype html><title>About</title><h1>About</h1><a href=\"/\">Home</a>";
 
+    private const string Echo =
+        "<!doctype html><title>Echo</title><h1>Echo</h1><label>Token <input type=\"text\" name=\"token\"></label>";
+
     private const string Slow = "<!doctype html><title>Slow</title><h1>Slow</h1>";
 
     private readonly HttpListener _listener = new();
@@ -192,6 +195,9 @@ internal sealed class FixtureApp : IDisposable
                     break;
                 case "/test-lines":
                     await Html(context, TestLines);
+                    break;
+                case "/echo":
+                    await Html(context, Echo);
                     break;
                 case "/slow":
                     // Answers after a while, so a call to it is still in flight when the client goes away.

@@ -27,6 +27,9 @@ internal sealed class OpenSessionOptions
 
     /// <summary>The full name of one test of the config's <c>testAssembly</c> to run before the session is handed over, e.g. <c>Shop.CheckoutTests.MemberChecksOut</c>.</summary>
     public string? Test { get; init; }
+
+    /// <summary>Where on the app's URL the session opens instead of its root, as <c>App.OpenAsync(path)</c> takes it. Excludes <see cref="Test"/>.</summary>
+    public string? Path { get; init; }
 }
 
 /// <summary>How a <see cref="SessionHost"/> finds the config, boots the engine, and reports.</summary>
@@ -113,6 +116,7 @@ internal sealed class SessionHost : IDisposable
             "target": { "type": "string", "minLength": 1, "description": "Target name from the config; required when the config declares several" },
             "config": { "type": "string", "minLength": 1, "description": "Path to an e2e config file, absolute or relative to the server's working directory; default: the nearest e2e.config.json" },
             "headed": { "type": "boolean", "description": "Show the browser or simulator, when the engine supports it; pass true when the user wants to watch. Default: headless, unless the server was started with --headed" },
+            "path": { "type": "string", "minLength": 1, "description": "The page of the app URL to open instead of its root: \"/settings/members\"" },
             "test": { "type": "string", "minLength": 1, "description": "The full name of one test (Namespace.Class.Method) of the config's testAssembly to run first; the session stops on the screen where it passed or failed" }
           },
           "additionalProperties": false
@@ -369,6 +373,22 @@ internal sealed class SessionHost : IDisposable
             .ConfigureAwait(false);
         var secrets = config.AllSecrets;
         var target = ResolveTarget(config, options.Target);
+        if (options.Path is not null && options.Test is not null)
+        {
+            throw new ConfigurationException(
+                "INVALID_ARGUMENT",
+                "open_session: test leaves the session on the screen where the test stopped, so path has nothing to open; pass one or the other"
+            );
+        }
+
+        if (options.Path is not null && string.IsNullOrEmpty(target.App.Url))
+        {
+            throw new ConfigurationException(
+                "INVALID_ARGUMENT",
+                "open_session: path opens a page of the app URL, and target \"" + target.Name + "\" declares no app.url"
+            );
+        }
+
         var abort = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token, request);
         StandaloneAttempt? attempt = null;
         IAppProcesses? apps = null;
@@ -537,7 +557,7 @@ internal sealed class SessionHost : IDisposable
                 target,
                 app,
                 config,
-                await FirstScreenAsync(live, target, ran is not null, abort.Token).ConfigureAwait(false)
+                await FirstScreenAsync(live, target, ran is not null, options.Path, abort.Token).ConfigureAwait(false)
             );
             if (ran is not null)
             {
@@ -784,11 +804,22 @@ internal sealed class SessionHost : IDisposable
         LiveSession live,
         TargetConfig target,
         bool testRan,
+        string? path,
         CancellationToken token
     )
     {
         var agent = live.Session.Agent;
         var opening = "";
+        var url = path ?? target.App.Url;
+        if (!testRan && path is not null && live.Engine.Capabilities.HasFlag(EngineCapabilities.PinnedApp))
+        {
+            throw new ConfigurationException(
+                "INVALID_ARGUMENT",
+                "open_session: path opens a page by navigating, and target \""
+                    + target.Name
+                    + "\"'s engine has no navigate"
+            );
+        }
 
         // A test that ran opened the app itself, and the session's test lines continue it.
         if (!testRan && !string.IsNullOrEmpty(target.App.Url))
@@ -796,32 +827,27 @@ internal sealed class SessionHost : IDisposable
             try
             {
                 var navigated = await agent
-                    .RunToolAsync(
-                        "navigate",
-                        Parse(JsonSerializer.Serialize(new { url = target.App.Url })),
-                        token,
-                        live.Catalog.Screen
-                    )
+                    .RunToolAsync("navigate", Parse(JsonSerializer.Serialize(new { url })), token, live.Catalog.Screen)
                     .ConfigureAwait(false);
                 if (!navigated.Succeeded)
                 {
                     opening =
                         "Opening "
-                        + target.App.Url
+                        + url
                         + " failed: "
                         + (navigated.Error is null ? navigated.Content : navigated.Code + ": " + navigated.Error)
                         + "\nUse navigate once the app is reachable.\n";
                 }
                 else
                 {
-                    live.Catalog.Lines.Opened();
+                    live.Catalog.Lines.Opened(path);
                 }
             }
             catch (E2EException cause)
             {
                 opening =
                     "Opening "
-                    + target.App.Url
+                    + url
                     + " failed: "
                     + Tools.CodedMessage(cause)
                     + "\nUse navigate once the app is reachable.\n";
@@ -964,7 +990,7 @@ internal sealed class SessionHost : IDisposable
         {
             Name = "open_session",
             Description =
-                "Open a live session on one target of an e2e project. The reply has the session ID and its tools. The target's config decides the engine, the app URL or pinned app, and any app command. Pass test to run one test first; the session opens on the screen where it passed or failed, and a failure and its line lead the reply.",
+                "Open a live session on one target of an e2e project. The reply has the session ID and its tools. The target's config decides the engine, the app URL or pinned app, and any app command. Pass path to open on one page of the app URL. Pass test to run one test first; the session opens on the screen where it passed or failed, and a failure and its line lead the reply.",
             InputSchema = OpenSchema,
             ReadOnly = false,
             Call = async (args, token) =>
@@ -976,6 +1002,7 @@ internal sealed class SessionHost : IDisposable
                                 Config = String(args, "config"),
                                 Headed = args.TryGetProperty("headed", out var headed) ? headed.GetBoolean() : null,
                                 Test = String(args, "test"),
+                                Path = String(args, "path"),
                             },
                             token
                         )
