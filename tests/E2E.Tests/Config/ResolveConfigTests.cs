@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
+using E2E.Internal;
 using E2E.Reports;
 
 namespace E2E.Tests.Config;
@@ -1107,16 +1108,33 @@ public sealed class ResolveConfigTests
         Assert.Equal($"{shape}, got a string", Failure("\"fr_FR\""));
         Assert.Equal($"{shape}, got null", Failure("null"));
         Assert.Equal("target \"ios\" app.launchArguments has an empty argument name", Failure("""{ "": "x" }"""));
-        Assert.Equal(
-            "target \"ios\" app.launchArguments argument name \"Apple Locale\" must have no whitespace or control characters",
-            Failure("""{ "Apple Locale": "fr_FR" }""")
-        );
+        var spaced = ResolvedOn(
+            "ios",
+            """{ "bundleId": "dev.shop.app", "launchArguments": { "NSSplitView Subview Frames Main": ["0, 0, 200, 600"] } }"""
+        ).LaunchArguments!.Values!;
+        Assert.Equal(["0, 0, 200, 600"], spaced["NSSplitView Subview Frames Main"].Items);
+        foreach (var name in new[] { " AppleLocale", "AppleLocale " })
+        {
+            Assert.Equal(
+                $"target \"ios\" app.launchArguments argument name \"{name}\" must not start or end with a space",
+                Failure($$"""{ "{{name}}": "fr_FR" }""")
+            );
+        }
+
+        foreach (var name in new[] { "Apple\tLocale", "Apple\u00a0Locale", "Apple\u2028Locale" })
+        {
+            Assert.Equal(
+                $"target \"ios\" app.launchArguments argument name {JsonQuote.Of(name)} must have no control characters and no whitespace other than a space",
+                Failure($$"""{ {{System.Text.Json.JsonSerializer.Serialize(name)}}: "fr_FR" }""")
+            );
+        }
+
         Assert.Equal(
             "target \"ios\" app.launchArguments argument name \"-AppleLocale\" starts with a dash; remove the dash, the engine adds it",
             Failure("""{ "-AppleLocale": "fr_FR" }""")
         );
         Assert.Contains(
-            "argument name \"a\\u0000b\" must have no whitespace or control characters",
+            "argument name \"a\\u0000b\" must have no control characters and no whitespace other than a space",
             Failure("""{ "a\u0000b": "x" }"""),
             StringComparison.Ordinal
         );

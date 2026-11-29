@@ -196,4 +196,24 @@ public sealed class LaunchArgumentListTests
             )
         );
     }
+
+    // Characterization: the list never split names; the config check is what now lets a spaced name through.
+    [Fact]
+    public void Passes_a_name_with_spaces_through_as_one_argument()
+    {
+        Assert.Equal(
+            ["-NSSplitView Subview Frames Main", "(\"0, 0, 200, 600\")"],
+            DeviceLaunchArguments.LaunchArgumentList(
+                MobilePlatform.Ios,
+                Declared.Object(("NSSplitView Subview Frames Main", new[] { "0, 0, 200, 600" }))
+            )
+        );
+        Assert.Equal(
+            ["--es", "mock server", "http://localhost:9001"],
+            DeviceLaunchArguments.LaunchArgumentList(
+                MobilePlatform.Android,
+                Declared.Object(("mock server", "http://localhost:9001"))
+            )
+        );
+    }
 }
