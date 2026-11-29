@@ -61,6 +61,8 @@ providers and their logins):
   exploring `AssertAsync` (`Explore = true`) uses `model` even when `judge` is set.
 - No model and no replay that finishes the step is `MODEL_UNAVAILABLE`, and so
   is a model GitHub Copilot does not serve to the account, at the first call.
+  A custom executor with no model fails only `WaitForAsync` and `ExtractAsync`
+  this way, unless it answers them itself (`IStepExecutor.Answers`).
   Auth failures surface on the first model call as `MODEL_PROVIDER_FAILED`.
 - `context` is what the app calls things, sent to every model call, judges
   included. `system` is how the acting agent works; judges never see it.
@@ -860,7 +862,7 @@ when `System` and project tools are not enough.
 | `IStepExecutor` | `RunStepAsync(context, token)`. A model is optional. | The step deadline, redacted observations, checked actions, and the verdict |
 | `AcpExecutor.ClaudeCode(options)`, `AcpExecutor.Codex(options)`, `AcpExecutor.Create(command, args, options)` (`E2E.Acp`) | Nothing for a preset. `Create` takes the command of any agent that speaks the Agent Client Protocol on stdio. | The same as `IStepExecutor`. The agent gets the built-in action tools and `complete_step` as an MCP server, and every action goes through `ctx.Actions`. A permission request fails closed, and a tool of the agent's own ends the step with `POLICY_DENIED`. |
 
-A coding agent the user already signs in to runs agent steps with no model provider: install `E2E.Acp` and the agent's adapter, and use `AcpExecutor.ClaudeCode(new AcpAgentOptions { Model = "sonnet" })` (sign in with `claude`, or set `ANTHROPIC_API_KEY`; adapter `npm install -D @agentclientprotocol/claude-agent-acp`) or `AcpExecutor.Codex()` (sign in with `codex login`; adapter `@agentclientprotocol/codex-acp`). Node must be on the `PATH`: the preset finds the adapter in `node_modules` from the working directory up and runs it with `node`, and an adapter that is not installed is `INVALID_CONFIG`. The agent gets only the step tools: Claude Code with its own tools, settings, MCP servers, and saved sessions off, Codex read-only with its shell, web search, apps, plugins, browser, and your MCP servers off. A tool of the agent's own that runs without asking fails the step with `POLICY_DENIED`. `AcpAgentOptions` takes `Model` (a model the agent offers; the error lists them when it does not), `Env`, `System`, and `Name`. The agent's process gets your environment without the `E2E_SECRET_*` and `E2E_USER_*` variables, in any casing, from the process and from `Env`; a secret in any other variable reaches the agent. A prompt turn counts as one model call. `WaitForAsync` and `ExtractAsync` still need `Model`. A custom command must be an executable on Windows, not a `.cmd` shim. See the online guide `/features/acp/`.
+A coding agent the user already signs in to runs agent steps with no model provider: install `E2E.Acp` and the agent's adapter, and use `AcpExecutor.ClaudeCode(new AcpAgentOptions { Model = "sonnet" })` (sign in with `claude`, or set `ANTHROPIC_API_KEY`; adapter `npm install -D @agentclientprotocol/claude-agent-acp`) or `AcpExecutor.Codex()` (sign in with `codex login`; adapter `@agentclientprotocol/codex-acp`). Node must be on the `PATH`: the preset finds the adapter in `node_modules` from the working directory up and runs it with `node`, and an adapter that is not installed is `INVALID_CONFIG`. The agent gets only the step tools: Claude Code with its own tools, settings, MCP servers, and saved sessions off, Codex read-only with its shell, web search, apps, plugins, browser, and your MCP servers off. A tool of the agent's own that runs without asking fails the step with `POLICY_DENIED`. `AcpAgentOptions` takes `Model` (a model the agent offers; the error lists them when it does not), `Env`, `System`, and `Name`. The agent's process gets your environment without the `E2E_SECRET_*` and `E2E_USER_*` variables, in any casing, from the process and from `Env`; a secret in any other variable reaches the agent. A prompt turn counts as one model call. `WaitForAsync` and `ExtractAsync` run on the entry's `Judge` or `Model` when it has one, else in a second session per attempt that has no tools (`Vision` needs an agent that takes images in a prompt), and `Explore` runs on the executor and needs no model. A custom command must be an executable on Windows, not a `.cmd` shim. See the online guide `/features/acp/`.
 
 `ExecutorObservation.Path` (from `context.ObserveAsync`) is where the screen is, redacted:
 the path, query, and fragment of the engine's `Observation.Location`, so
@@ -876,7 +878,17 @@ loaded config (`agent` is the run's agent when null; upstream's `agents.*.execut
 `Judge`, `Context`, and the budgets, and refuses `System` and `Tools` beside an
 executor (`INVALID_CONFIG`): pass those to the executor. A model or judge the
 executor brings is the agent's, and an entry that names another is
-`INVALID_CONFIG`. `WaitForAsync` and `ExtractAsync` keep using the judge.
+`INVALID_CONFIG`. `WaitForAsync` and `ExtractAsync` use the judge, or the model. With neither, they reach
+the executor's optional `AnswerAsync(ExecutorQuestion, token)` when `Answers` is true: e2e
+sends the redacted screen and the instruction as text (`Prompt`, with the response schema in
+it, after `System`), plus the screenshot in `Images` (`ExecutorImage`) when the call asks for
+`Vision`, and validates the JSON in the `ExecutorAnswer.Text` that comes back, asking again
+when it is invalid. Without `AnswerAsync` they fail with `MODEL_UNAVAILABLE`.
+
+`Explore` runs on an executor whose `Extend(ExecutorExtension)` returns a copy that follows
+`extension.System` and offers `extension.Tools`; `AgentTools.CreateProjectTools(context, tools)`
+runs those tools under the step's accounting. Without `Extend`, explore runs the built-in
+agent in the executor's place.
 
 Keep the loop, change the vocabulary. This agent has two tools: one reads the
 screen, one taps a node by its id.

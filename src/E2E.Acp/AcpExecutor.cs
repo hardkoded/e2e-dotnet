@@ -88,28 +88,34 @@ public static class AcpExecutor
         string name,
         AcpAgentOptions options,
         Func<CancellationToken, Task<AgentLaunch>> launch
-    ) => new Runner(name, options, launch);
+    ) => new Runner(name, options, launch, new Dictionary<string, AgentTool>(StringComparer.Ordinal));
 
+    /// <summary>What an attempt keeps for its steps.</summary>
     private sealed class Held
     {
-        public required Task<AcpSession> Session { get; init; }
+        public required HeldSession Agent { get; init; }
 
         public required StepSlot Slot { get; init; }
 
         /// <summary>The tools the session lists, fixed for the attempt.</summary>
         public required IReadOnlyList<ServedTool> Tools { get; init; }
 
-        public bool Introduced { get; set; }
-
         /// <summary>The turn in flight, settled or not: one the runner gave up on may still be running.</summary>
         public Task<TurnReport>? Turn { get; set; }
     }
 
-    private sealed class Runner(string name, AcpAgentOptions options, Func<CancellationToken, Task<AgentLaunch>> launch)
-        : IStepExecutor
+    private sealed class Runner(
+        string name,
+        AcpAgentOptions options,
+        Func<CancellationToken, Task<AgentLaunch>> launch,
+        IReadOnlyDictionary<string, AgentTool> extra
+    ) : IStepExecutor
     {
         // Where an attempt's session lives in the attempt's memory: one key per executor, so two ACP agents never share a session.
         private readonly string _memoryKey = "E2E.Acp.session." + Guid.NewGuid().ToString("N");
+
+        private readonly Func<ExecutorQuestion, CancellationToken, Task<ExecutorAnswer>> _answer =
+            Judgment.CreateAnswer(launch);
 
         public string Name => name;
 
@@ -117,15 +123,37 @@ public static class AcpExecutor
 
         public ExecutorCache Cache => ExecutorCache.Inherit;
 
+        public bool Answers => true;
+
+        public Task<ExecutorAnswer> AnswerAsync(ExecutorQuestion question, CancellationToken cancellationToken) =>
+            _answer(question, cancellationToken);
+
+        /// <summary>A copy that also follows the extension's guidance and offers its tools beside the step tools. Upstream's <c>extend</c>.</summary>
+        public IStepExecutor? Extend(ExecutorExtension extension)
+        {
+            ArgumentNullException.ThrowIfNull(extension);
+            var system = string.Join(
+                "\n\n",
+                new[] { options.System, extension.System }.Where(part => !string.IsNullOrWhiteSpace(part))
+            );
+            var extended = new Dictionary<string, AgentTool>(extra, StringComparer.Ordinal);
+            foreach (var (tool, definition) in extension.Tools ?? new Dictionary<string, AgentTool>())
+            {
+                extended[tool] = definition;
+            }
+
+            return new Runner(name, system == "" ? options : options with { System = system }, launch, extended);
+        }
+
         public async Task<StepVerdict> RunStepAsync(StepExecutorContext context, CancellationToken cancellationToken)
         {
             var (held, session) = await ReadyAsync(context, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            var active = new ActiveStep(context);
+            var active = new ActiveStep(context, extra);
             var text = await StepMessageAsync(
                     active,
                     held.Tools,
-                    held.Introduced ? null : [Rules, options.System, context.AgentContext],
+                    held.Agent.Introduced ? null : [Rules, options.System, context.AgentContext],
                     cancellationToken
                 )
                 .WaitAsync(cancellationToken)
@@ -133,7 +161,7 @@ public static class AcpExecutor
 
             // A step that ended while its screen was read sends no prompt, which no cancel would reach.
             cancellationToken.ThrowIfCancellationRequested();
-            held.Introduced = true;
+            held.Agent.Introduced = true;
             held.Slot.Active = active;
             TurnReport report;
             try
@@ -151,8 +179,7 @@ public static class AcpExecutor
                     cancellationToken.ThrowIfCancellationRequested();
                 }
 
-                session.Close();
-                context.Attempt.Memory.Remove(_memoryKey);
+                held.Agent.Close();
                 throw new AgentException(
                     "MODEL_PROVIDER_FAILED",
                     $"The ACP agent session failed: {Redact(context, error.Message)}",
@@ -170,7 +197,7 @@ public static class AcpExecutor
             context.AttachTranscript(Transcript(text, active, report));
             if (!cancellationToken.IsCancellationRequested)
             {
-                RecordTurn(context, session, report);
+                context.Budgets.RecordModelCall(Turns.Usage(session, report));
             }
 
             if (active.Halted is { } halted)
@@ -185,8 +212,7 @@ public static class AcpExecutor
             {
                 await held.Slot.Halted.ConfigureAwait(false);
                 // The conversation holds what the tool read: the next step starts a fresh agent.
-                session.Close();
-                context.Attempt.Memory.Remove(_memoryKey);
+                held.Agent.Close();
                 return OwnToolUsed(denied);
             }
 
@@ -202,167 +228,59 @@ public static class AcpExecutor
             while (true)
             {
                 var held = Hold(context, token);
-                AcpSession session;
-                try
-                {
-                    session = await held.Session.WaitAsync(token).ConfigureAwait(false);
-                }
-                catch (Exception error)
-                {
-                    // The next step starts a fresh agent rather than wait on this one.
-                    context.Attempt.Memory.Remove(_memoryKey);
-                    token.ThrowIfCancellationRequested();
-                    if (error is ConfigurationException)
-                    {
-                        throw;
-                    }
-
-                    throw new AgentException(
-                        "MODEL_PROVIDER_FAILED",
-                        $"The ACP agent did not start: {Redact(context, error.Message)}",
-                        error
-                    );
-                }
-
+                var session = await held.Agent.StartedAsync(token, text => Redact(context, text)).ConfigureAwait(false);
                 if (!await SettledAsync(held.Turn, LastTurnGrace, token).ConfigureAwait(false))
                 {
-                    session.Close();
-                    context.Attempt.Memory.Remove(_memoryKey);
+                    held.Agent.Close();
                     throw new AgentException(
                         "MODEL_PROVIDER_FAILED",
                         "The ACP agent did not stop the turn of a step that already ended"
                     );
                 }
 
-                // A tool of the agent's own that ran as that turn stopped closed the session and dropped it from the attempt.
-                if (context.Attempt.Memory.TryGetValue(_memoryKey, out var current) && ReferenceEquals(current, held))
+                // A tool of the agent's own that ran as that turn stopped closed the session.
+                if (!held.Agent.Closed)
                 {
-                    if (!session.IsClosed)
-                    {
-                        return (held, session);
-                    }
-
-                    context.Attempt.Memory.Remove(_memoryKey);
+                    return (held, session);
                 }
             }
         }
 
-        /// <summary>The attempt's session, started on its first step and closed when the attempt ends.</summary>
+        /// <summary>The attempt's session, started on its first step, and again after a step that closed it.</summary>
         private Held Hold(StepExecutorContext context, CancellationToken token)
         {
-            if (context.Attempt.Memory.TryGetValue(_memoryKey, out var existing) && existing is Held kept)
+            if (
+                context.Attempt.Memory.TryGetValue(_memoryKey, out var existing)
+                && existing is Held { Agent.Closed: false } kept
+            )
             {
                 return kept;
             }
 
-            var gate = new Lock();
-            AcpSession? session = null;
-            var closed = false;
-            var slot = new StepSlot(() => session?.Cancel() ?? Task.CompletedTask);
-            var tools = StepTools.Create(slot, context);
-            Held? held = null;
-            void OwnTool(string title)
-            {
-                if (slot.Active is not { } active)
+            HeldSession? agent = null;
+            var slot = new StepSlot(() => agent?.Cancel() ?? Task.CompletedTask);
+            var tools = StepTools.Create(slot, context, extra);
+            agent = HeldSession.Hold(new HoldSpec(launch, tools, context.Attempt, token, title =>
                 {
-                    // Run in the tail of a step that already ended: no step to fail, so no later step gets this conversation.
-                    ForgetIfCurrent();
-                    session?.Close();
-                    return;
-                }
-
-                active.Deny(title);
-                slot.Halt();
-            }
-
-            void ForgetIfCurrent()
-            {
-                if (context.Attempt.Memory.TryGetValue(_memoryKey, out var current) && ReferenceEquals(current, held))
-                {
-                    context.Attempt.Memory.Remove(_memoryKey);
-                }
-            }
-
-            async Task<AcpSession> StartAsync()
-            {
-                // The first step's end stops a startup still in progress; an open session lives until the attempt ends.
-                using var startup = CancellationTokenSource.CreateLinkedTokenSource(
-                    context.Attempt.CancellationToken,
-                    token
-                );
-                var how = await launch(startup.Token).ConfigureAwait(false);
-                var started = await AcpSession.StartAsync(how, tools, startup.Token, OwnTool).ConfigureAwait(false);
-                lock (gate)
-                {
-                    session = started;
-                    if (closed)
+                    if (slot.Active is not { } active)
                     {
-                        started.Close();
+                        // Run in the tail of a step that already ended: no step to fail, so no later step gets this conversation.
+                        agent?.Close();
+                        return;
                     }
-                }
 
-                return started;
-            }
-
-            held = new Held
+                    active.Deny(title);
+                    slot.Halt();
+                }));
+            var held = new Held
             {
+                Agent = agent,
                 Slot = slot,
                 Tools = tools,
-                Session = StartAsync(),
             };
-            _ = held.Session.ContinueWith(
-                static task => _ = task.Exception,
-                CancellationToken.None,
-                TaskContinuationOptions.OnlyOnFaulted,
-                TaskScheduler.Default
-            );
             context.Attempt.Memory[_memoryKey] = held;
-            context.Attempt.CancellationToken.Register(() =>
-            {
-                lock (gate)
-                {
-                    closed = true;
-                    session?.Close();
-                }
-
-                // Serial members share one memory, each with its own attempt: the next one starts its own session.
-                ForgetIfCurrent();
-            });
             return held;
         }
-
-        /// <summary>Counts one prompt turn as one model call, with what the agent reported of it. Upstream's <c>recordTurn</c>.</summary>
-        private static void RecordTurn(StepExecutorContext context, AcpSession session, TurnReport report)
-        {
-            var usage = report.Usage;
-            context.Budgets.RecordModelCall(
-                new ExecutorModelCall
-                {
-                    StartedAt = report.StartedAt,
-                    DurationMs = report.DurationMs,
-                    Provider = session.AgentName,
-                    ModelId = session.ModelId,
-                    InputTokens = usage is null ? null : InputTokens(usage),
-                    OutputTokens = usage is null ? null : Clamp(usage.OutputTokens),
-                    CacheReadTokens = usage?.CachedReadTokens is { } read ? Clamp(read) : null,
-                    CacheWriteTokens = usage?.CachedWriteTokens is { } write ? Clamp(write) : null,
-                    EstimatedCostUsd = report.CostUsd,
-                }
-            );
-        }
-
-        /// <summary>
-        /// The turn's input tokens with the cached ones included, as e2e counts them. ACP leaves open whether an agent's <c>inputTokens</c>
-        /// include them: the Claude adapter's do not (its total adds the cache on top), Codex's do (its total is input and output alone).
-        /// </summary>
-        private static int InputTokens(TurnUsage usage)
-        {
-            var cached = (usage.CachedReadTokens ?? 0) + (usage.CachedWriteTokens ?? 0);
-            var cacheApart = cached > 0 && usage.TotalTokens >= usage.InputTokens + usage.OutputTokens + cached;
-            return Clamp(cacheApart ? usage.InputTokens + cached : usage.InputTokens);
-        }
-
-        private static int Clamp(long tokens) => (int)Math.Clamp(tokens, 0, int.MaxValue);
 
         /// <summary>Whether <paramref name="turn"/> settles within <paramref name="grace"/>; no turn has nothing to wait for.</summary>
         private static async Task<bool> SettledAsync(Task? turn, TimeSpan grace, CancellationToken token)
@@ -502,7 +420,6 @@ public static class AcpExecutor
             );
 
         /// <summary>Text from the agent or its process goes through the step's redactor before it reaches an error or a verdict.</summary>
-        private static string Redact(StepExecutorContext context, string text) =>
-            context.Host?.Scope.Redactor.Redact(text) ?? text;
+        private static string Redact(StepExecutorContext context, string text) => StepTools.Redact(context, text);
     }
 }

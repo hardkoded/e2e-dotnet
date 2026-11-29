@@ -37,6 +37,11 @@ internal sealed record TurnUsage(
     long? CachedWriteTokens
 );
 
+/// <summary>A base64 image, as a prompt sends one and a tool result returns one. Upstream's <c>PromptImage</c>.</summary>
+/// <param name="Data">The base64 data.</param>
+/// <param name="MimeType">Its media type.</param>
+internal sealed record PromptImage(string Data, string MimeType);
+
 /// <summary>What one prompt turn reported. Upstream's <c>TurnReport</c> (<c>session.ts</c>).</summary>
 /// <param name="StartedAt">When the turn began.</param>
 /// <param name="DurationMs">How long it took.</param>
@@ -124,6 +129,9 @@ internal sealed partial class AcpSession
 
     public string? AgentName { get; private set; }
 
+    /// <summary>Whether the agent takes images in a prompt.</summary>
+    public bool AcceptsImages { get; private set; }
+
     /// <summary>Whether <see cref="Close"/> ran: the agent is stopped and the session takes no more prompts.</summary>
     public bool IsClosed => Volatile.Read(ref _closed) == 1;
 
@@ -166,8 +174,27 @@ internal sealed partial class AcpSession
         }
     }
 
+    // The prompt: the text, then each image as a block, for an agent that takes images (<see cref="AcceptsImages"/>).
+    private static JsonArray Prompt(string text, IReadOnlyList<PromptImage> images)
+    {
+        var blocks = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text });
+        foreach (var image in images)
+        {
+            blocks.Add(
+                new JsonObject
+                {
+                    ["type"] = "image",
+                    ["data"] = image.Data,
+                    ["mimeType"] = image.MimeType,
+                }
+            );
+        }
+
+        return blocks;
+    }
+
     /// <summary>Sends one prompt and resolves when the agent's turn ends. The wait lasts as long as the session: a step that gives up on it calls <see cref="Cancel"/>.</summary>
-    public async Task<TurnReport> PromptAsync(string text)
+    public async Task<TurnReport> PromptAsync(string text, IReadOnlyList<PromptImage>? images = null)
     {
         var started = DateTimeOffset.UtcNow;
         var clock = Stopwatch.StartNew();
@@ -184,11 +211,7 @@ internal sealed partial class AcpSession
             response = await _connection!
                 .RequestAsync(
                     "session/prompt",
-                    new JsonObject
-                    {
-                        ["sessionId"] = _sessionId,
-                        ["prompt"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text }),
-                    },
+                    new JsonObject { ["sessionId"] = _sessionId, ["prompt"] = Prompt(text, images ?? []) },
                     _lifetimeToken
                 )
                 .ConfigureAwait(false);
@@ -412,6 +435,11 @@ internal sealed partial class AcpSession
             && sessionCapabilities.ValueKind == JsonValueKind.Object
             && sessionCapabilities.TryGetProperty("close", out var close)
             && close.ValueKind != JsonValueKind.Null;
+        AcceptsImages =
+            capabilities.TryGetProperty("promptCapabilities", out var promptCapabilities)
+            && promptCapabilities.ValueKind == JsonValueKind.Object
+            && promptCapabilities.TryGetProperty("image", out var image)
+            && image.ValueKind == JsonValueKind.True;
         AgentName = initialize.TryGetProperty("agentInfo", out var info) ? Text(info, "name") : null;
 
         var parameters = new JsonObject
