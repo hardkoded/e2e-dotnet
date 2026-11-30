@@ -64,7 +64,11 @@ switch (args[0])
         return await ServeEvents(int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture), args[2]);
     case "serve-events-hold":
         // serve-events with the shutdown held, as upstream's heldAppProject: appends "app stopping" on SIGTERM, then "app stop" once the file release-stop is beside the events file.
-        return await ServeEvents(int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture), args[2], hold: true);
+        return await ServeEvents(
+            int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture),
+            args[2],
+            hold: true
+        );
     case "serve-hold":
         return await ServeHold(int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture));
     case "serve-receipt":
