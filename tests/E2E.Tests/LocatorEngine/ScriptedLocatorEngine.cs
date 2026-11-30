@@ -181,6 +181,13 @@ internal sealed class ScriptedLocatorEngine
                 new EngineException(EngineErrorCodes.NodeStale, "stale", retryable: false)
             );
 
+    /// <summary>A read that fails with a non-retryable <c>ENGINE_FAILURE</c>.</summary>
+    public static Func<SemanticNode, Task<SemanticNode>> ReadFailure { get; } =
+        _ =>
+            Task.FromException<SemanticNode>(
+                new EngineException(EngineErrorCodes.EngineFailure, "engine died", retryable: false)
+            );
+
     /// <summary>A read that answers the node as located.</summary>
     public static Func<SemanticNode, Task<SemanticNode>> ReadNode { get; } = Task.FromResult;
 

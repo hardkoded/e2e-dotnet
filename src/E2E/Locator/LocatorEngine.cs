@@ -525,7 +525,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
             );
         }
 
-        var (node, count, stale) = await ReadOneAsync(expression, token, reads, MissingFrame.Empty)
+        var (node, count, stale) = await TryReadAsync(expression, token, reads, MissingFrame.Empty)
             .ConfigureAwait(false);
         if (node is null)
         {
@@ -565,30 +565,62 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
     /// </summary>
     internal async Task<SemanticNode?> ReadNowAsync(LocatorExpression expression, CancellationToken token)
     {
-        var (node, _, _) = await ReadOneAsync(expression, token, null, MissingFrame.Empty).ConfigureAwait(false);
+        var (node, _, _) = await TryReadAsync(expression, token, null, MissingFrame.Empty).ConfigureAwait(false);
         return node;
     }
 
     /// <summary>
-    /// Resolves and reads the one current match. A node superseded between the resolve and the read is one match with no node and
-    /// <c>stale</c> set: a poll samples again, and <see cref="ReadNowAsync"/> reads it as gone. Upstream's <c>readOne</c>.
+    /// Reads one node for polling surfaces; no node while zero matches. A poll that waits for absence passes <see cref="MissingFrame.Empty"/>:
+    /// nothing under a frame that is not in the document is attached, so the sample is zero matches rather than a wait for the frame. A node
+    /// superseded between the resolve and the read is one match with no node and <c>stale</c> set: a poll samples again, and
+    /// <see cref="ReadNowAsync"/> reads it as gone. Upstream's <c>tryRead</c> (and its private <c>readOne</c>).
     /// </summary>
-    private async Task<(SemanticNode? Node, int Count, bool Stale)> ReadOneAsync(
+    internal async Task<(SemanticNode? Node, int Count, bool Stale)> TryReadAsync(
         LocatorExpression expression,
         CancellationToken token,
-        ReadWindow? reads,
-        MissingFrame missingFrame
+        ReadWindow? reads = null,
+        MissingFrame missingFrame = MissingFrame.Wait
     )
     {
-        var located = await TryReadAsync(expression, token, reads, missingFrame).ConfigureAwait(false);
+        var located = await ResolveSingleAsync(expression, token, reads, missingFrame).ConfigureAwait(false);
         if (located is null)
         {
             return (null, 0, false);
         }
 
+        var (node, stale) = await ReadLocatedAsync(located, token, reads).ConfigureAwait(false);
+        return (node, 1, stale);
+    }
+
+    /// <summary>
+    /// Reads the matches of a poll's resolve from the resolution that minted them: the one match is read again, and a match superseded
+    /// since is <c>stale</c>, which says nothing about the node. Zero or several matches are answered as they are, as is any match of an engine
+    /// whose locate answers the nodes themselves.
+    /// </summary>
+    internal async Task<(IReadOnlyList<SemanticNode> Matches, bool Stale)> ReadMatchesAsync(
+        IReadOnlyList<SemanticNode> matches,
+        CancellationToken token,
+        ReadWindow reads
+    )
+    {
+        if (matches.Count != 1)
+        {
+            return (matches, false);
+        }
+
+        var (node, stale) = await ReadLocatedAsync(matches[0], token, reads).ConfigureAwait(false);
+        return (stale || node is null ? matches : [node], stale);
+    }
+
+    private async Task<(SemanticNode? Node, bool Stale)> ReadLocatedAsync(
+        SemanticNode located,
+        CancellationToken token,
+        ReadWindow? reads
+    )
+    {
         if (options.Read is not { } read)
         {
-            return (located, 1, false);
+            return (located, false);
         }
 
         reads ??= Reads(new Deadline(ActionTimeout, Clock));
@@ -601,19 +633,19 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
                     )
                 )
                 .ConfigureAwait(false);
-            return (node, 1, false);
+            return (node, false);
         }
         catch (EngineException ex) when (ex.Code == EngineErrorCodes.NodeStale)
         {
-            return (null, 1, true);
+            return (null, true);
         }
     }
 
     /// <summary>
-    /// Reads one node for polling surfaces; null while zero matches. A poll that waits for absence passes <see cref="MissingFrame.Empty"/>:
-    /// nothing under a frame that is not in the document is attached, so the sample is zero matches rather than a wait for the frame.
+    /// Resolves the one current match; null while zero matches. More than one match is <c>LOCATOR_AMBIGUOUS</c>. A poll that waits for
+    /// absence passes <see cref="MissingFrame.Empty"/>.
     /// </summary>
-    internal async Task<SemanticNode?> TryReadAsync(
+    internal async Task<SemanticNode?> ResolveSingleAsync(
         LocatorExpression expression,
         CancellationToken token,
         ReadWindow? reads = null,
@@ -694,7 +726,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
     }
 
     /// <summary>
-    /// <see cref="TryReadAsync"/> for a wait: a resolve the deadline cut off, after one that matched nothing, is the wait running out
+    /// <see cref="ResolveSingleAsync"/> for a wait: a resolve the deadline cut off, after one that matched nothing, is the wait running out
     /// (upstream's <c>resolveCounted</c>), reported as not found rather than as the timeout of the read.
     /// </summary>
     private async Task<SemanticNode?> ResolveCountedAsync(
@@ -707,7 +739,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
     {
         try
         {
-            return await TryReadAsync(expression, token, reads).ConfigureAwait(false);
+            return await ResolveSingleAsync(expression, token, reads).ConfigureAwait(false);
         }
         catch (Exception ex) when (sampled && !token.IsCancellationRequested && reads.CutOff(ex))
         {
@@ -1185,7 +1217,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
                             return false;
                         }
 
-                        var node = await TryReadAsync(expression, token, reads).ConfigureAwait(false);
+                        var node = await ResolveSingleAsync(expression, token, reads).ConfigureAwait(false);
                         if (node is not { States.Hidden: false, Rect: { } rect })
                         {
                             return false;
