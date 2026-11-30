@@ -31,7 +31,25 @@ internal sealed record InMemoryTest(string Title, Func<E2ESession, Task> Body)
 
     /// <summary>The worker fixtures the test names (<c>RegisteredTest.names</c> of <c>scope: 'worker'</c> fixtures): set up inside the first test that names them.</summary>
     public IReadOnlyList<FixtureDefinition> WorkerFixtures { get; init; } = [];
+
+    /// <summary>The <c>test.extend()</c> chain the test was registered through, outermost definition first (<c>FixtureUser.fixtures</c>).</summary>
+    public IReadOnlyList<FixtureDefinition> Fixtures { get; init; } = [];
+
+    /// <summary>The fixtures <see cref="FixtureBody"/> names (<c>FixtureUser.names</c>), by name in <see cref="Fixtures"/> or <see cref="WorkerFixtures"/>.</summary>
+    public IReadOnlyList<string> Names { get; init; } = [];
+
+    /// <summary>The body, when it receives the fixtures it names; it runs in place of <c>Body</c> (.NET-only: <c>Body</c> is positional, and a closure has no destructured parameter to name fixtures with).</summary>
+    public Func<E2ESession, FixtureValues, Task>? FixtureBody { get; init; }
+
+    /// <summary>The scopes the test sits in, outermost first (upstream's describe chain, for the suite hooks).</summary>
+    public IReadOnlyList<InMemoryScope> Scopes { get; init; } = [];
 }
+
+/// <summary>
+/// A describe block's suite hooks (<c>beforeAll</c> and <c>afterAll</c>), as the in-memory run reads them. A scope is entered before the first test that sits in it and left once
+/// the last has run, or as soon as a test fails: the suite instance is then discarded and the next test enters it again (upstream's <c>RealmManager.enterScopes</c>, <c>leaveFinished</c> and <c>leave</c>, <c>run/realm.ts</c>).
+/// </summary>
+internal sealed record InMemoryScope(IReadOnlyList<SuiteHook> BeforeAll, IReadOnlyList<SuiteHook> AfterAll);
 
 /// <summary>
 /// Tests registered in memory instead of found in files: one virtual file name and the tests its module would have registered. Upstream's
@@ -158,14 +176,17 @@ internal static class Runner
         var prepared = new PreparedEngines();
         var workerTarget = new BuiltInTarget(
             config.Targets.FirstOrDefault()?.Name ?? "default",
-            config.Targets.FirstOrDefault()?.Platform ?? "web",
+            options.Engine?.Platform ?? config.Targets.FirstOrDefault()?.Platform ?? "web",
             new Dictionary<string, string>()
         );
         var workers = new WorkerFixturePool(workerTarget);
+        var realms = new RealmManager(workers, workerTarget);
         try
         {
-            foreach (var test in options.Tests.Tests)
+            for (var index = 0; index < options.Tests.Tests.Count; index++)
             {
+                var test = options.Tests.Tests[index];
+                var following = options.Tests.Tests.Skip(index + 1).ToList();
                 cancellationToken.ThrowIfCancellationRequested();
                 // A test that fails is run again while the config allows retries; the last attempt's error is the test's, and every attempt's cleanup failure is the run's.
                 Report? report = null;
@@ -175,9 +196,22 @@ internal static class Runner
                 {
                     var fixture = new InMemoryFixture(config, options, options.Tests.File, prepared, test);
                     IReadOnlyList<Exception> cleanup;
-                    (report, error, cleanup) = await fixture
-                        .RunAsync(test, attempt, workers, workerTarget, cancellationToken)
+                    // A scope's beforeAll runs once per instance of it: before the first test that sits in it, and again for a test that follows a failure.
+                    var hookFailure = await realms
+                        .EnterScopesAsync(test.Scopes, cancellationToken)
                         .ConfigureAwait(false);
+                    if (hookFailure is not null)
+                    {
+                        report = null;
+                        error = new TestException("HOOK_FAILED", "beforeAll failed: " + hookFailure.Message);
+                        cleanup = [];
+                    }
+                    else
+                    {
+                        (report, error, cleanup) = await fixture
+                            .RunAsync(test, attempt, workers, workerTarget, cancellationToken)
+                            .ConfigureAwait(false);
+                    }
 
                     // A session's report holds its own attempt only; the test's result holds them all, as upstream's does.
                     attempts.AddRange(report?.Run.Results.SelectMany(result => result.Attempts) ?? []);
@@ -194,6 +228,16 @@ internal static class Runner
                     {
                         error = new TestException(sessionError.Code, sessionError.Message);
                     }
+
+                    // A failed test discards the suite instance: its afterAll runs now, and the next test enters a fresh one.
+                    exitCodes.AddRange(
+                        FailureCodes(
+                            error is null
+                                ? await realms.LeaveFinishedAsync(following).ConfigureAwait(false)
+                                : await realms.LeaveAsync().ConfigureAwait(false),
+                            config
+                        )
+                    );
 
                     exitCodes.AddRange(
                         cleanup.Select(failure =>
@@ -248,6 +292,8 @@ internal static class Runner
         }
         finally
         {
+            // A scope still entered ends with the run, before the worker's fixtures its hooks may name.
+            exitCodes.AddRange(FailureCodes(await realms.LeaveAsync().ConfigureAwait(false), config));
             // The worker's fixtures end with the worker, after the last test and before what the run prepared: a failure is a cleanup failure of the run.
             foreach (var teardown in workers.Close())
             {
@@ -316,6 +362,22 @@ internal static class Runner
                 },
             };
         return new RunOutcome(exitCode, status, merged);
+    }
+
+    /// <summary>Runs <paramref name="restore"/> when disposed.</summary>
+    private sealed class Leaving(Action restore) : IDisposable
+    {
+        public void Dispose() => restore();
+    }
+
+    /// <summary>The exit code of each failure of a suite hook that ended a scope, noted on stderr as a worker fixture's teardown failure is.</summary>
+    private static IEnumerable<int> FailureCodes(IReadOnlyList<Exception> failures, E2EConfig config)
+    {
+        foreach (var failure in failures)
+        {
+            Console.Error.WriteLine($"e2e: afterAll failed: {Redactor.For(config.AllSecrets).Redact(failure.Message)}");
+            yield return ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category);
+        }
     }
 
     /// <summary>
@@ -523,6 +585,8 @@ internal static class Runner
             CancellationToken cancellationToken
         )
         {
+            E2ESession? current = null;
+            TestAttemptFixtures attemptFixtures;
             try
             {
                 // A worker fixture is set up inside the first test that names it, and is no part of the test: what it launches is no test's to close.
@@ -536,34 +600,49 @@ internal static class Runner
                     );
                 }
 
+                IReadOnlyList<FixtureDefinition> chain = [.. test.Fixtures, .. test.WorkerFixtures];
                 var named = new RegisteredTest
                 {
                     Kind = "test",
                     Title = test.Title,
                     TitlePath = [test.Title],
-                    Fn = _ => Task.CompletedTask,
-                    Names = [.. test.WorkerFixtures.Select(fixture => fixture.Name)],
-                    Fixtures = test.WorkerFixtures,
+                    Fn = fixtures =>
+                        test.FixtureBody is { } withFixtures ? withFixtures(current!, fixtures) : test.Body(current!),
+                    Names = [.. test.Names, .. test.WorkerFixtures.Select(fixture => fixture.Name)],
+                    Fixtures = chain,
                 };
-                var bound = FixturePool.BindFixtures(
-                    new BindOptions(
-                        FixturePlanner.PlanAttempt(workerTarget, named, []),
-                        FixturePool.AttemptBuiltIns(new Dictionary<string, object?>()),
-                        workers,
-                        cancellationToken
+                TestHook Hook(string kind, Func<Task> run) =>
+                    new()
+                    {
+                        Kind = kind,
+                        Fn = _ => run(),
+                        Fixtures = chain,
+                    };
+
+                // Before the session launches: a fixture rule the test breaks fails the attempt with nothing set up (upstream's planAttemptFixtures).
+                var plan = FixturePool.PlanAttemptFixtures(
+                    workerTarget,
+                    named,
+                    new AttemptHooks(
+                        [.. test.BeforeEach.Select(hook => Hook("beforeEach", hook))],
+                        [.. test.AfterEach.Select(hook => Hook("afterEach", hook))]
                     )
                 );
-                try
-                {
-                    await bound.SetUpAsync().ConfigureAwait(false);
-                }
-                finally
-                {
-                    // Only worker fixtures are planned: the pool owns their teardown, and taking the (empty) list ends the binding.
-                    _ = bound.Teardowns();
-                }
                 await StartSessionAsync(test.Title, attempt, null, () => false, cancellationToken)
                     .ConfigureAwait(false);
+                current = TakeSession();
+                attemptFixtures = plan.Open(
+                    FixturePool.AttemptlessBuiltIns(
+                        workerTarget,
+                        new Dictionary<string, object?>(),
+                        name => new ConfigurationException(
+                            "UNSUPPORTED_CAPABILITY",
+                            $"\"{name}\" is not available to this test's fixtures"
+                        )
+                    ),
+                    workers,
+                    cancellationToken
+                );
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -571,19 +650,21 @@ internal static class Runner
                 return (null, ex, []);
             }
 
-            var session = TakeSession()!;
+            var session = current!;
             Exception? error = null;
             IReadOnlyList<Exception> cleanup;
             try
             {
                 try
                 {
-                    foreach (var hook in test.BeforeEach)
-                    {
-                        await CutBodyAsync(hook(), session, cancellationToken).ConfigureAwait(false);
-                    }
-
-                    await CutBodyAsync(test.Body(session), session, cancellationToken).ConfigureAwait(false);
+                    // The fixtures the test names are set up, then its beforeEach hooks and body run, under the test's own timeout.
+                    using var leave = attemptFixtures.Enter() is var restore ? new Leaving(restore) : null;
+                    await CutBodyAsync(
+                            attemptFixtures.RunAsync((_, _) => { }, session.TimeoutSignal),
+                            session,
+                            cancellationToken
+                        )
+                        .ConfigureAwait(false);
                     await session.SettleAttemptAsync(cancellationToken).ConfigureAwait(false);
                 }
                 catch (Exception ex)
@@ -606,11 +687,11 @@ internal static class Runner
 
                 // Upstream's enter('afterEach'): the hooks run under a budget of their own, so a body its timeout cut short can still drive the session.
                 session.EnterTeardownBudget(cancellationToken);
-                foreach (var hook in test.AfterEach)
+                foreach (var step in attemptFixtures.Cleanup())
                 {
                     try
                     {
-                        // The hook gets the cleanup timeout: a hook that never returns must not hold the run.
+                        // Each step gets the cleanup timeout: a hook that never returns must not hold the run.
                         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                         if (Config.CleanupTimeout > TimeSpan.Zero && Config.CleanupTimeout != Timeout.InfiniteTimeSpan)
                         {
@@ -618,12 +699,12 @@ internal static class Runner
                         }
 
                         await CutAsync(
-                                hook(),
+                                step.Run(),
                                 budget.Token,
                                 () =>
                                     new TestException(
                                         "TEST_TIMEOUT",
-                                        "an afterEach hook did not finish within the cleanup timeout"
+                                        $"the {step.Label} did not finish within the cleanup timeout"
                                     ),
                                 cancellationToken
                             )
@@ -632,7 +713,7 @@ internal static class Runner
                     catch (Exception ex)
                         when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                     {
-                        // A failing hook fails the test unless the body already did.
+                        // A failing hook or teardown fails the test unless the body already did.
                         error ??= ex;
                     }
                 }

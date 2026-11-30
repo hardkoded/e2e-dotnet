@@ -204,7 +204,8 @@ internal sealed class RunServices : IAppProcesses
         var aborted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var abortRegistration = controller.Token.Register(() => aborted.TrySetResult());
         var result = await Task.WhenAny(first, aborted.Task).ConfigureAwait(false);
-        if (result != first)
+        // The abort wins a tie, as upstream's race against the abort event does: cancelling ends the service's iterator, so `first` can complete in the same moment.
+        if (result != first || (aborted.Task.IsCompleted && !(first.IsCompletedSuccessfully && first.Result)))
         {
             if (signal.IsCancellationRequested)
             {
