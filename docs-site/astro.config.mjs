@@ -11,6 +11,10 @@ export default defineConfig({
     site: siteOrigin,
     base: siteBase,
     trailingSlash: "always",
+    redirects: {
+        "/docs/bug-bash": "/docs/explore/#bug-bashes",
+        "/get-started/agentic-vs-deterministic": "/get-started/core-concepts/#agentic-or-deterministic",
+    },
     markdown: {
         processor: satteri({
             mdastPlugins: [baseLinksPlugin()],
@@ -54,7 +58,6 @@ export default defineConfig({
                         { label: "Introduction", slug: "docs" },
                         { label: "Quickstart", slug: "get-started" },
                         { label: "Core concepts", slug: "get-started/core-concepts" },
-                        { label: "Agentic or deterministic", slug: "get-started/agentic-vs-deterministic" },
                         { label: "Coding agents", slug: "coding-agents" },
                     ],
                 },
@@ -89,9 +92,8 @@ export default defineConfig({
                         { label: "Test filters", slug: "docs/test-filters" },
                         { label: "Services", slug: "docs/services" },
                         { label: "Decision models", slug: "docs/decision-models" },
-                        { label: "Exploring", slug: "docs/explore" },
+                        { label: "Explore and bug bash", slug: "docs/explore" },
                         { label: "Driving without a test runner", slug: "docs/core" },
-                        { label: "Bug bashes", slug: "docs/bug-bash" },
                         { label: "e2e doctor", slug: "docs/doctor" },
                         { label: "Soft assertions & evidence", slug: "features/assertions" },
                         { label: "Video & screenshots", slug: "features/video" },
