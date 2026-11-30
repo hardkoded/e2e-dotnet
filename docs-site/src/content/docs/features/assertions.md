@@ -63,7 +63,7 @@ last: expected 202 to be 200
 
 The last line is `last: no try completed` when no try finished. A value that is not a block is `INVALID_ARGUMENT`. A negative or too long `Timeout`, an empty or invalid `Intervals`, or no positive timeout outside a test is `INVALID_CONFIG`, before the first try.
 
-Set defaults for every call with the `toPass` config key: `"toPass": { "timeout": 10000, "intervals": [100, 250, 500] }`. A call's own options win. Not ported: the phase deadline of a test or hook, the last error recorded under `secondaryErrors`, and the hook-deadline defaults in `beforeAll` and `afterAll`. The port has no runner phases, so the caller's cancellation token bounds a block with no timeout.
+Set defaults for every call with the `toPass` config key: `"toPass": { "timeout": 10000, "intervals": [100, 250, 500] }`. A call's own options win. Not ported: the phase deadline of a test or hook, the last error recorded under `secondaryErrors`, and the hook-deadline defaults of `toPass` in `beforeAll` and `afterAll`. The port has no runner phases, so the caller's cancellation token bounds a block with no timeout.
 
 ## Value checks
 

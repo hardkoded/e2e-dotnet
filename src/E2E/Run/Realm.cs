@@ -2,14 +2,24 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Internal;
+
 namespace E2E;
 
 /// <summary>
 /// The scopes a run has entered, in order (upstream's <c>RealmManager</c>, <c>run/realm.ts</c>, for the one worker of an in-memory run: a scope is its realm's suite instance).
 /// A suite hook runs with the worker fixtures it names and no attempt (<c>planSuiteHook</c> and <c>bindFixtures</c>).
 /// </summary>
-internal sealed class RealmManager(WorkerFixturePool workers, BuiltInTarget target)
+internal sealed class RealmManager(
+    WorkerFixturePool workers,
+    BuiltInTarget target,
+    TimeSpan? timeout = null,
+    TimeSpan? cleanupTimeout = null
+)
 {
+    private readonly TimeSpan _timeout = timeout ?? E2EDefaults.TestTimeout;
+    private readonly TimeSpan _cleanupTimeout = cleanupTimeout ?? E2EDefaults.CleanupTimeout;
+
     private readonly List<InMemoryScope> _entered = [];
 
     /// <summary>Enters, outermost first, each of <paramref name="scopes"/> not entered yet and runs its <c>beforeAll</c> hooks (upstream's <c>enterScopes</c>). Returns the failure of the first hook that failed, or null.</summary>
@@ -26,7 +36,7 @@ internal sealed class RealmManager(WorkerFixturePool workers, BuiltInTarget targ
             {
                 try
                 {
-                    await RunHookAsync(hook, cancellationToken).ConfigureAwait(false);
+                    await RunHookAsync(hook, _timeout, cancellationToken).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                     when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -56,9 +66,7 @@ internal sealed class RealmManager(WorkerFixturePool workers, BuiltInTarget targ
             {
                 try
                 {
-                    await RunHookAsync(hook, CancellationToken.None)
-                        .WaitAsync(E2EDefaults.CleanupTimeout)
-                        .ConfigureAwait(false);
+                    await RunHookAsync(hook, _cleanupTimeout, CancellationToken.None).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
@@ -70,7 +78,46 @@ internal sealed class RealmManager(WorkerFixturePool workers, BuiltInTarget targ
         return failures;
     }
 
-    private async Task RunHookAsync(SuiteHook hook, CancellationToken cancellationToken)
+    /// <summary>
+    /// Runs one hook within its budget (upstream's <c>runHook</c>, <c>run/realm.ts</c>): one that overruns fails with <c>TEST_TIMEOUT</c> naming <paramref name="label"/>, and
+    /// <paramref name="onTimeout"/> lets the caller cancel what it started. The hook owns the <c>expect.poll</c> calls it starts: one still running when it returns fails it
+    /// with <c>STEP_NOT_AWAITED</c> and is cancelled, and one left by a hook that failed is cancelled beside that failure.
+    /// </summary>
+    internal static async Task RunHookAsync(string label, Func<Task> run, TimeSpan timeout, Action? onTimeout = null)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        var polls = new PollScope($"the {label}");
+        var work = PollScopes.RunInPollScope(polls, () => Task.Run(run));
+        try
+        {
+            await Time.WithTimeout(
+                    Task.Run(async () =>
+                    {
+                        await work.ConfigureAwait(false);
+                        return 0;
+                    }),
+                    timeout,
+                    () =>
+                    {
+                        onTimeout?.Invoke();
+                        return new TestException("TEST_TIMEOUT", $"{label} timed out");
+                    }
+                )
+                .ConfigureAwait(false);
+        }
+        catch
+        {
+            _ = polls.Close();
+            throw;
+        }
+
+        if (polls.Close() is { } notAwaited)
+        {
+            throw notAwaited;
+        }
+    }
+
+    private async Task RunHookAsync(SuiteHook hook, TimeSpan timeout, CancellationToken cancellationToken)
     {
         var bound = FixturePool.BindFixtures(
             new BindOptions(
@@ -89,8 +136,17 @@ internal sealed class RealmManager(WorkerFixturePool workers, BuiltInTarget targ
         );
         try
         {
-            await bound.SetUpAsync().ConfigureAwait(false);
-            await bound.CallAsync(hook).ConfigureAwait(false);
+            // The budget covers the worker fixtures' setup too, as upstream's `within` runs `setUp` inside `runHook`.
+            await RunHookAsync(
+                    $"{hook.Kind} hook",
+                    async () =>
+                    {
+                        await bound.SetUpAsync().ConfigureAwait(false);
+                        await bound.CallAsync(hook).ConfigureAwait(false);
+                    },
+                    timeout
+                )
+                .ConfigureAwait(false);
         }
         finally
         {
