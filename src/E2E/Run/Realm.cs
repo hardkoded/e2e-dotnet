@@ -8,15 +8,21 @@ namespace E2E;
 
 /// <summary>
 /// The scopes a run has entered, in order (upstream's <c>RealmManager</c>, <c>run/realm.ts</c>, for the one worker of an in-memory run: a scope is its realm's suite instance).
-/// A suite hook runs with the worker fixtures it names and no attempt (<c>planSuiteHook</c> and <c>bindFixtures</c>).
+/// A suite hook runs with the worker fixtures it names, on the attempt <see cref="SuiteAttempt"/> gives it (<c>openSuiteHooks</c>).
 /// </summary>
 internal sealed class RealmManager(
     WorkerFixturePool workers,
     BuiltInTarget target,
     TimeSpan? timeout = null,
-    TimeSpan? cleanupTimeout = null
+    TimeSpan? cleanupTimeout = null,
+    ISuiteAttemptHost? host = null
 )
 {
+    private readonly SuiteAttemptContext _suiteAttempts = new(
+        host ?? new InMemorySuiteAttemptHost(target, workers),
+        cleanupTimeout ?? E2EDefaults.CleanupTimeout
+    );
+
     private readonly TimeSpan _timeout = timeout ?? E2EDefaults.TestTimeout;
     private readonly TimeSpan _cleanupTimeout = cleanupTimeout ?? E2EDefaults.CleanupTimeout;
 
@@ -28,25 +34,33 @@ internal sealed class RealmManager(
         CancellationToken cancellationToken
     )
     {
-        foreach (var scope in scopes.Where(scope => !_entered.Contains(scope)))
+        var hooks = new SuiteAttempt(_suiteAttempts);
+        try
         {
-            // The scope counts as entered once its first hook started: its afterAll runs even when a hook fails.
-            _entered.Add(scope);
-            foreach (var hook in scope.BeforeAll)
+            foreach (var scope in scopes.Where(scope => !_entered.Contains(scope)))
             {
-                try
+                // The scope counts as entered once its first hook started: its afterAll runs even when a hook fails.
+                _entered.Add(scope);
+                foreach (var hook in scope.BeforeAll)
                 {
-                    await RunHookAsync(hook, _timeout, cancellationToken).ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                    when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-                {
-                    return ex;
+                    try
+                    {
+                        await hooks.RunAsync(hook, _timeout, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                        when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+                    {
+                        return ex;
+                    }
                 }
             }
-        }
 
-        return null;
+            return null;
+        }
+        finally
+        {
+            await hooks.CloseAsync().ConfigureAwait(false);
+        }
     }
 
     /// <summary>Leaves each entered scope no test of <paramref name="remaining"/> sits in, so a scope's <c>afterAll</c> runs as soon as its last test is done (upstream's <c>leaveFinished</c>). Returns the failures of the hooks that failed.</summary>
@@ -59,20 +73,28 @@ internal sealed class RealmManager(
     private async Task<IReadOnlyList<Exception>> LeaveScopesAsync(IReadOnlyList<InMemoryScope> keep)
     {
         var failures = new List<Exception>();
-        foreach (var scope in Enumerable.Reverse(_entered.ToList()).Where(scope => !keep.Contains(scope)))
+        var hooks = new SuiteAttempt(_suiteAttempts);
+        try
         {
-            _entered.Remove(scope);
-            foreach (var hook in scope.AfterAll)
+            foreach (var scope in Enumerable.Reverse(_entered.ToList()).Where(scope => !keep.Contains(scope)))
             {
-                try
+                _entered.Remove(scope);
+                foreach (var hook in scope.AfterAll)
                 {
-                    await RunHookAsync(hook, _cleanupTimeout, CancellationToken.None).ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    failures.Add(ex);
+                    try
+                    {
+                        await hooks.RunAsync(hook, _cleanupTimeout, CancellationToken.None).ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        failures.Add(ex);
+                    }
                 }
             }
+        }
+        finally
+        {
+            await hooks.CloseAsync().ConfigureAwait(false);
         }
 
         return failures;
@@ -114,44 +136,6 @@ internal sealed class RealmManager(
         if (polls.Close() is { } notAwaited)
         {
             throw notAwaited;
-        }
-    }
-
-    private async Task RunHookAsync(SuiteHook hook, TimeSpan timeout, CancellationToken cancellationToken)
-    {
-        var bound = FixturePool.BindFixtures(
-            new BindOptions(
-                FixturePlanner.PlanSuiteHook(target, hook),
-                FixturePool.AttemptlessBuiltIns(
-                    target,
-                    new Dictionary<string, object?>(),
-                    name => new ConfigurationException(
-                        "UNSUPPORTED_CAPABILITY",
-                        $"\"{name}\" is not available to a suite hook of this run"
-                    )
-                ),
-                workers,
-                cancellationToken
-            )
-        );
-        try
-        {
-            // The budget covers the worker fixtures' setup too, as upstream's `within` runs `setUp` inside `runHook`.
-            await RunHookAsync(
-                    $"{hook.Kind} hook",
-                    async () =>
-                    {
-                        await bound.SetUpAsync().ConfigureAwait(false);
-                        await bound.CallAsync(hook).ConfigureAwait(false);
-                    },
-                    timeout
-                )
-                .ConfigureAwait(false);
-        }
-        finally
-        {
-            // A suite hook sees worker fixtures only: the pool owns their teardown, and taking the (empty) list ends the binding.
-            _ = bound.Teardowns();
         }
     }
 }
