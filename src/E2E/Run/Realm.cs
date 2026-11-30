@@ -16,7 +16,8 @@ internal sealed class RealmManager(
     TimeSpan? timeout = null,
     TimeSpan? cleanupTimeout = null,
     ISuiteAttemptHost? host = null,
-    string file = ""
+    string file = "",
+    Func<string, string>? redact = null
 )
 {
     private readonly SuiteAttemptContext _suiteAttempts = new(
@@ -129,7 +130,7 @@ internal sealed class RealmManager(
         {
             Category = E2E.Reports.ErrorCategory.Test,
             Code = "HOOK_FAILED",
-            Message = $"{name} failed: {ErrorSerializer.Classify(cause).Message}",
+            Message = (redact ?? (text => text))($"{name} failed: {ErrorSerializer.Classify(cause).Message}"),
             Phase = phase,
             ScopeId = scope.Title is { Length: > 0 } title ? title : "file",
             Scope = new E2E.Reports.HookScope

@@ -75,8 +75,14 @@ internal sealed class InMemorySuiteSession(E2ESession session, BuiltInReader bui
     public async Task CloseAsync()
     {
         // A step a hook left running was named and cancelled already; what closing finds is the pass's own cleanup, which no test carries.
-        _ = await session.CloseAsync().ConfigureAwait(false);
-        await session.DisposeAsync().ConfigureAwait(false);
+        try
+        {
+            _ = await session.CloseAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            await session.DisposeAsync().ConfigureAwait(false);
+        }
     }
 }
 
@@ -259,7 +265,8 @@ internal static class Runner
             config.Timeout,
             config.CleanupTimeout,
             suiteAttempts.Host,
-            options.Tests.File
+            options.Tests.File,
+            Redactor.For(config.AllSecrets).Redact
         );
         try
         {
@@ -341,11 +348,15 @@ internal static class Runner
                             Skip = new E2E.Reports.SkipInfo
                             {
                                 Cause = E2E.Reports.SkipCause.HookFailed,
-                                Reason = hookSkip.Message,
+                                Reason = Redactor.For(config.AllSecrets).Redact(hookSkip.Message),
                             },
                         }
                     );
                     exitCodes.Add(ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(hookSkip).Category));
+                    // The skipped test leaves its scopes too, so an afterAll no remaining test needs runs now.
+                    exitCodes.AddRange(
+                        FailureCodes(await realms.LeaveFinishedAsync(following).ConfigureAwait(false), config)
+                    );
                     continue;
                 }
 
@@ -429,7 +440,8 @@ internal static class Runner
                 Run = new E2E.Reports.ReportRun
                 {
                     ExitCode = exitCode,
-                    Errors = realms.RunErrors,
+                    Results = results,
+                    Errors = [.. realms.RunErrors],
                     Status =
                         status == RunStatus.Blocked ? E2E.ReportRunStatus.Blocked
                         : status == RunStatus.Passed ? E2E.ReportRunStatus.Passed
