@@ -136,8 +136,17 @@ internal sealed class RealmManager(
         );
         try
         {
-            await bound.SetUpAsync().ConfigureAwait(false);
-            await RunHookAsync($"{hook.Kind} hook", () => bound.CallAsync(hook), timeout).ConfigureAwait(false);
+            // The budget covers the worker fixtures' setup too, as upstream's `within` runs `setUp` inside `runHook`.
+            await RunHookAsync(
+                    $"{hook.Kind} hook",
+                    async () =>
+                    {
+                        await bound.SetUpAsync().ConfigureAwait(false);
+                        await bound.CallAsync(hook).ConfigureAwait(false);
+                    },
+                    timeout
+                )
+                .ConfigureAwait(false);
         }
         finally
         {
