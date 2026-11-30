@@ -183,7 +183,7 @@ internal static class Runner
             new Dictionary<string, string>()
         );
         var workers = new WorkerFixturePool(workerTarget);
-        var realms = new RealmManager(workers, workerTarget);
+        var realms = new RealmManager(workers, workerTarget, config.Timeout, config.CleanupTimeout);
         try
         {
             for (var index = 0; index < options.Tests.Tests.Count; index++)
