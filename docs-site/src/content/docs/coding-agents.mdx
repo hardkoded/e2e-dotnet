@@ -128,7 +128,7 @@ The server has four fixed tools: `open_session`, `tools`, `call`, and `close_ses
 
 - Name the test by its full name or as `file:line`, the line its attributes or signature is on. Several matches fail with `TEST_AMBIGUOUS`; a test that starts from a saved session (`[E2ESession]`) fails with `SESSION_TEST_UNSUPPORTED`.
 - A failed `[OneTimeSetUp]` is the outcome, `HOOK_FAILED in beforeAll`, with no screen; a test that ran out of time is `TEST_TIMEOUT`. A test marked `[Property("E2E.Fail", "reason")]` reads `failed as expected` when its body fails and `UNEXPECTED_PASS` when it passes.
-- A task the test left faulted and never awaited fails it with its error; one that faults after the body ended is reported at `close_session` as `UNHANDLED_REJECTION`.
+- A task the test left faulted and never awaited is delivered to the running test only if the runtime collects it during that test's turn. Otherwise, including a fault after the body ended, it is reported at `close_session` as `UNHANDLED_REJECTION`.
 - What the test prints goes to the server's stderr with every secret value replaced by its `<secret:name>` marker.
 - Build the test project first. The assembly loads again on every `open_session`, so a rebuilt test runs as it is now. Tests take turns: a second `open_session {test}` waits for the one before it.
 
