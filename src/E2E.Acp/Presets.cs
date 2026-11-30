@@ -16,7 +16,7 @@ namespace E2E.Acp;
 /// </summary>
 internal static class Presets
 {
-    /// <summary>The Codex features that give the agent a tool of its own.</summary>
+    /// <summary>The Codex features that give the agent a tool of its own, and shell snapshots, which copy the shell's environment, keys included, to disk.</summary>
     private static readonly string[] CodexFeaturesOff =
     [
         "apps",
@@ -28,6 +28,8 @@ internal static class Presets
         "multi_agent",
         "multi_agent_v2",
         "plugins",
+        "shell_snapshot",
+        "shell_snapshot_v2",
         "shell_tool",
         "skill_search",
         "tool_suggest",
