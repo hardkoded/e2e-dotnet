@@ -1281,11 +1281,11 @@ public static class AgentTools
     {
         ["complete_step"] = "every agent step",
         [ExploreExecutor.FindingToolName] = "e2e explore",
-        ["locate"] = "an e2e mcp session",
-        ["run_code"] = "an e2e mcp session",
-        ["test_lines"] = "an e2e mcp session",
-        ["start_recording"] = "an e2e mcp session",
-        ["stop_recording"] = "an e2e mcp session",
+        ["locate"] = ActionNames.McpSessionSurface,
+        ["run_code"] = ActionNames.McpSessionSurface,
+        ["test_lines"] = ActionNames.McpSessionSurface,
+        ["start_recording"] = ActionNames.McpSessionSurface,
+        ["stop_recording"] = ActionNames.McpSessionSurface,
     };
 
     /// <summary>True when <paramref name="name"/> is a tool the agent offers itself, whatever the engine.</summary>

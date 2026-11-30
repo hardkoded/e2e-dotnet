@@ -110,12 +110,17 @@ internal static class AtomicWrite
     /// The synchronous twin (upstream's <c>writeFileAtomicSync</c>), for a store that is read and written from synchronous code.
     /// Upstream's cache store awaits <c>writeFileAtomic</c>; the port's <see cref="IStepCache.Write"/> is synchronous, so it uses this one.
     /// </summary>
-    public static void WriteFileAtomic(string filePath, string content)
+    public static void WriteFileAtomic(string filePath, string content, UnixFileMode? mode = null)
     {
         var temporary = TemporaryPath(filePath);
         try
         {
             File.WriteAllText(temporary, content, Utf8);
+            if (mode is { } unixMode && !OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(temporary, unixMode);
+            }
+
             for (var attempt = 1; ; attempt++)
             {
                 try

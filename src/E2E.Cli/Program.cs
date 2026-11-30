@@ -7,6 +7,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using E2E.Cli.Mcp;
+using E2E.Internal;
 using E2E.OAuth;
 
 namespace E2E.Cli;
@@ -31,6 +32,7 @@ public static partial class Program
                        [--debug] [--ai-trace] [--trace [mode]] [--video [mode]]
           e2e doctor [--config <path>] [--target <ids>] [--headed] [--check-model] [--json]
           e2e cache <ls|clear|stats> [--config <path>] [--cache-dir <dir>]
+          e2e telemetry [status|enable|disable]
 
         e2e install downloads browsers for the Playwright version E2E runs. It installs chromium when no browser is named.
 
@@ -52,6 +54,8 @@ public static partial class Program
         e2e mcp serves a coding agent such as Claude Code over MCP (stdio): the fixed tools and the guide
         resources. Each action prints the test line that repeats it, or says why it has none, so the agent writes a test while it walks the real app. Register it with: claude mcp add e2e -- e2e mcp
 
+        e2e telemetry shows whether anonymous usage telemetry is on, and why not when it is off, or switches it. enable and disable save the choice to the preferences file; E2E_TELEMETRY_DISABLED=1 or DO_NOT_TRACK=1 in the environment overrides it, and E2E_TELEMETRY_DEBUG=1 prints every event to stderr instead of sending it. What is sent: https://www.hardkoded.com/e2e-dotnet/docs/telemetry
+
         Credentials live in $XDG_CONFIG_HOME/e2e/oauth.json (or ~/.config/e2e/oauth.json).
         E2E_OAUTH_CREDENTIALS holding the same JSON stands in for the file. Use API keys in CI.
         """;
@@ -66,23 +70,60 @@ public static partial class Program
             cancel.Cancel();
         };
 
+        var telemetry = new Telemetry(
+            new TelemetryOptions
+            {
+                Version = ModelHttp.PackageVersion(),
+                Checkout = Checkout.RunsFromCheckout(AppContext.BaseDirectory),
+            }
+        );
+        return await RunWithTelemetryAsync(
+                args,
+                Console.Out,
+                Console.Error,
+                Console.In,
+                !Console.IsInputRedirected && !Console.IsOutputRedirected,
+                cancel.Token,
+                cwd: null,
+                telemetry
+            )
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Runs one command as the process does: the command is a session of <paramref name="telemetry"/>, a failure that ends it is the session's
+    /// error, and the events leave in one flush when it ends (upstream's <c>main</c>, <c>cli/index.ts</c>). .NET-only name: upstream's
+    /// <c>main</c> parses the arguments itself.
+    /// </summary>
+    internal static async Task<int> RunWithTelemetryAsync(
+        string[] args,
+        TextWriter stdout,
+        TextWriter stderr,
+        TextReader stdin,
+        bool interactive,
+        CancellationToken cancellationToken,
+        string? cwd,
+        Telemetry telemetry
+    )
+    {
+        var exitCode = 1;
         try
         {
-            return await RunAsync(
-                    args,
-                    Console.Out,
-                    Console.Error,
-                    Console.In,
-                    !Console.IsInputRedirected && !Console.IsOutputRedirected,
-                    cancel.Token
-                )
+            exitCode = await RunAsync(args, stdout, stderr, stdin, interactive, cancellationToken, cwd, telemetry)
                 .ConfigureAwait(false);
         }
         catch (E2EException ex)
         {
-            await Console.Error.WriteLineAsync("error " + ex.Code + ": " + Clean(ex.Message)).ConfigureAwait(false);
-            return 1;
+            telemetry.FailSession(ex.Code);
+            await stderr.WriteLineAsync("error " + ex.Code + ": " + Clean(ex.Message)).ConfigureAwait(false);
         }
+        finally
+        {
+            telemetry.EndSession(exitCode);
+            await telemetry.FlushAsync().ConfigureAwait(false);
+        }
+
+        return exitCode;
     }
 
     /// <summary>Runs one command. The writers and reader are test seams.</summary>
@@ -103,7 +144,8 @@ public static partial class Program
         TextReader stdin,
         bool interactive,
         CancellationToken cancellationToken,
-        string? cwd
+        string? cwd,
+        Telemetry? telemetry = null
     )
     {
         ArgumentNullException.ThrowIfNull(args);
@@ -115,6 +157,33 @@ public static partial class Program
             return args.Length == 0 ? 1 : 0;
         }
 
+        if (telemetry is not null && TelemetryCommands.Contains(args[0]))
+        {
+            // The notice shows before the command that reads it; `init` and `telemetry` leave it for the next command. --help
+            // and --version print and exit before the command runs, so they are no session of it.
+            if (!args.Skip(1).Any(arg => arg is "-h" or "--help"))
+            {
+                if (args[0] is not ("init" or "telemetry"))
+                {
+                    telemetry.Notice();
+                }
+
+                telemetry.Session(CommandPath(args), UsedFlags(args.Skip(1)));
+            }
+        }
+
+        if (args[0] == "telemetry")
+        {
+            return await TelemetryCommand
+                .RunAsync(
+                    args.Skip(1).ToList(),
+                    stdout,
+                    stderr,
+                    telemetry ?? new Telemetry(new TelemetryOptions { Version = ModelHttp.PackageVersion() })
+                )
+                .ConfigureAwait(false);
+        }
+
         if (args[0] == "mcp")
         {
             return await McpAsync(args.Skip(1), stdout, stderr, cancellationToken).ConfigureAwait(false);
@@ -123,7 +192,16 @@ public static partial class Program
         if (args[0] == "explore")
         {
             return await ExploreCommand
-                .RunAsync(args.Skip(1), stdout, stderr, interactive, Explore.ExploreAsync, cancellationToken, cwd)
+                .RunAsync(
+                    args.Skip(1),
+                    stdout,
+                    stderr,
+                    interactive,
+                    Explore.ExploreAsync,
+                    cancellationToken,
+                    cwd,
+                    telemetry
+                )
                 .ConfigureAwait(false);
         }
 
@@ -136,12 +214,20 @@ public static partial class Program
 
         if (args[0] == "cache")
         {
-            return CacheCommand.Run(args.Skip(1), stdout, stderr, interactive, cwd);
+            return CacheCommand.Run(args.Skip(1), stdout, stderr, interactive, cwd, telemetry: telemetry);
         }
 
         if (args[0] == "init")
         {
-            return await InitAsync(args.Skip(1).ToList(), stdout, stderr, stdin, interactive, cancellationToken)
+            return await InitAsync(
+                    args.Skip(1).ToList(),
+                    stdout,
+                    stderr,
+                    stdin,
+                    interactive,
+                    cancellationToken,
+                    telemetry
+                )
                 .ConfigureAwait(false);
         }
 
@@ -162,6 +248,7 @@ public static partial class Program
             // Upstream registers PROVIDER_NAMES as commander `.choices(...)` on the provider argument: an unknown one exits 2.
             if (!OAuthProviders.Names.Contains(provider, StringComparer.Ordinal))
             {
+                telemetry?.FailSession(Events.UsageErrorCode);
                 await stderr
                     .WriteLineAsync(
                         "error: command-argument value '"
@@ -193,13 +280,43 @@ public static partial class Program
         }
     }
 
+    /// <summary>The commands a session is named for; any other word is not a command, so no session of it exists.</summary>
+    private static readonly HashSet<string> TelemetryCommands = new(StringComparer.Ordinal)
+    {
+        "login",
+        "logout",
+        "models",
+        "guide",
+        "install",
+        "mcp",
+        "init",
+        "explore",
+        "doctor",
+        "cache",
+        "telemetry",
+    };
+
+    /// <summary>The command as the session names it: <c>cache ls</c> for a command with a subcommand (upstream's <c>commandPath</c>).</summary>
+    private static string CommandPath(string[] args) =>
+        args[0] == "cache" && args.Length > 1 && !args[1].StartsWith('-') ? "cache " + args[1] : args[0];
+
+    /// <summary>The names of the flags given, never their values (upstream's <c>usedFlags</c>).</summary>
+    internal static List<string> UsedFlags(IEnumerable<string> flags) =>
+        [
+            .. flags
+                .Where(arg => arg.StartsWith("--", StringComparison.Ordinal) && arg.Length > 2)
+                .Select(arg => arg.Split('=', 2)[0])
+                .Distinct(StringComparer.Ordinal),
+        ];
+
     private static async Task<int> InitAsync(
         List<string> args,
         TextWriter stdout,
         TextWriter stderr,
         TextReader stdin,
         bool interactive,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        Telemetry? telemetry = null
     )
     {
         if (args.Contains("--help") || args.Contains("-h"))
@@ -211,6 +328,7 @@ public static partial class Program
         var (options, error) = InitFlags.Parse(args);
         if (options is null)
         {
+            telemetry?.FailSession(Events.UsageErrorCode);
             await stderr.WriteLineAsync(error + "\n\n" + InitFlags.Usage).ConfigureAwait(false);
             return 2;
         }
@@ -218,19 +336,19 @@ public static partial class Program
         var root = Path.GetFullPath(options.Directory ?? Environment.CurrentDirectory);
         try
         {
-            return (
-                await Init.RunAsync(
-                        root,
-                        options with
-                        {
-                            Interactive = interactive,
-                            Prompts = new ConsolePrompts(stdin, stdout),
-                        },
-                        stdout,
-                        cancellationToken
-                    )
-                    .ConfigureAwait(false)
-            ).ExitCode;
+            var outcome = await Init.RunAsync(
+                    root,
+                    options with
+                    {
+                        Interactive = interactive,
+                        Prompts = new ConsolePrompts(stdin, stdout),
+                    },
+                    stdout,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+            telemetry?.Record(Events.InitCompletedEvent(outcome));
+            return outcome.ExitCode;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
         {
