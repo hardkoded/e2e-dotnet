@@ -1,0 +1,192 @@
+---
+title: macOS Reminders
+description: Drive the Reminders app that ships with macOS. Create a list, add a reminder, check it, and clean up.
+---
+
+This guide tests Reminders, an app you already have on your Mac. The test creates a list, adds one reminder, checks it, and watches the list's count go from 0 to 1 and back to 0. Then it deletes the list. It makes no model calls. The test passed on macOS 27 with commit `9e38ae9` of E2E for .NET.
+
+:::caution[The test uses your real reminders]
+Changes sync to iCloud if you use it. The test deletes only the `E2E Demo <date>` list it creates. A deleted reminder stays in **Recently Deleted**. Do not touch the mouse or keyboard during the run, because the test uses both.
+:::
+
+## Prerequisites
+
+- A Mac with macOS 13 or later and the .NET 10 SDK.
+- **Accessibility** and **Screen Recording** permissions in **System Settings > Privacy & Security**, for the app that starts the tests (your terminal, your IDE, or your CI agent). See [macOS](/get-started/macos/).
+
+The locators below use the English names of Reminders. Those names can differ between macOS versions.
+
+## Create the test project
+
+Start in an empty folder. `E2E.Desktop` is not on NuGet yet, so clone the repository and reference the project. If your folder is a git repository, add `external/` to `.gitignore`.
+
+```bash
+git clone https://github.com/hardkoded/e2e-dotnet external/e2e-dotnet
+git -C external/e2e-dotnet checkout 9e38ae9   # the tested commit
+mkdir RemindersDemo.E2E
+```
+
+Create `RemindersDemo.E2E/RemindersDemo.E2E.csproj`:
+
+```xml
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="NUnit" Version="5.0.0" />
+    <PackageReference Include="NUnit3TestAdapter" Version="6.3.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="E2E" />
+    <Using Include="E2E.Desktop" />
+    <Using Include="E2E.Desktop.NUnit" />
+    <Using Include="NUnit.Framework" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../external/e2e-dotnet/src/E2E.Desktop.NUnit/E2E.Desktop.NUnit.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Update="e2e.config.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
+```
+
+## Point at Reminders
+
+Create `RemindersDemo.E2E/e2e.config.json`. `bundleId` names the installed app. `AppleLanguages` opens it in English, so the locators match on a Mac set to another language.
+
+```json
+{
+  "targets": [
+    {
+      "name": "mac",
+      "platform": "macos",
+      "app": { "bundleId": "com.apple.reminders", "launchArguments": { "AppleLanguages": ["en-US"] } }
+    }
+  ],
+  "actionTimeout": 15000,
+  "assertionTimeout": 10000
+}
+```
+
+## Write the test
+
+Create `RemindersDemo.E2E/ReminderListTests.cs`:
+
+```csharp
+[assembly: NonParallelizable]
+
+namespace RemindersDemo.E2E;
+
+/// <summary>Drives the real Reminders app. It creates a list with a unique name, and deletes only that list.</summary>
+public sealed class ReminderListTests : DesktopTest
+{
+    private const string Reminder = "Buy milk";
+    private readonly string _listName = $"E2E Demo {DateTime.Now:yyyyMMdd-HHmmss}";
+
+    // Reminders asks before it deletes a list that has reminders. An empty list goes at once.
+    private bool _hasReminder;
+
+    // The reminder's checkbox takes no accessibility action, so only the real pointer can check it.
+    protected override DesktopOptions CreateDesktopOptions() => new() { PhysicalInput = true };
+
+    private Locator List => Screen.GetByRole("cell", _listName);
+
+    [SetUp]
+    public Task OpenReminders() => App.OpenAsync();
+
+    [Test]
+    public async Task Checking_the_only_reminder_brings_the_list_count_back_to_zero()
+    {
+        await Screen.GetByRole("button", "Add List").TapAsync();
+        var dialog = Screen.GetByRole("dialog");
+        await dialog.GetByRole("textbox").FillAsync(_listName);
+        await dialog.GetByRole("button", "OK").TapAsync();
+        await Expect.That(List).ToHaveTextAsync("0");
+        // The reminder goes to the selected list, and Reminders does not always select the new one.
+        await List.TapAsync();
+        await Expect.That(List).ToBeSelectedAsync();
+
+        await Screen.GetByRole("button", "Add Reminder").TapAsync();
+        var title = Screen.GetByRole("cell", "Incomplete").GetByRole("textbox").First();
+        await Expect.That(title).ToBeFocusedAsync();
+        // Real key presses can lose the first letter in a new row, so set the text in one step.
+        await title.FillAsync(Reminder);
+        await Desktop.Keyboard.PressAsync("Enter");
+        _hasReminder = true;
+        await Expect.That(List).ToHaveTextAsync("1");
+
+        await ClickAsync(Screen.GetByRole("cell", Reminder).GetByText("Mark as Completed"));
+        await Expect.That(List).ToHaveTextAsync("0");
+        await Expect.That(Screen.GetByRole("treeitem", "1 Completed")).ToBeVisibleAsync();
+    }
+
+    [TearDown]
+    public async Task DeleteList()
+    {
+        if (await List.CountAsync() == 0)
+        {
+            return;
+        }
+
+        // The delete shortcut acts on the selected list, and only while the sidebar has keyboard focus.
+        var sidebar = Screen.GetByRole("tree", "Account Lists");
+        await List.TapAsync();
+        await sidebar.FocusAsync();
+        await Expect.That(sidebar).ToBeFocusedAsync();
+        await Expect.That(List).ToBeSelectedAsync();
+        await Desktop.Keyboard.PressAsync("ControlOrMeta+Backspace");
+
+        if (_hasReminder)
+        {
+            var confirm = Screen.GetByRole("dialog");
+            await Expect.That(confirm.GetByText($"Delete list “{_listName}”?")).ToBeVisibleAsync();
+            await confirm.GetByRole("button", "Delete").TapAsync();
+        }
+
+        await Expect.That(List).ToHaveCountAsync(0);
+    }
+
+    /// <summary>Clicks the center of the element with the real pointer.</summary>
+    private async Task ClickAsync(Locator target)
+    {
+        var box = await target.BoundingBoxAsync() ?? throw new InvalidOperationException($"{target} has no box.");
+        await Screen.TapAtAsync(new ScreenPoint(box.X + (box.Width / 2), box.Y + (box.Height / 2)));
+    }
+}
+```
+
+## Run
+
+```bash
+cd RemindersDemo.E2E
+dotnet test
+```
+
+## How it works
+
+**One test at a time.** The tests share one app, one pointer, and one keyboard. `[assembly: NonParallelizable]` keeps NUnit from running them together.
+
+**Your data stays safe.** The list name holds the date and time, so it does not match a list you already have. Reminders adds a new reminder to the selected list. So the test selects its list and checks that selection before it adds anything.
+
+**Most actions use accessibility.** `TapAsync` and `FillAsync` send actions to the control through the macOS accessibility tree.
+
+**The checkbox needs the real pointer.** It takes no accessibility action, so `TapAsync` cannot check it. `PhysicalInput = true` brings the app forward and turns on the real pointer and keyboard. `ClickAsync` reads the control's box and taps its center with `Screen.TapAtAsync`. With physical input on, `Desktop.Keyboard.PressAsync` uses the real keyboard too.
+
+**Text goes in with one step.** Typing into a new row can lose the first letter. `FillAsync` sets the whole title at once.
+
+**Cleanup deletes the list.** `[TearDown]` runs when the test passes and when it fails. It returns early if it finds no list. `_hasReminder` tells it to expect the confirmation dialog. The class has one test. If you add a test, `[Retry]`, or `[Repeat]`, reset `_hasReminder` in `[SetUp]`.
+
+## Check Reminders after a failed run
+
+The cleanup can leave the `E2E Demo` list behind. Delete it by hand in these cases:
+
+- The test hit its timeout, or you stopped the run. The cleanup can no longer drive the app.
+- The test failed after it typed the reminder and before `_hasReminder` was set. The cleanup does not confirm the dialog.
+- A dialog stayed open, or the list was scrolled out of the sidebar. The cleanup does not find the list.
