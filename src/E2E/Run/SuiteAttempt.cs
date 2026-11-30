@@ -135,34 +135,44 @@ internal sealed class SuiteAttempt(SuiteAttemptContext context, ISuiteAttemptSes
                 Unavailable(reason, label, host.Target.Engine?.Name ?? "none")
             );
         using var hookAbort = attempt?.Enter(host.InterruptSignal) ?? new CancellationTokenSource();
+        // The caller's cancellation stops the code too: setup of the next fixture, and the hook.
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, hookAbort.Token);
         var leave = host.WorkerFixtures.Enter(builtIns);
-        void Owns(string owner) => attempt?.Own(owner);
-        Owns($"the {label}");
         Exception? failure = null;
+        Exception? notAwaited = null;
         try
         {
-            await RealmManager
-                .RunHookAsync(label, () => body(builtIns, Owns, hookAbort.Token), timeout, () => hookAbort.Cancel())
-                .ConfigureAwait(false);
+            void Owns(string owner) => attempt?.Own(owner);
+            Owns($"the {label}");
+            try
+            {
+                await RealmManager
+                    .RunHookAsync(label, () => body(builtIns, Owns, linked.Token), timeout, () => hookAbort.Cancel())
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex)
+                when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                failure = ex;
+            }
+
+            // A step the code started and did not await is failed at its call and cancelled, as after a test body: left alone it would fail once this
+            // attempt closed, as a stray rejection charged to whichever test ran then.
+            notAwaited = attempt?.AbandonRunning();
+            if (attempt is not null && notAwaited is not null)
+            {
+                await hookAbort.CancelAsync().ConfigureAwait(false);
+                // Bounded by the cleanup timeout; whether the steps settled in time or failed, the failure below is what the caller needs.
+                var settled = attempt.SettleAbandonedAsync();
+                _ = settled.ContinueWith(static task => _ = task.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                _ = await Task.WhenAny(settled, Task.Delay(context.CleanupTimeout)).ConfigureAwait(false);
+            }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        finally
         {
-            failure = ex;
+            leave();
         }
 
-        // A step the code started and did not await is failed at its call and cancelled, as after a test body: left alone it would fail once this
-        // attempt closed, as a stray rejection charged to whichever test ran then.
-        var notAwaited = attempt?.AbandonRunning();
-        if (attempt is not null && notAwaited is not null)
-        {
-            await hookAbort.CancelAsync().ConfigureAwait(false);
-            // Bounded by the cleanup timeout; whether the steps settled in time or failed, the failure below is what the caller needs.
-            var settled = attempt.SettleAbandonedAsync();
-            _ = settled.ContinueWith(static task => _ = task.Exception, TaskContinuationOptions.OnlyOnFaulted);
-            _ = await Task.WhenAny(settled, Task.Delay(context.CleanupTimeout)).ConfigureAwait(false);
-        }
-
-        leave();
         if (failure is not null)
         {
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
