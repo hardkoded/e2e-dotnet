@@ -113,6 +113,7 @@ export default defineConfig({
                         { label: "Location", slug: "examples/location" },
                         { label: "Face ID and fingerprint", slug: "examples/biometrics" },
                         { label: "Deep links", slug: "examples/deep-links" },
+                        { label: "macOS Reminders", slug: "examples/macos-reminders" },
                     ],
                 },
                 {
