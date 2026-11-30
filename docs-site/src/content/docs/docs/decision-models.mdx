@@ -1,6 +1,6 @@
 ---
 title: Decision models
-description: Run bounded actions with a decision model and a small text model instead of a full LLM agent.
+description: "Run bounded e2e actions with a decision model and a small text model instead of a full LLM agent, to cut cost and latency in agent steps."
 ---
 
 `E2E.Decision` runs `ActAsync` and `AssertAsync` through a decision model instead of an LLM agent. For each action, the decision model picks an operation, then an element, from the goal, the recent actions, and the newest semantic tree. It never writes free text: a small text model writes field values. The runner still authorizes every action. This ports upstream's `@e2e-dev/decision` (`decisionExecutor`). The same package holds `Filter.DecisionFilter`, which runs only the tests a change can affect: see [Test filters](/docs/test-filters/#the-decision-filter).

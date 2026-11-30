@@ -1,6 +1,6 @@
 ---
 title: Runner
-description: Explore.ExploreAsync and E2EHost.OpenAsync, the port's programmatic ways to run an exploration or open hosted sessions, with their options, outcomes, and errors.
+description: "Reference for Explore.ExploreAsync and E2EHost.OpenAsync, the programmatic ways to run an e2e exploration or open hosted sessions, with options and errors."
 ---
 
 This page ports the `explore()` and `openHost()` parts of upstream's `docs/reference/runner.mdx` (tester-army/e2e, `17a2e46`, #1711). The port has no runner: tests run under `dotnet test`, so upstream's `run()` and `list()` entries have no counterpart here (see [Compatibility](/compatibility/)). The calls that have one are `Explore.ExploreAsync`, which `e2e explore` runs, and `E2EHost.OpenAsync`, upstream's `openHost`, which opens [hosted sessions](#hosted-sessions) for a runner of your own.

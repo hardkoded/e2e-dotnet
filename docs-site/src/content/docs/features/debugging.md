@@ -1,87 +1,31 @@
 ---
 title: Debugging a run
-description: Read a failed run from its trace page and report.json, watch it happen, and see the agent's timings and model calls.
+description: "Debug a failed e2e run in .NET: read the trace page and report.json, record video, and see agent step timings and model calls with debug and AI trace."
 ---
 
-A failed test prints its error and the path to its trace page. This page ports upstream's `docs/debugging.mdx` and says what each artifact holds. Paths sit under the configured `output` directory; `.e2e` is the default. For the cause and fix of an error code, see [Common errors](/reference/errors/#common-errors).
+A failed test prints its error and the path to its trace page. Paths sit under the configured `output` directory; `.e2e` is the default. For the cause and fix of an error code, see [Common errors](/reference/errors/#common-errors).
 
-## The trace page
+## Traces
 
-`trace` is `E2E_TRACE` for one run, or `trace` at the config root, on a target,
-or in a fixture's `Trace` property: `off`, `on`, `retain-on-failure` (the
-default), `on-first-retry`, `on-all-retries`. A kept attempt writes
-`trace.md` when its session is released, beside the `attempt-<n>` directories.
-A retry is its own attempt, and the page tells every attempt the test has had:
-a test that passed on a retry reads "Passed after 1 failed attempt" with the
-last failure; one that failed every attempt says whether they failed alike (evidence
-of a bug rather than a flake, not proof: a timing-sensitive test can time out
-twice under load). The time and verdict come from the attempt that decided the
-outcome (`Outcome.Verdict`): a test that failed (or timed out) and whose retry
-was interrupted stays `failed` (or `timed-out`), as upstream's `retryVerdict`
-reads it; one whose first attempt was interrupted is `interrupted`. Open the
-file; there is no viewer. In order:
+`trace` is `E2E_TRACE` for one run, or `trace` at the config root, on a target, or in a fixture's `Trace` property: `off`, `on`, `retain-on-failure` (the default), `on-first-retry`, `on-all-retries`. A kept attempt writes `trace.md` when its session is released, beside the `attempt-<n>` directories. Open the file; there is no viewer. Add `.e2e/results/` to `.gitignore`.
+
+A retry is its own attempt, and the page tells every attempt the test has had: a test that passed on a retry reads "Passed after 1 failed attempt" with the last failure, and one that failed every attempt says whether they failed alike. The time and verdict come from the attempt that decided the outcome (`Outcome.Verdict`).
+
+The page holds, in order:
 
 1. The title, file, status, duration, and `Ran on:` (browser, user agent, device).
-2. The error code and message, then `Expected:`, `Observed: ... (1 match)`,
-   `Asked for:`, `Waited:`, `Look at:` (the test line the failure unwound
-   through, else the failing step's line), `Also skipped:` (the test called
-   `Skip` and still failed), and after a retry whether every attempt failed alike.
-3. `## Steps`: one line per step, such as
-   `2. ✗ \`locator.tap\` \`getByRole("button", "Save")\` (108ms) — **TIMEOUT** — \`Tests/CheckoutTests.cs:42\``,
-   with the model calls of an agent step, the hook the step ran in (`in
-   beforeEach` from an NUnit `[SetUp]` or xUnit `InitializeAsync`, `in
-   afterEach` from `[TearDown]` or `DisposeAsync`), and `, video 0:12` when a
-   video is recorded. A `Browser` or `Device` call is a step too
-   (`browser.goto`, `browser.route`, `device.openLink` with the link stripped of
-   userinfo, query, and fragment, `device.setNetwork`); `browser.waitForURL` and
-   `locator.waitFor` count as a verification. `ClickAsync` and `DblClickAsync`
-   are `locator.click` and `locator.dblclick` steps. Under a step:
-   - the node a locator action landed on, with `appeared after 340ms` when it
-     was not there at once;
-   - for an assertion or `WaitForAsync`, what it read while it waited
-     (`expect gave up after 16 reads in 1.6s: text "0 remaining" (1 match) x16`).
-     One value throughout means a wrong expectation, a broken app, or one
-     slower than the timeout; changing values mean a race;
-   - what the app logged meanwhile (`✗ network error: POST /api/save 500`,
-     `✗ uncaught error`, `⚠ console warning`, `ℹ console`). The internal list
-     reporter and Markdown renderer quote the first 3 errors, but no command
-     prints either today and `trace.md` does not hold them;
-   - where the page went (`↪ navigated to /login`, a new tab, a loaded frame).
-     A navigation the test asked for (`App.OpenAsync`, `Browser.GotoAsync`,
-     `ReloadAsync`) is the step itself and is not listed;
-   - for an agent step, the cache's decision (`cache: replayed 1 of 3 recorded
-     actions, then the agent took over: ...`), the model the recording was made
-     with, and the entry file;
-   - how the screen changed since the step before (`screen: 2 changes since
-     step 3`); `unchanged` after an action means it had no visible effect;
-   - the explanation of a step that failed.
-4. `## App log`, `## Agent turns of step N`, and `## Screen at failure`, when
-   recorded. `App log` lists up to 50 lines (errors and warnings first) with
-   their step, `before step 1` for earlier ones; an attempt keeps 200 errors and
-   warnings and 100 other lines, each cut to 300 characters. The web engine
-   collects console output, uncaught exceptions, failed requests, and 4xx and
-   5xx responses; the mobile and document engines report none. `Screen at
-   failure` gives the URL, viewport, node count, a screenshot
-   (`attempt-<n>/screenshots/failure.png`; none when the engine captures no
-   pixels or cannot show that every secure field was masked), the nodes closest
-   to what a failed locator asked for, and the screen as the agent reads it,
-   one `#id role "name" text="..." [states]` per line (also in
-   `attempt-<n>/screen-at-failure.txt`). The look is taken the moment the test
-   body fails, before `[TearDown]` or `DisposeAsync`; a failure that first lands
-   in the teardown, and an xUnit `Expect.Soft` failure (reported at dispose), is
-   looked at after it. A crashed page leaves the section out.
-5. `## Also failed` (another error, such as from cleanup) and `## Evidence`
-   (the video).
+2. The error code and message, then `Expected:`, `Observed: ... (1 match)`, `Asked for:`, `Waited:`, `Look at:` (the test line the failure unwound through), and `Also skipped:`.
+3. `## Steps`: one line per step, such as `2. ✗ \`locator.tap\` \`getByRole("button", "Save")\` (108ms) — **TIMEOUT** — \`Tests/CheckoutTests.cs:42\``, with the model calls of an agent step, the hook it ran in (`in beforeEach`, `in afterEach`), and `, video 0:12` when a video is recorded. Under a step:
+   - the node a locator action landed on, and `appeared after 340ms` when it was not there at once;
+   - for an assertion or `WaitForAsync`, what it read while it waited (`expect gave up after 16 reads in 1.6s: text "0 remaining" (1 match) x16`). One value throughout means a wrong expectation, a broken app, or one slower than the timeout; changing values mean a race;
+   - what the app logged meanwhile (`✗ network error: POST /api/save 500`, `✗ uncaught error`, `⚠ console warning`);
+   - where the page went (`↪ navigated to /login`, a new tab, a loaded frame). A navigation the test asked for is the step itself and is not listed;
+   - for an agent step, the cache's decision (`cache: replayed 1 of 3 recorded actions, then the agent took over: ...`), the model the recording was made with, and the entry file;
+   - how the screen changed since the step before (`screen: 2 changes since step 3`); `unchanged` after an action means it had no visible effect.
+4. `## App log`, `## Agent turns of step N`, and `## Screen at failure`, when recorded. `App log` lists up to 50 lines, errors and warnings first. The web engine collects console output, uncaught exceptions, failed requests, and 4xx and 5xx responses; the mobile and document engines report none. `Screen at failure` gives the URL, viewport, node count, a screenshot (`attempt-<n>/screenshots/failure.png`), the nodes closest to what a failed locator asked for, and the screen as the agent reads it (also in `attempt-<n>/screen-at-failure.txt`). The look is taken the moment the test body fails, before teardown. A crashed page leaves the section out.
+5. `## Also failed` (another error, such as from cleanup) and `## Evidence` (the video).
 
-`Agent turns of step N` shows the last 12 turns of the step that ended the
-attempt, oldest first: tool calls (arguments cut to 200 characters), results
-(cut to 600), and the loop's `[loop]` notes, among them `loop guard warned
-before turn 5` and `the step was stopped before turn 7`. The built-in agent and
-any `ToolLoop.CreateToolLoopExecutor` executor record them; an executor of your
-own uses `AttachTurns`. What became of a step's recording is not recorded yet.
-Text from the app is shown as code or escaped, and secrets are redacted. Add
-`.e2e/results/` to `.gitignore`.
-
+`Agent turns of step N` shows the last 12 turns of the step that ended the attempt, oldest first: tool calls, results, and the loop's `[loop]` notes. The built-in agent and any `ToolLoop.CreateToolLoopExecutor` executor record them; an executor of your own uses `AttachTurns`. Text from the app is shown as code or escaped, and secrets are redacted.
 
 ## For scripts: report.json
 
@@ -98,17 +42,7 @@ jq '.run.results[] | select(.status != "passed") | .attempts[-1]
     | {status, error, failure, steps: [.steps[] | select(.status != "passed") | {api, label, source, status, error}], artifacts}' .e2e/report.json
 ```
 
-`run.exitCode` is the worst exit code of the results: 1 for a failed test, or
-the category of an attempt error when worse (2 `configuration`, 3
-`infrastructure`, 4 `internal`), and 130 for an interruption, whatever the
-results say. A failed cleanup (a required video not finalized, a session that
-did not close) adds the category of its `cleanup` error, usually 3, even when
-the test passed; the test's own verdict stays. `run.status` is `passed` for 0,
-`failed` for 1, `interrupted` for 130, `error` otherwise, and `blocked` when
-every failing result carries a blockable code (exit 2 for
-`AUTH_CREDENTIAL_UNAVAILABLE`, 1 for `STEP_BUDGET_EXHAUSTED`). `run.errors`
-holds run-level failures; `run.summary` counts `passed`, `failed` (timed out
-included), `interrupted`, `flaky`, and `skipped`, which add up to `selected`.
+`run.exitCode` is the worst exit code of the results: 1 for a failed test, or the category of an attempt error when worse (2 `configuration`, 3 `infrastructure`, 4 `internal`), and 130 for an interruption. A failed cleanup adds the category of its `cleanup` error, even when the test passed. `run.status` is `passed`, `failed`, `interrupted`, `error`, or `blocked`. `run.errors` holds run-level failures; `run.summary` counts `passed`, `failed`, `interrupted`, `flaky`, and `skipped`, which add up to `selected`.
 
 The last attempt of each failed result holds `error` (code, message, source
 line, assertion details), `failure` (screen and screenshot artifact ids, `url`,

@@ -1,6 +1,6 @@
 ---
 title: Working with the browser
-description: Recover a CDP connection and lease a hosted browser from your own provider.
+description: "Recover a lost Chrome DevTools Protocol connection in e2e web tests and lease a hosted browser from your own provider with a custom browser factory."
 sidebar:
   label: Working with the browser
 ---

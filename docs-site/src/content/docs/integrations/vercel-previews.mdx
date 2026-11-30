@@ -1,6 +1,6 @@
 ---
 title: Vercel Previews
-description: Test Vercel preview and production deployments with GitHub Actions, and hold production releases until the tests pass.
+description: "Test Vercel preview and production deployments with e2e in GitHub Actions, and hold production releases until the .NET tests pass."
 ---
 
 This ports upstream's Vercel Previews page (`docs/ci/vercel-previews.mdx`, with its `docs/examples/vercel/e2e.config.ts`). The workflow runs `dotnet test` where upstream runs `npx e2e run`, and the config is C# code, because `e2e.config.json` holds no code. The port has no CI index page, so this page sits under Integrations next to [Pull request comments](/integrations/github/) and [GitLab CI/CD](/integrations/gitlab/).

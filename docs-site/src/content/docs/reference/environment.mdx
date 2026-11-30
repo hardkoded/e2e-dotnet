@@ -1,6 +1,6 @@
 ---
 title: Environment variables
-description: Every variable the runner and the first-party packages read, and what each one does.
+description: "Every environment variable the e2e runner and first-party .NET packages read, such as E2E_HEADLESS, E2E_VIDEO, and E2E_TARGET, and what each does."
 ---
 
 This page ports upstream's `docs/reference/environment.mdx`, listing the variables the .NET port reads. In the tables, `set` means the variable exists, `value` means it is not blank, and `flag` means it is `1` or `true` (case-insensitive). The port reads some variables upstream does not (marked .NET-only) and does not read others upstream does (see [Not read by the port](#not-read-by-the-port)).

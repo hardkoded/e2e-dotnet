@@ -1,6 +1,6 @@
 ---
 title: Caching and self-healing
-description: How the replay cache records a verified act, heals when the screen changes, and what the trace page shows.
+description: "Learn how the e2e replay cache records a verified agent step, replays it without a model call, heals when the screen changes, and shows up on the trace page."
 sidebar:
   label: "Caching & self-healing"
 ---

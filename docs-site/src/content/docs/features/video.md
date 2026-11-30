@@ -1,6 +1,6 @@
 ---
 title: Video and screenshots
-description: Record an attempt, and compare the screen to a stored PNG.
+description: "Record video of an e2e test attempt in .NET, keep it only on failure, and compare the screen to a stored PNG with a visual snapshot assertion."
 sidebar:
   label: "Video & screenshots"
 ---

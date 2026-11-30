@@ -1,6 +1,6 @@
 ---
 title: From Appium
-description: Move Appium mobile tests, from the .NET client or WebdriverIO, to C# tests with locators, device calls, and agent goals.
+description: "Migrate Appium mobile tests, from the .NET client or WebdriverIO, to e2e C# tests with locators, device calls, and agent goals, without a server."
 ---
 
 This guide ports upstream's `docs/migrate/appium.mdx` (tester-army/e2e at `e83fdf9`, from tester-army/e2e#1597, #1579, #1602, and #1651). Upstream's examples are WebdriverIO and its target is TypeScript. The port's target is a .NET test project with a `MobileAppTest` base class, and the source examples use the Appium .NET client (`Appium.WebDriver`). The tables name the WebdriverIO calls and the `mobile:` commands every client sends. A .NET call maps the same way: `driver.FindElement(AppiumBy.AccessibilityId("x")).Click()` is `$('~x').click()`, `SendKeys` is `setValue`, `driver.ActivateApp(id)` is `driver.activateApp(id)`, and `driver.ExecuteScript("mobile: ...")` is `driver.execute('mobile: ...')`.

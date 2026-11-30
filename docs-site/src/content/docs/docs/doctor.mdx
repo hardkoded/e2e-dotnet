@@ -1,6 +1,6 @@
 ---
 title: e2e doctor
-description: Check that e2e explore and e2e mcp can start here, without starting anything.
+description: "Run e2e doctor to check that e2e explore and e2e mcp can start on this machine, without starting a browser, device, or app."
 ---
 
 `e2e doctor` checks whether `e2e explore` and `e2e mcp` can start on this machine. It loads the config, runs each target's engine checks, and names the model each agent resolved to. It starts no app, engine session, or worker. This ports upstream's `e2e doctor` (`cli/doctor.ts`) to the .NET tool.

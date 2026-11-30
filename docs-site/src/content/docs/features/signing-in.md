@@ -1,6 +1,6 @@
 ---
 title: Authentication
-description: Sign in to a model plan, save a signed-in test session, or host sessions in your own runner.
+description: "Sign in to a model plan with e2e login, save a signed-in test session for later tests, or host sessions in your own .NET test runner."
 sidebar:
   label: Authentication
 ---

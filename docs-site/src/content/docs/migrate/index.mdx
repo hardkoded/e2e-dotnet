@@ -1,6 +1,6 @@
 ---
 title: Migrating to e2e
-description: Move a Playwright .NET, Selenium .NET, Cypress, Appium, Detox, Maestro, or TesterArmy suite to e2e one test at a time.
+description: "Migrate a Playwright .NET, Cypress, Selenium, Appium, Detox, Maestro, or TesterArmy test suite to e2e one test at a time, by hand or with a coding agent."
 ---
 
 This page ports upstream's migration overview (`docs/migrate/index.mdx` in tester-army/e2e at `a016b3e4`, from tester-army/e2e#1441 and #1597). A migration guide maps one test runner's config, API, and commands to e2e. It also lists what e2e does not have yet: what is planned, what has no date, and what e2e leaves out on purpose, with a workaround where there is one. A test with no workaround stays in the old runner. Keep the old suite installed while you move one test at a time, so both suites stay green.
@@ -50,7 +50,20 @@ See [Web](/get-started/web/) and the skill topics `writing-tests-nunit` and `wri
 
 ## Let an agent migrate the suite
 
-To move one test with a coding agent, copy the agent prompt at the top of your runner's guide. For a migration over many sessions, use the `migrate-to-e2e` skill. It records progress in a `MIGRATION.md` file and keeps the old suite running. See [Coding agents](/coding-agents/#migrate-an-existing-suite).
+To move one test with a coding agent, copy the agent prompt at the top of your runner's guide. For a migration over many sessions, install the `migrate-to-e2e` skill:
+
+```bash
+npx skills add hardkoded/e2e-dotnet --skill migrate-to-e2e
+```
+
+Then ask the agent for `/migrate-to-e2e`. It moves the suite one slice per session, and the old suite keeps running beside the new tests, so you can stop after any session.
+
+- It reads the migration guide for your runner first, then ports the slice you pick and runs each ported test three times on every target.
+- A `MIGRATION.md` file records progress for the next session.
+- It asks first, and only when you agree plants a temporary bug in the app, such as a wrong checkout total, and checks whether both suites fail on it.
+- It deletes an old test only when you confirm.
+
+See [Coding agents](/coding-agents/#migrate-an-existing-suite).
 
 ## Migrate from a runner with no guide
 
