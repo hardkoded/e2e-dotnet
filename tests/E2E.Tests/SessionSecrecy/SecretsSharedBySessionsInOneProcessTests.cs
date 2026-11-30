@@ -43,9 +43,14 @@ public sealed class SecretsSharedBySessionsInOneProcessTests : IDisposable
     {
         AppDomain.CurrentDomain.SetData(Brands.SharedSecretsBrand, null);
 
-        // The provider keys a test registered are process-wide too, and a ledger that holds one redacts downloads.
-        AppDomain.CurrentDomain.SetData("e2e.providerKeys.v1", null);
+        ClearProviderKeys();
     }
+
+    /// <summary>
+    /// The provider keys a test registered are process-wide too, and a ledger that holds one redacts downloads: upstream gives each file a worker,
+    /// where a test that registers one here must put it back.
+    /// </summary>
+    internal static void ClearProviderKeys() => AppDomain.CurrentDomain.SetData("e2e.providerKeys.v1", null);
 
     /// <summary>
     /// A host open beside the sessions, as in every upstream test of the describe: learned values are visible beside a session only while
