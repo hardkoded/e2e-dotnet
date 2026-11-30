@@ -230,7 +230,7 @@ internal static class RunApps
                         StopFailed = failure => say("cleanup after a failed start: " + failure.Message),
                     };
                     var started = await RunServices
-                        .StartAsync(config.ServiceEntries, scope, CancellationToken.None, hooks)
+                        .StartAsync(config.ServiceEntries, scope, CancellationToken.None, hooks, config.Credentials)
                         .ConfigureAwait(false);
                     if (scope.IsCancellationRequested)
                     {

@@ -24,10 +24,16 @@ internal sealed class RunServices : IAppProcesses
     public static RunServices None { get; } = new([], []);
 
     private readonly List<StartedService> _started;
+    private readonly IReadOnlyDictionary<string, ResolvedCredential>? _registry;
 
-    internal RunServices(List<StartedService> started, Dictionary<string, object> values)
+    internal RunServices(
+        List<StartedService> started,
+        Dictionary<string, object> values,
+        IReadOnlyDictionary<string, ResolvedCredential>? registry = null
+    )
     {
         _started = started;
+        _registry = registry;
         Values = new ServiceValues(values);
     }
 
@@ -56,6 +62,7 @@ internal sealed class RunServices : IAppProcesses
         }
 
         Array.Reverse(stopping);
+        using var held = Hold(_registry);
 
         // A forced stop cancels every service's signal right away, since one service's stop code can wait on another that stops after it.
         void AbortAll()
@@ -93,20 +100,23 @@ internal sealed class RunServices : IAppProcesses
     /// Starts <paramref name="services"/> in order and keeps each yielded value (upstream's <c>startServices</c>). When
     /// <paramref name="signal"/> is cancelled, the remaining services do not start. If a service fails to start, the ones already created are
     /// stopped before the error is rethrown. When <paramref name="force"/> is cancelled (a second Ctrl+C), the active service's stop signal
-    /// is cancelled along with the signals of the remaining services.
+    /// is cancelled along with the signals of the remaining services. <c>E2EHost</c> and the MCP session start services before a session holds the
+    /// config's secrets, so they pass <paramref name="registry"/>, which is held while the start and stop code run.
     /// </summary>
     public static async Task<RunServices> StartAsync(
         IReadOnlyList<(string Name, Service Service)> services,
         CancellationToken signal,
         CancellationToken force,
-        ServiceHooks hooks
+        ServiceHooks hooks,
+        IReadOnlyDictionary<string, ResolvedCredential>? registry = null
     )
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(hooks);
         var started = new List<StartedService>();
         var values = new Dictionary<string, object>(StringComparer.Ordinal);
-        var run = new RunServices(started, values);
+        var run = new RunServices(started, values, registry);
+        using var held = Hold(registry);
         try
         {
             foreach (var (name, service) in services)
@@ -143,6 +153,10 @@ internal sealed class RunServices : IAppProcesses
             throw;
         }
     }
+
+    // Upstream's `holdSecretRegistry` of an optional registry: a hold on nothing when there is none.
+    private static IDisposable? Hold(IReadOnlyDictionary<string, ResolvedCredential>? registry) =>
+        registry is null ? null : SecretRegistry.Hold(registry);
 
     // Runs one service's iterator up to its first yield. The service is added to `started` as soon as the iterator is created, so cleanup
     // still resumes it if it yields after the runner stops waiting. Returns the yielded value, or null when `signal` was cancelled first.
