@@ -123,7 +123,8 @@ internal static partial class ExploreCommand
         bool interactive,
         Func<ExploreOptions, CancellationToken, Task<ExploreOutcome>> explore,
         CancellationToken cancellationToken,
-        string? cwd = null
+        string? cwd = null,
+        Telemetry? telemetry = null
     )
     {
         ArgumentNullException.ThrowIfNull(args);
@@ -132,7 +133,8 @@ internal static partial class ExploreCommand
         ArgumentNullException.ThrowIfNull(explore);
         cwd = cwd is null ? null : Path.GetFullPath(cwd);
 
-        var parsed = Parse(args);
+        var given = args.ToList();
+        var parsed = Parse(given);
         if (parsed.Help)
         {
             await stdout.WriteLineAsync(UsageText()).ConfigureAwait(false);
@@ -141,6 +143,7 @@ internal static partial class ExploreCommand
 
         if (parsed.Error is not null)
         {
+            telemetry?.FailSession(Events.UsageErrorCode);
             await stderr.WriteLineAsync("error: " + parsed.Error).ConfigureAwait(false);
             return 2;
         }
@@ -154,6 +157,8 @@ internal static partial class ExploreCommand
         }
         catch (E2EException ex)
         {
+            telemetry?.FailSession(ex.Code);
+
             // An account the environment half sets is a configuration error, whatever class the credential reader gives it.
             await stderr.WriteLineAsync("error " + ex.Code + ": " + Format.Bounded(ex.Message)).ConfigureAwait(false);
             return 2;
@@ -179,9 +184,22 @@ internal static partial class ExploreCommand
         // The config's reporters run for the exploration as they do for a test run (upstream passes `reporters` to the run it builds), so the GitHub reporter posts its comment.
         using var run = config is null ? HostRun.Begin([]) : HostRun.Begin(() => config);
         var started = false;
+        string? reportPath = null;
+
+        // The run events are the process's: only an end event of this command's own flow names its report, and the first one does (.NET-only: the end of the run replays every report this process wrote).
+        var flow = new object();
+        CurrentFlow.Value = flow;
         using var listening = RunEvents.Subscribe(new RunEventSubscriber("list", runEvent =>
             {
                 started |= runEvent.Fact is RunStartedEvent;
+                if (
+                    runEvent.Fact is RunFinishedEvent { ReportPath: { } written }
+                    && ReferenceEquals(CurrentFlow.Value, flow)
+                )
+                {
+                    reportPath ??= written;
+                }
+
                 reporter.Handle(runEvent.Fact);
             }));
 
@@ -225,6 +243,7 @@ internal static partial class ExploreCommand
         }
         catch (E2EException ex)
         {
+            telemetry?.FailSession(ex.Code);
             await stderr
                 .WriteLineAsync("error " + ex.Code + ": " + Format.Bounded(redactor.Redact(ex.Message)))
                 .ConfigureAwait(false);
@@ -251,6 +270,7 @@ internal static partial class ExploreCommand
         // The run's end reaches the reporter as `run-finished`, then the rows that close the output.
         await run.FinishAsync().ConfigureAwait(false);
         reporter.Rows([]);
+        RecordRun(telemetry, reportPath, given);
 
         return outcome.ExitCode;
     }
@@ -281,6 +301,36 @@ internal static partial class ExploreCommand
 
     [GeneratedRegex(@"^E2E_USER_([A-Z0-9_]+)_USERNAME\z")]
     private static partial Regex UsernameVariable();
+
+    private static readonly AsyncLocal<object?> CurrentFlow = new();
+
+    /// <summary>Records the run for telemetry: the report's own numbers; the run wrote a report even when it failed before its first step.</summary>
+    private static void RecordRun(Telemetry? telemetry, string? reportPath, IReadOnlyList<string> given)
+    {
+        if (telemetry is null || reportPath is null || !telemetry.Enabled)
+        {
+            return;
+        }
+
+        try
+        {
+            var document = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(reportPath));
+            if (document is System.Text.Json.Nodes.JsonObject json)
+            {
+                telemetry.Record(
+                    Events.RunCompletedEvent(
+                        ReportSerializer.Read(json),
+                        new RunContext("explore", Program.UsedFlags(given))
+                    )
+                );
+            }
+        }
+        catch (Exception cause) when (cause is not OperationCanceledException)
+        {
+            // Telemetry never fails a command: a report that cannot be read is no event.
+            System.Diagnostics.Debug.WriteLine(cause.Message);
+        }
+    }
 
     private static string Notice(string message) => "e2e explore: " + Format.Bounded(message);
 

@@ -65,7 +65,8 @@ internal static partial class CacheCommand
         TextWriter stderr,
         bool interactive,
         string? cwd = null,
-        IReadOnlyDictionary<string, string?>? env = null
+        IReadOnlyDictionary<string, string?>? env = null,
+        Telemetry? telemetry = null
     )
     {
         ArgumentNullException.ThrowIfNull(args);
@@ -80,6 +81,7 @@ internal static partial class CacheCommand
 
         if (parsed.Error is not null)
         {
+            telemetry?.FailSession(Events.UsageErrorCode);
             stderr.WriteLine("error: " + parsed.Error);
             return 2;
         }
@@ -91,6 +93,11 @@ internal static partial class CacheCommand
         }
         catch (Exception ex)
         {
+            if (ex is E2EException failure)
+            {
+                telemetry?.FailSession(failure.Code);
+            }
+
             stderr.WriteLine(ex.Message);
             return 2;
         }

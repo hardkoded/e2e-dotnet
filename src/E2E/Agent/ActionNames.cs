@@ -18,6 +18,44 @@ internal static class ActionNames
         ["scroll_to"] = ["scrollIntoView"],
     };
 
+    /// <summary>
+    /// The name of each grammar action, as the dispatcher records it (upstream's <c>GRAMMAR_ACTION_NAMES</c>). Telemetry counts an agent's
+    /// actions by these names and nothing else.
+    /// </summary>
+    public static readonly IReadOnlyList<string> GrammarActionNames =
+    [
+        "back",
+        "check",
+        "closeTab",
+        "dismissKeyboard",
+        "doubleTap",
+        "dragAt",
+        "dragTo",
+        "hover",
+        "hoverAt",
+        "longPress",
+        "navigate",
+        "press",
+        "pressKey",
+        "resize",
+        "scroll",
+        "scrollIntoView",
+        "scrollUntil",
+        "secondaryTap",
+        "selectOption",
+        "setInputFiles",
+        "switchTab",
+        "tap",
+        "tapAt",
+        "type",
+        "typeSecret",
+        "typeText",
+        "uncheck",
+    ];
+
+    /// <summary>Where the session tools are added, as <c>HarnessToolNames</c> says it (upstream's <c>MCP_SESSION_SURFACE</c>).</summary>
+    public const string McpSessionSurface = "an e2e mcp session";
+
     /// <summary>The prefix of the engine event a project's own tool records; its name is the project's.</summary>
     public const string ProjectToolEventPrefix = "tool:";
 

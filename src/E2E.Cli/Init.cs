@@ -124,9 +124,6 @@ internal static partial class Init
 {
     private const string GatewayDefault = "vercel";
 
-    /// <summary>Where the docs are published (upstream's <c>DOCS_URL</c>).</summary>
-    private const string DocsUrl = "https://www.hardkoded.com/e2e-dotnet";
-
     private static readonly string[] GitignoreEntries =
     [
         "bin/",
@@ -581,7 +578,7 @@ internal static partial class Init
                     break;
                 case UnsupportedFramework unsupported:
                     log.Warn(
-                        $"Found {unsupported.Framework}, but {unsupported.Reason}; set app.url and app.command in {E2EConfig.FileName}, see {DocsUrl}{unsupported.Docs}"
+                        $"Found {unsupported.Framework}, but {unsupported.Reason}; set app.url and app.command in {E2EConfig.FileName}, see {DocsUrl.Root}{unsupported.Docs}"
                     );
                     break;
             }

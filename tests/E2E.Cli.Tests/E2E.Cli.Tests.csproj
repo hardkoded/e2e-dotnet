@@ -16,6 +16,9 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="..\E2E.Tests\GitRepo.cs" Link="Helpers\GitRepo.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <Content Include="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>

@@ -16,6 +16,7 @@ e2e <command> [options]
 | `e2e explore [goal]` | Runs the agent against the app toward a goal, without a test file. See [`e2e explore`](#e2e-explore). |
 | `e2e mcp` | Serves a coding agent over MCP (stdio). See [Your coding agent](/features/acp/). |
 | `e2e doctor` | Checks that `e2e explore` and `e2e mcp` can start here. See [e2e doctor](/docs/doctor/). |
+| `e2e telemetry [status\|enable\|disable]` | Shows whether anonymous usage telemetry is on, or switches it. See [Telemetry](/docs/telemetry/). |
 | `e2e cache <ls\|clear\|stats>` | Reads the replay cache the runs write. See [Caching](/features/caching/). |
 | `e2e init [directory]` | Scaffolds a test project, installs the agent skill, registers the MCP server, and with `--ci` writes a GitHub Actions or GitLab CI/CD pipeline. See [CI pipeline](/coding-agents/#ci-pipeline). |
 | `e2e install [browser ...]` | Downloads browsers for the Playwright version E2E runs. Installs `chromium` when none is named. |

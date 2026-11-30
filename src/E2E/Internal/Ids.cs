@@ -12,6 +12,10 @@ namespace E2E.Internal;
 /// <summary>Upstream's <c>internal/ids.ts</c>: the hashes and the canonical JSON that cache keys are built on.</summary>
 internal static class Ids
 {
+    /// <summary>The current time as an RFC 3339 string in UTC with milliseconds (upstream's <c>timestamp()</c>).</summary>
+    public static string Timestamp() =>
+        DateTimeOffset.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+
     /// <summary>SHA-256 of a UTF-8 string, lowercase hex.</summary>
     public static string Sha256Hex(string input) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(input)));

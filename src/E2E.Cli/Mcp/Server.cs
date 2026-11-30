@@ -48,6 +48,9 @@ internal sealed class ServeOptions
     public SecretLedger? Secrets { get; init; }
 }
 
+/// <summary>The name and version an MCP client gives itself in <c>initialize</c> (upstream's <c>McpClient</c>).</summary>
+internal sealed record McpClient(string Name, string Version);
+
 /// <summary>
 /// The <c>e2e mcp</c> server: a live session on the app for a coding agent, with the skill as resources,
 /// served over one stdio transport. The tool list is four tools and never changes: the session's own
