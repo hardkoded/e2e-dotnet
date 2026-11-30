@@ -601,7 +601,7 @@ public E2EConfig WithCommandEnv(string target, CommandEnv env)
 
 A copy of the config whose target &lt;code class="paramref"&gt;target&lt;/code&gt; starts its app command with the variables &lt;code class="paramref"&gt;env&lt;/code&gt; returns
 (upstream's `app.command.env` as a function of the services). .NET-only: the config file cannot hold a function. The run calls
-it once, after the services start and before any app command starts, and checks what it returns like an `env` object, with
+it once, after the services start and before any app command starts (one function given to several targets is called once for all of them), and checks what it returns like an `env` object, with
 `{port}` expanded. Targets whose commands match and whose functions return the same variables share one process. Throws
 `INVALID_CONFIG` for a target that is not in the config, one with no `app.command`, or one whose command already sets an
 `env` object.

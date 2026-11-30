@@ -441,7 +441,7 @@ public sealed class E2EConfig
     /// <summary>
     /// A copy of the config whose target <paramref name="target"/> starts its app command with the variables <paramref name="env"/> returns
     /// (upstream's <c>app.command.env</c> as a function of the services). .NET-only: the config file cannot hold a function. The run calls
-    /// it once, after the services start and before any app command starts, and checks what it returns like an <c>env</c> object, with
+    /// it once, after the services start and before any app command starts (one function given to several targets is called once for all of them), and checks what it returns like an <c>env</c> object, with
     /// <c>{port}</c> expanded. Targets whose commands match and whose functions return the same variables share one process. Throws
     /// <c>INVALID_CONFIG</c> for a target that is not in the config, one with no <c>app.command</c>, or one whose command already sets an
     /// <c>env</c> object.
