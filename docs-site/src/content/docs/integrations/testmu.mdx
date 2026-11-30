@@ -1,0 +1,83 @@
+---
+title: TestMu AI
+description: Run web tests in TestMu AI's hosted Chrome and Edge, formerly LambdaTest.
+---
+
+`E2E.TestMu` ports the browser half of upstream's `@e2e-dev/testmu` (`docs/integrations/testmu.mdx`). `TestMuBrowsers` (upstream's `testmuBrowsers()`) is a browser provider for the web engine: it leases a hosted Chrome or Edge session on [TestMu AI](https://www.lambdatest.com) (formerly LambdaTest) for each worker slot, and your tests stay the same.
+
+The mobile half, `testmu()`, a device provider for Android emulators, iOS simulators, and real devices, is not in the port yet. `E2E.TestMu.Mobile` holds an Appium client for those devices, but no provider that leases one, so a mobile test cannot run on TestMu AI yet. See [Mobile devices](#mobile-devices).
+
+## Install and authenticate
+
+```bash
+dotnet add package E2E.NUnit      # or E2E.XUnit.V3, E2E.TUnit
+dotnet add package E2E.TestMu
+```
+
+Set `LT_USERNAME` and `LT_ACCESS_KEY` in the environment that starts the tests, such as CI secrets. Copy them from **Account Settings → Password & Security → Username and Access Key** ([accounts.lambdatest.com/security/username-accesskey](https://accounts.lambdatest.com/security/username-accesskey)). `TESTMU_USERNAME` and `TESTMU_ACCESS_KEY` work too (.NET-only aliases). Without either, the lease fails before any test starts. The provider sends them only in each session's endpoint, never in a log line.
+
+## Run web targets in browsers
+
+Each worker slot gets its own Chrome or Edge session for the run. The engine connects with Playwright's own protocol and opens its own browser context, so a test never sees another test's cookies, storage, or permissions. Set the engine's `Browser` to a `TestMuBrowsers` and its `Viewport` to `null`, so the page fills the window.
+
+```csharp
+using E2E.Engine;
+using E2E.TestMu;
+
+var options = new WebEngineOptions
+{
+    Browser = new TestMuBrowsers(),
+    Viewport = null,
+};
+```
+
+`new TestMuBrowsers(new TestMuBrowsersOptions { ... })` sets the browser:
+
+```csharp
+new TestMuBrowsers(
+    new TestMuBrowsersOptions
+    {
+        BrowserName = "MicrosoftEdge",
+        BrowserVersion = "140",
+        Platform = "Windows 10",
+        Build = $"checkout {Environment.GetEnvironmentVariable("GITHUB_SHA")}",
+        Video = true,
+    }
+)
+```
+
+## Browser options
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `BrowserName` | `Chrome` | `Chrome` or `MicrosoftEdge`. The engine needs a Chromium browser. |
+| `BrowserVersion` | `latest` | The grid's `browserVersion`. |
+| `Platform` | `Windows 11` | The operating system. TestMu AI refuses a session without one. |
+| `Build` | `e2e-<run id>` | Dashboard build the sessions are grouped under. |
+| `Video` | TestMu AI's | Records a video of the session. |
+| `Network` | TestMu AI's | Records the session's network log. |
+| `Console` | TestMu AI's | Records the session's console log. |
+| `TunnelName` | none | Name of a running [TestMu AI Tunnel](https://www.lambdatest.com/support/docs/testing-locally-hosted-pages/), to reach a site that is not public. |
+| `GeoLocation` | TestMu AI's | Country code the browser appears in, such as `US`. |
+| `Capabilities` | none | Any other `LT:Options` entry, merged last, so it replaces a property above and the defaults. |
+
+The provider also sends `project` (`e2e`) and `idleTimeout` (600 seconds) unless `Capabilities` sets them. A `MicrosoftEdge` session gets `--user-data-dir=remote-debug-profile-edge` in `browserOptions` unless `Capabilities` sets one. The provider sets `user`, `accessKey`, and `name` itself, so a `Capabilities` entry named `user`, `accessKey`, `name`, `browserName` (use the option), or `LT:Options`, a `browserOptions` that is not an array of strings, and a number JSON cannot encode fail at construction with `INVALID_CONFIG`. Other `Capabilities` keys go to TestMu AI unchecked.
+
+## Find sessions and videos
+
+The dashboard names each session `e2e-<run id>-<target>-<slot>`, and a per-attempt lease `e2e-<run id>-<target>-attempt-<attempt id>`. It shows them without a Passed or Failed mark, because the runner passes no test result to a provider. The grid ends a session when the engine closes its connection.
+
+An attempt that records [video](/features/video/) gets the web engine's screencast of the page, as in a local run. TestMu AI records the session's screen when you set `Video = true`. Watch it in the TestMu AI dashboard.
+
+## Limits
+
+- Keep `workers` times the number of TestMu AI targets within your plan's parallel sessions. A browser session beyond the plan waits in TestMu AI's queue.
+- The web engine waits at most 60 seconds for a browser session to accept the connection. A session still queued or provisioning after that fails with `LAUNCH_TIMEOUT`.
+- A browser session cannot be resumed, so a dropped connection fails the attempt.
+- TestMu AI's browsers save downloads on their own machines, so a download wait fails. Assert on the download link or the request instead.
+- To reach a server on your network, use TestMu AI Tunnel through `TunnelName`.
+- Not checked against a live TestMu AI account in this port's CI.
+
+## Mobile devices
+
+Upstream's `testmu()` leases a device for each worker slot and drives it through an agent-device daemon. The port has no such provider. `E2E.TestMu.Mobile` talks to TestMu AI's hub with Appium instead and is a preview: it has no provider that leases a device, and it does not convert the page source to a snapshot, so the mobile engine cannot observe a screen yet. For hosted devices today, use [Revyl](/integrations/revyl/), [BrowserStack](/integrations/browserstack/), or [Limrun](/integrations/limrun/).
