@@ -748,7 +748,7 @@ public sealed class E2EMcpTests : IClassFixture<E2EMcpTests.Served>
     }
 
     [Fact]
-    public async Task Partial_Reads_the_browser_option_of_a_session_opened_with_no_config_as_a_factory_call_of_a_provider_the_port_ships()
+    public async Task Reads_the_browser_option_of_a_session_opened_with_no_config_as_a_factory_call_of_a_provider_the_port_ships()
     {
         using var bare = new FixtureProject(new Dictionary<string, string>());
         await using var other = await ServedCli.StartAsync(bare.Directory);

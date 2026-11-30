@@ -122,6 +122,8 @@ A session drives one target: the one `open_session` names with `target`, the one
 
 Session errors say what to pass or close in their message:
 
+With no config, `open_session {engine, app}` takes a web engine's `options.browser` as a factory call of a hosted browser, `{package: "@e2e-dev/kernel"}` (`KERNEL_API_KEY`) or `{package: "@e2e-dev/testmu"}` (`LT_USERNAME`, `LT_ACCESS_KEY`), with no options. Any other package, export, or option is `INVALID_ARGUMENT`; `browser` on a mobile engine is too.
+
 | Code | Meaning |
 | --- | --- |
 | `NO_SESSION` | Call `open_session` first, or the session ended |

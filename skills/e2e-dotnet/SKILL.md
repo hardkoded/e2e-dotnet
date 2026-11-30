@@ -265,7 +265,11 @@ screen.
    `E2E_MOBILE_PROVIDER=limrun` or `devflow`, and launches the pinned app
    fresh before the first observation (`devflow` attaches to the running
    app). It installs no build, so the target needs `app.bundleId`. A hosted
-   device bills until the session closes, so close it when done. Only one
+   device bills until the session closes, so close it when done. With no
+   config, `open_session {engine}` takes a web engine's `options.browser` as a
+   factory call of a hosted browser, `{package: "@e2e-dev/kernel"}` or
+   `{package: "@e2e-dev/testmu"}`, with no options; anything else is
+   `INVALID_ARGUMENT`. Only one
    session can drive a device target at a time. A `windows` target launches the
    executable `app.appPath` names (or attaches to the app `app.bundleId`
    names) before the first observation, on Windows only, and needs an
