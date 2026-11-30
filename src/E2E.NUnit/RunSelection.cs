@@ -179,7 +179,7 @@ internal static class RunSelection
                         method.IsDefined(typeof(FixmeAttribute), true),
                         type.IsDefined(typeof(SerialAttribute), true),
                         FailErrorOf(type, method),
-                        HostTestFilters.IsOnly(type, method, typeof(OnlyAttribute))
+                        HostTestFilters.OnlyMarkers(type, method, typeof(OnlyAttribute), KeyOf(type, method.Name))
                     )
                 );
             }

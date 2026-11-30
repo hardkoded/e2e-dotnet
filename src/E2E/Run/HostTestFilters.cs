@@ -21,7 +21,7 @@ namespace E2E;
 /// <param name="SkipReason">Why the test is skipped outright (<c>[Ignore]</c>, or the reason <c>fixme</c> of a test marked <c>[Fixme]</c>); null when it is not.</param>
 /// <param name="Fixme">Whether the test is registered fixme with the host's <c>[Fixme]</c> (upstream's <c>test.fixme(title, fn)</c>); it runs far enough to report the cause <c>fixme</c>.</param>
 /// <param name="Serial">Whether the test is a member of a serial group; a fixme test in one is a collection error.</param>
-/// <param name="Only">Whether the test, or a fixture around it, is focused with the host's <c>[Only]</c> (upstream's <c>test.only</c> and <c>describe.only</c>); the run keeps only focused tests.</param>
+/// <param name="OnlyMarkers">The ids of the <c>[Only]</c> markers on the test and the fixtures around it, outermost first (upstream's <c>describe.only</c> and <c>test.only</c> on the test's path); <see cref="HostTestFilters.FocusedTests"/> narrows them, and the run keeps only focused tests.</param>
 /// <param name="FailError">Why the test's <c>fail</c> marks are refused at collection (a bad value, or a mark on, inside, or around a serial group); null when they are fine.</param>
 internal sealed record DiscoveredTest(
     string Key,
@@ -33,8 +33,12 @@ internal sealed record DiscoveredTest(
     bool Fixme = false,
     bool Serial = false,
     string? FailError = null,
-    bool Only = false
-);
+    IReadOnlyList<string>? OnlyMarkers = null
+)
+{
+    /// <summary>Whether the test, or a fixture around it, carries <c>[Only]</c>.</summary>
+    public bool Only => OnlyMarkers is { Count: > 0 };
+}
 
 /// <summary>
 /// What the filters decided for a run (.NET-only): the tests left out with their reasons, for each test to skip itself, and the report's
@@ -415,8 +419,10 @@ internal static class HostTestFilters
     {
         keys = new Dictionary<string, string>(StringComparer.Ordinal);
         var tests = new List<CollectedTest>();
-        foreach (var test in discovered)
+        var focused = FocusedTests(discovered);
+        for (var index = 0; index < discovered.Count; index++)
         {
+            var test = discovered[index];
             var file = FileOf(test, sourceFiles);
 
             // Each title is checked where it registers, as upstream's registry checks a test() title (the port's registration is discovery).
@@ -454,7 +460,7 @@ internal static class HostTestFilters
                     File = file,
                     Id = id,
                     Mode = test.Fixme ? TestMode.Fixme : TestMode.Normal,
-                    Focused = test.Only,
+                    Focused = focused[index],
                     Options = new ResolvedTestOptions(
                         null,
                         [],
@@ -486,25 +492,55 @@ internal static class HostTestFilters
     }
 
     /// <summary>
-    /// Whether the test, or a fixture around it, carries the adapter's <c>[Only]</c> (upstream's <c>test.only</c> and <c>describe.only</c>, which reaches nested
-    /// groups). .NET-only: each adapter owns its attribute type, and this walk is shared.
+    /// Which tests <c>[Only]</c> focuses (upstream's <c>focusedTests</c>, <c>collect/collect.ts</c>), by Playwright's rule: a test marked
+    /// <c>only</c> is focused, and so is a test inside a focused group unless something inside that group (its innermost focused one) is
+    /// marked <c>only</c> too, which narrows the focus to it. A skipped test stays focused. Every discovered test is selected here (the
+    /// port has no line selection), so none is left out before the narrowing.
     /// </summary>
-    internal static bool IsOnly(Type type, MethodInfo method, Type onlyAttribute)
+    internal static bool[] FocusedTests(IReadOnlyList<DiscoveredTest> tests)
     {
+        var markers = tests.Select(test => test.OnlyMarkers ?? []).ToList();
+
+        // A focused group with a marker below it on some test's path keeps only that marker's tests.
+        var narrowed = new HashSet<string>(
+            markers.SelectMany(onPath => onPath.Take(onPath.Count - 1)),
+            StringComparer.Ordinal
+        );
+        return
+        [
+            .. markers.Select(
+                (onPath, index) =>
+                    onPath.Count > 0
+                    && (
+                        string.Equals(onPath[^1], tests[index].Key, StringComparison.Ordinal)
+                        || !narrowed.Contains(onPath[^1])
+                    )
+            ),
+        ];
+    }
+
+    /// <summary>
+    /// The <c>[Only]</c> markers on the test and the fixtures around it, outermost first (.NET-only: each adapter owns its attribute type,
+    /// and this walk is shared). A fixture marker is the fixture's full name, the test's is <paramref name="key"/>, so
+    /// <see cref="FocusedTests"/> can tell a marker on the test itself from one on a group.
+    /// </summary>
+    internal static IReadOnlyList<string> OnlyMarkers(Type type, MethodInfo method, Type onlyAttribute, string key)
+    {
+        var markers = new List<string>();
         if (method.IsDefined(onlyAttribute, true))
         {
-            return true;
+            markers.Add(key);
         }
 
         for (var around = (Type?)type; around is not null; around = around.DeclaringType)
         {
             if (around.IsDefined(onlyAttribute, true))
             {
-                return true;
+                markers.Insert(0, "type:" + around.FullName);
             }
         }
 
-        return false;
+        return markers;
     }
 
     /// <summary>
