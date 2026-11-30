@@ -274,6 +274,27 @@ public sealed class SessionHostTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Hands_the_app_of_a_session_opened_with_no_config_to_the_engines_init_whatever_its_keys()
+    {
+        // The port has no engine package loader, so the engine its factory call names is the host's CreateEngine: the seam that sees the app the engine's init receives.
+        var targets = new List<TargetConfig>();
+        var host = Host(new FakeEngine(), engineConfig: true, onTarget: targets.Add);
+        var app = JsonDocument
+            .Parse(
+                """{"bundleId":"com.example.greeter","launchArguments":["--profile","a b"],"permissions":{"camera":"grant"}}"""
+            )
+            .RootElement;
+        var engine = new EngineRef("@e2e-dev/mobile", null, JsonDocument.Parse("""{"platform":"ios"}""").RootElement);
+        await host.OpenAsync(new Mcp.OpenSessionOptions { Engine = engine, App = app });
+        var received = Assert.Single(targets).App;
+        Assert.Equal("com.example.greeter", received.BundleId);
+        Assert.Equal(["--profile", "a b"], received.LaunchArguments);
+        Assert.Equal(AppPermissionState.Grant, Assert.Single(received.Permissions!).Value);
+        Assert.Equal("camera", Assert.Single(received.Permissions!).Key);
+        await host.CloseAsync("done");
+    }
+
+    [Fact]
     public async Task Opens_sessions_on_a_named_engine_without_a_config_file_apart_from_sessions_on_one()
     {
         var asked = new List<Mcp.EngineSession>();
@@ -871,7 +892,9 @@ public sealed class SessionHostTests : IAsyncLifetime
         Func<FakeEngine>? create = null,
         List<FakeEngine>? made = null,
         string? config = null,
-        Action<Mcp.EngineSession>? onEngineSession = null
+        Action<Mcp.EngineSession>? onEngineSession = null,
+        bool engineConfig = false,
+        Action<TargetConfig>? onTarget = null
     )
     {
         var host = new SessionHost(
@@ -891,10 +914,16 @@ public sealed class SessionHostTests : IAsyncLifetime
                 LoadEngineConfig = session =>
                 {
                     onEngineSession?.Invoke(session);
+                    if (engineConfig)
+                    {
+                        return Task.FromResult(Mcp.Config.LoadEngineConfig(_dir, null, session));
+                    }
+
                     return Task.FromResult(E2EConfig.Parse(config ?? FixtureProject.Config(Url, secrets), _dir));
                 },
-                CreateEngine = (_, value) =>
+                CreateEngine = (target, value) =>
                 {
+                    onTarget?.Invoke(target);
                     headedValues?.Add(value);
                     if (create is null)
                     {
