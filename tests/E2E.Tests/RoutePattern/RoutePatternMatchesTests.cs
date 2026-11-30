@@ -9,11 +9,15 @@ namespace E2E.Tests.RoutePattern;
 /// <summary>Upstream's <c>routeUrlMatches and routeMethodMatches</c> describe.</summary>
 public sealed class RoutePatternMatchesTests
 {
+    /// <summary>Whether a validated pattern's URL half matches, as <c>route</c> and <c>waitForResponse</c> read it.</summary>
+    private static bool RouteUrlMatches(E2E.Internal.NormalizedRoutePattern pattern, string url) =>
+        E2E.Internal.UrlGlob.UrlPattern(pattern.Url, () => "http://x.test/").Matches(url);
+
     [Fact]
     public void Supports_regexp_wire_patterns()
     {
         Assert.True(
-            E2E.Internal.Routes.UrlMatches(
+            RouteUrlMatches(
                 E2E.Internal.Routes.ToRoutePattern("route", new Regex(@"api/\w+$")),
                 "http://x.test/api/flags"
             )
@@ -27,8 +31,8 @@ public sealed class RoutePatternMatchesTests
             "route",
             new RouteMatcher { Method = "POST", UrlRegex = new Regex(@"api/\w+$") }
         );
-        Assert.True(E2E.Internal.Routes.UrlMatches(post, "http://x.test/api/flags"));
-        Assert.False(E2E.Internal.Routes.UrlMatches(post, "http://x.test/api-flags"));
+        Assert.True(RouteUrlMatches(post, "http://x.test/api/flags"));
+        Assert.False(RouteUrlMatches(post, "http://x.test/api-flags"));
         Assert.True(E2E.Internal.Routes.MethodMatches(post, "POST"));
         Assert.False(E2E.Internal.Routes.MethodMatches(post, "GET"));
     }
@@ -40,12 +44,12 @@ public sealed class RoutePatternMatchesTests
             "route",
             new RouteMatcher { Method = "post", Url = "**/api/flags" }
         );
-        Assert.True(E2E.Internal.Routes.UrlMatches(post, "http://x.test/api/flags"));
+        Assert.True(RouteUrlMatches(post, "http://x.test/api/flags"));
         Assert.True(E2E.Internal.Routes.MethodMatches(post, "POST"));
         Assert.True(E2E.Internal.Routes.MethodMatches(post, "post"));
         Assert.False(E2E.Internal.Routes.MethodMatches(post, "GET"));
         var any = E2E.Internal.Routes.ToRoutePattern("route", "**/api/flags");
-        Assert.True(E2E.Internal.Routes.UrlMatches(any, "http://x.test/api/flags"));
+        Assert.True(RouteUrlMatches(any, "http://x.test/api/flags"));
         Assert.True(E2E.Internal.Routes.MethodMatches(any, "DELETE"));
     }
 

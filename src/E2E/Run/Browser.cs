@@ -133,6 +133,13 @@ public sealed class Browser
 
     internal string? BaseUrl => _baseUrl;
 
+    /// <summary>The base URL a relative pattern resolves against, read only when a pattern needs one (upstream's <c>baseHref</c>).</summary>
+    /// <exception cref="TestException"><c>APP_URL_REQUIRED</c>: the test declares no base URL.</exception>
+    internal string BaseHref() =>
+        string.IsNullOrWhiteSpace(_baseUrl)
+            ? throw new TestException("APP_URL_REQUIRED", "this target has no app.url")
+            : _baseUrl;
+
     internal void NotifyVerified() => _verified();
 
     /// <summary>The attempt's step timeline; null for a browser outside a session, whose calls then run unrecorded.</summary>
@@ -232,8 +239,10 @@ public sealed class Browser
         RunStepAsync(StepKind.Resource, "browser.title", "", () => ReadTitleAsync(cancellationToken));
 
     /// <summary>
-    /// Waits until the current URL equals <paramref name="url"/>, resolved
-    /// against the base URL, as <see cref="BrowserExpect.ToHaveURLAsync(string, bool?, TimeSpan?, CancellationToken)"/>.
+    /// Waits until the current URL matches <paramref name="url"/>, read as a URL glob: <c>*</c> matches within one path segment, <c>**</c>
+    /// crosses <c>/</c>, <c>{a,b}</c> matches either, <c>\</c> escapes the next character, and <c>?</c> is a literal. A relative glob resolves
+    /// against the base URL, a string with no wildcard matches the one URL it resolves to, and the empty string matches any URL.
+    /// Unlike <see cref="BrowserExpect.ToHaveURLAsync(string, bool?, TimeSpan?, CancellationToken)"/>, which compares a string exactly.
     /// The default timeout is the assertion timeout; zero waits for the test timeout.
     /// </summary>
     public Task WaitForURLAsync(string url, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
@@ -246,11 +255,7 @@ public sealed class Browser
             () =>
             {
                 Require("waitForURL");
-                return new BrowserExpect(this, negated: false).ToHaveURLAsync(
-                    url,
-                    timeout: timeout,
-                    cancellationToken: cancellationToken
-                );
+                return new BrowserExpect(this, negated: false).WaitForUrlAsync(url, timeout, cancellationToken);
             },
             verifies: true
         );
@@ -267,11 +272,7 @@ public sealed class Browser
             () =>
             {
                 Require("waitForURL");
-                return new BrowserExpect(this, negated: false).ToHaveURLAsync(
-                    pattern,
-                    timeout: timeout,
-                    cancellationToken: cancellationToken
-                );
+                return new BrowserExpect(this, negated: false).WaitForUrlAsync(pattern, timeout, cancellationToken);
             },
             verifies: true
         );
@@ -328,10 +329,12 @@ public sealed class Browser
         EvaluateCoreAsync<T>(expression, arg, hasArg: true, cancellationToken);
 
     /// <summary>
-    /// Waits for a response whose complete URL matches the glob <paramref name="pattern"/>:
-    /// <c>*</c> matches within one path segment, <c>**</c> crosses <c>/</c>, <c>?</c>
-    /// matches one character, and <c>\</c> escapes the next one. The timeout bounds
-    /// the match only, and defaults to the action timeout; zero waits for the test timeout.
+    /// Waits for a response whose complete URL matches the glob <paramref name="pattern"/>, in Playwright's URL glob grammar:
+    /// <c>*</c> matches within one path segment, <c>**</c> crosses <c>/</c>, <c>{a,b}</c> matches either, and <c>\</c> escapes the
+    /// next character. <c>?</c> is a literal, so a query string reads as written, and a string with no wildcard matches that URL
+    /// exactly. A relative glob resolves against the base URL, and a character the browser percent-encodes in a URL (non-ASCII text,
+    /// a space, <c>"</c>, <c>&lt;</c>, <c>&gt;</c>) matches written as itself. A glob that nests a <c>{</c> or leaves one unmatched is
+    /// <c>INVALID_ARGUMENT</c>. The timeout bounds the match only, and defaults to the action timeout; zero waits for the test timeout.
     /// </summary>
     public Task<PageResponse> WaitForResponseAsync(
         string pattern,
@@ -948,6 +951,9 @@ public sealed class Browser
     ) => RunStepAsync(StepKind.Resource, "browser.waitForResponse", Routes.PatternLabel(pattern), async () =>
         {
             var wanted = Routes.ToWaitPattern("browser.waitForResponse", pattern);
+            var urlPattern = wanted is NormalizedRoutePattern responsePattern
+                ? UrlGlob.UrlPattern(responsePattern.Url, BaseHref)
+                : null;
             var session = Require("waitForResponse");
             var budget = StepBudget(timeout, "browser.waitForResponse");
             var token = Token(cancellationToken);
@@ -968,8 +974,7 @@ public sealed class Browser
                 Func<PageResponse, Task<bool>> async => candidate => async(ViewOf(candidate)),
                 NormalizedRoutePattern route => candidate =>
                     Task.FromResult(
-                        Routes.UrlMatches(route, candidate.Url)
-                            && Routes.MethodMatches(route, candidate.Request!.Method)
+                        urlPattern!.Matches(candidate.Url) && Routes.MethodMatches(route, candidate.Request!.Method)
                     ),
                 _ => throw new InvalidOperationException("unreachable"),
             };
@@ -991,6 +996,9 @@ public sealed class Browser
     ) => RunStepAsync(StepKind.Resource, "browser.waitForRequest", Routes.PatternLabel(pattern), () =>
         {
             var wanted = Routes.ToWaitPattern("browser.waitForRequest", pattern);
+            var urlPattern = wanted is NormalizedRoutePattern requestPattern
+                ? UrlGlob.UrlPattern(requestPattern.Url, BaseHref)
+                : null;
             var session = Require("waitForRequest");
             var budget = StepBudget(timeout, "browser.waitForRequest");
             Func<WebRequest, Task<bool>> matches = wanted switch
@@ -999,7 +1007,7 @@ public sealed class Browser
                 Func<WebRequest, Task<bool>> async => candidate => async(candidate),
                 NormalizedRoutePattern route => candidate =>
                     Task.FromResult(
-                        Routes.UrlMatches(route, candidate.Url) && Routes.MethodMatches(route, candidate.Method)
+                        urlPattern!.Matches(candidate.Url) && Routes.MethodMatches(route, candidate.Method)
                     ),
                 _ => throw new InvalidOperationException("unreachable"),
             };
@@ -1017,6 +1025,7 @@ public sealed class Browser
     private async Task RouteStepAsync(object pattern, Func<WebRoute, Task> handler, CancellationToken cancellationToken)
     {
         var wirePattern = Routes.ToRoutePattern("browser.route", pattern);
+        var urlPattern = UrlGlob.UrlPattern(wirePattern.Url, BaseHref);
         var session = Require("route");
         async Task Decide(IBrowserRoute engineRoute)
         {
@@ -1045,9 +1054,7 @@ public sealed class Browser
             }
         }
 
-        await session
-            .RouteAsync(url => Routes.UrlMatches(wirePattern, url), Decide, Token(cancellationToken))
-            .ConfigureAwait(false);
+        await session.RouteAsync(urlPattern.Matches, Decide, Token(cancellationToken)).ConfigureAwait(false);
         _routes.Add((wirePattern, Decide));
     }
 
@@ -1055,6 +1062,7 @@ public sealed class Browser
         RunStepAsync(StepKind.Resource, "browser.unroute", Routes.PatternLabel(pattern), () =>
         {
             var wirePattern = Routes.ToRoutePattern("browser.unroute", pattern);
+            UrlGlob.UrlPattern(wirePattern.Url, BaseHref);
             return RemoveRoutesAsync(
                 "unroute",
                 stored => Routes.PatternsEqual(stored.Pattern, wirePattern),

@@ -68,23 +68,6 @@ Viewport-level keyboard, for whatever has focus.
 
 **Value:** [BrowserKeyboard](/api/E2E/BrowserKeyboard/)
 
-<a id="E2E_Browser_Name_"></a>
-<a id="E2E_Browser_Name"></a>
-
-### Name
-
-
-```csharp
-public BrowserName Name { get; }
-```
-
-
-The browser the attempt drives, as the driver names it: the `WebEngineOptions.BrowserName` value, and
-[Chromium](/api/E2E.Engine/BrowserName/) for every browser the engine attaches to over CDP (`Connect`, a provider), whatever it is.
-It touches no page and takes no timeout. A browser kept past its attempt fails with `INVALID_STATE`.
-
-**Value:** [BrowserName](/api/E2E.Engine/BrowserName/)
-
 <a id="E2E_Browser_Mouse_"></a>
 <a id="E2E_Browser_Mouse"></a>
 
@@ -99,6 +82,23 @@ public BrowserMouse Mouse { get; }
 Direct pointer input from test code, independent of agent observations.
 
 **Value:** [BrowserMouse](/api/E2E/BrowserMouse/)
+
+<a id="E2E_Browser_Name_"></a>
+<a id="E2E_Browser_Name"></a>
+
+### Name
+
+
+```csharp
+public BrowserName Name { get; }
+```
+
+
+The browser the attempt drives, as the driver names it: the `WebEngineOptions.BrowserName` value, and
+[Chromium](/api/E2E.Engine/BrowserName/#E2E_Engine_BrowserName_Chromium) for every browser the engine attaches to over CDP (`Connect`, a provider), whatever it is.
+It touches no page and takes no timeout. A browser kept past its attempt fails with `INVALID_STATE`.
+
+**Value:** [BrowserName](/api/E2E.Engine/BrowserName/)
 
 <a id="E2E_Browser_Version_"></a>
 <a id="E2E_Browser_Version"></a>
@@ -1121,10 +1121,12 @@ public Task<PageResponse> WaitForResponseAsync(string pattern, TimeSpan? timeout
 ```
 
 
-Waits for a response whose complete URL matches the glob &lt;code class="paramref"&gt;pattern&lt;/code&gt;:
-`*` matches within one path segment, `**` crosses `/`, `?`
-matches one character, and `\` escapes the next one. The timeout bounds
-the match only, and defaults to the action timeout; zero waits for the test timeout.
+Waits for a response whose complete URL matches the glob &lt;code class="paramref"&gt;pattern&lt;/code&gt;, in Playwright's URL glob grammar:
+`*` matches within one path segment, `**` crosses `/`, `{a,b}` matches either, and `\` escapes the
+next character. `?` is a literal, so a query string reads as written, and a string with no wildcard matches that URL
+exactly. A relative glob resolves against the base URL, and a character the browser percent-encodes in a URL (non-ASCII text,
+a space, `"`, `<`, `>`) matches written as itself. A glob that nests a `{` or leaves one unmatched is
+`INVALID_ARGUMENT`. The timeout bounds the match only, and defaults to the action timeout; zero waits for the test timeout.
 
 **Parameters**
 
@@ -1169,8 +1171,10 @@ public Task WaitForURLAsync(string url, TimeSpan? timeout = null, CancellationTo
 ```
 
 
-Waits until the current URL equals &lt;code class="paramref"&gt;url&lt;/code&gt;, resolved
-against the base URL, as `ToHaveURLAsync`.
+Waits until the current URL matches &lt;code class="paramref"&gt;url&lt;/code&gt;, read as a URL glob: `*` matches within one path segment, `**`
+crosses `/`, `{a,b}` matches either, `\` escapes the next character, and `?` is a literal. A relative glob resolves
+against the base URL, a string with no wildcard matches the one URL it resolves to, and the empty string matches any URL.
+Unlike `ToHaveURLAsync`, which compares a string exactly.
 The default timeout is the assertion timeout; zero waits for the test timeout.
 
 **Parameters**

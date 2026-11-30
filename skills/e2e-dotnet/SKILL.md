@@ -656,6 +656,12 @@ lines you changed:
   the screen an action started on (`App.ScreenshotAsync`). It does not wait
   for the screen to settle. A throw fails the step before the action runs,
   with `agent.act onBeforeAction failed: ...` (topic `agent`).
+- URL patterns (`Browser.WaitForURLAsync`, `RouteAsync`, `UnrouteAsync`, `WaitForResponseAsync`, `WaitForRequestAsync`) use
+  Playwright's URL glob grammar: `*` within one path segment, `**` across `/`, `{a,b}` for either, `\` to escape. `?` is a literal,
+  so a query string reads as written, and a string with no wildcard matches that URL exactly. A relative glob resolves against
+  `app.url`, and a glob matches a character the browser percent-encodes (non-ASCII text, a space, `"`, `<`, `>`, `` ` ``, `^`, `'`,
+  and an escaped `\{` or `\}`) written as itself. A nested or unbalanced `{` is `INVALID_ARGUMENT`. `Expect.That(Browser).ToHaveURLAsync`
+  compares a string exactly and reads no glob.
 - End every test that runs an agent goal with a verifying check: a locator
   matcher (`Expect.That(locator)`, which reads at 0, 20, and 50 ms, then every
   100 ms from its start), an engine matcher
