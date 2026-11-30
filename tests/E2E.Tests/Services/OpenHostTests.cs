@@ -71,10 +71,7 @@ public sealed class OpenHostTests : IDisposable
         var reads = new List<string>();
         var config = Config()
             .WithCredential("admin", "ada", _ => Task.FromResult("admin-password-1"))
-            .WithService(
-                "inbox",
-                Define.DefineService(_ => Reading(reads))
-            );
+            .WithService("inbox", Define.DefineService(_ => Reading(reads)));
         var host = await OpenAsync(config);
 
         Assert.Empty(await host.CloseAsync());
@@ -85,9 +82,7 @@ public sealed class OpenHostTests : IDisposable
     public async Task Returns_the_same_result_when_close_is_called_twice_and_stops_each_service_once()
     {
         var stops = new List<string>();
-        var host = await OpenAsync(
-            Config().WithService("inbox", Define.DefineService(_ => StopThrows(stops)))
-        );
+        var host = await OpenAsync(Config().WithService("inbox", Define.DefineService(_ => StopThrows(stops))));
 
         var first = await host.CloseAsync();
         var second = await host.CloseAsync();
@@ -100,8 +95,18 @@ public sealed class OpenHostTests : IDisposable
     }
 
     [Theory]
-    [InlineData("beta", "SERVICE_START_FAILED", "service \"beta\" failed to start: beta is down", "start alpha|start beta|stop alpha")]
-    [InlineData("env", "INVALID_CONFIG", "target \"kiosk\" app.command.env threw: env is down", "start alpha|start beta|env|stop beta|stop alpha")]
+    [InlineData(
+        "beta",
+        "SERVICE_START_FAILED",
+        "service \"beta\" failed to start: beta is down",
+        "start alpha|start beta|stop alpha"
+    )]
+    [InlineData(
+        "env",
+        "INVALID_CONFIG",
+        "target \"kiosk\" app.command.env threw: env is down",
+        "start alpha|start beta|env|stop beta|stop alpha"
+    )]
     public async Task Stops_the_services_that_started_when_the_host_fails_to_open_because(
         string failing,
         string code,
@@ -140,10 +145,8 @@ public sealed class OpenHostTests : IDisposable
 
     /// <summary>A <c>kiosk</c> target on <c>web</c> with an app at a URL nothing serves, as the harness's <c>config</c> is.</summary>
     private E2EConfig Config(string app = """{ "url": "http://127.0.0.1:4173/" }""") =>
-        E2EConfig.Parse(
-            $$"""{ "targets": [{ "name": "kiosk", "platform": "web", "app": {{app}} }] }""",
-            _dir,
-            _ => null
+        E2EConfig.Parse($$"""{ "targets": [{ "name": "kiosk", "platform": "web", "app": {{app}} }] }""", _dir, _ =>
+            null
         );
 
     /// <summary>
@@ -157,31 +160,30 @@ public sealed class OpenHostTests : IDisposable
         var config = Config(
                 $$"""
                 { "url": "{{url}}", "command": { "executable": {{JsonSerializer.Serialize(AppProgram.Executable)}},
-                  "args": {{JsonSerializer.Serialize(new[] { "serve-events", port.ToString(System.Globalization.CultureInfo.InvariantCulture), Log })}},
+                  "args": {{JsonSerializer.Serialize(
+                    new[] { "serve-events", port.ToString(System.Globalization.CultureInfo.InvariantCulture), Log }
+                )}},
                   "shutdownTimeout": 2000, "inheritEnv": ["DOTNET_ROOT"] } }
                 """
             )
             .WithService("alpha", Define.DefineService(_ => Logged("alpha", failing)))
             .WithService("beta", Define.DefineService(_ => Logged("beta", failing)));
-        return config.WithCommandEnv(
-            "kiosk",
-            (services, _) =>
+        return config.WithCommandEnv("kiosk", (services, _) =>
+        {
+            File.AppendAllText(Log, "env\n");
+            if (failing == "env")
             {
-                File.AppendAllText(Log, "env\n");
-                if (failing == "env")
-                {
-                    throw new InvalidOperationException("env is down");
-                }
-
-                return Task.FromResult<IReadOnlyDictionary<string, string?>>(
-                    new Dictionary<string, string?>
-                    {
-                        ["PORT"] = port.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                        ["ALPHA_URL"] = services.Get<Alpha>("alpha").Url,
-                    }
-                );
+                throw new InvalidOperationException("env is down");
             }
-        );
+
+            return Task.FromResult<IReadOnlyDictionary<string, string?>>(
+                new Dictionary<string, string?>
+                {
+                    ["PORT"] = port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["ALPHA_URL"] = services.Get<Alpha>("alpha").Url,
+                }
+            );
+        });
     }
 
     private async IAsyncEnumerable<object> Logged(string name, string? failing)
@@ -193,14 +195,11 @@ public sealed class OpenHostTests : IDisposable
             throw new InvalidOperationException($"{name} is down");
         }
 
-        yield return new Alpha(
-            $"http://{name}.test",
-            what =>
-            {
-                File.AppendAllText(Log, $"{name} record {what}\n");
-                return what.Length;
-            }
-        );
+        yield return new Alpha($"http://{name}.test", what =>
+        {
+            File.AppendAllText(Log, $"{name} record {what}\n");
+            return what.Length;
+        });
         File.AppendAllText(Log, $"stop {name}\n");
     }
 
