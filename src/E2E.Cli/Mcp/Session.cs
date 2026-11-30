@@ -573,6 +573,8 @@ internal sealed class SessionHost : IDisposable
                     _sessions.ClaimEngine(id, target.Name);
                 }
 
+                usage.Resolved(target.Platform, new SessionEngine(engine.Name, engine.Version));
+
                 // The target's app command starts before the session opens, and the URL is on the port it was started on.
                 (target, apps) = await RunApps.AcquireAsync(config, target, null, abort.Token).ConfigureAwait(false);
                 attempt = await Standalone

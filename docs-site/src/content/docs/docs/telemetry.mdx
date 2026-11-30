@@ -33,7 +33,7 @@ The CLI prints the exact payloads to stderr as `[telemetry] {...}` and sends not
 
 Each command sends one `e2e_cli_session` event. `explore` also sends `e2e_run_completed`, and `init` sends `e2e_init_completed`. `--help` and `--version` send nothing, on any command. The tests you run under `dotnet test` send nothing: the port has no `e2e run`, `e2e upgrade`, or `runner.run()`, so it sends no `e2e_upgrade_completed` event yet (the event is built, but nothing sends it). `e2e mcp` sends one `e2e_mcp_session` per MCP session. The port has no `e2e feedback`.
 
-The events go in one request when the command ends, with a two-second deadline.
+The events go in one request when the command ends, with a two-second deadline. `e2e_mcp_session` events are the exception: each is sent when its session ends.
 
 Events hold only the properties below. An error code that isn't an upper-case token is sent as `OTHER`. An engine, platform, model, fleet, or MCP client name, or an MCP client version, that isn't a plain token of letters, digits, dots, dashes, and underscores is sent as `other`. An engine version that isn't semver is sent as `unversioned`. In action and tool call counts, a project's own tools count together as `tool`, and any other name as `other`.
 
@@ -115,7 +115,7 @@ Counts of what the exploration was given and found:
 
 ### e2e_mcp_session, once per MCP session
 
-An `e2e mcp` server sends one for each `open_session` it receives, when the session closes or the open fails. The event leaves as soon as the session ends, not at the flush when the server exits. A session that is still open when the client kills the server isn't sent.
+An `e2e mcp` server sends one for each `open_session` it receives, when the session closes or the open fails. The event leaves as soon as the session ends, not at the flush when the server exits. A client that closes stdin or sends SIGTERM makes the server close its sessions first, and each is sent with `ended_by` set to `server`. A session still open when the server is killed without cleanup, such as with SIGKILL, isn't sent.
 
 | Property | Value |
 | --- | --- |
