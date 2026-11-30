@@ -540,6 +540,7 @@ internal sealed class SessionHost : IDisposable
                 if (ran.Session is { } ranSession && ran.Engine is { } ranEngine)
                 {
                     engine = ranEngine;
+                    usage.Resolved(target.Platform, new SessionEngine(engine.Name, engine.Version));
                     apps = HeldApps.Instance;
                     var liveRun = ran.Run;
                     var unload = loadedTests;
@@ -568,12 +569,11 @@ internal sealed class SessionHost : IDisposable
                     : source.Engine is { } hosted && Config.BrowserProviderOf(hosted.Engine) is { } browser
                         ? _options.CreateBrowserEngine(target, browser, !headed)
                     : _options.CreateEngine(target, headed);
+                usage.Resolved(target.Platform, new SessionEngine(engine.Name, engine.Version));
                 if (engine.Capabilities.HasFlag(EngineCapabilities.PinnedApp))
                 {
                     _sessions.ClaimEngine(id, target.Name);
                 }
-
-                usage.Resolved(target.Platform, new SessionEngine(engine.Name, engine.Version));
 
                 // The target's app command starts before the session opens, and the URL is on the port it was started on.
                 (target, apps) = await RunApps.AcquireAsync(config, target, null, abort.Token).ConfigureAwait(false);
