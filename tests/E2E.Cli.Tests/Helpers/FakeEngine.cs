@@ -18,7 +18,13 @@ internal sealed class FakeEngine : IEngine
     private int _observed;
     private readonly List<string> _operations = [];
 
-    public string Platform => "web";
+    public string Platform => PlatformName;
+
+    /// <summary>The platform the engine reports. Upstream's <c>createFakeEngine</c> takes a <c>platform</c> too.</summary>
+    public string PlatformName { get; init; } = "web";
+
+    /// <summary>The name of the one button the fake screen shows. Null keeps "Greet" on a device and "Submit" otherwise.</summary>
+    public string? ButtonName { get; init; }
 
     public string Version => "1.0.0";
 
@@ -191,7 +197,7 @@ internal sealed class FakeEngine : IEngine
                                     {
                                         Ref = "k-1",
                                         Role = "button",
-                                        Name = "Greet",
+                                        Name = engine.ButtonName ?? "Greet",
                                     },
                                 ],
                             },
@@ -216,7 +222,7 @@ internal sealed class FakeEngine : IEngine
                                 {
                                     Ref = "k-1",
                                     Role = "button",
-                                    Name = "Submit",
+                                    Name = engine.ButtonName ?? "Submit",
                                 },
                                 new SemanticNode
                                 {

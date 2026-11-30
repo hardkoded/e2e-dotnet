@@ -21,6 +21,7 @@ using System.Text;
 //   chatter <code>                 prints a line to stdout and one to stderr, then exits with the code
 //   leak <token>                   prints the token to stderr three ways (whole, split across two writes, no newline), then "printed" to stdout
 //   print <code|stay> <line>...    prints each line to stdout, then exits with the code or stays up
+//   echo-input <template>          reads the JSON object on stdin and prints the template with {name} replaced by that property
 //   print-template <template>      prints the template with ${NAME} replaced by that environment variable, then stays up
 //   write-env <file>               writes the environment, one NAME=VALUE per line, to the file, then exits
 //   protocol-server               upstream's fixtures/protocol-server.ts: a toy engine served over stdio (see ProtocolServerFixture)
@@ -110,6 +111,18 @@ switch (args[0])
         }
 
         return int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture);
+    case "echo-input":
+        var echoed = args[1];
+        using (var document = System.Text.Json.JsonDocument.Parse(await Console.In.ReadToEndAsync()))
+        {
+            foreach (var property in document.RootElement.EnumerateObject())
+            {
+                echoed = echoed.Replace("{" + property.Name + "}", property.Value.GetString(), StringComparison.Ordinal);
+            }
+        }
+
+        Console.Out.WriteLine(echoed);
+        return 0;
     case "print-template":
         var text = args[1];
         foreach (System.Collections.DictionaryEntry entry in Environment.GetEnvironmentVariables())
