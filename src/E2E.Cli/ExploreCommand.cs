@@ -186,7 +186,7 @@ internal static partial class ExploreCommand
         var started = false;
         string? reportPath = null;
 
-        // The run events are the process's: only the end event of this command's own flow names its report (.NET-only).
+        // The run events are the process's: only an end event of this command's own flow names its report, and the first one does (.NET-only: the end of the run replays every report this process wrote).
         var flow = new object();
         CurrentFlow.Value = flow;
         using var listening = RunEvents.Subscribe(new RunEventSubscriber("list", runEvent =>
@@ -197,7 +197,7 @@ internal static partial class ExploreCommand
                     && ReferenceEquals(CurrentFlow.Value, flow)
                 )
                 {
-                    reportPath = written;
+                    reportPath ??= written;
                 }
 
                 reporter.Handle(runEvent.Fact);
