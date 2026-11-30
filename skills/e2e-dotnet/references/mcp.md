@@ -71,10 +71,9 @@ config, so set the project up before writing tests (topic `setup`).
 `open_session {config}` and `--config` take an absolute path or one relative to
 the server's working directory (`cwd` in the client's MCP config).
 
-Flags: `--config <path>`, `--target <name>`, `--headed` (sessions headless by
-default), `--max-sessions <n>` (default 4, 1 through 16); a bad value exits 2.
-Stdout carries only the protocol; diagnostics and what user code prints go to
-stderr, with secret values replaced by `<secret:name>`.
+Flags: `--config <path>`, `--target <name>`, `--headed`, `--max-sessions <n>`
+(default 4). Stdout carries only the protocol; secret values print as
+`<secret:name>`.
 
 Full reference: docs/coding-agents.mdx.
 
@@ -288,8 +287,6 @@ The loop is:
 - Parallel agents (subagents) share one server: each opens its own session
   and passes its session id to every `tools`, `call`, and `close_session`.
   A call may leave `session` out only while one session is open.
-- Session errors say what to pass or close in their message: `NO_SESSION` (call
-  `open_session` first, or the session ended), `SESSION_REQUIRED` (several
-  open; pass `session`), `SESSION_OPEN` (all `--max-sessions` slots taken),
-  `CONFIG_IN_USE` (sessions open at once share one config), `UNKNOWN_TOOL`
-  (the message lists the catalog).
+- Session errors (`NO_SESSION`, `SESSION_REQUIRED`, `SESSION_OPEN`,
+  `CONFIG_IN_USE`, `UNKNOWN_TOOL`) say what to pass or close in their message;
+  the full list is in docs/coding-agents.mdx ("Server flags and session errors").

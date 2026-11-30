@@ -97,6 +97,7 @@ export default defineConfig({
                         { label: "e2e doctor", slug: "docs/doctor" },
                         { label: "Telemetry", slug: "docs/telemetry" },
                         { label: "Soft assertions & evidence", slug: "features/assertions" },
+                        { label: "Debugging a run", slug: "features/debugging" },
                         { label: "Video & screenshots", slug: "features/video" },
                         { label: "Working with the browser", slug: "features/browser" },
                         { label: "Writing an engine", slug: "docs/writing-an-engine" },

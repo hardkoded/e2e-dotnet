@@ -18,7 +18,7 @@ catch (AgentException error) when (error.Code == "STEP_TIMEOUT")
 }
 ```
 
-For the fix of a code, see [Error codes](https://github.com/hardkoded/e2e-dotnet/blob/main/skills/e2e-dotnet/references/debugging.md#error-codes) in the debugging guide.
+For the usual cause and fix of a code, see [Common errors](#common-errors); [Debugging a run](/features/debugging/) says how to read the trace page that names it.
 
 ## Reference
 
@@ -113,3 +113,57 @@ A user cannot hit these upstream codes in the port. It has no suite runner.
 | `RUNNER_BUSY` | A suite overlapped another suite, an opening or open host, or a live attempt (configuration, exit 2) | The port has no suite runner, and `e2e mcp` has no tool that runs tests (upstream removed `run_tests`). The iOS device layer has a code with the same name, for an automation runner still finishing a command; it is a device code, not this one |
 
 The runner codes upstream lists besides these (`CONFIG_*`, `WORKER_*`, `TEST_TIMEOUT`, the `e2e mcp` session codes, and so on) belong to features the port does not have, or that NUnit and xUnit own. [COMPATIBILITY.md](https://github.com/hardkoded/e2e-dotnet/blob/main/COMPATIBILITY.md) lists them.
+
+## Common errors
+
+The usual cause and the fix of the codes a failing run most often shows. [Debugging a run](/features/debugging/) says where to read the failure.
+
+| Code | Usual cause | Fix |
+| --- | --- | --- |
+| `LOCATOR_NOT_FOUND` | Wrong role or name, inexact text, element off screen, inside an iframe (a plain query never enters one), page not open, or a `WaitForAsync` state that never held | Read the accessible name on the screen at failure; `exact: false` or a `Regex`; `Browser.FrameLocator` for an iframe (one from another site is left out of the agent's tree: pixels too); `App.OpenAsync` first. A filtered locator's message counts the nodes each filter step left |
+| `LOCATOR_AMBIGUOUS` | Two matches (hidden duplicate, repeated label) | A name, a container scope, `Filter(...)`, `First()`, or `Nth(i)`. In a filtered locator's message, change the step where the count jumps or drops to 0 |
+| `APP_NOT_OPEN` | A `Screen` call before `App.OpenAsync()` | Open the app first |
+| `ASSERTION_FAILED` | Wrong expectation, or the state settles later than 5 s; for `AssertAsync`, a false judgment | Compare with the actual text in the message; `timeout` on the matcher; rewrite the statement. Do not loosen it to pass |
+| `ASSERTION_INCONCLUSIVE` | The judge could not decide from what the screen shows | Reach the right screen first; make the statement concrete and visible. When the answer is in pixels (a chart, a canvas), pass `Vision = VisionMode.On` |
+| `MODEL_OUTPUT_INVALID` | An `ExtractAsync` or `AssertAsync` answer failed after one repair round | Simplify the type or question; pick a stronger model |
+| `ACTION_FAILED` | A locator action could not be done; read `InnerException` for `NOT_ACTIONABLE`, `ACTION_MAY_HAVE_COMMITTED`, or `OPERATION_TIMEOUT` | `Expect` the condition right before the action; close the overlay the message names |
+| `NODE_STALE` | The element left the page, or a locator now matches a second element, before any input was sent. The step looks again | Usually nothing; if it repeats, make the locator match one element |
+| `OPERATION_TIMEOUT` | A navigation or page read did not finish within `actionTimeout`; a page stuck in a script fails here. It is not retried | Look for a script that never ends or a request that never answers; raise `actionTimeout` only for a slow UI |
+| `ACTION_MAY_HAVE_COMMITTED` | An action timed out after its input may have reached the page. Never repeated | Check the page state before you retry by hand |
+| `EVALUATE_FAILED` | `Browser.EvaluateAsync` threw in the page, or the page replaced a built-in (such as `Map`) the engine needs | Fix the page code; do not replace built-ins the page shares with automation |
+| `STEP_TIMEOUT`, `STEP_BUDGET_EXHAUSTED` | Goal too big or ambiguous, or a slow provider | Split the goal, use on-screen wording, add vocabulary in `context`; raise `maxSteps`, `maxModelCalls`, `StepTimeout`, or `judgmentTimeout` |
+| `STEP_NO_CONCLUSION` | The agent used every model turn without calling `complete_step`. A failed verdict, not a budget stop | Split the goal or raise `maxModelCalls`; read the step's turns |
+| `CONTEXT_OVERFLOW` | The provider refused the request as too large | Lower `agents.<name>.maxObservationBytes`, split the goal, or use a larger-context model |
+| `MODEL_UNAVAILABLE` | No model is set and no replay finished the step (a model-less custom executor fails only `WaitForAsync` and `ExtractAsync`, unless it answers them itself as `E2E.Acp` does; `Explore` on one without `Extend` runs the built-in agent, which needs a model), or Copilot does not serve the model to the account (`model_not_supported`) | Set `agents.default.model`; for Copilot, pick an id the plan serves (`e2e models <login>`) |
+| `MODEL_PROVIDER_FAILED` | Network error, 408, 409, 429, or 5xx after up to 5 transport retries, or no answer in 120 s (not retried) (exit 3); 401 or a missing key; 400 "not scoped to a workspace" (an `sk-ant-usr-` key); `NOT_LOGGED_IN` or `LOGIN_REQUIRED`; a 4xx naming the model | Check the provider's status and quota, then run again; set the provider's variable (remove a stale `apiKeyEnv`); use a workspace key or `provider: copilot`; `e2e login <provider>`; pick an id from `e2e models <login>`. Never rewrite tests to get around it |
+| `MODEL_REFUSED` | The model refused the prompt (`content-filter`). Exit 1 | Rephrase the prompt or switch model |
+| `INVALID_CONFIG`, `INVALID_ARGUMENT` | Unknown key or bad value in `e2e.config.json`; a step argument failed validation | Fix what the message names |
+| `SECRET_UNAVAILABLE`, `AUTH_CREDENTIAL_UNAVAILABLE` | `Secrets.Get` named an undeclared secret, or `Credentials.User(name)` found no `E2E_USER_<NAME>_USERNAME` or `_PASSWORD`; or a provider returned less than 6 code points | Declare it under `secrets`, set both variables, or fix the provider |
+| `AUTHENTICATION_FAILED` | The agent concluded sign-in failed inside the app (test, exit 1). `AUTH_CREDENTIAL_INVALID` is the blocked counterpart: a configured credential the app rejects (exit 2) | Sign in by hand with the same account and fix the app or the account |
+| `SESSION_UNAVAILABLE`, `SESSION_CONTRACT`, `SESSION_MISMATCH`, `SESSION_EXPIRED`, `SESSION_INVALID` | A test restores a session no selected setup test saved, or a setup test saved one twice, undeclared, or not at all; the stored session does not match this run, target, engine, platform, or app; it is expired; or it failed authentication or is corrupt | Add or fix the `[E2ESetup]` test and run it with the tests that restore its sessions; do not change target, engine, or app between them (a session lasts one run); for `SESSION_INVALID` delete `.e2e/sessions/<run id>` |
+| `REPLAY_STALE` | `cache.strict` is on and a committed recording no longer replays, or the cache holds the step's recording under another key (the message names the file and what changed) | Re-run once in `read-write` mode without `cache.strict` to re-record, commit the changed entry, delete the old file once nothing replays it |
+| `AUTOMATION_UNSUPPORTED` | The step needs an action the agent's tools lack (a right-click on a device); blocked, exit 1 | Reach the result another way (a long press, a menu button), or run on a target that supports it |
+| `BROWSER_INSTALL_FAILED`, `ENVIRONMENT_UNAVAILABLE` ("is not installed for Playwright") | The first-run browser download failed (exit 3), or the launch found no executable | Allow network for the first run, or `e2e install <names>` (`--with-deps` on bare Linux); unset `E2E_SKIP_BROWSER_INSTALL` |
+| `INVALID_APP_URL`, `APP_UNREACHABLE` | `app.url` has userinfo, a query, a fragment, a non-http(s) scheme, or plain HTTP on a non-loopback host; or nothing answered at the URL | Use `https://` or a loopback host; start the app, point `targets[].app.url` at it, or give the target an `app.command` |
+| `POLICY_DENIED` | A non-http(s) URL (`file:`, `view-source:`, `data:`), a read of a secure field's text, value, or attributes, or `ToHaveScreenshotAsync` when the engine cannot prove every secure field was masked | http(s) or `about:blank` only; assert the outcome, not the value; for a screenshot use an engine that reports its masked regions |
+| `UNSUPPORTED_CAPABILITY`, `UNSUPPORTED_ARTIFACT` | A `Browser` member on the document engine, or an action the engine lacks; a `video` mode set on a target whose engine cannot record | Use `WebEngine` or drop the call; set `video` at the config root or in `E2E_VIDEO`, which skip such an engine |
+
+A failed fill of a `Secret` never shows the value: the message reads
+`[redacted]` and the Playwright error is dropped.
+
+A replay miss is not a failure: the step runs live and records again.
+`ActResult.Cache.Reason` says why: `no-entry`, `invalid-entry`,
+`target-not-found` (the control's role or name changed), `target-ambiguous`,
+`action-failed` or `action-uncertain` (the first recorded action threw, or may
+have reached the app; a later action hands off instead), `truncated` (the
+recording hit a limit: more than 50 actions, a typed value or URL over 4,096
+characters or one holding a registered secret, or a control with no usable
+description; split the step or pass the secret as a `Secret`), `wrong-context`
+(another origin, path, or query), or `end-mismatch` (every action ran, but the
+recorded route, a control that should have appeared or gone away, or a recorded
+state did not come back, the outcome was already on screen before the replay,
+or the replay raised an alert the recording never saw). Leftover data, a banner
+that comes and goes, or a regression causes it. `Cache.ReplayedActions`,
+`TotalActions`, and `Detail` (`at action 2 of 3, tap button "Apply": ...`) say
+where it stopped.
+
