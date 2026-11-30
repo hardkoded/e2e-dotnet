@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text;
-using E2E.Run;
 
 namespace E2E.Tests.StepSocket;
 
@@ -19,7 +18,7 @@ public sealed class AttachmentSocketMessagesTests
             "{\"action\":\"rest\"}\n"
         );
         var lines = new List<string>();
-        await E2E.Run.StepSocket.ReadSocketLinesAsync(socket, line =>
+        await global::E2E.StepSocket.ReadSocketLinesAsync(socket, line =>
         {
             lines.Add(line);
             return lines.Count < 2;

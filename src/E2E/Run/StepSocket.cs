@@ -6,7 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
-namespace E2E.Run;
+namespace E2E;
 
 /// <summary>
 /// Where a stepped run listens, the lock it holds while it claims that, and the file its output goes to (one per starting command).
