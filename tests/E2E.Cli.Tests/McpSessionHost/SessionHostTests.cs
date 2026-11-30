@@ -717,23 +717,97 @@ public sealed class SessionHostTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// Partial port of upstream's <c>catalogs and runs the project tools of a custom engine target, with only the verbs it declares</c>:
-    /// only its <c>open_session {path}</c> refusal, as the port has no custom-engine config.
+    /// Partial port of upstream's <c>catalogs and runs the project tools of a custom engine target, with only the verbs it declares</c>.
+    /// Not covered: the output of a command tool ends in a newline, so the three tool outputs are compared after <c>Trim()</c>; the target's platform is <c>android</c>, as the port drives no custom platform <c>kiosk</c>; <c>count_nodes</c> reads the screen through <c>getToolContext</c>, which a command tool of a JSON config cannot (it prints a fixed count).
     /// </summary>
     [Fact]
-    public async Task Partial_Refuses_an_open_session_path_on_an_engine_that_has_no_navigate()
+    public async Task Partial_Catalogs_and_runs_the_project_tools_of_a_custom_engine_target_with_only_the_verbs_it_declares()
     {
-        var fake = new FakeEngine { Also = EngineCapabilities.PinnedApp };
-        var host = Host(fake);
-        var refused = await Assert.ThrowsAsync<ConfigurationException>(() =>
+        var app = JsonSerializer.Serialize(Path.Combine(AppContext.BaseDirectory, "E2E.Tests.App.dll"));
+        var host = Host(
+            new FakeEngine
+            {
+                Device = true,
+                PlatformName = "android",
+                ButtonName = "Start order",
+            },
+            config: $$"""
+            { "targets": [{ "name": "kiosk", "platform": "android", "app": { "bundleId": "com.example.kiosk" } }],
+              "agents": { "default": { "tools": {
+                "seed_data": { "description": "Seed a tenant with demo data.", "mutates": true,
+                  "inputSchema": { "type": "object", "properties": { "tenant": { "type": "string" } }, "required": ["tenant"], "additionalProperties": false },
+                  "command": ["dotnet", {{app}}, "echo-input", "Seeded {tenant}."] },
+                "count_nodes": { "description": "Count the nodes on screen.", "mutates": false,
+                  "command": ["dotnet", {{app}}, "print", "0", "3 nodes"] },
+                "shake": { "description": "Shake the phone.", "mutates": true, "platforms": ["ios"],
+                  "command": ["dotnet", {{app}}, "print", "0", "shaken"] },
+                "kiosk_reset": { "description": "Reset the kiosk.", "mutates": true, "platforms": ["android"],
+                  "command": ["dotnet", {{app}}, "print", "0", "kiosk reset"] }
+              } } } }
+            """
+        );
+        var pathed = await Assert.ThrowsAsync<ConfigurationException>(() =>
             host.OpenAsync(new Mcp.OpenSessionOptions { Path = "/menu" })
         );
-        Assert.Equal("INVALID_ARGUMENT", refused.Code);
-        Assert.Contains("open_session: path opens a page", refused.Message, StringComparison.Ordinal);
+        Assert.True(pathed.Code == "INVALID_ARGUMENT", pathed.Message);
+        Assert.Contains("open_session: path opens a page", pathed.Message, StringComparison.Ordinal);
         Assert.False(host.IsOpen);
         var opened = await host.OpenAsync(new Mcp.OpenSessionOptions());
-        Assert.Contains("Session ", opened, StringComparison.Ordinal);
-        await host.CloseAsync("done");
+        var id = SessionId(opened);
+        Assert.Contains("platform android, engine android", opened, StringComparison.Ordinal);
+        Assert.Contains("- seed_data {tenant}: Seed a tenant with demo data.", opened, StringComparison.Ordinal);
+        Assert.Contains("- count_nodes: Count the nodes on screen. [read-only]", opened, StringComparison.Ordinal);
+        Assert.Contains(
+            "button \"Start order\"",
+            Text(await host.CallAsync(id, "observe", Json("{}"), CancellationToken.None)),
+            StringComparison.Ordinal
+        );
+        var names = ServedCli.CatalogNames(opened);
+        Assert.Contains("seed_data", names);
+        Assert.Contains("count_nodes", names);
+        Assert.Contains("kiosk_reset", names);
+        Assert.DoesNotContain("shake", names);
+        Assert.DoesNotContain("scroll", names);
+
+        var seeded = await host.CallAsync(id, "seed_data", Json("""{"tenant":"acme"}"""), CancellationToken.None);
+        Assert.NotEqual(true, seeded.IsError);
+        Assert.Equal("Seeded acme.", Text(seeded).Trim());
+        var counted = await host.CallAsync(id, "count_nodes", Json("{}"), CancellationToken.None);
+        Assert.NotEqual(true, counted.IsError);
+        Assert.Matches(new Regex(@"^\d+ nodes$", RegexOptions.None, TimeSpan.FromSeconds(5)), Text(counted).Trim());
+        var reset = await host.CallAsync(id, "kiosk_reset", Json("{}"), CancellationToken.None);
+        Assert.NotEqual(true, reset.IsError);
+        Assert.Equal("kiosk reset", Text(reset).Trim());
+        var foreign = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            host.CallAsync(id, "shake", Json("{}"), CancellationToken.None)
+        );
+        Assert.Equal("UNKNOWN_TOOL", foreign.Code);
+
+        var observed = Text(await host.CallAsync(id, "observe", Json("{}"), CancellationToken.None));
+        var node = Regex.Match(observed, @"#(\S+) button ""Start order""", RegexOptions.None, TimeSpan.FromSeconds(5));
+        Assert.True(node.Success, observed);
+        var tapped = Text(
+            await host.CallAsync(id, "tap", Json($$"""{"target":"{{node.Groups[1].Value}}"}"""), CancellationToken.None)
+        );
+        Assert.Contains($"Tapped #{node.Groups[1].Value}.", tapped, StringComparison.Ordinal);
+        Assert.Matches(
+            new Regex(
+                "Screen changes since revision|The screen did not change|No listed node changed",
+                RegexOptions.None,
+                TimeSpan.FromSeconds(5)
+            ),
+            tapped
+        );
+
+        // The fake declares no viewport swipe, so scroll is a verb this target lacks.
+        var scrolled = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            host.CallAsync(id, "scroll", Json("""{"direction":"down"}"""), CancellationToken.None)
+        );
+        Assert.Equal("UNSUPPORTED_CAPABILITY", scrolled.Code);
+        Assert.Contains("declares no such action", scrolled.Message, StringComparison.Ordinal);
+
+        var closed = await host.CloseAsync("done", id);
+        Assert.DoesNotContain("Cleanup:", closed, StringComparison.Ordinal);
     }
 
     /// <summary>.NET-only: no upstream <c>it</c> covers the refusal of <c>open_session {path}</c> on a target that declares no <c>app.url</c>.</summary>
