@@ -56,6 +56,14 @@ In all three, a pass or a skip records the verified steps, a failure evicts the 
 | Real-model tests | `[Category("RealModel")]` | `[Trait("TestCategory", "RealModel")]` | `[Category("RealModel")]` |
 | Skip them | `--filter "TestCategory!=RealModel"` | `--filter "TestCategory!=RealModel"` | `--treenode-filter "/*/*/*/*[Category!=RealModel]"` |
 
+## Serial groups
+
+e2e-dotnet has no `{ serial: true }` groups, and it does not need them. Your test framework runs each test, so it decides the order. For tests that must run in order or must not overlap, use the framework's own tools: `[Order]` and `[NonParallelizable]` in NUnit, collections in xUnit v3, `[NotInParallel]` and `[DependsOn]` in TUnit. A test that depends on another one's state should open its own session instead.
+
+## JUnit reports
+
+e2e-dotnet has no `junit` reporter, and it does not need one. Your test framework already writes the test results, so use its own logger or report: for example the `junit` logger of the [JunitXml.TestLogger](https://github.com/spekt/junit.testlogger) package with `dotnet test --logger "junit;LogFilePath=.e2e/junit.xml"`.
+
 ## Saved sessions
 
 Sign in once, then start other tests signed in. Mark the sign-in test with `[E2ESetup("title", Saves = ["admin"])]` and the tests that need it with `[E2ESession("admin")]`. The attribute and the rules are the same in all three. Only where the setup attribute goes differs: it replaces `[Test]` in NUnit, replaces `[Fact]` in xUnit v3, and goes beside `[Test]` in TUnit, which does not let a library define a test attribute.
