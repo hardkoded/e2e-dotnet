@@ -748,6 +748,62 @@ public sealed class E2EMcpTests : IClassFixture<E2EMcpTests.Served>
     }
 
     [Fact]
+    public async Task Reads_the_browser_option_of_a_session_opened_with_no_config_as_a_factory_call_of_a_provider_the_port_ships()
+    {
+        using var bare = new FixtureProject(new Dictionary<string, string>());
+        await using var other = await ServedCli.StartAsync(bare.Directory);
+
+        static Dictionary<string, object?> Engine(string package, string? platform, object? browser)
+        {
+            var options = new Dictionary<string, object?> { ["browser"] = browser };
+            if (platform is not null)
+            {
+                options["platform"] = platform;
+            }
+
+            return new() { ["package"] = package, ["options"] = options };
+        }
+
+        static Dictionary<string, object?> Call(string package, Dictionary<string, object?>? options = null) =>
+            new() { ["package"] = package, ["options"] = options };
+
+        var app = new Dictionary<string, object?> { ["url"] = _served.App.Url };
+
+        var unknown = await other.InvokeAsync(
+            "open_session",
+            new() { ["engine"] = Engine("@e2e-dev/web", null, Call("@e2e-dev/nowhere")), ["app"] = app }
+        );
+        Assert.True(unknown.IsError);
+        Assert.Contains("is not one of the port's browser providers: @e2e-dev/kernel, @e2e-dev/testmu", unknown.Text);
+
+        var options = await other.InvokeAsync(
+            "open_session",
+            new()
+            {
+                ["engine"] = Engine(
+                    "@e2e-dev/web",
+                    null,
+                    Call("@e2e-dev/kernel", new Dictionary<string, object?> { ["apiKey"] = "x" })
+                ),
+                ["app"] = app,
+            }
+        );
+        Assert.True(options.IsError);
+        Assert.Contains("browser options are not supported", options.Text);
+
+        var mobile = await other.InvokeAsync(
+            "open_session",
+            new()
+            {
+                ["engine"] = Engine("@e2e-dev/mobile", "ios", Call("@e2e-dev/kernel")),
+                ["app"] = new Dictionary<string, object?> { ["bundleId"] = "com.example.greeter" },
+            }
+        );
+        Assert.True(mobile.IsError);
+        Assert.Contains("only a web engine takes", mobile.Text);
+    }
+
+    [Fact]
     public async Task Kept_stdout_for_the_protocol_the_servers_diagnostics_landed_on_stderr()
     {
         await _served.InvokeAsync("tools");

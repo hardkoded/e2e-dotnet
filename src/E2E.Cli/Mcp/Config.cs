@@ -54,6 +54,14 @@ internal static class Config
         }
 
         var platform = PlatformOf(session.Engine);
+        if (BrowserProviderOf(session.Engine) is not null && platform is not "web")
+        {
+            throw new ConfigurationException(
+                "INVALID_ARGUMENT",
+                "open_session: engine option \"browser\" is a browser provider, which only a web engine takes"
+            );
+        }
+
         if (DeviceProviderOf(session.Engine) is not null && platform is not ("ios" or "android"))
         {
             throw new ConfigurationException(
@@ -76,27 +84,46 @@ internal static class Config
     /// option, <c>device: {package: "@e2e-dev/limrun"}</c>): <c>limrun</c> or <c>devflow</c>, or null when the engine names none. The port has no
     /// package loader, so only the providers it ships are known, and they take no options.
     /// </summary>
-    public static string? DeviceProviderOf(EngineRef engine)
+    public static string? DeviceProviderOf(EngineRef engine) =>
+        FactoryProviderOf(
+            engine,
+            "device",
+            new Dictionary<string, string> { ["@e2e-dev/limrun"] = "limrun", ["@e2e-dev/devflow"] = "devflow" }
+        );
+
+    /// <summary>
+    /// The hosted browser provider an engine's <c>options.browser</c> names (upstream's <c>browser: {package: "@e2e-dev/kernel"}</c>):
+    /// <c>kernel</c> or <c>testmu</c>, or null when the engine names none. The providers the port can build with no options are known;
+    /// Revyl needs an app and a URL, which an option-less call cannot give.
+    /// </summary>
+    public static string? BrowserProviderOf(EngineRef engine) =>
+        FactoryProviderOf(
+            engine,
+            "browser",
+            new Dictionary<string, string> { ["@e2e-dev/kernel"] = "kernel", ["@e2e-dev/testmu"] = "testmu" }
+        );
+
+    private static string? FactoryProviderOf(EngineRef engine, string option, Dictionary<string, string> known)
     {
         ArgumentNullException.ThrowIfNull(engine);
         if (
             engine.Options is not { ValueKind: JsonValueKind.Object } options
-            || !options.TryGetProperty("device", out var device)
+            || !options.TryGetProperty(option, out var call)
         )
         {
             return null;
         }
 
-        if (device.ValueKind != JsonValueKind.Object)
+        if (call.ValueKind != JsonValueKind.Object)
         {
             throw new ConfigurationException(
                 "INVALID_ARGUMENT",
-                "open_session: engine option \"device\" is a factory call such as {package: \"@e2e-dev/limrun\"}"
+                $"open_session: engine option \"{option}\" is a factory call such as {{package: \"{known.Keys.First()}\"}}"
             );
         }
 
         string? package = null;
-        foreach (var property in device.EnumerateObject())
+        foreach (var property in call.EnumerateObject())
         {
             switch (property.Name)
             {
@@ -110,7 +137,7 @@ internal static class Config
                     {
                         throw new ConfigurationException(
                             "INVALID_ARGUMENT",
-                            "open_session: device export is not supported; the port runs the default export"
+                            $"open_session: {option} export is not supported; the port runs the default export"
                         );
                     }
 
@@ -120,7 +147,7 @@ internal static class Config
                     {
                         throw new ConfigurationException(
                             "INVALID_ARGUMENT",
-                            "open_session: device options are not supported; the port's device providers take none"
+                            $"open_session: {option} options are not supported; the port's {option} providers take none"
                         );
                     }
 
@@ -128,22 +155,17 @@ internal static class Config
                 default:
                     throw new ConfigurationException(
                         "INVALID_ARGUMENT",
-                        "open_session: device is a factory call with only package, export, and options keys"
+                        $"open_session: {option} is a factory call with only package, export, and options keys"
                     );
             }
         }
 
-        return package switch
-        {
-            "@e2e-dev/limrun" => "limrun",
-            "@e2e-dev/devflow" => "devflow",
-            _ => throw new ConfigurationException(
+        return package is not null && known.TryGetValue(package, out var name)
+            ? name
+            : throw new ConfigurationException(
                 "INVALID_ARGUMENT",
-                "open_session: device \""
-                    + package
-                    + "\" is not one of the port's device providers: @e2e-dev/limrun, @e2e-dev/devflow"
-            ),
-        };
+                $"open_session: {option} \"{package}\" is not one of the port's {option} providers: {string.Join(", ", known.Keys)}"
+            );
     }
 
     private static string PlatformOf(EngineRef engine)
@@ -154,7 +176,7 @@ internal static class Config
         {
             foreach (var property in bag.EnumerateObject())
             {
-                if (property.Name == "device")
+                if (property.Name is "device" or "browser")
                 {
                     continue;
                 }
@@ -165,7 +187,7 @@ internal static class Config
                         "INVALID_ARGUMENT",
                         "open_session: engine option \""
                             + property.Name
-                            + "\" is not supported; the port takes only options.platform and options.device"
+                            + "\" is not supported; the port takes only options.platform, options.device, and options.browser"
                     );
                 }
 

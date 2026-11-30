@@ -18,7 +18,8 @@ internal static class TargetEngines
         bool? headless,
         Func<TargetConfig, IEngine>? mobile,
         Func<TargetConfig, IEngine>? windows = null,
-        Func<TargetConfig, IEngine>? macos = null
+        Func<TargetConfig, IEngine>? macos = null,
+        IBrowserProvider? browser = null
     )
     {
         ArgumentNullException.ThrowIfNull(target);
@@ -38,7 +39,7 @@ internal static class TargetEngines
 
         IEngine engine = target.Platform switch
         {
-            "web" => new WebEngine(headless),
+            "web" => new WebEngine(new WebEngineOptions { Headless = headless, Browser = browser }),
             "ios" or "android" => (
                 mobile
                 ?? throw new ConfigurationException(

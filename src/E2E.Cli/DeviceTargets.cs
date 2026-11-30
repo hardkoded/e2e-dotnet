@@ -14,7 +14,13 @@ namespace E2E.Cli;
 internal static class DeviceTargets
 {
     /// <summary>The environment variables whose values grant access to a hosted device service.</summary>
-    private static readonly string[] CredentialVariables = ["LIMRUN_API_KEY"];
+    private static readonly string[] CredentialVariables =
+    [
+        "LIMRUN_API_KEY",
+        "KERNEL_API_KEY",
+        "LT_ACCESS_KEY",
+        "TESTMU_ACCESS_KEY",
+    ];
 
     /// <summary>Builds the engine of <paramref name="target"/>. A hosted device is leased when the session opens, not here.</summary>
     public static MobileEngine Create(TargetConfig target) => Create(target, Environment.GetEnvironmentVariable);
