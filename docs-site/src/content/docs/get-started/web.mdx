@@ -184,7 +184,7 @@ await Screen.GetByRole("textbox", "Verification code").FillAsync(code);
 | --- | --- |
 | `ACTION_FAILED` | `WaitForPopupAsync`: no tab opened in time. A trigger that returned in time fails with `no tab opened within <n>ms; the trigger resolved after <m>ms`, or with `the tab the app opened did not load <url> within <n>ms` when a tab was still loading its first page. `ActivateAsync`: the tab has closed. |
 
-The agent sees tabs too. The result of the action that opened a tab says `The app opened a new tab (tab 2 of 2). The screen still shows tab 1; use switch_tab to see it.`, and while more than one tab is open every screen header names the tab (`tab 1 of 2`). See [Working with the browser](/features/browser/) for a recovery that keeps them.
+The agent sees tabs too. The result of the action that opened a tab says `The app opened a new tab (tab 2 of 2). The screen still shows tab 1; use switch_tab to see it.`, and while more than one tab is open every screen header names the tab (`tab 1 of 2`). See [Browser reference](/reference/web/) for a recovery that keeps them.
 
 ## Downloading files
 

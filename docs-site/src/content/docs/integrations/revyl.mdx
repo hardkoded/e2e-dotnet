@@ -131,7 +131,7 @@ A value out of range fails at construction with `INVALID_CONFIG`.
 
 ### Web limits
 
-- Every attempt, retries included, starts a new session, on the session's one browser context and its first tab. Each test pays for a session start, and the limits of a per-attempt lease apply (see [Browser](/features/browser/)).
+- Every attempt, retries included, starts a new session, on the session's one browser context and its first tab. Each test pays for a session start, and the limits of a per-attempt lease apply (see [Browser](/reference/web/)).
 - The web engine's `Viewport` must be `null`. Revyl refuses to resize the browser: `Browser.SetViewportAsync` fails at once, and a set engine `Viewport` leaves the attempt waiting until the test times out.
 - The CDP URL works once. A dropped connection is not reattached, and the attempt fails; a retry starts a new session.
 - An attempt that records video gets Revyl's own recording of the session as `video/recording.mp4`. Revyl publishes it only once the session ends, so stopping a recording ends the session.
