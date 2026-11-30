@@ -12,8 +12,16 @@ namespace E2E.Tests.ProviderKeyVariables;
 /// snippet lists. 'reads the variables from the docs' checks that list instead.
 /// </summary>
 [Collection(SharedSecretsCollection.Name)]
-public sealed class ProviderKeyVariablesTests
+public sealed class ProviderKeyVariablesTests : IDisposable
 {
+    public ProviderKeyVariablesTests() => SecretsSharedBySessionsInOneProcessTests.ClearShared();
+
+    public void Dispose()
+    {
+        SecretsSharedBySessionsInOneProcessTests.ClearShared();
+        GC.SuppressFinalize(this);
+    }
+
     /// <summary>Documented variables that hold no key the provider is sent: where to call, or which account.</summary>
     private static readonly string[] NotKeys =
     [

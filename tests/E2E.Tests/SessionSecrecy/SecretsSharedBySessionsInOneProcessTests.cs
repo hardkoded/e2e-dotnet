@@ -42,6 +42,9 @@ public sealed class SecretsSharedBySessionsInOneProcessTests : IDisposable
     internal static void ClearShared()
     {
         AppDomain.CurrentDomain.SetData(Brands.SharedSecretsBrand, null);
+
+        // The provider keys a test registered are process-wide too, and a ledger that holds one redacts downloads.
+        AppDomain.CurrentDomain.SetData("e2e.providerKeys.v1", null);
     }
 
     /// <summary>
