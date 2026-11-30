@@ -185,10 +185,17 @@ internal static partial class ExploreCommand
         using var run = config is null ? HostRun.Begin([]) : HostRun.Begin(() => config);
         var started = false;
         string? reportPath = null;
+
+        // The run events are the process's: only the end event of this command's own flow names its report (.NET-only).
+        var flow = new object();
+        CurrentFlow.Value = flow;
         using var listening = RunEvents.Subscribe(new RunEventSubscriber("list", runEvent =>
             {
                 started |= runEvent.Fact is RunStartedEvent;
-                if (runEvent.Fact is RunFinishedEvent { ReportPath: { } written })
+                if (
+                    runEvent.Fact is RunFinishedEvent { ReportPath: { } written }
+                    && ReferenceEquals(CurrentFlow.Value, flow)
+                )
                 {
                     reportPath = written;
                 }
@@ -294,6 +301,8 @@ internal static partial class ExploreCommand
 
     [GeneratedRegex(@"^E2E_USER_([A-Z0-9_]+)_USERNAME\z")]
     private static partial Regex UsernameVariable();
+
+    private static readonly AsyncLocal<object?> CurrentFlow = new();
 
     /// <summary>Records the run for telemetry: the report's own numbers; the run wrote a report even when it failed before its first step.</summary>
     private static void RecordRun(Telemetry? telemetry, string? reportPath, IReadOnlyList<string> given)
