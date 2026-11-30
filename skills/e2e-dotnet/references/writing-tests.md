@@ -743,7 +743,7 @@ UTF-8 or contains NUL bytes, or a session with no secret leaves it as served and
 trigger once and returns `count` files in start order, each its own artifact; a
 `count` below one is `INVALID_ARGUMENT`.
 
-Full reference: docs/api/E2E/Browser.md, docs/features/browser.md.
+Full reference: docs/api/E2E/Browser.md, docs/reference/web.mdx.
 
 ## Habits
 
