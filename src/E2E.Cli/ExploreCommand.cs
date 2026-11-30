@@ -319,6 +319,7 @@ internal static partial class ExploreCommand
         catch (Exception cause) when (cause is not OperationCanceledException)
         {
             // Telemetry never fails a command: a report that cannot be read is no event.
+            System.Diagnostics.Debug.WriteLine(cause.Message);
         }
     }
 

@@ -116,9 +116,10 @@ internal sealed class TelemetryHarness : IDisposable
             {
                 Directory.Delete(dir, recursive: true);
             }
-            catch (IOException)
+            catch (IOException cause)
             {
                 // A temporary directory that stays is the machine's to clean.
+                System.Diagnostics.Debug.WriteLine(cause.Message);
             }
         }
     }

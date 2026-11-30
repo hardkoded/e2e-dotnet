@@ -154,6 +154,7 @@ internal static class TelemetryEnvironment
         catch (Exception cause) when (cause is IOException or UnauthorizedAccessException)
         {
             // Fall through to the version the runtime reports.
+            System.Diagnostics.Debug.WriteLine(cause.Message);
         }
 
         return Environment.OSVersion.Version.ToString();

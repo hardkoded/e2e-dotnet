@@ -127,6 +127,7 @@ public static partial class Program
             catch (Exception cause) when (cause is not OperationCanceledException)
             {
                 // Telemetry never fails a command: the exit code is the command's.
+                System.Diagnostics.Debug.WriteLine(cause.Message);
             }
         }
 

@@ -100,6 +100,7 @@ internal static class AtomicWrite
             catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
             {
                 // The write may have failed before the temporary file existed, and the first failure is the one to report.
+                System.Diagnostics.Debug.WriteLine(cleanup.Message);
             }
 
             throw;
@@ -143,6 +144,7 @@ internal static class AtomicWrite
             catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
             {
                 // The write may have failed before the temporary file existed, and the first failure is the one to report.
+                System.Diagnostics.Debug.WriteLine(cleanup.Message);
             }
 
             throw;
