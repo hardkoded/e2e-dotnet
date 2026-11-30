@@ -116,6 +116,151 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
         Assert.False(host.IsOpen);
     }
 
+    [Fact]
+    public async Task Frees_an_unrelated_session_slot_while_another_app_is_still_stopping()
+    {
+        var host = Host(FreePort(), held: true);
+        var slow = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "fake" }));
+        var other = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "independent" }));
+        var closing = host.CloseAsync("done", slow);
+        try
+        {
+            await WaitForAsync(() => EventLines().Contains("app stopping"));
+            var closed = await host.CloseAsync("done", other).WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Contains($"Session {other} closed", closed, StringComparison.Ordinal);
+            var next = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "independent" }));
+            Assert.NotEmpty(next);
+            Assert.DoesNotContain("app stop", EventLines());
+            Assert.DoesNotContain("stop alpha", EventLines());
+        }
+        finally
+        {
+            Release();
+            await closing;
+        }
+    }
+
+    /// <summary>
+    /// Partial: upstream's test runs <c>e2e mcp</c> as a child process and closes its stdin; this closes the in-process host, which is
+    /// what a closed stdin does to it (<c>CloseAllAsync</c>; follow-up #2508).
+    /// </summary>
+    [Fact]
+    public async Task Partial_Stops_a_cancelled_app_start_before_releasing_its_services_on_server_shutdown()
+    {
+        var port = FreePort();
+        var host = Host(port, held: true, ready: false);
+        var opening = host.OpenAsync(new Mcp.OpenSessionOptions { Target = "fake" });
+        Task<string?>? closing = null;
+        try
+        {
+            await WaitForAsync(() => IsServing(port));
+            closing = host.CloseAllAsync("server shutdown");
+            await WaitForAsync(() => EventLines().Contains("app stopping"));
+        }
+        finally
+        {
+            Release();
+            if (closing is not null)
+            {
+                await closing;
+            }
+
+            await Task.WhenAny(opening);
+        }
+
+        Assert.Equal(
+            [
+                "start alpha",
+                "start beta",
+                "env",
+                $"app start {port} http://alpha.test",
+                "app stopping",
+                "app stop",
+                "stop beta",
+                "stop alpha",
+            ],
+            EventLines()
+        );
+    }
+
+    /// <summary>
+    /// Partial: upstream's test sends <c>notifications/cancelled</c> to <c>e2e mcp</c> as a child process; this cancels the token of
+    /// <c>OpenAsync</c>, which is what the server passes down for that notification (follow-up #2508).
+    /// </summary>
+    [Fact]
+    public async Task Partial_Frees_the_slot_when_a_queued_reopen_of_a_stopping_target_is_cancelled()
+    {
+        var port = FreePort();
+        var host = Host(port, held: true);
+        var slow = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "fake" }));
+        var closing = host.CloseAsync("done", slow);
+        try
+        {
+            await WaitForAsync(() => EventLines().Contains("app stopping"));
+            using var cancel = new CancellationTokenSource();
+            var queued = host.OpenAsync(new Mcp.OpenSessionOptions { Target = "fake" }, cancel.Token);
+            await WaitForAsync(() => EventLines().Count(line => line == "env") == 2);
+            await Task.Delay(100);
+            await cancel.CancelAsync();
+            var cancelled = await Assert.ThrowsAsync<E2EException>(() => queued);
+            Assert.Equal(EngineErrorCodes.Cancelled, cancelled.Code);
+            var other = SessionId(
+                await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "independent" }).WaitAsync(TimeSpan.FromSeconds(2))
+            );
+            Assert.NotEmpty(other);
+            Assert.DoesNotContain("app stop", EventLines());
+            Assert.DoesNotContain("stop alpha", EventLines());
+            await host.CloseAsync("done", other);
+        }
+        finally
+        {
+            Release();
+            await closing;
+        }
+
+        Assert.Equal(
+            [
+                "start alpha",
+                "start beta",
+                "env",
+                $"app start {port} http://alpha.test",
+                "app stopping",
+                "env",
+                "app stop",
+                "stop beta",
+                "stop alpha",
+            ],
+            EventLines()
+        );
+    }
+
+    /// <summary>Lets the held app finish stopping.</summary>
+    private void Release() => File.WriteAllText(Path.Combine(_dir, "release-stop"), "");
+
+    private static bool IsServing(int port)
+    {
+        try
+        {
+            using var client = new TcpClient();
+            client.Connect(IPAddress.Loopback, port);
+            return true;
+        }
+        catch (SocketException)
+        {
+            return false;
+        }
+    }
+
+    private async Task WaitForAsync(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < deadline, "timed out; events: " + string.Join(", ", EventLines()));
+            await Task.Delay(20);
+        }
+    }
+
     /// <summary>The id an opening text names.</summary>
     private static string SessionId(string opening) => SessionIdPattern().Match(opening).Groups[1].Value;
 
@@ -146,7 +291,7 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
     /// Upstream's <c>loggingConfig</c>: <c>alpha</c> and <c>beta</c> services and an app command that log to <c>events.log</c> in the project.
     /// <paramref name="failing"/> names a service that throws as it starts.
     /// </summary>
-    private E2EConfig LoggingConfig(int port, string? failing)
+    private E2EConfig LoggingConfig(int port, string? failing, bool held = false, bool ready = true)
     {
         var executable = Path.Combine(
             AppContext.BaseDirectory,
@@ -154,25 +299,30 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
         );
         var config = E2EConfig.Parse(
             $$"""
-            { "targets": [{ "name": "kiosk", "platform": "web", "app": { "url": "http://127.0.0.1:{{port}}",
+            { "targets": [{ "name": "{{(held ? "fake" : "kiosk")}}", "platform": "web", "app": { "url": "http://127.0.0.1:{{port}}",{{(ready ? "" : " \"readyUrl\": \"http://127.0.0.1:1/\",")}}
               "command": { "executable": {{JsonSerializer.Serialize(executable)}},
                 "args": {{JsonSerializer.Serialize(
                 new[]
                 {
-                    "serve-events",
+                    held ? "serve-events-hold" : "serve-events",
                     port.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     Path.Combine(_dir, "events.log"),
                 }
             )}},
-                "shutdownTimeout": 2000, "inheritEnv": ["DOTNET_ROOT"] } } }] }
+                {{(held ? "\"startupTimeout\": 60000, \"shutdownTimeout\": 15000" : "\"shutdownTimeout\": 2000")}}, "inheritEnv": ["DOTNET_ROOT"] } } }] }
             """,
             _dir,
             _ => null
         );
+        if (held)
+        {
+            config = config.WithTarget("independent", new FakeEngine());
+        }
+
         return config
             .WithService("alpha", Logged("alpha", failing))
             .WithService("beta", Logged("beta", failing))
-            .WithCommandEnv("kiosk", (services, _) =>
+            .WithCommandEnv(held ? "fake" : "kiosk", (services, _) =>
             {
                 Log("env");
                 return Task.FromResult<IReadOnlyDictionary<string, string?>>(
@@ -201,14 +351,14 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
     }
 
     /// <summary>A session host whose sessions load <see cref="LoggingConfig"/> fresh, as a config file loads.</summary>
-    private SessionHost Host(int port, string? failing = null)
+    private SessionHost Host(int port, string? failing = null, bool held = false, bool ready = true)
     {
         var fake = new FakeEngine();
         var host = new SessionHost(
             new SessionHostOptions
             {
                 LocateConfig = requested => Path.Combine(_dir, requested ?? "e2e.config.json"),
-                LoadConfig = path => Task.FromResult(LoggingConfig(port, failing)),
+                LoadConfig = path => Task.FromResult(LoggingConfig(port, failing, held, ready)),
                 LoadEngineConfig = _ => throw new InvalidOperationException("no engine sessions here"),
                 CreateEngine = (_, _) => fake,
                 Headed = false,
