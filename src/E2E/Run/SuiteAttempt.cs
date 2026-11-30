@@ -156,18 +156,10 @@ internal sealed class SuiteAttempt(SuiteAttemptContext context, ISuiteAttemptSes
         if (attempt is not null && notAwaited is not null)
         {
             await hookAbort.CancelAsync().ConfigureAwait(false);
-            try
-            {
-                await attempt
-                    .SettleAbandonedAsync()
-                    .WaitAsync(context.CleanupTimeout, CancellationToken.None)
-                    .ConfigureAwait(false);
-            }
-            catch (Exception ex)
-                when (ex is TimeoutException or OperationCanceledException or InvalidOperationException)
-            {
-                // The steps did not settle; the failure below is what the caller needs.
-            }
+            // Bounded by the cleanup timeout; whether the steps settled in time or failed, the failure below is what the caller needs.
+            var settled = attempt.SettleAbandonedAsync();
+            _ = settled.ContinueWith(static task => _ = task.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            _ = await Task.WhenAny(settled, Task.Delay(context.CleanupTimeout)).ConfigureAwait(false);
         }
 
         leave();
