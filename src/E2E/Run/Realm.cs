@@ -83,12 +83,7 @@ internal sealed class RealmManager(
     /// <paramref name="onTimeout"/> lets the caller cancel what it started. The hook owns the <c>expect.poll</c> calls it starts: one still running when it returns fails it
     /// with <c>STEP_NOT_AWAITED</c> and is cancelled, and one left by a hook that failed is cancelled beside that failure.
     /// </summary>
-    internal static async Task RunHookAsync(
-        string label,
-        Func<Task> run,
-        TimeSpan timeout,
-        Action? onTimeout = null
-    )
+    internal static async Task RunHookAsync(string label, Func<Task> run, TimeSpan timeout, Action? onTimeout = null)
     {
         ArgumentNullException.ThrowIfNull(run);
         var polls = new PollScope($"the {label}");

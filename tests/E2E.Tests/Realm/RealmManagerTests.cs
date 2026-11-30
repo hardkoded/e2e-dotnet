@@ -11,7 +11,12 @@ public sealed class RealmManagerTests
     public async Task Partial_Times_out_suite_hooks_against_their_budgets()
     {
         var target = new BuiltInTarget("web", "web", new Dictionary<string, string>());
-        var realms = new RealmManager(new WorkerFixturePool(target), target, TimeSpan.FromMilliseconds(20), TimeSpan.FromMilliseconds(20));
+        var realms = new RealmManager(
+            new WorkerFixturePool(target),
+            target,
+            TimeSpan.FromMilliseconds(20),
+            TimeSpan.FromMilliseconds(20)
+        );
         SuiteHook Sleeper(string kind) =>
             new()
             {
