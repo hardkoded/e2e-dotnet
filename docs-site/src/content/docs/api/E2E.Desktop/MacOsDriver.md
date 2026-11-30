@@ -1,0 +1,419 @@
+---
+title: "MacOsDriver"
+description: "The macOS accessibility driver of the desktop engine: accessibility, input, launch, and capture, called in process through P/Invoke into the system framework..."
+editUrl: false
+prev: false
+next: false
+sidebar:
+  label: "MacOsDriver"
+  hidden: true
+---
+
+<a id="E2E_Desktop_MacOsDriver"></a>
+
+Namespace: [E2E.Desktop](/api/E2E.Desktop/)
+
+
+```csharp
+public sealed class MacOsDriver : IDesktopDriver
+```
+
+
+The macOS accessibility driver of the desktop engine: accessibility, input, launch, and capture, called in process through
+P/Invoke into the system frameworks. Port of the `e2e-desktop-napi` crate (`lib.rs`), which upstream loads into Node
+through NAPI-RS. Every call that talks to another process runs on a pool thread, in an autorelease pool, and answers an
+`Envelope&lt;T&gt;` (`{ ok, data }` or `{ ok, error }`), never an exception, so the engine maps each failure onto
+its error contract. Constructing it on any other operating system throws [PlatformNotSupportedException](https://learn.microsoft.com/dotnet/api/system.platformnotsupportedexception).
+
+**Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+**Implements:** [IDesktopDriver](/api/E2E.Desktop/IDesktopDriver/)
+
+[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.Desktop/MacOs/MacOsDriver.cs)
+
+## Constructors
+
+<a id="E2E_Desktop_MacOsDriver__ctor_"></a>
+<a id="E2E_Desktop_MacOsDriver__ctor_System_String_"></a>
+
+### MacOsDriver(string?)
+
+
+```csharp
+public MacOsDriver(string? version = null)
+```
+
+
+Creates the driver. `version` is the version of the package it ships in, which the loader reads; the assembly's version by default.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `version` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+
+**Exceptions**
+
+| Type | Condition |
+| --- | --- |
+| [PlatformNotSupportedException](https://learn.microsoft.com/dotnet/api/system.platformnotsupportedexception) | This is not macOS: the driver is built for nothing else. |
+
+## Properties
+
+<a id="E2E_Desktop_MacOsDriver_Version_"></a>
+<a id="E2E_Desktop_MacOsDriver_Version"></a>
+
+### Version
+
+
+```csharp
+public string Version { get; }
+```
+
+
+The version the driver came from.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+## Methods
+
+<a id="E2E_Desktop_MacOsDriver_ActAsync_"></a>
+<a id="E2E_Desktop_MacOsDriver_ActAsync_E2E_Desktop_ActRequest_"></a>
+
+### ActAsync(ActRequest)
+
+
+```csharp
+public Task<Envelope<Nothing>> ActAsync(ActRequest request)
+```
+
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `request` | [ActRequest](/api/E2E.Desktop/ActRequest/) |  |
+
+**Returns:** [Task&lt;Envelope&lt;Nothing&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Desktop_MacOsDriver_CancelInput_"></a>
+<a id="E2E_Desktop_MacOsDriver_CancelInput_System_UInt32_"></a>
+
+### CancelInput(uint)
+
+
+```csharp
+public void CancelInput(uint inputId)
+```
+
+
+Stops the action given `inputId`: it sends no input from then on.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `inputId` | [uint](https://learn.microsoft.com/dotnet/api/system.uint32) |  |
+
+<a id="E2E_Desktop_MacOsDriver_CheckComboAsync_"></a>
+<a id="E2E_Desktop_MacOsDriver_CheckComboAsync_System_String_"></a>
+
+### CheckComboAsync(string)
+
+
+```csharp
+public Task<Envelope<Nothing>> CheckComboAsync(string combo)
+```
+
+
+Fails as [PressAsync(PressRequest)](/api/E2E.Desktop/IDesktopDriver/#E2E_Desktop_IDesktopDriver_PressAsync_E2E_Desktop_PressRequest_) would for a combo this Mac's keyboard layout cannot type, and sends nothing.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `combo` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+
+**Returns:** [Task&lt;Envelope&lt;Nothing&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Desktop_MacOsDriver_CloseWindowAsync_"></a>
+<a id="E2E_Desktop_MacOsDriver_CloseWindowAsync_System_Int32_System_String_System_Nullable_System_UInt32__System_Nullable_System_Int32__"></a>
+
+### CloseWindowAsync(int, string, uint?, int?)
+
+
+```csharp
+public Task<Envelope<Nothing>> CloseWindowAsync(int pid, string windowId, uint? inputId = null, int? timeoutMs = null)
+```
+
+
+Closes a window as its close button does, and answers once it left the app's windows. `inputId` names the call, so [CancelInput(uint)](/api/E2E.Desktop/IDesktopDriver/#E2E_Desktop_IDesktopDriver_CancelInput_System_UInt32_) stops it before the button is pressed.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `pid` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
+| `windowId` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `inputId` | [uint?](https://learn.microsoft.com/dotnet/api/system.uint32) |  |
+| `timeoutMs` | [int?](https://learn.microsoft.com/dotnet/api/system.int32) |  |
+
+**Returns:** [Task&lt;Envelope&lt;Nothing&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+Closes a window as its close button does. `inputId` names it, so [CancelInput(uint)](#E2E_Desktop_MacOsDriver_CancelInput_System_UInt32_) stops it before the button is pressed.
+
+<a id="E2E_Desktop_MacOsDriver_FocusWindowAsync_"></a>
+<a id="E2E_Desktop_MacOsDriver_FocusWindowAsync_System_Int32_System_String_System_Nullable_System_UInt32__System_Nullable_System_Int32__"></a>
+
+### FocusWindowAsync(int, string, uint?, int?)
+
+
+```csharp
+public Task<Envelope<Nothing>> FocusWindowAsync(int pid, string windowId, uint? inputId = null, int? timeoutMs = null)
+```
+
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `pid` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
+| `windowId` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `inputId` | [uint?](https://learn.microsoft.com/dotnet/api/system.uint32) |  |
+| `timeoutMs` | [int?](https://learn.microsoft.com/dotnet/api/system.int32) |  |
+
+**Returns:** [Task&lt;Envelope&lt;Nothing&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+Brings a window and its app forward. `inputId` names it, so [CancelInput(uint)](#E2E_Desktop_MacOsDriver_CancelInput_System_UInt32_) stops it before it changes the focus.
+
+<a id="E2E_Desktop_MacOsDriver_ForgetProcess_"></a>
+<a id="E2E_Desktop_MacOsDriver_ForgetProcess_System_Int32_"></a>
+
+### ForgetProcess(int)
+
+
+```csharp
+public void ForgetProcess(int pid)
+```
+
+
+Drops the refs of a process that quit.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `pid` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
+
+<a id="E2E_Desktop_MacOsDriver_InputId_"></a>
+<a id="E2E_Desktop_MacOsDriver_InputId"></a>
+
+### InputId()
+
+
+```csharp
+public uint InputId()
+```
+
+
+A fresh id for one call's input, unique across every worker thread of the process.
+
+**Returns:** [uint](https://learn.microsoft.com/dotnet/api/system.uint32)
+
+Unique across every worker of the process, which share the driver's cancel marks.
+
+<a id="E2E_Desktop_MacOsDriver_LaunchAsync_"></a>
+<a id="E2E_Desktop_MacOsDriver_LaunchAsync_E2E_Desktop_LaunchRequest_"></a>
+
+### LaunchAsync(LaunchRequest)
+
+
+```csharp
+public Task<Envelope<Launched>> LaunchAsync(LaunchRequest request)
+```
+
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `request` | [LaunchRequest](/api/E2E.Desktop/LaunchRequest/) |  |
+
+**Returns:** [Task&lt;Envelope&lt;Launched&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Desktop_MacOsDriver_ListWindowsAsync_"></a>
+<a id="E2E_Desktop_MacOsDriver_ListWindowsAsync_System_Int32_"></a>
+
+### ListWindowsAsync(int)
+
+
+```csharp
+public Task<Envelope<IReadOnlyList<RawWindow>>> ListWindowsAsync(int pid)
+```
+
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `pid` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
+
+**Returns:** [Task&lt;Envelope&lt;IReadOnlyList&lt;RawWindow&gt;&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Desktop_MacOsDriver_PointerAsync_"></a>
+<a id="E2E_Desktop_MacOsDriver_PointerAsync_System_Double_System_Double_System_String_System_Nullable_System_UInt32__System_Nullable_System_Int32__E2E_Desktop_PointerTarget_"></a>
+
+### PointerAsync(double, double, string, uint?, int?, PointerTarget?)
+
+
+```csharp
+public Task<Envelope<Nothing>> PointerAsync(double x, double y, string kind, uint? inputId = null, int? timeoutMs = null, PointerTarget? target = null)
+```
+
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `x` | [double](https://learn.microsoft.com/dotnet/api/system.double) |  |
+| `y` | [double](https://learn.microsoft.com/dotnet/api/system.double) |  |
+| `kind` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `inputId` | [uint?](https://learn.microsoft.com/dotnet/api/system.uint32) |  |
+| `timeoutMs` | [int?](https://learn.microsoft.com/dotnet/api/system.int32) |  |
+| `target` | [PointerTarget](/api/E2E.Desktop/PointerTarget/) |  |
+
+**Returns:** [Task&lt;Envelope&lt;Nothing&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+Physical pointer input at a point on screen: `tap`, `doubleTap`, `secondaryTap`, or `hover`. With a target, no
+click goes once another window, a new sheet, or another app took the focus from that window.
+
+<a id="E2E_Desktop_MacOsDriver_PressAsync_"></a>
+<a id="E2E_Desktop_MacOsDriver_PressAsync_E2E_Desktop_PressRequest_"></a>
+
+### PressAsync(PressRequest)
+
+
+```csharp
+public Task<Envelope<Nothing>> PressAsync(PressRequest request)
+```
+
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `request` | [PressRequest](/api/E2E.Desktop/PressRequest/) |  |
+
+**Returns:** [Task&lt;Envelope&lt;Nothing&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Desktop_MacOsDriver_ProcessStarted_"></a>
+<a id="E2E_Desktop_MacOsDriver_ProcessStarted_System_Int32_"></a>
+
+### ProcessStarted(int)
+
+
+```csharp
+public long? ProcessStarted(int pid)
+```
+
+
+When a process started, in microseconds since the epoch; null when it is not running.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `pid` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
+
+**Returns:** [long?](https://learn.microsoft.com/dotnet/api/system.int64)
+
+<a id="E2E_Desktop_MacOsDriver_ProcessesCarryingAsync_"></a>
+<a id="E2E_Desktop_MacOsDriver_ProcessesCarryingAsync_System_String_"></a>
+
+### ProcessesCarryingAsync(string)
+
+
+```csharp
+public Task<IReadOnlyList<int>?> ProcessesCarryingAsync(string token)
+```
+
+
+Every process that carries the launch `token`, in its environment or its arguments; null when the processes cannot be listed.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `token` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+
+**Returns:** [Task&lt;IReadOnlyList&lt;int&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+It reads every process, which takes tens of milliseconds, so it runs on a pool thread.
+
+<a id="E2E_Desktop_MacOsDriver_ScreenLocked_"></a>
+<a id="E2E_Desktop_MacOsDriver_ScreenLocked"></a>
+
+### ScreenLocked()
+
+
+```csharp
+public bool? ScreenLocked()
+```
+
+
+Whether the screen is locked; null when that cannot be told.
+
+**Returns:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+<a id="E2E_Desktop_MacOsDriver_ScreenshotAsync_"></a>
+<a id="E2E_Desktop_MacOsDriver_ScreenshotAsync_E2E_Desktop_ScreenshotRequest_"></a>
+
+### ScreenshotAsync(ScreenshotRequest)
+
+
+```csharp
+public Task<Envelope<ScreenshotResult>> ScreenshotAsync(ScreenshotRequest request)
+```
+
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `request` | [ScreenshotRequest](/api/E2E.Desktop/ScreenshotRequest/) |  |
+
+**Returns:** [Task&lt;Envelope&lt;ScreenshotResult&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Desktop_MacOsDriver_SnapshotAsync_"></a>
+<a id="E2E_Desktop_MacOsDriver_SnapshotAsync_E2E_Desktop_SnapshotRequest_"></a>
+
+### SnapshotAsync(SnapshotRequest)
+
+
+```csharp
+public Task<Envelope<RawSnapshot>> SnapshotAsync(SnapshotRequest request)
+```
+
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `request` | [SnapshotRequest](/api/E2E.Desktop/SnapshotRequest/) |  |
+
+**Returns:** [Task&lt;Envelope&lt;RawSnapshot&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Desktop_MacOsDriver_Status_"></a>
+<a id="E2E_Desktop_MacOsDriver_Status"></a>
+
+### Status()
+
+
+```csharp
+public DriverStatus Status()
+```
+
+
+**Returns:** [DriverStatus](/api/E2E.Desktop/DriverStatus/)
+
+The permissions this process holds.

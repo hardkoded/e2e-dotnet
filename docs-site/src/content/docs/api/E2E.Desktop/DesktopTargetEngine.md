@@ -1,0 +1,57 @@
+---
+title: "DesktopTargetEngine"
+description: "Builds the DesktopEngine of a macos config target, for e2e explore and e2e mcp. There is no upstream counterpart: upstream's config holds a live engine handl..."
+editUrl: false
+prev: false
+next: false
+sidebar:
+  label: "DesktopTargetEngine"
+  hidden: true
+---
+
+<a id="E2E_Desktop_DesktopTargetEngine"></a>
+
+Namespace: [E2E.Desktop](/api/E2E.Desktop/)
+
+
+```csharp
+public static class DesktopTargetEngine
+```
+
+
+Builds the [DesktopEngine](/api/E2E.Desktop/DesktopEngine/) of a `macos` config target, for `e2e explore` and `e2e mcp`. There is no upstream
+counterpart: upstream's config holds a live engine handle (`desktop()`), and the port's `e2e.config.json` names a platform. The
+target's `app.bundleId` and `app.appPath` reach the engine when a session starts, as for any pinned-app target.
+
+**Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.Desktop/DesktopTargetEngine.cs)
+
+## Methods
+
+<a id="E2E_Desktop_DesktopTargetEngine_Create_"></a>
+<a id="E2E_Desktop_DesktopTargetEngine_Create_E2E_TargetConfig_"></a>
+
+### Create(TargetConfig)
+
+
+```csharp
+public static DesktopEngine Create(TargetConfig target)
+```
+
+
+Builds the engine of `target`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `target` | [TargetConfig](/api/E2E/TargetConfig/) |  |
+
+**Returns:** [DesktopEngine](/api/E2E.Desktop/DesktopEngine/)
+
+**Exceptions**
+
+| Type | Condition |
+| --- | --- |
+| [ConfigurationException](/api/E2E/ConfigurationException/) | `INVALID_CONFIG`: the platform is not `macos`, or the app is missing. |
