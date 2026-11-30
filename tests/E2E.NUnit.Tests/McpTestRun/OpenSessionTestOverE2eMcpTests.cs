@@ -111,6 +111,7 @@ public sealed class OpenSessionTestOverE2eMcpTests
                     "To run the fixed test from the start, close_session, then open_session {test: \"" + name + "\"}."
                 )
             );
+            Assert.That(opened, Does.Match(@"\n\nScreen: revision b\d+, path /[^,]*, \d+ nodes, not listed\."));
 
             // The session goes on as a session from the failure.
             var id = SessionId(opened);
