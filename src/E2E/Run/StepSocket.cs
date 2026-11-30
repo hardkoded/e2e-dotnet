@@ -27,22 +27,29 @@ internal static class StepSocket
     public static StepAddress StepAddressFor(string cwd)
     {
         ArgumentNullException.ThrowIfNull(cwd);
-        var id = Convert
-            .ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(cwd))))
-            .ToLowerInvariant()[..16];
+        var id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(cwd)))).ToLowerInvariant()[
+            ..16
+        ];
         var posix = !OperatingSystem.IsWindows();
         var uid = posix ? GetUid() : null;
         var dir = Path.Combine(Path.GetTempPath(), uid is null ? "e2e-step" : $"e2e-step-{uid}");
         if (posix)
         {
-            Directory.CreateDirectory(
-                dir,
-                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
-            );
+            Directory.CreateDirectory(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             var info = new DirectoryInfo(dir);
             if (
                 info.LinkTarget is not null
-                || (info.UnixFileMode & (UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute)) != 0
+                || (
+                    info.UnixFileMode
+                    & (
+                        UnixFileMode.GroupRead
+                        | UnixFileMode.GroupWrite
+                        | UnixFileMode.GroupExecute
+                        | UnixFileMode.OtherRead
+                        | UnixFileMode.OtherWrite
+                        | UnixFileMode.OtherExecute
+                    )
+                ) != 0
             )
             {
                 throw new InvalidOperationException(
@@ -73,7 +80,8 @@ internal static class StepSocket
             using var doc = JsonDocument.Parse(line);
             return read(doc.RootElement);
         }
-        catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
+        catch (Exception e)
+            when (e is JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
         {
             return null;
         }

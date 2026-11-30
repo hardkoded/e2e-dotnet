@@ -19,14 +19,11 @@ public sealed class AttachmentSocketMessagesTests
             "{\"action\":\"rest\"}\n"
         );
         var lines = new List<string>();
-        await E2E.Run.StepSocket.ReadSocketLinesAsync(
-            socket,
-            line =>
-            {
-                lines.Add(line);
-                return lines.Count < 2;
-            }
-        );
+        await E2E.Run.StepSocket.ReadSocketLinesAsync(socket, line =>
+        {
+            lines.Add(line);
+            return lines.Count < 2;
+        });
         Assert.Equal(["{\"type\":\"detach\"}", "{\"action\":\"next\"}"], lines);
     }
 
