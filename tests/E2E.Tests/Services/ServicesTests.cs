@@ -83,12 +83,20 @@ public sealed class ServicesTests
         var port = AppProgram.FreePort();
         var target = (string name) =>
             $$"""
-            { "name": "{{name}}", "app": { "url": "http://127.0.0.1:{{port}}",
-              "command": { "executable": {{JsonSerializer.Serialize(AppProgram.Executable)}},
-                "args": {{JsonSerializer.Serialize(new[] { "serve-env", port.ToString(System.Globalization.CultureInfo.InvariantCulture), log, "ALPHA_URL" })}},
-                "startupTimeout": 20000, "shutdownTimeout": 2000,
-                "inheritEnv": ["DOTNET_ROOT"] } } }
-            """;
+                { "name": "{{name}}", "app": { "url": "http://127.0.0.1:{{port}}",
+                  "command": { "executable": {{JsonSerializer.Serialize(AppProgram.Executable)}},
+                    "args": {{JsonSerializer.Serialize(
+                    new[]
+                    {
+                        "serve-env",
+                        port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        log,
+                        "ALPHA_URL",
+                    }
+                )}},
+                    "startupTimeout": 20000, "shutdownTimeout": 2000,
+                    "inheritEnv": ["DOTNET_ROOT"] } } }
+                """;
         var calls = 0;
         CommandEnv shared = (_, _) =>
         {
@@ -101,7 +109,12 @@ public sealed class ServicesTests
             .Parse("{ \"targets\": [" + target("a") + "," + target("b") + "] }", dir, _ => null)
             .WithCommandEnv("a", shared)
             .WithCommandEnv("b", shared);
-        var (first, firstHold) = await E2E.RunApps.AcquireAsync(config, config.Targets[0], null, CancellationToken.None);
+        var (first, firstHold) = await E2E.RunApps.AcquireAsync(
+            config,
+            config.Targets[0],
+            null,
+            CancellationToken.None
+        );
         try
         {
             var (second, secondHold) = await E2E.RunApps.AcquireAsync(

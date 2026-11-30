@@ -54,7 +54,10 @@ internal static class CommandEnvs
         {
             var remaining = timeout - Stopwatch.GetElapsedTime(call.StartedAt);
             var wait = remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
-            if (await Task.WhenAny(call.Result, Task.Delay(wait, cancellationToken)).ConfigureAwait(false) != call.Result)
+            if (
+                await Task.WhenAny(call.Result, Task.Delay(wait, cancellationToken)).ConfigureAwait(false)
+                != call.Result
+            )
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 throw Unreachable(label, timeout);
