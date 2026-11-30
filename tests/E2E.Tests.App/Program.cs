@@ -59,6 +59,9 @@ switch (args[0])
         return await Serve(int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture), false);
     case "serve-graceful":
         return await ServeGraceful(int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture), args[2]);
+    case "serve-events":
+        // Upstream's services.test.ts SERVER: appends "app start <PORT> <ALPHA_URL>" to the file args[2], "app stop" when it is stopped, and serves on args[1].
+        return await ServeEvents(int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture), args[2]);
     case "serve-hold":
         return await ServeHold(int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture));
     case "serve-receipt":
@@ -180,6 +183,25 @@ static async Task<int> ServeGraceful(int port, string finished)
         context.Cancel = true;
         Thread.Sleep(50);
         File.WriteAllText(finished, "finished");
+        Environment.Exit(0);
+    });
+    return await Serve(port, false);
+}
+
+static async Task<int> ServeEvents(int port, string events)
+{
+    File.AppendAllText(
+        events,
+        "app start "
+            + Environment.GetEnvironmentVariable("PORT")
+            + " "
+            + Environment.GetEnvironmentVariable("ALPHA_URL")
+            + "\n"
+    );
+    using var registration = PosixSignalRegistration.Create(PosixSignal.SIGTERM, context =>
+    {
+        context.Cancel = true;
+        File.AppendAllText(events, "app stop\n");
         Environment.Exit(0);
     });
     return await Serve(port, false);

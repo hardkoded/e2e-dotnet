@@ -213,15 +213,18 @@ internal sealed class RunServices : IAppProcesses
             }
 
             throw timedOut
-                ? new EngineException(
-                    "SERVICE_START_FAILED",
-                    "service \"" + name + "\" didn't yield within " + Seconds(limit) + " seconds"
-                )
+                ? DidNotYield(name, limit)
                 : new EngineException("SERVICE_START_FAILED", "service \"" + name + "\" was cancelled while starting");
         }
 
         if (!await first.ConfigureAwait(false))
         {
+            // A service that ends when its signal aborts can finish before the abort is seen: the timeout is still the reason, as upstream's abort reason is.
+            if (timedOut && !signal.IsCancellationRequested)
+            {
+                throw DidNotYield(name, limit);
+            }
+
             throw new EngineException(
                 "SERVICE_START_FAILED",
                 "service \""
@@ -236,6 +239,9 @@ internal sealed class RunServices : IAppProcesses
                 "service \"" + name + "\" yielded null. Yield an object, like new { Url = url }"
             );
     }
+
+    private static EngineException DidNotYield(string name, TimeSpan limit) =>
+        new("SERVICE_START_FAILED", "service \"" + name + "\" didn't yield within " + Seconds(limit) + " seconds");
 
     // Resumes one service's iterator after its yield, so the code there runs, and waits for it to finish within the service's shutdown timeout
     // (upstream's `stopService`).

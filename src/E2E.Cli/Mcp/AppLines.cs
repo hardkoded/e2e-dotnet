@@ -19,9 +19,10 @@ internal static class AppLines
     /// <paramref name="app"/> is the target's app as the session resolved it, and <paramref name="launchesPinnedApp"/> whether the session itself
     /// launches the app a device target pins (upstream reads it from the target).
     /// </summary>
-    public static List<string> For(ResolvedApp app, bool launchesPinnedApp)
+    public static List<string> For(ResolvedApp app, bool launchesPinnedApp, IReadOnlyCollection<string> services)
     {
         ArgumentNullException.ThrowIfNull(app);
+        ArgumentNullException.ThrowIfNull(services);
         var lines = new List<string>();
         if (app.Base is { } appBase)
         {
@@ -34,10 +35,16 @@ internal static class AppLines
             lines.Add($"App: {pinned}, launched fresh.");
         }
 
+        if (services.Count > 0)
+        {
+            lines.Add($"Services: {string.Join(", ", services)}. Every session open on this config file shares them.");
+        }
+
         if (app.Command is { } command && app.ReadyUrl is { } readyUrl)
         {
+            var outside = services.Count > 0 ? "" : "; a database or other service the app uses runs outside e2e";
             lines.Add(
-                $"Process: {DescribeCommand(command, readyUrl)} e2e starts no other app process for this session; a database or other service the app uses runs outside e2e."
+                $"Process: {DescribeCommand(command, readyUrl)} e2e starts no other app process for this session{outside}."
             );
         }
         else if (app.Base is not null)

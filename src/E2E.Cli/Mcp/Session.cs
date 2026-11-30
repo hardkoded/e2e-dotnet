@@ -965,7 +965,9 @@ internal sealed class SessionHost : IDisposable
                 + "; "
                 + live.Origin,
         };
-        lines.AddRange(AppLines.For(app, TargetEngines.LaunchesPinnedApp(target, live.Engine)));
+        lines.AddRange(
+            AppLines.For(app, TargetEngines.LaunchesPinnedApp(target, live.Engine), [.. config.Services.Keys])
+        );
 
         if (config.Credentials.Count > 0)
         {
