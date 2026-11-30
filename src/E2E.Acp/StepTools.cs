@@ -262,7 +262,7 @@ internal static class StepTools
     /// (<c>provider-keys.ts</c>).
     /// </summary>
     internal static string Redact(StepExecutorContext context, string text) =>
-        Secrecy.RedactProviderKeys(context.Host?.Scope.Redactor.Redact(text) ?? text);
+        ProviderKeys.RedactStepText(context, text);
 
     private static ActiveStep Current(StepSlot slot, string name)
     {

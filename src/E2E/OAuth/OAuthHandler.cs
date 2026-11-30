@@ -138,7 +138,18 @@ public sealed class OAuthHandler : DelegatingHandler
             );
 
         // What this process renewed wins over a source that could not keep it.
-        return _shared.Renewed.TryGetValue(_provider.Id, out var renewed) ? renewed : stored;
+        return Known(_shared.Renewed.TryGetValue(_provider.Id, out var renewed) ? renewed : stored);
+    }
+
+    /// <summary>
+    /// <paramref name="credentials"/>, once the run redacts them like a provider key: before a token is sent anywhere, to the vendor's API or
+    /// its token endpoint, an answer that quotes it back is covered. Upstream's <c>known</c>.
+    /// </summary>
+    private OAuthCredentials Known(OAuthCredentials credentials)
+    {
+        Secrecy.RegisterProviderKey(_provider.Id + ".access-token", credentials.Access);
+        Secrecy.RegisterProviderKey(_provider.Id + ".refresh-token", credentials.Refresh);
+        return credentials;
     }
 
     private Task<OAuthCredentials> RefreshAsync(OAuthCredentials stale, CancellationToken cancellationToken)
@@ -186,7 +197,9 @@ public sealed class OAuthHandler : DelegatingHandler
                     try
                     {
                         // No deadline: the vendor may rotate the token before a late answer, and dropping that answer loses the login.
-                        var renewed = await _provider.RefreshAsync(latest, cancellationToken).ConfigureAwait(false);
+                        var renewed = Known(
+                            await _provider.RefreshAsync(latest, cancellationToken).ConfigureAwait(false)
+                        );
                         await PersistAsync(latest, renewed, cancellationToken).ConfigureAwait(false);
                         return new RefreshOutcome(renewed, null, null);
                     }

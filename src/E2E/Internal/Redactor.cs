@@ -63,7 +63,12 @@ internal sealed class Redactor
     private readonly int _maxMarkerLength;
     private readonly bool _spansLines;
 
-    private Redactor(IEnumerable<(string Marker, string Value)> values)
+    private readonly bool[] _wholeOnly = [];
+
+    private Redactor(
+        IEnumerable<(string Marker, string Value)> values,
+        IReadOnlyCollection<(string Marker, string Value)>? wholeOnly = null
+    )
     {
         var entries = values
             .Where(entry => entry.Value.Length > 0)
@@ -97,10 +102,13 @@ internal sealed class Redactor
             )
         );
         _leadingForms = new string[entries.Count][];
+        _wholeOnly = [.. entries.Select(entry => wholeOnly?.Contains(entry) == true)];
         for (var index = 0; index < entries.Count; index++)
         {
             var key = new string(ReadingKey(entries[index].Value).Span);
-            for (var start = 0; start + FragmentLength <= key.Length; start++)
+
+            // A provider key shares its prefix with every key of its kind (sk-proj-), so only the whole of one is a match.
+            for (var start = 0; !_wholeOnly[index] && start + FragmentLength <= key.Length; start++)
             {
                 _fragments.TryAdd(key.Substring(start, FragmentLength), index);
             }
@@ -126,6 +134,23 @@ internal sealed class Redactor
     internal static Redactor For(IEnumerable<(string Name, string Value)> values)
     {
         return new Redactor(values.Select(value => (Marker(value.Name), value.Value)));
+    }
+
+    /// <summary>
+    /// A redactor over <paramref name="values"/> and, beside them, <paramref name="providerKeys"/>, which match whole only: no fragment of
+    /// one is a match, and a cut one needs half of it and at least twice <see cref="FragmentLength"/> characters. Upstream's
+    /// <c>compile(values, wholeOnly)</c>. A key is listed after the values, so where it is also one of them, that one's name wins.
+    /// </summary>
+    internal static Redactor For(
+        IEnumerable<(string Name, string Value)> values,
+        IReadOnlyCollection<(string Name, string Value)> providerKeys
+    )
+    {
+        var own = values.Select(value => (Marker(value.Name), value.Value)).Distinct().ToList();
+
+        // A key that is also a value of the run stays that value: named by the run, and matched in part.
+        var keys = providerKeys.Select(entry => (Marker(entry.Name), entry.Value)).Except(own).ToList();
+        return new Redactor(own.Concat(keys), keys);
     }
 
     /// <summary>A redactor for one value whose name is not known, as an engine sees a sensitive fill.</summary>
@@ -173,7 +198,7 @@ internal sealed class Redactor
         {
             foreach (var form in _leadingForms[index])
             {
-                var length = LeadingPartAtEnd(reading.Span, form, Math.Min(FragmentLength, (form.Length + 1) / 2));
+                var length = LeadingPartAtEnd(reading.Span, form, CutMinimum(form, _wholeOnly[index]));
                 if (length > cut)
                 {
                     cut = length;
@@ -204,6 +229,17 @@ internal sealed class Redactor
         }
 
         return Redact(text[..(text.Length - tail.Length + start)]) + marker;
+    }
+
+    /// <summary>
+    /// The fewest leading characters of <paramref name="value"/> that count as it cut short. A secret of the run: <see cref="FragmentLength"/>,
+    /// or half of a shorter one. A provider key: half of it, and at least twice <see cref="FragmentLength"/>, since every key of a provider
+    /// starts alike and text that merely ends with that start is no key. Upstream's <c>cutMinimum</c>.
+    /// </summary>
+    private static int CutMinimum(string value, bool wholeOnly)
+    {
+        var half = (value.Length + 1) / 2;
+        return wholeOnly ? Math.Max(FragmentLength * 2, half) : Math.Min(FragmentLength, half);
     }
 
     /// <summary>The length of the longest leading part of <paramref name="value"/>, short of the whole and at least <paramref name="minimum"/> long, that <paramref name="text"/> ends with; 0 when it ends with none.</summary>

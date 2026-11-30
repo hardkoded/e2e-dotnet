@@ -132,6 +132,7 @@ public sealed class E2EHost : IAsyncDisposable
         IAppProcesses? apps = null;
         try
         {
+            Secrecy.RegisterProviderKeys(options.Env);
             var cwd = Path.GetFullPath(options.Cwd ?? Directory.GetCurrentDirectory());
             var config = OpenSession.LoadHostConfig(cwd, options.Config, options.ConfigPath, options.Env);
             // Not shared with other sessions: upstream shares a run's config for the life of its worker, which runs one test at a time, and a
@@ -367,8 +368,11 @@ internal static class OpenSession
         // Makes the process ledger the redactor a serialized error falls back to. Upstream's <c>setErrorRedactor(processSecrets.redact)</c>.
         if (Interlocked.Exchange(ref _errorRedactorInstalled, 1) == 0)
         {
-            _ = ErrorRedaction.Install(Redact);
+            _ = ErrorRedaction.Install(Secrecy.RedactError);
         }
+
+        // A key exported since the process started, by a config file or a setup step.
+        Secrecy.RegisterProviderKeys();
 
         lock (Gate)
         {
@@ -472,9 +476,10 @@ internal static class OpenSession
         }
 
         // The process ledger redacts what the sessions beside it share too, without holding it.
-        var besides = Secrecy.Beside().Concat(Secrecy.ProviderKeys()).ToArray();
-        return besides.Length > 0
-            ? Redactor.For(own.Concat(besides).Distinct().ToArray()).Redact(text)
+        var besides = Secrecy.Beside();
+        var keys = Secrecy.ProviderKeys();
+        return besides.Count > 0 || keys.Count > 0
+            ? Redactor.For(own.Concat(besides).Distinct().ToArray(), keys).Redact(text)
             : redactor.Redact(text);
     }
 }

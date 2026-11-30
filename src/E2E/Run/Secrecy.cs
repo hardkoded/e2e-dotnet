@@ -51,6 +51,8 @@ internal static class Secrecy
     /// </summary>
     public static AttemptScope SessionLedger(AttemptScope session, IReadOnlyList<Secret> secrets)
     {
+        // A key exported since the process started, by a config file or a setup step.
+        RegisterProviderKeys();
         foreach (var (name, value) in StaticSecretLedger(secrets).Entries())
         {
             session.Register(name, value);
@@ -62,6 +64,8 @@ internal static class Secrecy
     /// <summary><see cref="SessionLedger(AttemptScope, IReadOnlyList{Secret})"/> over a run's resolved static values.</summary>
     public static AttemptScope SessionLedger(AttemptScope session, IReadOnlyList<(string Name, string Value)> secrets)
     {
+        // A key exported since the process started, by a config file or a setup step.
+        RegisterProviderKeys();
         foreach (var (name, value) in StaticSecretLedger(secrets).Entries())
         {
             session.Register(name, value);
@@ -148,9 +152,17 @@ internal static class Secrecy
         get
         {
             var state = Shared();
+            int shared;
             lock (state.Item1)
             {
-                return state.Item2[Revision];
+                shared = state.Item2[Revision];
+            }
+
+            // A provider key is only ever added, so how many there are says when they changed.
+            var keys = ProviderKeyState();
+            lock (keys.Item1)
+            {
+                return shared + keys.Item1.Count;
             }
         }
     }
@@ -257,7 +269,9 @@ internal static class Secrecy
         if (!ProviderKeyName.IsMatch(name))
         {
             throw new ArgumentException(
-                "RegisterProviderKey: the name \"" + name + "\" must be letters, digits, \"_\", \".\", or \"-\"",
+                "RegisterProviderKey: the name "
+                    + JsonQuote.Of(name)
+                    + " must be letters, digits, \"_\", \".\", or \"-\"",
                 nameof(name)
             );
         }
@@ -312,9 +326,15 @@ internal static class Secrecy
         }
     }
 
-    /// <summary>Registers the provider keys <paramref name="env"/> holds, under their variable names. Upstream's <c>registerProviderKeys</c>.</summary>
-    public static void RegisterProviderKeys(IReadOnlyDictionary<string, string?> env)
+    /// <summary>Registers the provider keys <paramref name="env"/> holds, under their variable names; the process environment when it is null (upstream's <c>options.env ?? process.env</c>). Upstream's <c>registerProviderKeys</c>.</summary>
+    public static void RegisterProviderKeys(IReadOnlyDictionary<string, string?>? env)
     {
+        if (env is null)
+        {
+            RegisterProviderKeys();
+            return;
+        }
+
         foreach (var name in ProviderKeyVariables)
         {
             RegisterKey(name, env.GetValueOrDefault(name));
@@ -341,7 +361,17 @@ internal static class Secrecy
     }
 
     /// <summary><paramref name="text"/> with every provider key known now replaced by its marker. Upstream's <c>redactProviderKeys</c>.</summary>
-    public static string RedactProviderKeys(string text) => Redactor.For(ProviderKeys()).Redact(text);
+    public static string RedactProviderKeys(string text) => Redactor.For([], ProviderKeys()).Redact(text);
+
+    /// <summary>
+    /// <paramref name="text"/> with the secrets of the process ledger (<c>processSecrets.redact</c>) and every provider key known now
+    /// replaced by their markers; a key set in the environment since anything last looked is registered first. Upstream's <c>redactError</c>.
+    /// </summary>
+    public static string RedactError(string text)
+    {
+        RegisterProviderKeys();
+        return OpenSession.Redact(text);
+    }
 
     /// <summary>Every value shared now. Upstream's <c>SecretsBeside.values</c>.</summary>
     public static IReadOnlyList<(string Name, string Value)> Beside()

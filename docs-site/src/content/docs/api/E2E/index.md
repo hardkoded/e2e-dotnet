@@ -147,6 +147,7 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [PreparedMessages](/api/E2E/PreparedMessages/) | What PrepareMessages hands back: the history for the next turn, and optionally a reason to stop. The executor has evidence the loop guards cannot see that the step is not progressing. A stop leaves the model only complete_step, like a loop guard. |
 | [PreparedTurn](/api/E2E/PreparedTurn/) | What PrepareMessages learns about the turn that is about to run. |
 | [PressSequentiallyOptions](/api/E2E/PressSequentiallyOptions/) | Options for PressSequentiallyAsync. |
+| [ProviderKeys](/api/E2E/ProviderKeys/) | What an executor does about the keys its agent signs in with. The run redacts the provider keys it finds in the environment on its own; these are for an executor that knows of others, or that cuts or keeps text before the run sees it. Upstream's agent/provider-keys.ts. |
 | [RecordedAction](/api/E2E/RecordedAction/) |  |
 | [RecordedPointEnd](/api/E2E/RecordedPointEnd/) | Upstream's TracePointEnd: a recorded point and, when a listed node with a durable descriptor contained it, its place inside that node's box. |
 | [RecordedPointPlace](/api/E2E/RecordedPointPlace/) | Upstream's within of a TracePointEnd: the node a bare point sat in, and the point's place inside its box. Upstream types it inline ({ target, fx, fy }); C# has no inline object type, so it is a class (.NET-only name). The property that holds it is Under, because Within already names a container key here. |

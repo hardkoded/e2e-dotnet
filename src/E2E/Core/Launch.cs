@@ -678,6 +678,8 @@ public static class Launch
             host = await OpeningRedaction
                 .RedactOpening(async () =>
                 {
+                    // Before the engine prepares with it: a failure there can quote a key only this environment holds.
+                    Secrecy.RegisterProviderKeys(options.Env);
                     Claim(engine);
                     try
                     {

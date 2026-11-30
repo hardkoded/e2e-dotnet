@@ -158,6 +158,9 @@ public sealed class StepRecorderGroupTests
         finally
         {
             Environment.SetEnvironmentVariable("OPENAI_API_KEY", before);
+
+            // The step registered the key for the process: upstream's file has a worker to itself, a test here must not leave it to the others.
+            global::E2E.Tests.SessionSecrecy.SecretsSharedBySessionsInOneProcessTests.ClearProviderKeys();
         }
 
         var error = steps.All()[0].Error!;

@@ -385,7 +385,13 @@ internal sealed partial class AcpSession
     private static string DisplayOf(JsonElement value) =>
         value.ValueKind == JsonValueKind.String ? value.GetString()! : value.GetRawText();
 
-    private static string LastLine(string text) => text.Trim().Split('\n')[^1].TrimEnd('\r');
+    /// <summary>The end of the last line the agent wrote. Redacted whole, before the line is taken and cut: a value can span lines, and half a key is no longer a match.</summary>
+    private static string LastLine(string text)
+    {
+        var written = ProviderKeys.RedactSecrets(text.Trim());
+        var line = written[(written.LastIndexOf('\n') + 1)..].TrimEnd('\r');
+        return line.Length > 2000 ? line[^2000..] : line;
+    }
 
     private async Task OpenAsync(CancellationToken token)
     {
@@ -576,6 +582,11 @@ internal sealed partial class AcpSession
         }
 
         WithoutSecrets(start, _launch.Env);
+
+        // A key the agent gets from its own Env and not the runner's is one the run has not seen yet.
+        ProviderKeys.RegisterProviderKeys(
+            start.Environment.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)
+        );
         var process = new Process { StartInfo = start, EnableRaisingEvents = true };
         process.Exited += (_, _) => _ = Task.Run(OnExitedAsync);
         _process = process;

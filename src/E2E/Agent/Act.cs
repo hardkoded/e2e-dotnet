@@ -12,6 +12,9 @@ namespace E2E;
 // verdict the step ends with. What thinks is the step's executor (see Executor.cs), which a built-in tool loop is.
 public sealed partial class Agent
 {
+    /// <summary>The most characters a verdict's summary keeps. Upstream's <c>MAX_SUMMARY_CHARS</c>.</summary>
+    private const int MaxSummaryChars = 2_000;
+
     /// <summary>How long an executor that was told to stop gets to unwind before the runtime settles the step without it.</summary>
     private static readonly TimeSpan ExecutorUnwindGrace = TimeSpan.FromSeconds(1);
 
@@ -340,7 +343,7 @@ public sealed partial class Agent
                 throw SettleThrown(ToAgentException(ex, budget), budget, executor, spec.Kind);
             }
 
-            verdict = ValidateVerdict(verdict, executor.Name);
+            verdict = ValidateVerdict(verdict, executor.Name, text => _scope.Redactor.Redact(text));
 
             // Evidence for an assert is taken after the verdict, on a pass and on a failure alike.
             var kept =
@@ -611,8 +614,8 @@ public sealed partial class Agent
                 cause
             );
 
-    /// <summary>Upstream's <c>validateVerdict</c>: closes the verdict grammar, so an executor cannot invent a status or a code.</summary>
-    private static StepVerdict ValidateVerdict(StepVerdict verdict, string executorName)
+    /// <summary>Upstream's <c>validateVerdict</c>: closes the verdict grammar, so an executor cannot invent a status or a code. The summary is redacted here, before it is cut to its limit.</summary>
+    internal static StepVerdict ValidateVerdict(StepVerdict verdict, string executorName, Func<string, string> redact)
     {
         static AgentException Invalid(string executorName, string issue) =>
             new("MODEL_OUTPUT_INVALID", "executor \"" + executorName + "\" returned an invalid verdict: " + issue);
@@ -651,10 +654,9 @@ public sealed partial class Agent
             );
         }
 
-        return verdict with
-        {
-            Summary = verdict.Summary.Trim(),
-        };
+        // Redacted before the cut: half a value is no longer a match.
+        var summary = redact(verdict.Summary.Trim());
+        return verdict with { Summary = summary.Length > MaxSummaryChars ? summary[..MaxSummaryChars] : summary };
     }
 
     /// <summary>
