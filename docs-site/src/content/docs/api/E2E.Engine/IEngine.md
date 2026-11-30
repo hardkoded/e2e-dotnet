@@ -29,6 +29,39 @@ a recording re-finds its nodes at replay.
 
 ## Properties
 
+<a id="E2E_Engine_IEngine_ActionKinds_"></a>
+<a id="E2E_Engine_IEngine_ActionKinds"></a>
+
+### ActionKinds
+
+
+```csharp
+IReadOnlyCollection<string> ActionKinds { get; }
+```
+
+
+The locator action kinds every session of this engine declares ([ActionKinds](/api/E2E.Engine/IEngineSession/#E2E_Engine_IEngineSession_ActionKinds)), known before a session starts, so an
+[EngineHandle](/api/E2E.Engine/EngineHandle/) built over the engine ([EngineHandleAdapter](/api/E2E.Engine/EngineHandleAdapter/)) can declare them up front as upstream's `actions` does.
+.NET-only and transitional, removed with [IEngine](./) (#2341). The default declares every kind.
+
+**Value:** [IReadOnlyCollection&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlycollection-1)
+
+<a id="E2E_Engine_IEngine_CanDismissKeyboard_"></a>
+<a id="E2E_Engine_IEngine_CanDismissKeyboard"></a>
+
+### CanDismissKeyboard
+
+
+```csharp
+bool CanDismissKeyboard { get; }
+```
+
+
+Whether every session of this engine hides an on-screen keyboard ([CanDismissKeyboard](/api/E2E.Engine/IEngineSession/#E2E_Engine_IEngineSession_CanDismissKeyboard)), known before a session starts,
+so a handle can define `keyboard.dismiss` up front. .NET-only and transitional, removed with [IEngine](./) (#2341). The default is false.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_Engine_IEngine_Capabilities_"></a>
 <a id="E2E_Engine_IEngine_Capabilities"></a>
 
@@ -121,6 +154,23 @@ string Platform { get; }
 
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_Engine_IEngine_PointerActionKinds_"></a>
+<a id="E2E_Engine_IEngine_PointerActionKinds"></a>
+
+### PointerActionKinds
+
+
+```csharp
+IReadOnlyCollection<string> PointerActionKinds { get; }
+```
+
+
+The pointer action kinds every session of this engine declares ([PointerActionKinds](/api/E2E.Engine/IEngineSession/#E2E_Engine_IEngineSession_PointerActionKinds)), known before a session starts, so an
+[EngineHandle](/api/E2E.Engine/EngineHandle/) built over the engine can declare `performAt` and `pointerActions` up front as upstream does. .NET-only and
+transitional, removed with [IEngine](./) (#2341). The default declares none.
+
+**Value:** [IReadOnlyCollection&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlycollection-1)
 
 <a id="E2E_Engine_IEngine_Secrets_"></a>
 <a id="E2E_Engine_IEngine_Secrets"></a>

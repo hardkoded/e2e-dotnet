@@ -96,6 +96,8 @@ The agent's process gets your environment without the `E2E_SECRET_*` and `E2E_US
 A secret in any other variable reaches the agent. An example is a password you read from `API_KEY` and pass as a secret, or the variable an `E2E_SECRET_*` value was copied from. Keep secrets in `E2E_SECRET_*` and `E2E_USER_*` only.
 :::
 
+The agent's own `Env` and the environment it starts with are read for [provider keys](/reference/security/#provider-keys), which show as `<secret:NAME>` in what the run reports and sends the agent.
+
 ## How a test runs
 
 One agent session serves one test attempt. The first agent step that the cache cannot replay starts it. Each later step is one more message in the same conversation, and the session closes when the attempt ends, or earlier on a `POLICY_DENIED` step.

@@ -539,6 +539,19 @@ A coding agent the user already signs in to runs agent steps with no model
 provider (`AcpExecutor.ClaudeCode(...)`, `AcpExecutor.Codex()`), and answers
 `WaitForAsync` and `ExtractAsync` itself (`IStepExecutor.Answers`).
 
+The run redacts the provider keys it finds in the environment (`OPENAI_API_KEY`,
+`ANTHROPIC_API_KEY`, ...) from whatever an executor returns, as
+`<secret:NAME>`. `ProviderKeys` (`E2E`) covers the rest, for an executor that knows
+of other keys or that cuts or keeps text before the run sees it:
+
+| Member | Use |
+| --- | --- |
+| `ProviderKeys.RegisterProviderKey(name, value)` | A key your agent signs in with that no listed variable holds, such as one it reads from its own login file. Shows as `<secret:name>` from then on. `name` takes letters, digits, `_`, `.`, and `-` (`ArgumentException` otherwise); a value shorter than 20 characters, longer than 8,192, or null is left alone. |
+| `ProviderKeys.RegisterProviderKeys(env)` | The listed variables of an environment you start an agent with, when it isn't the run's own. |
+| `ProviderKeys.RedactSecrets(text)` | Text you cut short or keep before returning it. Redact first: half a key is no longer a match. |
+| `ProviderKeys.RedactProviderKeys(text)` | Text the run already redacted, such as an `AnswerAsync` question, right before it leaves: only the provider keys known now. |
+| `ProviderKeys.RedactStepText(context, text)` | Text you send your agent that the run did not build, such as a prompt with your own `System`: the step's secrets and the provider keys known now, and no value an earlier test learned. Call it right before the text leaves. |
+
 Set one as `AgentOptions.Executor` for a named agent,
 `E2ESessionOptions.AgentExecutor` for the default agent, or override
 `AgentExecutor` in the fixture. A config file cannot hold one:

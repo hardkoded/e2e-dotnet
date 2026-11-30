@@ -155,6 +155,9 @@ internal static class Runner
         ArgumentNullException.ThrowIfNull(options);
         var root = Path.GetFullPath(options.Cwd ?? Directory.GetCurrentDirectory());
         var env = options.Env;
+
+        // The workers start with this environment, so a key only it holds is redacted here too, before the config loads.
+        Secrecy.RegisterProviderKeys(env);
         var config = E2EConfig.Parse(
             options.RawConfig ?? "{}",
             root,

@@ -88,7 +88,18 @@ public static class AcpExecutor
         string name,
         AcpAgentOptions options,
         Func<CancellationToken, Task<AgentLaunch>> launch
-    ) => new Runner(name, options, launch, new Dictionary<string, AgentTool>(StringComparer.Ordinal));
+    )
+    {
+        // A key only the agent's own Env holds, known before the first step's text is built.
+        ProviderKeys.RegisterProviderKeys(
+            (options.Env ?? new Dictionary<string, string>()).ToDictionary(
+                pair => pair.Key,
+                pair => (string?)pair.Value,
+                StringComparer.Ordinal
+            )
+        );
+        return new Runner(name, options, launch, new Dictionary<string, AgentTool>(StringComparer.Ordinal));
+    }
 
     /// <summary>What an attempt keeps for its steps.</summary>
     private sealed class Held
@@ -150,14 +161,17 @@ public static class AcpExecutor
             var (held, session) = await ReadyAsync(context, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             var active = new ActiveStep(context, extra);
-            var text = await StepMessageAsync(
-                    active,
-                    held.Tools,
-                    held.Agent.Introduced ? null : [Rules, options.System, context.AgentContext],
-                    cancellationToken
-                )
-                .WaitAsync(cancellationToken)
-                .ConfigureAwait(false);
+            var text = Redact(
+                context,
+                await StepMessageAsync(
+                        active,
+                        held.Tools,
+                        held.Agent.Introduced ? null : [Rules, options.System, context.AgentContext],
+                        cancellationToken
+                    )
+                    .WaitAsync(cancellationToken)
+                    .ConfigureAwait(false)
+            );
 
             // A step that ended while its screen was read sends no prompt, which no cancel would reach.
             cancellationToken.ThrowIfCancellationRequested();
@@ -394,8 +408,10 @@ public static class AcpExecutor
 
         private static StepVerdict NoConclusion(StepExecutorContext context, TurnReport report)
         {
-            var said = report.Text.Trim().Split('\n')[^1].TrimEnd('\r');
-            said = Redact(context, said.Length > 300 ? said[..300] : said);
+            // Redacted whole, before the last line is taken and cut: a value can span lines, and half a key is no longer a match.
+            var written = ProviderKeys.RedactSecrets(report.Text.Trim());
+            var said = Redact(context, written[(written.LastIndexOf('\n') + 1)..].TrimEnd('\r'));
+            said = said.Length > 300 ? said[..300] : said;
             return new StepVerdict(
                 StepVerdictStatus.Failed,
                 $"The agent ended its turn ({report.StopReason}) without complete_step{(said == "" ? "" : $": {said}")}",

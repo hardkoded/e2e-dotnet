@@ -2144,7 +2144,8 @@ internal sealed class AttemptScope : ISecretFillRuntime
                         .Concat(_registered)
                         .Concat(Secrecy.Beside())
                         .Distinct()
-                        .ToArray()
+                        .ToArray(),
+                    Secrecy.ProviderKeys()
                 ),
                 count,
                 revision
