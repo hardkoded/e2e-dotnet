@@ -14,7 +14,8 @@ namespace E2E.Cli.Tests.Services;
 
 /// <summary>
 /// Upstream's <c>describe('e2e mcp')</c> in <c>services.test.ts</c>, on the in-process session host. The port has no <c>run_code</c> tool, so
-/// the test that reads a service through it is partial and the test that runs a test through <c>open_session</c> is not ported; the stdin-close
+/// the test that reads a service through it is partial and the test that runs a test through <c>open_session</c> is not ported; the three
+/// held-app tests (<c>Partial_</c> or not) run on the host, not on a child process on stdio (follow-up #2508); the stdin-close
 /// tests need the host as a child process and the credentials test needs the secret registry held while service code runs (follow-up issues).
 /// </summary>
 public sealed partial class E2eMcpTests : IAsyncLifetime
@@ -126,7 +127,7 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
         try
         {
             await WaitForAsync(() => EventLines().Contains("app stopping"));
-            var closed = await host.CloseAsync("done", other).WaitAsync(TimeSpan.FromSeconds(2));
+            var closed = await host.CloseAsync("done", other).WaitAsync(Patience);
             Assert.Contains($"Session {other} closed", closed, StringComparison.Ordinal);
             var next = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "independent" }));
             Assert.NotEmpty(next);
@@ -136,7 +137,7 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
         finally
         {
             Release();
-            await closing;
+            await closing.WaitAsync(Patience);
         }
     }
 
@@ -162,11 +163,14 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
             Release();
             if (closing is not null)
             {
-                await closing;
+                await closing.WaitAsync(Patience);
             }
 
-            await Task.WhenAny(opening);
+            await Task.WhenAny(opening).WaitAsync(Patience);
         }
+
+        var shutdown = await Assert.ThrowsAsync<E2EException>(() => opening);
+        Assert.Equal(EngineErrorCodes.Cancelled, shutdown.Code);
 
         Assert.Equal(
             [
@@ -205,7 +209,7 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
             var cancelled = await Assert.ThrowsAsync<E2EException>(() => queued);
             Assert.Equal(EngineErrorCodes.Cancelled, cancelled.Code);
             var other = SessionId(
-                await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "independent" }).WaitAsync(TimeSpan.FromSeconds(2))
+                await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "independent" }).WaitAsync(Patience)
             );
             Assert.NotEmpty(other);
             Assert.DoesNotContain("app stop", EventLines());
@@ -215,7 +219,7 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
         finally
         {
             Release();
-            await closing;
+            await closing.WaitAsync(Patience);
         }
 
         Assert.Equal(
@@ -281,7 +285,24 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
         }
     }
 
-    private string[] EventLines() => File.ReadAllText(Path.Combine(_dir, "events.log")).Trim().Split('\n');
+    private string[] EventLines()
+    {
+        try
+        {
+            using var stream = new FileStream(
+                Path.Combine(_dir, "events.log"),
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete
+            );
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd().Trim().Split('\n');
+        }
+        catch (FileNotFoundException)
+        {
+            return [];
+        }
+    }
 
     private void Log(string line) => File.AppendAllText(Path.Combine(_dir, "events.log"), line + "\n");
 
