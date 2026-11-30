@@ -314,6 +314,23 @@ public Secrets Secrets { get; }
 
 **Value:** [Secrets](/api/E2E/Secrets/)
 
+<a id="E2E_E2EConfig_Services_"></a>
+<a id="E2E_E2EConfig_Services"></a>
+
+### Services
+
+
+```csharp
+public IReadOnlyDictionary<string, Service> Services { get; }
+```
+
+
+The services the run starts, in key order (upstream's `E2EConfig.services`, `run-types.ts`), each defined with
+`DefineService&lt;T&gt;`. They start before the app commands and stop in reverse after them, one instance shared by
+every test.
+
+**Value:** [IReadOnlyDictionary&lt;string, Service&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
+
 <a id="E2E_E2EConfig_Target_"></a>
 <a id="E2E_E2EConfig_Target"></a>
 
@@ -571,6 +588,33 @@ the store states its own trust.
 
 **Returns:** [E2EConfig](./)
 
+<a id="E2E_E2EConfig_WithCommandEnv_"></a>
+<a id="E2E_E2EConfig_WithCommandEnv_System_String_E2E_CommandEnv_"></a>
+
+### WithCommandEnv(string, CommandEnv)
+
+
+```csharp
+public E2EConfig WithCommandEnv(string target, CommandEnv env)
+```
+
+
+A copy of the config whose target &lt;code class="paramref"&gt;target&lt;/code&gt; starts its app command with the variables &lt;code class="paramref"&gt;env&lt;/code&gt; returns
+(upstream's `app.command.env` as a function of the services). .NET-only: the config file cannot hold a function. The run calls
+it once, after the services start and before any app command starts, and checks what it returns like an `env` object, with
+`{port}` expanded. Targets whose commands match and whose functions return the same variables share one process. Throws
+`INVALID_CONFIG` for a target that is not in the config, one with no `app.command`, or one whose command already sets an
+`env` object.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `target` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `env` | [CommandEnv](/api/E2E/CommandEnv/) |  |
+
+**Returns:** [E2EConfig](./)
+
 <a id="E2E_E2EConfig_WithCredential_"></a>
 <a id="E2E_E2EConfig_WithCredential_System_String_System_String_E2E_SecretProvider_"></a>
 
@@ -694,6 +738,31 @@ must be a string of at least six code points when it is asked for: a shorter one
 | --- | --- | --- |
 | `name` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 | `provider` | [SecretProvider](/api/E2E/SecretProvider/) |  |
+
+**Returns:** [E2EConfig](./)
+
+<a id="E2E_E2EConfig_WithService_"></a>
+<a id="E2E_E2EConfig_WithService_System_String_E2E_Service_"></a>
+
+### WithService(string, Service?)
+
+
+```csharp
+public E2EConfig WithService(string name, Service? service)
+```
+
+
+A copy of the config that also starts &lt;code class="paramref"&gt;service&lt;/code&gt; as &lt;code class="paramref"&gt;name&lt;/code&gt; (upstream's `services: { name: service }`).
+.NET-only: the config file cannot hold a service, which is code, so code sets it, as it sets [WithCacheStore(IStepCache)](#E2E_E2EConfig_WithCacheStore_E2E_IStepCache_). A name
+that is already set keeps its place in the key order and takes the new service. A null service starts nothing, like an
+`undefined` entry upstream.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `name` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `service` | [Service](/api/E2E/Service/) |  |
 
 **Returns:** [E2EConfig](./)
 

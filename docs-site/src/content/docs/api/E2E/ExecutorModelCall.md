@@ -15,13 +15,15 @@ Namespace: [E2E](/api/E2E/)
 
 
 ```csharp
-public sealed class ExecutorModelCall
+public class ExecutorModelCall
 ```
 
 
 Usage detail of one model call an executor made. Every field is optional.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+**Derived:** [ExecutorAnswer](/api/E2E/ExecutorAnswer/)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Agent/Executor.cs)
 

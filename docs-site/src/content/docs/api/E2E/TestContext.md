@@ -109,6 +109,22 @@ public required Screen Screen { get; init; }
 
 **Value:** [Screen](/api/E2E/Screen/)
 
+<a id="E2E_TestContext_Services_"></a>
+<a id="E2E_TestContext_Services"></a>
+
+### Services
+
+
+```csharp
+public ServiceValues Services { get; init; }
+```
+
+
+The values the config's services yielded, keyed by name (upstream's `services` fixture, `TestFixtures.services`). Empty when the
+config has none. A test runs in the process that started the services, so a value is the object the service yielded, not a copy.
+
+**Value:** [ServiceValues](/api/E2E/ServiceValues/)
+
 ## Methods
 
 <a id="E2E_TestContext_Skip_"></a>

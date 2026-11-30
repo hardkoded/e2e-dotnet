@@ -81,6 +81,23 @@ public const string EngineVersion = "1.1.0"
 
 ## Properties
 
+<a id="E2E_Engine_WebEngine_ActionKinds_"></a>
+<a id="E2E_Engine_WebEngine_ActionKinds"></a>
+
+### ActionKinds
+
+
+```csharp
+public IReadOnlyCollection<string> ActionKinds { get; }
+```
+
+
+The locator action kinds every session of this engine declares ([ActionKinds](/api/E2E.Engine/IEngineSession/#E2E_Engine_IEngineSession_ActionKinds)), known before a session starts, so an
+[EngineHandle](/api/E2E.Engine/EngineHandle/) built over the engine ([EngineHandleAdapter](/api/E2E.Engine/EngineHandleAdapter/)) can declare them up front as upstream's `actions` does.
+.NET-only and transitional, removed with [IEngine](/api/E2E.Engine/IEngine/) (#2341). The default declares every kind.
+
+**Value:** [IReadOnlyCollection&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlycollection-1)
+
 <a id="E2E_Engine_WebEngine_Capabilities_"></a>
 <a id="E2E_Engine_WebEngine_Capabilities"></a>
 
@@ -121,6 +138,21 @@ public string Platform { get; }
 
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_Engine_WebEngine_PointerActionKinds_"></a>
+<a id="E2E_Engine_WebEngine_PointerActionKinds"></a>
+
+### PointerActionKinds
+
+
+```csharp
+public IReadOnlyCollection<string> PointerActionKinds { get; }
+```
+
+
+A page takes every pointer action of the contract at a bare point too.
+
+**Value:** [IReadOnlyCollection&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlycollection-1)
 
 <a id="E2E_Engine_WebEngine_Secrets_"></a>
 <a id="E2E_Engine_WebEngine_Secrets"></a>
