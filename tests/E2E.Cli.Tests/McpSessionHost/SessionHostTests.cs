@@ -718,7 +718,7 @@ public sealed class SessionHostTests : IAsyncLifetime
 
     /// <summary>
     /// Partial port of upstream's <c>catalogs and runs the project tools of a custom engine target, with only the verbs it declares</c>.
-    /// Not covered: the target's platform is <c>android</c>, as the port drives no custom platform <c>kiosk</c>; <c>count_nodes</c> reads the screen through <c>getToolContext</c>, which a command tool of a JSON config cannot (it prints a fixed count).
+    /// Not covered: the output of a command tool ends in a newline, so the three tool outputs are compared after <c>Trim()</c>; the target's platform is <c>android</c>, as the port drives no custom platform <c>kiosk</c>; <c>count_nodes</c> reads the screen through <c>getToolContext</c>, which a command tool of a JSON config cannot (it prints a fixed count).
     /// </summary>
     [Fact]
     public async Task Partial_Catalogs_and_runs_the_project_tools_of_a_custom_engine_target_with_only_the_verbs_it_declares()
@@ -790,6 +790,14 @@ public sealed class SessionHostTests : IAsyncLifetime
             await host.CallAsync(id, "tap", Json($$"""{"target":"{{node.Groups[1].Value}}"}"""), CancellationToken.None)
         );
         Assert.Contains($"Tapped #{node.Groups[1].Value}.", tapped, StringComparison.Ordinal);
+        Assert.Matches(
+            new Regex(
+                "Screen changes since revision|The screen did not change|No listed node changed",
+                RegexOptions.None,
+                TimeSpan.FromSeconds(5)
+            ),
+            tapped
+        );
 
         // The fake declares no viewport swipe, so scroll is a verb this target lacks.
         var scrolled = await Assert.ThrowsAsync<ConfigurationException>(() =>
