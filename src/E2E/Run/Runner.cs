@@ -183,7 +183,19 @@ internal static class Runner
             new Dictionary<string, string>()
         );
         var workers = new WorkerFixturePool(workerTarget);
-        var realms = new RealmManager(workers, workerTarget, config.Timeout, config.CleanupTimeout);
+        var suiteAttempts = new SuiteAttemptContext(
+            new InMemorySuiteAttemptHost(workerTarget, workers, (phase, failure) =>
+            {
+                Console.Error.WriteLine(
+                    phase == "cleanup"
+                        ? $"e2e: worker fixture teardown failed: {Redactor.For(config.AllSecrets).Redact(failure.Message)}"
+                        : $"e2e: {phase} failed: {Redactor.For(config.AllSecrets).Redact(failure.Message)}"
+                );
+                exitCodes.Add(ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category));
+            }) { InterruptSignal = cancellationToken },
+            config.CleanupTimeout
+        );
+        var realms = new RealmManager(workers, workerTarget, config.Timeout, config.CleanupTimeout, suiteAttempts.Host);
         try
         {
             for (var index = 0; index < options.Tests.Tests.Count; index++)
@@ -298,20 +310,7 @@ internal static class Runner
             // A scope still entered ends with the run, before the worker's fixtures its hooks may name.
             exitCodes.AddRange(FailureCodes(await realms.LeaveAsync().ConfigureAwait(false), config));
             // The worker's fixtures end with the worker, after the last test and before what the run prepared: a failure is a cleanup failure of the run.
-            foreach (var teardown in workers.Close())
-            {
-                try
-                {
-                    await teardown.Run().WaitAsync(E2EDefaults.CleanupTimeout).ConfigureAwait(false);
-                }
-                catch (Exception failure)
-                {
-                    Console.Error.WriteLine(
-                        $"e2e: worker fixture teardown failed: {Redactor.For(config.AllSecrets).Redact(failure.Message)}"
-                    );
-                    exitCodes.Add(ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category));
-                }
-            }
+            await SuiteAttempt.TearDownWorkerFixturesAsync(suiteAttempts).ConfigureAwait(false);
             sharing.Withdraw();
             // The engines the run prepared are finished on every exit path, as upstream's run does: a failure is a cleanup failure of the run.
             await prepared
