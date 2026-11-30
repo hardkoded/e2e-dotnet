@@ -1504,6 +1504,16 @@ public sealed class Locator
                                     .ConfigureAwait(false);
                             }
 
+                            // A read whose node a concurrent lookup superseded says nothing about it: sample again.
+                            (matches, var stale) = await _screen
+                                .Engine.ReadMatchesAsync(matches, token, reads)
+                                .ConfigureAwait(false);
+                            if (stale)
+                            {
+                                samples.Add("a node that went stale before it was read");
+                                return false;
+                            }
+
                             samples.Add(
                                 matches.Count == 0 ? "absent"
                                 : LocatorEngine.IsNodeVisible(matches[0]) ? "visible"
@@ -1784,7 +1794,7 @@ public sealed class Locator
         CancellationToken token,
         ReadWindow? reads = null,
         MissingFrame missingFrame = MissingFrame.Wait
-    ) => _screen.Engine.TryReadAsync(Query, token, reads, missingFrame);
+    ) => _screen.Engine.ResolveSingleAsync(Query, token, reads, missingFrame);
 
     /// <summary>
     /// Waits until <paramref name="deadline"/> for the one match. Upstream's <c>resolveExactlyOne</c>, which a drag uses for the node it drops on.

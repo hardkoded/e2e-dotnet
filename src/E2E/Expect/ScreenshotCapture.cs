@@ -84,7 +84,7 @@ internal static partial class ScreenshotAssertion
             BoundingBox? box = null;
             if (subject is not null)
             {
-                var node = await screen
+                var (node, _, _) = await screen
                     .Engine.TryReadAsync(subject.Query, cancellationToken, reads)
                     .ConfigureAwait(false);
                 if (node is not null && !_scrolled)
@@ -108,7 +108,7 @@ internal static partial class ScreenshotAssertion
                     }
 
                     _scrolled = true;
-                    node = await screen
+                    (node, _, _) = await screen
                         .Engine.TryReadAsync(subject.Query, cancellationToken, reads)
                         .ConfigureAwait(false);
                 }

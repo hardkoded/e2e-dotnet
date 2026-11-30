@@ -355,7 +355,8 @@ public sealed class LocatorExpect
                     ? Verdict.Strict(matches.Count)
                     : new Verdict((matches.Count == 1) == attached, matches.Count == 1 ? "attached" : "no node"),
             cancellationToken,
-            MissingFrame.Empty
+            MissingFrame.Empty,
+            readsNode: true
         );
     }
 
@@ -602,7 +603,8 @@ public sealed class LocatorExpect
                 return new Verdict(visible ? shown : hidden, observed);
             },
             cancellationToken,
-            MissingFrame.Empty
+            MissingFrame.Empty,
+            readsNode: true
         );
     }
 
@@ -760,7 +762,8 @@ public sealed class LocatorExpect
                     1 => check(matches[0]),
                     _ => Verdict.Strict(matches.Count),
                 },
-            cancellationToken
+            cancellationToken,
+            readsNode: true
         );
     }
 
@@ -776,7 +779,8 @@ public sealed class LocatorExpect
         Func<IReadOnlyList<SemanticNode>, Verdict> evaluate,
         CancellationToken cancellationToken,
         MissingFrame missingFrame = MissingFrame.Wait,
-        Func<ReadWindow, CancellationToken, Task<IReadOnlyList<SemanticNode>>>? sample = null
+        Func<ReadWindow, CancellationToken, Task<IReadOnlyList<SemanticNode>>>? sample = null,
+        bool readsNode = false
     ) =>
         _locator.Screen.RunStepAsync(
             StepKind.Assertion,
@@ -791,7 +795,8 @@ public sealed class LocatorExpect
                     evaluate,
                     missingFrame,
                     cancellationToken,
-                    sample
+                    sample,
+                    readsNode
                 ),
             verifies: true
         );
@@ -804,7 +809,8 @@ public sealed class LocatorExpect
         Func<IReadOnlyList<SemanticNode>, Verdict> evaluate,
         MissingFrame missingFrame,
         CancellationToken cancellationToken,
-        Func<ReadWindow, CancellationToken, Task<IReadOnlyList<SemanticNode>>>? sample = null
+        Func<ReadWindow, CancellationToken, Task<IReadOnlyList<SemanticNode>>>? sample = null,
+        bool readsNode = false
     )
     {
         var token = _locator.Screen.Token(cancellationToken);
@@ -835,7 +841,18 @@ public sealed class LocatorExpect
                                         .ResolveAsync(token, includeHidden, reads, missingFrame)
                                         .ConfigureAwait(false)
                                     : await sample(reads, token).ConfigureAwait(false);
-                                last = evaluate(matches);
+                                var stale = false;
+                                if (readsNode && sample is null)
+                                {
+                                    (matches, stale) = await _locator
+                                        .Screen.Engine.ReadMatchesAsync(matches, token, reads)
+                                        .ConfigureAwait(false);
+                                }
+
+                                // A read whose node a concurrent lookup superseded says nothing about it: sample again.
+                                last = stale
+                                    ? new Verdict(null, "a node that went stale before it was read")
+                                    : evaluate(matches);
                                 lastMatches = matches;
                                 samples.Add(
                                     last.Observed
