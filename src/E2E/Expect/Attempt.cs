@@ -20,10 +20,10 @@ internal sealed record PublishedAttempt
     public IAttemptGuests? Guests { get; init; }
 
     /// <summary>
-    /// Moves this attempt's timeout (upstream's <c>setTimeout</c>); false once the attempt ended or its timeout fired. Null where the attempt has
-    /// no timeout to move, as in a hosted session.
+    /// Moves this attempt's timeout to what the update makes of the one in force (upstream's <c>setTimeout(update)</c>); false once the attempt ended or
+    /// its timeout fired. Null where the attempt has no timeout to move, as in a hosted session.
     /// </summary>
-    public Func<TimeSpan, bool>? SetTimeout { get; init; }
+    public Func<Func<TimeSpan, TimeSpan>, bool>? SetTimeout { get; init; }
 
     /// <summary>
     /// Runs the body as one named step of the attempt (<c>Step</c>; upstream's <c>step</c>). Null where the attempt runs no e2e test. The body's

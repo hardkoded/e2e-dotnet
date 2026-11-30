@@ -206,6 +206,30 @@ a call from one is refused only once the session has completed.
 | --- | --- | --- |
 | `timeout` | [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan) |  |
 
+<a id="E2E_TUnit_E2ETest_Slow_"></a>
+<a id="E2E_TUnit_E2ETest_Slow_System_Boolean_System_String_"></a>
+
+### Slow(bool, string?)
+
+
+```csharp
+public void Slow(bool condition = true, string? reason = null)
+```
+
+
+Triples the running test's timeout in force when `condition` holds, as Playwright's `test.slow()` does (upstream's
+`test.slow(condition, reason)`): once per attempt, so a second call does nothing, and a retry is slowed again. After
+[SetTimeout(TimeSpan)](/api/E2E.TUnit/E2ETest/#E2E_TUnit_E2ETest_SetTimeout_System_TimeSpan_) it triples that timeout. `reason` is not reported. It follows [SetTimeout(TimeSpan)](/api/E2E.TUnit/E2ETest/#E2E_TUnit_E2ETest_SetTimeout_System_TimeSpan_)'s rules: a call from a
+teardown, a hosted session, or code the test left running after it ended is a test error, `INVALID_ARGUMENT`, and a call outside a test throws
+[InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception) where upstream has `COLLECTION_ERROR`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `condition` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) |  |
+| `reason` | [string](https://learn.microsoft.com/dotnet/api/system.string)? |  |
+
 <a id="E2E_TUnit_E2ETest_StartE2ESessionAsync_"></a>
 <a id="E2E_TUnit_E2ETest_StartE2ESessionAsync_TUnit_Core_TestContext_System_Threading_CancellationToken_"></a>
 
