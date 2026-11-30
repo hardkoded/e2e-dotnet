@@ -296,8 +296,8 @@ protected override IEngine CreateEngine() => new WebEngine(new WebEngineOptions
 Hosted browsers the port ships: Kernel (`E2E.Kernel`, `new KernelProvider()`,
 `KERNEL_API_KEY`), TestMu AI (`E2E.TestMu`, `new TestMuBrowsers()`,
 `LT_USERNAME` and `LT_ACCESS_KEY`), and Revyl. Set `Viewport = null` for each.
-Options and limits: docs/features/browser.md ("Hosted browsers"); Revyl:
-docs/integrations/revyl.mdx.
+docs/features/browser.md ("Hosted browsers"); Revyl:
+docs/integrations/revyl.mdx; TestMu AI: docs/integrations/testmu.mdx.
 
 Full reference: docs/api/E2E.Engine/WebEngineOptions.md, docs/features/browser.md, docs/get-started/web.mdx.
 

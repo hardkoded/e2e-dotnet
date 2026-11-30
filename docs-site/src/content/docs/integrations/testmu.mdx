@@ -1,6 +1,6 @@
 ---
 title: TestMu AI
-description: Run web tests in TestMu AI's hosted Chrome and Edge, formerly LambdaTest.
+description: Run web tests in hosted Chrome and Edge on TestMu AI (formerly LambdaTest).
 ---
 
 `E2E.TestMu` ports the browser half of upstream's `@e2e-dev/testmu` (`docs/integrations/testmu.mdx`). `TestMuBrowsers` (upstream's `testmuBrowsers()`) is a browser provider for the web engine: it leases a hosted Chrome or Edge session on [TestMu AI](https://www.lambdatest.com) (formerly LambdaTest) for each worker slot, and your tests stay the same.
@@ -14,7 +14,7 @@ dotnet add package E2E.NUnit      # or E2E.XUnit.V3, E2E.TUnit
 dotnet add package E2E.TestMu
 ```
 
-Set `LT_USERNAME` and `LT_ACCESS_KEY` in the environment that starts the tests, such as CI secrets. Copy them from **Account Settings → Password & Security → Username and Access Key** ([accounts.lambdatest.com/security/username-accesskey](https://accounts.lambdatest.com/security/username-accesskey)). `TESTMU_USERNAME` and `TESTMU_ACCESS_KEY` work too (.NET-only aliases). Without either, the lease fails before any test starts. The provider sends them only in each session's endpoint, never in a log line.
+Set `LT_USERNAME` and `LT_ACCESS_KEY` in the environment that starts the tests, such as CI secrets. Copy them from **Account Settings → Password & Security → Username and Access Key** ([accounts.lambdatest.com/security/username-accesskey](https://accounts.lambdatest.com/security/username-accesskey)). `TESTMU_USERNAME` and `TESTMU_ACCESS_KEY` work too (.NET-only aliases). Without either, the lease fails before any test starts. The provider puts them in each session's endpoint URL, so treat that URL as a secret.
 
 ## Run web targets in browsers
 
@@ -50,14 +50,14 @@ new TestMuBrowsers(
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `BrowserName` | `Chrome` | `Chrome` or `MicrosoftEdge`. The engine needs a Chromium browser. |
+| `BrowserName` | `Chrome` | Exactly `Chrome` or `MicrosoftEdge`; the Edge profile flag is added only for that exact spelling. The engine needs a Chromium browser. |
 | `BrowserVersion` | `latest` | The grid's `browserVersion`. |
 | `Platform` | `Windows 11` | The operating system. TestMu AI refuses a session without one. |
 | `Build` | `e2e-<run id>` | Dashboard build the sessions are grouped under. |
 | `Video` | TestMu AI's | Records a video of the session. |
 | `Network` | TestMu AI's | Records the session's network log. |
 | `Console` | TestMu AI's | Records the session's console log. |
-| `TunnelName` | none | Name of a running [TestMu AI Tunnel](https://www.lambdatest.com/support/docs/testing-locally-hosted-pages/), to reach a site that is not public. |
+| `TunnelName` | none | Turns the tunnel on (`tunnel: true`). Name of a running [TestMu AI Tunnel](https://www.lambdatest.com/support/docs/testing-locally-hosted-pages/), to reach a site that is not public. |
 | `GeoLocation` | TestMu AI's | Country code the browser appears in, such as `US`. |
 | `Capabilities` | none | Any other `LT:Options` entry, merged last, so it replaces a property above and the defaults. |
 
