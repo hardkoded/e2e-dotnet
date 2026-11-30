@@ -66,7 +66,7 @@ public string? AgentContext { get; init; }
 ```
 
 
-The default agent's upstream `context`: told to every model call, at most 16384 UTF-8 bytes.
+The default agent's upstream `context`: told to every model call, at most [MaxContextBytes](#E2E_E2ESessionOptions_MaxContextBytes) UTF-8 bytes.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
@@ -638,6 +638,21 @@ public string? ResultsDirectory { get; init; }
 Where a failed screenshot comparison puts its diff, actual, and expected images. Defaults to `.e2e/results` under the project root.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_E2ESessionOptions_Services_"></a>
+<a id="E2E_E2ESessionOptions_Services"></a>
+
+### Services
+
+
+```csharp
+public ServiceValues Services { get; init; }
+```
+
+
+The values of the config's services for [Services](/api/E2E/TestContext/#E2E_TestContext_Services).
+
+**Value:** [ServiceValues](/api/E2E/ServiceValues/)
 
 <a id="E2E_E2ESessionOptions_StepTimeout_"></a>
 <a id="E2E_E2ESessionOptions_StepTimeout"></a>

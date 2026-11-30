@@ -74,6 +74,21 @@ public string Api { get; init; }
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_Reports_StepProgress_Cache_"></a>
+<a id="E2E_Reports_StepProgress_Cache"></a>
+
+### Cache
+
+
+```csharp
+public StepProgressCache? Cache { get; init; }
+```
+
+
+End: the [CacheMode](/api/E2E.Reports/CacheMode/) and reason of the step's cache info. Null when the cache was not consulted.
+
+**Value:** [StepProgressCache](/api/E2E.Reports/StepProgressCache/)
+
 <a id="E2E_Reports_StepProgress_DurationMs_"></a>
 <a id="E2E_Reports_StepProgress_DurationMs"></a>
 

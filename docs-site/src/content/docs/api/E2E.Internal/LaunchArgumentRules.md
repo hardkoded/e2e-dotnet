@@ -62,8 +62,8 @@ public static ResolvedLaunchArguments? CheckLaunchArguments(string label, IReadO
 ```
 
 
-Checks launch arguments as declared in code: a list of strings, or an object of argument name (non-empty, no leading dash, no whitespace
-or control characters) to string, finite number below 2^53 in magnitude, boolean, or list of strings, none holding a NUL character. A
+Checks launch arguments as declared in code: a list of strings, or an object of argument name (non-empty, no leading dash, no control characters, no
+whitespace but spaces inside it) to string, finite number below 2^53 in magnitude, boolean, or list of strings, none holding a NUL character. A
 null value is the entry left out. &lt;code class="paramref"&gt;code&lt;/code&gt; picks the error: a target's config fails with `INVALID_CONFIG`, a test's own
 launch with `INVALID_ARGUMENT`. Declaring both &lt;code class="paramref"&gt;list&lt;/code&gt; and &lt;code class="paramref"&gt;values&lt;/code&gt; is refused: .NET-only, since upstream's
 one property holds one form.

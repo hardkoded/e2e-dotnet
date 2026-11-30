@@ -72,6 +72,30 @@ agent's is. The screen presenter and the failure causes stay internal, as upstre
 
 **Returns:** [IReadOnlyList&lt;ToolLoopTool&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 
+<a id="E2E_AgentTools_CreateProjectTools_"></a>
+<a id="E2E_AgentTools_CreateProjectTools_E2E_StepExecutorContext_System_Collections_Generic_IReadOnlyDictionary_System_String_E2E_AgentTool__"></a>
+
+### `CreateProjectTools(StepExecutorContext, IReadOnlyDictionary<string, AgentTool>)`
+
+
+```csharp
+public static IReadOnlyList<ToolLoopTool> CreateProjectTools(StepExecutorContext context, IReadOnlyDictionary<string, AgentTool> tools)
+```
+
+
+Upstream's `createProjectTools`: runs the tools from [AgentTool](/api/E2E/AgentTool/) under a step's accounting, for an executor that offers
+them. A tool is offered only on the platforms it declares, and an assertion is offered the tools that read the app and none that change
+it. A mutating tool takes an action slot, and failures propagate to the caller. The context must be one the runtime opened for a step.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `context` | [StepExecutorContext](/api/E2E/StepExecutorContext/) |  |
+| `tools` | [IReadOnlyDictionary&lt;string, AgentTool&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2) |  |
+
+**Returns:** [IReadOnlyList&lt;ToolLoopTool&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
+
 <a id="E2E_AgentTools_CreateVerdictTool_"></a>
 <a id="E2E_AgentTools_CreateVerdictTool_System_Nullable_E2E_ExecutorStepKind__"></a>
 

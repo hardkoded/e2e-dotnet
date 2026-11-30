@@ -54,3 +54,26 @@ Resolves one expression to the nodes it currently matches, in document order. &l
 | `options` | [ResolveExpressionOptions](/api/E2E.Engine/ResolveExpressionOptions/) |  |
 
 **Returns:** [IReadOnlyList&lt;SemanticNode&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
+
+<a id="E2E_Engine_ExpressionResolution_ShownText_"></a>
+<a id="E2E_Engine_ExpressionResolution_ShownText_E2E_Engine_SemanticNode_"></a>
+
+### ShownText(SemanticNode)
+
+
+```csharp
+public static string? ShownText(SemanticNode node)
+```
+
+
+The text a `text` query reads a node by: its `text`, or its `name` when it has no text of its own (omitted, empty, or
+all whitespace). So a value named by the label beside it (a `5` named `Words`) is found by `5`, and an icon button by
+its name. Upstream's `shownText` (`engine/resolve.ts`).
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `node` | [SemanticNode](/api/E2E.Engine/SemanticNode/) |  |
+
+**Returns:** [string](https://learn.microsoft.com/dotnet/api/system.string)

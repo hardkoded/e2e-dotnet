@@ -33,6 +33,23 @@ deadline, the recording, and the verdict grammar hold whoever thinks.
 
 ## Properties
 
+<a id="E2E_IStepExecutor_Answers_"></a>
+<a id="E2E_IStepExecutor_Answers"></a>
+
+### Answers
+
+
+```csharp
+bool Answers { get; }
+```
+
+
+Whether `AnswerAsync` answers judgment questions on this executor's own model. With it, `WaitFor` and
+`Extract` run on the executor when the agent has no `Judge` or `Model`; without it they need one of the two.
+Upstream's optional `answer`: a member that is there or not has no C# form, so the executor says so here.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_IStepExecutor_Cache_"></a>
 <a id="E2E_IStepExecutor_Cache"></a>
 
@@ -125,6 +142,53 @@ this, the option fails the call with `UNSUPPORTED_CAPABILITY`, since only the ex
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
 ## Methods
+
+<a id="E2E_IStepExecutor_AnswerAsync_"></a>
+<a id="E2E_IStepExecutor_AnswerAsync_E2E_ExecutorQuestion_System_Threading_CancellationToken_"></a>
+
+### AnswerAsync(ExecutorQuestion, CancellationToken)
+
+
+```csharp
+Task<ExecutorAnswer> AnswerAsync(ExecutorQuestion question, CancellationToken cancellationToken)
+```
+
+
+Answers one judgment question on the executor's own model. Upstream's `answer`. The runner has already captured and
+redacted the evidence, and it validates the answer and asks again when it is invalid: the executor only gets the text to its
+model and the reply back. Called only when [Answers](#E2E_IStepExecutor_Answers) is true.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `question` | [ExecutorQuestion](/api/E2E/ExecutorQuestion/) | The question, with the evidence and the attempt it belongs to. |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) | Ends when the test is cancelled or the call's deadline expires. Upstream's `question.signal`. |
+
+**Returns:** [Task&lt;ExecutorAnswer&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_IStepExecutor_Extend_"></a>
+<a id="E2E_IStepExecutor_Extend_E2E_ExecutorExtension_"></a>
+
+### Extend(ExecutorExtension)
+
+
+```csharp
+IStepExecutor? Extend(ExecutorExtension extension)
+```
+
+
+A copy of this executor that also follows [System](/api/E2E/ExecutorExtension/#E2E_ExecutorExtension_System) and offers [Tools](/api/E2E/ExecutorExtension/#E2E_ExecutorExtension_Tools),
+or null when it takes no extension. Upstream's optional `extend`. `e2e explore` runs on an executor that has this, with
+its exploration rules and `report_finding`; without it, explore runs the built-in agent in the executor's place.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `extension` | [ExecutorExtension](/api/E2E/ExecutorExtension/) |  |
+
+**Returns:** [IStepExecutor](./)
 
 <a id="E2E_IStepExecutor_RunStepAsync_"></a>
 <a id="E2E_IStepExecutor_RunStepAsync_E2E_StepExecutorContext_System_Threading_CancellationToken_"></a>
