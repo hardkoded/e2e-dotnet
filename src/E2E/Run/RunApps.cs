@@ -132,7 +132,7 @@ internal static class RunApps
                         cancellationToken
                     )
                     .ConfigureAwait(false);
-                return (resolved, new ServicesThenApp(processes, servicesHold));
+                return (resolved, new ServicesThenApp(processes, servicesHold, ServicesKey(config)));
             }
             finally
             {
@@ -265,6 +265,8 @@ internal static class RunApps
             }
         }
 
+        CommandEnvs.ForgetAll();
+
         // Services go down after the apps that depended on them.
         foreach (var key in ServiceRunHolds.Keys.ToArray())
         {
@@ -306,7 +308,7 @@ internal static class RunApps
 
         // An env function runs after the services start and before the app command does; its variables replace the function in the command.
         var env = await CommandEnvs
-            .ResolveAsync(config, target.Name, resolved.App, services, cancellationToken)
+            .ResolveAsync(config, ServicesKey(config), target.Name, resolved.App, services, cancellationToken)
             .ConfigureAwait(false);
         var declared = env is null ? resolved.App : resolved.App with { Command = resolved.App.Command!.WithEnv(env) };
 
@@ -365,7 +367,7 @@ internal static class RunApps
     }
 
     // An app hold and the services hold under it, released in that order (upstream stops services after the apps that depended on them).
-    private sealed class ServicesThenApp(IAppProcesses app, IAppProcesses services) : IAppProcesses
+    private sealed class ServicesThenApp(IAppProcesses app, IAppProcesses services, string scope) : IAppProcesses
     {
         public bool Running => app.Running;
 
@@ -377,7 +379,14 @@ internal static class RunApps
             }
             finally
             {
-                await services.StopAsync(onFailure).ConfigureAwait(false);
+                try
+                {
+                    await services.StopAsync(onFailure).ConfigureAwait(false);
+                }
+                finally
+                {
+                    CommandEnvs.Forget(scope);
+                }
             }
         }
     }

@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using E2E.Internal;
 
 namespace E2E;
@@ -11,6 +13,9 @@ internal static class CommandEnvs
 {
     private static readonly TimeSpan DefaultStartupTimeout = TimeSpan.FromSeconds(60);
 
+    // One call of an env function per run scope and function (upstream's `calls` map, keyed by the function), shared by every target that names it.
+    private static readonly ConcurrentDictionary<(string Scope, CommandEnv Env), EnvCall> Calls = new();
+
     /// <summary>
     /// Calls the env function the config gave <paramref name="targetName"/>, with the services, and returns the variables it returned: checked like a
     /// static <c>env</c> object, with <c>{port}</c> expanded to the target URL's port. Null when the target has no env function. A config or
@@ -19,6 +24,7 @@ internal static class CommandEnvs
     /// </summary>
     public static async Task<IReadOnlyDictionary<string, string>?> ResolveAsync(
         E2EConfig config,
+        string scope,
         string targetName,
         ResolvedApp app,
         ServiceValues services,
@@ -38,39 +44,94 @@ internal static class CommandEnvs
         var label = "target \"" + targetName + "\" app.command";
         var timeout = command.StartupTimeout ?? DefaultStartupTimeout;
 
+        // Each distinct function runs once per run, so targets that share a function share its result. The call keeps when it started and when it
+        // settled, so every target sharing it is held to its own startupTimeout from the start, whatever order the targets come in.
+        var call = Calls.GetOrAdd((scope, env), _ => StartEnvCall(env, services, label));
+
         // The function cannot be forced to stop, so the wait is bounded and a result that comes later is ignored.
-        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var call = Task.Run(() => env(services, waiting.Token), CancellationToken.None);
         IReadOnlyDictionary<string, string?>? returned;
         try
         {
-            if (await Task.WhenAny(call, Task.Delay(timeout, cancellationToken)).ConfigureAwait(false) != call)
+            var remaining = timeout - Stopwatch.GetElapsedTime(call.StartedAt);
+            var wait = remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
+            if (
+                await Task.WhenAny(call.Result, Task.Delay(wait, cancellationToken)).ConfigureAwait(false)
+                != call.Result
+            )
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                await waiting.CancelAsync().ConfigureAwait(false);
-                _ = call.ContinueWith(static t => _ = t.Exception, TaskScheduler.Default);
-                throw new EngineException(
-                    "APP_UNREACHABLE",
-                    label
-                        + ".env didn't return within "
-                        + ((long)timeout.TotalMilliseconds).ToString(System.Globalization.CultureInfo.InvariantCulture)
-                        + " ms"
-                );
+                throw Unreachable(label, timeout);
             }
 
-            returned = await call.ConfigureAwait(false);
+            // A call an earlier target waited on may have settled after this target's own budget ran out.
+            if (call.SettledAt is { } settled && Stopwatch.GetElapsedTime(call.StartedAt, settled) > timeout)
+            {
+                throw Unreachable(label, timeout);
+            }
+
+            returned = await call.Result.ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
-        catch (Exception cause) when (cause is not EngineException { Code: "APP_UNREACHABLE" })
-        {
-            throw cause is E2EException and not TestException
-                ? cause
-                : new ConfigurationException("INVALID_CONFIG", label + ".env threw: " + cause.Message, cause);
-        }
 
         return TargetApps.ReturnedEnv(returned, label, app.Base is { } baseUrl ? Urls.PortOf(baseUrl) : null);
+    }
+
+    /// <summary>Forgets the calls of a run scope, when the run ends and its services stop, so the next run calls the functions again.</summary>
+    public static void Forget(string scope)
+    {
+        foreach (var key in Calls.Keys.Where(key => string.Equals(key.Scope, scope, StringComparison.Ordinal)))
+        {
+            Calls.TryRemove(key, out _);
+        }
+    }
+
+    /// <summary>Forgets every call, when the run ends.</summary>
+    public static void ForgetAll() => Calls.Clear();
+
+    private static EngineException Unreachable(string label, TimeSpan timeout) =>
+        new(
+            "APP_UNREACHABLE",
+            label
+                + ".env didn't return within "
+                + ((long)timeout.TotalMilliseconds).ToString(System.Globalization.CultureInfo.InvariantCulture)
+                + " ms"
+        );
+
+    // Starts one call (upstream's `startEnvCall`). A config or infrastructure error the function throws keeps its code. Any other error becomes
+    // INVALID_CONFIG, since the function is setup code.
+    private static EnvCall StartEnvCall(CommandEnv env, ServiceValues services, string label)
+    {
+        var call = new EnvCall(Stopwatch.GetTimestamp());
+        call.Result = Task.Run(async () =>
+        {
+            try
+            {
+                return await env(services, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception cause) when (cause is not OperationCanceledException)
+            {
+                throw cause is E2EException and not TestException
+                    ? cause
+                    : new ConfigurationException("INVALID_CONFIG", label + ".env threw: " + cause.Message, cause);
+            }
+            finally
+            {
+                call.SettledAt = Stopwatch.GetTimestamp();
+            }
+        });
+        _ = call.Result.ContinueWith(static task => _ = task.Exception, TaskScheduler.Default);
+        return call;
+    }
+
+    private sealed class EnvCall(long startedAt)
+    {
+        public long StartedAt { get; } = startedAt;
+
+        public long? SettledAt { get; set; }
+
+        public Task<IReadOnlyDictionary<string, string?>> Result { get; set; } = null!;
     }
 }

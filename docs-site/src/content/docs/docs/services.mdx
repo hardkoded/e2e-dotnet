@@ -58,7 +58,7 @@ config = config.WithCommandEnv(
 );
 ```
 
-The run calls the function once for the target, after the services start and before the app command starts, and checks what it returns like an `env` object: `{port}` expands, and a `null` value is dropped so the app keeps the variable it inherits. Targets whose commands match start one process when their functions return the same variables. A target needs an `app.command` without an `env` object to take a function.
+The run calls the function once, even when you give the same function to several targets, after the services start and before the app command starts, and checks what it returns like an `env` object: `{port}` expands, and a `null` value is dropped so the app keeps the variable it inherits. Targets whose commands match start one process when their functions return the same variables. A target needs an `app.command` without an `env` object to take a function.
 
 - An `E2EException` the function throws keeps its code. Any other error is `INVALID_CONFIG`.
 - A function that does not return within the command's `startupTimeout` fails with `APP_UNREACHABLE`, and the services stop.

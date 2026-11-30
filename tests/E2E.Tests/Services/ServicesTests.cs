@@ -76,6 +76,72 @@ public sealed class ServicesTests
     }
 
     [Fact]
+    public async Task Calls_an_env_function_that_two_targets_share_once_and_starts_one_process_when_it_returns_the_same_variables()
+    {
+        var dir = Directory.CreateTempSubdirectory("e2e-services-").FullName;
+        var log = Path.Combine(dir, "events.log");
+        var port = AppProgram.FreePort();
+        var target = (string name) =>
+            $$"""
+                { "name": "{{name}}", "app": { "url": "http://127.0.0.1:{{port}}",
+                  "command": { "executable": {{JsonSerializer.Serialize(AppProgram.Executable)}},
+                    "args": {{JsonSerializer.Serialize(
+                    new[]
+                    {
+                        "serve-env",
+                        port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        log,
+                        "ALPHA_URL",
+                    }
+                )}},
+                    "startupTimeout": 20000, "shutdownTimeout": 2000,
+                    "inheritEnv": ["DOTNET_ROOT"] } } }
+                """;
+        var calls = 0;
+        CommandEnv shared = (_, _) =>
+        {
+            Interlocked.Increment(ref calls);
+            return Task.FromResult<IReadOnlyDictionary<string, string?>>(
+                new Dictionary<string, string?> { ["ALPHA_URL"] = "shared" }
+            );
+        };
+        var config = E2EConfig
+            .Parse("{ \"targets\": [" + target("a") + "," + target("b") + "] }", dir, _ => null)
+            .WithCommandEnv("a", shared)
+            .WithCommandEnv("b", shared);
+        var (first, firstHold) = await E2E.RunApps.AcquireAsync(
+            config,
+            config.Targets[0],
+            null,
+            CancellationToken.None
+        );
+        try
+        {
+            var (second, secondHold) = await E2E.RunApps.AcquireAsync(
+                config,
+                config.Targets[1],
+                null,
+                CancellationToken.None
+            );
+            try
+            {
+                Assert.True(await AppProgram.IsReachable(first.App.Url!));
+                Assert.True(await AppProgram.IsReachable(second.App.Url!));
+                Assert.Equal(1, calls);
+                Assert.Equal(["ALPHA_URL=shared"], File.ReadAllLines(log));
+            }
+            finally
+            {
+                await secondHold.StopAsync(_ => { });
+            }
+        }
+        finally
+        {
+            await firstHold.StopAsync(_ => { });
+        }
+    }
+
+    [Fact]
     public async Task Drops_an_undefined_value_an_env_function_returns_so_the_app_keeps_the_variable_it_inherits()
     {
         var dir = Directory.CreateTempSubdirectory("e2e-services-").FullName;
