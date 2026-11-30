@@ -221,16 +221,33 @@ public sealed class OpenHostDeadlineTests : IAsyncLifetime
     [Fact]
     public async Task Partial_Caps_contributed_fixture_calls_at_the_session_deadline_and_refuses_dispatch_after_expiry()
     {
+        // The deadline reads a fake clock, so a loaded runner cannot expire the 10 ms before the fixture call is dispatched.
+        var clock = new FakeTimeProvider();
+        File.WriteAllText(Path.Combine(_dir, E2EConfig.FileName), Config);
         var engine = new HostFakeEngine();
-        var host = await OpenAsync(engine);
+        var host = await E2EHost.OpenAsync(
+            new OpenHostOptions
+            {
+                Cwd = _dir,
+                Env = NoEnv,
+                EngineFactory = _ => engine,
+                Clock = clock,
+            }
+        );
+        _hosts.Add(host);
         var session = await host.OpenSessionAsync(
             new OpenSessionOptions { Name = "contributed deadline", Timeout = TimeSpan.FromMilliseconds(10) }
         );
         var gadget = engine.Gadget!;
 
-        var slow = await Assert.ThrowsAsync<TestException>(() =>
-            gadget.SlowAsync().WaitAsync(TimeSpan.FromSeconds(30))
-        );
+        var pending = gadget.SlowAsync(TimeSpan.FromSeconds(30));
+        while (!engine.FixtureCalls.Contains("slow"))
+        {
+            await Task.Delay(1);
+        }
+
+        clock.Advance(TimeSpan.FromMilliseconds(11));
+        var slow = await Assert.ThrowsAsync<TestException>(() => pending.WaitAsync(TimeSpan.FromSeconds(30)));
         Assert.Equal("TEST_TIMEOUT", slow.Code);
         var late = await Assert.ThrowsAsync<TestException>(() => gadget.PokeAsync("too late"));
         Assert.Equal("TEST_TIMEOUT", late.Code);
