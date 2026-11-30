@@ -12,6 +12,7 @@ export default defineConfig({
     base: siteBase,
     trailingSlash: "always",
     redirects: {
+        "/features/browser": "/reference/web/",
         "/docs/bug-bash": "/docs/explore/#bug-bashes",
         "/get-started/agentic-vs-deterministic": "/get-started/core-concepts/#agentic-or-deterministic",
     },
@@ -99,7 +100,6 @@ export default defineConfig({
                         { label: "Soft assertions & evidence", slug: "features/assertions" },
                         { label: "Debugging a run", slug: "features/debugging" },
                         { label: "Video & screenshots", slug: "features/video" },
-                        { label: "Working with the browser", slug: "features/browser" },
                         { label: "Writing an engine", slug: "docs/writing-an-engine" },
                         { label: "Your coding agent", slug: "features/acp" },
                     ],
@@ -137,6 +137,7 @@ export default defineConfig({
                         { label: "Runner", slug: "reference/runner" },
                         { label: "Security rules", slug: "reference/security" },
                         { label: "Errors", slug: "reference/errors" },
+                        { label: "Browser", slug: "reference/web" },
                         { label: "Engine contract", slug: "reference/engine" },
                         {
                             label: "API",
