@@ -62,6 +62,13 @@ switch (args[0])
     case "serve-events":
         // Upstream's services.test.ts SERVER: appends "app start <PORT> <ALPHA_URL>" to the file args[2], "app stop" when it is stopped, and serves on args[1].
         return await ServeEvents(int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture), args[2]);
+    case "serve-events-hold":
+        // serve-events with the shutdown held, as upstream's heldAppProject: appends "app stopping" on SIGTERM, then "app stop" once the file release-stop is beside the events file.
+        return await ServeEvents(
+            int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture),
+            args[2],
+            hold: true
+        );
     case "serve-hold":
         return await ServeHold(int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture));
     case "serve-receipt":
@@ -188,7 +195,7 @@ static async Task<int> ServeGraceful(int port, string finished)
     return await Serve(port, false);
 }
 
-static async Task<int> ServeEvents(int port, string events)
+static async Task<int> ServeEvents(int port, string events, bool hold = false)
 {
     File.AppendAllText(
         events,
@@ -201,6 +208,18 @@ static async Task<int> ServeEvents(int port, string events)
     using var registration = PosixSignalRegistration.Create(PosixSignal.SIGTERM, context =>
     {
         context.Cancel = true;
+        if (hold)
+        {
+            File.AppendAllText(events, "app stopping\n");
+            // A test that died before it released the stop must not leave this process holding its port.
+            var release = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(events))!, "release-stop");
+            var deadline = DateTime.UtcNow.AddSeconds(30);
+            while (!File.Exists(release) && DateTime.UtcNow < deadline)
+            {
+                Thread.Sleep(10);
+            }
+        }
+
         File.AppendAllText(events, "app stop\n");
         Environment.Exit(0);
     });
