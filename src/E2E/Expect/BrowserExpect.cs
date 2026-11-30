@@ -79,6 +79,16 @@ public sealed class BrowserExpect
         );
     }
 
+    /// <summary>
+    /// <c>browser.waitForURL</c>: the poll <see cref="ToHaveURLAsync(string, bool?, TimeSpan?, CancellationToken)"/> runs, except that a string
+    /// is a URL glob (<see cref="UrlGlob"/>), printed resolved against the base URL when the wait fails.
+    /// </summary>
+    internal Task WaitForUrlAsync(object expected, TimeSpan? timeout, CancellationToken cancellationToken)
+    {
+        var compiled = UrlGlob.UrlPattern(expected, _browser.BaseHref);
+        return UrlAsync(compiled.Label, null, timeout, compiled.Matches, cancellationToken);
+    }
+
     /// <summary>Waits for the title to equal <paramref name="expected"/> after whitespace normalization, or to match it.</summary>
     public Task ToHaveTitleAsync(
         TextMatch expected,

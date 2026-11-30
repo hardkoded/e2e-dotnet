@@ -230,6 +230,83 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
             Assert.Equal(listeners, routes.DownloadListeners());
         });
 
+    /// <summary>
+    /// One grammar: each row answers the same through <c>route</c> (a fetch from the page reaches the handler), <c>unroute</c> (the next
+    /// fetch reaches the network), and <c>waitForURL</c>, <c>waitForRequest</c>, and <c>waitForResponse</c>, relative patterns resolved
+    /// against the app's URL.
+    /// </summary>
+    [Theory]
+    [InlineData("**/api/quote", "/api/quote", true)]
+    [InlineData("/api/quote", "/api/quote", true)]
+    [InlineData("/api/*", "/api/quote", true)]
+    [InlineData("/api/*", "/api/a/b", false)]
+    [InlineData("/api/**", "/api/a/b", true)]
+    [InlineData("**/api/{quote,flags}", "/api/flags", true)]
+    [InlineData("**/api/{quote,flags}", "/api/other", false)]
+    [InlineData("**/api/quote?id=*", "/api/quote?id=7", true)]
+    [InlineData("**/api/quote?id=?", "/api/quote?id=7", false)]
+    [InlineData("**/api/q?ote", "/api/quote", false)]
+    [InlineData("**/api/my file*", "/api/my%20file.txt", true)]
+    [InlineData("/api/quote?name=O'Neil*", "/api/quote?name=O'Neil*", true)]
+    [InlineData("/api/a`b*", "/api/a`b*", true)]
+    [InlineData("/api/quote#a*/../flags", "/api/flags", false)]
+    public Task Reads_a_pattern_against_a_pathname_the_same_through_route_and_URL_request_and_response_waits(
+        string pattern,
+        string pathname,
+        bool expected
+    ) =>
+        WithRoutesAsync(async routes =>
+        {
+            var origin = routes.Site.Origin;
+
+            // A miss is that call's timeout (the port reports an engine OPERATION_TIMEOUT as ACTION_FAILED with it inside); any other rejection fails the row instead of reading as false.
+            static async Task<bool> Reached(Func<Task> wait, string timeoutCode)
+            {
+                try
+                {
+                    await wait();
+                    return true;
+                }
+                catch (TestException error)
+                    when (error.Code == timeoutCode
+                        || (
+                            timeoutCode == "OPERATION_TIMEOUT"
+                            && error.InnerException is EngineException { Code: EngineErrorCodes.OperationTimeout }
+                        )
+                    )
+                {
+                    return false;
+                }
+            }
+
+            await routes.Browser.GotoAsync(pathname);
+            Assert.Equal(
+                expected,
+                await Reached(
+                    () => routes.Browser.WaitForURLAsync(pattern, TimeSpan.FromMilliseconds(200)),
+                    "ASSERTION_FAILED"
+                )
+            );
+            await routes.Browser.RouteAsync(pattern, route =>
+                route.FulfillAsync(new RouteFulfillResponse { Body = "routed" })
+            );
+            Assert.Equal(expected, await routes.FetchTextAsync(origin + pathname) == "routed");
+            await routes.Browser.UnrouteAsync(pattern);
+            var requested = Reached(
+                () => routes.Browser.WaitForRequestAsync(pattern, TimeSpan.FromMilliseconds(300)),
+                "OPERATION_TIMEOUT"
+            );
+            var responded = Reached(
+                () => routes.Browser.WaitForResponseAsync(pattern, TimeSpan.FromMilliseconds(300)),
+                "OPERATION_TIMEOUT"
+            );
+            var body = routes.FetchTextAsync(origin + pathname);
+            await Task.WhenAll(requested, responded, body);
+            Assert.Equal(expected, await requested);
+            Assert.Equal(expected, await responded);
+            Assert.Equal("network:" + E2E.Internal.WhatwgUrl.Parse(pathname, origin)!.Pathname, await body);
+        });
+
     [Fact]
     public Task Clears_every_test_route_keeps_configured_headers_and_can_register_again() =>
         WithRoutesAsync(async routes =>

@@ -62,7 +62,7 @@ public sealed class CdpSessionRecoveryTests
             await other.Locator("h1").EvaluateAsync("node => { node.textContent = 'Wrong tab'; }");
 
             await ((IBrowserSession)session).RouteAsync(
-                global::E2E.Internal.Routes.CompilePattern("**/kept-route").IsMatch,
+                global::E2E.Internal.UrlGlob.UrlPattern("**/kept-route", () => "http://x.test/").Matches,
                 route => route.FulfillAsync(new RouteFulfillResponse { Status = 200, Body = "route kept" }),
                 None
             );

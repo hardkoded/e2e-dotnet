@@ -2,7 +2,6 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -12,11 +11,7 @@ namespace E2E.Internal;
 /// <summary>A validated route pattern: one URL pattern (a glob string or a <see cref="Regex"/>), optionally narrowed to one HTTP method.</summary>
 /// <param name="Method">Uppercased HTTP method, or <c>null</c> when every method matches.</param>
 /// <param name="Url">The glob string or <see cref="Regex"/>.</param>
-internal sealed record NormalizedRoutePattern(string? Method, object Url)
-{
-    /// <summary>The URL test, compiled once so a request does not rebuild the glob.</summary>
-    public Regex UrlTest { get; } = Url as Regex ?? Routes.CompilePattern((string)Url);
-}
+internal sealed record NormalizedRoutePattern(string? Method, object Url);
 
 internal static partial class Routes
 {
@@ -120,50 +115,6 @@ internal static partial class Routes
     }
 
     /// <summary>
-    /// Compiles a URL glob with upstream's route pattern grammar: <c>*</c> matches
-    /// within one path segment, <c>**</c> crosses <c>/</c>, <c>?</c> matches one
-    /// character, <c>\</c> escapes the next character; everything else is literal.
-    /// The pattern matches the complete URL.
-    /// </summary>
-    public static Regex CompilePattern(string pattern)
-    {
-        var source = new StringBuilder("^");
-        for (var i = 0; i < pattern.Length; i++)
-        {
-            var ch = pattern[i];
-            if (ch == '\\')
-            {
-                i++;
-                if (i < pattern.Length)
-                {
-                    source.Append(Regex.Escape(pattern[i].ToString()));
-                }
-
-                continue;
-            }
-
-            if (ch == '*')
-            {
-                if (i + 1 < pattern.Length && pattern[i + 1] == '*')
-                {
-                    i++;
-                    source.Append(".*");
-                }
-                else
-                {
-                    source.Append("[^/]*");
-                }
-
-                continue;
-            }
-
-            source.Append(ch == '?' ? "." : Regex.Escape(ch.ToString()));
-        }
-
-        return new Regex(source.Append('$').ToString(), RegexOptions.CultureInvariant);
-    }
-
-    /// <summary>
     /// Validates a route pattern (upstream's <c>toRoutePattern</c>): a glob string or <see cref="Regex"/>, or a
     /// <see cref="RouteMatcher"/> where <c>Method</c> is one HTTP method and the URL keeps the glob/regex grammar.
     /// The method is normalized to uppercase. <paramref name="api"/> names the calling member in errors.
@@ -239,9 +190,6 @@ internal static partial class Routes
             matcher.UrlRegex is not null ? matcher.UrlRegex : matcher.Url!
         );
     }
-
-    /// <summary>Matches a URL against the URL half of a validated route pattern, a glob string (compiled by <see cref="CompilePattern"/>) or a <see cref="Regex"/>.</summary>
-    public static bool UrlMatches(NormalizedRoutePattern pattern, string url) => pattern.UrlTest.IsMatch(url);
 
     /// <summary>Matches a request method against the method half of a validated route pattern.</summary>
     public static bool MethodMatches(NormalizedRoutePattern pattern, string method) =>
