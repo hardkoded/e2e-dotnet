@@ -751,6 +751,7 @@ public sealed class SessionHostTests : IAsyncLifetime
         );
         Assert.True(pathed.Code == "INVALID_ARGUMENT", pathed.Message);
         Assert.Contains("open_session: path opens a page", pathed.Message, StringComparison.Ordinal);
+        Assert.False(host.IsOpen);
         var opened = await host.OpenAsync(new Mcp.OpenSessionOptions());
         var id = SessionId(opened);
         Assert.Contains("platform android, engine android", opened, StringComparison.Ordinal);
