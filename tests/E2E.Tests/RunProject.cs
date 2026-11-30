@@ -29,6 +29,9 @@ internal sealed record RunProjectOptions
     /// <summary>The engine every test runs on.</summary>
     public required IEngine Engine { get; init; }
 
+    /// <summary>The fixtures and isolation the engine declares (upstream's fake engine <c>fixtures</c> and <c>isolation</c> options).</summary>
+    public InMemoryEngineFixtures? EngineFixtures { get; init; }
+
     /// <summary>Overrides of the fixture config, as the config's JSON.</summary>
     public string? Config { get; init; }
 
@@ -78,6 +81,7 @@ internal static class RunProject
                 NoCache = options.NoCache,
                 StrictCache = options.StrictCache,
                 Engine = options.Engine,
+                EngineFixtures = options.EngineFixtures,
                 Agents = options.Agents,
             }
         );

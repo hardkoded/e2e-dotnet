@@ -342,11 +342,16 @@ internal sealed class InMemorySuiteAttemptHost(
 
     public WorkerFixturePool WorkerFixtures => workerFixtures;
 
+    /// <summary>Opens the short attempt on the run's engine (.NET-only: the runner supplies it); null for a run whose engine isolates each attempt.</summary>
+    public Func<CancellationToken, Task<ISuiteAttemptSession>>? Open { get; init; }
+
     public Task<ISuiteAttemptSession> OpenAsync(ISuiteAttemptSession? shared, CancellationToken cancellationToken) =>
-        throw new ConfigurationException(
-            "UNSUPPORTED_CAPABILITY",
-            $"engine {target.Engine?.Name ?? "none"} keeps its state across attempts, and the in-memory run does not open a short attempt on it for suite hooks yet"
-        );
+        shared is null && Open is { } open
+            ? open(cancellationToken)
+            : throw new ConfigurationException(
+                "UNSUPPORTED_CAPABILITY",
+                $"engine {target.Engine?.Name ?? "none"} keeps its state across attempts, and the in-memory run does not open a short attempt on it for suite hooks yet"
+            );
 
     public void RunError(string phase, Exception error) => onRunError?.Invoke(phase, error);
 }

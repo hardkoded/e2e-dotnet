@@ -227,8 +227,13 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
         }
     }
 
-    private sealed class Session(CoreFakeEngine owner, string? artifactsDir) : IEngineSession
+    /// <summary>The contributed <c>gadget</c> fixture of the session started last (upstream's <c>session.fixtures.gadget</c>, with <c>fixtures: true</c>).</summary>
+    public CoreGadget? Gadget { get; private set; }
+
+    private sealed class Session(CoreFakeEngine owner, string? artifactsDir) : IEngineSession, IEngineFixtureHost
     {
+        void IEngineFixtureHost.CreateFixtures(EngineFixtureContext context) => owner.Gadget = new CoreGadget(context);
+
         public string Route => "/";
 
         public Task OpenAsync(string url, OperationContext context, CancellationToken cancellationToken)
@@ -373,6 +378,20 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
             return ValueTask.CompletedTask;
         }
     }
+}
+
+/// <summary>
+/// The contributed fixture of upstream's fake engine (<c>fixtures: true</c>): <c>hang</c> is a recorded <c>resource</c> step of the session, which fails
+/// once its <c>timeout</c> passes, as upstream's does through the step's own timeout.
+/// </summary>
+internal sealed class CoreGadget(EngineFixtureContext context)
+{
+    public Task HangAsync(TimeSpan timeout) =>
+        context.RunOperationAsync<bool>(StepKind.Resource, "gadget.hang", "", async () =>
+        {
+            await Task.Delay(timeout).ConfigureAwait(false);
+            throw new TestException("STEP_TIMEOUT", $"gadget.hang timed out after {(int)timeout.TotalMilliseconds}ms");
+        });
 }
 
 /// <summary>What the fake engine contributes to a session: upstream's <c>gadget</c> fixture.</summary>

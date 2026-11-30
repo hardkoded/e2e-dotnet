@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Engine;
 using E2E.Reports;
 using E2E.Tests.Core;
 using static E2E.Tests.FixturePool.FixturePoolSupport;
@@ -113,6 +114,159 @@ public sealed class WorkerFixturesTests
                     "teardown:database",
                 ],
                 log.Lines
+            );
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
+    /// <summary>A fake engine whose state outlives an attempt and which contributes <c>gadget</c> (upstream's <c>createFakeEngine({ fixtures: true, isolation: 'worker' })</c>).</summary>
+    private static (CoreFakeEngine Engine, InMemoryEngineFixtures Fixtures) WorkerEngine()
+    {
+        var engine = new CoreFakeEngine();
+        return (
+            engine,
+            new InMemoryEngineFixtures(["gadget"], EngineIsolation.Worker, () =>
+                new Dictionary<string, object?> { ["gadget"] = engine.Gadget }
+            )
+        );
+    }
+
+    private static readonly TimeSpan HangFor = TimeSpan.FromMilliseconds(150);
+
+    /// <summary>Starts the step the code then does not await: it fails 150 ms later, long after the code returned.</summary>
+    private static Task LeaveRunning(object? gadget)
+    {
+        // A worker fixture or suite hook reads a device-like built-in through the forwarder to whichever attempt is running.
+        _ = gadget is ForwardedBuiltIn forwarded
+            ? (Task)forwarded.Call(nameof(CoreGadget.HangAsync), HangFor)!
+            : ((CoreGadget)gadget!).HangAsync(HangFor);
+        return Task.CompletedTask;
+    }
+
+    private static SuiteHook GadgetHook(string kind) =>
+        new()
+        {
+            Kind = kind,
+            Names = ["gadget"],
+            Fixtures = [],
+            Fn = fixtures => LeaveRunning(fixtures["gadget"]),
+        };
+
+    [Fact]
+    public async Task Partial_Fails_a_suite_hook_that_left_an_engine_step_running_as_that_hook_and_charges_no_test_with_it()
+    {
+        var log = new Log();
+        var (engine, fixtures) = WorkerEngine();
+        var scope = new InMemoryScope([GadgetHook("beforeAll")], [], "left running");
+        var project = RunProject.CreateProject();
+        try
+        {
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    Engine = engine,
+                    EngineFixtures = fixtures,
+                    Config = """{ "retries": 0 }""",
+                    Tests = [new("skipped by its hook", _ =>
+                        {
+                            log.Add("unreachable");
+                            return Task.CompletedTask;
+                        }) { Scopes = [scope] }, new("after the hook", async _ =>
+                        {
+                            await Task.Delay(400);
+                            log.Add("body:after");
+                        })],
+                }
+            );
+            var errors = outcome.Report.Run.Errors.Select(error => (error.Code, error.Phase, error.Message)).ToList();
+            Assert.Equal(
+                [
+                    (
+                        "HOOK_FAILED",
+                        (ErrorPhase?)ErrorPhase.BeforeAll,
+                        "beforeAll failed: the beforeAll hook returned before gadget.hang finished; put `await` in front of every step call"
+                    ),
+                ],
+                errors
+            );
+            Assert.Equal(SkipCause.HookFailed, RunProject.ResultByTitle(outcome, "skipped by its hook").Skip?.Cause);
+            // The step's own failure, arriving once the hook's attempt has closed, is no later test's.
+            Assert.Equal(E2E.Reports.ResultStatus.Passed, RunProject.ResultByTitle(outcome, "after the hook").Status);
+            Assert.Equal(["body:after"], log.Lines);
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
+    [Fact]
+    public async Task Partial_Names_the_hook_or_the_fixture_that_left_an_engine_step_running_not_the_test_body()
+    {
+        var (engine, fixtures) = WorkerEngine();
+        var armed = Fixture(
+            "armed",
+            async (fixtureValues, use) =>
+            {
+                await LeaveRunning(fixtureValues["gadget"]);
+                await use("armed");
+            },
+            new FixtureOptions(Uses: ["gadget"])
+        );
+        var warmed = Fixture(
+            "warmed",
+            async (fixtureValues, use) =>
+            {
+                await LeaveRunning(fixtureValues["gadget"]);
+                await use("warmed");
+            },
+            new FixtureOptions(Scope: FixtureScope.Worker, Uses: ["gadget"])
+        );
+        static string NotAwaited(string owner) =>
+            $"{owner} returned before gadget.hang finished; put `await` in front of every step call";
+        var project = RunProject.CreateProject();
+        try
+        {
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    Engine = engine,
+                    EngineFixtures = fixtures,
+                    Config = """{ "retries": 0 }""",
+                    Tests =
+                    [
+                        new("hook", _ => Task.CompletedTask) { BeforeEach = [() => LeaveRunning(engine.Gadget)] },
+                        new("test fixture", _ => Task.CompletedTask) { Fixtures = [armed], Names = ["armed"] },
+                        new("worker fixture", _ => Task.CompletedTask) { WorkerFixtures = [warmed] },
+                        new("passes", _ => Task.CompletedTask)
+                        {
+                            Scopes = [new InMemoryScope([], [GadgetHook("afterAll")], "in afterAll")],
+                        },
+                    ],
+                }
+            );
+            (string? Code, string? Message) Failure(string title) =>
+                RunProject.ResultByTitle(outcome, title).Attempts[0].Error is { } error
+                    ? (error.Code, error.Message)
+                    : (null, null);
+            Assert.Equal(("STEP_NOT_AWAITED", NotAwaited("the beforeEach hook")), Failure("hook"));
+            Assert.Equal(("STEP_NOT_AWAITED", NotAwaited("the fixture \"armed\" setup")), Failure("test fixture"));
+            Assert.Equal(("STEP_NOT_AWAITED", NotAwaited("the fixture \"warmed\" setup")), Failure("worker fixture"));
+            Assert.Equal(E2E.Reports.ResultStatus.Passed, RunProject.ResultByTitle(outcome, "passes").Status);
+            Assert.Equal(
+                [
+                    (
+                        "HOOK_FAILED",
+                        (ErrorPhase?)ErrorPhase.AfterAll,
+                        $"afterAll failed: {NotAwaited("the afterAll hook")}"
+                    ),
+                ],
+                outcome.Report.Run.Errors.Select(error => (error.Code, error.Phase, error.Message)).ToList()
             );
         }
         finally
