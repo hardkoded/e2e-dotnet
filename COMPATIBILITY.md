@@ -189,6 +189,7 @@ Differences:
 
 ## Not ported
 
+- Serial groups (`test.describe(..., { serial: true })`, `run/serial.ts`), by design: a test framework runs each test and owns ordering and parallelism, so the port needs no group that shares one attempt and retries as a whole. Use the framework's own tools (see the testing-frameworks guide). Not planned; #2509 and the serial parts of #2510 and #2511 follow from this decision
 - The `e2e` command-line tool apart from `login`, `logout`, `models`, `guide`, and `mcp`: the custom runner, `[E2ETest]` discovery, `--grep`, `test.only`, and the JSON report
 - `@e2e-dev/mobile` apart from its snapshot model and engine (see [Mobile snapshot model](#mobile-snapshot-model) and [Mobile engine](#mobile-engine))
 - `e2e upgrade`, the update notice, `e2e run --watch`, `e2e run --max-duration`, `e2e feedback`, and upstream's Claude and Codex plugins (`plugins/e2e`, `.claude-plugin`). The port has no runner, and ships its skill with `npx skills add`
