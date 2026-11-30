@@ -653,7 +653,8 @@ public sealed class TelemetryEventsTests
                         Sample(),
                         Run with
                         {
-                            Config = E2EConfig.Parse("""{ "targets": [{ "platform": "web" }] }""", "/tmp/acme", _ => null)
+                            Config = E2EConfig
+                                .Parse("""{ "targets": [{ "platform": "web" }] }""", "/tmp/acme", _ => null)
                                 .WithModel(model, judge),
                         }
                     )
