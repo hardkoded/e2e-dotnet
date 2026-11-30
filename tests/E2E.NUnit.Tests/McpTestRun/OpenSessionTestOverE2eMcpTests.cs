@@ -12,8 +12,8 @@ namespace E2E.NUnit.Tests.McpTestRun;
 /// <c>describe('open_session {test}')</c> &gt; <c>describe('over e2e mcp')</c> of <c>tests/integration/mcp-test-run.test.ts</c> (tester-army/e2e#1315).
 /// "opens a failing test with its code, line, code frame, and nearest nodes, on the screen it failed on" runs through <see cref="SessionHost"/> and checks the opening text, the code frame, the nearest nodes, and the session going on from the failure. The other ported <c>it</c>s are <c>Partial_</c>: seven run <see cref="NUnitSessionTestRunner"/>, the seam <c>e2e mcp</c> uses, and the eighth loads the assembly through <c>SessionTests.Load</c>; none runs the MCP server
 /// (the server path was checked by hand; <c>McpSessionTest/SessionTestsTests</c> covers the loading and the refusals, and
-/// <c>McpTestOutcome/TestOutcomeTests</c> the opening text). The first leaves out <c>afterEach</c> at <c>close_session</c> (hooks run before the
-/// hand-over). The second checks the session holds the failing step's line and the evidence the text prints, not the text itself. The third
+/// <c>McpTestOutcome/TestOutcomeTests</c> the opening text). The first opens through <see cref="SessionHost"/> in process and checks the opening text, the session line, the <c>Screen:</c> line, and an <c>observe</c> of the screen (#2363); it leaves out <c>afterEach</c> at <c>close_session</c> (hooks run before the
+/// hand-over) and upstream's <c>passed</c> wording (the port says <c>ended without failing</c>). The third
 /// has no <c>file:line</c>, no target, no serial group, no several agents, and refuses a saved session before the run, where upstream also refuses the
 /// setup test. The fourth ("compares a screenshot against the baseline an earlier session wrote") runs a fixture twice through the runner and
 /// checks the first outcome fails with <c>no stored screenshot</c> and the second passes; it does not check the opening text or name the test
@@ -39,17 +39,39 @@ public sealed class OpenSessionTestOverE2eMcpTests
     [Test]
     public async Task Partial_Leaves_a_passing_test_on_its_final_screen_and_runs_its_afterEach_at_close_session()
     {
-        var outcome = await new NUnitSessionTestRunner().RunAsync(
-            typeof(SessionFixture).Assembly,
-            typeof(SessionFixture).FullName + "." + nameof(SessionFixture.Opens_the_browser_page),
-            CancellationToken.None
-        );
-
-        Assert.That(outcome, Is.Not.Null);
-        await using var closing = outcome!;
-        var session = outcome!.Session!;
-        Assert.That(outcome.Failure, Is.Null);
-        await Expect.That(session.Screen.GetByLabel("Loads")).ToBeVisibleAsync();
+        var dir = Directory.CreateTempSubdirectory("e2e-opening-text-").FullName;
+        var sessions = SessionsSideBySideTests.Host(dir);
+        try
+        {
+            var name = typeof(SessionFixture).FullName + "." + nameof(SessionFixture.Opens_the_browser_page);
+            var opened = await sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions { Test = name });
+            Assert.That(
+                opened,
+                Does.Match(
+                    "^Test \""
+                        + Regex.Escape(name)
+                        + "\" ended without failing after \\S+; 1 step ran\\.\n"
+                        + "The session is on the screen the test ended on\\.\n"
+                        + "Session "
+                )
+            );
+            Assert.That(opened, Does.Match(@"\n\nScreen: revision b\d+, path /browser, \d+ nodes, not listed\..*\z"));
+            // The screen is the test's last, not the app URL opened afresh.
+            Assert.That(await ObserveAsync(sessions, opened), Does.Contain("Loads"));
+        }
+        finally
+        {
+            // One throw must not skip the next disposal.
+            try
+            {
+                await sessions.CloseAllAsync("done");
+            }
+            finally
+            {
+                sessions.Dispose();
+                Directory.Delete(dir, recursive: true);
+            }
+        }
     }
 
     [Test]
@@ -89,6 +111,7 @@ public sealed class OpenSessionTestOverE2eMcpTests
                     "To run the fixed test from the start, close_session, then open_session {test: \"" + name + "\"}."
                 )
             );
+            Assert.That(opened, Does.Match(@"\n\nScreen: revision b\d+, path /[^,]*, \d+ nodes, not listed\."));
 
             // The session goes on as a session from the failure.
             var id = SessionId(opened);
@@ -110,9 +133,28 @@ public sealed class OpenSessionTestOverE2eMcpTests
         }
         finally
         {
-            await sessions.CloseAllAsync("done");
-            sessions.Dispose();
+            // One throw must not skip the next disposal.
+            try
+            {
+                await sessions.CloseAllAsync("done");
+            }
+            finally
+            {
+                sessions.Dispose();
+            }
         }
+    }
+
+    private static async Task<string> ObserveAsync(SessionHost sessions, string opened)
+    {
+        var id = Regex.Match(opened, @"^Session (\S+) open", RegexOptions.Multiline).Groups[1].Value;
+        Assert.That(id, Is.Not.Empty, opened);
+        using var args = JsonDocument.Parse("{}");
+        var result = await sessions.CallAsync(id, "observe", args.RootElement, CancellationToken.None);
+        return string.Join(
+            "\n",
+            result.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Select(part => part.Text)
+        );
     }
 
     private static string SourceDirectory([System.Runtime.CompilerServices.CallerFilePath] string path = "") =>
