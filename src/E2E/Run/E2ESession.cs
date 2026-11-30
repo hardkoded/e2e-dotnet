@@ -1238,8 +1238,8 @@ public sealed class E2ESession : IAsyncDisposable
     /// The attempt's <c>setTimeout</c> (upstream's <c>attempt.setTimeout</c>), bound to <paramref name="bound"/>; false once the attempt ended or its timeout fired, and
     /// where the session has no test timeout to move.
     /// </summary>
-    internal Func<TimeSpan, bool> SetTimeoutOf(AttemptTimeout bound) =>
-        timeout =>
+    internal Func<Func<TimeSpan, TimeSpan>, bool> SetTimeoutOf(AttemptTimeout bound) =>
+        update =>
         {
             if (InTeardown)
             {
@@ -1248,7 +1248,7 @@ public sealed class E2ESession : IAsyncDisposable
 
             lock (_timeoutGate)
             {
-                return Volatile.Read(ref _state) == 0 && ReferenceEquals(_attemptTimeout, bound) && bound.Set(timeout);
+                return Volatile.Read(ref _state) == 0 && ReferenceEquals(_attemptTimeout, bound) && bound.Set(update);
             }
         };
 

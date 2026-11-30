@@ -89,6 +89,22 @@ public abstract partial class E2ETest : E2EFixture
     }
 
     /// <summary>
+    /// Triples the running test's timeout in force when <paramref name="condition"/> holds, as Playwright's <c>test.slow()</c> does (upstream's
+    /// <c>test.slow(condition, reason)</c>): once per attempt, so a second call does nothing, and a retry is slowed again. After
+    /// <see cref="SetTimeout"/> it triples that timeout. <paramref name="reason"/> is not reported. It follows <see cref="SetTimeout"/>'s rules: a call from a
+    /// teardown, a hosted session, or code the test left running after it ended is a test error, <c>INVALID_ARGUMENT</c>, and a call outside a test throws
+    /// <see cref="InvalidOperationException"/> where upstream has <c>COLLECTION_ERROR</c>.
+    /// </summary>
+    public void Slow(bool condition = true, string? reason = null)
+    {
+        var attempt = Attempts.CurrentAttempt()
+            ?? throw new InvalidOperationException(
+                "Slow() triples the running test's timeout and must be called inside a test body or a set-up; to give every test in a group more time, call Slow() in a set-up, or set the timeout in the configuration"
+            );
+        E2E.Internal.TestTimeout.SlowRunningTest(attempt, condition, _bodyDone);
+    }
+
+    /// <summary>
     /// Runs <paramref name="body"/> as one step named <paramref name="title"/> and returns what it returns (upstream's <c>test.step(title, body)</c>).
     /// Reports show the title, with the calls <paramref name="body"/> makes nested under it; steps nest. The step fails when <paramref name="body"/>
     /// throws, and the error goes on to the test. A blank title is a test error, <c>INVALID_ARGUMENT</c>; a call outside a test throws

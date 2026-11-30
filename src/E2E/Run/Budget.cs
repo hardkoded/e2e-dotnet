@@ -134,7 +134,7 @@ internal sealed class AttemptBudget : IDisposable
 
 /// <summary>
 /// The test timeout one attempt runs on, and what <c>test.setTimeout</c> does to it (upstream's <c>AttemptTimeout</c>, <c>run/budget.ts</c>).
-/// The port enforces the timeout with the test's cancellation source, which upstream's race does with a timer; <see cref="Set"/> moves both the
+/// The port enforces the timeout with the test's cancellation source, which upstream's race does with a timer; <see cref="Set(TimeSpan)"/> moves both the
 /// source's timer and the deadline that caps the session's steps. Upstream's
 /// <c>race</c> is the test's cancellation source here.
 /// </summary>
@@ -151,7 +151,7 @@ internal sealed class AttemptTimeout(
     private DateTimeOffset? _endsAt = IsTimed(timeout) ? clock.GetUtcNow() + timeout : null;
     private bool _ended;
 
-    /// <summary>Ends this attempt's timeout: a later <see cref="Set"/> changes nothing (upstream's <c>ended</c>), as a serial member's does once the next one starts.</summary>
+    /// <summary>Ends this attempt's timeout: a later <see cref="Set(TimeSpan)"/> changes nothing (upstream's <c>ended</c>), as a serial member's does once the next one starts.</summary>
     public void End()
     {
         lock (_gate)
@@ -160,7 +160,7 @@ internal sealed class AttemptTimeout(
         }
     }
 
-    /// <summary>The timeout in force: the one given, or what <see cref="Set"/> changed it to (upstream's <c>timeoutMs</c>).</summary>
+    /// <summary>The timeout in force: the one given, or what <see cref="Set(TimeSpan)"/> changed it to (upstream's <c>timeoutMs</c>).</summary>
     public TimeSpan Timeout
     {
         get
@@ -190,7 +190,12 @@ internal sealed class AttemptTimeout(
     /// moved into the past cancels the test's signal at once. False, changing nothing,
     /// once the timeout fired: work the test left running cannot move it any more.
     /// </summary>
-    public bool Set(TimeSpan timeout)
+    public bool Set(TimeSpan timeout) => Set(_ => timeout);
+
+    /// <summary>
+    /// Gives the attempt the timeout <paramref name="update"/> makes of the one in force (upstream's <c>TimeoutUpdate</c>), as <see cref="Set(TimeSpan)"/> does.
+    /// </summary>
+    public bool Set(Func<TimeSpan, TimeSpan> update)
     {
         var cancelNow = false;
         lock (_gate)
@@ -200,6 +205,7 @@ internal sealed class AttemptTimeout(
                 return false;
             }
 
+            var timeout = update(_current);
             var wasTimed = IsTimed(_current);
             var delta = timeout - _current;
             _current = timeout;

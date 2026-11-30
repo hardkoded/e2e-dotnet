@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using System.Runtime.CompilerServices;
 
 namespace E2E.Internal;
 
@@ -52,7 +53,7 @@ internal static class TestTimeout
             throw LateTimeoutError();
         }
 
-        if (!set(timeout))
+        if (!set(_ => timeout))
         {
             throw new TestException(
                 "INVALID_ARGUMENT",
@@ -61,10 +62,82 @@ internal static class TestTimeout
         }
     }
 
+    /// <summary>How much <c>Slow</c> multiplies the timeout in force by, as Playwright's does (upstream's <c>SLOW_FACTOR</c>).</summary>
+    internal const int SlowFactor = 3;
+
+    /// <summary>The attempts already slowed, keyed by the attempt's timeout setter (upstream's <c>slowed()</c> set): a retry is a new attempt with a new setter.</summary>
+    private static readonly ConditionalWeakTable<object, object> Slowed = [];
+
+    /// <summary>
+    /// Triples the running test's timeout when <paramref name="condition"/> holds, as <c>test.slow()</c> does in Playwright (upstream's
+    /// <c>slowRunningTest</c>): the timeout in force, so after <c>SetTimeout(10 s)</c> it is 30 s. It slows an attempt once: a later call, from a
+    /// set-up or the body, does nothing, and a retry is a new attempt. The result is capped at the longest timer. A call where the timeout cannot change
+    /// (teardown, a hosted session, a test that ended) is a test error, <c>INVALID_ARGUMENT</c>, even for an attempt slowed already.
+    /// </summary>
+    internal static void SlowRunningTest(PublishedAttempt attempt, bool condition, bool late = false)
+    {
+        ArgumentNullException.ThrowIfNull(attempt);
+        if (!condition)
+        {
+            return;
+        }
+
+        if (attempt.SetTimeout is not { } set)
+        {
+            throw new TestException(
+                "INVALID_ARGUMENT",
+                "Slow() changes an e2e test's timeout, and a hosted session runs none: your test runner owns the test timeout, and a session's Timeout option sets the session deadline"
+            );
+        }
+
+        if (late)
+        {
+            throw LateTimeoutError("an afterEach hook or a fixture teardown", "Slow()");
+        }
+
+        var done = Slowed.TryGetValue(set, out _);
+        bool changed;
+        try
+        {
+            changed = set(current =>
+            {
+                if (done || current <= TimeSpan.Zero || current == System.Threading.Timeout.InfiniteTimeSpan)
+                {
+                    return current;
+                }
+
+                var tripled = current.TotalMilliseconds * SlowFactor;
+                return TimeSpan.FromMilliseconds(Math.Min(tripled, Time.MaxTimerMs));
+            });
+        }
+        catch (TestException ex)
+            when (ex.Message.StartsWith("SetTimeout() cannot change the timeout from an", StringComparison.Ordinal))
+        {
+            // The session's setter refused a teardown call in SetTimeout's words; this is Slow's.
+            throw LateTimeoutError(api: "Slow()");
+        }
+
+        if (!changed)
+        {
+            throw new TestException(
+                "INVALID_ARGUMENT",
+                "Slow() cannot change the timeout from code left running after its test ended: await the work the test starts"
+            );
+        }
+
+        if (!done)
+        {
+            Slowed.Add(set, new object());
+        }
+    }
+
     /// <summary>The error for a timeout change from teardown, which runs on the cleanup timeout (upstream's <c>lateTimeoutError</c>).</summary>
-    internal static TestException LateTimeoutError(string from = "an afterEach hook or a fixture teardown") =>
+    internal static TestException LateTimeoutError(
+        string from = "an afterEach hook or a fixture teardown",
+        string api = "SetTimeout()"
+    ) =>
         new(
             "INVALID_ARGUMENT",
-            $"SetTimeout() cannot change the timeout from {from}: teardown runs on CleanupTimeout, not the test timeout"
+            $"{api} cannot change the timeout from {from}: teardown runs on CleanupTimeout, not the test timeout"
         );
 }
