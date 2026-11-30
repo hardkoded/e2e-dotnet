@@ -84,7 +84,7 @@ public string? Context { get; init; }
 ```
 
 
-Project context told to every model call, at most [MaxContextBytes](#E2E_AgentConfig_MaxContextBytes) UTF-8 bytes.
+Project context told to every model call, at most `MaxContextBytes` UTF-8 bytes.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
@@ -130,21 +130,6 @@ public TimeSpan JudgmentTimeout { get; init; }
 
 
 **Value:** [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan)
-
-<a id="E2E_AgentConfig_MaxContextBytes_"></a>
-<a id="E2E_AgentConfig_MaxContextBytes"></a>
-
-### MaxContextBytes
-
-
-```csharp
-public int MaxContextBytes { get; init; }
-```
-
-
-1024 through 65536. See [MaxContextBytes](/api/E2E/AgentOptions/#E2E_AgentOptions_MaxContextBytes).
-
-**Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)
 
 <a id="E2E_AgentConfig_MaxInputTokens_"></a>
 <a id="E2E_AgentConfig_MaxInputTokens"></a>

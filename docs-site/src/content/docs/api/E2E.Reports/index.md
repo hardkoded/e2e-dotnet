@@ -75,7 +75,6 @@ Public types in the `E2E.Reports` namespace.
 | [StepMetrics](/api/E2E.Reports/StepMetrics/) | What an agent step used (upstream's StepMetrics). |
 | [StepModelInfo](/api/E2E.Reports/StepModelInfo/) | The model an agent step called and what it cost (upstream's StepModelInfo). |
 | [StepProgress](/api/E2E.Reports/StepProgress/) | Live progress notification for one step, streamed as the step runs (upstream's StepProgress, run/steps.ts). Derived from the same records the report persists; the report stays the canonical record. Which members are set depends on Phase. It lives in E2E.Reports with the report types it uses, because the port's own records for the same parts keep upstream's names in E2E. |
-| [StepProgressCache](/api/E2E.Reports/StepProgressCache/) | Upstream's Pick<StepCacheInfo, 'mode' \| 'reason'>: how the replay cache took part in a step. |
 | [StepProgressEvent](/api/E2E.Reports/StepProgressEvent/) | Upstream's step fact: one moment of a running test's step, routed to its pair by test id, agent, target, and repeat. .NET-only name: StepEvent is the report's model-turn record. |
 | [StepProgressIdentity](/api/E2E.Reports/StepProgressIdentity/) | Whose progress a notification is: IDs join live progress to the report. Step indexes are local to each test (upstream's StepProgressIdentity). |
 | [StepScreen](/api/E2E.Reports/StepScreen/) | How the screen a step saw differs from the one before (upstream's StepScreen). |

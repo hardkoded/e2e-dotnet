@@ -12,9 +12,9 @@ namespace E2E.Tests.ProviderKeyVariables;
 /// snippet lists. 'reads the variables from the docs' checks that list instead.
 /// </summary>
 [Collection(SharedSecretsCollection.Name)]
-public sealed class ProviderKeyVariablesTests : IDisposable
+public sealed class TheProviderKeyVariablesTheRunRedactsTests : IDisposable
 {
-    public ProviderKeyVariablesTests() => SecretsSharedBySessionsInOneProcessTests.ClearShared();
+    public TheProviderKeyVariablesTheRunRedactsTests() => SecretsSharedBySessionsInOneProcessTests.ClearShared();
 
     public void Dispose()
     {
@@ -112,7 +112,7 @@ public sealed class ProviderKeyVariablesTests : IDisposable
     public static IEnumerable<object[]> NotKeyVariables() => NotKeys.Select(name => new object[] { name });
 
     [Fact]
-    public void Reads_the_variables_from_the_docs()
+    public void Partial_Reads_the_variables_from_the_docs()
     {
         Assert.True(Documented.Length > 40);
         Assert.Contains("OPENAI_API_KEY", Documented);
@@ -120,7 +120,7 @@ public sealed class ProviderKeyVariablesTests : IDisposable
 
     [Theory]
     [MemberData(nameof(DocumentedKeys))]
-    public void Redacts_the_key_in_a_documented_variable(string name)
+    public void Partial_Redacts_the_key_in_a_documented_variable(string name)
     {
         var key = $"key-for-{name.ToLowerInvariant()}-0123456789";
         ProviderKeys.RegisterProviderKeys(new Dictionary<string, string?> { [name] = key });
@@ -138,7 +138,7 @@ public sealed class ProviderKeyVariablesTests : IDisposable
 
     [Theory]
     [MemberData(nameof(NotKeyVariables))]
-    public void Leaves_a_variable_that_holds_no_key_alone(string name)
+    public void Partial_Leaves_a_variable_that_holds_no_key_alone(string name)
     {
         var value = $"value-of-{name.ToLowerInvariant()}-0123456789";
         ProviderKeys.RegisterProviderKeys(new Dictionary<string, string?> { [name] = value });
@@ -146,7 +146,7 @@ public sealed class ProviderKeyVariablesTests : IDisposable
     }
 
     [Fact]
-    public void Names_no_variable_the_docs_do_not()
+    public void Partial_Names_no_variable_the_docs_do_not()
     {
         Assert.All(NotKeys, name => Assert.Contains(name, Documented));
     }

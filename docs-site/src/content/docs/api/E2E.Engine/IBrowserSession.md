@@ -74,30 +74,6 @@ override it fails with `UNSUPPORTED_CAPABILITY`.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
-<a id="E2E_Engine_IBrowserSession_BrowserIdentity_"></a>
-<a id="E2E_Engine_IBrowserSession_BrowserIdentity_System_Func_System_Threading_CancellationToken__"></a>
-
-### `BrowserIdentity(Func<CancellationToken>)`
-
-
-```csharp
-Func<(BrowserName Name, string Version)> BrowserIdentity(Func<CancellationToken> ended)
-```
-
-
-Reads the engine and version of the browser the attempt is connected to, both asked of the driver (upstream's `browserIdentity`):
-a browser attached over CDP is always [Chromium](/api/E2E.Engine/BrowserName/#E2E_Engine_BrowserName_Chromium), and its version is the one its endpoint reports. The reader
-belongs to this session; once the session is disposed, or &lt;code class="paramref"&gt;ended&lt;/code&gt; is cancelled, it fails with `INVALID_STATE`.
-A session that does not override it fails with `UNSUPPORTED_CAPABILITY`.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `ended` | [Func&lt;CancellationToken&gt;](https://learn.microsoft.com/dotnet/api/system.func-1) |  |
-
-**Returns:** [Func&lt;(BrowserName Name, string Version)&gt;](https://learn.microsoft.com/dotnet/api/system.func-1)
-
 <a id="E2E_Engine_IBrowserSession_ClearCookiesAsync_"></a>
 <a id="E2E_Engine_IBrowserSession_ClearCookiesAsync_E2E_Engine_CookieFilter_System_Threading_CancellationToken_"></a>
 
