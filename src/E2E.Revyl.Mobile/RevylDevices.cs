@@ -6,7 +6,7 @@ using E2E.Engine;
 using E2E.Mobile;
 using E2E.Mobile.Lease;
 
-namespace E2E.Revyl;
+namespace E2E.Revyl.Mobile;
 
 /// <summary>
 /// Revyl's hosted iOS simulators and Android emulators as an <see cref="IDeviceProvider"/> for the mobile engine (upstream's

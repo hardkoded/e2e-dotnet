@@ -5,7 +5,7 @@
 using E2E.Mobile;
 using E2E.Mobile.Lease;
 
-namespace E2E.Revyl.Tests.Revyl;
+namespace E2E.Revyl.Mobile.Tests.Revyl;
 
 /// <summary>
 /// Ports <c>describe('revyl()')</c> of <c>packages/revyl/tests/unit/revyl.test.ts</c>: <c>RevylDevices</c> against a stubbed lease helper

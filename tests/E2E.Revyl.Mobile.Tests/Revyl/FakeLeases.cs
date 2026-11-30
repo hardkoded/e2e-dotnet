@@ -5,7 +5,7 @@
 using E2E.Mobile;
 using E2E.Mobile.Lease;
 
-namespace E2E.Revyl.Tests.Revyl;
+namespace E2E.Revyl.Mobile.Tests.Revyl;
 
 /// <summary>Stands for the stub of <c>@e2e-dev/mobile/lease</c> that <c>revyl.test.ts</c> mocks: it records what the provider leases with.</summary>
 internal sealed class FakeLeases : IAgentDeviceLeases

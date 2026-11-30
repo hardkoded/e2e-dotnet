@@ -7,7 +7,7 @@ using System.Text.Json.Nodes;
 using E2E.Mobile;
 using E2E.Mobile.Lease;
 
-namespace E2E.Revyl.Tests.Plugin;
+namespace E2E.Revyl.Mobile.Tests.Plugin;
 
 /// <summary>
 /// Ports <c>packages/revyl/tests/unit/plugin.test.ts</c> against the real agent-device and plugin: the plugin home a lease's daemon
