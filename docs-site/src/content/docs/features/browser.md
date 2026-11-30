@@ -207,3 +207,13 @@ public sealed class HostedBrowsers(string serviceUrl) : IBrowserProvider
     private sealed record Session(string Id, string Status, string? CdpUrl);
 }
 ```
+
+### Kernel
+
+Add the `E2E.Kernel` package, set `Browser = new KernelProvider()` with `Viewport = null`, and put `KERNEL_API_KEY` in the environment that starts the tests. Each worker slot gets its own browser; `new KernelOptions { Scope = BrowserProviderScope.Attempt }` leases one per attempt instead, with the limits of `ReconnectEndpoint`. `KernelOptions` takes Kernel's create-browser body (`Stealth`, `Headless`, `Gpu`, `TimeoutSeconds` default 600, `Profile`, `ProxyId`, `Viewport`, `Tags`, `Extra`), plus `Replay` (the default for an attempt that records video; `false` keeps the screencast) and `ReplayParams`. A sweep at the end of the run deletes the browsers a dead worker left.
+
+### TestMu AI grid
+
+Add the `E2E.TestMu` package, set `Browser = new TestMuBrowsers()` with `Viewport = null`, and set `LT_USERNAME` and `LT_ACCESS_KEY` (or `TESTMU_USERNAME` and `TESTMU_ACCESS_KEY`). `TestMuBrowsersOptions` sets `BrowserName` (a Chromium browser), `BrowserVersion`, `Platform` (default `Windows 11`), `Build`, `Video`, `Network`, `Console`, `TunnelName`, `GeoLocation`, and `Capabilities`. A `Capabilities` entry named `LT:Options`, `browserName`, `user`, `accessKey`, or `name` throws `ConfigurationException`. The engine connects with Playwright's own protocol (`BrowserLease.Protocol` is `Playwright`), not CDP, and the dashboard shows the sessions without a Passed or Failed mark.
+
+None of these calls was checked against a live account.

@@ -114,6 +114,26 @@ When the engine records video, the catalog also has `start_recording {name?}` an
 
 The server has four fixed tools: `open_session`, `tools`, `call`, and `close_session`. The server has no tool that runs tests; upstream removed its `run_tests` tool. The agent runs the suite with `dotnet test` in its own shell, a whole suite or one test with `--filter`, and reads the output of a failed run. To look at a failing NUnit test, it uses `open_session {test}`.
 
+### Server flags and session errors
+
+`e2e mcp` takes `--config <path>`, `--target <name>`, `--headed` (sessions are headless by default), and `--max-sessions <n>` (default 4, 1 through 16); a bad value exits 2. Stdout carries only the protocol; diagnostics and what user code prints go to stderr, with secret values replaced by `<secret:name>`. `open_session {config}` and `--config` take an absolute path or one relative to the server's working directory (`cwd` in the client's MCP config).
+
+A session drives one target: the one `open_session` names with `target`, the one `--target` names, or the only one the config declares (several without a name is `TARGET_REQUIRED`). A session ends when it is closed, after 30 minutes without a call, or after 4 hours. Parallel agents share one server: each opens its own session and passes its session id to every `tools`, `call`, and `close_session`. A call may leave `session` out only while one session is open.
+
+Session errors say what to pass or close in their message:
+
+| Code | Meaning |
+| --- | --- |
+| `NO_SESSION` | Call `open_session` first, or the session ended |
+| `SESSION_REQUIRED` | Several sessions are open; pass `session` |
+| `SESSION_OPEN` | All `--max-sessions` slots are taken |
+| `CONFIG_IN_USE` | Sessions open at once share one config |
+| `UNKNOWN_TOOL` | The message lists the catalog |
+| `CONFIG_NOT_FOUND` | The project has no `e2e.config.json`; name an `engine` in `open_session` |
+| `ENGINE_IN_USE` | A second session on a device target while the first is open |
+| `TEST_AMBIGUOUS`, `SESSION_TEST_UNSUPPORTED` | `open_session {test}` named several tests, or a test that starts from a saved session |
+| `INVALID_ARGUMENT` | A wrong type or an argument the tool does not declare |
+
 See the [README](/guide/#coding-agents-mcp) and [COMPATIBILITY.md](/compatibility/#mcp-server).
 
 ## Generate a verification skill for your app

@@ -293,29 +293,11 @@ protected override IEngine CreateEngine() => new WebEngine(new WebEngineOptions
 - To test without a browser or model, override `CreateEngine()` to return a
   `DocumentEngine`, and `CreateModel()` to return a scripted `IAgentModel`.
 
-Hosted browsers the port ships (the tokens go in the environment that starts
-the tests; none of these calls was checked against a live account):
-
-- Kernel: add `E2E.Kernel`, set `Browser = new KernelProvider()` with
-  `Viewport = null`, and `KERNEL_API_KEY`. Each worker slot gets its own
-  browser; `new KernelOptions { Scope = BrowserProviderScope.Attempt }`
-  leases one per attempt instead, with the limits of `ReconnectEndpoint`.
-  `KernelOptions` takes Kernel's create-browser body (`Stealth`, `Headless`,
-  `Gpu`, `TimeoutSeconds` default 600, `Profile`, `ProxyId`, `Viewport`,
-  `Tags`, `Extra`), plus `Replay` (the default for an attempt that records
-  video; `false` keeps the screencast) and `ReplayParams`. A sweep at the end
-  of the run deletes the browsers a dead worker left.
-- TestMu AI grid: add `E2E.TestMu`, set `Browser = new TestMuBrowsers()` with
-  `Viewport = null`, and `LT_USERNAME` and `LT_ACCESS_KEY` (or
-  `TESTMU_USERNAME` and `TESTMU_ACCESS_KEY`). `TestMuBrowsersOptions` sets
-  `BrowserName` (a Chromium browser), `BrowserVersion`, `Platform` (default
-  `Windows 11`), `Build`, `Video`, `Network`, `Console`, `TunnelName`,
-  `GeoLocation`, and `Capabilities`; a `Capabilities` entry named
-  `LT:Options`, `browserName`, `user`, `accessKey`, or `name` throws
-  `ConfigurationException`. The engine connects with Playwright's own
-  protocol (`BrowserLease.Protocol` is `Playwright`), not CDP, and the
-  dashboard shows the sessions without a Passed or Failed mark.
-- Revyl: `docs/integrations/revyl.mdx`.
+Hosted browsers the port ships: Kernel (`E2E.Kernel`, `new KernelProvider()`,
+`KERNEL_API_KEY`), TestMu AI (`E2E.TestMu`, `new TestMuBrowsers()`,
+`LT_USERNAME` and `LT_ACCESS_KEY`), and Revyl. Set `Viewport = null` for each.
+Options and limits: docs/features/browser.md ("Hosted browsers"); Revyl:
+docs/integrations/revyl.mdx.
 
 Full reference: docs/api/E2E.Engine/WebEngineOptions.md, docs/features/browser.md, docs/get-started/web.mdx.
 
