@@ -24,6 +24,10 @@
     "slug": "api/E2E.Decision.Sdk.TypeSafeAi"
   },
   {
+    "label": "E2E.Desktop",
+    "slug": "api/E2E.Desktop"
+  },
+  {
     "label": "E2E.Engine",
     "slug": "api/E2E.Engine"
   },

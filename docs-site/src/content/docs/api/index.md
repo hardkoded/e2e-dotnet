@@ -36,3 +36,7 @@ Generated from the XML documentation of `E2E`, `E2E.NUnit`, `E2E.XUnit.V3`, and 
 - [E2E.Decision.Sdk](/api/E2E.Decision.Sdk/) — Public types in the `E2E.Decision.Sdk` namespace.
 - [E2E.Decision.Sdk.Gateway](/api/E2E.Decision.Sdk.Gateway/) — Public types in the `E2E.Decision.Sdk.Gateway` namespace.
 - [E2E.Decision.Sdk.TypeSafeAi](/api/E2E.Decision.Sdk.TypeSafeAi/) — Public types in the `E2E.Decision.Sdk.TypeSafeAi` namespace.
+
+## E2E.Desktop
+
+- [E2E.Desktop](/api/E2E.Desktop/) — Public types in the `E2E.Desktop` namespace.
