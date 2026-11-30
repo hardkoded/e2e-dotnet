@@ -196,4 +196,4 @@ you pass: the planner and the explorer are told the app starts signed in. A
 whole-app bug hunt is many of these runs at once, then a repro test for each
 finding (topic `bug-bash`).
 
-Full reference: docs/docs/bug-bash.mdx.
+Full reference: docs/docs/explore.mdx#bug-bashes.
