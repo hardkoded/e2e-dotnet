@@ -2390,6 +2390,21 @@ public sealed class AgentConfig
     /// </summary>
     internal bool HasModel => _modelInstance is not null || Model is not null;
 
+    /// <summary>
+    /// Whether the judge is another model than the agent's, not another instance of the same one (upstream's <c>config_separate_judge</c> test in
+    /// <c>telemetry/events.ts</c>, which compares <c>modelLabel</c>). A model an instance gave is named by its <see cref="IAgentModel.Name"/>, one the
+    /// config names by <see cref="Provider"/> and id.
+    /// </summary>
+    internal bool HasSeparateJudge
+    {
+        get
+        {
+            var judge = _judgeInstance?.Name ?? (Judge is null ? null : Provider + "/" + Judge);
+            var model = _modelInstance?.Name ?? (Model is null ? null : Provider + "/" + Model);
+            return judge is not null && (model is null || judge != model);
+        }
+    }
+
     /// <summary>The model for <see cref="Model"/>, or null when no model is set. A model instance <see cref="E2EConfig.WithModel"/> gave wins.</summary>
     public IAgentModel? CreateModel() => _modelInstance ?? Create(Model);
 

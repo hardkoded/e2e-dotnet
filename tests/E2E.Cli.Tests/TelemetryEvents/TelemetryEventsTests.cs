@@ -592,6 +592,85 @@ public sealed class TelemetryEventsTests
         }
     }
 
+    // Partial: upstream's `it` also checks `config_workers` (the port's config has no workers) and `config_filters: 2` (filters live on a run
+    // fixture, not in the config), so it does not keep upstream's name. See the follow-up issues named in the PR.
+    [Fact]
+    public void Reports_the_config_features_a_run_used_by_count_and_option_id_never_a_name_the_project_chose_except_workers_and_filters()
+    {
+        var config = E2EConfig.Parse(
+            """
+            {
+              "targets": [
+                { "name": "acme-web", "platform": "web", "app": { "url": "https://acme.example/", "command": { "executable": "node", "args": ["acme-server.mjs"] } } },
+                { "name": "acme-staging", "platform": "web", "app": { "url": "https://staging.acme.example/", "environment": "staging" }, "video": "retain-on-failure" }
+              ],
+              "retries": 1,
+              "credentials": { "acmeAdmin": { "username": "admin@acme.example", "password": "acme-pw-value" } },
+              "secrets": { "acmeToken": "acme-token-value" },
+              "cache": { "strict": false },
+              "reporters": ["ctrf"]
+            }
+            """,
+            "/tmp/acme",
+            _ => null
+        );
+        var event_ = Events.RunCompletedEvent(Sample(), Run with { Config = config });
+        var properties = event_.Properties;
+        Assert.Equal(1, (int)properties["config_retries"]!);
+        Assert.Equal(1, (int)properties["config_agents"]!);
+        Assert.False((bool)properties["config_custom_executor"]!);
+        Assert.False((bool)properties["config_separate_judge"]!);
+        Assert.Equal(0, (int)properties["config_project_tools"]!);
+        Assert.Equal(1, (int)properties["config_credentials"]!);
+        Assert.Equal(1, (int)properties["config_secrets"]!);
+        Assert.Equal("read-write", (string)properties["config_cache_mode"]!);
+        Assert.Equal("file", (string)properties["config_cache_store"]!);
+        Assert.False((bool)properties["config_cache_strict"]!);
+        Assert.Equal("""["ctrf"]""", Json(properties["config_reporters"]));
+        Assert.Equal(0, (int)properties["config_custom_reporters"]!);
+        Assert.False((bool)properties["config_artifact_store"]!);
+        Assert.Equal("""["retain-on-failure"]""", Json(properties["config_trace_modes"]));
+        Assert.Equal("""["off","retain-on-failure"]""", Json(properties["config_video_modes"]));
+        Assert.Equal(1, (int)properties["config_app_commands"]!);
+        Assert.Equal("""["production","staging"]""", Json(properties["config_environments"]));
+        Assert.DoesNotContain("config_workers", properties.Select(entry => entry.Key));
+        var payload = Json(event_.Properties);
+        foreach (var name in new[] { "acme", "admin@", "token-value", "pw-value" })
+        {
+            Assert.DoesNotContain(name, payload, StringComparison.Ordinal);
+        }
+
+        Assert.DoesNotContain("config_retries", RunProperties(Sample()).Select(entry => entry.Key));
+    }
+
+    [Fact]
+    public void Counts_a_judge_as_separate_only_when_it_is_another_model_not_another_instance_of_the_same_one()
+    {
+        static bool Separate(IAgentModel model, IAgentModel judge) =>
+            (bool)
+                Events
+                    .RunCompletedEvent(
+                        Sample(),
+                        Run with
+                        {
+                            Config = E2EConfig.Parse("""{ "targets": [{ "platform": "web" }] }""", "/tmp/acme", _ => null)
+                                .WithModel(model, judge),
+                        }
+                    )
+                    .Properties["config_separate_judge"]!;
+
+        Assert.False(Separate(new NamedModel("openai/gpt-5"), new NamedModel("openai/gpt-5")));
+        Assert.True(Separate(new NamedModel("openai/gpt-5-mini"), new NamedModel("openai/gpt-5")));
+    }
+
+    private sealed class NamedModel(string name) : IAgentModel
+    {
+        public string Name { get; } = name;
+
+        public Task<ModelResponse> CompleteAsync(ModelRequest request, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
+
     [Fact]
     public void Counts_what_an_exploration_was_given_and_found_never_its_goal_charters_or_findings()
     {

@@ -101,7 +101,19 @@ Events hold only the properties below. An error code that isn't an upper-case to
 | `primary_error_code` | The first error that determined run status (run-level error, failed attempt verdict, or step error), or `null` for a clean run |
 | `error_kinds` | For `ENGINE_FAILURE`, `MODEL_PROVIDER_FAILED`, and `ERROR`: the code and a kind read off the message against a closed list (`auth`, `rate-limit`, `overloaded`, `timeout`, `network`, `server`, `bad-request`, `device`, `daemon`, `browser`, `permission`, `not-found`, `memory`, `other`), as `MODEL_PROVIDER_FAILED:rate-limit`. Only the kind's name leaves the machine, never the message |
 
-The port sends none of upstream's `config_*` properties: it has no resolved run config to read them from.
+When the config loads, the event also carries which config features the run used, by count and option id, never a name, path, or value the project wrote:
+
+| Property | Value |
+| --- | --- |
+| `config_retries` | The retries the run resolved |
+| `config_agents`, `config_custom_executor`, `config_separate_judge`, `config_project_tools` | How many agents are configured, whether any has a custom executor or a judge model of its own (another model, not another instance of the agent's), and how many distinct project tools they declare |
+| `config_credentials`, `config_secrets` | How many credentials and secrets are configured |
+| `config_cache_mode`, `config_cache_store`, `config_cache_strict` | `off`, `read-only`, or `read-write`; `file` or `custom`; whether strict replay is on |
+| `config_reporters`, `config_custom_reporters`, `config_artifact_store` | The built-in reporter ids (`ctrf`), how many other reporters the config or the code adds, and whether an artifact store is set |
+| `config_trace_modes`, `config_video_modes` | The distinct recording modes across targets (`off`, `on`, `retain-on-failure`, `on-first-retry`, `on-all-retries`) |
+| `config_app_commands`, `config_environments` | How many targets start an app command, and the distinct app environments (`test`, `staging`, `production`) |
+
+The port sends neither upstream's `config_workers` (its config has no workers; the test framework owns them) nor `config_filters` (filters belong to a run fixture, not the config).
 
 Counts of what the exploration was given and found:
 
