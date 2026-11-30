@@ -105,6 +105,9 @@ internal sealed class SessionHostOptions
 
     /// <summary>Logs a line for the operator and the client: <c>info</c>, <c>warning</c>, or <c>error</c>.</summary>
     public Action<string, string> Log { get; init; } = static (_, _) => { };
+
+    /// <summary>Told once per <c>open_session</c>, when its session closes or its open fails (upstream's <c>onSessionEnd</c>).</summary>
+    public Action<McpSessionSummary>? OnSessionEnd { get; init; }
 }
 
 /// <summary>
@@ -246,18 +249,45 @@ internal sealed class SessionHost : IDisposable
     {
         ArgumentNullException.ThrowIfNull(options);
         var headed = options.Headed ?? _options.Headed;
-        return _sessions.AdmitAsync(id => OpenSessionAsync(id, options, headed, cancellationToken));
+        var usage = new SessionUsage(_sessions.LiveCount, headed, attached: false);
+        return OpenCountedAsync(options, headed, usage, cancellationToken);
+    }
+
+    private async Task<string> OpenCountedAsync(
+        OpenSessionOptions options,
+        bool headed,
+        SessionUsage usage,
+        CancellationToken cancellationToken
+    )
+    {
+        try
+        {
+            return await _sessions
+                .AdmitAsync(id => OpenSessionAsync(id, options, headed, usage, cancellationToken))
+                .ConfigureAwait(false);
+        }
+        catch (Exception cause)
+        {
+            _options.OnSessionEnd?.Invoke(usage.OpenFailed(ErrorSerializer.Classify(cause).Code));
+            throw;
+        }
     }
 
     /// <summary>Closes one session, the only one when <paramref name="session"/> is omitted, and returns what happened; a session already closing returns that close.</summary>
-    public async Task<string> CloseAsync(string reason, string? session = null)
+    public async Task<string> CloseAsync(
+        string reason,
+        string? session = null,
+        SessionEndedBy endedBy = SessionEndedBy.Agent
+    )
     {
         if (session is null && !_sessions.HasLive)
         {
             return "No session is open.";
         }
 
-        return await _sessions.CloseAsync(session, reason, live => TeardownAsync(live, reason)).ConfigureAwait(false);
+        return await _sessions
+            .CloseAsync(session, reason, live => TeardownAsync(live, reason, endedBy))
+            .ConfigureAwait(false);
     }
 
     /// <summary>Closes every session, for a server that is shutting down; null when none was open.</summary>
@@ -265,7 +295,7 @@ internal sealed class SessionHost : IDisposable
     {
         await _shutdown.CancelAsync().ConfigureAwait(false);
         var summaries = await _sessions
-            .CloseAllAsync(reason, live => TeardownAsync(live, reason))
+            .CloseAllAsync(reason, live => TeardownAsync(live, reason, SessionEndedBy.Server))
             .ConfigureAwait(false);
         return summaries.Count == 0 ? null : string.Join('\n', summaries);
     }
@@ -304,8 +334,19 @@ internal sealed class SessionHost : IDisposable
     )
     {
         var live = _sessions.Resolve(session);
-        var tool = live.Catalog.Find(name) ?? throw UnknownTool(live, name);
+        live.Usage.Called(name, live.Catalog.Project.Contains(name));
         CallToolResult result;
+        CatalogTool tool;
+        try
+        {
+            tool = live.Catalog.Find(name) ?? throw UnknownTool(live, name);
+        }
+        catch (ConfigurationException unknown)
+        {
+            live.Usage.Failed(unknown.Code);
+            throw;
+        }
+
         try
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, live.Abort.Token);
@@ -317,6 +358,11 @@ internal sealed class SessionHost : IDisposable
                 Touch(live);
                 var input = args is { ValueKind: JsonValueKind.Object } given ? given : Parse("{}");
                 result = await Tools.InvokeToolAsync(name, tool, input, linked.Token).ConfigureAwait(false);
+                if (result.IsError == true)
+                {
+                    // A project tool's result carries no code.
+                    live.Usage.Failed(null);
+                }
             }
             finally
             {
@@ -327,6 +373,7 @@ internal sealed class SessionHost : IDisposable
         catch (Exception cause)
 #pragma warning restore CA1031
         {
+            live.Usage.Failed(cause is ToolFailedException failed ? failed.Code : ErrorSerializer.Classify(cause).Code);
             result = Tools.ErrorResult(cause);
         }
 
@@ -397,6 +444,7 @@ internal sealed class SessionHost : IDisposable
         string id,
         OpenSessionOptions options,
         bool headed,
+        SessionUsage usage,
         CancellationToken request
     )
     {
@@ -438,6 +486,7 @@ internal sealed class SessionHost : IDisposable
             .ConfigureAwait(false);
         var secrets = config.AllSecrets;
         var target = ResolveTarget(config, options.Target, source.File is not null);
+        usage.Resolved(target.Platform, null);
         if (options.Path is not null && options.Test is not null)
         {
             throw new ConfigurationException(
@@ -558,6 +607,7 @@ internal sealed class SessionHost : IDisposable
             }
 
             var session = attempt.Session;
+            usage.Resolved(target.Platform, new SessionEngine(engine.Name, engine.Version));
 
             // Every configured secret is a step secret: type_secret can fill it, and every output shows its name.
             session.Remember(secrets);
@@ -573,6 +623,7 @@ internal sealed class SessionHost : IDisposable
             var attemptDir = session.App.ArtifactsDir ?? config.ProjectRoot;
             var live = new LiveSession(id, target.Name, origin, headed, engine, attempt, abort, apps!)
             {
+                Usage = usage,
                 TestFailure = ran?.Failure,
                 CleanupTimeout = config.CleanupTimeout,
             };
@@ -656,7 +707,8 @@ internal sealed class SessionHost : IDisposable
                         live,
                         "the session reached its time limit of "
                             + Math.Round(_options.Ttl.TotalMinutes).ToString(CultureInfo.InvariantCulture)
-                            + " minutes"
+                            + " minutes",
+                        SessionEndedBy.Step
                     ),
                 null,
                 _options.Ttl,
@@ -745,7 +797,7 @@ internal sealed class SessionHost : IDisposable
         return failures;
     }
 
-    private async Task<string> TeardownAsync(LiveSession live, string reason)
+    private async Task<string> TeardownAsync(LiveSession live, string reason, SessionEndedBy endedBy)
     {
         // Cancels the call in flight, if any, so it does not hold the engine the dispose is about to close.
         await live.Abort.CancelAsync().ConfigureAwait(false);
@@ -799,6 +851,8 @@ internal sealed class SessionHost : IDisposable
         live.Abort.Dispose();
         live.Recorder?.Dispose();
 
+        _options.OnSessionEnd?.Invoke(live.Usage.Closed(endedBy));
+
         // Redacted here, not only at the tool boundary: CloseAllAsync writes it to stderr.
         return live.Session.Redactor.Redact(_secrets.Redact(string.Join('\n', lines)));
     }
@@ -819,7 +873,7 @@ internal sealed class SessionHost : IDisposable
     }
 
     /// <summary>Closes a live session that ended without a close_session: it sat idle, or reached its limit.</summary>
-    private void EndOnItsOwn(LiveSession live, string why)
+    private void EndOnItsOwn(LiveSession live, string why, SessionEndedBy endedBy)
     {
         if (!_sessions.IsLive(live.Id))
         {
@@ -827,7 +881,7 @@ internal sealed class SessionHost : IDisposable
         }
 
         Log("warning", "session " + live.Id + " ended: " + why);
-        _ = CloseAsync(why, live.Id)
+        _ = CloseAsync(why, live.Id, endedBy)
             .ContinueWith(
                 task =>
                     Log(
@@ -858,7 +912,8 @@ internal sealed class SessionHost : IDisposable
                     live,
                     "idle for "
                         + Math.Round(_options.Idle.TotalMinutes).ToString(CultureInfo.InvariantCulture)
-                        + " minutes"
+                        + " minutes",
+                    SessionEndedBy.Idle
                 ),
             null,
             _options.Idle,
@@ -1254,6 +1309,9 @@ internal sealed class SessionHost : IDisposable
         public Exception? TestFailure { get; init; }
 
         public int Calls { get; set; }
+
+        /// <summary>What the session did, told when it ends.</summary>
+        public SessionUsage Usage { get; init; } = null!;
 
         public Timer? Idle { get; set; }
 

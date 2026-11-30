@@ -30,7 +30,11 @@ internal sealed class McpCommandOptions
 internal static class McpCommand
 {
     /// <summary>Runs the server until the client disconnects or a signal arrives; returns the exit code.</summary>
-    public static async Task<int> RunAsync(McpCommandOptions options, CancellationToken cancellationToken)
+    public static async Task<int> RunAsync(
+        McpCommandOptions options,
+        Telemetry? telemetry,
+        CancellationToken cancellationToken
+    )
     {
         ArgumentNullException.ThrowIfNull(options);
         var protocol = Console.OpenStandardOutput();
@@ -87,6 +91,7 @@ internal static class McpCommand
                         Log = line => output.Log("e2e mcp: " + line),
                         Output = output,
                         Secrets = ledger,
+                        OnSessionEnd = telemetry is null ? null : SessionTelemetry(telemetry),
                     },
                     stop.Token
                 )
@@ -108,6 +113,20 @@ internal static class McpCommand
             TaskScheduler.UnobservedTaskException -= OnUnobserved;
             AppDomain.CurrentDomain.UnhandledException -= OnUnhandled;
         }
+    }
+
+    /// <summary>
+    /// What <c>e2e mcp</c> does when a session ends: records its event and sends it at once. The command runs as long as its client, and one
+    /// its client kills never reaches the flush at exit (upstream's <c>sessionTelemetry</c>).
+    /// </summary>
+    internal static Action<McpSessionSummary, McpClient?> SessionTelemetry(Telemetry telemetry)
+    {
+        ArgumentNullException.ThrowIfNull(telemetry);
+        return (summary, client) =>
+        {
+            telemetry.Record(Events.McpSessionEvent(summary, client));
+            _ = telemetry.SendQueuedAsync();
+        };
     }
 
     /// <summary>Logs an error nobody caught, redacted and held like what user code prints. Upstream's <c>onUncaught</c>.</summary>
