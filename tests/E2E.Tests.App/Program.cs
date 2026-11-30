@@ -117,7 +117,11 @@ switch (args[0])
         {
             foreach (var property in document.RootElement.EnumerateObject())
             {
-                echoed = echoed.Replace("{" + property.Name + "}", property.Value.GetString(), StringComparison.Ordinal);
+                echoed = echoed.Replace(
+                    "{" + property.Name + "}",
+                    property.Value.GetString(),
+                    StringComparison.Ordinal
+                );
             }
         }
 
