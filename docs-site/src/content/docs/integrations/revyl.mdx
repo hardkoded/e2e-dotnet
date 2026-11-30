@@ -7,9 +7,17 @@ Upstream's `@e2e-dev/revyl` (`docs/integrations/revyl.mdx`) is two packages here
 
 ## Install and authenticate
 
+For hosted devices:
+
 ```bash
 dotnet add package E2E.Mobile.NUnit      # or E2E.Mobile.XUnit.V3, E2E.Mobile.TUnit
-dotnet add package E2E.Revyl.Mobile    # devices; E2E.Revyl for hosted Chrome
+dotnet add package E2E.Revyl.Mobile
+```
+
+For hosted Chrome (does not restore `E2E.Mobile`):
+
+```bash
+dotnet add package E2E.Revyl
 ```
 
 Set `REVYL_API_KEY` in the environment that starts the tests. In CI, store it as a secret. Without it, the lease fails before any test starts. `REVYL_API_URL` reaches another Revyl backend.
