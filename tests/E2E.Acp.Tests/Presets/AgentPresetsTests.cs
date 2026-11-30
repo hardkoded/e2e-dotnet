@@ -119,10 +119,28 @@ public sealed class AgentPresetsTests : IDisposable
             Assert.Single(entries, entry => entry.ContainsKey("codexConfig"))["codexConfig"]!.GetValue<string>()
         )!;
         Assert.Equal("disabled", config["web_search"]!.GetValue<string>());
-        foreach (var feature in new[] { "shell_tool", "multi_agent", "plugins", "apps", "browser_use" })
-        {
-            Assert.False(config["features"]![feature]!.GetValue<bool>(), feature);
-        }
+        string[] off =
+        [
+            "apps",
+            "browser_use",
+            "browser_use_external",
+            "computer_use",
+            "goals",
+            "image_generation",
+            "multi_agent",
+            "multi_agent_v2",
+            "plugins",
+            "shell_snapshot",
+            "shell_snapshot_v2",
+            "shell_tool",
+            "skill_search",
+            "tool_suggest",
+            "unified_exec",
+            "view_image",
+        ];
+        var features = config["features"]!.AsObject();
+        Assert.Equal(off, features.Select(feature => feature.Key));
+        Assert.All(features, feature => Assert.False(feature.Value!.GetValue<bool>(), feature.Key));
 
         var mcpServers = config["mcp_servers"]!.AsObject();
         Assert.Equal(["playwright", "executor"], mcpServers.Select(server => server.Key));
