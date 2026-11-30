@@ -26,6 +26,34 @@ public sealed class TheBundledAgentSkillTests
     }
 
     [Fact]
+    // The pinned list is the files the port's skill shipped when it gained the list; upstream's nine files of 0.25 are its own.
+    public void Lists_every_file_it_ships_among_the_files_the_skill_has_ever_shipped_which_init_may_remove_once_retired()
+    {
+        Assert.All(BundledSkill.ReadFiles(), file => Assert.Contains(file.Relative, BundledSkill.ShippedSkillFiles));
+        string[] shippedSoFar =
+        [
+            "SKILL.md",
+            "references/agent.md",
+            "references/bug-bash.md",
+            "references/debugging.md",
+            "references/explore.md",
+            "references/host.md",
+            "references/macos.md",
+            "references/mcp.md",
+            "references/mobile.md",
+            "references/running.md",
+            "references/setup.md",
+            "references/windows.md",
+            "references/writing-tests-nunit.md",
+            "references/writing-tests-tunit.md",
+            "references/writing-tests-xunit.md",
+            "references/writing-tests.md",
+        ];
+        Assert.All(shippedSoFar, file => Assert.Contains(file, BundledSkill.ShippedSkillFiles));
+        Assert.Equal(BundledSkill.ShippedSkillFiles.Count, BundledSkill.ShippedSkillFiles.Distinct().Count());
+    }
+
+    [Fact]
     // The port adds one writing-tests topic per test framework (NUnit, TUnit, xUnit v3) to upstream's eight.
     public void Offers_one_topic_per_reference_file_and_lists_every_topic_in_SKILL_md()
     {

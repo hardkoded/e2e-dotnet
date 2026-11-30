@@ -102,9 +102,7 @@ public sealed class E2eExploreTests
     )
     {
         var state = new E2E.ExploreState("goal", new ExploreBudgets(4, TimeSpan.FromMinutes(5)));
-        var tool = global::E2E.ExploreExecutor.WithFindingTool(new AgentOptions(), state).Tools![
-            global::E2E.ExploreExecutor.FindingToolName
-        ];
+        var tool = global::E2E.ExploreExecutor.CreateFindingTool(state);
         var input = (JsonObject)JsonNode.Parse(JsonSerializer.Serialize(ExploreModel.CounterFinding()))!;
 
         // The refusal is an I/O error of the screen or the file system, and the cancel arrives with it.
@@ -732,6 +730,114 @@ public sealed class E2eExploreTests
                 "agents.default is a custom executor (\"house-brain\"); explore runs the built-in agent instead, with the model that executor brought",
             ],
             notices
+        );
+    }
+
+    [Fact]
+    public async Task Explores_on_a_custom_executor_that_takes_an_extension_and_answers_the_planner_with_no_model_configured()
+    {
+        var questions = new List<string>();
+        var extensions = new List<ExecutorExtension>();
+        var steps = new List<string>();
+
+        TestExecutor Brain(ExecutorExtension? extension) =>
+            new("house-brain", async (context, token) =>
+            {
+                steps.Add(context.Step.Instruction);
+                var report = Assert.Single(
+                    AgentTools.CreateProjectTools(context, extension?.Tools ?? new Dictionary<string, AgentTool>())
+                );
+                await report.ExecuteAsync(
+                    new ModelToolCall
+                    {
+                        Id = "call-1",
+                        Name = report.Definition.Name,
+                        Arguments = JsonSerializer.SerializeToElement(ExploreModel.CounterFinding()),
+                    },
+                    token
+                );
+                return Passed("Looked at the counter");
+            })
+            {
+                Answer = (question, _) =>
+                {
+                    questions.Add(question.Prompt);
+                    var plan =
+                        questions.Count == 1
+                            ? new
+                            {
+                                decision = "step",
+                                title = "Counter",
+                                instruction = "Look at the counter",
+                                summary = "",
+                            }
+                            : new
+                            {
+                                decision = "finish",
+                                title = "",
+                                instruction = "",
+                                summary = "One defect.",
+                            };
+                    return Task.FromResult(
+                        new ExecutorAnswer
+                        {
+                            Text = JsonSerializer.Serialize(new { tool = "extract", arguments = new { data = plan } }),
+                            ModelId = "house-1",
+                        }
+                    );
+                },
+                Extension = added =>
+                {
+                    extensions.Add(added);
+                    return Brain(added);
+                },
+            };
+
+        var notices = new List<string>();
+        var outcome = await Explorer.ExploreAsync(
+            Options(
+                TempRoot(),
+                null,
+                notices,
+                goal: "Explore the home page and find bugs",
+                maxSteps: 2,
+                agent: new AgentOptions { Executor = Brain(null) }
+            )
+        );
+
+        Assert.Empty(notices);
+        Assert.Equal(["Look at the counter"], steps);
+        var extension = Assert.Single(extensions);
+        Assert.Contains("Exploration mode", extension.System, StringComparison.Ordinal);
+        Assert.Equal([global::E2E.ExploreExecutor.FindingToolName], extension.Tools!.Keys);
+
+        // The planner's grammar travels in the question, since no provider enforces it.
+        Assert.Contains("Response schema (JSON Schema):", questions[0], StringComparison.Ordinal);
+        Assert.Equal(ReportExploreEnded.Finished, outcome.Explore.Ended);
+        var finding = Assert.Single(outcome.Explore.Findings);
+        Assert.Equal("Counter starts at 0 with no label of what it counts", finding.Title);
+        Assert.Equal(1, finding.Step);
+        Assert.Equal(["Counter"], outcome.Explore.Steps.Select(step => step.Title));
+    }
+
+    [Fact]
+    public async Task Rejects_a_custom_executor_that_takes_an_extension_but_answers_no_question_when_no_model_plans_for_it()
+    {
+        TestExecutor? custom = null;
+        custom = new TestExecutor("mute-brain", (_, _) => Task.FromResult(Passed("never runs")))
+        {
+            Extension = _ => custom!,
+        };
+
+        var error = await Assert.ThrowsAsync<AgentException>(() =>
+            Explorer.ExploreAsync(Options(TempRoot(), null, [], agent: new AgentOptions { Executor = custom }))
+        );
+
+        Assert.Equal("MODEL_UNAVAILABLE", error.Code);
+        Assert.Contains(
+            "explore plans each step with a model, which the executor \"mute-brain\" does not answer for, and agents.default has none",
+            error.Message,
+            StringComparison.Ordinal
         );
     }
 

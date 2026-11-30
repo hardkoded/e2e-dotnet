@@ -59,8 +59,8 @@ public sealed class CiCheckoutFixture : E2ETest
 }
 
 /// <summary>
-/// Upstream's <c>describe-only.test.ts</c>, <c>describe('describe.only')</c>. Both tests are partial: upstream runs a project with the <c>e2e</c> runner and checks the
-/// report's passed results and the exit code (2 for <c>ONLY_IN_CI</c>), and the port has no runner to spawn, so these check discovery and <c>HostTestFilters.ExcludeAsync</c>.
+/// Upstream's <c>describe-only.test.ts</c>, <c>describe('describe.only')</c>. Upstream's <c>runProject</c> runs the file with the <c>e2e</c> runner; the port runs
+/// the discovered fixtures through <c>Runner.RunDiscoveredAsync</c>, which makes the host's selection and reports each test it keeps as passed.
 /// </summary>
 public sealed class DescribeOnlyTests
 {
@@ -73,48 +73,67 @@ public sealed class DescribeOnlyTests
         typeof(SettingsFixture),
     ];
 
+    private static Task Invoke(DiscoveredTest test, IEnumerable<Type> types)
+    {
+        foreach (var type in types)
+        {
+            foreach (var method in type.GetMethods())
+            {
+                if (test.Key == $"{type.FullName}.{method.Name}")
+                {
+                    return Task.FromResult(method.Invoke(Activator.CreateInstance(type), null));
+                }
+            }
+        }
+
+        throw new InvalidOperationException($"No test {test.Key}.");
+    }
+
     [Test]
-    public async Task Partial_runs_the_focused_groups_and_a_test_only_beside_them_and_nothing_else()
+    public async Task Runs_the_focused_groups_and_a_test_only_beside_them_and_nothing_else()
     {
         var config = E2EConfig.Parse("{}", AppContext.BaseDirectory, _ => null);
         var discovered = E2E.NUnit.RunSelection.Discover(Focus, typeof(DescribeOnlyTests).Assembly);
 
-        var selection = await HostTestFilters.ExcludeAsync(
-            config,
-            [],
-            null,
-            discovered,
-            _ => { },
-            CancellationToken.None
-        );
+        var outcome = await Runner.RunDiscoveredAsync(config, discovered, test => Invoke(test, Focus));
 
-        var ran = discovered
-            .Where(test => !selection.Excluded.ContainsKey(test.Key))
-            .Select(test => $"{test.TypeName}.{test.Title}")
+        E2E.Tests.ReportSchema.AssertValidReport(outcome.Document!);
+        Assert.That(outcome.Report.Run.Errors, Is.Empty);
+        Assert.That(outcome.ExitCode, Is.EqualTo(0));
+        var ran = outcome
+            .Report.Run.Results.Where(result => result.Status == E2E.Reports.ResultStatus.Passed)
+            .Select(result => string.Join(" > ", result.TitlePath))
+            .ToList();
+        var unselected = outcome
+            .Report.Run.Results.Where(result => !result.Selected)
+            .Select(result => $"{string.Join(" > ", result.TitlePath)}: {result.Status}: {result.Skip?.Reason}")
             .ToList();
         Assert.That(
-            ran,
+            unselected,
             Is.EquivalentTo(
                 new[]
                 {
-                    "CheckoutFixture.Pays",
-                    "CheckoutFixture+Refunds.Refunds_a_card",
-                    "ProfileFixture.Renames",
-                    "SettingsFixture.Focused_elsewhere",
+                    "OutsideFixture > Outside: Skipped: not focused by .only",
+                    "SettingsFixture > Sibling: Skipped: not focused by .only",
                 }
             )
         );
-        Assert.That(selection.Excluded.Values, Is.All.EqualTo("not focused by .only"));
         Assert.That(
-            selection.Excluded.Keys,
-            Is.EquivalentTo(
-                new[] { $"{typeof(OutsideFixture).FullName}.Outside", $"{typeof(SettingsFixture).FullName}.Sibling" }
+            ran,
+            Is.EqualTo(
+                new[]
+                {
+                    "CheckoutFixture > Pays",
+                    "CheckoutFixture > Refunds > Refunds_a_card",
+                    "ProfileFixture > Renames",
+                    "SettingsFixture > Focused_elsewhere",
+                }
             )
         );
     }
 
     [Test]
-    public async Task Partial_is_refused_in_CI_with_ONLY_IN_CI()
+    public async Task Is_refused_in_CI_with_ONLY_IN_CI()
     {
         var config = E2EConfig.Parse("{}", AppContext.BaseDirectory, name => name == "CI" ? "1" : null);
         var discovered = E2E.NUnit.RunSelection.Discover(
@@ -122,10 +141,15 @@ public sealed class DescribeOnlyTests
             typeof(DescribeOnlyTests).Assembly
         );
 
-        var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            HostTestFilters.ExcludeAsync(config, [], null, discovered, _ => { }, CancellationToken.None)
+        var outcome = await Runner.RunDiscoveredAsync(config, discovered, test =>
+            Invoke(test, [typeof(CiCheckoutFixture), typeof(OutsideFixture)])
         );
 
-        Assert.That(error!.Code, Is.EqualTo("ONLY_IN_CI"));
+        Assert.That(outcome.ExitCode, Is.EqualTo(2));
+        Assert.That(outcome.Report.Run.Errors.Select(error => error.Code), Is.EqualTo(new[] { "ONLY_IN_CI" }));
+        Assert.That(
+            outcome.Report.Run.Results.Where(result => result.Status == E2E.Reports.ResultStatus.Passed),
+            Is.Empty
+        );
     }
 }

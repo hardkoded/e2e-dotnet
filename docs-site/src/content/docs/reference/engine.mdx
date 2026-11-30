@@ -91,7 +91,7 @@ One attempt's session with the app, disposed at the end of the attempt after `af
 | `PressAsync(key, ct)` | always | `keyboard.press` |
 | `TypeTextAsync(text, replace, ct)` | `Keyboard` | `keyboard.type` |
 | `CanDismissKeyboard`, `DismissKeyboardAsync(ct)` | `Keyboard` | `keyboard.dismiss` |
-| `CanLocate`, `LocateAsync(expression, timeout, ct)` | `Location` | `locate` |
+| `LocateAsync(expression, timeout, ct)` | `Location` | `locate` |
 | `SwipeAsync(direction, ct)`, `(direction, momentum, ct)`, `(direction, momentum, context, ct)` | `Scroll` | `perform(root, swipe)` |
 | `BackAsync(ct)`, `BackAsync(context, ct)` | `History` | `session.back` |
 | `ResizeAsync(size, context, ct)` | `Resize` | `session.resize` |
@@ -144,7 +144,7 @@ public enum OperationOrigin { Test, Agent }
 | `ComputedStyle` | `ReadStyleAsync` | Allow-listed rendered properties of an observed node for read-only project tools (`AgentToolContext.ReadAsync`). Named `computed-style` in `requires`. |
 | `ViewportIntersection` | `MeasuresViewport`, `ViewportIntersectionAsync` | `Expect.That(locator).ToBeInViewportAsync()`. Named `viewport-intersection` in `requires`. |
 | `Actions` | `PerformAsync`, `ActionKinds` | Node actions of the declared kinds. |
-| `Location` | `CanLocate`, `LocateAsync` | Locator resolution by the engine. Without `CanLocate` the harness resolves queries in core over `ObserveAsync`. |
+| `Location` | `LocateAsync` | Locator resolution by the engine. Core always resolves queries through it. |
 | `Keyboard` | `TypeTextAsync`; `PressAsync` | Input to whatever holds focus; the agent's `type` and `press` without a target. |
 | `Scroll` | `SwipeAsync` | The viewport swipe, `LocatorAction.Swipe`, `LocatorAction.ScrollIntoView`; the agent's `scroll` and `scroll_to`. |
 | `History` | `BackAsync` | `App.BackAsync()`, the agent's `back`. |
@@ -217,7 +217,7 @@ The scroll verbs, `upload`, `navigate`, and `back` follow `EngineCapabilities` w
 
 | API | Needs |
 | --- | --- |
-| `Screen`, `Locator`, `Expect.That(locator)` | `Observation`, or `CanLocate` |
+| `Screen`, `Locator`, `Expect.That(locator)` | `LocateAsync` |
 | `Screen` and `Locator` actions | `PerformAsync`, each only for a kind in `ActionKinds` |
 | `Screen.SwipeAsync(SwipeOptions)` | `Scroll` |
 | `Modifiers` on a tap | `TapModifiers`; the keys are held for the click |
@@ -349,7 +349,7 @@ Upstream's `EngineDisposeContext` is in the port with `ReuseSignal` in place of 
 
 ### ValidateApp
 
-`ValidateApp` checks the app a target declares against what the engine can drive, at config load: it throws `INVALID_CONFIG` naming `EngineAppCheckInfo.TargetName` for a field the platform needs and the target left out (a URL, a bundle id), or one it cannot drive. Upstream's `validateApp(app, { targetName })`. The default checks nothing. The harness calls it once per target, before any session starts (`TargetEngines.Create`), and the app it passes is the `EngineAppDeclaration` the target declared: `Url`, `Site`, `BundleId`, `AppPath`, `LaunchArguments`, `LaunchArgumentValues`, and `Permissions`.
+`ValidateApp` checks the app a target declares against what the engine can drive, at config load: it throws `INVALID_CONFIG` naming `EngineAppCheckInfo.TargetName` for a field the platform needs and the target left out (a URL, a bundle id), or one it cannot drive. Upstream's `validateApp(app, { targetName })`. The default checks nothing. The harness calls it once per target, before any session starts (`TargetEngines.Create`), and the app it passes is the `EngineAppDeclaration` the target declared: `Url`, `Site`, `BundleId`, `AppPath`, `LaunchArguments`, `LaunchArgumentValues`, and `Permissions`. `EngineAppCheckInfo.FileApp` (upstream's `fileApp`) is true when the app's `url` names a file on the runner's disk; only an engine that declares `FileApps` is handed one, so refuse here what cannot read that disk, such as a browser on another machine.
 
 ```csharp
 void IEngine.ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info)
@@ -517,7 +517,7 @@ An `OPERATION_TIMEOUT` on a locate or read that started with under one poll tick
 | an action, `WaitForAsync` | `LOCATOR_NOT_FOUND`, with the timeout as its cause |
 | an assertion | `ASSERTION_FAILED`, with the timeout as its cause |
 
-A negated assertion passes there if its negation had held long enough by the time the read was cut off. A wait reads at 0, 20, and 50 ms, then at every multiple of 100 ms from its start. Each read starts at least 10 ms and at most 100 ms after the one before ends. Actions and `WaitForAsync` wait for their node the same way.
+`Time.PollConditionAsync` polls by these rules. A wait reads at 0, 20, and 50 ms, then at every multiple of 100 ms from its start. Each read starts at least 10 ms and at most 100 ms after the one before ends. Actions and `WaitForAsync` wait for their node the same way.
 
 #### Harness error classes
 
@@ -530,7 +530,8 @@ Upstream exports helpers that keep behavior consistent across engines. The port 
 | Upstream export | In the port |
 | --- | --- |
 | `parseKey`, `KEY_NAMES`, `KEY_MODIFIERS` | `KeyGrammar.ParseKey`, `KeyGrammar.KeyNames`, `KeyGrammar.KeyModifiers`. `ParseKey` returns a `ParsedKey` (`Modifiers`, `Name`, `Character`), or null for a key outside the grammar. |
-| `resolveExpression` | `ExpressionResolution.ResolveExpression(expression, nodes, options)`, over the tree `ObserveAsync` returns. `ResolveExpressionOptions.Selector` answers a `selector` query; without it a selector is `UNSUPPORTED_CAPABILITY`. `text` and `label` answer with the innermost match when a container echoes a descendant's text; a `union` matches either branch in document order without duplicate nodes. |
+| `resolveExpression` | `ExpressionResolution.ResolveExpression(expression, nodes, options)`, over the tree `ObserveAsync` returns. `ResolveExpressionOptions.Selector` answers a `selector` query; without it a selector is `UNSUPPORTED_CAPABILITY`. `text` matches a node's `Text`, or its `Name` when `Text` is omitted or blank (`ExpressionResolution.ShownText`); `label` matches the `Name`; a `Filter` `hasText` reads `Name`, `Text`, and `Value`, so it keeps a node a `text` query skips. `text` and `label` answer with the innermost match when a container echoes a descendant's text; a `union` matches either branch in document order without duplicate nodes. |
+| `shownText` | `ExpressionResolution.ShownText(node)`: the node's `Text`, or its `Name` when `Text` is null, empty, or whitespace. An engine that matches text itself calls it, so its `GetByText` agrees with `ResolveExpression`. |
 | `matchesText`, `toTextPattern`, `describePattern` | `TextRules.MatchesText(actual, TextMatch, exact)`. A `TextMatch` is the pattern, so `toTextPattern` and `describePattern` have no counterpart. |
 | `urlMatches`, `siteOf`, `sameSite` | `Urls.UrlMatches` (a string or a `Regex`), `Urls.SiteOf`, and `Urls.SameSite`. |
 | `pollCondition`, `Deadline`, `withTimeout`, `withinCleanupBudget` | `Time.PollConditionAsync(PollConditionOptions)`, `Deadline`, `Time.WithTimeout`, and `Time.WithinCleanupBudget`. |
@@ -540,7 +541,7 @@ Upstream exports helpers that keep behavior consistent across engines. The port 
 | `rejectUnknownKeys`, `rejectUnknownOptions`, `obj` | Not in the port: typed options need no key check. |
 | `isProviderRecording`, `stopProviderRecording` | `ProviderRecordings.StopProviderRecordingAsync`, public. See [Provider recordings](#provider-recordings). |
 
-An engine with no `CanLocate` needs none of these: set `CanLocate` to `false` and the harness resolves queries over the tree `ObserveAsync` returns, with the same rules the first-party engines use.
+An engine resolves queries in `LocateAsync`. Over a semantic tree, `ExpressionResolution.ResolveExpression` applies the same rules the first-party engines use.
 
 ### State
 

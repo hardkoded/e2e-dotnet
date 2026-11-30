@@ -9,7 +9,7 @@ namespace E2E.Tests.ScriptedPolling;
 
 /// <summary>
 /// Polling over the scripted reference screen: matchers poll until the tree catches up, and a negated matcher
-/// holds for its grace window. The screen's clocks run in real time, as upstream's do. Upstream runs each case
+/// passes on the first read that sees the negation. The screen's clocks run in real time, as upstream's do. Upstream runs each case
 /// as a test in the real runner and reads the step durations from the report. The port has no runner and no
 /// report, so each case runs in the test body and times itself.
 /// </summary>
@@ -49,22 +49,24 @@ public sealed class ScriptedEnginePollingTests
     }
 
     [Fact]
-    public async Task Holds_a_negated_matcher_for_the_grace_window_and_after_a_flip_for_at_least_that_long()
+    public async Task Passes_a_negated_matcher_on_the_first_read_that_sees_the_negation()
     {
-        using var held = ReferenceScene.Create();
-        var watch = Stopwatch.StartNew();
-        await Expect.That(held.Screen.GetByText("Hidden content")).Not.ToBeVisibleAsync(timeout: Soon);
-        Assert.True(watch.Elapsed >= TimeSpan.FromMilliseconds(900), "not.toBeVisible took " + watch.Elapsed);
-
         using var flipped = ReferenceScene.Create();
-        watch.Restart();
+        var watch = Stopwatch.StartNew();
         await flipped.Screen.GetByRole("button", "Reveal").TapAsync();
         await Expect
             .That(flipped.Screen.GetByRole("status", "Loading"))
             .Not.ToBeVisibleAsync(timeout: TimeSpan.FromMilliseconds(2500));
-        Assert.True(watch.Elapsed >= TimeSpan.FromMilliseconds(1150), "not.toBeVisible took " + watch.Elapsed);
+        Assert.True(watch.Elapsed >= TimeSpan.FromMilliseconds(200), "not.toBeVisible took " + watch.Elapsed);
         await flipped
             .Screen.GetByRole("status", "Loading")
             .WaitForAsync(new LocatorWaitForOptions { State = WaitForState.Hidden });
+
+        // The banner is back 900 ms after it went: a negation that had to hold for a second would never pass.
+        using var blinking = ReferenceScene.Create();
+        await blinking.Screen.GetByRole("button", "Blink").TapAsync();
+        await Expect
+            .That(blinking.Screen.GetByRole("status", "Banner"))
+            .Not.ToBeVisibleAsync(timeout: TimeSpan.FromMilliseconds(2500));
     }
 }

@@ -218,8 +218,6 @@ public sealed class SecretFillStaleRetryTests
         {
             public string Route => session.Route;
 
-            public bool CanLocate => session.CanLocate;
-
             public Task OpenAsync(string url, CancellationToken cancellationToken) =>
                 session.OpenAsync(url, cancellationToken);
 

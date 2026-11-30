@@ -261,21 +261,16 @@ public static class Explore
 
         var resolved = ResolvedAgent.From(agentName, entry);
         var explorer = WithStepBudgets(
-            ExploreExecutor.ExplorerAgent(new ExplorerOptions(state, agentName, entry, resolved, notice)),
+            ExploreExecutor.ResolveExplorer(new ExplorerOptions(state, agentName, entry, resolved, notice)),
             options.Session,
             change?.Brief
         );
-        var resolvedExplorer = ResolvedAgent.From(agentName, explorer);
 
-        // Every exploration step calls the model, a custom executor's included, since the built-in agent replaces it: no model is a
-        // failure before anything starts, not a run-level one once the first step asks.
-        if (resolvedExplorer.Model is null)
-        {
-            throw ResolvedAgent.MissingModelError(agentName, "explore runs the built-in agent, which requires a model");
-        }
+        // The context the step budgets joined in is checked as the agent resolves.
+        _ = ResolvedAgent.From(agentName, explorer);
 
         // The explorer replaces the agent for the exploration alone. The exploration pins no retries and runs with the cache off.
-        entries[agentName] = ExploreExecutor.WithFindingTool(explorer, state);
+        entries[agentName] = explorer;
         var defaultAgent = entries["default"];
         var engine = options.Engine
             ?? TargetEngines.Create(
@@ -676,6 +671,7 @@ public static class Explore
         {
             Model = explorer.Model,
             Judge = explorer.Judge,
+            Executor = explorer.Executor,
             System = explorer.System,
 
             // The change rides in the trusted context, never in a step's label: the planner reads it, the explorer judges against it, and the

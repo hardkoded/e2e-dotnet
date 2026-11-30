@@ -10,9 +10,7 @@ using E2E.Engine;
 namespace E2E.Cli.Tests.McpTestLines;
 
 /// <summary>
-/// How a test line resolves a locator on the live screen: through the engine's <c>LocateAsync</c> when the engine has one, so the
-/// observation's ids stay valid, else over a fresh observation. .NET-only: <c>CanLocate</c> is a port transition, and upstream's
-/// engines all locate.
+/// How a test line resolves a locator on the live screen: through the engine's <c>LocateAsync</c>, so the observation's ids stay valid.
 /// </summary>
 public sealed class LineLocatorTests
 {
@@ -63,26 +61,5 @@ public sealed class LineLocatorTests
         );
 
         Assert.Equal("TIMEOUT", failure.Code);
-    }
-
-    [Fact]
-    public async Task Resolves_every_locator_over_one_look_when_the_engine_does_not_locate()
-    {
-        var engine = new FakeEngine();
-        await using var context = await SessionContext.StartAsync(engine);
-        var resolve = SessionCatalog.LineResolver(context.Session.Engine);
-
-        var submit = await resolve(
-            SessionCatalog.LocateQuery(new LocateArgs { Role = "button", Name = "Submit" }).Query,
-            CancellationToken.None
-        );
-        var table = await resolve(
-            SessionCatalog.LocateQuery(new LocateArgs { Role = "textbox", Name = "Table" }).Query,
-            CancellationToken.None
-        );
-
-        Assert.Equal(["k-1"], submit.Select(node => node.Ref));
-        Assert.Equal(["k-2"], table.Select(node => node.Ref));
-        Assert.Equal(1, engine.Observations);
     }
 }

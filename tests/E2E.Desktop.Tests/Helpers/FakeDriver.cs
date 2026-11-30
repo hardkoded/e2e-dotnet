@@ -289,6 +289,13 @@ internal sealed class FakeDriver : IDesktopDriver
         return AnswerAsync<Nothing>("focusWindow", [pid, windowId], Answer.Of(null));
     }
 
+    public Task<Envelope<Nothing>> CloseWindowAsync(
+        int pid,
+        string windowId,
+        uint? inputId = null,
+        int? timeoutMs = null
+    ) => AnswerAsync<Nothing>("closeWindow", [pid, windowId], Answer.Of(null));
+
     public Task<Envelope<Nothing>> PointerAsync(
         double x,
         double y,

@@ -494,6 +494,33 @@ public sealed class E2EMcpTests : IClassFixture<E2EMcpTests.Served>
     }
 
     [Fact]
+    public async Task Opens_on_a_path_of_the_app_and_writes_that_opening_as_the_first_test_line()
+    {
+        var both = await _served.InvokeAsync(
+            "open_session",
+            new() { ["path"] = "/echo", ["test"] = "Shop.Tests.Method" }
+        );
+        Assert.True(both.IsError);
+        Assert.Contains(
+            "INVALID_ARGUMENT: open_session: test leaves the session on the screen where the test stopped",
+            both.Text,
+            StringComparison.Ordinal
+        );
+
+        var opened = await _served.InvokeAsync("open_session", new() { ["path"] = "/echo" });
+        Assert.False(opened.IsError, opened.Text);
+        Assert.Matches(@"\n\nScreen: revision b\d+, path /echo, \d+ nodes, not listed\..*\z", opened.Text);
+        Assert.Contains("textbox \"Token\"", (await _served.CallAsync("observe")).Text, StringComparison.Ordinal);
+        var drafted = await _served.CallAsync("test_lines");
+        Assert.Equal(
+            ["await App.OpenAsync(\"/echo\");"],
+            drafted.Text.Split('\n').Where(line => line.StartsWith("await ", StringComparison.Ordinal))
+        );
+        var closed = await _served.InvokeAsync("close_session");
+        Assert.False(closed.IsError, closed.Text);
+    }
+
+    [Fact]
     public async Task Shows_a_configured_secret_typed_into_a_plain_textbox_by_name_in_locate_and_observe_never_the_plaintext()
     {
         var opened = await _served.InvokeAsync("open_session");
@@ -553,6 +580,171 @@ public sealed class E2EMcpTests : IClassFixture<E2EMcpTests.Served>
             Assert.Contains($"), {mode};", opened.Text, StringComparison.Ordinal);
             await other.InvokeAsync("close_session");
         }
+    }
+
+    [Fact]
+    public async Task Partial_Hands_the_app_of_a_session_opened_with_no_config_to_the_configs_own_checks_whatever_its_keys()
+    {
+        using var bare = new FixtureProject(new Dictionary<string, string>());
+        await using var other = await ServedCli.StartAsync(bare.Directory);
+        var mobile = new Dictionary<string, object?>
+        {
+            ["package"] = "@e2e-dev/mobile",
+            ["options"] = new Dictionary<string, object?> { ["platform"] = "ios" },
+        };
+
+        var dashed = await other.InvokeAsync(
+            "open_session",
+            new()
+            {
+                ["engine"] = mobile,
+                ["app"] = new Dictionary<string, object?>
+                {
+                    ["bundleId"] = "com.example.greeter",
+                    ["launchArguments"] = new Dictionary<string, object?> { ["-profile"] = "a" },
+                },
+            }
+        );
+        Assert.True(dashed.IsError);
+        Assert.Contains("app.launchArguments argument name \"-profile\" starts with a dash", dashed.Text);
+
+        // The schema names no key but the three it describes: a typo and a bad value are the config's to refuse.
+        var typo = await other.InvokeAsync(
+            "open_session",
+            new()
+            {
+                ["engine"] = mobile,
+                ["app"] = new Dictionary<string, object?>
+                {
+                    ["bundleId"] = "com.example.greeter",
+                    ["launchArgument"] = new[] { "-e2e" },
+                },
+            }
+        );
+        Assert.True(typo.IsError);
+        Assert.Contains("INVALID_CONFIG", typo.Text);
+        Assert.Contains("unknown key \"launchArgument\"", typo.Text);
+        Assert.Contains("launchArguments", typo.Text);
+
+        var denied = await other.InvokeAsync(
+            "open_session",
+            new()
+            {
+                ["engine"] = mobile,
+                ["app"] = new Dictionary<string, object?>
+                {
+                    ["bundleId"] = "com.example.greeter",
+                    ["permissions"] = new Dictionary<string, object?> { ["camera"] = "yes" },
+                },
+            }
+        );
+        Assert.True(denied.IsError);
+        Assert.Contains("app.permissions.camera must be grant, deny, or reset", denied.Text);
+
+        var list = await other.InvokeAsync(
+            "open_session",
+            new()
+            {
+                ["engine"] = "@e2e-dev/web",
+                ["app"] = new Dictionary<string, object?>
+                {
+                    ["url"] = _served.App.Url,
+                    ["launchArguments"] = new[] { "-e2e", "YES" },
+                },
+            }
+        );
+        Assert.True(list.IsError);
+        Assert.Contains("INVALID_CONFIG", list.Text);
+        Assert.Contains("declares app.launchArguments, which describes an installed device app", list.Text);
+
+        var named = await other.InvokeAsync(
+            "open_session",
+            new()
+            {
+                ["engine"] = "@e2e-dev/web",
+                ["app"] = new Dictionary<string, object?>
+                {
+                    ["url"] = _served.App.Url,
+                    ["launchArguments"] = new Dictionary<string, object?> { ["e2e"] = true, ["tags"] = new[] { "a" } },
+                },
+            }
+        );
+        Assert.True(named.IsError);
+        Assert.Contains("INVALID_CONFIG", named.Text);
+        Assert.Contains(
+            "app.launchArguments is an object, and engine \"web\" takes only a list of strings",
+            named.Text
+        );
+
+        var nested = await other.InvokeAsync(
+            "open_session",
+            new()
+            {
+                ["engine"] = "@e2e-dev/web",
+                ["app"] = new Dictionary<string, object?>
+                {
+                    ["url"] = _served.App.Url,
+                    ["launchArguments"] = new Dictionary<string, object?>
+                    {
+                        ["e2e"] = new Dictionary<string, object?> { ["on"] = true },
+                    },
+                },
+            }
+        );
+        Assert.True(nested.IsError);
+        Assert.Contains("INVALID_CONFIG", nested.Text);
+        Assert.Contains("app.launchArguments", nested.Text);
+    }
+
+    [Fact]
+    public async Task Partial_Reads_the_device_option_of_a_session_opened_with_no_config_as_a_factory_call_of_a_provider_the_port_ships()
+    {
+        using var bare = new FixtureProject(new Dictionary<string, string>());
+        await using var other = await ServedCli.StartAsync(bare.Directory);
+
+        static Dictionary<string, object?> Engine(string platform, object? device) =>
+            new()
+            {
+                ["package"] = platform == "web" ? "@e2e-dev/web" : "@e2e-dev/mobile",
+                ["options"] = new Dictionary<string, object?> { ["platform"] = platform, ["device"] = device },
+            };
+
+        static Dictionary<string, object?> Call(string package, Dictionary<string, object?>? options = null) =>
+            new() { ["package"] = package, ["options"] = options };
+
+        var app = new Dictionary<string, object?> { ["bundleId"] = "com.example.greeter" };
+
+        var unknown = await other.InvokeAsync(
+            "open_session",
+            new() { ["engine"] = Engine("ios", Call("@e2e-dev/nowhere")), ["app"] = app }
+        );
+        Assert.True(unknown.IsError);
+        Assert.Contains("is not one of the port's device providers: @e2e-dev/limrun, @e2e-dev/devflow", unknown.Text);
+
+        var options = await other.InvokeAsync(
+            "open_session",
+            new()
+            {
+                ["engine"] = Engine(
+                    "ios",
+                    Call("@e2e-dev/limrun", new Dictionary<string, object?> { ["apiKey"] = "x" })
+                ),
+                ["app"] = app,
+            }
+        );
+        Assert.True(options.IsError);
+        Assert.Contains("device options are not supported", options.Text);
+
+        var web = await other.InvokeAsync(
+            "open_session",
+            new()
+            {
+                ["engine"] = Engine("web", Call("@e2e-dev/limrun")),
+                ["app"] = new Dictionary<string, object?> { ["url"] = _served.App.Url },
+            }
+        );
+        Assert.True(web.IsError);
+        Assert.Contains("only a mobile engine (ios or android) takes", web.Text);
     }
 
     [Fact]

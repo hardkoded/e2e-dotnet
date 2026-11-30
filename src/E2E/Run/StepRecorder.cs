@@ -33,6 +33,7 @@ internal sealed class StepRecorder
     private readonly CancellationToken _cancellation;
     private readonly Func<CancellationToken>? _signal;
     private readonly Func<Exception?>? _reason;
+    private readonly bool _cancelsOnTestTimeout;
     private readonly AiTraceScope? _aiTrace;
     private readonly bool _redactThrown;
     private readonly int? _retainSteps;
@@ -104,6 +105,7 @@ internal sealed class StepRecorder
         _cancellation = options.Cancellation;
         _signal = options.Signal;
         _reason = options.Reason;
+        _cancelsOnTestTimeout = options.CancelsOnTestTimeout;
         _aiTrace = options.AiTrace;
         _redactThrown = options.RedactThrown;
         _retainSteps = options.RetainSteps;
@@ -339,6 +341,8 @@ internal sealed class StepRecorder
     {
         if (_signal?.Invoke() is not { IsCancellationRequested: true } cut)
         {
+            // Upstream's refuseInAbortedRead ends with registerProviderKeys(process.env) when the step may start.
+            Secrecy.RegisterProviderKeys();
             return null;
         }
 
@@ -370,6 +374,8 @@ internal sealed class StepRecorder
         }
         catch (Exception thrown)
         {
+            // The body may have set a provider key since the step started, and quote it in what it threw.
+            Secrecy.RegisterProviderKeys();
             var cause = NamedFailure(record, thrown);
             if (IsAbandoned(record))
             {
@@ -384,7 +390,8 @@ internal sealed class StepRecorder
 
             if (options.PassesThrough?.Invoke(thrown) != true)
             {
-                record.Status = FailedStatus(cause);
+                var recorded = Recorded(cause);
+                record.Status = FailedStatus(recorded);
                 bool again;
                 lock (_gate)
                 {
@@ -394,7 +401,7 @@ internal sealed class StepRecorder
                 if (!again)
                 {
                     record.Error = ErrorSerializer.Serialize(
-                        cause,
+                        recorded,
                         _projectRoot,
                         _redact,
                         IsNamed(record, cause) ? record.Source : null
@@ -576,6 +583,13 @@ internal sealed class StepRecorder
     }
 
     // How a step that threw ended. A blocked verdict is a distinct outcome, not a product failure: the step's error names what stood in the way.
+    // A call the test's own timeout cut ends cancelled with the code CANCELLED; the timeout is the test's verdict, not the call's (upstream aborts the
+    // calls with a plain abort and rejects the test with TestTimeoutError).
+    private Exception Recorded(Exception cause) =>
+        _cancelsOnTestTimeout && _reason?.Invoke() is { } timedOut && ReferenceEquals(timedOut, cause)
+            ? new TestException(ErrorSerializer.Cancelled, "operation cancelled")
+            : cause;
+
     private static StepStatus FailedStatus(Exception cause) =>
         string.Equals(ErrorSerializer.Classify(cause).Code, ErrorSerializer.Cancelled, StringComparison.Ordinal)
             ? StepStatus.Cancelled
@@ -708,6 +722,7 @@ internal sealed class StepRecorder
         }
         catch (Exception thrown)
         {
+            Secrecy.RegisterProviderKeys();
             // A step that failed on its own keeps that failure: only the cancellation a close caused is replaced by the name.
             var cause = NamedFailure(record, thrown);
             if (IsAbandoned(record))
@@ -724,9 +739,10 @@ internal sealed class StepRecorder
             record.DurationMs = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
 
             // A blocked verdict is a distinct outcome, not a product failure: the step's error names what stood in the way, and the report says so.
-            record.Status = FailedStatus(cause);
+            var recorded = Recorded(cause);
+            record.Status = FailedStatus(recorded);
             record.Error = ErrorSerializer.Serialize(
-                cause,
+                recorded,
                 _projectRoot,
                 _redact,
                 IsNamed(record, cause) ? record.Source : null
@@ -1350,6 +1366,7 @@ internal sealed class StepRecorder
                 Status = record.Status,
                 DurationMs = record.DurationMs,
                 ModelCalls = record.Events.Count(item => item.Kind == StepEventKind.Model),
+                Cache = record.Cache is { } cache ? new StepProgressCache(cache.Mode, cache.Reason) : null,
                 Error = record.Error,
                 Explanation = record.Explanation,
             }

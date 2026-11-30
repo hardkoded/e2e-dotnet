@@ -70,7 +70,7 @@ public sealed class DesktopSurfaceLaunchingTests : SurfaceTestBase
     }
 
     [Fact]
-    public async Task Launches_the_app_in_the_foreground_when_the_run_asks_for_headed_or_desktop_headed_does_and_only_then()
+    public async Task Launches_the_app_in_the_foreground_when_the_run_asks_for_headed_or_desktop_physicalInput_does_and_only_then()
     {
         var (_, fake, _) = await Launched([], new LaunchOptions { RunHeaded = true, Observe = false });
         Assert.True(Last<LaunchRequest>(fake, "launch")!.Activate);
@@ -78,7 +78,7 @@ public sealed class DesktopSurfaceLaunchingTests : SurfaceTestBase
             [],
             new LaunchOptions
             {
-                Options = new DesktopOptions { Headed = true },
+                Options = new DesktopOptions { PhysicalInput = true },
                 Observe = false,
             }
         );

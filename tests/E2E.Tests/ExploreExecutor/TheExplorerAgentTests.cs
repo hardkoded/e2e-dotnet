@@ -14,8 +14,15 @@ public sealed class TheExplorerAgentTests
     [Fact]
     public void Puts_its_own_charter_over_the_built_in_commit_rule_submitting_twice_and_revisiting_after_a_save_are_deliberate()
     {
-        var explorer = global::E2E.ExploreExecutor.ExplorerAgent(
-            new ExplorerOptions(null!, "default", new AgentOptions { System = "Be careful." }, null!, _ => { })
+        var model = new ScriptedModel(_ => new ModelResponse());
+        var explorer = global::E2E.ExploreExecutor.ResolveExplorer(
+            new ExplorerOptions(
+                null!,
+                "default",
+                new AgentOptions { System = "Be careful.", Model = model },
+                null!,
+                _ => { }
+            )
         );
 
         // The built-in rules come first in the system prompt; the explorer's guidance follows them and says it wins.
@@ -56,9 +63,7 @@ public sealed class TheFindingToolTests
         string pending
     )
     {
-        var tool = global::E2E.ExploreExecutor.WithFindingTool(new AgentOptions(), state).Tools![
-            global::E2E.ExploreExecutor.FindingToolName
-        ];
+        var tool = global::E2E.ExploreExecutor.CreateFindingTool(state);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var attached = new List<string>();
         var context = new AgentToolContext(new ReportingContext(pending, release.Task, attached), mutates: false);

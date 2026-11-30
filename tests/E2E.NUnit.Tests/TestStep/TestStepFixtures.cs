@@ -106,7 +106,7 @@ public sealed class StepInARunFixture : TestStepFixtureBase
     [Test]
     public async Task Skips_from_inside_a_step() => await Step("Check the platform", () =>
         {
-            Fixme(reason: "not on web");
+            Assert.Ignore("not on web");
             return Task.CompletedTask;
         });
 

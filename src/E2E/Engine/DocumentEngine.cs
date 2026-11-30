@@ -144,8 +144,6 @@ public sealed class DocumentEngine : IEngine
         /// <summary>The viewport every document is laid out in, which an element's <see cref="DocumentElement.Rect"/> is measured against: the web engine's default.</summary>
         private static readonly TraceViewport DocumentViewport = new(1280, 720);
 
-        public bool CanLocate => true;
-
         /// <summary>The kinds the document takes. It has no pointer, so a secondary tap, a long press, a hover, and a drag are refused before the node is resolved.</summary>
         public IReadOnlyCollection<string> ActionKinds => DocumentEngine.DocumentActionKinds;
 

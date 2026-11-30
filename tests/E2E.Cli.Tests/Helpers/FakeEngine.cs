@@ -72,7 +72,7 @@ internal sealed class FakeEngine : IEngine
     /// <summary>Runs when an attempt's engine session is disposed; the dispose waits for the task it returns.</summary>
     public Func<Task>? OnDispose { get; init; }
 
-    /// <summary>When set, the engine locates: the session says <c>CanLocate</c> and answers a locator with it, given the budget left.</summary>
+    /// <summary>When set, answers a locator, given the budget left; otherwise the engine resolves it over its observation.</summary>
     public Func<LocatorExpression, TimeSpan, IReadOnlyList<SemanticNode>>? Locate { get; init; }
 
     public int AttemptsStarted => Volatile.Read(ref _started);
@@ -231,13 +231,23 @@ internal sealed class FakeEngine : IEngine
             );
         }
 
-        public bool CanLocate => engine.Locate is not null;
-
         public Task<IReadOnlyList<SemanticNode>> LocateAsync(
             LocatorExpression expression,
             TimeSpan timeout,
             CancellationToken cancellationToken
-        ) => Task.FromResult(engine.Locate!(expression, timeout));
+        ) =>
+            engine.Locate is { } locate
+                ? Task.FromResult(locate(expression, timeout))
+                : LocateOverObservationAsync(expression, cancellationToken);
+
+        private async Task<IReadOnlyList<SemanticNode>> LocateOverObservationAsync(
+            LocatorExpression expression,
+            CancellationToken cancellationToken
+        ) =>
+            ExpressionResolution.ResolveExpression(
+                expression,
+                (await ObserveAsync(cancellationToken).ConfigureAwait(false)).Roots
+            );
 
         public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)
         {

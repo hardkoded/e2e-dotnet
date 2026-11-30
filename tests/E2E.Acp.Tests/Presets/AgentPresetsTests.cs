@@ -129,6 +129,63 @@ public sealed class AgentPresetsTests : IDisposable
         Assert.All(mcpServers, server => Assert.False(server.Value!["enabled"]!.GetValue<bool>()));
     }
 
+    [Fact]
+    public async Task Disables_CODEX_FEATURES_OFF_when_listing_Codex_MCP_servers_so_plugin_servers_are_omitted()
+    {
+        var directory = Project("@agentclientprotocol/codex-acp");
+        var fakeCodex = Path.Combine(directory, "node_modules", "@openai", "codex");
+        Directory.CreateDirectory(Path.Combine(fakeCodex, "bin"));
+        File.WriteAllText(
+            Path.Combine(fakeCodex, "package.json"),
+            JsonSerializer.Serialize(new { name = "@openai/codex", type = "module" })
+        );
+        var argsLog = Path.Combine(directory, "codex-args.json");
+
+        // Mimics Codex's `--disable <feature>` filtering: `codex_app` only exists when `plugins` stays enabled.
+        File.WriteAllText(
+            Path.Combine(fakeCodex, "bin", "codex.js"),
+            $$"""
+            import { writeFileSync } from 'node:fs';
+            const args = process.argv.slice(2);
+            writeFileSync({{JsonSerializer.Serialize(argsLog)}}, JSON.stringify(args));
+            const disabled = new Set();
+            for (let i = 0; i < args.length; i += 1) {
+              if (args[i] === '--disable' && args[i + 1] !== undefined) disabled.add(args[i + 1]);
+            }
+            const servers = [{ name: 'playwright' }];
+            if (!disabled.has('plugins')) servers.push({ name: 'codex_app' });
+            process.stdout.write(JSON.stringify(servers));
+            """.Replace("args.Length", "args.length", StringComparison.Ordinal)
+        );
+
+        var previous = Environment.GetEnvironmentVariable("CODEX_PATH");
+        Environment.SetEnvironmentVariable("CODEX_PATH", null);
+        try
+        {
+            var launch = await InProject(directory, () => E2E.Acp.Presets.CodexLaunch(new AcpAgentOptions()))(
+                CancellationToken.None
+            );
+
+            var config = JsonNode.Parse(launch.Env!["CODEX_CONFIG"])!;
+            var recordedArgs = JsonSerializer.Deserialize<string[]>(File.ReadAllText(argsLog))!;
+            Assert.Equal(["mcp", "list", "--json"], recordedArgs.Take(3));
+            foreach (var feature in config["features"]!.AsObject().Select(entry => entry.Key))
+            {
+                var flagIndex = Array.IndexOf(recordedArgs, feature);
+                Assert.True(flagIndex > 2, feature);
+                Assert.Equal("--disable", recordedArgs[flagIndex - 1]);
+            }
+
+            var mcpServers = config["mcp_servers"]!.AsObject();
+            Assert.Equal(["playwright"], mcpServers.Select(server => server.Key));
+            Assert.All(mcpServers, server => Assert.False(server.Value!["enabled"]!.GetValue<bool>()));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("CODEX_PATH", previous);
+        }
+    }
+
     /// <summary>The scripted agent's environment: one passing turn, logged to <paramref name="log"/>.</summary>
     private static Dictionary<string, string> Script(string log) =>
         new() { ["ACP_SCRIPT"] = JsonSerializer.Serialize(new[] { Pass }), ["ACP_LOG"] = log };

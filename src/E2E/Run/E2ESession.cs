@@ -657,6 +657,7 @@ public sealed class E2ESession : IAsyncDisposable
                 StepTimeout = options.StepTimeout,
                 Token = () => budget.Token,
                 Reason = reason,
+                CancelsOnTestTimeout = !options.PublishesAttempt,
                 TestFailed = () => softFailures.Any || testFailed(),
             };
             created = scope;
@@ -730,11 +731,9 @@ public sealed class E2ESession : IAsyncDisposable
                 {
                     Observe = token => scope.ObserveAsync(OperationContext.Test, token),
                     ObserveWithin = (timeout, token) => scope.ObserveAsync(timeout, OperationContext.Test, token),
-                    Locate = engine.CanLocate
-                        ? (expression, timeout, token) =>
-                            engine.LocateAsync(expression, timeout, OperationContext.Test, token)
-                        : null,
-                    Read = engine is EngineSession located && engine.CanLocate ? located.ReadAsync : null,
+                    Locate = (expression, timeout, token) =>
+                        engine.LocateAsync(expression, timeout, OperationContext.Test, token),
+                    Read = engine is EngineSession located ? located.ReadAsync : null,
                     ViewportIntersection = engine.MeasuresViewport ? engine.ViewportIntersectionAsync : null,
                     Perform = engine.PerformAsync,
                     PerformAt = engine.PerformAtAsync,
@@ -937,7 +936,11 @@ public sealed class E2ESession : IAsyncDisposable
         _scope.Steps.GroupAsync(
             title,
             body,
-            new StepGroupOptions { PassesThrough = _ => RuntimeSkip is not null, Signal = _budget.Token }
+            new StepGroupOptions
+            {
+                PassesThrough = thrown => RuntimeSkip is not null || IsRuntimeSkip?.Invoke(thrown) == true,
+                Signal = _budget.Token,
+            }
         );
 
     /// <summary>
@@ -1394,6 +1397,12 @@ public sealed class E2ESession : IAsyncDisposable
     /// </summary>
     internal RuntimeSkip? RuntimeSkip { get; set; }
 
+    /// <summary>
+    /// Whether an exception is the host's own skip of the running test (upstream's <c>isRuntimeSkip</c>): a <c>Step</c> it leaves passes it through
+    /// and records the step passed. Set by the fixture, whose test framework names its skip; null for a session no framework hosts.
+    /// </summary>
+    internal Func<Exception, bool>? IsRuntimeSkip { get; set; }
+
     /// <summary>Whether this is a setup test: the one that declares the sessions others restore.</summary>
     internal bool IsSetup => _sessions is { Staging: not null };
 
@@ -1704,6 +1713,7 @@ public sealed class E2ESession : IAsyncDisposable
                     JudgmentTimeout = options.JudgmentTimeout,
                     MaxObservationBytes = options.MaxObservationBytes,
                     MaxInputTokens = options.MaxInputTokens,
+                    MaxContextBytes = options.MaxContextBytes,
                     ProviderOptions = options.ProviderOptions,
                     Tools = options.AgentTools,
                 }
@@ -2054,9 +2064,10 @@ public sealed class E2ESession : IAsyncDisposable
     /// </summary>
     internal Exception? VerdictOf(Exception? error, CancellationToken cancellationToken)
     {
-        // A step the session's own timeout cut short fails with its CANCELLED error: that is the timeout.
+        // A call the session's own timeout cut short fails with its CANCELLED error or a bare cancellation: that is the timeout (upstream's race
+        // rejects with TestTimeoutError while the cut calls end cancelled).
         if (
-            error is E2EException { Code: "CANCELLED" }
+            (error is E2EException { Code: "CANCELLED" } || error is OperationCanceledException)
             && !cancellationToken.IsCancellationRequested
             && _timeout.IsCancellationRequested
         )
@@ -2381,7 +2392,7 @@ public sealed class E2ESessionOptions
     /// <summary>The default agent's custom brain, upstream's <c>executor</c>. See <see cref="AgentOptions.Executor"/>.</summary>
     public IStepExecutor? AgentExecutor { get; init; }
 
-    /// <summary>The default agent's upstream <c>context</c>: told to every model call, at most 16384 UTF-8 bytes.</summary>
+    /// <summary>The default agent's upstream <c>context</c>: told to every model call, at most <see cref="MaxContextBytes"/> UTF-8 bytes.</summary>
     public string? AgentContext { get; init; }
 
     /// <summary>The default agent's <c>judgmentTimeout</c>: the deadline of one <c>assert</c>, <c>waitFor</c>, or <c>extract</c>.</summary>
@@ -2392,6 +2403,9 @@ public sealed class E2ESessionOptions
 
     /// <summary>The default agent's <c>maxInputTokens</c>. See <see cref="AgentOptions.MaxInputTokens"/>.</summary>
     public int MaxInputTokens { get; init; } = E2EDefaults.MaxInputTokens;
+
+    /// <summary>The default agent's <c>maxContextBytes</c>. See <see cref="AgentOptions.MaxContextBytes"/>.</summary>
+    public int MaxContextBytes { get; init; } = E2EDefaults.MaxContextBytes;
 
     /// <summary>The default agent's provider options, keyed by provider. See <see cref="ModelRequest.ProviderOptions"/>.</summary>
     public IReadOnlyDictionary<string, JsonElement>? ProviderOptions { get; init; }

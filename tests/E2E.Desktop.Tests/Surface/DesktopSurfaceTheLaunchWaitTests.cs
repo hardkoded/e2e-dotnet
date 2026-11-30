@@ -51,14 +51,14 @@ public sealed class DesktopSurfaceTheLaunchWaitTests : SurfaceTestBase
     }
 
     [Fact]
-    public async Task Says_a_background_app_that_opens_no_window_needs_headed_however_the_wait_ends_against_a_slow_window_list()
+    public async Task Says_a_background_app_that_opens_no_window_needs_to_come_forward_however_the_wait_ends_against_a_slow_window_list()
     {
         await Rejects(
             Launched(
                 new Scenario { ["listWindows"] = [Ok(Array.Empty<object>()) with { SleepMs = 700 }] },
                 new LaunchOptions { OpenTimeoutMs = 15_000 }
             ),
-            message: @"opened no window.*desktop\(\{ headed: true \}\)"
+            message: @"opened no window.*desktop\(\{ physicalInput: true \}\)"
         );
     }
 

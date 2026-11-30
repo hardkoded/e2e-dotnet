@@ -72,14 +72,14 @@ internal sealed partial class DesktopSurface
     // --- reading the screen ---
 
     /// <summary>
-    /// One snapshot of a window of the app the engine launched, projected: the window <paramref name="windowId"/> names, else the one the test chose
-    /// (and no other while it is chosen), else the focused one, the visible ones, and the rest, in that order, the first one accessibility can read.
+    /// One snapshot of a window of the app the engine launched, projected: the window <paramref name="windowId"/> names, else the one the test made active
+    /// (and no other while it is open), else the focused one, the visible ones, and the rest, in that order, the first one accessibility can read.
     /// <paramref name="forMask"/> is a read that only places secure fields: it reads every node even with <c>snapshot: 'interactive'</c>, which leaves
     /// out a secure node with no action of its own, and hands out no ids, so the ids of the screen the harness holds stay as they are.
     /// <paramref name="whole"/> reads every node too, with ids, for a locator: a label left out of an interactive read would match nothing, and a
     /// negative assertion on it pass. Null, an empty screen, before <c>app.open()</c> and while the running app has no window; a copy of the app the
     /// engine did not launch is never read. A read that fails is no empty screen, which would let a negative assertion pass: an app that quit is
-    /// <c>INVALID_STATE</c>, as is a chosen window that closed, and windows none of which could be read, or none listed while the screen is locked,
+    /// <c>INVALID_STATE</c>, and windows none of which could be read, or none listed while the screen is locked,
     /// are a retryable <c>NODE_STALE</c>, so a locator reads again until its deadline.
     /// </summary>
     private async Task<ProjectedScreen?> CaptureAsync(
@@ -89,15 +89,8 @@ internal sealed partial class DesktopSurface
         bool whole = false
     )
     {
-        // As upstream's default parameter: no window named reads the one the test chose.
-        windowId ??= _chosenWindow;
         var windows = await OwnWindowsAsync(operation, strict: true).ConfigureAwait(false);
-        var chosen = windowId is not null && windowId == _chosenWindow;
-        if (chosen && !windows.Any(window => window.Id == windowId))
-        {
-            UnlessLocked();
-            throw ChosenClosed();
-        }
+        var target = windowId ?? ActiveChoice(windows);
 
         if (windows.Count == 0 && _pid is not null)
         {
@@ -114,13 +107,13 @@ internal sealed partial class DesktopSurface
             }
         }
 
-        var candidates = windowId is null ? ByPreference(windows) : [.. windows.Where(window => window.Id == windowId)];
+        var candidates = target is null ? ByPreference(windows) : [.. windows.Where(window => window.Id == target)];
         // Only a dialog macOS put over the app is open: no screen of the app's own, and no empty one either.
         if (candidates.Count == 0 && windows.Any(window => window.System == true))
         {
             throw new EngineException(
                 "NODE_STALE",
-                $"only a system dialog is over {_appName ?? "the app"}; reading again (desktop.useWindow() reads the dialog itself)",
+                $"only a system dialog is over {_appName ?? "the app"}; reading again (activate() on its window from desktop.windows() reads the dialog itself)",
                 retryable: true,
                 Unreadable
             );
@@ -166,11 +159,7 @@ internal sealed partial class DesktopSurface
             catch (DriverFailure cause) when (NoWindowCodes.Contains(cause.Code))
             {
                 // A panel accessibility cannot read, or a window that just closed: try the next one.
-                if (chosen)
-                {
-                    UnlessLocked();
-                    throw ChosenClosed();
-                }
+                continue;
             }
             catch (Exception cause) when (cause is not OperationCanceledException)
             {
@@ -287,14 +276,9 @@ internal sealed partial class DesktopSurface
         }
     }
 
-    /// <summary>The window of the launched process a command reads or acts in: the one the test chose, else the first by <see cref="ByPreference"/>.</summary>
-    private async Task<RawWindow?> OwnWindowAsync(DesktopOperation operation)
-    {
-        var windows = await OwnWindowsAsync(operation).ConfigureAwait(false);
-        return _chosenWindow is not null
-            ? windows.FirstOrDefault(window => window.Id == _chosenWindow)
-            : ByPreference(windows).FirstOrDefault();
-    }
+    /// <summary>The window of the launched process a command reads or acts in. Upstream's <c>ownWindow</c>.</summary>
+    private async Task<RawWindow?> OwnWindowAsync(DesktopOperation operation) =>
+        ActiveWindow(await OwnWindowsAsync(operation).ConfigureAwait(false));
 
     /// <summary>Upstream's <c>observe</c>.</summary>
     public async Task<Observation> ObserveAsync(DesktopOperation context, ObserveOptions? options)
@@ -476,12 +460,12 @@ internal sealed partial class DesktopSurface
             throw new EngineException("NODE_STALE", $"node {id} is not on the screen", retryable: true);
         }
 
-        // A node read before desktop.useWindow() chose another window is not on the screen in use: the harness locates it again there.
+        // A node read before a test made another window active is not on the screen in use: the harness locates it again there.
         if (_chosenWindow is not null && binding.WindowId != _chosenWindow)
         {
             throw new EngineException(
                 "NODE_STALE",
-                $"node {id} is in another window than the one desktop.useWindow() chose",
+                $"node {id} is in another window than the active one",
                 retryable: true
             );
         }
@@ -530,7 +514,7 @@ internal sealed partial class DesktopSurface
     /// The app's windows in the order a command reads them when the test chose none: the focused one, the main one (an app in the background may
     /// have no focused window), the visible ones, the rest. A dialog macOS adds (Siri's, which macOS 27 shows over an app after a press in a
     /// SwiftUI sheet, and lists first) is left out, though it may take focus: read in place of an unreadable window of the app, it would let a
-    /// negative assertion pass. <c>desktop.useWindow</c> still picks it.
+    /// negative assertion pass. <c>ActivateAsync()</c> on its window still picks it.
     /// </summary>
     private static List<RawWindow> ByPreference(IReadOnlyList<RawWindow> windows)
     {

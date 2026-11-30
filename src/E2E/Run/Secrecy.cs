@@ -155,6 +155,194 @@ internal static class Secrecy
         }
     }
 
+    /// <summary>
+    /// The variables a model provider or a coding agent reads its key from. A closed list, not a pattern over names: a value redacted
+    /// from every report must be one the run is known to sign in with. Upstream's <c>PROVIDER_KEY_VARIABLES</c>.
+    /// </summary>
+    private static readonly string[] ProviderKeyVariables =
+    [
+        "AIHUBMIX_API_KEY",
+        "AIMLAPI_API_KEY",
+        "AI_GATEWAY_API_KEY",
+        "ALIBABA_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN",
+        "ANTHROPIC_AWS_API_KEY",
+        "AWS_BEARER_TOKEN_BEDROCK",
+        "AZURE_API_KEY",
+        "BASETEN_API_KEY",
+        "CENCORI_API_KEY",
+        "CEREBRAS_API_KEY",
+        "CHEAPER_INFERENCE_API_KEY",
+        "CLARIFAI_PAT",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "CODEX_API_KEY",
+        "COHERE_API_KEY",
+        "CRUSOE_API_KEY",
+        "DEEPINFRA_API_KEY",
+        "DEEPSEEK_API_KEY",
+        "FIREWORKS_API_KEY",
+        "FRIENDLI_TOKEN",
+        "GMI_CLOUD_APIKEY",
+        "GOOGLE_GENERATIVE_AI_API_KEY",
+        "GROQ_API_KEY",
+        "HELICONE_API_KEY",
+        "HUGGINGFACE_API_KEY",
+        "INFERENCE_KEY",
+        "INTERFAZE_API_KEY",
+        "LLM_API_KEY",
+        "MINIMAX_API_KEY",
+        "MISTRAL_API_KEY",
+        "MODELRUSH_API_KEY",
+        "MOONSHOT_API_KEY",
+        "NEARAI_API_KEY",
+        "NEON_AI_GATEWAY_TOKEN",
+        "NIM_API_KEY",
+        "OLLM_API_KEY",
+        "OPENAI_API_KEY",
+        "OPENCODE_API_KEY",
+        "OPENROUTER_API_KEY",
+        "RUNPOD_API_KEY",
+        "SAMBANOVA_API_KEY",
+        "TELNYX_API_KEY",
+        "TOGETHER_API_KEY",
+        "VERCEL_OIDC_TOKEN",
+        "XAI_API_KEY",
+        "ZAI_API_KEY",
+        "ZHIPU_API_KEY",
+    ];
+
+    /// <summary>The fewest characters a provider key may have to be redacted; a local model server takes any short placeholder. Upstream's <c>MIN_PROVIDER_KEY_LENGTH</c>.</summary>
+    private const int MinProviderKeyLength = 20;
+
+    /// <summary>The most characters a provider key may have to be redacted. Upstream's <c>MAX_PROVIDER_KEY_LENGTH</c>.</summary>
+    private const int MaxProviderKeyLength = 8192;
+
+    private static readonly RealmSlot<
+        Tuple<Dictionary<(string Name, string Value), bool>, HashSet<(string Name, string Value)>>
+    > ProviderKeySlot = new("e2e.providerKeys.v1");
+
+    /// <summary>
+    /// The provider keys this process knows, for as long as it lives, and the ones no pattern could be built for. Upstream's
+    /// <c>providerKeys</c>. The values dictionary is the lock.
+    /// </summary>
+    private static Tuple<
+        Dictionary<(string Name, string Value), bool>,
+        HashSet<(string Name, string Value)>
+    > ProviderKeyState()
+    {
+        lock (RealmSlot<SharedSecrets>.Gate)
+        {
+            var state = ProviderKeySlot.Get();
+            if (state is null)
+            {
+                state = Tuple.Create(
+                    new Dictionary<(string Name, string Value), bool>(),
+                    new HashSet<(string Name, string Value)>()
+                );
+                ProviderKeySlot.Set(state);
+            }
+
+            return state;
+        }
+    }
+
+    /// <summary>
+    /// Makes every ledger in the process redact <paramref name="value"/> as <c>&lt;secret:name&gt;</c> from now on: a key a model
+    /// provider or an agent signs in with, which is not a secret of the app. Trimmed, as a provider reads it. A value shorter than 20 or
+    /// longer than 8192 characters is left alone, as is a null one (an unset variable). Upstream's <c>registerProviderKey</c>.
+    /// </summary>
+    public static void RegisterProviderKey(string name, string? value)
+    {
+        if (!ProviderKeyName.IsMatch(name))
+        {
+            throw new ArgumentException(
+                "RegisterProviderKey: the name \"" + name + "\" must be letters, digits, \"_\", \".\", or \"-\"",
+                nameof(name)
+            );
+        }
+
+        RegisterKey(name, value);
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex ProviderKeyName = new(
+        @"\A[A-Za-z0-9_.-]+\z",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant,
+        TimeSpan.FromSeconds(2)
+    );
+
+    /// <summary><see cref="RegisterProviderKey"/> for a name this class wrote itself.</summary>
+    private static void RegisterKey(string name, string? value)
+    {
+        if (value is null)
+        {
+            return;
+        }
+
+        var key = value.Trim();
+        var length = ConfigSecrets.SecretLength(key);
+        if (length < MinProviderKeyLength || length > MaxProviderKeyLength)
+        {
+            return;
+        }
+
+        var state = ProviderKeyState();
+        lock (state.Item1)
+        {
+            // Known already; building a pattern again for every look at the environment would cost each of them.
+            if (state.Item1.ContainsKey((name, key)) || state.Item2.Contains((name, key)))
+            {
+                return;
+            }
+
+            try
+            {
+                // Alone first: a value no pattern can hold would stop every ledger in the process.
+                _ = Redactor.For([(name, key)]);
+            }
+#pragma warning disable CA1031 // A value no pattern can be built for is not redacted, as upstream.
+            catch (Exception)
+#pragma warning restore CA1031
+            {
+                state.Item2.Add((name, key));
+                return;
+            }
+
+            state.Item1[(name, key)] = true;
+        }
+    }
+
+    /// <summary>Registers the provider keys <paramref name="env"/> holds, under their variable names. Upstream's <c>registerProviderKeys</c>.</summary>
+    public static void RegisterProviderKeys(IReadOnlyDictionary<string, string?> env)
+    {
+        foreach (var name in ProviderKeyVariables)
+        {
+            RegisterKey(name, env.GetValueOrDefault(name));
+        }
+    }
+
+    /// <summary><see cref="RegisterProviderKeys(IReadOnlyDictionary{string, string?})"/> over the process environment (upstream's <c>process.env</c>).</summary>
+    public static void RegisterProviderKeys()
+    {
+        foreach (var name in ProviderKeyVariables)
+        {
+            RegisterKey(name, Environment.GetEnvironmentVariable(name));
+        }
+    }
+
+    /// <summary>Every provider key known now. Upstream's <c>SecretsBeside.providerKeys</c>.</summary>
+    public static IReadOnlyList<(string Name, string Value)> ProviderKeys()
+    {
+        var state = ProviderKeyState();
+        lock (state.Item1)
+        {
+            return [.. state.Item1.Keys];
+        }
+    }
+
+    /// <summary><paramref name="text"/> with every provider key known now replaced by its marker. Upstream's <c>redactProviderKeys</c>.</summary>
+    public static string RedactProviderKeys(string text) => Redactor.For(ProviderKeys()).Redact(text);
+
     /// <summary>Every value shared now. Upstream's <c>SecretsBeside.values</c>.</summary>
     public static IReadOnlyList<(string Name, string Value)> Beside()
     {

@@ -298,6 +298,7 @@ public sealed class E2EHost : IAsyncDisposable
             JudgmentTimeout = agent.JudgmentTimeout,
             MaxObservationBytes = agent.MaxObservationBytes,
             MaxInputTokens = agent.MaxInputTokens,
+            MaxContextBytes = agent.MaxContextBytes,
             ProviderOptions = agent.ProviderOptions,
             Agents = _config
                 .Agents.Where(pair => !string.Equals(pair.Key, "default", StringComparison.Ordinal))
@@ -471,8 +472,9 @@ internal static class OpenSession
         }
 
         // The process ledger redacts what the sessions beside it share too, without holding it.
-        return Secrecy.Beside() is { Count: > 0 } beside
-            ? Redactor.For(own.Concat(beside).Distinct().ToArray()).Redact(text)
+        var besides = Secrecy.Beside().Concat(Secrecy.ProviderKeys()).ToArray();
+        return besides.Length > 0
+            ? Redactor.For(own.Concat(besides).Distinct().ToArray()).Redact(text)
             : redactor.Redact(text);
     }
 }

@@ -37,7 +37,7 @@ public sealed class E2EConfig
     {
         ["specVersion"] = "delete it; the runner version is the format version",
         ["limits"] =
-            "set maxInputTokens on each agent (it was limits.maxModelTokensPerCall); the runner fixes maxAgentContextBytes, maxLedgerBytes, and maxEventsPerStep",
+            "set maxInputTokens (it was limits.maxModelTokensPerCall) and maxContextBytes (it was limits.maxAgentContextBytes) on each agent; the runner fixes maxLedgerBytes and maxEventsPerStep",
     };
 
     // Upstream's REMOVED_AGENT_KEYS: agent keys the runner used to accept, each mapped to what replaces it.
@@ -46,7 +46,8 @@ public sealed class E2EConfig
         ["timeout"] = "use judgmentTimeout, the deadline of one assert, waitFor, or extract call",
         ["maxTurns"] = "use maxModelCalls, the model requests one agent call may make",
         ["maxModelTokensPerCall"] = "use maxInputTokens",
-        ["limits"] = "set maxInputTokens on the agent; the runner fixes the other limits",
+        ["limits"] = "set maxInputTokens and maxContextBytes on the agent; the runner fixes the other limits",
+        ["maxAgentContextBytes"] = "use maxContextBytes",
     };
 
     private static readonly string[] TopLevelKeys =
@@ -84,14 +85,18 @@ public sealed class E2EConfig
 
     private static readonly string[] CredentialKeys = ["username", "password"];
 
+    // Every key a target's app takes (upstream's TARGET_APP_KEYS): a web target that names a device key is refused by the web engine, as upstream does.
     private static readonly string[] AppKeys =
     [
         "url",
+        "bundleId",
+        "appPath",
         "linkBase",
         "command",
         "readyUrl",
         "identity",
         "environment",
+        "launchArguments",
         "permissions",
     ];
 
@@ -141,6 +146,7 @@ public sealed class E2EConfig
         "judgmentTimeout",
         "maxObservationBytes",
         "maxInputTokens",
+        "maxContextBytes",
         "providerOptions",
         "tools",
     ];
@@ -972,7 +978,8 @@ public sealed class E2EConfig
                     : platform is "windows" or "macos" ? WindowsAppKeys
                     : MobileAppKeys,
                 UnsupportedAppKeys,
-                null
+                null,
+                namedAs: "target \"" + name + "\" app"
             );
             var where = "target \"" + name + "\" app";
             var launchArguments = LaunchArgumentRules.CheckLaunchArguments(
@@ -1124,7 +1131,18 @@ public sealed class E2EConfig
 
                 CheckKeys(value, label, AgentKeys, UnsupportedAgentKeys, null, RemovedAgentKeys);
                 var context = AnyString(value, "context", label + ".context");
-                ResolvedAgent.CheckContext(context, label + ".context");
+                var maxContextBytes = Property(value, "maxContextBytes") is { } contextBytes
+                    ? Integer(
+                        contextBytes,
+                        label + ".maxContextBytes",
+                        ResolvedAgent.MinContextBytes,
+                        ResolvedAgent.MaxContextBytesLimit
+                    )
+                    : E2EDefaults.MaxContextBytes;
+                var maxInputTokens = Property(value, "maxInputTokens") is { } tokens
+                    ? Integer(tokens, label + ".maxInputTokens", 1, ResolvedAgent.MaxInputTokensLimit)
+                    : E2EDefaults.MaxInputTokens;
+                ResolvedAgent.CheckContext(context, label, maxContextBytes, maxInputTokens);
                 var provider = OptionalString(value, "provider", label + ".provider") ?? AgentConfig.DefaultProvider;
                 if (!AgentConfig.Providers.Contains(provider, StringComparer.Ordinal))
                 {
@@ -1177,9 +1195,8 @@ public sealed class E2EConfig
                             ResolvedAgent.MaxObservationBytesLimit
                         )
                         : E2EDefaults.MaxObservationBytes,
-                    MaxInputTokens = Property(value, "maxInputTokens") is { } tokens
-                        ? Integer(tokens, label + ".maxInputTokens", 1, ResolvedAgent.MaxInputTokensLimit)
-                        : E2EDefaults.MaxInputTokens,
+                    MaxInputTokens = maxInputTokens,
+                    MaxContextBytes = maxContextBytes,
                     ProviderOptions = ReadProviderOptions(Property(value, "providerOptions"), label),
                     Tools = Property(value, "tools") is { ValueKind: not JsonValueKind.Null } tools
                         ? CommandTool.Read(tools, label + ".tools", projectRoot)
@@ -1854,7 +1871,8 @@ public sealed class E2EConfig
         string[] allowed,
         string[] unsupported,
         Dictionary<string, string>? moved,
-        Dictionary<string, string>? removed = null
+        Dictionary<string, string>? removed = null,
+        string? namedAs = null
     )
     {
         foreach (var property in value.EnumerateObject())
@@ -1889,6 +1907,19 @@ public sealed class E2EConfig
                                 _ => "",
                             }
                         )
+                );
+            }
+
+            if (namedAs is not null && (moved is null || !moved.ContainsKey(key)))
+            {
+                // Upstream's unknownKeyMessage: the label, the key, the nearest known key or the list of keys.
+                var nearest = Suggestions.DidYouMean(key, allowed);
+                throw Invalid(
+                    namedAs
+                        + " has unknown key \""
+                        + key
+                        + "\""
+                        + (nearest.Length == 0 ? "; expected one of " + string.Join(", ", allowed) : nearest)
                 );
             }
 
@@ -2314,7 +2345,7 @@ public sealed class AgentConfig
     /// <summary>Text appended to the act rules. Judges never see it.</summary>
     public string? System { get; init; }
 
-    /// <summary>Project context told to every model call, at most 16384 UTF-8 bytes.</summary>
+    /// <summary>Project context told to every model call, at most <see cref="MaxContextBytes"/> UTF-8 bytes.</summary>
     public string? Context { get; init; }
 
     /// <summary>The API root. Unset, the provider's own; for <c>azure</c> it is built from <c>AZURE_RESOURCE_NAME</c>.</summary>
@@ -2336,6 +2367,9 @@ public sealed class AgentConfig
 
     /// <summary>1 through 1000000. See <see cref="AgentOptions.MaxInputTokens"/>.</summary>
     public int MaxInputTokens { get; init; } = E2EDefaults.MaxInputTokens;
+
+    /// <summary>1024 through 65536. See <see cref="AgentOptions.MaxContextBytes"/>.</summary>
+    public int MaxContextBytes { get; init; } = E2EDefaults.MaxContextBytes;
 
     /// <summary>Provider options by provider. Each client adds the entry under its own key to its request body.</summary>
     public IReadOnlyDictionary<string, JsonElement>? ProviderOptions { get; init; }
@@ -2391,6 +2425,7 @@ public sealed class AgentConfig
             JudgmentTimeout = JudgmentTimeout,
             MaxObservationBytes = MaxObservationBytes,
             MaxInputTokens = MaxInputTokens,
+            MaxContextBytes = MaxContextBytes,
             ProviderOptions = ProviderOptions,
             Tools = Tools,
             Executor = _executor,

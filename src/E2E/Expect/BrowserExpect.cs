@@ -25,7 +25,7 @@ public sealed class BrowserExpect
         _negated = negated;
     }
 
-    /// <summary>Inverts the matcher. A negated matcher passes after its condition has been false for 1000 ms in a row.</summary>
+    /// <summary>Inverts the matcher. A negated matcher passes on the first read that satisfies the negation.</summary>
     public BrowserExpect Not => new(_browser, !_negated);
 
     /// <summary>
@@ -200,7 +200,7 @@ public sealed class BrowserExpect
     }
 
     /// <summary>
-    /// Polls until the condition holds, or, negated, until it has been false for the negation grace in a row, as
+    /// Polls until a read sees the condition hold, or, negated, not hold, as
     /// the locator matchers do (see <see cref="Time.PollConditionAsync"/>). Each read is bounded by the time left.
     /// </summary>
     private Task PollAsync(

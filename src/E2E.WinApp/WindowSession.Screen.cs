@@ -17,9 +17,6 @@ public sealed partial class WindowSession
     public Task<Observation> ObserveAsync(CancellationToken cancellationToken) => ObserveAsync(null, cancellationToken);
 
     /// <inheritdoc />
-    public bool CanLocate => true;
-
-    /// <inheritdoc />
     public Task<IReadOnlyList<SemanticNode>> LocateAsync(
         LocatorExpression expression,
         TimeSpan timeout,

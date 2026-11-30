@@ -36,6 +36,7 @@
     <InternalsVisibleTo Include="E2E.Desktop.Tests" />
     <InternalsVisibleTo Include="E2E.GitHub" />
     <InternalsVisibleTo Include="E2E.Acp" />
+    <InternalsVisibleTo Include="E2E.Acp.Tests" />
     <InternalsVisibleTo Include="E2E.Decision" />
     <InternalsVisibleTo Include="E2E.Decision.Tests" />
   </ItemGroup>

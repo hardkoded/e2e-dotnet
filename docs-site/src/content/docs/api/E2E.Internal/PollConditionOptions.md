@@ -65,8 +65,7 @@ public required Func<Task<bool?>> Evaluate { get; init; }
 
 
 Evaluates the positive condition once, every read bounded by the deadline: a read on a longer budget outlasts
-the poll. Returns null when the condition cannot be evaluated yet: the positive poll keeps waiting and the
-negation grace window resets.
+the poll. Returns null when the condition cannot be evaluated yet: the poll keeps waiting, negated or not.
 
 **Value:** [Func&lt;Task&lt;bool?&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-1)
 

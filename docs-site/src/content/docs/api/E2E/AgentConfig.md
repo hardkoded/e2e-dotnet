@@ -84,7 +84,7 @@ public string? Context { get; init; }
 ```
 
 
-Project context told to every model call, at most 16384 UTF-8 bytes.
+Project context told to every model call, at most `MaxContextBytes` UTF-8 bytes.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

@@ -41,12 +41,17 @@ internal abstract record SkillInstall(
 );
 
 /// <summary>The bundled files, written into the skill directory.</summary>
+/// <remarks>
+/// <c>Retired</c> holds the files an earlier e2e shipped and the bundle no longer does, removed with the write: each a regular
+/// file in the project, reached through no symlink. Paths relative to the skill directory with <c>/</c> separators.
+/// </remarks>
 internal sealed record SkillCopy(
     string Relative,
     bool Existing,
     IReadOnlyList<SkillLink> Links,
     IReadOnlyList<SkillObstacle> Obstacles,
-    IReadOnlyList<SkillCopyFile> Files
+    IReadOnlyList<SkillCopyFile> Files,
+    IReadOnlyList<string> Retired
 ) : SkillInstall(Relative, Existing, Links, Obstacles);
 
 /// <summary>A symlink standing in for the skill directory, leading to the copy in another location.</summary>
@@ -107,8 +112,8 @@ internal static class AgentSkill
 
     /// <summary>
     /// Plans the writes for the given directories from the bundled files. A directory without the skill is created and one
-    /// whose copy differs from the bundle is rewritten; an up-to-date copy needs nothing and is left out. Files the bundle
-    /// does not ship are never removed. A location reached through a symlink, or holding an entry a write cannot pass, is
+    /// whose copy differs from the bundle, or holds a file an earlier e2e shipped and the bundle does not, is rewritten; an
+    /// up-to-date copy needs nothing and is left out. Files no e2e shipped, such as a project's own notes, are never removed. A location reached through a symlink, or holding an entry a write cannot pass, is
     /// planned with what was met and never read, for the caller to skip. An empty bundle with somewhere to write is a broken
     /// installation, never a set of current copies.
     /// </summary>
@@ -131,19 +136,61 @@ internal static class AgentSkill
                 .Select(file => new SkillCopyFile(Path.Combine(root, file.Relative), file.Content))
                 .ToList();
             var (links, obstacles) = FindBlockers(cwd, root, files.Select(file => file.Absolute));
+            var retired = links.Count > 0 ? [] : RetiredFiles(cwd, root, bundled);
             var current =
                 links.Count == 0
                 && obstacles.Count == 0
+                && retired.Count == 0
                 && files.All(file => CurrentContent(file.Absolute) == file.Content);
             if (current)
             {
                 continue;
             }
 
-            installs.Add(new SkillCopy(dir + "/" + Skill.Name, Exists(root), links, obstacles, files));
+            installs.Add(new SkillCopy(dir + "/" + Skill.Name, Exists(root), links, obstacles, files, retired));
         }
 
         return installs;
+    }
+
+    /// <summary>
+    /// Writes a planned copy: every bundled file, then the retired files removed, with each directory that removal left empty
+    /// inside the skill directory (upstream's <c>writeSkillCopy</c>). <paramref name="write"/> writes one file.
+    /// </summary>
+    public static void WriteSkillCopy(string cwd, SkillCopy install, Action<string, string> write)
+    {
+        ArgumentNullException.ThrowIfNull(install);
+        ArgumentNullException.ThrowIfNull(write);
+        foreach (var file in install.Files)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file.Absolute)!);
+            write(file.Absolute, file.Content);
+        }
+
+        var root = Path.GetFullPath(Path.Combine(cwd, install.Relative));
+        foreach (var relative in install.Retired)
+        {
+            var absolute = Path.Combine(root, relative);
+            File.Delete(absolute);
+            for (
+                var parent = Path.GetDirectoryName(absolute)!;
+                parent != root && !Directory.EnumerateFileSystemEntries(parent).Any();
+                parent = Path.GetDirectoryName(parent)!
+            )
+            {
+                Directory.Delete(parent);
+            }
+        }
+    }
+
+    /// <summary>The copy's write for a message: <c>8 files</c>, then <c>; removed references/x.md</c> when it removes any (upstream's <c>describeCopy</c>).</summary>
+    public static string DescribeCopy(SkillCopy install)
+    {
+        ArgumentNullException.ThrowIfNull(install);
+        var count =
+            install.Files.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            + (install.Files.Count == 1 ? " file" : " files");
+        return install.Retired.Count == 0 ? count : count + "; removed " + string.Join(", ", install.Retired);
     }
 
     /// <summary>
@@ -235,6 +282,27 @@ internal static class AgentSkill
             + ")";
     }
 
+    /// <summary>The files under <paramref name="root"/> an earlier e2e shipped and <paramref name="bundled"/> does not: each a regular file reached through no symlink, inside the project.</summary>
+    private static List<string> RetiredFiles(string cwd, string root, IReadOnlyList<SkillFile> bundled)
+    {
+        var shipped = bundled.Select(file => file.Relative).ToHashSet(StringComparer.Ordinal);
+        return
+        [
+            .. Skill.ShippedSkillFiles.Where(relative =>
+            {
+                if (shipped.Contains(relative))
+                {
+                    return false;
+                }
+
+                var absolute = Path.Combine(root, relative);
+                return LstatOrUndefined(absolute)?.IsFile == true
+                    && FirstBlocker(cwd, absolute, wantsFile: true) is null
+                    && Paths.InsideProjectRoot(cwd, absolute);
+            }),
+        ];
+    }
+
     /// <summary>The content a bundled file currently has, or null when it cannot be read as a file, which differs from any bundle.</summary>
     private static string? CurrentContent(string absolute)
     {
@@ -260,7 +328,7 @@ internal static class AgentSkill
     /// </summary>
     private static bool HoldsOnlyBundled(string root, IReadOnlyList<SkillFile> bundled)
     {
-        var shipped = bundled.Select(file => file.Relative).ToList();
+        var shipped = bundled.Select(file => file.Relative).Concat(Skill.ShippedSkillFiles).ToList();
         var options = new EnumerationOptions
         {
             RecurseSubdirectories = true,

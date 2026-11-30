@@ -132,8 +132,6 @@ public sealed class PressKeyGrammarTests
 
             public IReadOnlyCollection<string> ActionKinds => ["tap", "press"];
 
-            public bool CanLocate => true;
-
             public Task OpenAsync(string url, CancellationToken cancellationToken) => Task.CompletedTask;
 
             public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>

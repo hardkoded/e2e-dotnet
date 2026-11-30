@@ -148,6 +148,9 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
         }
     }
 
+    // TUnit's own skip: Skip.Test (upstream's isRuntimeSkip).
+    internal override bool IsRuntimeSkip(Exception thrown) => thrown.GetType().Name == "SkipTestException";
+
     private async Task SkipSetupFailedAsync(
         SetupFailedException failure,
         TestDetails details,

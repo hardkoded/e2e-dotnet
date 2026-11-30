@@ -143,7 +143,12 @@ internal static class RunSelection
                                 ? null
                             : fact.Skip,
                         method.IsDefined(typeof(FixmeAttribute), true),
-                        Only: HostTestFilters.IsOnly(type, method, typeof(OnlyAttribute))
+                        OnlyMarkers: HostTestFilters.OnlyMarkers(
+                            type,
+                            method,
+                            typeof(OnlyAttribute),
+                            KeyOf(type, method.Name)
+                        )
                     )
                 );
             }

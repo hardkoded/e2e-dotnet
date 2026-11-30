@@ -11,7 +11,7 @@ namespace E2E.Desktop.Tests.Surface;
 public sealed class DesktopSurfaceWindowsTests : SurfaceTestBase
 {
     [Fact]
-    public async Task Reads_only_the_window_a_test_chose_until_it_goes_back_to_the_focused_one()
+    public async Task Reads_only_the_window_a_test_made_active_whichever_has_focus_and_marks_it_in_the_list()
     {
         var (surface, fake, _) = await Launched(
             new Scenario
@@ -19,22 +19,47 @@ public sealed class DesktopSurfaceWindowsTests : SurfaceTestBase
                 ["listWindows"] =
                 [
                     Windows(_ =>
-                        [new { id = "w-mine", is_focused = true }, new { id = "w-panel", is_focused = false }]
+                        [
+                            new
+                            {
+                                id = "w-mine",
+                                title = "Mine",
+                                is_focused = true,
+                            },
+                            new
+                            {
+                                id = "w-panel",
+                                title = "Panel",
+                                is_focused = false,
+                            },
+                        ]
                     ),
                 ],
             }
         );
-        await Rejects(surface.UseWindowAsync("w-gone", Operation(timeoutMs: 5_000)), "NOT_ACTIONABLE");
-        await surface.UseWindowAsync("w-panel", Operation(timeoutMs: 5_000));
+        Assert.Equal(
+            [new OpenWindow("w-mine", "Mine", true, true), new OpenWindow("w-panel", "Panel", false, true)],
+            await surface.WindowsAsync(Operation(timeoutMs: 5_000))
+        );
+        await Rejects(
+            surface.ActivateWindowAsync("w-gone", Operation(timeoutMs: 5_000)),
+            "NOT_ACTIONABLE",
+            "has closed"
+        );
+        await surface.ActivateWindowAsync("w-panel", Operation(timeoutMs: 5_000));
         await surface.ObserveAsync(Operation(), null);
         Assert.Equal("w-panel", Last<SnapshotRequest>(fake, "snapshot")!.WindowId);
-        await surface.UseWindowAsync(null, Operation(timeoutMs: 5_000));
+        Assert.Equal(
+            [new OpenWindow("w-mine", "Mine", false, true), new OpenWindow("w-panel", "Panel", true, true)],
+            await surface.WindowsAsync(Operation(timeoutMs: 5_000))
+        );
+        await surface.ActivateWindowAsync("w-mine", Operation(timeoutMs: 5_000));
         await surface.ObserveAsync(Operation(), null);
         Assert.Equal("w-mine", Last<SnapshotRequest>(fake, "snapshot")!.WindowId);
     }
 
     [Fact]
-    public async Task Acts_on_no_node_read_in_another_window_than_the_one_a_test_chose()
+    public async Task Acts_on_no_node_read_in_another_window_than_the_one_a_test_made_active()
     {
         var (surface, fake, byTestId) = await Launched(
             new Scenario
@@ -43,7 +68,7 @@ public sealed class DesktopSurfaceWindowsTests : SurfaceTestBase
                 ["listWindows"] = [Windows(_ => [new { id = "w-mine", is_focused = true }, new { id = "w-panel" }])],
             }
         );
-        await surface.UseWindowAsync("w-panel", Operation(timeoutMs: 5_000));
+        await surface.ActivateWindowAsync("w-panel", Operation(timeoutMs: 5_000));
         await Rejects(
             surface.PerformAsync(byTestId("sign-in"), new LocatorAction.Tap(), Operation()),
             "NODE_STALE",
@@ -53,9 +78,9 @@ public sealed class DesktopSurfaceWindowsTests : SurfaceTestBase
     }
 
     [Fact]
-    public async Task Refuses_to_read_a_chosen_window_that_closed_between_the_list_and_the_read()
+    public async Task Reads_again_never_another_window_or_an_empty_screen_when_the_active_window_closed_between_the_list_and_the_read()
     {
-        var (surface, _, _) = await Launched(
+        var (surface, fake, _) = await Launched(
             new Scenario
             {
                 ["listWindows"] = [Windows(_ => [new { id = "w-mine", is_focused = true }, new { id = "w-panel" }])],
@@ -67,22 +92,29 @@ public sealed class DesktopSurfaceWindowsTests : SurfaceTestBase
                 ],
             }
         );
-        await surface.UseWindowAsync("w-panel", Operation(timeoutMs: 5_000));
-        await Rejects(surface.LocateAsync(TestId("nowhere"), Operation()), "INVALID_STATE", @"useWindow\(\) chose");
+        await surface.ActivateWindowAsync("w-panel", Operation(timeoutMs: 5_000));
+        await Rejects(surface.LocateAsync(TestId("nowhere"), Operation()), "NODE_STALE", "could be read", true);
+        Assert.Equal("w-panel", Last<SnapshotRequest>(fake, "snapshot")!.WindowId);
     }
 
     [Fact]
-    public async Task Refuses_to_read_a_chosen_window_once_it_closed_rather_than_show_an_empty_screen()
+    public async Task Follows_the_focused_window_again_once_the_active_window_closed_as_a_closed_tab_hands_the_screen_on()
     {
         var both = Windows(_ => [new { id = "w-mine", is_focused = true }, new { id = "w-panel" }]);
-        var (surface, _, _) = await Launched(
+        var (surface, fake, _) = await Launched(
             new Scenario
             {
                 ["listWindows"] = [both, both, both, Windows(_ => [new { id = "w-mine", is_focused = true }])],
             }
         );
-        await surface.UseWindowAsync("w-panel", Operation(timeoutMs: 5_000));
-        await Rejects(surface.LocateAsync(TestId("nowhere"), Operation()), "INVALID_STATE", @"useWindow\(\) chose");
-        await Rejects(surface.PressKeyAsync("Enter", Operation()), message: @"useWindow\(\) chose");
+        await surface.ActivateWindowAsync("w-panel", Operation(timeoutMs: 5_000));
+        await surface.LocateAsync(TestId("nowhere"), Operation());
+        Assert.Equal("w-mine", Last<SnapshotRequest>(fake, "snapshot")!.WindowId);
+        Assert.Equal(
+            [new OpenWindow("w-mine", "", true, true)],
+            await surface.WindowsAsync(Operation(timeoutMs: 5_000))
+        );
+        await surface.PressKeyAsync("Enter", Operation());
+        Assert.Equal("w-mine", Last<PressRequest>(fake, "press")!.WindowId);
     }
 }

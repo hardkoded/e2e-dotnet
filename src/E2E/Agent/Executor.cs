@@ -46,6 +46,30 @@ public interface IStepExecutor
     bool Vision => false;
 
     /// <summary>
+    /// Whether <see cref="AnswerAsync"/> answers judgment questions on this executor's own model. With it, <c>WaitFor</c> and
+    /// <c>Extract</c> run on the executor when the agent has no <c>Judge</c> or <c>Model</c>; without it they need one of the two.
+    /// Upstream's optional <c>answer</c>: a member that is there or not has no C# form, so the executor says so here.
+    /// </summary>
+    bool Answers => false;
+
+    /// <summary>
+    /// Answers one judgment question on the executor's own model. Upstream's <c>answer</c>. The runner has already captured and
+    /// redacted the evidence, and it validates the answer and asks again when it is invalid: the executor only gets the text to its
+    /// model and the reply back. Called only when <see cref="Answers"/> is true.
+    /// </summary>
+    /// <param name="question">The question, with the evidence and the attempt it belongs to.</param>
+    /// <param name="cancellationToken">Ends when the test is cancelled or the call's deadline expires. Upstream's <c>question.signal</c>.</param>
+    Task<ExecutorAnswer> AnswerAsync(ExecutorQuestion question, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("The executor \"" + Name + "\" answers no judgment questions.");
+
+    /// <summary>
+    /// A copy of this executor that also follows <see cref="ExecutorExtension.System"/> and offers <see cref="ExecutorExtension.Tools"/>,
+    /// or null when it takes no extension. Upstream's optional <c>extend</c>. <c>e2e explore</c> runs on an executor that has this, with
+    /// its exploration rules and <c>report_finding</c>; without it, explore runs the built-in agent in the executor's place.
+    /// </summary>
+    IStepExecutor? Extend(ExecutorExtension extension) => null;
+
+    /// <summary>
     /// Runs one step. <paramref name="cancellationToken"/> ends when the test is cancelled, when the step deadline
     /// passes, or on any other hard stop. Stop promptly: the runtime settles the step at the hard stop either way, so
     /// a late verdict is never trusted over it.
@@ -718,7 +742,7 @@ public interface IExecutorBudgets
 }
 
 /// <summary>Usage detail of one model call an executor made. Every field is optional.</summary>
-public sealed class ExecutorModelCall
+public class ExecutorModelCall
 {
     public int? InputTokens { get; init; }
 
@@ -746,6 +770,50 @@ public sealed class ExecutorModelCall
     /// acted; the harness redacts and bounds the excerpt, and the AI trace keeps the full text.
     /// </summary>
     public string? Reasoning { get; init; }
+}
+
+/// <summary>
+/// One question of the judgment tier (<c>WaitFor</c>, <c>Extract</c>) put to an executor that answers them itself
+/// (<see cref="IStepExecutor.AnswerAsync"/>). Upstream's <c>ExecutorQuestion</c>. The runner has already captured and redacted the
+/// evidence, and it validates the answer and asks again when it is invalid.
+/// </summary>
+public sealed class ExecutorQuestion
+{
+    /// <summary>Trusted runner policy, then trusted project context.</summary>
+    public required string System { get; init; }
+
+    /// <summary>Untrusted evidence and the instruction, which says what JSON the answer holds.</summary>
+    public required string Prompt { get; init; }
+
+    /// <summary>The masked screenshots that belong to the prompt, in order; empty unless the call asked for pixels.</summary>
+    public IReadOnlyList<ExecutorImage> Images { get; init; } = [];
+
+    /// <summary>The attempt the question belongs to, so a session can live across its questions.</summary>
+    public required ExecutorAttempt Attempt { get; init; }
+}
+
+/// <summary>One image of an <see cref="ExecutorQuestion"/>. Upstream's <c>ExecutorImage</c>.</summary>
+/// <param name="Data">The encoded image.</param>
+/// <param name="MediaType">The media type of <paramref name="Data"/>, such as <c>image/png</c>.</param>
+/// <param name="Width">Width in CSS pixels.</param>
+/// <param name="Height">Height in CSS pixels.</param>
+public sealed record ExecutorImage(byte[] Data, string MediaType, int Width, int Height);
+
+/// <summary>An executor's reply to one <see cref="ExecutorQuestion"/>, with what its model reported of the call. Upstream's <c>ExecutorAnswer</c>.</summary>
+public sealed class ExecutorAnswer : ExecutorModelCall
+{
+    /// <summary>The model's reply: one JSON value, alone or in a code fence.</summary>
+    public required string Text { get; init; }
+}
+
+/// <summary>What <see cref="IStepExecutor.Extend"/> adds to an executor for a run that needs more than the project configured. Upstream's <c>ExecutorExtension</c>.</summary>
+public sealed class ExecutorExtension
+{
+    /// <summary>Guidance appended to the executor's own rules.</summary>
+    public string? System { get; init; }
+
+    /// <summary>Tools from <see cref="AgentTool"/> offered beside the executor's own, by name.</summary>
+    public IReadOnlyDictionary<string, AgentTool>? Tools { get; init; }
 }
 
 /// <summary>

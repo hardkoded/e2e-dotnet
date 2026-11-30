@@ -103,7 +103,7 @@ protected override IEngine CreateEngine() => new HyperdriveEngine("iPhone 16", "
 To open a session from your own runner, set `OpenHostOptions.EngineFactory` (see the host guide).
 
 - `Version` is required. The report names it, and a saved session restores only under the version that saved it. The replay cache doesn't key on it; it keys on `Name`, which defaults to `Platform`.
-- Without `CanLocate` (it defaults to `false`), the harness resolves `Screen` queries in core over `ObserveAsync`. Set `CanLocate` and override `LocateAsync` to resolve queries yourself. See [Capabilities](#capabilities).
+- Core resolves every `Screen` query through `LocateAsync`. Over a semantic tree, call `ExpressionResolution.ResolveExpression` on the observation. See [Capabilities](#capabilities).
 - The port's `e2e.config.json` names a platform, not a live engine. The `e2e explore`, `e2e mcp`, and `e2e doctor` commands build `web`, `ios`, `android`, and `windows` targets only. A custom engine reaches a test through `CreateEngine`, and `ExploreOptions.Engine` for `Explore.ExploreAsync`.
 
 ## Capabilities
@@ -116,7 +116,7 @@ To open a session from your own runner, set `OpenHostOptions.EngineFactory` (see
 | `Actions` + `PerformAsync` + `ActionKinds` | Node actions of the declared kinds |
 | `ComputedStyle` + `ReadStyleAsync` | Allow-listed computed styles of an observed node for a read-only project tool's `AgentToolContext.ReadAsync`. Declare `Observation` with it |
 | `Scroll` + `SwipeAsync` | The viewport swipe, `LocatorAction.Swipe`, and `LocatorAction.ScrollIntoView`; the agent's `scroll` and `scroll_to` tools |
-| `CanLocate` + `LocateAsync` | Queries resolved by the engine. Declare `Location` with it; the report lists it |
+| `LocateAsync` | Queries resolved by the engine. Declare `Location` with it; the report lists it |
 | `History` + `BackAsync` | `App.BackAsync()` and the agent's `back` verb |
 | `Resize` + `ResizeAsync` | The agent's `resize_viewport` verb |
 | `SwitchTab` + `SwitchTabAsync`, `CloseTab` + `CloseTabAsync` | The agent's `switch_tab` and `close_tab` verbs. Report the open tabs in `Observation.Tabs` |

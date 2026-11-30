@@ -97,6 +97,7 @@ public abstract class E2EFixture
                 JudgmentTimeout = JudgmentTimeout,
                 MaxObservationBytes = MaxObservationBytes,
                 MaxInputTokens = MaxInputTokens,
+                MaxContextBytes = MaxContextBytes,
                 ProviderOptions = ProviderOptions,
                 Tools = AgentTools,
             },
@@ -139,6 +140,9 @@ public abstract class E2EFixture
 
     /// <summary><c>agents.default.maxInputTokens</c>.</summary>
     protected virtual int MaxInputTokens => HostedConfig.Agent.MaxInputTokens;
+
+    /// <summary><c>agents.default.maxContextBytes</c>.</summary>
+    protected virtual int MaxContextBytes => HostedConfig.Agent.MaxContextBytes;
 
     /// <summary><c>agents.default.providerOptions</c>.</summary>
     protected virtual IReadOnlyDictionary<string, System.Text.Json.JsonElement>? ProviderOptions =>
@@ -238,6 +242,9 @@ public abstract class E2EFixture
 
     /// <summary>The file the test is reported in: its class by default (.NET-only: a .NET test has no source file of its own, see <see cref="E2ESessionOptions.TestFile"/>).</summary>
     internal virtual string? TestFile => GetType().FullName;
+
+    /// <summary>Whether <paramref name="thrown"/> is the skip of the running test that this framework throws (upstream's <c>isRuntimeSkip</c>).</summary>
+    internal virtual bool IsRuntimeSkip(Exception thrown) => false;
 
     private E2ESession Session =>
         _session ?? throw new InvalidOperationException("The E2E session is available after setup, during the test.");
@@ -401,6 +408,7 @@ public abstract class E2EFixture
                     JudgmentTimeout = JudgmentTimeout,
                     MaxObservationBytes = MaxObservationBytes,
                     MaxInputTokens = MaxInputTokens,
+                    MaxContextBytes = MaxContextBytes,
                     ProviderOptions = ProviderOptions,
                     Agents = agents,
                     Agent = TestAgentOptions.Agent(GetType(), testMethod) ?? RunAgent,
@@ -448,6 +456,7 @@ public abstract class E2EFixture
                 cancellationToken
             )
             .ConfigureAwait(false);
+        _session.IsRuntimeSkip = IsRuntimeSkip;
     }
 
     private void PrepareNotice(string targetName, string line) =>

@@ -46,12 +46,22 @@ public sealed class DesktopSurfaceQuittingTests : SurfaceTestBase
     }
 
     [Fact]
-    public async Task Presses_a_key_into_the_apps_window_through_desktop_press_for_an_app_with_no_control_that_takes_focus()
+    public async Task Presses_a_key_into_the_apps_window_through_desktop_keyboard_press_for_an_app_with_no_control_that_takes_focus()
     {
         var (surface, fake, _) = await Launched();
-        await new Desktop(surface, () => null, TimeSpan.FromSeconds(10)).PressAsync("ControlOrMeta+2");
+        await FixtureOf(surface).Keyboard.PressAsync("ControlOrMeta+2");
         var press = Last<PressRequest>(fake, "press")!;
         Assert.Equal(("w-mine", "cmd+2", false), (press.WindowId, press.Combo, press.Physical));
+    }
+
+    [Fact]
+    public async Task Types_into_the_focused_field_through_desktop_keyboard_type_without_clearing_it()
+    {
+        var (surface, fake, _) = await Launched();
+        await FixtureOf(surface).Keyboard.TypeAsync("ada");
+        var typed = Last<ActRequest>(fake, "act")!;
+        Assert.Equal(("type", "ada", false), (typed.Action, typed.Value, typed.Physical));
+        Assert.Empty(fake.Of("press"));
     }
 
     [Fact]

@@ -589,6 +589,26 @@ public static class AgentTools
         GrammarToolsOptions? options = null
     ) => GrammarTools(context, null, options);
 
+    /// <summary>
+    /// Upstream's <c>createProjectTools</c>: runs the tools from <see cref="AgentTool"/> under a step's accounting, for an executor that offers
+    /// them. A tool is offered only on the platforms it declares, and an assertion is offered the tools that read the app and none that change
+    /// it. A mutating tool takes an action slot, and failures propagate to the caller. The context must be one the runtime opened for a step.
+    /// </summary>
+    public static IReadOnlyList<ToolLoopTool> CreateProjectTools(
+        StepExecutorContext context,
+        IReadOnlyDictionary<string, AgentTool> tools
+    ) => CreateProjectTools(context, tools, null);
+
+    internal static IReadOnlyList<ToolLoopTool> CreateProjectTools(
+        StepExecutorContext context,
+        IReadOnlyDictionary<string, AgentTool> tools,
+        GrammarToolsOptions? options
+    )
+    {
+        ArgumentNullException.ThrowIfNull(tools);
+        return [.. GrammarTools(context, tools, options).Where(tool => tools.ContainsKey(tool.Definition.Name))];
+    }
+
     // Upstream's grammarTools: createGrammarTools for the package's own callers, which also offer the project's tools.
     internal static IReadOnlyList<ToolLoopTool> GrammarTools(
         StepExecutorContext context,

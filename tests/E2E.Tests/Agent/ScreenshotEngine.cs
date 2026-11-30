@@ -53,6 +53,12 @@ internal class ScreenshotEngine(DocumentWorld world, Func<int, byte[]>? shot = n
         public Task OpenAsync(string url, CancellationToken cancellationToken) =>
             inner.OpenAsync(url, cancellationToken);
 
+        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
+            LocatorExpression expression,
+            TimeSpan timeout,
+            CancellationToken cancellationToken
+        ) => E2E.LocatorResolver.Resolve(await ObserveAsync(cancellationToken), expression, expression.IncludeHidden);
+
         public async Task<Observation> ObserveAsync(CancellationToken cancellationToken)
         {
             var observation = await inner.ObserveAsync(cancellationToken).ConfigureAwait(false);

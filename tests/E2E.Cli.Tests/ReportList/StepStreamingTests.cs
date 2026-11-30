@@ -8,7 +8,7 @@ using static E2E.Cli.Tests.ReportList.ListReporterKit;
 namespace E2E.Cli.Tests.ReportList;
 
 /// <summary>
-/// Upstream: packages/e2e/tests/unit/report-list.test.ts, ListReporter describe('step streaming'). All 5 <c>it</c> are ported. The terminal width of
+/// Upstream: packages/e2e/tests/unit/report-list.test.ts, ListReporter describe('step streaming'). All 7 <c>it</c> are ported. The terminal width of
 /// the wide-glyph one is set with <c>Format.WithTerminalSize</c> (.NET-only), since a console's size cannot be set from a test.
 /// </summary>
 public sealed class StepStreamingTests
@@ -120,6 +120,73 @@ public sealed class StepStreamingTests
         var clipped = new string('日', 35) + "…";
         Assert.Equal($"   ✓ checkout > agent.act \"{clipped}\" 4.20s · 3 model calls", output.Lines[^1]);
         Assert.Equal(71, Format.VisibleWidth(clipped));
+    }
+
+    [Fact]
+    public void Says_on_the_step_line_that_a_truncated_recording_did_not_replay_and_names_no_other_miss_or_hand_off()
+    {
+        var output = new Capture();
+        var reporter = PlainReporter(output);
+        reporter.Handle(Plan(("tests/flow.e2e.ts", 1)));
+        reporter.Handle(TestStarted("t1", "checkout", "chromium", "tests/flow.e2e.ts"));
+        void End(StepProgressCache cache) =>
+            reporter.Handle(
+                Step(
+                    "t1",
+                    new StepProgress
+                    {
+                        Phase = StepProgressPhase.End,
+                        Kind = StepKind.Agent,
+                        Api = "agent.act",
+                        Label = "pay",
+                        Status = StepStatus.Passed,
+                        DurationMs = 4_200,
+                        ModelCalls = 3,
+                        Cache = cache,
+                    }
+                )
+            );
+        End(new StepProgressCache("missed", "truncated"));
+        foreach (var reason in new[] { "wrong-context", "invalid-entry", "no-entry", "retry" })
+        {
+            End(new StepProgressCache("missed", reason));
+        }
+
+        End(new StepProgressCache("agent-concluded", "gap"));
+        Assert.Equal(
+            [
+                "   ✓ checkout > agent.act \"pay\" 4.20s · 3 model calls · not replayed: truncated",
+                .. Enumerable.Repeat("   ✓ checkout > agent.act \"pay\" 4.20s · 3 model calls", 5),
+            ],
+            output.Lines
+        );
+    }
+
+    [Fact]
+    public void Drops_the_model_calls_before_the_notice_on_a_row_too_narrow_for_both()
+    {
+        var plain = new Colors(false);
+        var call = new StepCall(
+            "agent.act",
+            "Add a note to the first row of the table",
+            null,
+            Reports.StepKind.Agent,
+            null,
+            []
+        );
+        var outcome = new global::E2E.Cli.Report.StepOutcome(
+            StepStatus.Passed,
+            9_410,
+            3,
+            new Reports.StepProgressCache(Reports.CacheMode.Missed, Reports.CacheMissReason.Truncated)
+        );
+        var narrow = ListSteps.StepLine(plain, new ListedStep(call, outcome), maxWidth: 71);
+        Assert.Equal("✓ agent.act \"Add a note to the first …\" 9.41s · not replayed: truncated", narrow);
+        Assert.True(Format.VisibleWidth(narrow) <= 71);
+        Assert.Equal(
+            "✓ agent.act \"Add a note to the first row of the table\" 9.41s · 3 model calls · not replayed: truncated",
+            ListSteps.StepLine(plain, new ListedStep(call, outcome), maxWidth: 120)
+        );
     }
 
     [Fact]

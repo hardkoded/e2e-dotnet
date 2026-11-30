@@ -11,8 +11,7 @@ namespace E2E.NUnit.Tests.TestStep;
 /// <c>describe('test.step in a run')</c> of upstream's <c>tests/integration/test-step.test.ts</c> (tester-army/e2e#2312), whose tests run the CLI over a
 /// project. These run the fixtures through NUnit and read each run's <c>report.json</c>. The port's clock starts before the engine launches, so the timeout
 /// of <c>hangs in a step</c> is 10 s, not 1500 ms. The suite's <c>test.beforeAll</c> that seeds with a <c>test.step</c> is not ported: the port has no suite
-/// hooks that <c>E2E</c> times, NUnit owns <c>[OneTimeSetUp]</c>. The skip is <c>Fixme</c>, which the step passes through; the port does not tell
-/// a host's own <c>Assert.Ignore</c> from a failure in a step.
+/// hooks that <c>E2E</c> times, NUnit owns <c>[OneTimeSetUp]</c>. The skip is NUnit's <c>Assert.Ignore</c> (upstream's <c>test.skip</c>).
 /// </summary>
 public sealed class TestStepInARunTests
 {

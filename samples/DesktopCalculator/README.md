@@ -29,7 +29,7 @@ The tests are skipped on Windows and Linux. A run that includes the `macos` targ
 ## What it shows
 
 - `platform: macos` and `app.bundleId` in `e2e.config.json` name the app. `app.appPath` names a built `.app` bundle instead.
-- `DesktopTest` gives the `Desktop` fixture: `WindowsAsync()`, `UseWindowAsync()`, `PressAsync()`, and `CloseAppAsync()`.
-- `App.OpenAsync()` launches the app in the background. Return `new DesktopOptions { Headed = true }` from `CreateDesktopOptions()` for apps that need to come forward.
+- `DesktopTest` gives the `Desktop` fixture: `WindowsAsync()`, `WaitForWindowAsync()`, `WindowAsync()`, `Keyboard.PressAsync()`, and `CloseAppAsync()`.
+- `App.OpenAsync()` launches the app in the background. Return `new DesktopOptions { PhysicalInput = true }` from `CreateDesktopOptions()` for apps that need to come forward.
 
 Calculator's button names depend on the macOS version. If a locator does not match, run `dotnet run --project src/E2E.Cli -- explore` or print the tree with an agent step, and adjust the names.

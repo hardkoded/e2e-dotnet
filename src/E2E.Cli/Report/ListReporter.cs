@@ -833,14 +833,7 @@ internal sealed partial class ListReporter
                         progress.Identity is { } identity ? [identity.AttemptIndex, identity.StepIndex] : null,
                         []
                     );
-                var listed = new ListedStep(
-                    call,
-                    new StepOutcome(
-                        progress.Status is { } status ? Enum.Parse<StepStatus>(status.ToString()) : StepStatus.Passed,
-                        progress.DurationMs,
-                        progress.ModelCalls
-                    )
-                );
+                var listed = new ListedStep(call, StepOutcome.Of(progress));
                 List(running, listed);
                 if (_live || !ListModel.PrintsAtEnd(kind))
                 {

@@ -22,6 +22,31 @@ internal static partial class Skill
     /// <summary>Printed when a build or an install left the skill files out of the package (upstream's <c>MISSING_SKILL_MESSAGE</c>).</summary>
     public const string MissingSkillMessage = "this installation ships no skill files; reinstall e2e";
 
+    /// <summary>
+    /// Every file the skill has shipped, relative to its directory (upstream's <c>SHIPPED_SKILL_FILES</c>). Append-only: a file
+    /// removed from the skill keeps its line, so <c>e2e init</c> removes it from a project's copy, and a file a project adds
+    /// under any other path stays.
+    /// </summary>
+    public static readonly IReadOnlyList<string> ShippedSkillFiles =
+    [
+        "SKILL.md",
+        "references/agent.md",
+        "references/bug-bash.md",
+        "references/debugging.md",
+        "references/explore.md",
+        "references/host.md",
+        "references/macos.md",
+        "references/mcp.md",
+        "references/mobile.md",
+        "references/running.md",
+        "references/setup.md",
+        "references/windows.md",
+        "references/writing-tests-nunit.md",
+        "references/writing-tests-tunit.md",
+        "references/writing-tests-xunit.md",
+        "references/writing-tests.md",
+    ];
+
     private const string ResourcePrefix = "skill/";
 
     private const string TopicPrefix = "references/";

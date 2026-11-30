@@ -3,11 +3,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using E2E.Internal;
 
 namespace E2E;
 
-/// <summary>What <see cref="ExploreExecutor.ExplorerAgent"/> builds the explorer from.</summary>
+/// <summary>What <see cref="ExploreExecutor.ResolveExplorer"/> builds the explorer from.</summary>
 /// <param name="State">The record whose goal the explorer is told.</param>
 /// <param name="AgentName">The name of the agent the exploration runs as, which a notice names.</param>
 /// <param name="Entry">The agent as configured. Null is the built-in agent with no options.</param>
@@ -55,15 +57,72 @@ public static class ExploreExecutor
     private const int MaxReproductionChars = 500;
 
     /// <summary>
-    /// The agent the exploration runs as: the project's own options, its guidance and tools included, with the exploration rules
-    /// added. The goal reaches every prompt as the test's title (<c>Test: &lt;goal&gt;</c>), not through the context. A custom executor has no readable vocabulary and is replaced, with a notice, keeping the models it
-    /// brought. The finding tool joins once the entry is resolved (<see cref="WithFindingTool"/>): its name is reserved, so a
-    /// project tool can never take it.
+    /// The agent the exploration runs as: the project's own entry with the exploration rules and the finding tool added. The goal
+    /// reaches every prompt as the test's title (<c>Test: &lt;goal&gt;</c>), not through the context. A custom executor that takes an extension
+    /// (<see cref="IStepExecutor.Extend"/>) keeps running; one that takes none has no readable vocabulary and is replaced by the
+    /// built-in agent, with a notice. Either way a missing model fails here, before anything starts, not as a run-level failure once the
+    /// first step asks. Upstream's <c>resolveExplorer</c>; the port resolves the entry later, so it returns the options.
     /// </summary>
-    internal static AgentOptions ExplorerAgent(ExplorerOptions options)
+    internal static AgentOptions ResolveExplorer(ExplorerOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
         var entry = options.Entry ?? new AgentOptions();
+        if (
+            entry.Executor?.Extend(
+                new ExecutorExtension
+                {
+                    System = ExploreRules,
+                    Tools = new Dictionary<string, AgentTool>(StringComparer.Ordinal)
+                    {
+                        [FindingToolName] = CreateFindingTool(options.State),
+                    },
+                }
+            )
+            is not { } extended
+        )
+        {
+            return BuiltInExplorer(options, entry);
+        }
+
+        return ExtendedExecutor(options, entry, extended);
+    }
+
+    // The project's executor, extended, for the steps; the planner between them asks the judge, or the executor when it answers.
+    private static AgentOptions ExtendedExecutor(ExplorerOptions options, AgentOptions entry, IStepExecutor executor)
+    {
+        // `System` and `Tools` are the built-in agent's options, which an entry with an executor never holds.
+        var explorer = new AgentOptions
+        {
+            Model = entry.Model,
+            Judge = entry.Judge,
+            Executor = executor,
+            Context = entry.Context,
+            MaxSteps = entry.MaxSteps,
+            MaxModelCalls = entry.MaxModelCalls,
+            JudgmentTimeout = entry.JudgmentTimeout,
+            MaxObservationBytes = entry.MaxObservationBytes,
+            MaxInputTokens = entry.MaxInputTokens,
+            MaxContextBytes = entry.MaxContextBytes,
+            ProviderOptions = entry.ProviderOptions,
+        };
+        var resolved = ResolvedAgent.From(options.AgentName, explorer);
+        if (resolved.Judge is null && ExecutorJudge.AnsweringExecutor(resolved) is null)
+        {
+            throw ResolvedAgent.MissingModelError(
+                options.AgentName,
+                "explore plans each step with a model, which the executor "
+                    + JsonSerializer.Serialize(executor.Name)
+                    + " does not answer for"
+            );
+        }
+
+        return explorer;
+    }
+
+    // The built-in agent with the project's guidance and tools, in place of an executor that takes no extension, keeping the models
+    // that one brought. The finding tool joins last: its name is reserved, so a project tool can never take it.
+    private static AgentOptions BuiltInExplorer(ExplorerOptions options, AgentOptions entry)
+    {
         var model = entry.Model;
         var judge = entry.Judge;
         if (entry.Executor is { } executor)
@@ -80,7 +139,7 @@ public static class ExploreExecutor
             judge = options.Resolved.Judge;
         }
 
-        return new AgentOptions
+        var explorer = new AgentOptions
         {
             Model = model,
             Judge = judge,
@@ -88,6 +147,7 @@ public static class ExploreExecutor
                 "\n\n",
                 new[] { entry.System, ExploreRules }.Where(part => !string.IsNullOrWhiteSpace(part))
             ),
+
             // The goal reaches every prompt as the test's title (`Test: <goal>`).
             Context = entry.Context,
             MaxSteps = entry.MaxSteps,
@@ -98,18 +158,20 @@ public static class ExploreExecutor
             ProviderOptions = entry.ProviderOptions,
             Tools = entry.Tools,
         };
-    }
+        if (ResolvedAgent.From(options.AgentName, explorer).Model is null)
+        {
+            throw ResolvedAgent.MissingModelError(
+                options.AgentName,
+                "explore runs the built-in agent, which requires a model"
+            );
+        }
 
-    /// <summary>The explorer with the finding tool beside the project's tools.</summary>
-    internal static AgentOptions WithFindingTool(AgentOptions explorer, ExploreState state)
-    {
-        ArgumentNullException.ThrowIfNull(explorer);
         var tools = new Dictionary<string, AgentTool>(
             explorer.Tools ?? new Dictionary<string, AgentTool>(),
             StringComparer.Ordinal
         )
         {
-            [FindingToolName] = CreateFindingTool(state),
+            [FindingToolName] = CreateFindingTool(options.State),
         };
         return new AgentOptions
         {
@@ -132,7 +194,7 @@ public static class ExploreExecutor
     /// the step in progress, keeps the pixels as a screenshot of the step, and answers the model with the finding's number so it
     /// is not reported twice.
     /// </summary>
-    private static AgentTool CreateFindingTool(ExploreState state)
+    internal static AgentTool CreateFindingTool(ExploreState state)
     {
         // Numbered as the calls arrive, before any await: a model may report two findings in one turn, so the finding's own index
         // is not known until its screenshot is saved.

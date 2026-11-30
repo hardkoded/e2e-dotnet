@@ -182,7 +182,14 @@ internal sealed class SessionTestLines(TestLineOptions options)
     public static bool HasLine(string tool) => LineTools.Contains(tool);
 
     /// <summary>Records the session's opening of the app, which a test does with <c>App.OpenAsync()</c>.</summary>
-    public void Opened() => _entries.Add(new Entry("open_session", "await App.OpenAsync();", null));
+    public void Opened(string? path = null) =>
+        _entries.Add(
+            new Entry(
+                "open_session",
+                path is null ? "await App.OpenAsync();" : NavigationLine(path, _options.AppBase),
+                null
+            )
+        );
 
     /// <summary>A grammar tool that works out its line before the action and adds it to the result after.</summary>
     public CatalogTool Wrap(string name, CatalogTool tool)

@@ -458,6 +458,21 @@ The target's `app.linkBase`, which `App.OpenAsync(path)` joins a path to on a de
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_E2ESessionOptions_MaxContextBytes_"></a>
+<a id="E2E_E2ESessionOptions_MaxContextBytes"></a>
+
+### MaxContextBytes
+
+
+```csharp
+public int MaxContextBytes { get; init; }
+```
+
+
+The default agent's `maxContextBytes`. See [MaxContextBytes](/api/E2E/AgentOptions/#E2E_AgentOptions_MaxContextBytes).
+
+**Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)
+
 <a id="E2E_E2ESessionOptions_MaxInputTokens_"></a>
 <a id="E2E_E2ESessionOptions_MaxInputTokens"></a>
 

@@ -5,13 +5,12 @@ sidebar:
   label: Agentic or deterministic
 ---
 
-Agentic testing lets you describe a user's intention and the expected
-result in natural language. The agent can choose the actions to perform
-and judge whether the screen meets your expectations. Your test focuses
-on the outcome, with no selectors to maintain as the UI changes.
+Agentic testing lets you describe what a user wants to do and what the screen
+should show in natural language. The agent picks the actions and checks the
+outcome, so you don't spend time maintaining selectors when the UI changes.
 
-Deterministic testing specifies the actions and checks in code. Both
-approaches can test user outcomes, and e2e lets you mix them in one test.
+Deterministic testing spells out every interaction and assertion in code.
+Both test user outcomes, and e2e lets you mix them freely in the same test.
 
 ## When to use agentic tests?
 
@@ -117,12 +116,12 @@ result you didn't intend. If a specific path matters, name it in the goal
 or use locators for those actions. An `Expect` after `Agent.ActAsync` catches
 a goal that passed the wrong way.
 
-Model-driven actions and assertions add latency and cost, and can make
-mistakes. The [replay cache](/features/caching/) can repeat recorded
-`Agent.ActAsync` actions without model calls. Assertions run again on every
-test run. When a recording no longer matches, the agent can adapt to the
-changed UI unless `cache.strict` is enabled. See
-[Self-healing tests](/features/caching/#self-healing-tests) for how this works.
+Model calls add latency, cost, and occasional mistakes. The
+[replay cache](/features/caching/) solves most of that by replaying recorded
+`Agent.ActAsync` actions with zero model calls, while assertions always run
+live. When the UI changes and a recording no longer matches, the agent steps
+in to adapt unless you enable `cache.strict`. See
+[Self-healing tests](/features/caching/#self-healing-tests).
 
 ## Next
 
