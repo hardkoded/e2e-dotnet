@@ -63,7 +63,10 @@ The port has no package loader, so `engine` names a built-in engine:
 `@e2e-dev/desktop` (`options.platform` `windows` or `macos`). A mobile engine's
 `options.device` is a factory call that names a hosted device provider the port
 ships, `{package: "@e2e-dev/limrun"}` or `{package: "@e2e-dev/devflow"}`; they
-take no options. Any other package, export, or option is `INVALID_ARGUMENT`. `app` takes any key of a
+take no options. A web engine's `options.browser` is the same kind of call for a
+hosted browser, `{package: "@e2e-dev/kernel"}` (`KERNEL_API_KEY`) or
+`{package: "@e2e-dev/testmu"}` (`LT_USERNAME`, `LT_ACCESS_KEY`), with no options.
+Any other package, export, or option is `INVALID_ARGUMENT`. `app` takes any key of a
 config target's `app`. That session has no credentials, secrets, or project
 tools; `engine` excludes `target`, `config`, and `test` and is refused where a
 config file exists. `dotnet test` and `open_session {test}` still need a

@@ -82,6 +82,9 @@ internal sealed class SessionHostOptions
     /// <summary>Creates the device engine of a session whose <c>engine.options.device</c> names a hosted provider (<c>limrun</c> or <c>devflow</c>).</summary>
     public Func<TargetConfig, string, IEngine> CreateDeviceEngine { get; init; } = DeviceTargets.Create;
 
+    /// <summary>Creates the web engine of a session whose <c>engine.options.browser</c> names a hosted browser provider (<c>kernel</c> or <c>testmu</c>).</summary>
+    public Func<TargetConfig, string, bool, IEngine> CreateBrowserEngine { get; init; } = BrowserTargets.Create;
+
     /// <summary>The credentials of the hosted device services the session may lease from, redacted wherever the server returns or logs text.</summary>
     public Func<IReadOnlyList<Secret>> Credentials { get; init; } = DeviceTargets.Credentials;
 
@@ -513,7 +516,9 @@ internal sealed class SessionHost : IDisposable
                 engine =
                     source.Engine is { } named && Config.DeviceProviderOf(named.Engine) is { } device
                         ? _options.CreateDeviceEngine(target, device)
-                        : _options.CreateEngine(target, headed);
+                    : source.Engine is { } hosted && Config.BrowserProviderOf(hosted.Engine) is { } browser
+                        ? _options.CreateBrowserEngine(target, browser, !headed)
+                    : _options.CreateEngine(target, headed);
                 if (engine.Capabilities.HasFlag(EngineCapabilities.PinnedApp))
                 {
                     _sessions.ClaimEngine(id, target.Name);
