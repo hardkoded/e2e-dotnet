@@ -2,7 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-namespace E2E.Revyl;
+namespace E2E.Revyl.Mobile;
 
 /// <summary>What <see cref="RevylDevices"/> takes (upstream's <c>RevylOptions</c>): the build Revyl installs, and the device model it runs on.</summary>
 public sealed record RevylDevicesOptions

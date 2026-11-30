@@ -3,12 +3,20 @@ title: Revyl
 description: Run mobile tests on Revyl's hosted iOS simulators and Android emulators, and web tests in Revyl's hosted Chrome.
 ---
 
-`E2E.Revyl` ports upstream's `@e2e-dev/revyl` (`docs/integrations/revyl.mdx`). `RevylDevices` (upstream's `revyl()`) is a hosted device provider for the mobile engine: it starts a Revyl device for each worker, installs your app on it, and releases the device when the run ends. `RevylBrowsers` (upstream's `revylBrowsers()`) is a browser provider for the web engine ([Run web targets in browsers](#run-web-targets-in-browsers)).
+Upstream's `@e2e-dev/revyl` (`docs/integrations/revyl.mdx`) is two packages here: `E2E.Revyl.Mobile` for devices and `E2E.Revyl` for hosted Chrome, so a web-only project does not restore `E2E.Mobile`. `RevylDevices` (upstream's `revyl()`) is a hosted device provider for the mobile engine: it starts a Revyl device for each worker, installs your app on it, and releases the device when the run ends. `RevylBrowsers` (upstream's `revylBrowsers()`) is a browser provider for the web engine ([Run web targets in browsers](#run-web-targets-in-browsers)).
 
 ## Install and authenticate
 
+For hosted devices:
+
 ```bash
 dotnet add package E2E.Mobile.NUnit      # or E2E.Mobile.XUnit.V3, E2E.Mobile.TUnit
+dotnet add package E2E.Revyl.Mobile
+```
+
+For hosted Chrome (does not restore `E2E.Mobile`):
+
+```bash
 dotnet add package E2E.Revyl
 ```
 
@@ -22,7 +30,7 @@ A test class that derives from `MobileAppTest` (see [Mobile](/get-started/mobile
 
 ```csharp
 using E2E.Mobile;
-using E2E.Revyl;
+using E2E.Revyl.Mobile;
 
 var ios = new MobileOptions
 {

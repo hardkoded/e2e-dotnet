@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>E2E.Revyl.Mobile</RootNamespace>
+    <AssemblyName>E2E.Revyl.Mobile</AssemblyName>
+    <Description>Revyl hosted iOS simulators and Android emulators for the community .NET port of the e2e agentic testing framework. Not an official TesterArmy product.</Description>
+    <PackageId>E2E.Revyl.Mobile</PackageId>
+    <PackageTags>e2e;testing;agent;mobile;revyl;ios;android;device-cloud</PackageTags>
+    <IsPackable>true</IsPackable>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\E2E.Mobile\E2E.Mobile.csproj" />
+    <ProjectReference Include="..\E2E.Revyl\E2E.Revyl.csproj" />
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <InternalsVisibleTo Include="E2E.Revyl.Mobile.Tests" />
+  </ItemGroup>
+</Project>

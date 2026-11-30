@@ -28,6 +28,7 @@
     <Project Path="src/E2E.GitHub/E2E.GitHub.csproj" />
     <Project Path="src/E2E.Kernel/E2E.Kernel.csproj" />
     <Project Path="src/E2E.Revyl/E2E.Revyl.csproj" />
+    <Project Path="src/E2E.Revyl.Mobile/E2E.Revyl.Mobile.csproj" />
     <Project Path="src/E2E.Limrun/E2E.Limrun.csproj" />
     <Project Path="src/E2E.Mobile.DevFlow/E2E.Mobile.DevFlow.csproj" />
     <Project Path="src/E2E.Mobile.NUnit/E2E.Mobile.NUnit.csproj" />
@@ -57,6 +58,7 @@
     <Project Path="tests/E2E.GitHub.Tests/E2E.GitHub.Tests.csproj" />
     <Project Path="tests/E2E.Kernel.Tests/E2E.Kernel.Tests.csproj" />
     <Project Path="tests/E2E.Revyl.Tests/E2E.Revyl.Tests.csproj" />
+    <Project Path="tests/E2E.Revyl.Mobile.Tests/E2E.Revyl.Mobile.Tests.csproj" />
     <Project Path="tests/E2E.Limrun.Tests/E2E.Limrun.Tests.csproj" />
     <Project Path="tests/E2E.Mobile.DevFlow.Tests/E2E.Mobile.DevFlow.Tests.csproj" />
     <Project Path="tests/E2E.Mobile.Tests/E2E.Mobile.Tests.csproj" />

@@ -256,10 +256,10 @@ var provider = new BrowserStackDevices(new BrowserStackDevicesOptions
 
 The provider leases one BrowserStack App Automate real device for each worker slot, installs `App` (so leave `MobileApp.AppPath` out), and ends the session when the run ends, through the daemon before stopping it. A release fails the run when agent-device cannot confirm it ended the session: when BrowserStack session cleanup fails (with more than 20 seconds of `CleanupTimeout` remaining) or goes unconfirmed across daemon stop, or when the daemon exits during the run. On Windows, ending the session before daemon stop also needs more than 20 seconds of remaining `CleanupTimeout` (keep the default 30 seconds). Set `BROWSERSTACK_USERNAME` and `BROWSERSTACK_ACCESS_KEY` in the environment that starts the tests (`BROWSERSTACK_API_ENDPOINT` reaches another API). `Device` and `OsVersion` must match the App Automate catalog exactly. Set `AppiumVersion`, or BrowserStack runs Appium 1.x. Options: `Project`, `Build`, `SessionName`, `Orientation`, `GeoLocation`, `Timezone`, `Language`, `Locale`, `NetworkProfile` or `CustomNetwork`, and `NoResignApp` (iOS only). `E2E_MOBILE_PROVIDER` and `e2e explore`/`e2e mcp` do not know it: set the provider in code. Not verified against a live account.
 
-**A hosted Revyl device.** Add the `E2E.Revyl` package and set `MobileOptions.Provider`:
+**A hosted Revyl device.** Add the `E2E.Revyl.Mobile` package and set `MobileOptions.Provider`:
 
 ```csharp
-using E2E.Revyl;
+using E2E.Revyl.Mobile;
 
 var provider = new RevylDevices(new RevylDevicesOptions
 {

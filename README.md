@@ -532,7 +532,7 @@ Most unit tests use `DocumentEngine` and a scripted model. No test needs an API 
 | `@e2e-dev/decision` | `E2E.Decision`, ported in part: the decision-model abstraction, the decide call, the decision executor (`Executor.DecisionExecutor`), the decision test filter (`Filter.DecisionFilter`), and the OpenAI Decisions API model (`OpenAIDecisionModel`) |
 | `@e2e-dev/kernel` | `E2E.Kernel` (`KernelProvider`), hosted browsers for `WebEngineOptions.Browser` |
 | `@e2e-dev/revyl/web` | `E2E.Revyl` (`RevylBrowsers`), Revyl hosted Chrome for `WebEngineOptions.Browser` |
-| `@e2e-dev/revyl` | `E2E.Revyl` (`RevylDevices`), Revyl hosted iOS simulators and Android emulators for `MobileOptions.Provider` |
+| `@e2e-dev/revyl` | `E2E.Revyl.Mobile` (`RevylDevices`), Revyl hosted iOS simulators and Android emulators for `MobileOptions.Provider` |
 | `@e2e-dev/limrun` | `E2E.Limrun` (`LimrunSimulators`) |
 | `@e2e-dev/browserstack` | `E2E.BrowserStack` (`BrowserStackDevices`), BrowserStack App Automate real devices; the shared lease helper (`@e2e-dev/mobile/lease`) is in `E2E.Mobile` |
 | none (.NET only) | `E2E.TestMu.Mobile` (TestMu AI real and virtual mobile devices through Appium; in progress) |
