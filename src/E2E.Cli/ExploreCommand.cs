@@ -316,8 +316,7 @@ internal static partial class ExploreCommand
                 );
             }
         }
-        catch (Exception cause)
-            when (cause is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        catch (Exception cause) when (cause is not OperationCanceledException)
         {
             // Telemetry never fails a command: a report that cannot be read is no event.
         }

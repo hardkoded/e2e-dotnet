@@ -120,7 +120,14 @@ public static partial class Program
         finally
         {
             telemetry.EndSession(exitCode);
-            await telemetry.FlushAsync().ConfigureAwait(false);
+            try
+            {
+                await telemetry.FlushAsync().ConfigureAwait(false);
+            }
+            catch (Exception cause) when (cause is not OperationCanceledException)
+            {
+                // Telemetry never fails a command: the exit code is the command's.
+            }
         }
 
         return exitCode;
