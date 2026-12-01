@@ -297,7 +297,7 @@ internal sealed partial class DesktopSurface
                     "NODE_STALE",
                     $"the windows of {_appName ?? "the app"} could not be listed while it runs; reading again",
                     retryable: true,
-                    Unreadable
+                    cause
                 );
             }
 

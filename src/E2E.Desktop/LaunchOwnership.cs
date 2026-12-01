@@ -64,7 +64,7 @@ internal static partial class LaunchOwnership
     public static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
     /// <summary>Waits <paramref name="ms"/>, or until the token is cancelled, whichever is first; neither throws. Upstream's <c>sleep</c>.</summary>
-    public static async Task SleepAsync(int ms, CancellationToken signal)
+    public static async Task SleepAsync(int ms, CancellationToken signal, TimeProvider? clock = null)
     {
         if (ms <= 0 || signal.IsCancellationRequested)
         {
@@ -73,7 +73,7 @@ internal static partial class LaunchOwnership
 
         try
         {
-            await Task.Delay(ms, signal).ConfigureAwait(false);
+            await Task.Delay(TimeSpan.FromMilliseconds(ms), clock ?? TimeProvider.System, signal).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

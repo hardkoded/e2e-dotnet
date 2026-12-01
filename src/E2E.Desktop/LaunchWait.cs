@@ -47,19 +47,21 @@ internal static class LaunchWait
     public static async Task WindowReadableAsync(
         DesktopOperation operation,
         ILaunchedApp launched,
-        TimeProvider? clock = null
+        TimeProvider? clock = null,
+        int? operationMs = null
     )
     {
         ArgumentNullException.ThrowIfNull(operation);
         ArgumentNullException.ThrowIfNull(launched);
         clock ??= TimeProvider.System;
         var app = launched.App;
-        var operationMs = operation.TimeoutMs;
-        var budgetBound = operationMs < LaunchReadyMs;
+        // .NET-only: the operation counts its budget down on the real clock, so a test on a fake clock hands the budget in.
+        var budgetMs = operationMs ?? operation.TimeoutMs;
+        var budgetBound = budgetMs < LaunchReadyMs;
         var startedAt = clock.GetUtcNow();
-        var deadline = new Deadline(startedAt + TimeSpan.FromMilliseconds(Math.Min(operationMs, LaunchReadyMs)));
+        var deadline = new Deadline(startedAt + TimeSpan.FromMilliseconds(Math.Min(budgetMs, LaunchReadyMs)));
         // No read runs past the operation's own deadline: the extra time a last read gets comes from the operation's budget, never beyond it.
-        var reads = new ReadWindow(deadline, clock, new Deadline(startedAt + TimeSpan.FromMilliseconds(operationMs)));
+        var reads = new ReadWindow(deadline, clock, new Deadline(startedAt + TimeSpan.FromMilliseconds(budgetMs)));
         var sawWindow = false;
         // Whether a read finished and listed no window of the app: only that shows it opened none. A read that ran out of time saw nothing.
         var listedNone = false;
@@ -148,9 +150,10 @@ internal static class LaunchWait
                 );
             }
 
-            var pause = TimeSpan.FromMilliseconds(LaunchOwnership.LaunchPollMs);
-            var left = deadline.Remaining(clock.GetUtcNow());
-            await SleepAsync(pause < left ? pause : left, clock, operation.Signal).ConfigureAwait(false);
+            var left = (int)Math.Ceiling(deadline.Remaining(clock.GetUtcNow()).TotalMilliseconds);
+            await LaunchOwnership
+                .SleepAsync(Math.Min(LaunchOwnership.LaunchPollMs, left), operation.Signal, clock)
+                .ConfigureAwait(false);
         }
 
         // The open's own budget ran out first: that is a timeout, not a window that cannot be read.
@@ -197,23 +200,5 @@ internal static class LaunchWait
             $"{app} launched, but its window cannot be read through accessibility{(timedOut ? " (a read ran out of time)" : "")}: {LaunchReport.DescribeLastRead(lastRead, lastFailure, cutOff)}. The window may be off screen",
             retryable: false
         );
-    }
-
-    /// <summary>Waits <paramref name="delay"/> on <paramref name="clock"/>, or until the token is cancelled, whichever is first; neither throws. Upstream's <c>sleep</c>.</summary>
-    private static async Task SleepAsync(TimeSpan delay, TimeProvider clock, CancellationToken signal)
-    {
-        if (delay <= TimeSpan.Zero || signal.IsCancellationRequested)
-        {
-            return;
-        }
-
-        try
-        {
-            await Task.Delay(delay, clock, signal).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            // A cancelled wait ends at once, as upstream's does: the caller reads the signal.
-        }
     }
 }

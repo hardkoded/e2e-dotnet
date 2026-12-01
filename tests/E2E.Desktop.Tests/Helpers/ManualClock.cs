@@ -37,8 +37,23 @@ internal sealed class ManualClock : TimeProvider
     public async Task RunAllAsync(Task task)
     {
         ArgumentNullException.ThrowIfNull(task);
+        // A real-time watchdog: a wait that stops scheduling timers and never ends fails the test instead of hanging it.
+        var watchdog = global::System.Diagnostics.Stopwatch.StartNew();
         while (!task.IsCompleted)
         {
+            if (watchdog.Elapsed > TimeSpan.FromSeconds(30))
+            {
+                int pending;
+                lock (_gate)
+                {
+                    pending = _timers.Count;
+                }
+
+                throw new TimeoutException(
+                    $"the task did not end within 30 s of real time; {pending} timers pending at {GetUtcNow():O}"
+                );
+            }
+
             ManualTimer? next;
             lock (_gate)
             {

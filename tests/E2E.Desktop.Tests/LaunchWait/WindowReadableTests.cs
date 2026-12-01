@@ -257,15 +257,8 @@ public sealed class WindowReadableTests
     private static async Task<Exception?> WaitFor(FakeLaunchedApp app, int timeoutMs = 15_000)
     {
         using var source = new CancellationTokenSource();
-        // The operation's budget counts down on the real clock: compile the wait first, so no millisecond passes between its start and the first read of that budget.
-        var (warm, _) = FakeApp([new(0, Readable())]);
-        await Wait.WindowReadableAsync(
-            new DesktopOperation(OperationOrigin.Test, 1_000, source.Token),
-            warm,
-            warm.Clock
-        );
         var operation = new DesktopOperation(OperationOrigin.Test, timeoutMs, source.Token);
-        var settled = Settle(Wait.WindowReadableAsync(operation, app, app.Clock));
+        var settled = Settle(Wait.WindowReadableAsync(operation, app, app.Clock, timeoutMs));
         await app.Clock.RunAllAsync(settled);
         return await settled;
     }
