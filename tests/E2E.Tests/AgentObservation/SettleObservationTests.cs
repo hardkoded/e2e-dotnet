@@ -217,13 +217,15 @@ public sealed class SettleObservationTests
                 Route = "/",
                 Roots =
                 [
-                    new SemanticNode
-                    {
-                        Ref = "e1",
-                        Role = "screen",
-                        States = new NodeStates(),
-                        Children = [],
-                    },
+                    EngineHandleAdapter.ToNode(
+                        new SemanticNode
+                        {
+                            Ref = "e1",
+                            Role = "screen",
+                            States = new NodeStates(),
+                            Children = [],
+                        }
+                    ),
                 ],
                 Pixels = new EngineScreenshot([data], 1, 0),
             };

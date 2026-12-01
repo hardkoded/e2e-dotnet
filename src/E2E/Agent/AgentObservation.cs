@@ -380,9 +380,7 @@ internal static partial class AgentObservation
             };
         }
 
-        var tree = observation
-            .Roots.Select(root => RedactNode(EngineHandleAdapter.ToNode(root, node => node.Ref), options.Redactor))
-            .ToList();
+        var tree = observation.Roots.Select(root => RedactNode(root, options.Redactor)).ToList();
         var nodes = new Dictionary<string, EngineNode>(StringComparer.Ordinal);
         var parents = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var root in tree)
@@ -631,13 +629,13 @@ internal static partial class AgentObservation
             return false;
         }
 
-        var visible = observation.Roots.Where(root => !root.States.Hidden).ToList();
+        var visible = observation.Roots.Where(root => root.States?.Hidden != true).ToList();
         return visible.Count == 0
             || (
                 visible.Count == 1
                 && visible[0].Role is { } role
                 && EmptyRoots.Contains(role)
-                && visible[0].Children.All(child => child.States.Hidden)
+                && (visible[0].Children ?? []).All(child => child.States?.Hidden == true)
             );
     }
 

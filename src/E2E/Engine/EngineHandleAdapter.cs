@@ -115,13 +115,9 @@ public static class EngineHandleAdapter
     }
 
     /// <summary>Maps an observation to the snapshot an engine hands the session: the roots under one root node, every ref minted from the engine's.</summary>
-    internal static EngineSnapshot ToSnapshot(Observation observation, Func<SemanticNode, string> keep)
+    internal static EngineSnapshot ToSnapshot(Observation observation, Func<EngineNode, string> keep)
     {
-        var children = new List<EngineNode>();
-        foreach (var root in observation.Roots)
-        {
-            children.Add(ToNode(root, keep));
-        }
+        var children = observation.Roots.Select(root => Rekey(root, keep)).ToArray();
 
         var rootNode = observation.TreeUnavailable
             ? new EngineNode(new NodeRef(RootId, ""), Children: children)
@@ -148,6 +144,17 @@ public static class EngineHandleAdapter
                 : null,
         };
     }
+
+    // Mints every ref of a tree from the engine's: the ref a caller holds is the one the adapter kept.
+    private static EngineNode Rekey(EngineNode node, Func<EngineNode, string> keep) =>
+        node with
+        {
+            Ref = new NodeRef(keep(node), ""),
+            Children = node.Children?.Select(child => Rekey(child, keep)).ToArray(),
+        };
+
+    /// <summary>Maps a tree an engine built as <see cref="SemanticNode"/>s, every ref kept as the engine minted it.</summary>
+    internal static EngineNode ToNode(SemanticNode node) => ToNode(node, found => found.Ref);
 
     /// <summary>Maps one node: states become nullable flags, the ref is minted from the engine's.</summary>
     internal static EngineNode ToNode(SemanticNode node, Func<SemanticNode, string> keep)
@@ -355,7 +362,9 @@ public static class EngineHandleAdapter
         // fails as stale instead of selecting a node that took its number.
         private int NextGeneration() => Interlocked.Increment(ref _generation);
 
-        private static Func<SemanticNode, string> Qualify(int generation) => node => generation + "." + node.Ref;
+        private static Func<EngineNode, string> Qualify(int generation) => node => generation + "." + node.Ref.Id;
+
+        private string Keep(int generation, EngineNode node) => Keep(generation, SemanticNode.Of(node));
 
         private string Keep(int generation, SemanticNode node)
         {

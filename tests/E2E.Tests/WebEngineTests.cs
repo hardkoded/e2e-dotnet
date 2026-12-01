@@ -149,7 +149,7 @@ public sealed class WebEngineTests
         {
             await session.OpenAsync(site.Url, CancellationToken.None);
             var observation = await session.ObserveAsync(CancellationToken.None);
-            var nodes = Flatten(observation.Roots)
+            var nodes = Flatten(observation.Roots.Select(SemanticNode.Of))
                 .Where(node => node.TestId is not null)
                 .ToDictionary(node => node.TestId!);
 

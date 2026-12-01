@@ -23,12 +23,14 @@ public sealed class LocatorEnginePerformContractTests
                         Route = "/",
                         Roots =
                         [
-                            new SemanticNode
-                            {
-                                Ref = "node-1",
-                                Role = "button",
-                                Name = "Submit",
-                            },
+                            EngineHandleAdapter.ToNode(
+                                new SemanticNode
+                                {
+                                    Ref = "node-1",
+                                    Role = "button",
+                                    Name = "Submit",
+                                }
+                            ),
                         ],
                     }
                 ),
@@ -58,12 +60,14 @@ public sealed class LocatorEnginePerformContractTests
                         Route = "/",
                         Roots =
                         [
-                            new SemanticNode
-                            {
-                                Ref = "node-1",
-                                Role = "button",
-                                Name = "Submit",
-                            },
+                            EngineHandleAdapter.ToNode(
+                                new SemanticNode
+                                {
+                                    Ref = "node-1",
+                                    Role = "button",
+                                    Name = "Submit",
+                                }
+                            ),
                         ],
                     }
                 );
@@ -143,12 +147,14 @@ public sealed class LocatorEnginePerformContractTests
                         Route = "/",
                         Roots =
                         [
-                            new SemanticNode
-                            {
-                                Ref = "node-1",
-                                Text = "Hello",
-                                States = new NodeStates { Hidden = true },
-                            },
+                            EngineHandleAdapter.ToNode(
+                                new SemanticNode
+                                {
+                                    Ref = "node-1",
+                                    Text = "Hello",
+                                    States = new NodeStates { Hidden = true },
+                                }
+                            ),
                         ],
                     }
                 ),

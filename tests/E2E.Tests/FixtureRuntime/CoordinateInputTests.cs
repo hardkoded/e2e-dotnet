@@ -59,7 +59,7 @@ public sealed class CoordinateInputTests
                             new Observation
                             {
                                 Route = "/",
-                                Roots = [node],
+                                Roots = [EngineHandleAdapter.ToNode(node)],
                                 Viewport = new TraceViewport(1280, 720),
                             }
                         );

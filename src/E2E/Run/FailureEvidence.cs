@@ -191,7 +191,7 @@ internal sealed partial record FailureEvidence
         try
         {
             var shot = await Bounded(options.Capture(token), token).ConfigureAwait(false);
-            var secure = LocatorResolver.Walk(observation!.Roots).Count(node => node.States.Secure);
+            var secure = LocatorResolver.Walk(observation!.Roots).Count(node => node.States?.Secure == true);
             if (shot is null || shot.MaskedRegionCount is not { } masked || masked < secure)
             {
                 return evidence;
@@ -269,7 +269,7 @@ internal sealed partial record FailureEvidence
 
         foreach (var root in observation.Roots)
         {
-            Emit(EngineHandleAdapter.ToNode(root, node => node.Ref), 0);
+            Emit(root, 0);
         }
 
         var nodes = lines.Count;
@@ -311,7 +311,7 @@ internal sealed partial record FailureEvidence
             return [];
         }
 
-        var scored = new List<(int Score, SemanticNode Node)>();
+        var scored = new List<(int Score, EngineNode Node)>();
         foreach (var node in LocatorResolver.Walk(observation.Roots))
         {
             var nodeTestId = node.TestId is null ? null : redactor.Redact(node.TestId);
@@ -327,8 +327,7 @@ internal sealed partial record FailureEvidence
                     || nodeTestId.Contains(testId, StringComparison.Ordinal)
                     || testId.Contains(nodeTestId, StringComparison.Ordinal)
                 );
-            var placeholder = node.Placeholder
-                ?? (node.Attributes.TryGetValue("placeholder", out var attribute) ? attribute : null);
+            var placeholder = node.Attributes?.GetValueOrDefault("placeholder");
             var own = Tokens(redactor.Redact((node.Name ?? "") + " " + (node.Text ?? "") + " " + (placeholder ?? "")))
                 .ToHashSet(StringComparer.Ordinal);
             var exact = words.Count(own.Contains);
@@ -361,12 +360,7 @@ internal sealed partial record FailureEvidence
                 .Take(MaxCandidates)
                 .Select(entry =>
                     TextRules.TruncateUtf8(
-                        SnapshotText.FormatNode(
-                            EngineHandleAdapter.ToNode(entry.Node, n => n.Ref),
-                            0,
-                            redactor,
-                            appOrigin
-                        ),
+                        SnapshotText.FormatNode(entry.Node, 0, redactor, appOrigin),
                         MaxCandidateBytes
                     )
                 ),

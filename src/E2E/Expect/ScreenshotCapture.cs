@@ -154,7 +154,7 @@ internal static partial class ScreenshotAssertion
             // The engine covers secure fields in the pixels; painting the observed ones as well covers a field the engine's selector missed.
             var secure = LocatorResolver
                 .Walk(observation.Roots)
-                .Where(node => node.States.Secure && !node.States.Hidden && node.Rect is not null)
+                .Where(node => node.States?.Secure == true && node.States?.Hidden != true && node.Rect is not null)
                 .Select(node => node.Rect!);
             image = ImageOps.FillBoxes(image, secure, (0, 0, 0));
             if (call.Masks.Count > 0)

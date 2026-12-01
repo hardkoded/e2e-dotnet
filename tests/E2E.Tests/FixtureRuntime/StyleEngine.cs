@@ -59,7 +59,16 @@ internal sealed class StyleEngine : IEngine
 
         public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
             Task.FromResult(
-                new Observation { Route = "/", Roots = engine.Nodes(Interlocked.Increment(ref _generation)) }
+                new Observation
+                {
+                    Route = "/",
+                    Roots =
+                    [
+                        .. (engine.Nodes(Interlocked.Increment(ref _generation))).Select(n =>
+                            EngineHandleAdapter.ToNode(n)
+                        ),
+                    ],
+                }
             );
 
         public Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(

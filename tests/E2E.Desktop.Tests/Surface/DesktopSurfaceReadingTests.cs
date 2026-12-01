@@ -15,10 +15,10 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
 
     private static Dictionary<string, object?> Kind(string kind) => new() { ["kind"] = kind };
 
-    private static SemanticNode? ByTestIdIn(Observation observed, string testId) =>
-        observed.Roots[0].Children.FirstOrDefault(node => node.TestId == testId);
+    private static EngineNode? ByTestIdIn(Observation observed, string testId) =>
+        observed.Roots[0].Children!.FirstOrDefault(node => node.TestId == testId);
 
-    private static List<SemanticNode> All(SemanticNode node) => [node, .. node.Children.SelectMany(All)];
+    private static List<EngineNode> All(EngineNode node) => [node, .. (node.Children ?? []).SelectMany(All)];
 
     private static string WindowOf(FakeCall call) => ((SnapshotRequest)call.Args[0]!).WindowId;
 
@@ -42,7 +42,7 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
         int Reads() => fake.Calls.Count(call => call.Method is "snapshot" or "listWindows");
         var before = Reads();
         var observed = await surface.ObserveAsync(Operation(), null);
-        Assert.Empty(observed.Roots[0].Children);
+        Assert.Empty(observed.Roots[0].Children ?? []);
         Assert.Empty(await surface.LocateAsync(TestId("username"), Operation()));
         await Rejects(surface.PressKeyAsync("Enter", Operation()), "INVALID_STATE");
         Assert.Equal(before, Reads());
@@ -57,7 +57,7 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
         var (surface, fake, byTestId) = await Launched(new Scenario { ["snapshot"] = [mine, mine, newer] });
         var signIn = byTestId("sign-in");
         var again = await surface.ObserveAsync(Operation(), null);
-        Assert.Equal(signIn, ByTestIdIn(again, "sign-in")?.Ref);
+        Assert.Equal(signIn, ByTestIdIn(again, "sign-in")?.Ref.Id);
         await surface.PerformAsync(signIn, new LocatorAction.Tap(), Operation());
         var act = Last<ActRequest>(fake, "act")!;
         Assert.Equal("@snewer:e5", act.Ref);
@@ -85,7 +85,7 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
         );
         var signIn = byTestId("sign-in");
         var other = await surface.ObserveAsync(Operation(), null);
-        Assert.NotEqual(signIn, ByTestIdIn(other, "sign-in")?.Ref);
+        Assert.NotEqual(signIn, ByTestIdIn(other, "sign-in")?.Ref.Id);
     }
 
     [Fact]
@@ -102,7 +102,7 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
         var signIn = byTestId("sign-in");
         await surface.ObserveAsync(Operation(), null);
         var back = await surface.ObserveAsync(Operation(), null);
-        Assert.Equal(signIn, ByTestIdIn(back, "sign-in")?.Ref);
+        Assert.Equal(signIn, ByTestIdIn(back, "sign-in")?.Ref.Id);
     }
 
     [Fact]
@@ -130,10 +130,10 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
             new LaunchOptions { Observe = false }
         );
         var first = await surface.ObserveAsync(Operation(), null);
-        var original = first.Roots[0].Children[0].Ref;
+        var original = first.Roots[0].Children![0].Ref;
         await surface.ObserveAsync(Operation(), null);
         var final = await surface.ObserveAsync(Operation(), null);
-        Assert.NotEqual(original, final.Roots[0].Children[0].Ref);
+        Assert.NotEqual(original, final.Roots[0].Children![0].Ref);
     }
 
     [Fact]
@@ -395,7 +395,7 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
             new LaunchOptions { Observe = false }
         );
         var observed = await surface.ObserveAsync(Operation(), null);
-        Assert.NotEmpty(observed.Roots[0].Children);
+        Assert.NotEmpty(observed.Roots[0].Children!);
         Assert.Equal(["w-panel", "w-doc"], fake.Of("snapshot").Skip(1).Select(WindowOf).ToArray());
     }
 
@@ -592,7 +592,7 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
             }
         );
         var observed = await surface.ObserveAsync(Operation(), null);
-        Assert.Single(observed.Roots[0].Children);
+        Assert.Single(observed.Roots[0].Children!);
         Assert.Single(
             await surface.LocateAsync(
                 LocatorExpression.For("text", "Not signed in", new TextMatchOptions(), "value"),
@@ -769,7 +769,7 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
         );
         var first = await surface.ObserveAsync(Operation(), null);
         var cut = await surface.ObserveAsync(Operation(), null);
-        Assert.NotEqual(first.Roots[0].Children[0].Children[0].Ref, cut.Roots[0].Children[0].Children[0].Ref);
+        Assert.NotEqual(first.Roots[0].Children![0].Children![0].Ref, cut.Roots[0].Children![0].Children![0].Ref);
     }
 
     [Fact]
@@ -884,7 +884,7 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
         );
         var first = await surface.ObserveAsync(Operation(), null);
         var cut = await surface.ObserveAsync(Operation(), null);
-        Assert.NotEqual(first.Roots[0].Children[0].Children[0].Ref, cut.Roots[0].Children[0].Children[0].Ref);
+        Assert.NotEqual(first.Roots[0].Children![0].Children![0].Ref, cut.Roots[0].Children![0].Children![0].Ref);
     }
 
     [Fact]
@@ -969,7 +969,7 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
         var first = await surface.ObserveAsync(Operation(), null);
         await surface.ObserveAsync(Operation(), null);
         var final = await surface.ObserveAsync(Operation(), null);
-        static SemanticNode Only(Observation observed) => observed.Roots[0].Children[0].Children[0];
+        static EngineNode Only(Observation observed) => observed.Roots[0].Children![0].Children![0];
         Assert.Equal("Delete", Only(final).Name);
         Assert.NotEqual(Only(first).Ref, Only(final).Ref);
     }
@@ -1035,8 +1035,8 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
             },
             new LaunchOptions { Observe = false }
         );
-        static string? IdOf(SemanticNode root, string name) =>
-            root.Children.FirstOrDefault(node => node.Name == name)?.Ref;
+        static string? IdOf(EngineNode root, string name) =>
+            root.Children!.FirstOrDefault(node => node.Name == name)?.Ref.Id;
         var first = await surface.ObserveAsync(Operation(), null);
         await surface.ObserveAsync(Operation(), null);
         var final = await surface.ObserveAsync(Operation(), null);

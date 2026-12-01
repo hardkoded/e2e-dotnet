@@ -36,7 +36,8 @@ public sealed class ReadSupersededByAConcurrentLookupTests
         var engine = new E2E.LocatorEngine(
             new LocatorEngineOptions
             {
-                Observe = _ => Task.FromResult(new Observation { Route = "/", Roots = [banner] }),
+                Observe = _ =>
+                    Task.FromResult(new Observation { Route = "/", Roots = [EngineHandleAdapter.ToNode(banner)] }),
                 Locate = async (expression, _, _) =>
                 {
                     TaskCompletionSource? waiting = null;

@@ -47,10 +47,10 @@ public sealed class ObservationMetadataTests
         var button = observation.Roots[0];
         Assert.Equal("button", button.Role);
         Assert.Equal("Preserved \"quoted\" name", button.Name);
-        Assert.True(observation.Roots[1].States.Secure);
+        Assert.True(observation.Roots[1].States?.Secure == true);
         Assert.Equal("Password", observation.Roots[1].Name);
         Assert.DoesNotContain("withheld-secret", JsonSerializer.Serialize(observation.Roots), StringComparison.Ordinal);
-        await session.PerformAsync(button, new LocatorAction.Tap(), CancellationToken.None);
+        await session.PerformAsync(SemanticNode.Of(button), new LocatorAction.Tap(), CancellationToken.None);
         Assert.Equal(
             "Clicked",
             Assert

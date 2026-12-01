@@ -29,10 +29,10 @@ public sealed class PageScriptGlobalsTests
 
         var observation = await session.ObserveAsync(CancellationToken.None);
 
-        var button = Flatten(observation.Roots).First(node => node.Role == "button");
+        var button = Flatten(observation.Roots.Select(SemanticNode.Of)).First(node => node.Role == "button");
         await session.PerformAsync(button, new LocatorAction.Tap(), CancellationToken.None);
         Assert.Equal("yes", await page.EvaluateAsync<string>("() => document.body.dataset.clicked"));
-        Assert.Contains(Flatten(observation.Roots), node => node.Text == "Some text");
+        Assert.Contains(Flatten(observation.Roots.Select(SemanticNode.Of)), node => node.Text == "Some text");
     }
 
     [Fact]

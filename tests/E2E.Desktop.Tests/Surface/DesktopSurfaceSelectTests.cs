@@ -143,7 +143,7 @@ public sealed class DesktopSurfaceSelectTests : SurfaceTestBase
         var observed = await surface.ObserveAsync(Operation(), null);
         await Rejects(
             surface.PerformAsync(
-                observed.Roots[0].Children[0].Ref,
+                observed.Roots[0].Children![0].Ref.Id,
                 new LocatorAction.Select("Enterprise"),
                 Operation()
             ),

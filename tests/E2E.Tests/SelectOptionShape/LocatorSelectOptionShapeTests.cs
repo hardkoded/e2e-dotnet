@@ -26,7 +26,7 @@ public sealed class LocatorSelectOptionShapeTests
     private static (Locator Select, List<LocatorAction> Performed) SelectScreen()
     {
         var performed = new List<LocatorAction>();
-        var observation = new Observation { Route = "/", Roots = [Frequency] };
+        var observation = new Observation { Route = "/", Roots = [EngineHandleAdapter.ToNode(Frequency)] };
         var screen = new Screen(
             _ => Task.FromResult(observation),
             (_, action, _) =>

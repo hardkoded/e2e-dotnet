@@ -874,8 +874,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                 ? null
                 : LocatorResolver
                     .Walk(observation.Roots)
-                    .Where(node => node.Ref == list.Id.TrimStart('#'))
-                    .Select(node => EngineHandleAdapter.ToNode(node, n => n.Ref))
+                    .Where(node => node.Ref.Id == list.Id.TrimStart('#'))
                     .FirstOrDefault();
             var found = Reading.NodeReading(observation, text, _scope.Redactor, within);
             if (found is not null)

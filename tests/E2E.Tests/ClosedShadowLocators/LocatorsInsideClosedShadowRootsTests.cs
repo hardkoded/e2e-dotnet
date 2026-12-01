@@ -27,7 +27,9 @@ public sealed class LocatorsInsideClosedShadowRootsTests
             )
         )
         {
-            var observed = WebSemanticsTests.Flatten((await engine.ObserveAsync(CancellationToken.None)).Roots);
+            var observed = WebSemanticsTests.Flatten(
+                (await engine.ObserveAsync(CancellationToken.None)).Roots.Select(SemanticNode.Of)
+            );
             Assert.Equal("submit", observed.First(node => node.Role == "button" && node.Name == "Submit").TestId);
         }
 
@@ -175,7 +177,7 @@ public sealed class LocatorsInsideClosedShadowRootsTests
         )
         {
             var observed = WebSemanticsTests
-                .Flatten((await engine.ObserveAsync(CancellationToken.None)).Roots)
+                .Flatten((await engine.ObserveAsync(CancellationToken.None)).Roots.Select(SemanticNode.Of))
                 .ToList();
             var pin = observed.First(node => node.TestId == "pin");
             Assert.Equal(("textbox", "PIN"), (pin.Role, pin.Name));

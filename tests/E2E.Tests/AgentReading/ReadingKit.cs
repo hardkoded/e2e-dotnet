@@ -25,7 +25,8 @@ internal static class ReadingKit
             Rect = rect,
         };
 
-    public static Observation IndexOf(params SemanticNode[] nodes) => new() { Route = "/", Roots = nodes };
+    public static Observation IndexOf(params SemanticNode[] nodes) =>
+        new() { Route = "/", Roots = [.. (nodes).Select(n => EngineHandleAdapter.ToNode(n))] };
 
     /// <summary>A list item of a page, <paramref name="at"/> slots down from <paramref name="top"/>.</summary>
     public static SemanticNode Slot(string id, string text, int at, int top = 0) =>

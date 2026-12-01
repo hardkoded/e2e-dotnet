@@ -77,7 +77,7 @@ internal static class PointTapScreen
         new()
         {
             Route = "/",
-            Roots = [tree],
+            Roots = [EngineHandleAdapter.ToNode(tree)],
             Viewport = new TraceViewport(1280, 720),
         };
 

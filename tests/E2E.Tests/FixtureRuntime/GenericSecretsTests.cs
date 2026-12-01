@@ -26,7 +26,7 @@ public sealed class GenericSecretsTests
     /// <summary>A screen on the page at <paramref name="route"/> that records what each fill writes.</summary>
     private static Screen ScreenAt(string route, List<LocatorAction> performed)
     {
-        var observation = new Observation { Route = route, Roots = [Key] };
+        var observation = new Observation { Route = route, Roots = [EngineHandleAdapter.ToNode(Key)] };
         return new Screen(
             _ => Task.FromResult(observation),
             (_, action, _) =>

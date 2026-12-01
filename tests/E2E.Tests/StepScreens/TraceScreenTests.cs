@@ -19,12 +19,14 @@ public sealed class TraceScreenTests
             Route = "/hunter2",
             Roots =
             [
-                new SemanticNode
-                {
-                    Ref = "root",
-                    Role = "document",
-                    Children = children,
-                },
+                EngineHandleAdapter.ToNode(
+                    new SemanticNode
+                    {
+                        Ref = "root",
+                        Role = "document",
+                        Children = children,
+                    }
+                ),
             ],
         };
 

@@ -40,7 +40,10 @@ public sealed class PlaywrightProtocolTests
         };
 
     private static async Task<string?> HeadingAsync(IEngineSession session) =>
-        WebSemanticsTests.Flatten((await session.ObserveAsync(None)).Roots).First(node => node.Role == "heading").Name;
+        WebSemanticsTests
+            .Flatten((await session.ObserveAsync(None)).Roots.Select(SemanticNode.Of))
+            .First(node => node.Role == "heading")
+            .Name;
 
     /// <summary>Returns once a read of the session fails, which is when its browser connection has seen the grid go.</summary>
     private static async Task WaitUntilDroppedAsync(IEngineSession session)

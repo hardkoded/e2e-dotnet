@@ -302,7 +302,7 @@ internal sealed class StepHost : IStepCacheHost
 
         return Task.FromResult(
             Latest = global::E2E.Tests.TraceReplay.TestHost.Prepare(
-                new Observation { Route = _path, Roots = _nodes },
+                new Observation { Route = _path, Roots = [.. (_nodes).Select(n => EngineHandleAdapter.ToNode(n))] },
                 Redact
             )
         );

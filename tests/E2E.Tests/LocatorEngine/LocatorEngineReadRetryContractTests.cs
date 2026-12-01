@@ -42,7 +42,7 @@ public sealed class LocatorEngineReadRetryContractTests
             Text = "42",
         };
         var screen = ScreenOver(
-            () => new Observation { Route = "/", Roots = observations >= 3 ? [node] : [] },
+            () => new Observation { Route = "/", Roots = observations >= 3 ? [EngineHandleAdapter.ToNode(node)] : [] },
             () => observations++,
             TimeSpan.FromSeconds(5)
         );

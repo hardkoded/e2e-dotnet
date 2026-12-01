@@ -59,7 +59,9 @@ public sealed class TruncatedFlagTests(ChromiumPage chromium) : IClassFixture<Ch
         {
             var observation = await session.ObserveAsync(CancellationToken.None);
             Assert.False(observation.Truncated);
-            Assert.Contains(WebSemanticsTests.Flatten(observation.Roots), node => node.Name == "Inside");
+            Assert.Contains(WebSemanticsTests.Flatten(observation.Roots.Select(SemanticNode.Of)), node =>
+                node.Name == "Inside"
+            );
         }
 
         using var cut = await TinySite.StartAsync($"<!DOCTYPE html><html><body>{Frame}{filler}</body></html>");
@@ -67,7 +69,9 @@ public sealed class TruncatedFlagTests(ChromiumPage chromium) : IClassFixture<Ch
         {
             var observation = await session.ObserveAsync(CancellationToken.None);
             Assert.True(observation.Truncated);
-            Assert.DoesNotContain(WebSemanticsTests.Flatten(observation.Roots), node => node.Name == "Inside");
+            Assert.DoesNotContain(WebSemanticsTests.Flatten(observation.Roots.Select(SemanticNode.Of)), node =>
+                node.Name == "Inside"
+            );
         }
     }
 
@@ -85,7 +89,9 @@ public sealed class TruncatedFlagTests(ChromiumPage chromium) : IClassFixture<Ch
         {
             var observation = await session.ObserveAsync(CancellationToken.None);
             Assert.False(observation.Truncated);
-            Assert.DoesNotContain(WebSemanticsTests.Flatten(observation.Roots), node => node.Name == "Ad");
+            Assert.DoesNotContain(WebSemanticsTests.Flatten(observation.Roots.Select(SemanticNode.Of)), node =>
+                node.Name == "Ad"
+            );
         }
 
         // The page lists exactly the budget in nodes: the frame's button is the one a walk that entered the frame would be cut short of.
@@ -94,7 +100,9 @@ public sealed class TruncatedFlagTests(ChromiumPage chromium) : IClassFixture<Ch
         {
             var observation = await session.ObserveAsync(CancellationToken.None);
             Assert.False(observation.Truncated);
-            Assert.DoesNotContain(WebSemanticsTests.Flatten(observation.Roots), node => node.Name == "Ad");
+            Assert.DoesNotContain(WebSemanticsTests.Flatten(observation.Roots.Select(SemanticNode.Of)), node =>
+                node.Name == "Ad"
+            );
         }
     }
 
@@ -109,7 +117,9 @@ public sealed class TruncatedFlagTests(ChromiumPage chromium) : IClassFixture<Ch
         {
             var observation = await session.ObserveAsync(CancellationToken.None);
             Assert.False(observation.Truncated);
-            Assert.Contains(WebSemanticsTests.Flatten(observation.Roots), node => node.Name == "Level 4");
+            Assert.Contains(WebSemanticsTests.Flatten(observation.Roots.Select(SemanticNode.Of)), node =>
+                node.Name == "Level 4"
+            );
         }
 
         using var beyond = await TinySite.StartAsync(NestedFrames(5));
@@ -119,7 +129,9 @@ public sealed class TruncatedFlagTests(ChromiumPage chromium) : IClassFixture<Ch
         {
             var observation = await session.ObserveAsync(CancellationToken.None);
             Assert.True(observation.Truncated);
-            Assert.DoesNotContain(WebSemanticsTests.Flatten(observation.Roots), node => node.Name == "Level 5");
+            Assert.DoesNotContain(WebSemanticsTests.Flatten(observation.Roots.Select(SemanticNode.Of)), node =>
+                node.Name == "Level 5"
+            );
         }
     }
 

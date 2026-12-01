@@ -28,7 +28,7 @@ public sealed class ThroughTheElementTargetTests
     private static async Task<SemanticNode> FindTextAsync(IEngineSession session, string text)
     {
         var observation = await session.ObserveAsync(CancellationToken.None);
-        return Flatten(observation.Roots).Last(node => node.Text == text || node.Name == text);
+        return Flatten(observation.Roots.Select(SemanticNode.Of)).Last(node => node.Text == text || node.Name == text);
     }
 
     [Fact]

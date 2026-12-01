@@ -48,7 +48,9 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
             await session.App.OpenAsync("/pointer");
             var screen = session.Screen;
 
-            var nodes = WebSemanticsTests.Flatten((await screen.ObserveAsync(CancellationToken.None)).Roots).ToList();
+            var nodes = WebSemanticsTests
+                .Flatten((await screen.ObserveAsync(CancellationToken.None)).Roots.Select(SemanticNode.Of))
+                .ToList();
             var heading = nodes.First(node => node.Role == "heading");
             Assert.Equal("Pointer", heading.Name);
             Assert.Equal(2, heading.Level);
@@ -403,20 +405,26 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
             new WebEngineOptions { Headless = true }
         );
         var first = await session.ObserveAsync(CancellationToken.None);
-        var textbox = WebSemanticsTests.Flatten(first.Roots).First(node => node.Role == "textbox");
+        var textbox = WebSemanticsTests
+            .Flatten(first.Roots.Select(SemanticNode.Of))
+            .First(node => node.Role == "textbox");
         await session.PerformAsync(textbox, new LocatorAction.Fill("fresh"), CancellationToken.None);
 
         // The id is stamped on the element: a second look names the same
         // textbox by the same id, and the earlier ref still acts on it.
         var second = await session.ObserveAsync(CancellationToken.None);
-        var again = WebSemanticsTests.Flatten(second.Roots).First(node => node.Role == "textbox");
+        var again = WebSemanticsTests
+            .Flatten(second.Roots.Select(SemanticNode.Of))
+            .First(node => node.Role == "textbox");
         Assert.Equal(textbox.Ref, again.Ref);
         await session.PerformAsync(textbox, new LocatorAction.Fill("late"), CancellationToken.None);
 
         // A new document has none of the old elements: the id is gone with it.
         await session.OpenAsync(site.Url, CancellationToken.None);
         var third = await session.ObserveAsync(CancellationToken.None);
-        Assert.DoesNotContain(WebSemanticsTests.Flatten(third.Roots), node => node.Ref == textbox.Ref);
+        Assert.DoesNotContain(WebSemanticsTests.Flatten(third.Roots.Select(SemanticNode.Of)), node =>
+            node.Ref == textbox.Ref
+        );
         var stale = await Assert.ThrowsAsync<EngineException>(() =>
             session.PerformAsync(textbox, new LocatorAction.Fill("gone"), CancellationToken.None)
         );
@@ -496,7 +504,9 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
         );
         var first = await session.ObserveAsync(CancellationToken.None);
         // The element ids are stamped in the page.
-        Assert.All(WebSemanticsTests.Flatten(first.Roots), node => Assert.Matches(@"^e\d+$", node.Ref));
+        Assert.All(WebSemanticsTests.Flatten(first.Roots.Select(SemanticNode.Of)), node =>
+            Assert.Matches(@"^e\d+$", node.Ref)
+        );
 
         // A new document stamps new numbers.
         await session.OpenAsync(site.Url, CancellationToken.None);
@@ -547,7 +557,7 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
             new WebEngineOptions { Headless = true }
         );
         var fields = WebSemanticsTests
-            .Flatten((await session.ObserveAsync(CancellationToken.None)).Roots)
+            .Flatten((await session.ObserveAsync(CancellationToken.None)).Roots.Select(SemanticNode.Of))
             .Where(node => node.Role == "textbox")
             .Select(node => node.Name);
         Assert.Equal(["Email", "First name"], fields);
@@ -590,7 +600,9 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
             site.Url + "closed-login",
             new WebEngineOptions { Headless = true }
         );
-        var nodes = WebSemanticsTests.Flatten((await session.ObserveAsync(CancellationToken.None)).Roots).ToList();
+        var nodes = WebSemanticsTests
+            .Flatten((await session.ObserveAsync(CancellationToken.None)).Roots.Select(SemanticNode.Of))
+            .ToList();
         var user = nodes.First(node => node.Role == "textbox" && node.Name == "User");
         var password = nodes.First(node => node.States.Secure);
         Assert.NotNull(user.Rect);

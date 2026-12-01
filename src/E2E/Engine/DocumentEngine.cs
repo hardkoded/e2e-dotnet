@@ -135,7 +135,7 @@ public sealed class DocumentEngine : IEngine
                 {
                     Route = Route,
                     Location = Route,
-                    Roots = roots,
+                    Roots = [.. roots.Select(EngineHandleAdapter.ToNode)],
                     Viewport = DocumentViewport,
                 }
             );

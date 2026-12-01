@@ -61,7 +61,11 @@ public sealed class LocatorActionOptionsTests
     )
     {
         var received = new List<LocatorAction>();
-        var observation = new Observation { Route = "/", Roots = [Box, Bin] };
+        var observation = new Observation
+        {
+            Route = "/",
+            Roots = [EngineHandleAdapter.ToNode(Box), EngineHandleAdapter.ToNode(Bin)],
+        };
         var screen = new Screen(
             _ =>
             {

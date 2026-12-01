@@ -176,12 +176,14 @@ internal sealed class ScreenEngine : IEngine
                 MaskedRegionCount = maskedRegionCount,
                 Roots =
                 [
-                    new SemanticNode
-                    {
-                        Ref = "root",
-                        Role = "document",
-                        Children = children,
-                    },
+                    EngineHandleAdapter.ToNode(
+                        new SemanticNode
+                        {
+                            Ref = "root",
+                            Role = "document",
+                            Children = children,
+                        }
+                    ),
                 ],
             };
         }

@@ -34,14 +34,7 @@ internal static class Reading
         string text,
         Redactor redactor,
         EngineNode? scope = null
-    ) =>
-        Innermost(
-            scope is null
-                ? [.. observation.Roots.Select(root => EngineHandleAdapter.ToNode(root, node => node.Ref))]
-                : scope.Children ?? [],
-            text,
-            redactor
-        );
+    ) => Innermost(scope is null ? [.. observation.Roots] : scope.Children ?? [], text, redactor);
 
     /// <summary>
     /// What a screen reads and where, for telling a page that moved from one that did not. Name and text both count: a

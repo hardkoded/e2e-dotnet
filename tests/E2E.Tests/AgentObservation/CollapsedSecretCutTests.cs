@@ -56,7 +56,7 @@ public sealed class CollapsedSecretCutTests
         Assert.Equal(ObservationLimits.Name, Cut(ObservationLimits.Name).Length);
         Assert.Equal(ObservationLimits.Text, Cut(ObservationLimits.Text).Length);
         var prepared = global::E2E.AgentObservation.PrepareObservation(
-            new Observation { Route = "/", Roots = [tree] },
+            new Observation { Route = "/", Roots = [EngineHandleAdapter.ToNode(tree)] },
             new PrepareObservationOptions { Redactor = redactor, MaxBytes = 16_384 }
         );
         var anchors = Anchors

@@ -111,7 +111,9 @@ public sealed class CoveredControl
                 )
                 {
                     var observation = await session.ObserveAsync(CancellationToken.None);
-                    var node = CheckPage.Flatten(observation.Roots).First(candidate => candidate.TestId == id);
+                    var node = CheckPage
+                        .Flatten(observation.Roots.Select(SemanticNode.Of))
+                        .First(candidate => candidate.TestId == id);
                     LocatorAction action = verb switch
                     {
                         "check" => new LocatorAction.Check(),

@@ -102,7 +102,10 @@ internal sealed class ScrollScreen
         }
 
         Screen = new Screen(
-            _ => Task.FromResult(new Observation { Route = "/", Roots = Current() }),
+            _ =>
+                Task.FromResult(
+                    new Observation { Route = "/", Roots = [.. (Current()).Select(n => EngineHandleAdapter.ToNode(n))] }
+                ),
             async (node, action, token) =>
             {
                 if (action is not LocatorAction.Swipe swipe)

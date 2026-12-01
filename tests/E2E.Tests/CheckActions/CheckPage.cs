@@ -55,7 +55,7 @@ internal static class CheckPage
     public static async Task<SemanticNode> FindAsync(IEngineSession session, string role, string name)
     {
         var observation = await session.ObserveAsync(CancellationToken.None);
-        return Flatten(observation.Roots).First(node => node.Role == role && node.Name == name);
+        return Flatten(observation.Roots.Select(SemanticNode.Of)).First(node => node.Role == role && node.Name == name);
     }
 
     public static async Task<T> EvaluateAsync<T>(IEngineSession session, string expression)

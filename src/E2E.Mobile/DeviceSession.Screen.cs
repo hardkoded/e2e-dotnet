@@ -239,7 +239,7 @@ public sealed partial class DeviceSession
                         raw.AppBundleId ?? raw.AppName ?? _appIdentity,
                         SnapshotProjection.ScreenTitle(projected)
                     ) ?? "",
-                    Roots = [SnapshotProjection.ScreenRoot(projected.Roots, viewport)],
+                    Roots = [EngineHandleAdapter.ToNode(SnapshotProjection.ScreenRoot(projected.Roots, viewport))],
                     Truncated = raw.Truncated || raw.Sparse,
                 }
             );

@@ -74,7 +74,8 @@ internal static class HungPageSupport
 
     public static SemanticNode Button(Observation observation, string name)
     {
-        return Flatten(observation.Roots).First(node => node.Role == "button" && node.Name == name);
+        return Flatten(observation.Roots.Select(SemanticNode.Of))
+            .First(node => node.Role == "button" && node.Name == name);
     }
 
     private static IEnumerable<SemanticNode> Flatten(IEnumerable<SemanticNode> nodes)

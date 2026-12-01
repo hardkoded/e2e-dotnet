@@ -60,7 +60,12 @@ internal sealed class TestLineHarness
         var seen = new Observation
         {
             Route = "/",
-            Roots = [new Fake("root", "document", "Page", Children: [.. live ?? screen]).ToNode()],
+            Roots =
+            [
+                EngineHandleAdapter.ToNode(
+                    new Fake("root", "document", "Page", Children: [.. live ?? screen]).ToNode()
+                ),
+            ],
         };
         Lines = new SessionTestLines(
             new TestLineOptions

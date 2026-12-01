@@ -86,16 +86,16 @@ public sealed class ObservationTests
 
         // The device's application node sits under a root the engine mints: same id every time, the viewport as its box.
         var root = Assert.Single(first.Roots);
-        Assert.Equal("root", root.Ref);
+        Assert.Equal("root", root.Ref.Id);
         Assert.Equal("screen", root.Role);
         Assert.Equal(new BoundingBox(0, 0, 390, 844), root.Rect);
-        Assert.Equal("application", Assert.Single(root.Children).Role);
+        Assert.Equal("application", Assert.Single(root.Children!).Role);
         JsonAssert.Args("""{"interactiveOnly":false}""", h.Fake.LastArgs("capture.snapshot"));
-        var about = Named(root, "About");
+        var about = Named(SemanticNode.Of(root), "About");
 
         var second = await session.ObserveAsync(CancellationToken.None);
         Assert.Equal(root.Ref, second.Roots[0].Ref);
-        Assert.NotEqual(about.Ref, Named(second.Roots[0], "About").Ref);
+        Assert.NotEqual(about.Ref, Named(SemanticNode.Of(second.Roots[0]), "About").Ref);
     }
 
     [Fact]
@@ -211,7 +211,7 @@ public sealed class ObservationTests
         var session = await OpenAttempt(h);
         var snapshot = await session.ObserveAsync(CancellationToken.None);
         Assert.Equal(2, calls);
-        Assert.Equal(11, Walk(snapshot.Roots[0]).Count());
+        Assert.Equal(11, Walk(SemanticNode.Of(snapshot.Roots[0])).Count());
         Assert.Equal([TimeSpan.FromMilliseconds(1200)], h.Delays);
     }
 
@@ -239,7 +239,7 @@ public sealed class ObservationTests
         });
         var sparse = await session.ObserveAsync(CancellationToken.None);
         Assert.Equal(3, calls);
-        Assert.Single(Walk(sparse.Roots[0]));
+        Assert.Single(Walk(SemanticNode.Of(sparse.Roots[0])));
         Assert.True(sparse.Truncated);
     }
 
@@ -286,7 +286,7 @@ public sealed class ObservationTests
         });
         var session = await OpenAttempt(h);
         var observation = await session.ObserveAsync(CancellationToken.None);
-        var secure = Walk(observation.Roots[0]).Count(node => node.States.Secure);
+        var secure = Walk(SemanticNode.Of(observation.Roots[0])).Count(node => node.States.Secure);
         Assert.True(secure > 0);
         Assert.Equal(secure, (await session.ScreenshotAsync(CancellationToken.None)).MaskedRegionCount);
     }
@@ -317,7 +317,7 @@ public sealed class ObservationTests
                 );
                 // No usable image was taken, so none was withheld, and the matcher waits for the next one.
                 Assert.Null(observation.Pixels);
-                Assert.Single(observation.Roots[0].Children);
+                Assert.Single(observation.Roots[0].Children!);
                 var withheld = await Assert.ThrowsAsync<EngineException>(() =>
                     session.ScreenshotArtifactAsync("password", TimeSpan.FromSeconds(30), CancellationToken.None)
                 );
@@ -410,7 +410,7 @@ public sealed class ObservationTests
         );
         var android = await session.ObserveAsync(new ObserveOptions { Pixels = true }, timeout, CancellationToken.None);
         Assert.Equal(1, android.Pixels!.MaskedRegionCount);
-        var password = Named(android.Roots[0], "Password");
+        var password = Named(SemanticNode.Of(android.Roots[0]), "Password");
         Assert.Equal("textbox", password.Role);
         Assert.True(password.States.Secure);
         Assert.Null(password.Value);
@@ -429,7 +429,7 @@ public sealed class ObservationTests
         );
         Assert.Null(unmaskable.Pixels);
         Assert.Equal(0, unmaskable.MaskedRegionCount);
-        Assert.Single(unmaskable.Roots[0].Children);
+        Assert.Single(unmaskable.Roots[0].Children!);
         // A snapshot without geometry keeps the viewport the session last learned.
         Assert.Equal(new TraceViewport(390, 844), unmaskable.Viewport);
 
@@ -445,7 +445,7 @@ public sealed class ObservationTests
         // No screenshot was taken, so none was withheld.
         Assert.Null(treeOnly.Pixels);
         Assert.Null(treeOnly.MaskedRegionCount);
-        Assert.NotEmpty(treeOnly.Roots[0].Children);
+        Assert.NotEmpty(treeOnly.Roots[0].Children!);
     }
 
     [Fact]
@@ -468,10 +468,10 @@ public sealed class ObservationTests
         var session = await OpenAttempt(free);
         var empty = await session.ObserveAsync(CancellationToken.None);
         var root = Assert.Single(empty.Roots);
-        Assert.Equal("root", root.Ref);
+        Assert.Equal("root", root.Ref.Id);
         Assert.Equal("screen", root.Role);
         Assert.Equal(new BoundingBox(0, 0, 390, 844), root.Rect);
-        Assert.Empty(root.Children);
+        Assert.Empty(root.Children ?? []);
         Assert.Equal("", empty.Route);
         Assert.False(empty.Truncated);
         await session.ObserveAsync(CancellationToken.None);

@@ -205,12 +205,14 @@ public sealed class DismissKeyboardTests
                         Viewport = new TraceViewport(400, 800),
                         Roots =
                         [
-                            new SemanticNode
-                            {
-                                Ref = "root",
-                                Rect = new BoundingBox(0, 0, 400, 800),
-                                Children = children,
-                            },
+                            EngineHandleAdapter.ToNode(
+                                new SemanticNode
+                                {
+                                    Ref = "root",
+                                    Rect = new BoundingBox(0, 0, 400, 800),
+                                    Children = children,
+                                }
+                            ),
                         ],
                     }
                 );

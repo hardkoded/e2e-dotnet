@@ -40,12 +40,14 @@ internal sealed class ScreenTreeFixture
             Route = "/",
             Roots =
             [
-                new SemanticNode
-                {
-                    Ref = "root",
-                    Role = "root",
-                    Children = [list, add],
-                },
+                EngineHandleAdapter.ToNode(
+                    new SemanticNode
+                    {
+                        Ref = "root",
+                        Role = "root",
+                        Children = [list, add],
+                    }
+                ),
             ],
         };
         Steps = new StepRecorder("attempt");

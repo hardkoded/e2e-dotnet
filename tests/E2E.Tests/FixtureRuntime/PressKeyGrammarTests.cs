@@ -135,7 +135,7 @@ public sealed class PressKeyGrammarTests
             public Task OpenAsync(string url, CancellationToken cancellationToken) => Task.CompletedTask;
 
             public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
-                Task.FromResult(new Observation { Route = "/", Roots = [Field] });
+                Task.FromResult(new Observation { Route = "/", Roots = [EngineHandleAdapter.ToNode(Field)] });
 
             public Task<IReadOnlyList<SemanticNode>> LocateAsync(
                 LocatorExpression expression,

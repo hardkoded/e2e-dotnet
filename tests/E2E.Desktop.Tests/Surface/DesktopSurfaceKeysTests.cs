@@ -301,7 +301,7 @@ public sealed class DesktopSurfaceKeysTests : SurfaceTestBase
             new LaunchOptions { Observe = false }
         );
         var observed = await surface.ObserveAsync(Operation(), null);
-        await surface.PerformAsync(observed.Roots[0].Children[1].Ref, new LocatorAction.Press("a"), Operation());
+        await surface.PerformAsync(observed.Roots[0].Children![1].Ref.Id, new LocatorAction.Press("a"), Operation());
         var press = LastPress(fake);
         Assert.Equal(("a", "w-mine"), (press.Combo, press.WindowId));
     }
@@ -317,7 +317,7 @@ public sealed class DesktopSurfaceKeysTests : SurfaceTestBase
         );
         var observed = await surface.ObserveAsync(Operation(), null);
         await Rejects(
-            surface.PerformAsync(observed.Roots[0].Children[1].Ref, new LocatorAction.Press("a"), Operation()),
+            surface.PerformAsync(observed.Roots[0].Children![1].Ref.Id, new LocatorAction.Press("a"), Operation()),
             "NOT_ACTIONABLE"
         );
         Assert.Empty(fake.Of("press"));
@@ -348,7 +348,7 @@ public sealed class DesktopSurfaceKeysTests : SurfaceTestBase
         );
         var observed = await surface.ObserveAsync(Operation(), null);
         await Rejects(
-            surface.PerformAsync(observed.Roots[0].Children[1].Ref, new LocatorAction.Press("a"), Operation()),
+            surface.PerformAsync(observed.Roots[0].Children![1].Ref.Id, new LocatorAction.Press("a"), Operation()),
             "NOT_ACTIONABLE"
         );
         Assert.Empty(fake.Of("press"));
@@ -371,7 +371,7 @@ public sealed class DesktopSurfaceKeysTests : SurfaceTestBase
         );
         var observed = await surface.ObserveAsync(Operation(), null);
         await Rejects(
-            surface.PerformAsync(observed.Roots[0].Children[1].Ref, new LocatorAction.Press("a"), Operation()),
+            surface.PerformAsync(observed.Roots[0].Children![1].Ref.Id, new LocatorAction.Press("a"), Operation()),
             "NOT_ACTIONABLE"
         );
         Assert.Empty(fake.Of("press"));
@@ -407,7 +407,7 @@ public sealed class DesktopSurfaceKeysTests : SurfaceTestBase
         );
         var observed = await surface.ObserveAsync(Operation(), null);
         await Rejects(
-            surface.PerformAsync(observed.Roots[0].Children[0].Ref, new LocatorAction.Press("a"), Operation()),
+            surface.PerformAsync(observed.Roots[0].Children![0].Ref.Id, new LocatorAction.Press("a"), Operation()),
             message: "read only in part"
         );
         Assert.Empty(fake.Of("press"));
@@ -487,7 +487,7 @@ public sealed class DesktopSurfaceKeysTests : SurfaceTestBase
         var before = await surface.ObserveAsync(Operation(), null);
         var located = (await surface.LocateAsync(TestId("note"), Operation()))[0];
         var after = await surface.ObserveAsync(Operation(), null);
-        Assert.Equal(before.Roots[0].Children[0].Children[0].Ref, after.Roots[0].Children[0].Children[0].Ref);
+        Assert.Equal(before.Roots[0].Children![0].Children![0].Ref, after.Roots[0].Children![0].Children![0].Ref);
         await surface.PerformAsync(located.Ref, new LocatorAction.Press("a"), Operation());
         var press = LastPress(fake);
         Assert.Equal(("a", "w-mine"), (press.Combo, press.WindowId));

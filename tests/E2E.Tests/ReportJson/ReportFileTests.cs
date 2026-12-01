@@ -744,20 +744,22 @@ public sealed class ReportFileTests : IDisposable
                     Route = "/",
                     Roots =
                     [
-                        new SemanticNode
-                        {
-                            Ref = "root",
-                            Role = "document",
-                            Children =
-                            [
-                                new SemanticNode
-                                {
-                                    Ref = "submit",
-                                    Role = "button",
-                                    Name = "Submit",
-                                },
-                            ],
-                        },
+                        EngineHandleAdapter.ToNode(
+                            new SemanticNode
+                            {
+                                Ref = "root",
+                                Role = "document",
+                                Children =
+                                [
+                                    new SemanticNode
+                                    {
+                                        Ref = "submit",
+                                        Role = "button",
+                                        Name = "Submit",
+                                    },
+                                ],
+                            }
+                        ),
                     ],
                 }
             );

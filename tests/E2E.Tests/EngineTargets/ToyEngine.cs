@@ -146,19 +146,23 @@ internal sealed class ToyEngine(ToyPrepare prepare = ToyPrepare.Ok) : IPreparabl
                     Route = "/",
                     Roots =
                     [
-                        new SemanticNode
-                        {
-                            Ref = "counter",
-                            Role = "status",
-                            Name = "count",
-                            Text = engine.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                        },
-                        new SemanticNode
-                        {
-                            Ref = "increment",
-                            Role = "button",
-                            Name = "Increment",
-                        },
+                        EngineHandleAdapter.ToNode(
+                            new SemanticNode
+                            {
+                                Ref = "counter",
+                                Role = "status",
+                                Name = "count",
+                                Text = engine.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                            }
+                        ),
+                        EngineHandleAdapter.ToNode(
+                            new SemanticNode
+                            {
+                                Ref = "increment",
+                                Role = "button",
+                                Name = "Increment",
+                            }
+                        ),
                     ],
                 }
             );

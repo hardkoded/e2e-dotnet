@@ -40,18 +40,22 @@ public sealed class LocatorEngineResolveRetryContractTests
                     Route = "/",
                     Roots =
                     [
-                        new SemanticNode
-                        {
-                            Ref = "node-1",
-                            Role = "button",
-                            Name = "Submit",
-                        },
-                        new SemanticNode
-                        {
-                            Ref = "node-2",
-                            Role = "button",
-                            Name = "Submit",
-                        },
+                        EngineHandleAdapter.ToNode(
+                            new SemanticNode
+                            {
+                                Ref = "node-1",
+                                Role = "button",
+                                Name = "Submit",
+                            }
+                        ),
+                        EngineHandleAdapter.ToNode(
+                            new SemanticNode
+                            {
+                                Ref = "node-2",
+                                Role = "button",
+                                Name = "Submit",
+                            }
+                        ),
                     ],
                 },
             () => observations++

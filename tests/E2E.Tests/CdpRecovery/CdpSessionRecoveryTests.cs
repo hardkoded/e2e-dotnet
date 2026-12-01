@@ -958,7 +958,7 @@ public sealed class CdpSessionRecoveryTests
     }
 
     private static SemanticNode Find(Observation observation, Func<SemanticNode, bool> predicate) =>
-        Flatten(observation.Roots).First(predicate);
+        Flatten(observation.Roots.Select(SemanticNode.Of)).First(predicate);
 
     private static IEnumerable<SemanticNode> Flatten(IEnumerable<SemanticNode> nodes)
     {

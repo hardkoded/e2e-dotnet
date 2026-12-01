@@ -18,7 +18,7 @@ public sealed class AFramesDocumentTests
             async session =>
             {
                 var observed = VisibilitySupport
-                    .Flatten((await session.ObserveAsync(CancellationToken.None)).Roots)
+                    .Flatten((await session.ObserveAsync(CancellationToken.None)).Roots.Select(SemanticNode.Of))
                     .First(candidate => candidate.Name == "Framed");
                 var box = await WebEngine
                     .SurfaceOf(session)!

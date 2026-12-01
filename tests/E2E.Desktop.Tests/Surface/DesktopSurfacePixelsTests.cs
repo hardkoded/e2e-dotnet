@@ -337,7 +337,7 @@ public sealed class DesktopSurfacePixelsTests : SurfaceTestBase
         var before = await surface.ObserveAsync(Operation(), null);
         await surface.ScreenshotAsync("shot", Operation());
         var after = await surface.ObserveAsync(Operation(), null);
-        Assert.Equal(before.Roots[0].Children[0].Ref, after.Roots[0].Children[0].Ref);
+        Assert.Equal(before.Roots[0].Children![0].Ref, after.Roots[0].Children![0].Ref);
     }
 
     [Fact]

@@ -216,12 +216,12 @@ public sealed class ThroughTheElementTargetTests
     private static async Task<SemanticNode> FindByTestIdAsync(IEngineSession session, string testId)
     {
         var observation = await session.ObserveAsync(CancellationToken.None);
-        return Flatten(observation.Roots).First(node => node.TestId == testId);
+        return Flatten(observation.Roots.Select(SemanticNode.Of)).First(node => node.TestId == testId);
     }
 
     private static async Task<SemanticNode> FindByNameAsync(IEngineSession session, string name)
     {
         var observation = await session.ObserveAsync(CancellationToken.None);
-        return Flatten(observation.Roots).First(node => node.Name == name);
+        return Flatten(observation.Roots.Select(SemanticNode.Of)).First(node => node.Name == name);
     }
 }
