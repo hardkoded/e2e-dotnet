@@ -86,7 +86,13 @@ public sealed class BrowserExpect
     internal Task WaitForUrlAsync(object expected, TimeSpan? timeout, CancellationToken cancellationToken)
     {
         var compiled = UrlGlob.UrlPattern(expected, _browser.BaseHref);
-        return UrlAsync(compiled.Label, null, timeout, compiled.Matches, cancellationToken);
+        return PollCoreAsync(
+            "browser.waitForURL",
+            "URL " + compiled.Label,
+            timeout,
+            ReadUrlSampleAsync(compiled.Matches),
+            cancellationToken
+        );
     }
 
     /// <summary>Waits for the title to equal <paramref name="expected"/> after whitespace normalization, or to match it.</summary>
@@ -200,14 +206,19 @@ public sealed class BrowserExpect
             "toHaveURL",
             "URL " + label + (ignoreCase == true ? " (ignoring case)" : ""),
             timeout,
-            async token =>
-            {
-                var url = await _browser.ReadUrlAsync(token).ConfigureAwait(false);
-                return (matches(url), "URL " + url);
-            },
+            ReadUrlSampleAsync(matches),
             cancellationToken
         );
     }
+
+    private Func<CancellationToken, Task<(bool? Holds, string Observed)>> ReadUrlSampleAsync(
+        Func<string, bool> matches
+    ) =>
+        async token =>
+        {
+            var url = await _browser.ReadUrlAsync(token).ConfigureAwait(false);
+            return (matches(url), "URL " + url);
+        };
 
     /// <summary>
     /// Polls until a read sees the condition hold, or, negated, not hold, as
@@ -224,12 +235,15 @@ public sealed class BrowserExpect
             StepKind.Assertion,
             "expect." + (_negated ? "not." : "") + matcher,
             "page",
-            () => PollCoreAsync(matcher, describeExpected, timeout, read, cancellationToken),
+            () => PollCoreAsync(CallName(matcher), describeExpected, timeout, read, cancellationToken),
             verifies: true
         );
 
+    private string CallName(string matcher) => "expect." + (_negated ? "not." : "") + matcher;
+
+    // `call` names the poll to its timeout and heads its failure (`expect.not.toHaveURL`, `browser.waitForURL`), as upstream's pollBrowser.
     private async Task PollCoreAsync(
-        string matcher,
+        string call,
         string describeExpected,
         TimeSpan? timeout,
         Func<CancellationToken, Task<(bool? Holds, string Observed)>> read,
@@ -238,13 +252,7 @@ public sealed class BrowserExpect
     {
         var token = _browser.Token(cancellationToken);
         var clock = TimeProvider.System;
-        var deadline = Time.StepDeadline(
-            timeout,
-            "expect." + (_negated ? "not." : "") + matcher,
-            _browser.AssertionTimeout,
-            _browser.BudgetDeadline,
-            clock
-        );
+        var deadline = Time.StepDeadline(timeout, call, _browser.AssertionTimeout, _browser.BudgetDeadline, clock);
         string? observed = null;
         try
         {
@@ -283,13 +291,13 @@ public sealed class BrowserExpect
                             {
                                 throw new EngineException(
                                     EngineErrorCodes.OperationTimeout,
-                                    "expect." + matcher + " read timed out",
+                                    call + " read timed out",
                                     retryable: false,
                                     ex
                                 );
                             }
                         },
-                        OnTimeout = cause => Failure(matcher, describeExpected, observed!, cause),
+                        OnTimeout = cause => Failure(call, describeExpected, observed!, cause),
                     }
                 )
                 .ConfigureAwait(false);
@@ -306,17 +314,10 @@ public sealed class BrowserExpect
         }
     }
 
-    private TestException Failure(string matcher, string describeExpected, string observed, Exception? cause = null)
+    private TestException Failure(string call, string describeExpected, string observed, Exception? cause = null)
     {
         var message =
-            "expect."
-            + (_negated ? "not." : "")
-            + matcher
-            + " failed\nexpected: "
-            + (_negated ? "not " : "")
-            + describeExpected
-            + "\nobserved: "
-            + observed;
+            call + " failed\nexpected: " + (_negated ? "not " : "") + describeExpected + "\nobserved: " + observed;
         return ErrorRedaction.Failure("ASSERTION_FAILED", message, cause, _browser.Redact);
     }
 }
