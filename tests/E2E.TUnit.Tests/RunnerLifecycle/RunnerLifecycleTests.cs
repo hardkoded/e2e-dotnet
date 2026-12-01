@@ -77,8 +77,14 @@ public sealed class RunnerLifecycleTests
             nameof(FixmeBesideFailureFixture.Beside_a_failure)
         );
         await Assert.That((string?)member["status"]).IsEqualTo("failed");
-        await AssertSkip(member["attempts"]![0]!["skip"]!, "fixme: not ready");
-        await Assert.That((string?)member["attempts"]![0]!["status"]).IsEqualTo("failed");
+        var attempt = member["attempts"]![0]!;
+        // A body that failed before it reached Fixme() has no skip: say what it failed with, not a null reference in AssertSkip.
+        await Assert
+            .That(attempt["skip"])
+            .IsNotNull()
+            .Because("the body failed before it marked itself fixme: " + attempt["error"]?.ToJsonString());
+        await AssertSkip(attempt["skip"]!, "fixme: not ready");
+        await Assert.That((string?)attempt["status"]).IsEqualTo("failed");
     }
 
     private static async Task AssertSkip(JsonNode skip, string reason)
