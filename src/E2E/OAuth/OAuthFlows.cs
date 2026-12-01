@@ -180,23 +180,27 @@ internal static class TokenEndpoint
             return (status + " " + response.ReasonPhrase).Trim();
         }
 
+        JsonObject? json;
         try
         {
-            if (JsonNode.Parse(text) is JsonObject json)
-            {
-                var detail = Text(json, "error_description")
-                    ?? (json["error"] is JsonObject error ? Text(error, "message") : null)
-                    ?? Text(json, "message")
-                    ?? Text(json, "error");
-                if (detail is not null)
-                {
-                    return status + ": " + Secrecy.RedactError(detail);
-                }
-            }
+            json = JsonNode.Parse(text) as JsonObject;
         }
         catch (JsonException)
         {
-            // Not JSON.
+            // Not JSON: the body is quoted below.
+            json = null;
+        }
+
+        if (json is not null)
+        {
+            var detail = Text(json, "error_description")
+                ?? (json["error"] is JsonObject error ? Text(error, "message") : null)
+                ?? Text(json, "message")
+                ?? Text(json, "error");
+            if (detail is not null)
+            {
+                return status + ": " + Secrecy.RedactError(detail);
+            }
         }
 
         return status + ": " + Excerpt(text);
