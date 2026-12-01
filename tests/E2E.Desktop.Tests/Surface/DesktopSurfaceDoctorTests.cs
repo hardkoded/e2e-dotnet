@@ -87,10 +87,7 @@ public sealed class DesktopSurfaceDoctorTests : SurfaceTestBase
                 ("Built.app", Named),
                 ("Partial.app", Named),
                 ("Copied.app", Named),
-                (
-                    "Unnamed.app",
-                    "<key>CFBundleIdentifier</key><string>dev.e2e.unnamed</string>"
-                ),
+                ("Unnamed.app", "<key>CFBundleIdentifier</key><string>dev.e2e.unnamed</string>"),
             }
         )
         {
