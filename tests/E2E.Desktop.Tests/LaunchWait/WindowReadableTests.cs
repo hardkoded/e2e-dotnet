@@ -1,0 +1,361 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using E2E.Engine;
+using Wait = E2E.Desktop.LaunchWait;
+
+namespace E2E.Desktop.Tests.LaunchWait;
+
+/// <summary>
+/// Ported from <c>describe('windowReadable')</c> in upstream's <c>packages/desktop/tests/unit/launch-wait.test.ts</c>. The launch wait on a scripted
+/// app whose reads take a set time, on a fake clock: a read the budget cuts off answers <c>OPERATION_TIMEOUT</c>, as the driver's call does, so the
+/// wait's last read can be placed a sliver before the deadline every run.
+/// </summary>
+public sealed class WindowReadableTests
+{
+    private const string Subject = "SpikeForm launched, but its window cannot be read through accessibility";
+
+    [Fact]
+    public async Task Reports_an_unreadable_window_the_same_way_when_the_last_read_starts_with_a_sliver_of_the_wait_left()
+    {
+        // Reads of 130 ms with the 100 ms poll start the last one 110 ms before the deadline: too little for the read it starts.
+        var (app, starts) = FakeApp([new(130, Unreadable())]);
+        var outcome = await WaitFor(app);
+        AssertEngine(
+            outcome,
+            "ENGINE_FAILURE",
+            $"{Subject}: the last read listed 1 window, 1 unreadable. The window may be off screen"
+        );
+        // The last read got the slowest finished read's time past the deadline, not the sliver that was left.
+        Assert.Equal(240, starts[^1].BudgetMs);
+    }
+
+    [Fact]
+    public async Task Still_says_a_read_ran_out_of_time_when_a_read_is_slower_than_every_read_before_it()
+    {
+        var (app, _) = FakeApp([new(50, Unreadable()), new(60_000, Unreadable())]);
+        var outcome = await WaitFor(app);
+        AssertEngine(
+            outcome,
+            "ENGINE_FAILURE",
+            $"{Subject} (a read ran out of time): the last read that finished listed 1 window, 1 unreadable. The window may be off screen"
+        );
+    }
+
+    [Fact]
+    public async Task Says_no_read_finished_when_the_only_read_of_the_wait_is_cut_off()
+    {
+        var (app, _) = FakeApp([new(60_000, Unreadable())]);
+        var outcome = await WaitFor(app);
+        AssertEngine(
+            outcome,
+            "ENGINE_FAILURE",
+            $"{Subject} (a read ran out of time): no read of its windows finished. The window may be off screen"
+        );
+    }
+
+    [Fact]
+    public async Task Opens_when_the_window_becomes_readable_in_the_last_read_the_wait_starts()
+    {
+        var reads = Enumerable
+            .Repeat(new ScriptedRead(130, Unreadable()), 43)
+            .Append(new ScriptedRead(130, Readable()))
+            .ToList();
+        var (app, _) = FakeApp(reads);
+        Assert.Null(await WaitFor(app));
+    }
+
+    [Fact]
+    public async Task Keeps_an_open_that_runs_out_of_its_own_budget_a_timeout_and_gives_no_read_more_than_the_operation_has_left()
+    {
+        var (app, starts) = FakeApp([new(130, Unreadable())]);
+        var outcome = await WaitFor(app, 1_500);
+        AssertEngine(
+            outcome,
+            "OPERATION_TIMEOUT",
+            "SpikeForm launched, but the open ran out of time before its window could be read"
+        );
+        foreach (var start in starts)
+        {
+            Assert.True(start.BudgetMs <= 1_500 - start.OffsetMs);
+        }
+    }
+
+    [Fact]
+    public async Task Reports_the_same_failure_when_a_10_s_operation_ends_during_the_last_read()
+    {
+        // A 10 s operation caps the last read at the wait's own deadline: it starts 110 ms before it with 110 ms, less than the slowest finished read, so the operation's deadline cuts it off. The wait still ran its full 10 s, so the failure is the unreadable window the finished reads listed, not a timeout.
+        var (app, starts) = FakeApp([new(130, Unreadable())]);
+        var outcome = await WaitFor(app, 10_000);
+        AssertEngine(
+            outcome,
+            "ENGINE_FAILURE",
+            $"{Subject}: the last read listed 1 window, 1 unreadable. The window may be off screen"
+        );
+        // The operation's deadline, not the slowest read past the wait's deadline, bounded the last read.
+        Assert.Equal(110, starts[^1].BudgetMs);
+    }
+
+    [Fact]
+    public async Task Still_says_a_background_app_opened_no_window_when_its_reads_list_none()
+    {
+        var (app, _) = FakeApp([new(130, ListedNone())]);
+        var outcome = await WaitFor(app);
+        var error = Assert.IsType<EngineException>(outcome);
+        Assert.Equal("ENGINE_FAILURE", error.Code);
+        Assert.Matches(@"opened no window.*desktop\(\{ physicalInput: true \}\)", error.Message);
+    }
+
+    [Fact]
+    public async Task Reports_the_same_failure_when_the_last_read_hangs_after_starting_with_less_than_the_slowest_read_left()
+    {
+        // Steady 130 ms reads give the last one a 240 ms budget, and it starts 110 ms before the deadline: less than the slowest finished read, so core's ReadWindow calls a timeout there the wait ending, not a slow app.
+        var reads = Enumerable
+            .Repeat(new ScriptedRead(130, Unreadable()), 43)
+            .Append(new ScriptedRead(60_000, Unreadable()))
+            .ToList();
+        var (app, starts) = FakeApp(reads);
+        var outcome = await WaitFor(app);
+        AssertEngine(
+            outcome,
+            "ENGINE_FAILURE",
+            $"{Subject}: the last read listed 1 window, 1 unreadable. The window may be off screen"
+        );
+        Assert.Equal(240, starts[^1].BudgetMs);
+    }
+
+    [Fact]
+    public async Task Does_not_count_a_read_that_failed_retryably_toward_the_slowest_finished_read()
+    {
+        // A read that throws inside the read itself never finished, so as in core's waits its time does not set the slowest read: the last one gets only what is left of the wait, and a timeout there is a slow read.
+        var stale = new EngineException(
+            "NODE_STALE",
+            "snapshot: the window was replaced while it was read",
+            retryable: true,
+            new DriverFailure(new DriverError("STALE_REF", "the window was replaced while it was read"))
+        );
+        var (app, starts) = FakeApp([new(130, stale)]);
+        var outcome = await WaitFor(app);
+        AssertEngine(
+            outcome,
+            "ENGINE_FAILURE",
+            $"{Subject} (a read ran out of time): the last read that finished failed with STALE_REF (the window was replaced while it was read). The window may be off screen"
+        );
+        Assert.Equal(110, starts[^1].BudgetMs);
+    }
+
+    [Fact]
+    public async Task Reports_the_same_failure_when_the_last_read_hangs_after_starting_with_less_than_one_poll_tick_left()
+    {
+        // Fast 20 ms reads with the 100 ms poll start the last one 40 ms before the deadline: more than the slowest finished read, less than one poll tick, so a timeout there is the wait ending.
+        var reads = Enumerable
+            .Repeat(new ScriptedRead(20, Unreadable()), 83)
+            .Append(new ScriptedRead(60_000, Unreadable()))
+            .ToList();
+        var (app, starts) = FakeApp(reads);
+        var outcome = await WaitFor(app);
+        AssertEngine(
+            outcome,
+            "ENGINE_FAILURE",
+            $"{Subject}: the last read listed 1 window, 1 unreadable. The window may be off screen"
+        );
+        Assert.Equal(60, starts[^1].BudgetMs);
+    }
+
+    [Fact]
+    public async Task Still_says_a_read_ran_out_of_time_when_no_read_finished_before_the_last_one_was_cut_off()
+    {
+        // Reads that fail retryably without answering leave no finished read to report: a timeout on the last one, starting 40 ms before the deadline, is not the wait ending on a read before it.
+        var stale = new EngineException(
+            "NODE_STALE",
+            "snapshot: the window was replaced while it was read",
+            retryable: true,
+            new InvalidOperationException("no window could be read")
+        );
+        var reads = Enumerable
+            .Repeat(new ScriptedRead(20, stale), 83)
+            .Append(new ScriptedRead(60_000, Unreadable()))
+            .ToList();
+        var (app, starts) = FakeApp(reads);
+        var outcome = await WaitFor(app);
+        AssertEngine(
+            outcome,
+            "ENGINE_FAILURE",
+            $"{Subject} (a read ran out of time): no read of its windows finished. The window may be off screen"
+        );
+        Assert.Equal(40, starts[^1].BudgetMs);
+    }
+
+    [Fact]
+    public async Task Keeps_the_failure_a_read_answered_with_when_the_driver_reports_the_read_timed_out()
+    {
+        var answered = new EngineException(
+            "OPERATION_TIMEOUT",
+            "list windows: TIMEOUT from the fake",
+            retryable: false,
+            new DriverFailure(new DriverError("TIMEOUT", "TIMEOUT from the fake"))
+        );
+        var (app, _) = FakeApp([new(10, answered)]);
+        var outcome = await WaitFor(app);
+        AssertEngine(
+            outcome,
+            "ENGINE_FAILURE",
+            $"{Subject} (a read ran out of time): the last read failed with TIMEOUT (TIMEOUT from the fake). The window may be off screen"
+        );
+    }
+
+    private static void AssertEngine(Exception? outcome, string code, string message)
+    {
+        var error = Assert.IsType<EngineException>(outcome);
+        Assert.Equal(code, error.Code);
+        Assert.Equal(message, error.Message);
+    }
+
+    /// <summary>A screen of a window that could be read.</summary>
+    private static ProjectedScreen Screen() =>
+        new()
+        {
+            Root = new SemanticNode { Ref = "root", Role = "window" },
+            Bindings = new Dictionary<string, NodeBinding>(),
+            BindingOrder = [],
+            Window = new Rect(0, 0, 800, 600),
+            ViewportWidth = 800,
+            ViewportHeight = 600,
+            SecureRects = [],
+        };
+
+    /// <summary>A read that listed one window accessibility cannot read.</summary>
+    private static WindowsRead Unreadable() =>
+        new(
+            [
+                new RawWindow
+                {
+                    Id = "w-mine",
+                    Pid = 1,
+                    Accessible = false,
+                },
+            ],
+            1,
+            []
+        );
+
+    /// <summary>A read that listed no window.</summary>
+    private static WindowsRead ListedNone() => new([], 0, []);
+
+    /// <summary>A read that listed one window and read it.</summary>
+    private static WindowsRead Readable() => new([new RawWindow { Id = "w-mine", Pid = 1 }], 1, [], Screen());
+
+    /// <summary>A launched app on scripted reads, recording the budget of each read the wait starts.</summary>
+    private static (FakeLaunchedApp App, List<ReadStart> Starts) FakeApp(IReadOnlyList<ScriptedRead> reads)
+    {
+        var app = new FakeLaunchedApp(reads);
+        return (app, app.Starts);
+    }
+
+    /// <summary>Runs the launch wait on the fake clock: null when it opens, else the error it threw.</summary>
+    private static async Task<Exception?> WaitFor(FakeLaunchedApp app, int timeoutMs = 15_000)
+    {
+        using var source = new CancellationTokenSource();
+        // The operation's budget counts down on the real clock: compile the wait first, so no millisecond passes between its start and the first read of that budget.
+        var (warm, _) = FakeApp([new(0, Readable())]);
+        await Wait.WindowReadableAsync(
+            new DesktopOperation(OperationOrigin.Test, 1_000, source.Token),
+            warm,
+            warm.Clock
+        );
+        var operation = new DesktopOperation(OperationOrigin.Test, timeoutMs, source.Token);
+        var settled = Settle(Wait.WindowReadableAsync(operation, app, app.Clock));
+        await app.Clock.RunAllAsync(settled);
+        return await settled;
+    }
+
+    private static async Task<Exception?> Settle(Task wait)
+    {
+        try
+        {
+            await wait.ConfigureAwait(false);
+            return null;
+        }
+        catch (Exception cause)
+        {
+            return cause;
+        }
+    }
+
+    /// <summary>One scripted read: how long it takes, and what it answers (or throws). The last one repeats.</summary>
+    private sealed record ScriptedRead(int DurationMs, object Answer);
+
+    /// <summary>The budget and start of one read the wait made, from the wait's first read.</summary>
+    private sealed record ReadStart(int BudgetMs, int OffsetMs);
+
+    private sealed class FakeLaunchedApp(IReadOnlyList<ScriptedRead> reads) : ILaunchedApp
+    {
+        private DateTimeOffset? _firstAt;
+        private int _index;
+
+        public ManualClock Clock { get; } = new();
+
+        public List<ReadStart> Starts { get; } = [];
+
+        public string App => "SpikeForm";
+
+        public bool Foreground => false;
+
+        public async Task<WindowsRead> ReadAsync(TimeSpan timeout)
+        {
+            var budgetMs = (int)timeout.TotalMilliseconds;
+            var now = Clock.GetUtcNow();
+            _firstAt ??= now;
+            Starts.Add(new ReadStart(budgetMs, (int)(now - _firstAt.Value).TotalMilliseconds));
+            var scripted = reads[Math.Min(_index, reads.Count - 1)];
+            _index++;
+            // Nothing is sent once the budget is spent, as the surface's driver call refuses it.
+            if (budgetMs <= 0)
+            {
+                throw new EngineException(
+                    "OPERATION_TIMEOUT",
+                    "list windows: the operation's budget ran out before it was sent",
+                    retryable: false
+                );
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(Math.Min(scripted.DurationMs, budgetMs)), Clock);
+            // A read still running when its budget runs out is cut off, as the driver's call cuts it.
+            if (scripted.DurationMs > budgetMs)
+            {
+                throw new EngineException("OPERATION_TIMEOUT", "list windows timed out", retryable: false);
+            }
+
+            return scripted.Answer switch
+            {
+                Exception error => throw error,
+                WindowsRead read => read,
+                _ => throw new InvalidOperationException("a scripted read answers a read or an error"),
+            };
+        }
+
+        public ProjectedScreen? Readable(WindowsRead read)
+        {
+            if (read.Screen is not null)
+            {
+                return read.Screen;
+            }
+
+            if (read.Candidates == 0)
+            {
+                return null;
+            }
+
+            throw new EngineException(
+                "NODE_STALE",
+                "no window of SpikeForm could be read through accessibility, or each closed while it was read",
+                retryable: true
+            );
+        }
+
+        public Task<bool> ExitedAsync() => Task.FromResult(false);
+
+        public bool? ScreenLocked() => false;
+    }
+}

@@ -60,9 +60,6 @@ internal sealed partial class DesktopSurface
     /// <summary>How often it looks.</summary>
     private const int LateAppPollMs = 100;
 
-    /// <summary>How long a launch waits for its process, and then for the app's window to become readable, before it reports why it did not.</summary>
-    private const int LaunchReadyMs = 10_000;
-
     /// <summary>The cause of an input that was never sent, because the operation's budget ran out first.</summary>
     private static readonly Exception NotSent = new InvalidOperationException(
         "the operation ran out of budget before anything was sent"
@@ -72,7 +69,7 @@ internal sealed partial class DesktopSurface
     private static readonly Exception Unreadable = new InvalidOperationException("no window of the app could be read");
 
     /// <summary>The cause of a read of an app that quit since it launched.</summary>
-    private static readonly Exception Quit = new InvalidOperationException("the app quit");
+    private static readonly Exception Quit = LaunchWait.Quit;
 
     /// <summary>The cause of a screenshot withheld because its secure fields could not be shown masked, which the harness reads as masking it could not prove.</summary>
     private static readonly Exception Unmasked = new InvalidOperationException(
@@ -472,7 +469,7 @@ internal sealed partial class DesktopSurface
                     // In the background unless `physicalInput` or the run's `--headed`: otherwise the app takes the keyboard from whoever is at the Mac.
                     Activate = _foreground,
                     TimeoutMs = operation.TimeoutMs,
-                    ClaimMs = LaunchReadyMs,
+                    ClaimMs = LaunchWait.LaunchReadyMs,
                     InputId = inputId,
                 }
             );
@@ -511,7 +508,9 @@ internal sealed partial class DesktopSurface
         // The process and when it started, so a later run can quit it, and never a later process given the same id.
         await WriteRecordAsync(new LaunchRecord(token, launched.Pid, _started)).ConfigureAwait(false);
         Forget();
-        await WindowReadableAsync(operation).ConfigureAwait(false);
+        await LaunchWait
+            .WindowReadableAsync(operation, new LaunchedSurface(this, operation, _appName ?? target.Label))
+            .ConfigureAwait(false);
     }
 
     private static async Task<LaunchOutcome> SettleLaunchAsync(Task<Envelope<Launched>> started)
@@ -601,148 +600,37 @@ internal sealed partial class DesktopSurface
         File.Move($"{file}.partial", file, overwrite: true);
     }
 
-    /// <summary>
-    /// Waits until the launched app's window can be read: a window exists soon after the launch, but its accessibility element can arrive a moment
-    /// later, and an observation then would show the agent an empty screen. A window that stays unreadable for <c>LAUNCH_READY_MS</c> fails the open:
-    /// every later step would only time out on an empty screen. Any other failure of a read is reported as it is. An app in the background is never
-    /// brought forward: one that opens no window there (a document-based app opens its first one only when it comes forward) fails the open, and
-    /// needs <c>physicalInput</c>.
-    /// </summary>
-    private async Task WindowReadableAsync(DesktopOperation operation)
+    /// <summary>What the launch wait asks of this surface. Upstream passes an object literal to <c>windowReadable</c>; .NET-only adapter for <see cref="ILaunchedApp"/>.</summary>
+    private sealed class LaunchedSurface(DesktopSurface surface, DesktopOperation operation, string app) : ILaunchedApp
     {
-        var budgetBound = operation.TimeoutMs < LaunchReadyMs;
-        var deadline = LaunchOwnership.Now() + Math.Min(operation.TimeoutMs, LaunchReadyMs);
-        var sawWindow = false;
-        // Whether a read finished and listed no window of the app: only that shows it opened none. A read that ran out of time saw nothing.
-        var listedNone = false;
-        var timedOut = false;
-        while (LaunchOwnership.Now() < deadline)
-        {
-            if (operation.Signal.IsCancellationRequested)
-            {
-                throw new EngineException(
-                    "CANCELLED",
-                    $"opening {_appName ?? "the app"} was cancelled",
-                    retryable: false
-                );
-            }
+        public string App { get; } = app;
 
-            ProjectedScreen? screen = null;
-            var read = false;
-            try
-            {
-                // Each read gets what is left of the readiness wait, not of the whole operation, shared by its calls.
-                screen = await CaptureAsync(
-                        new DesktopOperation(
-                            operation.Origin,
-                            (int)Math.Max(deadline - LaunchOwnership.Now(), 0),
-                            operation.Signal
-                        )
-                    )
-                    .ConfigureAwait(false);
-                read = true;
-            }
-            catch (EngineException cause)
-            {
-                // The last read ran out of budget: the window never became readable in time.
-                if (cause.Code == "OPERATION_TIMEOUT")
-                {
-                    timedOut = true;
-                    break;
-                }
+        public bool Foreground => surface._foreground;
 
-                // A window not readable yet, or one replaced while it was read, is what this wait looks at below; so is an app that quit.
-                var stale = cause.Code == "NODE_STALE" && cause.Retryable;
-                if (!(stale || ReferenceEquals(cause.InnerException, Quit)))
-                {
-                    throw;
-                }
-
-                if (stale)
-                {
-                    sawWindow = true;
-                }
-            }
-
-            // A window whose root the app did not answer for is there but not readable yet, which is what this wait is for.
-            if (screen is not null && !screen.RootUnread)
-            {
-                return;
-            }
-
-            if (screen is not null)
-            {
-                sawWindow = true;
-            }
-            else if (read)
-            {
-                listedNone = true;
-            }
-
-            // An app that quit (or crashed) on its own never shows a window.
-            if (_pid is { } pid && !await RunningAsync(pid).ConfigureAwait(false))
-            {
-                Forget();
-                DropProcess();
-                throw new EngineException(
-                    "ENGINE_FAILURE",
-                    $"{_appName ?? "the app"} quit right after it launched, before it showed a window",
-                    retryable: false
-                );
-            }
-
-            await LaunchOwnership
-                .SleepAsync(
-                    (int)Math.Min(LaunchOwnership.LaunchPollMs, Math.Max(deadline - LaunchOwnership.Now(), 0)),
+        public Task<WindowsRead> ReadAsync(TimeSpan timeout) =>
+            surface.ReadWindowsAsync(
+                new DesktopOperation(
+                    operation.Origin,
+                    (int)Math.Min(Math.Ceiling(timeout.TotalMilliseconds), int.MaxValue),
                     operation.Signal
                 )
-                .ConfigureAwait(false);
-        }
-
-        // The open's own budget ran out first: that is a timeout, not a window that cannot be read.
-        if (budgetBound)
-        {
-            throw new EngineException(
-                "OPERATION_TIMEOUT",
-                $"{_appName ?? "the app"} launched, but the open ran out of time before its window could be read",
-                retryable: false
             );
-        }
 
-        // A locked screen hides every window from accessibility: neither read tells it from an app with no window, so macOS is asked.
-        if (RequireDriver().ScreenLocked() == true)
+        public ProjectedScreen? Readable(WindowsRead read) => surface.Readable(read);
+
+        public async Task<bool> ExitedAsync()
         {
-            throw new EngineException(
-                "ENGINE_FAILURE",
-                $"{_appName ?? "the app"} launched, but the Mac's screen is locked, so no window can be read through accessibility; unlock it and run again",
-                retryable: false
-            );
+            if (surface._pid is not { } pid || await surface.RunningAsync(pid).ConfigureAwait(false))
+            {
+                return false;
+            }
+
+            surface.Forget();
+            surface.DropProcess();
+            return true;
         }
 
-        if (!sawWindow && listedNone && !_foreground)
-        {
-            throw new EngineException(
-                "ENGINE_FAILURE",
-                $"{_appName ?? "the app"} launched in the background and opened no window. Some apps, such as document-based ones, show a window only once they come forward; run with --headed for them, or set desktop({{ physicalInput: true }})",
-                retryable: false
-            );
-        }
-
-        // In the foreground there is no background to blame: the app listed no window at all.
-        if (!sawWindow && listedNone)
-        {
-            throw new EngineException(
-                "ENGINE_FAILURE",
-                $"{_appName ?? "the app"} launched, but listed no window within {LaunchReadyMs / 1000} s: it may open none (a menu-bar app) or take longer to show its first window",
-                retryable: false
-            );
-        }
-
-        throw new EngineException(
-            "ENGINE_FAILURE",
-            $"{_appName ?? "the app"} launched, but its window cannot be read through accessibility{(timedOut ? " (a read ran out of time)" : "")}. The window may be off screen",
-            retryable: false
-        );
+        public bool? ScreenLocked() => surface.RequireDriver().ScreenLocked();
     }
 
     /// <summary>The windows of the app the engine launched, for the <c>desktop</c> fixture; none while it is not running. Upstream's <c>windows</c>.</summary>

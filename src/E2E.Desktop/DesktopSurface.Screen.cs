@@ -87,6 +87,49 @@ internal sealed partial class DesktopSurface
         string? windowId = null,
         bool forMask = false,
         bool whole = false
+    ) => Readable(await ReadWindowsAsync(operation, windowId, forMask, whole).ConfigureAwait(false));
+
+    /// <summary>The screen of a read, as <c>CaptureAsync</c> answers; throws the retryable <c>NODE_STALE</c> of a read that found windows and could read none. Upstream's <c>readable</c>.</summary>
+    private ProjectedScreen? Readable(WindowsRead read)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        if (read.Screen is not null)
+        {
+            return read.Screen;
+        }
+
+        // Only a dialog macOS put over the app is open: no screen of the app's own, and no empty one either.
+        if (read.Candidates == 0 && read.Windows.Any(window => window.System == true))
+        {
+            throw new EngineException(
+                "NODE_STALE",
+                $"only a system dialog is over {_appName ?? "the app"}; reading again (activate() on its window from desktop.windows() reads the dialog itself)",
+                retryable: true,
+                Unreadable
+            );
+        }
+
+        if (read.Candidates == 0)
+        {
+            return null;
+        }
+
+        // A locked screen still lists the app's windows, none of them readable: say so rather than that each closed.
+        UnlessLocked();
+        throw new EngineException(
+            "NODE_STALE",
+            $"no window of {_appName ?? "the app"} could be read through accessibility, or each closed while it was read",
+            retryable: true,
+            Unreadable
+        );
+    }
+
+    /// <summary>One read for <c>CaptureAsync</c>: the app's windows, and the first of those asked for that accessibility can read. Upstream's <c>readWindows</c>.</summary>
+    private async Task<WindowsRead> ReadWindowsAsync(
+        DesktopOperation operation,
+        string? windowId = null,
+        bool forMask = false,
+        bool whole = false
     )
     {
         var windows = await OwnWindowsAsync(operation, strict: true).ConfigureAwait(false);
@@ -108,17 +151,8 @@ internal sealed partial class DesktopSurface
         }
 
         var candidates = target is null ? ByPreference(windows) : [.. windows.Where(window => window.Id == target)];
-        // Only a dialog macOS put over the app is open: no screen of the app's own, and no empty one either.
-        if (candidates.Count == 0 && windows.Any(window => window.System == true))
-        {
-            throw new EngineException(
-                "NODE_STALE",
-                $"only a system dialog is over {_appName ?? "the app"}; reading again (activate() on its window from desktop.windows() reads the dialog itself)",
-                retryable: true,
-                Unreadable
-            );
-        }
-
+        var read = new WindowsRead(windows, candidates.Count, []);
+        var failures = new List<DriverFailure>();
         var pid = _pid;
         foreach (var window in candidates)
         {
@@ -148,18 +182,26 @@ internal sealed partial class DesktopSurface
                 {
                     var projected = ProjectWindow(raw, window.Minimized == true, interactive);
                     var sheet = SheetKey(window);
-                    return sheet is null ? projected : projected with { Sheet = sheet };
+                    return read with
+                    {
+                        Failures = failures,
+                        Screen = sheet is null ? projected : projected with { Sheet = sheet },
+                    };
                 }
 
                 var scratch = 0;
-                return DesktopNodes.ProjectSnapshot(raw, _ =>
-                    "mask" + (++scratch).ToString(System.Globalization.CultureInfo.InvariantCulture)
-                );
+                return read with
+                {
+                    Failures = failures,
+                    Screen = DesktopNodes.ProjectSnapshot(raw, _ =>
+                        "mask" + (++scratch).ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    ),
+                };
             }
             catch (DriverFailure cause) when (NoWindowCodes.Contains(cause.Code))
             {
                 // A panel accessibility cannot read, or a window that just closed: try the next one.
-                continue;
+                failures.Add(cause);
             }
             catch (Exception cause) when (cause is not OperationCanceledException)
             {
@@ -167,19 +209,10 @@ internal sealed partial class DesktopSurface
             }
         }
 
-        if (candidates.Count == 0)
+        return read with
         {
-            return null;
-        }
-
-        // A locked screen still lists the app's windows, none of them readable: say so rather than that each closed.
-        UnlessLocked();
-        throw new EngineException(
-            "NODE_STALE",
-            $"no window of {_appName ?? "the app"} could be read through accessibility, or each closed while it was read",
-            retryable: true,
-            Unreadable
-        );
+            Failures = failures,
+        };
     }
 
     /// <summary>

@@ -206,7 +206,7 @@ public sealed class DesktopSurfaceTheLaunchWaitTests : SurfaceTestBase
     }
 
     [Fact]
-    public async Task Gives_each_read_of_the_launch_wait_what_is_left_of_that_wait_not_of_the_whole_open()
+    public async Task Gives_the_launch_waits_reads_the_waits_time_not_the_whole_opens()
     {
         var (_, fake, _) = await Launched([], new LaunchOptions { OpenTimeoutMs = 60_000, Observe = false });
         Assert.True(Last<SnapshotRequest>(fake, "snapshot")!.TimeoutMs <= 10_000);
