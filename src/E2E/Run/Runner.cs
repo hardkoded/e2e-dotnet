@@ -49,7 +49,42 @@ internal sealed record InMemoryTest(string Title, Func<E2ESession, Task> Body)
 /// A describe block's suite hooks (<c>beforeAll</c> and <c>afterAll</c>), as the in-memory run reads them. A scope is entered before the first test that sits in it and left once
 /// the last has run, or as soon as a test fails: the suite instance is then discarded and the next test enters it again (upstream's <c>RealmManager.enterScopes</c>, <c>leaveFinished</c> and <c>leave</c>, <c>run/realm.ts</c>).
 /// </summary>
-internal sealed record InMemoryScope(IReadOnlyList<SuiteHook> BeforeAll, IReadOnlyList<SuiteHook> AfterAll);
+/// <param name="BeforeAll">The scope's <c>beforeAll</c> hooks, in declaration order.</param>
+/// <param name="AfterAll">The scope's <c>afterAll</c> hooks, in declaration order.</param>
+/// <param name="Title">The describe's title, which names the scope in a hook failure (<c>groupTitles</c>); null for the file's own scope.</param>
+internal sealed record InMemoryScope(
+    IReadOnlyList<SuiteHook> BeforeAll,
+    IReadOnlyList<SuiteHook> AfterAll,
+    string? Title = null
+);
+
+/// <summary>The attempt a pass of suite hooks runs in, over a session of its own (.NET-only: the port's host builds the attempt from its session).</summary>
+internal sealed class InMemorySuiteSession(E2ESession session, BuiltInReader builtIns) : ISuiteAttemptSession
+{
+    public BuiltInReader BuiltIns => builtIns;
+
+    public CancellationTokenSource Enter(CancellationToken interrupt) =>
+        CancellationTokenSource.CreateLinkedTokenSource(interrupt, session.TimeoutSignal);
+
+    public void Own(string owner) => session.Scope.Steps.Owner = owner;
+
+    public Exception? AbandonRunning() => session.Scope.Steps.AbandonRunning();
+
+    public Task SettleAbandonedAsync() => session.Scope.Steps.SettleAbandonedAsync();
+
+    public async Task CloseAsync()
+    {
+        // A step a hook left running was named and cancelled already; what closing finds is the pass's own cleanup, which no test carries.
+        try
+        {
+            _ = await session.CloseAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            await session.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+}
 
 /// <summary>
 /// Tests registered in memory instead of found in files: one virtual file name and the tests its module would have registered. Upstream's
@@ -96,7 +131,22 @@ internal sealed record RunOptions
     /// models and executors (.NET-only: <c>e2e.config.json</c> names a provider and a model id only).
     /// </summary>
     public IReadOnlyDictionary<string, AgentOptions>? Agents { get; init; }
+
+    /// <summary>The fixtures and isolation <see cref="Engine"/> declares (.NET-only: upstream's engine declares <c>fixtures</c> and <c>isolation</c> itself, and an <see cref="IEngine"/> holds neither). Null for an engine with none, whose attempts are isolated.</summary>
+    public InMemoryEngineFixtures? EngineFixtures { get; init; }
 }
+
+/// <summary>
+/// What an in-memory run's engine contributes to the built-in fixtures of an attempt (.NET-only, see <see cref="RunOptions.EngineFixtures"/>).
+/// </summary>
+/// <param name="Names">The names of the engine's fixtures, such as <c>gadget</c> (<c>ResolvedEngine.fixtures</c>).</param>
+/// <param name="Isolation">How long the state behind them lives: <see cref="EngineIsolation.Attempt"/> or <see cref="EngineIsolation.Worker"/>.</param>
+/// <param name="Read">Reads the fixtures of the session started last, by name; called right after each session starts.</param>
+internal sealed record InMemoryEngineFixtures(
+    IReadOnlyList<string> Names,
+    string Isolation,
+    Func<IReadOnlyDictionary<string, object?>> Read
+);
 
 /// <summary>What a run ended with. Upstream's <c>RunOutcome</c> (<c>run/runner.ts</c>), with the report of the tests that ran.</summary>
 /// <param name="ExitCode">0 when every test passed, 1 for a test failure, 2 for a configuration or agent policy error, 3 for an engine, app, or model provider failure; a failure of closing a test's session joins it by the precedence 130, 4, 3, 2, 1, 0.</param>
@@ -123,6 +173,11 @@ public enum RunStatus
 /// <summary>The run's exit code and status, derived from the error that ended it, as upstream's runner derives them.</summary>
 internal static class Runner
 {
+    /// <summary>The title the short attempt of the suite hooks is cached under (upstream's <c>SUITE_HOOKS_DIR</c>).</summary>
+    private const string SuiteHooksTitle = "suite-hooks";
+
+    private static readonly InMemoryTest SuiteHooks = new(SuiteHooksTitle, _ => Task.CompletedTask);
+
     /// <summary>
     /// The process exit code for an error: 0 for none, 1 for a test failure, 2 for a configuration or agent policy error, 3 for an
     /// engine, app, or model provider failure. The class of an agent code follows upstream's table.
@@ -180,7 +235,16 @@ internal static class Runner
         var workerTarget = new BuiltInTarget(
             config.Targets.FirstOrDefault()?.Name ?? "default",
             options.Engine?.Platform ?? config.Targets.FirstOrDefault()?.Platform ?? "web",
-            new Dictionary<string, string>()
+            new Dictionary<string, string>(),
+            options.EngineFixtures is { } declared
+                ? new ResolvedEngine(
+                    options.Engine?.Name ?? "fake",
+                    new HashSet<string>(),
+                    null,
+                    declared.Isolation,
+                    declared.Names
+                )
+                : null
         );
         var workers = new WorkerFixturePool(workerTarget);
         var suiteAttempts = new SuiteAttemptContext(
@@ -192,10 +256,18 @@ internal static class Runner
                         : $"e2e: {phase} failed: {Redactor.For(config.AllSecrets).Redact(failure.Message)}"
                 );
                 exitCodes.Add(ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category));
-            }) { InterruptSignal = cancellationToken },
+            }) { InterruptSignal = cancellationToken, Open = ct => new InMemoryFixture(config, options, options.Tests.File, prepared, SuiteHooks).OpenSuiteAttemptAsync(workerTarget, ct) },
             config.CleanupTimeout
         );
-        var realms = new RealmManager(workers, workerTarget, config.Timeout, config.CleanupTimeout, suiteAttempts.Host);
+        var realms = new RealmManager(
+            workers,
+            workerTarget,
+            config.Timeout,
+            config.CleanupTimeout,
+            suiteAttempts.Host,
+            options.Tests.File,
+            Redactor.For(config.AllSecrets).Redact
+        );
         try
         {
             for (var index = 0; index < options.Tests.Tests.Count; index++)
@@ -207,6 +279,7 @@ internal static class Runner
                 Report? report = null;
                 var attempts = new List<E2E.Reports.ReportAttempt>();
                 Exception? error = null;
+                Exception? hookSkip = null;
                 for (var attempt = 1; attempt <= (test.Retries ?? config.Retries) + 1; attempt++)
                 {
                     var fixture = new InMemoryFixture(config, options, options.Tests.File, prepared, test);
@@ -217,16 +290,14 @@ internal static class Runner
                         .ConfigureAwait(false);
                     if (hookFailure is not null)
                     {
-                        report = null;
-                        error = new TestException("HOOK_FAILED", "beforeAll failed: " + hookFailure.Message);
-                        cleanup = [];
+                        // The failure is a run error of its scope; the tests in the scope are left out with it, and no attempt ran (upstream's `hook-failed` skip).
+                        hookSkip = hookFailure;
+                        break;
                     }
-                    else
-                    {
-                        (report, error, cleanup) = await fixture
-                            .RunAsync(test, attempt, workers, workerTarget, cancellationToken)
-                            .ConfigureAwait(false);
-                    }
+
+                    (report, error, cleanup) = await fixture
+                        .RunAsync(test, attempt, workers, workerTarget, cancellationToken)
+                        .ConfigureAwait(false);
 
                     // A session's report holds its own attempt only; the test's result holds them all, as upstream's does.
                     attempts.AddRange(report?.Run.Results.SelectMany(result => result.Attempts) ?? []);
@@ -263,6 +334,30 @@ internal static class Runner
                     {
                         break;
                     }
+                }
+
+                if (hookSkip is not null)
+                {
+                    results.Add(
+                        new E2E.Reports.ReportResult
+                        {
+                            Id = Guid.CreateVersion7().ToString(),
+                            File = options.Tests.File,
+                            TitlePath = [test.Title],
+                            Status = E2E.Reports.ResultStatus.Skipped,
+                            Skip = new E2E.Reports.SkipInfo
+                            {
+                                Cause = E2E.Reports.SkipCause.HookFailed,
+                                Reason = Redactor.For(config.AllSecrets).Redact(hookSkip.Message),
+                            },
+                        }
+                    );
+                    exitCodes.Add(ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(hookSkip).Category));
+                    // The skipped test leaves its scopes too, so an afterAll no remaining test needs runs now.
+                    exitCodes.AddRange(
+                        FailureCodes(await realms.LeaveFinishedAsync(following).ConfigureAwait(false), config)
+                    );
+                    continue;
                 }
 
                 if (report is { Run.Results: [var only] })
@@ -345,6 +440,8 @@ internal static class Runner
                 Run = new E2E.Reports.ReportRun
                 {
                     ExitCode = exitCode,
+                    Results = results,
+                    Errors = [.. realms.RunErrors],
                     Status =
                         status == RunStatus.Blocked ? E2E.ReportRunStatus.Blocked
                         : status == RunStatus.Passed ? E2E.ReportRunStatus.Passed
@@ -357,6 +454,7 @@ internal static class Runner
                 {
                     Results = results,
                     ExitCode = exitCode,
+                    Errors = [.. first.Run.Errors, .. realms.RunErrors],
                     Status =
                         status == RunStatus.Passed ? E2E.ReportRunStatus.Passed
                         : status == RunStatus.Blocked ? E2E.ReportRunStatus.Blocked
@@ -578,6 +676,35 @@ internal static class Runner
             return agents;
         }
 
+        /// <summary>The built-in fixtures of the attempt the session just started is: the engine's, read now, and the ones the target alone decides.</summary>
+        private BuiltInReader AttemptBuiltIns(BuiltInTarget workerTarget, string reader)
+        {
+            var engine = options.EngineFixtures?.Read() ?? new Dictionary<string, object?>();
+            var attemptless = BuiltInFixtures.Of(workerTarget, new Dictionary<string, object?>());
+            return name =>
+                engine.TryGetValue(name, out var value) ? value
+                : attemptless.NeedsAttempt(name)
+                    ? throw new ConfigurationException(
+                        "UNSUPPORTED_CAPABILITY",
+                        $"\"{name}\" is not available to {reader}"
+                    )
+                : attemptless.Attemptless(name);
+        }
+
+        /// <summary>
+        /// Opens the short attempt suite hooks run in on an engine whose state outlives an attempt (upstream's <c>open</c> of <c>SuiteAttempt</c>, <c>run/suite-attempt.ts</c>):
+        /// a session of its own, which no test owns, closed when the pass of hooks ends.
+        /// </summary>
+        public async Task<ISuiteAttemptSession> OpenSuiteAttemptAsync(
+            BuiltInTarget workerTarget,
+            CancellationToken cancellationToken
+        )
+        {
+            await StartSessionAsync(SuiteHooksTitle, 1, null, () => false, cancellationToken).ConfigureAwait(false);
+            var session = TakeSession()!;
+            return new InMemorySuiteSession(session, AttemptBuiltIns(workerTarget, "a suite hook"));
+        }
+
         /// <summary>Runs the test as attempt <paramref name="attempt"/> and closes its session. What the body throws is the test's error; the session's close failures are the cleanup's.</summary>
         public async Task<(Report? Report, Exception? Error, IReadOnlyList<Exception> Cleanup)> RunAsync(
             InMemoryTest test,
@@ -634,14 +761,7 @@ internal static class Runner
                     .ConfigureAwait(false);
                 current = TakeSession();
                 attemptFixtures = plan.Open(
-                    FixturePool.AttemptlessBuiltIns(
-                        workerTarget,
-                        new Dictionary<string, object?>(),
-                        name => new ConfigurationException(
-                            "UNSUPPORTED_CAPABILITY",
-                            $"\"{name}\" is not available to this test's fixtures"
-                        )
-                    ),
+                    AttemptBuiltIns(workerTarget, "this test's fixtures"),
                     workers,
                     cancellationToken
                 );
@@ -662,7 +782,15 @@ internal static class Runner
                     // The fixtures the test names are set up, then its beforeEach hooks and body run, under the test's own timeout.
                     using var leave = attemptFixtures.Enter() is var restore ? new Leaving(restore) : null;
                     await CutBodyAsync(
-                            attemptFixtures.RunAsync((_, _) => { }, session.TimeoutSignal),
+                            attemptFixtures.RunAsync(
+                                (phase, owner) =>
+                                {
+                                    // The code that starts steps from now on, as `StepRecorder.owner` names it.
+                                    session.Phase = phase == "beforeEach" ? StepPhase.BeforeEach : null;
+                                    session.Scope.Steps.Owner = owner;
+                                },
+                                session.TimeoutSignal
+                            ),
                             session,
                             cancellationToken
                         )
@@ -729,6 +857,12 @@ internal static class Runner
                     when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                 {
                     error ??= ex;
+                }
+
+                // A step the beforeEach hooks, the fixtures, or the body left running fails the test at its call, named by the code that started it, and is cancelled when the session closes.
+                if (session.Scope.Steps.AbandonRunning() is { } notAwaited)
+                {
+                    error ??= notAwaited;
                 }
 
                 session.Complete(error, cancellationToken);

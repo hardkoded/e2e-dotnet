@@ -15,7 +15,9 @@ internal sealed class RealmManager(
     BuiltInTarget target,
     TimeSpan? timeout = null,
     TimeSpan? cleanupTimeout = null,
-    ISuiteAttemptHost? host = null
+    ISuiteAttemptHost? host = null,
+    string file = "",
+    Func<string, string>? redact = null
 )
 {
     private readonly SuiteAttemptContext _suiteAttempts = new(
@@ -28,6 +30,12 @@ internal sealed class RealmManager(
 
     private readonly List<InMemoryScope> _entered = [];
 
+    /// <summary>The failure of the <c>beforeAll</c> of each scope whose hooks failed: a test that follows it in the scope is left out with it (upstream's <c>entered.failed</c>).</summary>
+    private readonly Dictionary<InMemoryScope, Exception> _failed = [];
+
+    /// <summary>The suite hook failures of the run, which no test result carries (upstream's <c>runErrors</c>).</summary>
+    public List<E2E.Reports.ReportError> RunErrors { get; } = [];
+
     /// <summary>Enters, outermost first, each of <paramref name="scopes"/> not entered yet and runs its <c>beforeAll</c> hooks (upstream's <c>enterScopes</c>). Returns the failure of the first hook that failed, or null.</summary>
     public async Task<Exception?> EnterScopesAsync(
         IReadOnlyList<InMemoryScope> scopes,
@@ -37,8 +45,18 @@ internal sealed class RealmManager(
         var hooks = new SuiteAttempt(_suiteAttempts);
         try
         {
-            foreach (var scope in scopes.Where(scope => !_entered.Contains(scope)))
+            foreach (var scope in scopes)
             {
+                if (_entered.Contains(scope))
+                {
+                    if (_failed.TryGetValue(scope, out var earlier))
+                    {
+                        return earlier;
+                    }
+
+                    continue;
+                }
+
                 // The scope counts as entered once its first hook started: its afterAll runs even when a hook fails.
                 _entered.Add(scope);
                 foreach (var hook in scope.BeforeAll)
@@ -50,6 +68,8 @@ internal sealed class RealmManager(
                     catch (Exception ex)
                         when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                     {
+                        _failed[scope] = ex;
+                        RunErrors.Add(HookFailed(scope, E2E.Reports.ErrorPhase.BeforeAll, ex));
                         return ex;
                     }
                 }
@@ -79,6 +99,7 @@ internal sealed class RealmManager(
             foreach (var scope in Enumerable.Reverse(_entered.ToList()).Where(scope => !keep.Contains(scope)))
             {
                 _entered.Remove(scope);
+                _failed.Remove(scope);
                 foreach (var hook in scope.AfterAll)
                 {
                     try
@@ -88,6 +109,7 @@ internal sealed class RealmManager(
                     catch (Exception ex)
                     {
                         failures.Add(ex);
+                        RunErrors.Add(HookFailed(scope, E2E.Reports.ErrorPhase.AfterAll, ex));
                     }
                 }
             }
@@ -98,6 +120,26 @@ internal sealed class RealmManager(
         }
 
         return failures;
+    }
+
+    /// <summary>A suite hook failure as a run error (upstream's <c>hookFailed</c>); the run's file and target name the scope, as results do.</summary>
+    private E2E.Reports.ReportError HookFailed(InMemoryScope scope, E2E.Reports.ErrorPhase phase, Exception cause)
+    {
+        var name = phase == E2E.Reports.ErrorPhase.BeforeAll ? "beforeAll" : "afterAll";
+        return new E2E.Reports.ReportError
+        {
+            Category = E2E.Reports.ErrorCategory.Test,
+            Code = "HOOK_FAILED",
+            Message = (redact ?? (text => text))($"{name} failed: {ErrorSerializer.Classify(cause).Message}"),
+            Phase = phase,
+            ScopeId = scope.Title is { Length: > 0 } title ? title : "file",
+            Scope = new E2E.Reports.HookScope
+            {
+                File = file,
+                TargetId = target.Name,
+                TitlePath = scope.Title is { Length: > 0 } path ? [path] : [],
+            },
+        };
     }
 
     /// <summary>
