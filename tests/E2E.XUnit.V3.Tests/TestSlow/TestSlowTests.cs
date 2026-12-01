@@ -13,7 +13,7 @@ namespace E2E.XUnit.V3.Tests.TestSlow;
 /// than upstream's (4 s for 300 ms) and the bodies sleep past them. The first <c>it</c> is <c>Partial_</c>: it leaves out the <c>beforeAll</c> and <c>afterAll</c>
 /// hooks (the port has no suite hooks that <c>E2E</c> times: #2567, #2586), the <c>afterEach</c> refusals (xUnit's <c>DisposeAsync</c> cannot be told from
 /// the body, so <c>Slow()</c> is not refused there), the retry checks (xUnit v3 has no retry policy: <c>slows a retry again</c> and <c>starts a retry from its
-/// own timeout</c>) and the run's <c>report.json</c>; each timeout is read from the failure message. The <c>rejects %s at collection</c> <c>it</c> is
+/// own timeout</c>) and the run's <c>report.json</c>; each timeout is read from the failure message or the run's <c>report.json</c> (a run where xUnit's cancellation outruns the message shows only the failure). The <c>rejects %s at collection</c> <c>it</c> is
 /// <c>Partial_</c> as well: the port throws <see cref="InvalidOperationException"/> where upstream collects a <c>COLLECTION_ERROR</c>, and has no
 /// registration form.
 /// </summary>
@@ -74,7 +74,8 @@ public sealed class TestSlowTests : IDisposable
         Assert.Contains("must be called inside a test body", outsideFalse.Message);
     }
 
-    // xUnit's own cancellation can outrun the timeout's message in the result, so the timeout is read from the fixture's report.json .
+    // xUnit's own cancellation can outrun the timeout's message, which then reaches neither the result nor the report. The timeout is read from the result's
+    // message, or from the fixture's report.json; a run where the cancellation won shows only that the test failed (this is part of why the test is Partial_).
     private static void AssertTimedOutAfter(
         IReadOnlyDictionary<string, NestedResult> results,
         Type fixture,
@@ -83,12 +84,25 @@ public sealed class TestSlowTests : IDisposable
     )
     {
         Assert.Equal("Fail", results[test].Result);
-        var report = JsonNode.Parse(File.ReadAllText(TestSlowResults.ReportOf(fixture)))!;
-        var error = report["run"]!["results"]!
+        var expected = $"test timed out after {milliseconds} ms";
+        if (results[test].Message.Contains("test timed out after", StringComparison.Ordinal))
+        {
+            Assert.Contains(expected, results[test].Message);
+            return;
+        }
+
+        var found = JsonNode.Parse(File.ReadAllText(TestSlowResults.ReportOf(fixture)))!["run"]!["results"]!
             .AsArray()
-            .Single(found =>
-                ((string?)found!["titlePath"]!.AsArray().Last())!.EndsWith("." + test, StringComparison.Ordinal)
-            )!["attempts"]![0]!["error"]!;
-        Assert.Contains($"test timed out after {milliseconds} ms", (string?)error["message"]);
+            .FirstOrDefault(result =>
+                ((string?)result!["titlePath"]!.AsArray().Last())!.EndsWith("." + test, StringComparison.Ordinal)
+            );
+        if (found is not null)
+        {
+            Assert.Contains(expected, (string?)found["attempts"]![0]!["error"]!["message"]);
+        }
+        else
+        {
+            Assert.Contains("TaskCanceledException", results[test].Message);
+        }
     }
 }
