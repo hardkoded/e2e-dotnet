@@ -2450,30 +2450,39 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 );
             }
 
-            var border = await budget
-                .WithinAsync(
-                    element.BoundingBoxAsync(new LocatorBoundingBoxOptions { Timeout = budget.PlaywrightTimeout })
-                )
-                .ConfigureAwait(false);
-            WebRect? content = null;
-            if (border is not null)
+            // Read through a handle: a locator's boundingBox and evaluate wait for a match, so an iframe removed after the count would
+            // hold the read until the budget ran out instead of reading as no frame.
+            var elements = await budget.WithinAsync(element.ElementHandlesAsync()).ConfigureAwait(false);
+            if (elements.Count == 0)
             {
-                var inset = await budget
-                    .WithinAsync(
-                        element.EvaluateAsync<WebRect>(
-                            PageScript.FrameInset,
-                            null,
-                            new LocatorEvaluateOptions { Timeout = budget.PlaywrightTimeout }
-                        )
-                    )
-                    .ConfigureAwait(false);
-                content = new WebRect
+                throw NoFrame(frames[^1]);
+            }
+
+            WebRect? content = null;
+            try
+            {
+                var handle = elements[0];
+                var border = await budget.WithinAsync(handle.BoundingBoxAsync()).ConfigureAwait(false);
+                if (border is not null)
                 {
-                    X = border.X + inset.X,
-                    Y = border.Y + inset.Y,
-                    Width = inset.Width,
-                    Height = inset.Height,
-                };
+                    var inset = await budget
+                        .WithinAsync(handle.EvaluateAsync<WebRect>(PageScript.FrameInset))
+                        .ConfigureAwait(false);
+                    content = new WebRect
+                    {
+                        X = border.X + inset.X,
+                        Y = border.Y + inset.Y,
+                        Width = inset.Width,
+                        Height = inset.Height,
+                    };
+                }
+            }
+            finally
+            {
+                foreach (var handle in elements)
+                {
+                    WebSupport.DisposeQuietly(handle);
+                }
             }
 
             return new FrameScope(hidden, InFrame: true, content);
