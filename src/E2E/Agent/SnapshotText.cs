@@ -65,7 +65,7 @@ internal static class SnapshotText
         // A node with no accessible name, such as one listed for its text
         // or its test id, shows the text it owns, so a container does not repeat its children's.
         // A named node shows its text too, when it differs.
-        var shown = node.OwnText ?? node.Text;
+        var shown = node.Text;
         var name = TextRules.Collapse(
             string.IsNullOrEmpty(node.Name)
                 ? AgentObservation.RedactText(shown ?? "", redactor, ObservationLimits.Text)

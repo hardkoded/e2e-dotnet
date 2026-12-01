@@ -1131,8 +1131,8 @@ internal sealed class SessionCatalog
                         Exact = args.TryGetProperty("exact", out var exact) ? exact.GetBoolean() : null,
                     }
                 );
-                var observation = await context.Session.Engine.ObserveAsync(token).ConfigureAwait(false);
-                var matches = LocatorResolver.Resolve(observation, query.Query);
+                // The engine resolves the query itself, as the web engine does text and label queries as Playwright's engines read them.
+                var matches = await LineResolver(context.Session.Engine)(query.Query, token).ConfigureAwait(false);
                 return DescribeLocate(
                     query,
                     matches.Count,

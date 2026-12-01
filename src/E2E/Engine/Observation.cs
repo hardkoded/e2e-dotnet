@@ -92,32 +92,6 @@ public sealed class SemanticNode
     /// <summary>The rendered text, which locator reads and text queries use.</summary>
     public string? Text { get; init; }
 
-    /// <summary>
-    /// The text the node owns, read as a line: its inline words stay in place, but its listed children's text is left out. The snapshot shows it.
-    /// Null when the node has no split: <see cref="Text"/> then reads whole.
-    /// </summary>
-    public string? OwnText { get; init; }
-
-    /// <summary>
-    /// The inline elements read in <see cref="Text"/> that have no node of their own, such as the <c>&lt;span&gt;</c> in
-    /// <c>Ticket A &lt;span&gt;urgent&lt;/span&gt;</c>. A text query resolves them under this node, so it still finds the
-    /// word, as Playwright's text engine does. They are not in <see cref="Children"/>, so the agent does not read them twice.
-    /// </summary>
-    internal IReadOnlyList<SemanticNode> InlineNodes { get; init; } = [];
-
-    /// <summary>
-    /// The text of the DOM as Playwright's text engine reads it: every descendant's text in place, with no separator between blocks.
-    /// Null on a surface with no such text. A web query by text or <c>hasText</c> matches it, in place of <see cref="Name"/> and
-    /// <see cref="Text"/>, which read the rendered text and the accessible name.
-    /// </summary>
-    internal string? DomText { get; init; }
-
-    /// <summary>
-    /// What a label query finds the node by on the web: its <c>aria-label</c>, the elements its <c>aria-labelledby</c> names, and its
-    /// <c>&lt;label&gt;</c> elements (upstream's <c>labels</c> of a raw node). Null on a surface whose label is its <see cref="Name"/>.
-    /// </summary>
-    internal IReadOnlyList<string>? Labels { get; init; }
-
     public string? Value { get; init; }
 
     /// <summary>The text selected inside the focused field or editing host. Null for a caret, an unfocused field, or a secure one.</summary>
@@ -140,22 +114,6 @@ public sealed class SemanticNode
     /// </summary>
     public IReadOnlyDictionary<string, string> Attributes { get; init; } =
         new Dictionary<string, string>(StringComparer.Ordinal);
-
-    /// <summary>
-    /// The whole <c>href</c> attribute. <see cref="Attributes"/> carries it reduced to origin and path, as upstream's tree does,
-    /// but upstream reads <c>getAttribute</c> from a separate node read that keeps the whole value; here that read comes from this tree.
-    /// </summary>
-    internal string? WholeHref { get; init; }
-
-    /// <summary>The attribute that carries <see cref="TestId"/>. The tree reports the id as a field, so <see cref="Attributes"/> leaves it out.</summary>
-    internal string? TestIdAttribute { get; init; }
-
-    /// <summary>Reads one attribute, the test-id attribute included.</summary>
-    internal string? AttributeOf(string name) =>
-        name == "href" && WholeHref is not null ? WholeHref
-        : Attributes.TryGetValue(name, out var value) ? value
-        : name == TestIdAttribute ? TestId
-        : null;
 
     /// <summary>Whether the node is a frame element, whose children are its own document's nodes. A query under another node stops at it.</summary>
     internal bool Frame { get; init; }

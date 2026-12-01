@@ -1330,7 +1330,9 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
                 Role = node.Role,
                 Name = Field(node.Name),
                 Text = Field(node.Text),
-                Placeholder = Field(node.AttributeOf("placeholder")),
+                Placeholder = Field(
+                    node.Attributes.TryGetValue("placeholder", out var placeholder) ? placeholder : null
+                ),
                 TestId = Field(node.TestId),
             }
         );

@@ -1367,7 +1367,7 @@ public sealed class Locator
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         var node = await ResolveReadableAsync(cancellationToken).ConfigureAwait(false);
-        return node.AttributeOf(name);
+        return node.Attributes.TryGetValue(name, out var attribute) ? attribute : null;
     }
 
     /// <summary>Reads current visibility: true when exactly one visible node matches. More than one match fails.</summary>
@@ -2471,7 +2471,7 @@ internal static class LocatorResolver
             case "text":
                 return node => TextQueryMatches(node, matcher!);
             case "label":
-                return node => node.Labels is { } labels ? labels.Any(label => matcher!(label)) : matcher!(node.Name);
+                return node => matcher!(node.Name);
             case "testid":
                 return node => exactMatcher!(node.TestId);
             case "placeholder":
@@ -2522,16 +2522,14 @@ internal static class LocatorResolver
             && (query.Level is null || node.Level == query.Level);
     }
 
-    // A text query: a node with DOM text (the web) answers to that text, as Playwright's text engine does, and any other node to the text
-    // it shows (ExpressionResolution.ShownText): its name only when it shows nothing.
+    // A text query answers to the text a node shows (ExpressionResolution.ShownText): its name only when it shows nothing. The web engine
+    // resolves its own text and label queries in Locate, as Playwright's text engine does.
     private static bool TextQueryMatches(SemanticNode node, Func<string?, bool> matches) =>
-        node.DomText is { } domText ? matches(domText) : matches(ExpressionResolution.ShownText(node));
+        matches(ExpressionResolution.ShownText(node));
 
-    // A node with DOM text (the web) answers to that text, as Playwright's text engine does: a placeholder, a title, or the label a
-    // control is named by is no text. Any other node answers to its accessible name or its text, so a hasText filter keeps a node a
-    // text query skips.
+    // A node answers to its accessible name or its text, so a hasText filter keeps a node a text query skips.
     private static bool HasText(SemanticNode node, Func<string?, bool> matches) =>
-        node.DomText is { } domText ? matches(domText) : matches(node.Name) || matches(node.Text);
+        matches(node.Name) || matches(node.Text);
 
     /// <summary>A state with no value to match (mixed, or an attribute that is absent) matches neither true nor false, as Playwright's role selector reads it.</summary>
     private static bool StateIs(bool? wanted, bool actual, bool unset = false) =>
@@ -2548,9 +2546,8 @@ internal static class LocatorResolver
             return true;
         }
 
-        // DOM text holds every descendant's text already; a child's alone would match a pattern anchored to the whole.
         // A frame node's children are another document's, which an element's text does not include.
-        if (node.DomText is not null || node.Frame)
+        if (node.Frame)
         {
             return false;
         }
@@ -2724,7 +2721,7 @@ internal static class LocatorResolver
             _ends.Add(enter);
             _frameOwners.Add(frameOwner);
             _enters[node] = enter;
-            foreach (var child in node.Children.Concat(node.InlineNodes))
+            foreach (var child in node.Children)
             {
                 Add(child, node.Frame ? enter : frameOwner);
             }

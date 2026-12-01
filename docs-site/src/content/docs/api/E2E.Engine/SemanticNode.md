@@ -131,22 +131,6 @@ document element's padding box, inside its border, or the corner of a box a fram
 
 **Value:** `Point?`
 
-<a id="E2E_Engine_SemanticNode_OwnText_"></a>
-<a id="E2E_Engine_SemanticNode_OwnText"></a>
-
-### OwnText
-
-
-```csharp
-public string? OwnText { get; init; }
-```
-
-
-The text the node owns, read as a line: its inline words stay in place, but its listed children's text is left out. The snapshot shows it.
-Null when the node has no split: [Text](#E2E_Engine_SemanticNode_Text) then reads whole.
-
-**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
-
 <a id="E2E_Engine_SemanticNode_Placeholder_"></a>
 <a id="E2E_Engine_SemanticNode_Placeholder"></a>
 
