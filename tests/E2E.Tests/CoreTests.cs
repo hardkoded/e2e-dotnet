@@ -1062,7 +1062,8 @@ public sealed class CoreTests
         IStepExecutor? executor = null,
         ReportJson.ReportDirectory? report = null,
         Func<IEngine, IEngine>? wrapEngine = null,
-        bool debug = false
+        bool debug = false,
+        string? agentSystem = null
     )
     {
         IEngine engine = new DocumentEngine(world ?? BillingWorld.Create());
@@ -1073,6 +1074,7 @@ public sealed class CoreTests
                 Engine = wrapEngine is null ? engine : wrapEngine(engine),
                 Model = model,
                 AgentTools = agentTools,
+                AgentSystem = agentSystem,
                 AgentExecutor = executor,
                 BaseUrl = "https://billing.test",
                 Cache = cacheDirectory is null ? null : new FileStepCache(cacheDirectory),

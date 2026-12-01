@@ -929,6 +929,33 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
         return ModelToolChoice.Auto;
     }
 
+    /// <summary>
+    /// The history with what the model wrote redacted, before it is sent back: a model that repeats a secret or a provider key it was shown,
+    /// in an error or on a screen, must not be handed it again as text. Its tool calls stay as it made them, and so does its reasoning, which a
+    /// provider signs and refuses once a character of it has changed. Upstream's <c>redactAssistantText</c>.
+    /// </summary>
+    private static List<ModelMessage> RedactAssistantText(List<ModelMessage> messages, Redactor redactor) =>
+        [
+            .. messages.Select(message =>
+                message.Role == "assistant"
+                && message.Content is { Length: > 0 } content
+                && redactor.Redact(content) is var redacted
+                && !string.Equals(redacted, content, StringComparison.Ordinal)
+                    ? new ModelMessage
+                    {
+                        Role = message.Role,
+                        Content = redacted,
+                        ErrorText = message.ErrorText,
+                        ToolCalls = message.ToolCalls,
+                        ToolCallId = message.ToolCallId,
+                        Name = message.Name,
+                        ReasoningItems = message.ReasoningItems,
+                        Images = message.Images,
+                    }
+                    : message
+            ),
+        ];
+
     // Upstream's LoopRun.firstRewritten: the index of the first message whose content is not what the last request sent at that
     // position, if any: a message the executor's PrepareMessages or the overflow shrink rewrote. The comparison is by value,
     // against what was kept from the last request rather than its message objects.
@@ -983,7 +1010,7 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
                     new ModelRequest
                     {
                         System = redactor.Redact(system),
-                        Messages = messages,
+                        Messages = RedactAssistantText(messages, redactor),
                         Tools = tools,
                         ToolChoice = toolChoice,
                         ProviderOptions = options.ProviderOptions ?? context.ProviderOptions,

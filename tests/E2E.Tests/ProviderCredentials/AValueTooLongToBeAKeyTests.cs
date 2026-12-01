@@ -9,8 +9,8 @@ namespace E2E.Tests.ProviderCredentials;
 
 /// <summary>
 /// The <c>describe('a value too long to be a key')</c> of upstream's <c>provider-credentials.test.ts</c>. Not ported: 'never quotes a secret in the
-/// error for values no pattern can hold' checks the error a <c>SecretLedger</c> throws for values too long to redact, which the port's redactor does not
-/// throw.
+/// error for values no pattern can hold' checks the error a <c>SecretLedger</c> throws for values too long to redact. The port's <c>Redactor</c> matches strings and builds no regular
+/// expression, so no value is too long to redact (COMPATIBILITY.md, "Provider-key redaction tests").
 /// </summary>
 [Collection(SharedSecretsCollection.Name)]
 public sealed class AValueTooLongToBeAKeyTests : ProviderEnvironment

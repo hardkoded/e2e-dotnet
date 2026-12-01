@@ -12,6 +12,9 @@ namespace E2E.Tests.ToolLoopToolChoice;
 /// <param name="LastPrompt">The text of the newest message (upstream's <c>lastPrompt</c>).</param>
 /// <param name="UserMessages">How many user messages the history held (upstream's <c>userMessages</c>).</param>
 /// <param name="ToolNames">The tools offered (upstream's <c>toolNames</c>).</param>
+/// <param name="AssistantText">What the assistant turns of the history held: the reasoning items, then the text, of each (upstream's <c>assistantText</c>).</param>
+/// <param name="PromptText">The text of every message the history held, one per line (upstream's <c>prompt</c> as the model reads it).</param>
+/// <param name="LastToolResult">The text of the newest tool result in the history (upstream's <c>lastToolResult</c>).</param>
 internal sealed record LoopCall(
     int Turn,
     string ToolChoice,
@@ -19,7 +22,10 @@ internal sealed record LoopCall(
     string Prompt,
     string LastPrompt,
     int UserMessages,
-    IReadOnlyList<string> ToolNames
+    IReadOnlyList<string> ToolNames,
+    IReadOnlyList<string> AssistantText,
+    string? LastToolResult,
+    string PromptText
 );
 
 /// <summary>The port's counterpart of upstream's <c>installFakeLoopModel</c> and <c>loopCalls</c>.</summary>
@@ -38,7 +44,22 @@ internal sealed class FakeLoopModel
                 string.Join('\n', request.Messages.Select(E2E.MessageShape.ShapeOf)),
                 request.Messages[^1].Content ?? "",
                 request.Messages.Count(message => message.Role == "user"),
-                [.. request.Tools.Select(tool => tool.Name)]
+                [.. request.Tools.Select(tool => tool.Name)],
+                [
+                    .. request
+                        .Messages.Where(message => message.Role == "assistant")
+                        .SelectMany(message =>
+                            (message.ReasoningItems ?? [])
+                                .Select(item =>
+                                    item.ValueKind == System.Text.Json.JsonValueKind.String
+                                        ? item.GetString()!
+                                        : item.GetRawText()
+                                )
+                                .Concat(message.Content is { Length: > 0 } text ? [text] : [])
+                        ),
+                ],
+                request.Messages.LastOrDefault(message => message.Role == "tool")?.Content,
+                string.Join('\n', request.Messages.Select(message => message.Content ?? ""))
             );
             Calls.Add(call);
             return respond(call);

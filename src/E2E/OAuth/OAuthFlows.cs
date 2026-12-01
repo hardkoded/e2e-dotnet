@@ -190,7 +190,7 @@ internal static class TokenEndpoint
                     ?? Text(json, "error");
                 if (detail is not null)
                 {
-                    return status + ": " + detail;
+                    return status + ": " + Secrecy.RedactError(detail);
                 }
             }
         }
@@ -199,7 +199,14 @@ internal static class TokenEndpoint
             // Not JSON.
         }
 
-        return status + ": " + (text.Length > 200 ? text[..200] : text);
+        return status + ": " + Excerpt(text);
+    }
+
+    /// <summary>The start of an error body, redacted before the cut: half a token the vendor quoted back is no longer a match. Upstream's <c>excerpt</c>.</summary>
+    private static string Excerpt(string text)
+    {
+        var redacted = Secrecy.RedactError(text);
+        return redacted.Length > 200 ? redacted[..200] : redacted;
     }
 }
 
