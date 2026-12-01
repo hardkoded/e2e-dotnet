@@ -178,7 +178,7 @@ public static DecisionTypeSafeAiModel WorkflowDeserialize(SerializedModelOptions
 
 
 Restores a model from [WorkflowSerialize(DecisionTypeSafeAiModel)](#E2E_Decision_Sdk_TypeSafeAi_DecisionTypeSafeAiModel_WorkflowSerialize_E2E_Decision_Sdk_TypeSafeAi_DecisionTypeSafeAiModel_) (upstream's `[WORKFLOW_DESERIALIZE]`). Without serialized headers the model reads
-`TYPESAFE_AI_API_KEY` at each call. &lt;code class="paramref"&gt;httpClient&lt;/code&gt; stands in for the `fetch` a config can carry upstream.
+`TYPESAFE_AI_API_KEY` at each call. `httpClient` stands in for the `fetch` a config can carry upstream.
 
 **Parameters**
 

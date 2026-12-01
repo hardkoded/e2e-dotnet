@@ -40,7 +40,7 @@ public static void ValidateJsonValue(object? value, string label, JsonValueRules
 ```
 
 
-Validates that &lt;code class="paramref"&gt;value&lt;/code&gt; is JSON-safe, throwing a labeled error otherwise: a non-finite number, a cycle, a container
+Validates that `value` is JSON-safe, throwing a labeled error otherwise: a non-finite number, a cycle, a container
 that is not a plain dictionary or list, a value of any other type, or a [Secret](/api/E2E/Secret/).
 
 **Parameters**

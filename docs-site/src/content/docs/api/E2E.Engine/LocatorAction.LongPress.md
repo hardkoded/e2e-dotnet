@@ -19,7 +19,7 @@ public sealed record LocatorAction.LongPress : LocatorAction, IEquatable<Locator
 ```
 
 
-A press held on the node for &lt;code class="paramref"&gt;Duration&lt;/code&gt;, or for the engine's own default hold when it is null.
+A press held on the node for `Duration`, or for the engine's own default hold when it is null.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [LocatorAction](/api/E2E.Engine/LocatorAction/)
 
@@ -40,7 +40,7 @@ public LongPress(TimeSpan? Duration = null)
 ```
 
 
-A press held on the node for &lt;code class="paramref"&gt;Duration&lt;/code&gt;, or for the engine's own default hold when it is null.
+A press held on the node for `Duration`, or for the engine's own default hold when it is null.
 
 **Parameters**
 

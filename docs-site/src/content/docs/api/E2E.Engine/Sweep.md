@@ -39,10 +39,10 @@ public static Task<SweepOutcome> ReleaseEachAsync(IReadOnlyList<string> ids, Fun
 
 
 Releases every lease a provider's sweep found at once, so a failed release never skips its siblings, and sorts them
-by outcome. &lt;code class="paramref"&gt;release&lt;/code&gt; resolves to whether the service still had the lease open: one already gone
+by outcome. `release` resolves to whether the service still had the lease open: one already gone
 is neither released nor failed. The provider decides what a failure means, typically an error naming both lists and
 the service timeout that ends what it could not release (upstream `releaseEach`). A call that times out is a failed
-release; only a cancel of &lt;code class="paramref"&gt;cancellationToken&lt;/code&gt; is rethrown.
+release; only a cancel of `cancellationToken` is rethrown.
 
 **Parameters**
 

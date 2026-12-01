@@ -40,7 +40,7 @@ public abstract bool AsymmetricMatch(object? other)
 ```
 
 
-Whether &lt;code class="paramref"&gt;other&lt;/code&gt; satisfies the matcher.
+Whether `other` satisfies the matcher.
 
 **Parameters**
 

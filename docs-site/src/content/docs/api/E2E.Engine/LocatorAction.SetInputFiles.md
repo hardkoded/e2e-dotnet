@@ -20,7 +20,7 @@ public sealed record LocatorAction.SetInputFiles : LocatorAction, IEquatable<Loc
 
 
 Sets the files of a file input, or of a control that opens a file chooser when clicked, such as a button over a hidden input.
-&lt;code class="paramref"&gt;Paths&lt;/code&gt; are absolute: the locator resolves them from the project root.
+`Paths` are absolute: the locator resolves them from the project root.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [LocatorAction](/api/E2E.Engine/LocatorAction/)
 
@@ -42,7 +42,7 @@ public SetInputFiles(IReadOnlyList<string> Paths)
 
 
 Sets the files of a file input, or of a control that opens a file chooser when clicked, such as a button over a hidden input.
-&lt;code class="paramref"&gt;Paths&lt;/code&gt; are absolute: the locator resolves them from the project root.
+`Paths` are absolute: the locator resolves them from the project root.
 
 **Parameters**
 

@@ -62,7 +62,7 @@ public static HttpClient Client(IOAuthProvider provider, ICredentialStore? store
 ```
 
 
-An [HttpClient](https://learn.microsoft.com/dotnet/api/system.net.http.httpclient) that carries &lt;code class="paramref"&gt;provider&lt;/code&gt;'s stored login on every request.
+An [HttpClient](https://learn.microsoft.com/dotnet/api/system.net.http.httpclient) that carries `provider`'s stored login on every request.
 
 **Parameters**
 

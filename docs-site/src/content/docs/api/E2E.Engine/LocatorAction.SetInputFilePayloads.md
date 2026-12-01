@@ -19,7 +19,7 @@ public sealed record LocatorAction.SetInputFilePayloads : LocatorAction, IEquata
 ```
 
 
-Sets the files of a file input, or of a control that opens a file chooser, from memory. An empty &lt;code class="paramref"&gt;Files&lt;/code&gt; clears the
+Sets the files of a file input, or of a control that opens a file chooser, from memory. An empty `Files` clears the
 input. Upstream's `setInputFilePayloads`; only an engine that declares that kind receives it.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [LocatorAction](/api/E2E.Engine/LocatorAction/)
@@ -41,7 +41,7 @@ public SetInputFilePayloads(IReadOnlyList<FilePayload> Files)
 ```
 
 
-Sets the files of a file input, or of a control that opens a file chooser, from memory. An empty &lt;code class="paramref"&gt;Files&lt;/code&gt; clears the
+Sets the files of a file input, or of a control that opens a file chooser, from memory. An empty `Files` clears the
 input. Upstream's `setInputFilePayloads`; only an engine that declares that kind receives it.
 
 **Parameters**

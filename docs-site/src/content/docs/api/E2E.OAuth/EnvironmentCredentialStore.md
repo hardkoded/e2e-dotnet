@@ -151,7 +151,7 @@ public Task<bool> ReplaceAsync(string providerId, OAuthCredentials expected, OAu
 ```
 
 
-Always throws [Misconfigured](/api/E2E.OAuth/OAuthException/#E2E_OAuth_OAuthException_Misconfigured), whether or not the credentials match: this store never stores &lt;code class="paramref"&gt;next&lt;/code&gt; and never returns false.
+Always throws [Misconfigured](/api/E2E.OAuth/OAuthException/#E2E_OAuth_OAuthException_Misconfigured), whether or not the credentials match: this store never stores `next` and never returns false.
 
 **Parameters**
 

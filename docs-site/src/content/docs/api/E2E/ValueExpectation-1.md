@@ -268,7 +268,7 @@ public void ToEqual(object? expected)
 
 Performs recursive structural equality. A class is not compared: a record equals a dictionary of its property names, and a map
 ([IDictionary](https://learn.microsoft.com/dotnet/api/system.collections.idictionary)), a set (`ISet<T>`), and an array each match by its own rule. Takes [Any(Type)](/api/E2E/Expect/#E2E_Expect_Any_System_Type_) and the
-other asymmetric matchers anywhere in &lt;code class="paramref"&gt;expected&lt;/code&gt;.
+other asymmetric matchers anywhere in `expected`.
 
 **Parameters**
 
@@ -287,7 +287,7 @@ public void ToHaveLength(int expected)
 ```
 
 
-Requires a `length` equal to &lt;code class="paramref"&gt;expected&lt;/code&gt;: a string, an array, a collection, or anything with a numeric `Length` or `Count`.
+Requires a `length` equal to `expected`: a string, an array, a collection, or anything with a numeric `Length` or `Count`.
 
 **Parameters**
 
@@ -306,7 +306,7 @@ public void ToHaveProperty(IReadOnlyList<object> path)
 ```
 
 
-Requires the property at &lt;code class="paramref"&gt;path&lt;/code&gt;, one key per element, to exist.
+Requires the property at `path`, one key per element, to exist.
 
 **Parameters**
 
@@ -324,7 +324,7 @@ public void ToHaveProperty(IReadOnlyList<object> path, object? expected)
 ```
 
 
-Requires the property at &lt;code class="paramref"&gt;path&lt;/code&gt;, one key per element, to equal &lt;code class="paramref"&gt;expected&lt;/code&gt; by `ToEqual` rules.
+Requires the property at `path`, one key per element, to equal `expected` by `ToEqual` rules.
 
 **Parameters**
 
@@ -343,7 +343,7 @@ public void ToHaveProperty(string path)
 ```
 
 
-Requires the property at the dotted &lt;code class="paramref"&gt;path&lt;/code&gt; to exist. A key that holds a dot needs the list form.
+Requires the property at the dotted `path` to exist. A key that holds a dot needs the list form.
 
 **Parameters**
 
@@ -361,7 +361,7 @@ public void ToHaveProperty(string path, object? expected)
 ```
 
 
-Requires the property at the dotted &lt;code class="paramref"&gt;path&lt;/code&gt; to equal &lt;code class="paramref"&gt;expected&lt;/code&gt; by `ToEqual` rules.
+Requires the property at the dotted `path` to equal `expected` by `ToEqual` rules.
 
 **Parameters**
 
@@ -381,7 +381,7 @@ public void ToMatch(string expected)
 ```
 
 
-Requires the string to contain &lt;code class="paramref"&gt;expected&lt;/code&gt;.
+Requires the string to contain `expected`.
 
 **Parameters**
 
@@ -399,7 +399,7 @@ public void ToMatch(Regex expected)
 ```
 
 
-Requires the string to match &lt;code class="paramref"&gt;expected&lt;/code&gt;.
+Requires the string to match `expected`.
 
 **Parameters**
 
@@ -418,7 +418,7 @@ public void ToMatchObject(object expected)
 ```
 
 
-Requires every property of &lt;code class="paramref"&gt;expected&lt;/code&gt; to match recursively; extra properties on the value are fine, arrays must match element-wise with equal length.
+Requires every property of `expected` to match recursively; extra properties on the value are fine, arrays must match element-wise with equal length.
 
 **Parameters**
 
@@ -437,7 +437,7 @@ public TOutput? ToMatchSchema<TOutput>(StandardSchemaV1<TOutput> schema)
 ```
 
 
-Validates the value with &lt;code class="paramref"&gt;schema&lt;/code&gt;, synchronously. Returns the schema's output (defaults applied, transforms run). A
+Validates the value with `schema`, synchronously. Returns the schema's output (defaults applied, transforms run). A
 failure lists every issue, one line each, by its path. A negated check returns `null` (the default) instead of an output.
 
 **Type parameters**
@@ -458,7 +458,7 @@ failure lists every issue, one line each, by its path. A negated check returns `
 
 | Type | Condition |
 | --- | --- |
-| [TestException](/api/E2E/TestException/) | `INVALID_ARGUMENT` when &lt;code class="paramref"&gt;schema&lt;/code&gt; is `null`. |
+| [TestException](/api/E2E/TestException/) | `INVALID_ARGUMENT` when `schema` is `null`. |
 
 <a id="E2E_ValueExpectation_1_ToPassAsync_"></a>
 <a id="E2E_ValueExpectation_1_ToPassAsync_E2E_PassOptions_System_Threading_CancellationToken_"></a>

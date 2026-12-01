@@ -24,7 +24,7 @@ target, instead of starting a run. Without it the target gets one `engine` check
 .NET-only name: upstream's `Engine` declares the member, and the port keeps its optional hooks in their own interfaces
 ([IPreparableEngine](/api/E2E.Engine/IPreparableEngine/)), so an engine without the hook compiles unchanged.
 
-**Derived:** [WebEngine](/api/E2E.Engine/WebEngine/)
+**Derived:** [DesktopEngine](/api/E2E.Desktop/DesktopEngine/), [WebEngine](/api/E2E.Engine/WebEngine/)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/IDoctorEngine.cs)
 
@@ -44,7 +44,7 @@ Task<IReadOnlyList<EngineDoctorCheck>> DoctorAsync(EngineDoctorInfo info, Cancel
 Checks this machine for what a run on the target needs. Read-only and quick: never install, launch, lease, or start anything a
 check could instead look up, and never call `PrepareAsync`. A check that cannot tell reports nothing
 rather than guess. A throw is reported as one failed `engine` check of the target. `e2e doctor` gives the call 30 seconds
-and cancels &lt;code class="paramref"&gt;cancellationToken&lt;/code&gt; then, or when it is interrupted; return within 15 seconds of it.
+and cancels `cancellationToken` then, or when it is interrupted; return within 15 seconds of it.
 
 **Parameters**
 

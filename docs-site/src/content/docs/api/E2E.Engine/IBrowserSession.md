@@ -39,7 +39,7 @@ Task ActivateTabAsync(IAttemptTab tab, CancellationToken cancellationToken)
 ```
 
 
-Makes &lt;code class="paramref"&gt;tab&lt;/code&gt; the tab the session shows (`BrowserTab.ActivateAsync`). A closed tab fails with `ACTION_FAILED`.
+Makes `tab` the tab the session shows (`BrowserTab.ActivateAsync`). A closed tab fails with `ACTION_FAILED`.
 
 **Parameters**
 
@@ -87,7 +87,7 @@ Func<(BrowserName Name, string Version)> BrowserIdentity(Func<CancellationToken>
 
 Reads the engine and version of the browser the attempt is connected to, both asked of the driver (upstream's `browserIdentity`):
 a browser attached over CDP is always [Chromium](/api/E2E.Engine/BrowserName/#E2E_Engine_BrowserName_Chromium), and its version is the one its endpoint reports. The reader
-belongs to this session; once the session is disposed, or &lt;code class="paramref"&gt;ended&lt;/code&gt; is cancelled, it fails with `INVALID_STATE`.
+belongs to this session; once the session is disposed, or `ended` is cancelled, it fails with `INVALID_STATE`.
 A session that does not override it fails with `UNSUPPORTED_CAPABILITY`.
 
 **Parameters**
@@ -109,7 +109,7 @@ Task ClearCookiesAsync(CookieFilter? options, CancellationToken cancellationToke
 ```
 
 
-Removes the cookies matching every filter in &lt;code class="paramref"&gt;options&lt;/code&gt;; with none it removes every cookie. Other storage stays.
+Removes the cookies matching every filter in `options`; with none it removes every cookie. Other storage stays.
 
 **Parameters**
 
@@ -176,7 +176,7 @@ Task CloseTabAsync(IAttemptTab tab, CancellationToken cancellationToken)
 ```
 
 
-Closes &lt;code class="paramref"&gt;tab&lt;/code&gt; (`BrowserTab.CloseAsync`). When it was the tab shown, the tab that opened it is shown, else the open tab
+Closes `tab` (`BrowserTab.CloseAsync`). When it was the tab shown, the tab that opened it is shown, else the open tab
 shown most recently, before this resolves.
 
 **Parameters**
@@ -200,7 +200,7 @@ Task EmulateMediaAsync(WebMedia media, CancellationToken cancellationToken)
 
 
 Emulates media features on every open tab and every tab opened after them, for the rest of the attempt;
-a feature &lt;code class="paramref"&gt;media&lt;/code&gt; leaves out keeps its value. A session that does not override it fails
+a feature `media` leaves out keeps its value. A session that does not override it fails
 with `UNSUPPORTED_CAPABILITY`.
 
 **Parameters**
@@ -223,7 +223,7 @@ Task<JsonElement?> EvaluateAsync(string expression, object? arg, bool hasArg, Ca
 ```
 
 
-Evaluates trusted test code in the page. &lt;code class="paramref"&gt;hasArg&lt;/code&gt; says whether &lt;code class="paramref"&gt;arg&lt;/code&gt; is passed.
+Evaluates trusted test code in the page. `hasArg` says whether `arg` is passed.
 
 **Parameters**
 
@@ -266,7 +266,7 @@ Task<IReadOnlyList<BrowserCookie>> GetCookiesAsync(IReadOnlyList<string>? urls, 
 ```
 
 
-Returns every cookie of the browser, or with &lt;code class="paramref"&gt;urls&lt;/code&gt; only those a request to one of them would carry; an empty list returns none.
+Returns every cookie of the browser, or with `urls` only those a request to one of them would carry; an empty list returns none.
 
 **Parameters**
 
@@ -326,8 +326,8 @@ Task GotoAsync(string url, GotoWaitUntil waitUntil, TimeSpan timeout, Cancellati
 ```
 
 
-Navigates to &lt;code class="paramref"&gt;url&lt;/code&gt;, already resolved and checked, and waits
-for &lt;code class="paramref"&gt;waitUntil&lt;/code&gt; within &lt;code class="paramref"&gt;timeout&lt;/code&gt;. A session
+Navigates to `url`, already resolved and checked, and waits
+for `waitUntil` within `timeout`. A session
 that does not override it fails with `UNSUPPORTED_CAPABILITY`.
 
 **Parameters**
@@ -352,7 +352,7 @@ Task GuardAsync(string label, CancellationToken cancellationToken, Func<Task> wo
 ```
 
 
-Runs &lt;code class="paramref"&gt;work&lt;/code&gt; as one guarded operation (upstream's `surface.guard`): an error latched on an unawaited path
+Runs `work` as one guarded operation (upstream's `surface.guard`): an error latched on an unawaited path
 is raised first, and every call inside shares the operation's budget. A session with no guard runs the work as it is.
 
 **Parameters**
@@ -376,7 +376,7 @@ bool IsActiveTab(IAttemptTab tab)
 ```
 
 
-Whether &lt;code class="paramref"&gt;tab&lt;/code&gt; is the tab the session shows (`BrowserTab.IsActive`).
+Whether `tab` is the tab the session shows (`BrowserTab.IsActive`).
 
 **Parameters**
 
@@ -628,7 +628,7 @@ Task RouteAsync(Func<string, bool> matches, Func<IBrowserRoute, Task> handler, C
 
 
 Adds a network route for the rest of the attempt, every context it opens
-included. The route registered last runs first. When &lt;code class="paramref"&gt;handler&lt;/code&gt;
+included. The route registered last runs first. When `handler`
 throws, the session keeps the error, fails its next operation with it, and
 aborts the request if the handler took no decision. A session that does not
 override it fails with `UNSUPPORTED_CAPABILITY`.
@@ -756,7 +756,7 @@ Task UnrouteAsync(Func<IBrowserRoute, Task> handler, CancellationToken cancellat
 ```
 
 
-Removes the route `RouteAsync` added with &lt;code class="paramref"&gt;handler&lt;/code&gt;. A session that does not override it fails with `UNSUPPORTED_CAPABILITY`.
+Removes the route `RouteAsync` added with `handler`. A session that does not override it fails with `UNSUPPORTED_CAPABILITY`.
 
 **Parameters**
 
@@ -778,7 +778,7 @@ Task<BrowserDownload> WaitForDownloadAsync(Func<Task> trigger, TimeSpan timeout,
 ```
 
 
-Runs &lt;code class="paramref"&gt;trigger&lt;/code&gt; and waits up to &lt;code class="paramref"&gt;timeout&lt;/code&gt; for the download it starts, saved under the attempt's
+Runs `trigger` and waits up to `timeout` for the download it starts, saved under the attempt's
 `downloads` artifact folder. A trigger that throws fails the call with its own error. A session that does not override it
 fails with `UNSUPPORTED_CAPABILITY`.
 
@@ -803,7 +803,7 @@ Task<IReadOnlyList<BrowserDownload>> WaitForDownloadsAsync(Func<Task> trigger, i
 ```
 
 
-Runs &lt;code class="paramref"&gt;trigger&lt;/code&gt; once and waits up to &lt;code class="paramref"&gt;timeout&lt;/code&gt; for the first &lt;code class="paramref"&gt;count&lt;/code&gt; downloads it
+Runs `trigger` once and waits up to `timeout` for the first `count` downloads it
 starts, saved under the attempt's `downloads` artifact folder in start order. One budget bounds the start, completion and
 save of every file. A trigger that throws fails the call with its own error. A session that does not override it fails with
 `UNSUPPORTED_CAPABILITY`.
@@ -830,7 +830,7 @@ Task<IAttemptTab> WaitForPopupAsync(Func<Task> trigger, TimeSpan timeout, Cancel
 ```
 
 
-Runs &lt;code class="paramref"&gt;trigger&lt;/code&gt; and waits up to &lt;code class="paramref"&gt;timeout&lt;/code&gt; for the tab the app opens, which is shown when this resolves.
+Runs `trigger` and waits up to `timeout` for the tab the app opens, which is shown when this resolves.
 The wait takes the first tab the app opens after it starts. A trigger that throws fails the call with its own error; no tab in time is
 `ACTION_FAILED`. A session that does not override it fails with `UNSUPPORTED_CAPABILITY`.
 
@@ -855,7 +855,7 @@ Task<WebRequest> WaitForRequestAsync(Func<WebRequest, Task<bool>> matches, TimeS
 ```
 
 
-Waits up to &lt;code class="paramref"&gt;timeout&lt;/code&gt; for a request &lt;code class="paramref"&gt;matches&lt;/code&gt; accepts, as
+Waits up to `timeout` for a request `matches` accepts, as
 `WaitForResponseAsync` does for a response: it resolves when the page sends the request, before any
 response arrives. A session that does not override it fails with `UNSUPPORTED_CAPABILITY`.
 
@@ -880,8 +880,8 @@ Task<BrowserResponse> WaitForResponseAsync(Func<BrowserResponse, Task<bool>> mat
 ```
 
 
-Waits up to &lt;code class="paramref"&gt;timeout&lt;/code&gt; for a response &lt;code class="paramref"&gt;matches&lt;/code&gt; accepts, on the active tab (on the
-first page the context opens, before any page exists). &lt;code class="paramref"&gt;matches&lt;/code&gt; runs per response until it returns
+Waits up to `timeout` for a response `matches` accepts, on the active tab (on the
+first page the context opens, before any page exists). `matches` runs per response until it returns
 `true`; what it throws fails the wait with that error, untranslated. The timeout bounds the match only: the body
 read starts once the response is known and goes on in [Body](/api/E2E.Engine/BrowserResponse/#E2E_Engine_BrowserResponse_Body). A session that does not
 override it fails with `UNSUPPORTED_CAPABILITY`.

@@ -64,8 +64,8 @@ public static Task<BooleanAnswers> DecideBooleansAsync(DecisionFilterOptions opt
 ```
 
 
-Upstream's `decideBooleans`. Asks &lt;code class="paramref"&gt;questions&lt;/code&gt;, instructions by id, as boolean questions in one decide call
-against &lt;code class="paramref"&gt;state&lt;/code&gt;, for the test filter.
+Upstream's `decideBooleans`. Asks `questions`, instructions by id, as boolean questions in one decide call
+against `state`, for the test filter.
 
 **Parameters**
 

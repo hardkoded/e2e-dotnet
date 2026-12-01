@@ -38,7 +38,7 @@ public static Service DefineService<TValue>(Func<ServiceStartContext, IAsyncEnum
 ```
 
 
-Defines a service (upstream's `defineService`). &lt;code class="paramref"&gt;start&lt;/code&gt; is an async iterator: the code before its
+Defines a service (upstream's `defineService`). `start` is an async iterator: the code before its
 `yield return` starts the dependency, the yielded object is the service value the config and the tests receive, and the code after
 it (a `finally` block) stops it. Yield exactly once.
 

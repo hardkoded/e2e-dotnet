@@ -56,7 +56,7 @@ public static EngineHandle DefineEngine(EngineSpec spec)
 ```
 
 
-Validates &lt;code class="paramref"&gt;spec&lt;/code&gt; and computes the engine's capability set. Throws `INVALID_CONFIG` for a declared combination the
+Validates `spec` and computes the engine's capability set. Throws `INVALID_CONFIG` for a declared combination the
 contract does not allow, naming the engine.
 
 **Parameters**
@@ -78,7 +78,7 @@ public static bool IsEngineHandle(object? value)
 ```
 
 
-True when &lt;code class="paramref"&gt;value&lt;/code&gt; is an engine handle built by [DefineEngine(EngineSpec)](#E2E_Engine_EngineManifest_DefineEngine_E2E_Engine_EngineSpec_).
+True when `value` is an engine handle built by [DefineEngine(EngineSpec)](#E2E_Engine_EngineManifest_DefineEngine_E2E_Engine_EngineSpec_).
 
 **Parameters**
 

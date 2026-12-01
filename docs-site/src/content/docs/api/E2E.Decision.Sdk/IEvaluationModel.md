@@ -97,7 +97,7 @@ Task<DecisionModelResult> DoEvaluateAsync(DecisionModelCall call, CancellationTo
 ```
 
 
-Answers every question of &lt;code class="paramref"&gt;call&lt;/code&gt; in one request.
+Answers every question of `call` in one request.
 
 **Parameters**
 

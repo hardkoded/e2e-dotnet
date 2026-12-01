@@ -150,9 +150,9 @@ public Task<T> TracePromiseAsync<T>(Func<Task<T>> execute, TelemetryTracingChann
 ```
 
 
-`tracingChannel.tracePromise`: runs &lt;code class="paramref"&gt;execute&lt;/code&gt; and publishes `start` and `end` around the call, then
+`tracingChannel.tracePromise`: runs `execute` and publishes `start` and `end` around the call, then
 `error` (when it fails), `asyncStart` and `asyncEnd` when its task completes, with [Result](/api/E2E.Decision.Sdk/TelemetryTracingChannelMessage/#E2E_Decision_Sdk_TelemetryTracingChannelMessage_Result)
-or [Error](/api/E2E.Decision.Sdk/TelemetryTracingChannelMessage/#E2E_Decision_Sdk_TelemetryTracingChannelMessage_Error) set on &lt;code class="paramref"&gt;message&lt;/code&gt;. The task's own result or failure is returned.
+or [Error](/api/E2E.Decision.Sdk/TelemetryTracingChannelMessage/#E2E_Decision_Sdk_TelemetryTracingChannelMessage_Error) set on `message`. The task's own result or failure is returned.
 
 **Type parameters**
 

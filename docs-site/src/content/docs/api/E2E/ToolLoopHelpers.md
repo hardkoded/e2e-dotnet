@@ -56,7 +56,7 @@ public Task<string> GuardAsync(Func<Task<string>> body, string? label = null)
 
 
 Runs one tool body under the loop's policy: nothing runs once the step is concluding, a hard stop of the step ends the
-loop, and any other failure goes back to the model as text it can react to, named by &lt;code class="paramref"&gt;label&lt;/code&gt;.
+loop, and any other failure goes back to the model as text it can react to, named by `label`.
 
 **Parameters**
 

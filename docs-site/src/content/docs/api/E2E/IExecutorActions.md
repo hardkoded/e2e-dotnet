@@ -62,7 +62,7 @@ Task CheckAsync(ExecutorTarget target, bool check, CancellationToken cancellatio
 ```
 
 
-Sets a checkbox, switch, or radio to &lt;code class="paramref"&gt;check&lt;/code&gt;. A control already in that state is left alone, which
+Sets a checkbox, switch, or radio to `check`. A control already in that state is left alone, which
 is what tells this verb from a tap that flips whatever state it finds.
 
 **Parameters**
@@ -153,7 +153,7 @@ Task DoubleTapAsync(ExecutorTarget target, ClickOptions? options, CancellationTo
 ```
 
 
-Double-taps one node. Takes the tap's &lt;code class="paramref"&gt;options&lt;/code&gt;.
+Double-taps one node. Takes the tap's `options`.
 
 **Parameters**
 
@@ -363,7 +363,7 @@ Task PressAsync(ExecutorTarget? target, string key, CancellationToken cancellati
 ```
 
 
-Presses &lt;code class="paramref"&gt;key&lt;/code&gt; on &lt;code class="paramref"&gt;target&lt;/code&gt;, or on the focused control when there is none, which is
+Presses `key` on `target`, or on the focused control when there is none, which is
 `PressKeyAsync`.
 
 **Parameters**
@@ -435,7 +435,7 @@ Task ScrollAsync(ExecutorTarget? list, ScrollDirection direction, int times = 1,
 ```
 
 
-Scrolls &lt;code class="paramref"&gt;list&lt;/code&gt;, or the viewport when there is none, &lt;code class="paramref"&gt;times&lt;/code&gt; times.
+Scrolls `list`, or the viewport when there is none, `times` times.
 
 **Parameters**
 
@@ -481,8 +481,8 @@ Task ScrollUntilAsync(string text, ScrollDirection direction, ExecutorTarget? li
 ```
 
 
-Pages &lt;code class="paramref"&gt;list&lt;/code&gt;, or the viewport when there is none, screen by screen until a visible node reading
-&lt;code class="paramref"&gt;text&lt;/code&gt; is inside the viewport. One action however many screens it takes, up to eight hundred. It
+Pages `list`, or the viewport when there is none, screen by screen until a visible node reading
+`text` is inside the viewport. One action however many screens it takes, up to eight hundred. It
 gives up as `LOCATOR_NOT_FOUND` when the screen stops moving or the cap is reached.
 
 **Parameters**
@@ -507,7 +507,7 @@ Task SecondaryTapAsync(ExecutorTarget target, ClickOptions? options, Cancellatio
 ```
 
 
-Taps one node with the secondary button, a right-click. Takes the tap's &lt;code class="paramref"&gt;options&lt;/code&gt;. Needs
+Taps one node with the secondary button, a right-click. Takes the tap's `options`. Needs
 [SecondaryTap](/api/E2E/ExecutorVerb/#E2E_ExecutorVerb_SecondaryTap) in [Verbs](/api/E2E/ExecutorTargetInfo/#E2E_ExecutorTargetInfo_Verbs).
 
 **Parameters**

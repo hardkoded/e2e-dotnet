@@ -187,7 +187,7 @@ public static bool IsRetryable(string? code)
 ```
 
 
-Whether &lt;code class="paramref"&gt;code&lt;/code&gt; describes a repeatable read and may be retried.
+Whether `code` describes a repeatable read and may be retried.
 
 **Parameters**
 

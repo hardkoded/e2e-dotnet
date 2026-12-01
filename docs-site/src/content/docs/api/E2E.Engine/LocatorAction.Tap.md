@@ -19,7 +19,7 @@ public sealed record LocatorAction.Tap : LocatorAction, IEquatable<LocatorAction
 ```
 
 
-A tap. &lt;code class="paramref"&gt;Modifiers&lt;/code&gt; are held for the click, and only an engine that declares [TapModifiers](/api/E2E.Engine/EngineCapabilities/#E2E_Engine_EngineCapabilities_TapModifiers) receives them.
+A tap. `Modifiers` are held for the click, and only an engine that declares [TapModifiers](/api/E2E.Engine/EngineCapabilities/#E2E_Engine_EngineCapabilities_TapModifiers) receives them.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [LocatorAction](/api/E2E.Engine/LocatorAction/)
 
@@ -40,7 +40,7 @@ public Tap(IReadOnlyList<KeyModifier>? Modifiers = null)
 ```
 
 
-A tap. &lt;code class="paramref"&gt;Modifiers&lt;/code&gt; are held for the click, and only an engine that declares [TapModifiers](/api/E2E.Engine/EngineCapabilities/#E2E_Engine_EngineCapabilities_TapModifiers) receives them.
+A tap. `Modifiers` are held for the click, and only an engine that declares [TapModifiers](/api/E2E.Engine/EngineCapabilities/#E2E_Engine_EngineCapabilities_TapModifiers) receives them.
 
 **Parameters**
 

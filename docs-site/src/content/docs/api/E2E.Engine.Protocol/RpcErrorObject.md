@@ -104,7 +104,7 @@ public static bool IsRpcErrorObject(JsonNode? value, out RpcErrorObject error)
 ```
 
 
-Whether &lt;code class="paramref"&gt;value&lt;/code&gt; has the shape of a JSON-RPC error object, and reads it. Upstream's `isRpcErrorObject`, which
+Whether `value` has the shape of a JSON-RPC error object, and reads it. Upstream's `isRpcErrorObject`, which
 narrows the value where C# returns what it read.
 
 **Parameters**

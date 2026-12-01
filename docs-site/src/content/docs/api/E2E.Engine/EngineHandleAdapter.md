@@ -43,7 +43,7 @@ public static EngineHandle ToHandle(IEngine engine, EngineAppInfo? app = null)
 ```
 
 
-Builds the handle of &lt;code class="paramref"&gt;engine&lt;/code&gt;. &lt;code class="paramref"&gt;app&lt;/code&gt; is what `StartAsync` is given as the app under test.
+Builds the handle of `engine`. `app` is what `StartAsync` is given as the app under test.
 
 **Parameters**
 

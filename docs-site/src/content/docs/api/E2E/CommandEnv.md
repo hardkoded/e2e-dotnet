@@ -21,7 +21,7 @@ public delegate Task<IReadOnlyDictionary<string, string?>> CommandEnv(ServiceVal
 
 The function that builds `app.command.env` from the services (upstream's `env` function, `types.ts` `CommandConfig`).
 The run calls it once, after the services start and before any app command starts, and checks what it returns like an `env` object.
-A null value is dropped, so the app keeps the variable it inherits. &lt;code class="paramref"&gt;cancellationToken&lt;/code&gt; is cancelled when the run is.
+A null value is dropped, so the app keeps the variable it inherits. `cancellationToken` is cancelled when the run is.
 
 **Parameters**
 

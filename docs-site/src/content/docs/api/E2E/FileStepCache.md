@@ -56,8 +56,8 @@ public FileStepCache(string directory, int maxBytes, bool writable)
 ```
 
 
-Upstream's `FileCacheStoreOptions` as arguments: &lt;code class="paramref"&gt;maxBytes&lt;/code&gt; is the entry size cap for tests (production passes
-the wire ceiling, which clamps it); a store that is not &lt;code class="paramref"&gt;writable&lt;/code&gt; never writes and never deletes.
+Upstream's `FileCacheStoreOptions` as arguments: `maxBytes` is the entry size cap for tests (production passes
+the wire ceiling, which clamps it); a store that is not `writable` never writes and never deletes.
 
 **Parameters**
 

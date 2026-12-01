@@ -71,8 +71,8 @@ public void Fail(bool condition = true, string? reason = null)
 ```
 
 
-Marks the running test expected to fail when &lt;code class="paramref"&gt;condition&lt;/code&gt; holds (upstream's `test.fail(condition, reason)`).
-It does not throw: the body runs on, and the verdict follows `settleExpectedFailure`. A blank &lt;code class="paramref"&gt;reason&lt;/code&gt; becomes
+Marks the running test expected to fail when `condition` holds (upstream's `test.fail(condition, reason)`).
+It does not throw: the body runs on, and the verdict follows `settleExpectedFailure`. A blank `reason` becomes
 `expected to fail`. A mark from a teardown, a setup test, or a serial group member is a test error, `INVALID_ARGUMENT`.
 
 **Parameters**
@@ -123,7 +123,7 @@ public void Fixme(bool condition = true, string? reason = null)
 ```
 
 
-Skips the running test as fixme when &lt;code class="paramref"&gt;condition&lt;/code&gt; holds (upstream's `test.fixme(condition, reason)`). The skip reports
+Skips the running test as fixme when `condition` holds (upstream's `test.fixme(condition, reason)`). The skip reports
 the cause `fixme` and the reason `fixme`, or `fixme: <reason>` for a reason that is not blank. Like `Assert.Ignore`
 it ends the test method at once. A call from a setup test is a test error, `INVALID_ARGUMENT`; a call outside a test throws
 [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception) where upstream has `COLLECTION_ERROR`.
@@ -190,7 +190,7 @@ public void Slow(bool condition = true, string? reason = null)
 
 Triples the running test's timeout in force when `condition` holds, as Playwright's `test.slow()` does (upstream's
 `test.slow(condition, reason)`): once per attempt, so a second call does nothing, and a retry is slowed again. After
-[SetTimeout(TimeSpan)](/api/E2E.NUnit/E2ETest/#E2E_NUnit_E2ETest_SetTimeout_System_TimeSpan_) it triples that timeout. `reason` is not reported. It follows [SetTimeout(TimeSpan)](/api/E2E.NUnit/E2ETest/#E2E_NUnit_E2ETest_SetTimeout_System_TimeSpan_)'s rules: a call from a
+[SetTimeout(TimeSpan)](#E2E_NUnit_E2ETest_SetTimeout_System_TimeSpan_) it triples that timeout. `reason` is not reported. It follows [SetTimeout(TimeSpan)](#E2E_NUnit_E2ETest_SetTimeout_System_TimeSpan_)'s rules: a call from a
 teardown, a hosted session, or code the test left running after it ended is a test error, `INVALID_ARGUMENT`, and a call outside a test throws
 [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception) where upstream has `COLLECTION_ERROR`.
 
@@ -199,7 +199,7 @@ teardown, a hosted session, or code the test left running after it ended is a te
 | Name | Type | Description |
 | --- | --- | --- |
 | `condition` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) |  |
-| `reason` | [string](https://learn.microsoft.com/dotnet/api/system.string)? |  |
+| `reason` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 
 <a id="E2E_NUnit_E2ETest_StartE2ESessionAsync_"></a>
 <a id="E2E_NUnit_E2ETest_StartE2ESessionAsync"></a>
@@ -226,8 +226,8 @@ public Task Step(string title, Func<Task> body)
 ```
 
 
-Runs &lt;code class="paramref"&gt;body&lt;/code&gt; as one step named &lt;code class="paramref"&gt;title&lt;/code&gt; and returns what it returns (upstream's `test.step(title, body)`).
-Reports show the title, with the calls &lt;code class="paramref"&gt;body&lt;/code&gt; makes nested under it; steps nest. The step fails when &lt;code class="paramref"&gt;body&lt;/code&gt;
+Runs `body` as one step named `title` and returns what it returns (upstream's `test.step(title, body)`).
+Reports show the title, with the calls `body` makes nested under it; steps nest. The step fails when `body`
 throws, and the error goes on to the test. A blank title is a test error, `INVALID_ARGUMENT`; a call outside a test throws
 [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception) where upstream has `COLLECTION_ERROR`, and one from code the test left running after it ended is cancelled.
 
@@ -250,8 +250,8 @@ public Task<T> Step<T>(string title, Func<Task<T>> body)
 ```
 
 
-Runs &lt;code class="paramref"&gt;body&lt;/code&gt; as one step named &lt;code class="paramref"&gt;title&lt;/code&gt; and returns what it returns (upstream's `test.step(title, body)`).
-Reports show the title, with the calls &lt;code class="paramref"&gt;body&lt;/code&gt; makes nested under it; steps nest. The step fails when &lt;code class="paramref"&gt;body&lt;/code&gt;
+Runs `body` as one step named `title` and returns what it returns (upstream's `test.step(title, body)`).
+Reports show the title, with the calls `body` makes nested under it; steps nest. The step fails when `body`
 throws, and the error goes on to the test. A blank title is a test error, `INVALID_ARGUMENT`; a call outside a test throws
 [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception) where upstream has `COLLECTION_ERROR`, and one from code the test left running after it ended is cancelled.
 

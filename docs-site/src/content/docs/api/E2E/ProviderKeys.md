@@ -39,7 +39,7 @@ public static string RedactProviderKeys(string text)
 ```
 
 
-&lt;code class="paramref"&gt;text&lt;/code&gt; with every provider key the process knows replaced by its marker, and nothing else: no value a test or a session
+`text` with every provider key the process knows replaced by its marker, and nothing else: no value a test or a session
 learned, which a text built outside any one test may hold by chance. Upstream's `redactProviderKeys`.
 
 **Parameters**
@@ -61,7 +61,7 @@ public static string RedactSecrets(string text)
 ```
 
 
-&lt;code class="paramref"&gt;text&lt;/code&gt; with every secret and provider key the process knows replaced by its `<secret:name>` marker. The run
+`text` with every secret and provider key the process knows replaced by its `<secret:name>` marker. The run
 redacts whatever an executor returns; an executor calls this first on text it cuts short, since half a value is no longer a match, and
 on text it keeps somewhere the run never reads. Upstream's `redactSecrets`.
 
@@ -84,7 +84,7 @@ public static string RedactStepText(StepExecutorContext context, string text)
 ```
 
 
-&lt;code class="paramref"&gt;text&lt;/code&gt; redacted for the step &lt;code class="paramref"&gt;context&lt;/code&gt; runs: the run's secrets, the values this test learned, and every
+`text` redacted for the step `context` runs: the run's secrets, the values this test learned, and every
 provider key known now, but no value an earlier test learned, which text no test built (a prompt with an executor's own `System`)
 may hold by chance. Call it last, right before the text leaves, so a key the agent's start made known is caught too. With a context
 the run did not build, provider keys only. Upstream's `redactStepText`.
@@ -109,9 +109,9 @@ public static void RegisterProviderKey(string name, string? value)
 ```
 
 
-Makes every ledger in the process redact &lt;code class="paramref"&gt;value&lt;/code&gt; as `<secret:name>` from now on: a key a model provider or an
+Makes every ledger in the process redact `value` as `<secret:name>` from now on: a key a model provider or an
 agent signs in with, which is not a secret of the app. Trimmed, as a provider reads it. A value shorter than 20 or longer than 8192
-characters is left alone, as is a null one (an unset variable). &lt;code class="paramref"&gt;name&lt;/code&gt; is what the marker shows: letters, digits,
+characters is left alone, as is a null one (an unset variable). `name` is what the marker shows: letters, digits,
 `_`, `.`, and `-`. Upstream's `registerProviderKey`.
 
 **Parameters**
@@ -132,7 +132,7 @@ public static void RegisterProviderKeys(IReadOnlyDictionary<string, string?> env
 ```
 
 
-Registers the provider keys &lt;code class="paramref"&gt;env&lt;/code&gt; holds, under their variable names. Upstream's `registerProviderKeys`.
+Registers the provider keys `env` holds, under their variable names. Upstream's `registerProviderKeys`.
 
 **Parameters**
 

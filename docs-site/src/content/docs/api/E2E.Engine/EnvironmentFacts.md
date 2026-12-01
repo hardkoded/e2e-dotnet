@@ -102,7 +102,7 @@ public IReadOnlyDictionary<string, string>? Read(Func<string, string> redact)
 ```
 
 
-The facts so far, each name and value redacted with &lt;code class="paramref"&gt;redact&lt;/code&gt;, then clipped; null when there are none.
+The facts so far, each name and value redacted with `redact`, then clipped; null when there are none.
 
 **Parameters**
 

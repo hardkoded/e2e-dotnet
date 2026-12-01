@@ -68,7 +68,7 @@ Task CloseAsync(TimeSpan timeout)
 ```
 
 
-Releases what the transport holds (a process, a socket), within &lt;code class="paramref"&gt;timeout&lt;/code&gt;.
+Releases what the transport holds (a process, a socket), within `timeout`.
 
 **Parameters**
 

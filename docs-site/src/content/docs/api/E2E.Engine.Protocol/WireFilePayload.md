@@ -19,7 +19,7 @@ public sealed record WireFilePayload : IEquatable<WireFilePayload>
 ```
 
 
-One file of [WireSetInputFilePayloads](/api/E2E.Engine.Protocol/WireSetInputFilePayloads/): &lt;code class="paramref"&gt;Buffer&lt;/code&gt; is the file bytes as base64.
+One file of [WireSetInputFilePayloads](/api/E2E.Engine.Protocol/WireSetInputFilePayloads/): `Buffer` is the file bytes as base64.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -40,7 +40,7 @@ public WireFilePayload(string Name, string MimeType, string Buffer)
 ```
 
 
-One file of [WireSetInputFilePayloads](/api/E2E.Engine.Protocol/WireSetInputFilePayloads/): &lt;code class="paramref"&gt;Buffer&lt;/code&gt; is the file bytes as base64.
+One file of [WireSetInputFilePayloads](/api/E2E.Engine.Protocol/WireSetInputFilePayloads/): `Buffer` is the file bytes as base64.
 
 **Parameters**
 

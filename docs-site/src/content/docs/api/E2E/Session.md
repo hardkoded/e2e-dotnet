@@ -157,7 +157,7 @@ public void SetDefaultTimeout(TimeSpan timeout)
 
 
 The default timeout of operations started from now on: actions, waits, reads, and app opens and restarts. A running operation keeps the
-deadline it started with. Throws `INVALID_ARGUMENT` unless &lt;code class="paramref"&gt;timeout&lt;/code&gt; is positive and finite. Upstream's `setDefaultTimeout`.
+deadline it started with. Throws `INVALID_ARGUMENT` unless `timeout` is positive and finite. Upstream's `setDefaultTimeout`.
 
 **Parameters**
 

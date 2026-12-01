@@ -58,7 +58,7 @@ public Task ToHaveClassAsync(Locator target, TextMatch expected, TimeSpan? timeo
 ```
 
 
-Waits for the `class` attribute of &lt;code class="paramref"&gt;target&lt;/code&gt; to match &lt;code class="paramref"&gt;expected&lt;/code&gt;: a string is the whole class
+Waits for the `class` attribute of `target` to match `expected`: a string is the whole class
 list, whitespace-normalized, and a [Regex](https://learn.microsoft.com/dotnet/api/system.text.regularexpressions.regex) is tested against it. An empty `class=""` is an empty class list; no
 `class` attribute is not. A node that is not there yet keeps the matcher polling, and a node that never arrives fails it as an
 assertion observing no node, where a read of the same locator would fail with `LOCATOR_NOT_FOUND`. Several matches fail at once with
@@ -86,7 +86,7 @@ public Task ToHaveTitleAsync(TextMatch expected, TimeSpan? timeout = null, Cance
 ```
 
 
-Waits for the title to equal &lt;code class="paramref"&gt;expected&lt;/code&gt; after whitespace normalization, or to match it.
+Waits for the title to equal `expected` after whitespace normalization, or to match it.
 
 **Parameters**
 
@@ -109,9 +109,9 @@ public Task ToHaveURLAsync(string expected, bool? ignoreCase = null, TimeSpan? t
 ```
 
 
-Waits for the URL to equal &lt;code class="paramref"&gt;expected&lt;/code&gt;, resolved against the base URL.
+Waits for the URL to equal `expected`, resolved against the base URL.
 Both sides are compared normalized (default port, trailing slash, dot segments, percent-encoding).
-&lt;code class="paramref"&gt;ignoreCase&lt;/code&gt; compares without case.
+`ignoreCase` compares without case.
 
 **Parameters**
 
@@ -134,8 +134,8 @@ public Task ToHaveURLAsync(Regex expected, bool? ignoreCase = null, TimeSpan? ti
 ```
 
 
-Waits for the URL to match &lt;code class="paramref"&gt;expected&lt;/code&gt;, tested against the complete URL.
-&lt;code class="paramref"&gt;ignoreCase&lt;/code&gt; true adds [IgnoreCase](https://learn.microsoft.com/dotnet/api/system.text.regularexpressions.regexoptions#system-text-regularexpressions-regexoptions-ignorecase) to the pattern, and false removes it.
+Waits for the URL to match `expected`, tested against the complete URL.
+`ignoreCase` true adds [IgnoreCase](https://learn.microsoft.com/dotnet/api/system.text.regularexpressions.regexoptions#system-text-regularexpressions-regexoptions-ignorecase) to the pattern, and false removes it.
 
 **Parameters**
 

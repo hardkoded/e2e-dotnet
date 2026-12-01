@@ -46,7 +46,7 @@ What a reporter receives once the run is over and its report is on disk (upstrea
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `Report` | [Report](/api/E2E.Reports/Report/) | The report-1 document, as written to &lt;code class="paramref"&gt;ReportPath&lt;/code&gt;. |
+| `Report` | [Report](/api/E2E.Reports/Report/) | The report-1 document, as written to `ReportPath`. |
 | `Status` | [ReportRunStatus](/api/E2E/ReportRunStatus/) | The same status `Report.Run.Status` carries. |
 | `ExitCode` | [int](https://learn.microsoft.com/dotnet/api/system.int32) | The exit code the run ended with (upstream's `exitCode`). The test process's own exit code is the test framework's. |
 | `ProjectRoot` | [string](https://learn.microsoft.com/dotnet/api/system.string) | Absolute project root, what the terminal shows paths relative to. |
@@ -174,7 +174,7 @@ public Report Report { get; init; }
 ```
 
 
-The report-1 document, as written to &lt;code class="paramref"&gt;ReportPath&lt;/code&gt;.
+The report-1 document, as written to `ReportPath`.
 
 **Value:** [Report](/api/E2E.Reports/Report/)
 

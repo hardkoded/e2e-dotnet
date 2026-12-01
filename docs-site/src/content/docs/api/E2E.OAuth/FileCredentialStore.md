@@ -76,7 +76,7 @@ public Task<T> ExclusiveAsync<T>(string providerId, Func<Task<T>> refresh, Cance
 ```
 
 
-Runs &lt;code class="paramref"&gt;refresh&lt;/code&gt; holding this login's lock file, so worker processes refresh it one at a time.
+Runs `refresh` holding this login's lock file, so worker processes refresh it one at a time.
 
 **Type parameters**
 
@@ -168,7 +168,7 @@ public Task<bool> ReplaceAsync(string providerId, OAuthCredentials expected, OAu
 ```
 
 
-Stores &lt;code class="paramref"&gt;next&lt;/code&gt; only while the stored login is still &lt;code class="paramref"&gt;expected&lt;/code&gt;; false when a
+Stores `next` only while the stored login is still `expected`; false when a
 login or logout replaced it meanwhile, which then stands.
 
 **Parameters**

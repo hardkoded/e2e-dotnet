@@ -19,7 +19,7 @@ public sealed record LocatorAction.DragTo : LocatorAction, IEquatable<LocatorAct
 ```
 
 
-Drags the node onto &lt;code class="paramref"&gt;Target&lt;/code&gt;, a node of the same observation.
+Drags the node onto `Target`, a node of the same observation.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [LocatorAction](/api/E2E.Engine/LocatorAction/)
 
@@ -40,7 +40,7 @@ public DragTo(SemanticNode Target)
 ```
 
 
-Drags the node onto &lt;code class="paramref"&gt;Target&lt;/code&gt;, a node of the same observation.
+Drags the node onto `Target`, a node of the same observation.
 
 **Parameters**
 

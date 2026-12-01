@@ -80,7 +80,7 @@ public Task<T> ExtractAsync<T>(string instruction, ExtractOptions? options = nul
 ```
 
 
-Reads data of type &lt;code class="typeparamref"&gt;T&lt;/code&gt; from the current screen. &lt;code class="typeparamref"&gt;T&lt;/code&gt; is the
+Reads data of type `T` from the current screen. `T` is the
 schema: its JSON schema is sent to the judge, and the answer must deserialize into it with required
 members and nullable annotations respected. An answer that does not gets one repair round, then
 `MODEL_OUTPUT_INVALID`.

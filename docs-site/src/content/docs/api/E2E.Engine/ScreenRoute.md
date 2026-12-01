@@ -75,7 +75,7 @@ public void Route(Action<SessionObservation>? sink)
 ```
 
 
-Sends every screen from now on to &lt;code class="paramref"&gt;sink&lt;/code&gt;; null drops them again.
+Sends every screen from now on to `sink`; null drops them again.
 
 **Parameters**
 

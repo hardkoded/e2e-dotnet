@@ -19,7 +19,7 @@ public sealed record LocatorAction.DoubleTap : LocatorAction, IEquatable<Locator
 ```
 
 
-A double tap. &lt;code class="paramref"&gt;Modifiers&lt;/code&gt; are held for both clicks, as for [LocatorAction.Tap](/api/E2E.Engine/LocatorAction.Tap/).
+A double tap. `Modifiers` are held for both clicks, as for [LocatorAction.Tap](/api/E2E.Engine/LocatorAction.Tap/).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [LocatorAction](/api/E2E.Engine/LocatorAction/)
 
@@ -40,7 +40,7 @@ public DoubleTap(IReadOnlyList<KeyModifier>? Modifiers = null)
 ```
 
 
-A double tap. &lt;code class="paramref"&gt;Modifiers&lt;/code&gt; are held for both clicks, as for [LocatorAction.Tap](/api/E2E.Engine/LocatorAction.Tap/).
+A double tap. `Modifiers` are held for both clicks, as for [LocatorAction.Tap](/api/E2E.Engine/LocatorAction.Tap/).
 
 **Parameters**
 

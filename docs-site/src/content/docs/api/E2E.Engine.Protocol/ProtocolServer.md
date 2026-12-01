@@ -42,7 +42,7 @@ public static Task ServeEngineAsync(EngineHandle engine, MessageStreams? streams
 ```
 
 
-Serves &lt;code class="paramref"&gt;engine&lt;/code&gt; over one connection until the client sends `exit` or the streams close. Completes once the
+Serves `engine` over one connection until the client sends `exit` or the streams close. Completes once the
 connection is closed; a server process then exits. Defaults to the process's stdin and stdout, the transport a client's
 [SpawnTransport](/api/E2E.Engine.Protocol/SpawnTransport/) opens: keep the engine's own logging on stderr. Upstream's `serveEngine`.
 

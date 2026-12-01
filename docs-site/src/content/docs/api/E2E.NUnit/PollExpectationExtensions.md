@@ -38,7 +38,7 @@ public static Task ToMatchAsync<T>(this PollExpectation<T> poll, IResolveConstra
 ```
 
 
-Re-reads the value until &lt;code class="paramref"&gt;constraint&lt;/code&gt; holds, such as
+Re-reads the value until `constraint` holds, such as
 `Is.GreaterThan(3)` or `Has.Count.EqualTo(2)`.
 
 **Type parameters**

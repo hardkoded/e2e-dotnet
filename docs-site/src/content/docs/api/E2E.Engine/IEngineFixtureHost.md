@@ -23,6 +23,8 @@ An engine session that contributes a fixture, which the harness tells about the 
 declares `fixtures`, factories the harness calls with an [EngineFixtureContext](/api/E2E.Engine/EngineFixtureContext/); the port's session builds its own
 fixture (`Device`), so this hands it the context.
 
+**Derived:** [DesktopSession](/api/E2E.Desktop/DesktopSession/)
+
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/IEngine.cs)
 
 ## Methods

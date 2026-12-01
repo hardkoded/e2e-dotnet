@@ -64,7 +64,7 @@ public Task ToBeAsync(T expected, CancellationToken cancellationToken = default)
 ```
 
 
-Passes when the read value equals &lt;code class="paramref"&gt;expected&lt;/code&gt; by `Default`.
+Passes when the read value equals `expected` by `Default`.
 
 **Parameters**
 
@@ -86,7 +86,7 @@ public Task ToSatisfyAsync(Func<T, bool> predicate, string? description = null, 
 ```
 
 
-Passes when &lt;code class="paramref"&gt;predicate&lt;/code&gt; returns true for the read value. &lt;code class="paramref"&gt;description&lt;/code&gt; names the condition in the error.
+Passes when `predicate` returns true for the read value. `description` names the condition in the error.
 
 **Parameters**
 

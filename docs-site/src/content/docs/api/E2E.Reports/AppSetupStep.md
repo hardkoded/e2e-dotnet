@@ -19,7 +19,7 @@ public sealed record AppSetupStep : SetupStep, IEquatable<SetupStep>, IEquatable
 ```
 
 
-Upstream's `{ kind: 'app' }` step. &lt;code class="paramref"&gt;Url&lt;/code&gt; is the one its readiness probe polls, with a free port already assigned and
+Upstream's `{ kind: 'app' }` step. `Url` is the one its readiness probe polls, with a free port already assigned and
 without userinfo or query; null for a command that is ready when it exits.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [SetupStep](/api/E2E.Reports/SetupStep/)
@@ -41,7 +41,7 @@ public AppSetupStep(string Label, string? Url = null)
 ```
 
 
-Upstream's `{ kind: 'app' }` step. &lt;code class="paramref"&gt;Url&lt;/code&gt; is the one its readiness probe polls, with a free port already assigned and
+Upstream's `{ kind: 'app' }` step. `Url` is the one its readiness probe polls, with a free port already assigned and
 without userinfo or query; null for a command that is ready when it exits.
 
 **Parameters**

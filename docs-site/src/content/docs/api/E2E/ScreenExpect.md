@@ -56,7 +56,7 @@ public Task ToHaveScreenshotAsync(ScreenshotOptions options, string? callerFile 
 
 
 Waits for the screen to look like its stored screenshot, `<test file>-snapshots/<name>-<target>-<os>.png`
-beside the file this call is in. &lt;code class="paramref"&gt;name&lt;/code&gt; defaults to the test's title and a count. A missing screenshot is
+beside the file this call is in. `name` defaults to the test's title and a count. A missing screenshot is
 written and fails the call, or, with `E2E_UPDATE_SNAPSHOTS=1`, written and passed. Only the web engine captures pixels.
 
 **Parameters**
@@ -79,7 +79,7 @@ public Task ToHaveScreenshotAsync(string? name = null, ScreenshotOptions? option
 
 
 Waits for the screen to look like its stored screenshot, `<test file>-snapshots/<name>-<target>-<os>.png`
-beside the file this call is in. &lt;code class="paramref"&gt;name&lt;/code&gt; defaults to the test's title and a count. A missing screenshot is
+beside the file this call is in. `name` defaults to the test's title and a count. A missing screenshot is
 written and fails the call, or, with `E2E_UPDATE_SNAPSHOTS=1`, written and passed. Only the web engine captures pixels.
 
 **Parameters**

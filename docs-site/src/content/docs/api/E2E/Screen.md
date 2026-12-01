@@ -410,7 +410,7 @@ public Task ScrollUntilVisibleAsync(Locator target, ScrollUntilVisibleOptions? o
 ```
 
 
-Scrolls the viewport until &lt;code class="paramref"&gt;target&lt;/code&gt; is visible: polls the target and swipes between polls, down and slowly
+Scrolls the viewport until `target` is visible: polls the target and swipes between polls, down and slowly
 unless [ScrollUntilVisibleOptions](/api/E2E/ScrollUntilVisibleOptions/) say otherwise. Every swipe is bounded by the scroll's own deadline, not the
 action timeout. Upstream's `screen.scrollUntilVisible`.
 

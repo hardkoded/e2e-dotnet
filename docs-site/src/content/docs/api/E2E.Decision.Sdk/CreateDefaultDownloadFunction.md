@@ -38,7 +38,7 @@ public static DownloadFunction Create(DownloadFile? download = null, Cancellatio
 ```
 
 
-Default download function. Downloads the file if it is not supported by the model. &lt;code class="paramref"&gt;cancellationToken&lt;/code&gt; (upstream's
+Default download function. Downloads the file if it is not supported by the model. `cancellationToken` (upstream's
 `abortSignal`) wins over the token of the call.
 
 **Parameters**

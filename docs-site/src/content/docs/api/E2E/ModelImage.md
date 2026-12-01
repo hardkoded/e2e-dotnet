@@ -47,7 +47,7 @@ An image a model reads: the encoded bytes of a screenshot, already sized for the
 | Name | Type | Description |
 | --- | --- | --- |
 | `Data` | [byte\[\]](https://learn.microsoft.com/dotnet/api/system.byte) | The encoded image. |
-| `MediaType` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The media type of &lt;code class="paramref"&gt;Data&lt;/code&gt;, such as `image/png`. |
+| `MediaType` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The media type of `Data`, such as `image/png`. |
 | `Width` | [int](https://learn.microsoft.com/dotnet/api/system.int32) | Width in image pixels. |
 | `Height` | [int](https://learn.microsoft.com/dotnet/api/system.int32) | Height in image pixels. |
 
@@ -94,7 +94,7 @@ public string MediaType { get; init; }
 ```
 
 
-The media type of &lt;code class="paramref"&gt;Data&lt;/code&gt;, such as `image/png`.
+The media type of `Data`, such as `image/png`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

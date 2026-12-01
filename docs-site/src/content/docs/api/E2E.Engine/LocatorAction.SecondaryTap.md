@@ -19,7 +19,7 @@ public sealed record LocatorAction.SecondaryTap : LocatorAction, IEquatable<Loca
 ```
 
 
-A right click, or the platform's equivalent. &lt;code class="paramref"&gt;Modifiers&lt;/code&gt; are held for the click, as for [LocatorAction.Tap](/api/E2E.Engine/LocatorAction.Tap/).
+A right click, or the platform's equivalent. `Modifiers` are held for the click, as for [LocatorAction.Tap](/api/E2E.Engine/LocatorAction.Tap/).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [LocatorAction](/api/E2E.Engine/LocatorAction/)
 
@@ -40,7 +40,7 @@ public SecondaryTap(IReadOnlyList<KeyModifier>? Modifiers = null)
 ```
 
 
-A right click, or the platform's equivalent. &lt;code class="paramref"&gt;Modifiers&lt;/code&gt; are held for the click, as for [LocatorAction.Tap](/api/E2E.Engine/LocatorAction.Tap/).
+A right click, or the platform's equivalent. `Modifiers` are held for the click, as for [LocatorAction.Tap](/api/E2E.Engine/LocatorAction.Tap/).
 
 **Parameters**
 

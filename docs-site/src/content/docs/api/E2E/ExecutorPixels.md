@@ -47,7 +47,7 @@ Masked viewport pixels cleared for model input: the engine's capture, sized for 
 | Name | Type | Description |
 | --- | --- | --- |
 | `Data` | [byte\[\]](https://learn.microsoft.com/dotnet/api/system.byte) | The encoded image. |
-| `MediaType` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The media type of &lt;code class="paramref"&gt;Data&lt;/code&gt;. |
+| `MediaType` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The media type of `Data`. |
 | `Width` | [int](https://learn.microsoft.com/dotnet/api/system.int32) | Width in image pixels. |
 | `Height` | [int](https://learn.microsoft.com/dotnet/api/system.int32) | Height in image pixels. |
 | `Scale` | [double](https://learn.microsoft.com/dotnet/api/system.double) | Image pixels per viewport (CSS) pixel. |
@@ -111,7 +111,7 @@ public string MediaType { get; init; }
 ```
 
 
-The media type of &lt;code class="paramref"&gt;Data&lt;/code&gt;.
+The media type of `Data`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

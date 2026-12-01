@@ -201,7 +201,7 @@ Task<StepVerdict> RunStepAsync(StepExecutorContext context, CancellationToken ca
 ```
 
 
-Runs one step. &lt;code class="paramref"&gt;cancellationToken&lt;/code&gt; ends when the test is cancelled, when the step deadline
+Runs one step. `cancellationToken` ends when the test is cancelled, when the step deadline
 passes, or on any other hard stop. Stop promptly: the runtime settles the step at the hard stop either way, so
 a late verdict is never trusted over it.
 

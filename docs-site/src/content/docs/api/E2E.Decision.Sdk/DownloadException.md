@@ -40,7 +40,7 @@ public DownloadException(string url, int? statusCode = null, string? statusText 
 ```
 
 
-Creates the error. Without &lt;code class="paramref"&gt;message&lt;/code&gt;, it reads as upstream's: the status, or the inner error.
+Creates the error. Without `message`, it reads as upstream's: the status, or the inner error.
 
 **Parameters**
 

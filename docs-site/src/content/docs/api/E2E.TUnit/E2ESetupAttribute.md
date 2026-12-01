@@ -57,7 +57,7 @@ public E2ESetupAttribute(string title)
 ```
 
 
-Creates a setup test named &lt;code class="paramref"&gt;title&lt;/code&gt;.
+Creates a setup test named `title`.
 
 **Parameters**
 

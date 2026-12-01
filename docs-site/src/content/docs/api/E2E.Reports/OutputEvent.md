@@ -19,7 +19,7 @@ public sealed record OutputEvent : RunEventFact, IEquatable<RunEventFact>, IEqua
 ```
 
 
-Upstream's `output` fact: text a test wrote to stdout or stderr, as one write on &lt;code class="paramref"&gt;Target&lt;/code&gt;. &lt;code class="paramref"&gt;Pair&lt;/code&gt; is the
+Upstream's `output` fact: text a test wrote to stdout or stderr, as one write on `Target`. `Pair` is the
 test executing at the time, or null for output between tests. The list reporter prints it above its live window. The port's test framework
 captures stdout, so nothing in the port emits it yet.
 
@@ -42,7 +42,7 @@ public OutputEvent(string Target, OutputPair? Pair, OutputStream Stream, string 
 ```
 
 
-Upstream's `output` fact: text a test wrote to stdout or stderr, as one write on &lt;code class="paramref"&gt;Target&lt;/code&gt;. &lt;code class="paramref"&gt;Pair&lt;/code&gt; is the
+Upstream's `output` fact: text a test wrote to stdout or stderr, as one write on `Target`. `Pair` is the
 test executing at the time, or null for output between tests. The list reporter prints it above its live window. The port's test framework
 captures stdout, so nothing in the port emits it yet.
 

@@ -47,7 +47,7 @@ One effective mode and where it came from. Upstream `ResolvedRecording`.
 | Name | Type | Description |
 | --- | --- | --- |
 | `Mode` | [RecordingMode](/api/E2E/RecordingMode/) | Which attempts record. |
-| `Source` | [RecordingSource](/api/E2E/RecordingSource/) | Where &lt;code class="paramref"&gt;Mode&lt;/code&gt; was set. |
+| `Source` | [RecordingSource](/api/E2E/RecordingSource/) | Where `Mode` was set. |
 
 ## Properties
 
@@ -77,6 +77,6 @@ public RecordingSource Source { get; init; }
 ```
 
 
-Where &lt;code class="paramref"&gt;Mode&lt;/code&gt; was set.
+Where `Mode` was set.
 
 **Value:** [RecordingSource](/api/E2E/RecordingSource/)

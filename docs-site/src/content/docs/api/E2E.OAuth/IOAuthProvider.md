@@ -87,7 +87,7 @@ Task<IReadOnlyList<SubscriptionModel>> ListModelsAsync(HttpClient http, Cancella
 ```
 
 
-The models the subscription serves, asked of the vendor through &lt;code class="paramref"&gt;http&lt;/code&gt;, which carries the login.
+The models the subscription serves, asked of the vendor through `http`, which carries the login.
 
 **Parameters**
 

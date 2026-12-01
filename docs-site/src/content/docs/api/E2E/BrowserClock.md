@@ -40,7 +40,7 @@ public Task FastForwardAsync(ClockTicks ticks, CancellationToken cancellationTok
 ```
 
 
-Jumps the clock ahead by &lt;code class="paramref"&gt;ticks&lt;/code&gt;, firing each due timer at most once, as when a laptop wakes.
+Jumps the clock ahead by `ticks`, firing each due timer at most once, as when a laptop wakes.
 
 **Parameters**
 
@@ -86,7 +86,7 @@ public Task PauseAtAsync(ClockTime time, CancellationToken cancellationToken = d
 ```
 
 
-Fast-forwards to &lt;code class="paramref"&gt;time&lt;/code&gt; and pauses there, which stops the page's timers: they fire only through `RunForAsync` and `FastForwardAsync`.
+Fast-forwards to `time` and pauses there, which stops the page's timers: they fire only through `RunForAsync` and `FastForwardAsync`.
 
 **Parameters**
 
@@ -129,7 +129,7 @@ public Task RunForAsync(ClockTicks ticks, CancellationToken cancellationToken = 
 ```
 
 
-Advances the clock by &lt;code class="paramref"&gt;ticks&lt;/code&gt;, firing every timer due on the way.
+Advances the clock by `ticks`, firing every timer due on the way.
 
 **Parameters**
 
@@ -151,7 +151,7 @@ public Task SetFixedTimeAsync(ClockTime time, CancellationToken cancellationToke
 ```
 
 
-Makes `Date.now()` and `new Date()` return &lt;code class="paramref"&gt;time&lt;/code&gt; from now on. It fixes only `Date`: unlike `PauseAtAsync`, it does not pause timers, which keep running.
+Makes `Date.now()` and `new Date()` return `time` from now on. It fixes only `Date`: unlike `PauseAtAsync`, it does not pause timers, which keep running.
 
 **Parameters**
 
@@ -173,7 +173,7 @@ public Task SetSystemTimeAsync(ClockTime time, CancellationToken cancellationTok
 ```
 
 
-Sets the wall time to &lt;code class="paramref"&gt;time&lt;/code&gt; without firing a timer, as when the system clock changes.
+Sets the wall time to `time` without firing a timer, as when the system clock changes.
 
 **Parameters**
 

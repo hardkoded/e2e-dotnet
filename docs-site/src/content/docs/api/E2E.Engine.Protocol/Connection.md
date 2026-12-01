@@ -43,7 +43,7 @@ public Connection(MessageStreams streams, ConnectionOptions? options = null)
 ```
 
 
-Reads and writes &lt;code class="paramref"&gt;streams&lt;/code&gt; until the input ends, fails, or the connection closes.
+Reads and writes `streams` until the input ends, fails, or the connection closes.
 
 **Parameters**
 
@@ -82,7 +82,7 @@ public void Close(string reason)
 ```
 
 
-Closes the connection: every pending request rejects with &lt;code class="paramref"&gt;reason&lt;/code&gt;.
+Closes the connection: every pending request rejects with `reason`.
 
 **Parameters**
 

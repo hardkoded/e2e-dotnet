@@ -112,8 +112,8 @@ public static (ICredentialStore Store, string LoginHint) CredentialSource(IOAuth
 ```
 
 
-Where &lt;code class="paramref"&gt;provider&lt;/code&gt;'s calls read their credential: the API key, when set, as a login with nothing to
-refresh, else &lt;code class="paramref"&gt;store&lt;/code&gt;, the default store unless given. The default store is only opened without a
+Where `provider`'s calls read their credential: the API key, when set, as a login with nothing to
+refresh, else `store`, the default store unless given. The default store is only opened without a
 key, so a malformed `E2E_OAUTH_CREDENTIALS` does not block the key. The hint names the remedy for the
 credential actually read.
 
@@ -158,7 +158,7 @@ public static IOAuthProvider Get(string id)
 ```
 
 
-The provider for &lt;code class="paramref"&gt;id&lt;/code&gt;; [Misconfigured](/api/E2E.OAuth/OAuthException/#E2E_OAuth_OAuthException_Misconfigured) for an unknown id.
+The provider for `id`; [Misconfigured](/api/E2E.OAuth/OAuthException/#E2E_OAuth_OAuthException_Misconfigured) for an unknown id.
 
 **Parameters**
 
@@ -179,7 +179,7 @@ public static Task<IReadOnlyList<SubscriptionModel>> ListModelsAsync(string prov
 ```
 
 
-The models &lt;code class="paramref"&gt;providerId&lt;/code&gt;'s credential serves: its API key when set, as its model constructor reads it,
+The models `providerId`'s credential serves: its API key when set, as its model constructor reads it,
 else the stored login; [NotLoggedIn](/api/E2E.OAuth/OAuthException/#E2E_OAuth_OAuthException_NotLoggedIn) without either.
 
 **Parameters**
@@ -203,7 +203,7 @@ public static Task<OAuthCredentials> LoginAsync(string providerId, OAuthLoginCal
 ```
 
 
-Signs in to &lt;code class="paramref"&gt;providerId&lt;/code&gt; and stores the credentials.
+Signs in to `providerId` and stores the credentials.
 
 **Parameters**
 

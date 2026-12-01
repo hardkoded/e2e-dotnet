@@ -54,7 +54,7 @@ public CtrfReporter(CtrfReporterOptions options)
 ```
 
 
-The reporter with &lt;code class="paramref"&gt;options&lt;/code&gt;.
+The reporter with `options`.
 
 **Parameters**
 
