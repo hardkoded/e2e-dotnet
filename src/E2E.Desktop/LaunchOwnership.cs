@@ -83,7 +83,7 @@ internal static partial class LaunchOwnership
 
     /// <summary>
     /// What <c>init</c> needs of an <c>appPath</c> bundle: an <c>Info.plist</c> naming the bundle id, which is the target's <c>bundleId</c> when that is
-    /// set too. Upstream's <c>checkBundle</c>.
+    /// set too, and the executable macOS launches, present and runnable by this user. Upstream's <c>checkBundle</c>.
     /// </summary>
     public static async Task<BundleCheck> CheckBundleAsync(string bundle, string? bundleId, CancellationToken signal)
     {
@@ -96,20 +96,64 @@ internal static partial class LaunchOwnership
         }
 
         // plutil exits with an error when the key is missing or the file is no plist.
-        var declared = (
-            await RunAsync("plutil", ["-extract", "CFBundleIdentifier", "raw", "-o", "-", plist], signal)
-                .ConfigureAwait(false)
-        ).Trim();
+        async Task<string> Read(string key) =>
+            (await RunAsync("plutil", ["-extract", key, "raw", "-o", "-", plist], signal).ConfigureAwait(false)).Trim();
+
+        var declared = await Read("CFBundleIdentifier").ConfigureAwait(false);
         if (declared.Length == 0)
         {
             return BundleCheck.Failed($"{plist} declares no CFBundleIdentifier");
         }
 
-        return bundleId is not null && bundleId != declared
-            ? BundleCheck.Failed(
+        if (bundleId is not null && bundleId != declared)
+        {
+            return BundleCheck.Failed(
                 $"app.bundleId \"{bundleId}\" is not the CFBundleIdentifier \"{declared}\" of app.appPath {bundle}; the build at appPath is what app.open() launches"
-            )
-            : BundleCheck.Ok(declared);
+            );
+        }
+
+        // A build cut short can leave the plist without the binary it names, and a copy can drop its execute bits: macOS
+        // refuses to launch either. With no CFBundleExecutable, macOS runs the binary named after the bundle: the bundle a
+        // symlinked appPath leads to, which is what app.open() launches.
+        var executable = await Read("CFBundleExecutable").ConfigureAwait(false);
+        if (executable.Length == 0)
+        {
+            executable = Path.GetFileNameWithoutExtension(RealPath(bundle).TrimEnd(Path.DirectorySeparatorChar));
+        }
+
+        var binary = Path.Combine(bundle, "Contents", "MacOS", executable);
+        if (!File.Exists(binary))
+        {
+            return BundleCheck.Failed(
+                $"app.appPath {bundle} has no executable Contents/MacOS/{executable}. Build the app first"
+            );
+        }
+
+        return IsRunnable(binary)
+            ? BundleCheck.Ok(declared)
+            : BundleCheck.Failed(
+                $"{binary} is not an executable file, so macOS cannot launch app.appPath {bundle}; rebuild it, or restore its execute permission"
+            );
+    }
+
+    /// <summary>A regular file this user can execute: upstream's <c>stat().isFile()</c> and <c>access(X_OK)</c>. .NET-only helper.</summary>
+    private static bool IsRunnable(string binary)
+    {
+        if (!File.Exists(binary) || OperatingSystem.IsWindows())
+        {
+            return File.Exists(binary);
+        }
+
+        try
+        {
+            var mode = File.GetUnixFileMode(binary);
+            // Any execute bit: the approximation of access(X_OK) that needs no libc call.
+            return (mode & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0;
+        }
+        catch (Exception cause) when (cause is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     /// <summary>

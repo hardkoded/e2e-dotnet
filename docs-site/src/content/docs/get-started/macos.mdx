@@ -28,7 +28,7 @@ Check your setup with `e2e doctor`. It checks the driver, both permissions, and 
 
 ## 2. Point at your app
 
-Set the target's `app.appPath` to a built `.app` bundle. Or set `app.bundleId` to an installed app's bundle id or name, such as `com.apple.calculator`. With both, the `appPath` build is launched, and its bundle id must be `bundleId`.
+Set the target's `app.appPath` to a built `.app` bundle. Or set `app.bundleId` to an installed app's bundle id or name, such as `com.apple.calculator`. With both, the `appPath` build is launched, and its bundle id must be `bundleId`. `e2e doctor` and the start of a run refuse an `appPath` bundle whose executable is missing (a build cut short) or lost its execute permission, naming the file.
 
 ```json
 {

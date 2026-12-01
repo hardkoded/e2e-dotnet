@@ -89,15 +89,19 @@ public sealed class DesktopSurfaceLaunchingTests : SurfaceTestBase
 
     // plutil reads the bundle id: macOS only.
     [MacOsFact]
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     public async Task Launches_an_appPath_build_by_its_path_and_refuses_a_bundleId_that_is_not_its_own()
     {
         var directory = Artifacts();
         var bundle = Path.Combine(directory, "Built.app");
-        Directory.CreateDirectory(Path.Combine(bundle, "Contents"));
+        Directory.CreateDirectory(Path.Combine(bundle, "Contents", "MacOS"));
         File.WriteAllText(
             Path.Combine(bundle, "Contents", "Info.plist"),
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>dev.e2e.built</string></dict></plist>"
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>dev.e2e.built</string><key>CFBundleExecutable</key><string>Built</string></dict></plist>"
         );
+        var built = Path.Combine(bundle, "Contents", "MacOS", "Built");
+        File.WriteAllText(built, "");
+        File.SetUnixFileMode(built, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         var (surface, fake) = await Initialized(
             [],
             new LaunchOptions
