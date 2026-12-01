@@ -1190,8 +1190,9 @@ internal sealed class StepRecorder
             current.Model = current.Usage.Report(
                 new StepModelInfo
                 {
-                    Provider = call?.Provider ?? before?.Provider,
-                    Model = call?.ModelId ?? before?.Model,
+                    // A key given as a model id or an agent's model label is redacted like any other text the report holds.
+                    Provider = call?.Provider is { } provider ? RedactText(provider) : before?.Provider,
+                    Model = call?.ModelId is { } modelId ? RedactText(modelId) : before?.Model,
                 },
                 (before?.Calls ?? 0) + 1
             );

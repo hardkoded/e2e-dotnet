@@ -180,26 +180,37 @@ internal static class TokenEndpoint
             return (status + " " + response.ReasonPhrase).Trim();
         }
 
+        JsonObject? json;
         try
         {
-            if (JsonNode.Parse(text) is JsonObject json)
-            {
-                var detail = Text(json, "error_description")
-                    ?? (json["error"] is JsonObject error ? Text(error, "message") : null)
-                    ?? Text(json, "message")
-                    ?? Text(json, "error");
-                if (detail is not null)
-                {
-                    return status + ": " + detail;
-                }
-            }
+            json = JsonNode.Parse(text) as JsonObject;
         }
         catch (JsonException)
         {
-            // Not JSON.
+            // Not JSON: the body is quoted below.
+            json = null;
         }
 
-        return status + ": " + (text.Length > 200 ? text[..200] : text);
+        if (json is not null)
+        {
+            var detail = Text(json, "error_description")
+                ?? (json["error"] is JsonObject error ? Text(error, "message") : null)
+                ?? Text(json, "message")
+                ?? Text(json, "error");
+            if (detail is not null)
+            {
+                return status + ": " + Secrecy.RedactError(detail);
+            }
+        }
+
+        return status + ": " + Excerpt(text);
+    }
+
+    /// <summary>The start of an error body, redacted before the cut: half a token the vendor quoted back is no longer a match. Upstream's <c>excerpt</c>.</summary>
+    private static string Excerpt(string text)
+    {
+        var redacted = Secrecy.RedactError(text);
+        return redacted.Length > 200 ? redacted[..200] : redacted;
     }
 }
 
