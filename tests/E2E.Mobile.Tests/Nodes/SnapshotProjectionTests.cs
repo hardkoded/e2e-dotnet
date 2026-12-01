@@ -633,7 +633,7 @@ public sealed class SnapshotProjectionTests
                 depth: 1,
                 type: "android.view.View",
                 label: "Plain",
-                roleDescription: "Link"
+                roleDescription: "Summary"
             ),
             N(
                 "e10",
@@ -692,6 +692,222 @@ public sealed class SnapshotProjectionTests
         Assert.Equal("Total", total.Node.Name);
         Assert.Equal("Total", total.Node.Text);
         Assert.DoesNotContain("placeholder", total.Node.Attributes.Keys);
+    }
+
+    [Fact]
+    public void Reads_an_Android_node_described_as_a_Link_as_a_link_once_per_name()
+    {
+        var projected = Project(
+            N("e1", index: 0, depth: 0, type: "android.widget.FrameLayout"),
+            N(
+                "e2",
+                index: 1,
+                parentIndex: 0,
+                depth: 1,
+                type: "android.view.View",
+                label: "Add note",
+                roleDescription: "Link"
+            ),
+            N(
+                "e3",
+                index: 2,
+                parentIndex: 0,
+                depth: 1,
+                type: "android.view.View",
+                label: "Go to home screen",
+                roleDescription: "Link"
+            ),
+            N(
+                "e4",
+                index: 3,
+                parentIndex: 2,
+                depth: 2,
+                type: "android.widget.Button",
+                label: "Go to home screen",
+                roleDescription: "Link"
+            ),
+            N("e5", index: 4, parentIndex: 0, depth: 1, type: "android.widget.TextView", label: "Read the terms"),
+            N(
+                "e6",
+                index: 5,
+                parentIndex: 4,
+                depth: 2,
+                type: "android.widget.Button",
+                label: "terms",
+                roleDescription: "Link"
+            ),
+            N(
+                "e7",
+                index: 6,
+                parentIndex: 0,
+                depth: 1,
+                type: "android.view.View",
+                label: "Order 42",
+                roleDescription: "Link",
+                enabled: false
+            ),
+            N(
+                "e8",
+                index: 7,
+                parentIndex: 6,
+                depth: 2,
+                type: "android.widget.Button",
+                label: "Track parcel",
+                roleDescription: "Link"
+            ),
+            N("e9", index: 8, parentIndex: 0, depth: 1, type: "android.view.View", roleDescription: "Link"),
+            N("e10", index: 9, parentIndex: 8, depth: 2, type: "android.widget.Button", roleDescription: "Link"),
+            N(
+                "e11",
+                index: 10,
+                parentIndex: 0,
+                depth: 1,
+                type: "android.view.View",
+                label: "Docs",
+                roleDescription: "Link"
+            ),
+            N("e12", index: 11, parentIndex: 10, depth: 2, type: "android.view.ViewGroup"),
+            N(
+                "e13",
+                index: 12,
+                parentIndex: 11,
+                depth: 3,
+                type: "android.widget.Button",
+                label: "Docs",
+                roleDescription: "Link"
+            ),
+            N(
+                "e14",
+                index: 13,
+                parentIndex: 0,
+                depth: 1,
+                type: "android.view.View",
+                label: "Help",
+                roleDescription: "Link"
+            ),
+            N(
+                "e15",
+                index: 14,
+                parentIndex: 13,
+                depth: 2,
+                type: "android.view.View",
+                label: "Help",
+                roleDescription: "Link"
+            ),
+            N(
+                "e16",
+                index: 15,
+                parentIndex: 0,
+                depth: 1,
+                type: "android.view.View",
+                label: "Share",
+                roleDescription: "Link"
+            ),
+            N("e17", index: 16, parentIndex: 15, depth: 2, type: "android.widget.Button", label: "Share"),
+            N(
+                "e18",
+                index: 17,
+                parentIndex: 0,
+                depth: 1,
+                type: "android.view.View",
+                label: "Home",
+                contentDescription: "Go to home",
+                roleDescription: "Link"
+            ),
+            N(
+                "e19",
+                index: 18,
+                parentIndex: 17,
+                depth: 2,
+                type: "android.widget.Button",
+                label: "Home",
+                roleDescription: "Link"
+            ),
+            N(
+                "e20",
+                index: 19,
+                parentIndex: 0,
+                depth: 1,
+                type: "android.view.View",
+                label: "Profile",
+                roleDescription: "Link",
+                enabled: false
+            ),
+            N(
+                "e21",
+                index: 20,
+                parentIndex: 19,
+                depth: 2,
+                type: "android.widget.Button",
+                label: "Profile",
+                roleDescription: "Link",
+                enabled: true
+            ),
+            N(
+                "e22",
+                index: 21,
+                parentIndex: 0,
+                depth: 1,
+                type: "android.widget.TextView",
+                label: "Terms",
+                enabled: false
+            ),
+            N(
+                "e23",
+                index: 22,
+                parentIndex: 21,
+                depth: 2,
+                type: "android.widget.Button",
+                label: "Terms",
+                roleDescription: "Link",
+                enabled: true
+            ),
+            N(
+                "e24",
+                index: 23,
+                parentIndex: 19,
+                depth: 2,
+                type: "android.widget.Button",
+                label: "Edit",
+                roleDescription: "Link",
+                enabled: true
+            )
+        );
+        var nodes = projected.Index.Skip(1).Select(entry => $"{entry.Node.Role} {entry.Node.Name}".Trim()).ToArray();
+        Assert.Equal(
+            [
+                "link Add note",
+                "group Go to home screen",
+                "link Go to home screen",
+                "text Read the terms",
+                "link terms",
+                "link Order 42",
+                "link Track parcel",
+                "link",
+                "link",
+                "link Docs",
+                "group",
+                "link Docs",
+                "link Help",
+                "link Help",
+                "link Share",
+                "button Share",
+                "group Go to home",
+                "link Home",
+                "group Profile",
+                "link Profile",
+                "link Edit",
+                "text Terms",
+                "link Terms",
+            ],
+            nodes
+        );
+        bool Disabled(string reference) =>
+            projected.Index.First(entry => entry.Ref == reference).Node.States?.Disabled == true;
+        Assert.Equal(
+            [true, false, true, false, true, false],
+            new[] { "e7", "e8", "e21", "e24", "e22", "e23" }.Select(Disabled)
+        );
     }
 
     [Fact]

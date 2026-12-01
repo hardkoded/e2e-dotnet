@@ -243,6 +243,8 @@ public static partial class SnapshotProjection
     {
         var viewport = publishedViewport ?? ViewportOf(raw);
         var parents = ParentPositions(raw);
+        var echoes = EchoedLinks(raw, parents);
+        var echoedTexts = new HashSet<int>(echoes.Values);
         var children = new Dictionary<int, List<int>>();
         var roots = new List<int>();
         for (var position = 0; position < parents.Count; position++)
@@ -293,7 +295,9 @@ public static partial class SnapshotProjection
             // native control's value is its own.
             var spelled = android || kind != "other" ? null : ReactNativeValue(source.Value);
             var role = EditableRole(
-                spelled?.Role ?? DescribedRole(source) ?? RoleOf(kind, android, parent?.Kind),
+                spelled?.Role
+                    ?? DescribedRole(source, echoedTexts.Contains(position))
+                    ?? RoleOf(kind, android, parent?.Kind),
                 source.Editable
             );
             var editable = source.Editable == true || (role is not null && TextInputRoles.Contains(role));
@@ -309,7 +313,12 @@ public static partial class SnapshotProjection
             var checkedState = spelled?.States.Checked ?? source.Checked ?? CheckedOf(role, value);
             var expanded = spelled?.States.Expanded;
             var reported = new Dictionary<string, bool>(StringComparer.Ordinal);
-            if (source.Enabled == false)
+            // An echoing link span takes the disabled state of its `Text`, which React Native sets on the
+            // `Text` alone.
+            var disabled =
+                source.Enabled == false
+                || (echoes.TryGetValue(position, out var echoedText) && raw[echoedText].Enabled == false);
+            if (disabled)
             {
                 reported["disabled"] = true;
             }
@@ -815,18 +824,65 @@ public static partial class SnapshotProjection
     /// <c>accessibilityRole="header"</c>), else the localized role description React Native writes for the
     /// roles Android has no class for (<c>Tab</c>, <c>Tab List</c>, <c>Radio Group</c>), read through the
     /// words it spells into an iOS value. Null when neither names a contract role.
+    /// <c>Link</c> is not among those words: iOS reports a link as a <c>Link</c> element, which is a
+    /// <c>link</c> already. On Android a <c>Link</c>-described node is a <c>link</c> unless it only echoes
+    /// its link span (<see cref="EchoedLinks"/>).
     /// </summary>
-    private static string? DescribedRole(RawNode source)
+    private static string? DescribedRole(RawNode source, bool echoesLink)
     {
         if (source.Heading == true)
         {
             return "heading";
         }
 
-        return source.RoleDescription is null
-            ? null
-            : ReactNativeRoleDescriptions.GetValueOrDefault(source.RoleDescription.ToLowerInvariant());
+        if (source.RoleDescription is null)
+        {
+            return null;
+        }
+
+        if (DescribesLink(source))
+        {
+            return echoesLink ? null : "link";
+        }
+
+        return ReactNativeRoleDescriptions.GetValueOrDefault(source.RoleDescription.ToLowerInvariant());
     }
+
+    /// <summary>Whether React Native described a node as a <c>Link</c> (<c>role="link"</c>).</summary>
+    private static bool DescribesLink(RawNode node) =>
+        string.Equals(node.RoleDescription, "link", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The link spans that echo the <c>Text</c> they sit in, each with that <c>Text</c>'s position. Before
+    /// React Native 0.84, a <c>Text</c> with <c>role="link"</c> (expo-router's <c>Link</c>) holds a virtual
+    /// <c>Button</c> child for its link span, described as a <c>Link</c> and named by the span's text. A tap
+    /// on the text lands on that button, so the button is the link and the text keeps its class role, also
+    /// when an <c>accessibilityLabel</c> gives the text a different name.
+    /// </summary>
+    private static Dictionary<int, int> EchoedLinks(IReadOnlyList<RawNode> raw, IReadOnlyList<int?> parents)
+    {
+        var echoes = new Dictionary<int, int>();
+        for (var position = 0; position < raw.Count; position++)
+        {
+            var node = raw[position];
+            if (parents[position] is not { } parent || !DescribesLink(node) || KindOf(node) != "button")
+            {
+                continue;
+            }
+
+            var text = raw[parent];
+            var name = RawName(node);
+            if (name is not null && DescribesLink(text) && NonEmpty(text.Label) == name)
+            {
+                echoes[position] = parent;
+            }
+        }
+
+        return echoes;
+    }
+
+    /// <summary>The name an Android node goes by: its content description, else its label.</summary>
+    private static string? RawName(RawNode node) => NonEmpty(node.ContentDescription) ?? NonEmpty(node.Label);
 
     /// <summary>
     /// Whether a field is empty and showing its hint, whose text the platform reports as the value.
