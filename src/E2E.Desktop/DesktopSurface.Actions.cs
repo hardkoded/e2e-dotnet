@@ -711,6 +711,11 @@ internal sealed partial class DesktopSurface
 
         var operation = context.WithDeadline();
         var screen = await CaptureAsync(operation).ConfigureAwait(false);
+        if (screen is null && _pid is null)
+        {
+            throw InvalidState("the app is not running; open it with app.open()");
+        }
+
         var focused = screen?.Bindings.Values.FirstOrDefault(binding =>
             binding.Ref is not null && binding.States.Focused
         );

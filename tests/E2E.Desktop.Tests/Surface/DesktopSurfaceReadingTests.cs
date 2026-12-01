@@ -37,14 +37,20 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
     [Fact]
     public async Task Reads_and_drives_nothing_before_the_app_is_opened_or_once_it_quit()
     {
+        const string OpenIt = @"open it with app\.open\(\)";
+        var (unopened, unopenedFake) = await Initialized();
+        await Rejects(unopened.LocateAsync(TestId("username"), Operation()), "INVALID_STATE", OpenIt);
+        await Rejects(unopened.TypeTextAsync("x", false, Operation()), "INVALID_STATE", OpenIt);
+        Assert.Empty(Inputs(unopenedFake));
         var (surface, fake, _) = await Launched([], new LaunchOptions { Observe = false });
         await surface.CloseAppAsync(Operation(timeoutMs: 5_000));
         int Reads() => fake.Calls.Count(call => call.Method is "snapshot" or "listWindows");
         var before = Reads();
         var observed = await surface.ObserveAsync(Operation(), null);
         Assert.Empty(observed.Roots[0].Children ?? []);
-        Assert.Empty(await surface.LocateAsync(TestId("username"), Operation()));
+        await Rejects(surface.LocateAsync(TestId("username"), Operation()), "INVALID_STATE", OpenIt);
         await Rejects(surface.PressKeyAsync("Enter", Operation()), "INVALID_STATE");
+        await Rejects(surface.TypeTextAsync("x", false, Operation()), "INVALID_STATE", OpenIt);
         Assert.Equal(before, Reads());
         Assert.Empty(Inputs(fake));
     }

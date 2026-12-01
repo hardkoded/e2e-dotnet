@@ -361,6 +361,13 @@ internal sealed partial class DesktopSurface
             );
         }
 
+        // An app the engine has not launched, or closed, has nothing to find, ever: say so rather than let a locator wait
+        // out its timeout, or a negative assertion pass on an empty screen. An app that runs with no window still reads empty.
+        if (_pid is null)
+        {
+            throw InvalidState("the app is not running; open it with app.open()");
+        }
+
         var operation = context.WithDeadline();
         // A locator reads the whole window whatever `snapshot` says, as on the mobile engine: the interactive read leaves out static text.
         var screen = await CaptureAsync(operation, null, forMask: false, whole: true).ConfigureAwait(false);
