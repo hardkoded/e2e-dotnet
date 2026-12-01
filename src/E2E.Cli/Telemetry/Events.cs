@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using E2E.Cli.Mcp;
+using E2E.Internal;
 
 namespace E2E.Cli;
 
@@ -58,10 +59,11 @@ internal sealed record UpgradeOutcome
     public int Linked { get; init; }
 }
 
-/// <summary>What the CLI knows of a run beyond its report (upstream's <c>RunContext</c>). The port has no resolved run config, so <c>config</c> is not carried.</summary>
+/// <summary>What the CLI knows of a run beyond its report (upstream's <c>RunContext</c>). <c>Config</c> is the config the run loaded; null when it failed to load.</summary>
 /// <param name="Command"><c>run</c> or <c>explore</c>.</param>
 /// <param name="Flags">The flag names given, never their values.</param>
-internal sealed record RunContext(string Command, IReadOnlyList<string> Flags);
+/// <param name="Config">The config the run loaded; null when it failed to load.</param>
+internal sealed record RunContext(string Command, IReadOnlyList<string> Flags, E2EConfig? Config = null);
 
 /// <summary>
 /// The events e2e sends, built from facts the CLI already holds (upstream's <c>telemetry/events.ts</c>). Every property is a count, a
@@ -205,7 +207,8 @@ internal static partial class Events
 
     /// <summary>
     /// One run, from its report: the report's numbers, with project vocabulary folded (upstream's <c>runCompletedEvent</c>). The config
-    /// features (<c>config_*</c>) are not sent: the port has no resolved run config to read them from.
+    /// features (<c>config_*</c>) join when the run loaded a config, except <c>config_workers</c> and <c>config_filters</c>: the port's config has
+    /// no workers (the test framework owns them) and holds no filters (a run fixture does).
     /// </summary>
     public static TelemetryEvent RunCompletedEvent(Reports.Report report, RunContext context)
     {
@@ -299,6 +302,11 @@ internal static partial class Events
             Unique(errors.Select(error => Token.ErrorCodeToken(error.Code))).Take(MaxErrorCodes)
         );
         properties["error_kinds"] = Strings(Unique(errors.SelectMany(FailureKind.Of)).Take(MaxErrorCodes));
+        if (context.Config is { } config)
+        {
+            Merge(properties, ConfigFeatures(config));
+        }
+
         if (run.Explore is { } explore)
         {
             Merge(properties, ExploreProperties(explore));
@@ -385,6 +393,48 @@ internal static partial class Events
     {
         var token = Token.PlainToken(name);
         return token == "other" ? token : token + "@" + (Semver().IsMatch(version) ? version : "unversioned");
+    }
+
+    /// <summary>
+    /// Which config features a run used: counts, booleans, and the runner's own option ids, never a name, a path, or a value the project wrote
+    /// (upstream's <c>configFeatures</c>). A reporter entry counts as built in only when it is the id <c>ctrf</c>.
+    /// </summary>
+    private static JsonObject ConfigFeatures(E2EConfig config)
+    {
+        var agents = config.Agents.Values.ToList();
+        var targets = config.Targets;
+        return new JsonObject
+        {
+            ["config_retries"] = config.Retries,
+            ["config_agents"] = agents.Count,
+            ["config_custom_executor"] = agents.Any(agent => agent.Executor is not null),
+            ["config_separate_judge"] = agents.Any(agent => agent.HasSeparateJudge),
+            ["config_project_tools"] = agents
+                .SelectMany(agent => agent.Tools?.Keys ?? Enumerable.Empty<string>())
+                .Distinct(StringComparer.Ordinal)
+                .Count(),
+            ["config_credentials"] = config.Credentials.Count,
+            ["config_secrets"] = config.Secrets.Names.Count(),
+            ["config_cache_mode"] = Wire(config.Cache.Mode),
+            ["config_cache_store"] = config.Cache.Store is null ? "file" : "custom",
+            ["config_cache_strict"] = config.Cache.Strict,
+            ["config_reporters"] = Strings(
+                Unique(config.Reporters.Where(entry => entry.Name == "ctrf").Select(entry => entry.Name))
+            ),
+            ["config_custom_reporters"] =
+                config.Reporters.Count(entry => entry.Name != "ctrf") + config.CustomReporters.Count,
+            ["config_artifact_store"] = config.ArtifactStore is not null,
+            ["config_trace_modes"] = Strings(Unique(targets.Select(target => RecordingModes.Name(target.Trace.Mode)))),
+            ["config_video_modes"] = Strings(Unique(targets.Select(target => RecordingModes.Name(target.Video.Mode)))),
+            ["config_app_commands"] = targets.Count(target => target.App.Command is not null),
+            ["config_environments"] = Strings(
+                Unique(
+                    targets.Select(target =>
+                        TargetApps.ResolveTargetApp(target.Name, target.App, config.ProjectRoot).Environment
+                    )
+                )
+            ),
+        };
     }
 
     private static List<string> Unique(IEnumerable<string> values) =>

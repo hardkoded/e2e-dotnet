@@ -270,7 +270,7 @@ internal static partial class ExploreCommand
         // The run's end reaches the reporter as `run-finished`, then the rows that close the output.
         await run.FinishAsync().ConfigureAwait(false);
         reporter.Rows([]);
-        RecordRun(telemetry, reportPath, given);
+        RecordRun(telemetry, reportPath, given, config);
 
         return outcome.ExitCode;
     }
@@ -305,7 +305,12 @@ internal static partial class ExploreCommand
     private static readonly AsyncLocal<object?> CurrentFlow = new();
 
     /// <summary>Records the run for telemetry: the report's own numbers; the run wrote a report even when it failed before its first step.</summary>
-    private static void RecordRun(Telemetry? telemetry, string? reportPath, IReadOnlyList<string> given)
+    private static void RecordRun(
+        Telemetry? telemetry,
+        string? reportPath,
+        IReadOnlyList<string> given,
+        E2EConfig? config
+    )
     {
         if (telemetry is null || reportPath is null || !telemetry.Enabled)
         {
@@ -320,7 +325,7 @@ internal static partial class ExploreCommand
                 telemetry.Record(
                     Events.RunCompletedEvent(
                         ReportSerializer.Read(json),
-                        new RunContext("explore", Program.UsedFlags(given))
+                        new RunContext("explore", Program.UsedFlags(given), config)
                     )
                 );
             }
