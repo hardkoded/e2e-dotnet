@@ -46,13 +46,7 @@ internal sealed class ServeOptions
 
     /// <summary>Every secret value the process knows; the one <see cref="Output"/> redacts with.</summary>
     public SecretLedger? Secrets { get; init; }
-
-    /// <summary>Told once per <c>open_session</c>, when its session closes or its open fails, with the client that asked; null before <c>initialize</c>.</summary>
-    public Action<McpSessionSummary, McpClient?>? OnSessionEnd { get; init; }
 }
-
-/// <summary>The name and version an MCP client gives itself in <c>initialize</c> (upstream's <c>McpClient</c>).</summary>
-internal sealed record McpClient(string Name, string Version);
 
 /// <summary>
 /// The <c>e2e mcp</c> server: a live session on the app for a coding agent, with the skill as resources,
@@ -95,11 +89,6 @@ internal static class Server
                     ? load => output.WithholdDuringAsync(load)
                     : static load => load(),
                 Log = (level, message) => Log(server, options, ParseLevel(level), message),
-                OnSessionEnd = summary =>
-                    options.OnSessionEnd?.Invoke(
-                        summary,
-                        server?.ClientInfo is { } client ? new McpClient(client.Name, client.Version) : null
-                    ),
             }
         );
         var specs = host.ToolSpecs();
