@@ -295,8 +295,8 @@ internal sealed partial class ActTools(
         {
             var value = Args.String(arguments, "value") ?? "";
             return await ActingAsync(
-                    NodeLabel(call.Name, arguments, "#" + node.Ref),
-                    () => TypeIntoNodeAsync(actions, target, value, "#" + node.Ref, token),
+                    NodeLabel(call.Name, arguments, "#" + node.Ref.Id),
+                    () => TypeIntoNodeAsync(actions, target, value, "#" + node.Ref.Id, token),
                     token
                 )
                 .ConfigureAwait(false);
@@ -304,11 +304,11 @@ internal sealed partial class ActTools(
 
         if (call.Name == "press")
         {
-            return await PressAsync(arguments, target, "#" + node.Ref, actions, token).ConfigureAwait(false);
+            return await PressAsync(arguments, target, "#" + node.Ref.Id, actions, token).ConfigureAwait(false);
         }
 
         return await ActingAsync(
-                NodeLabel(call.Name, arguments, "#" + node.Ref),
+                NodeLabel(call.Name, arguments, "#" + node.Ref.Id),
                 () =>
                     call.Name switch
                     {
@@ -1025,8 +1025,8 @@ internal sealed partial class ActTools(
         }
 
         label = new ActionLabel(
-            "Dragged #" + source.Ref + " to #" + destination.Ref + ".",
-            "drag #" + source.Ref + " to #" + destination.Ref
+            "Dragged #" + source.Ref.Id + " to #" + destination.Ref.Id + ".",
+            "drag #" + source.Ref.Id + " to #" + destination.Ref.Id
         );
         return await ActingAsync(
                 label,
@@ -1089,7 +1089,7 @@ internal sealed partial class ActTools(
         try
         {
             var node = await ResolveAsync(arguments, token).ConfigureAwait(false);
-            reference = "#" + node.Ref;
+            reference = "#" + node.Ref.Id;
             await actions.ScrollToAsync(new ExecutorTarget(node), token).ConfigureAwait(false);
         }
         catch (E2EException ex) when (!StepExecutors.IsRuntimeHardStop(ex))
@@ -1147,7 +1147,7 @@ internal sealed partial class ActTools(
             return await FailedAsync(label, missing, token).ConfigureAwait(false);
         }
 
-        reference = "#" + node.Ref;
+        reference = "#" + node.Ref.Id;
         label = new ActionLabel(
             "Uploaded " + listed + " to " + reference + ".",
             "upload " + listed + " to " + reference

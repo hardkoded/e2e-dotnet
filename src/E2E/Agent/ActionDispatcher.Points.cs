@@ -134,7 +134,7 @@ internal sealed partial class ActionDispatcher
                 && TakesNodeVerb("drag")
                 && fromHit.Control is not null
                 && toHit.Control is not null
-                && fromHit.Control.Ref != toHit.Control.Ref;
+                && fromHit.Control.Ref.Id != toHit.Control.Ref.Id;
             var summary = PointTap.DescribePointDrag(
                 start,
                 end,

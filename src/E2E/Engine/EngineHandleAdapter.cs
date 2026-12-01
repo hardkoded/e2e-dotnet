@@ -162,7 +162,7 @@ public static class EngineHandleAdapter
             new EngineNodeStates(
                 Secure: states.Secure ? true : null,
                 Hidden: states.Hidden ? true : null,
-                Checked: states.CheckedAbsent ? null : states.Checked,
+                Checked: states.CheckedAbsent || !states.CheckedReported ? null : states.Checked,
                 Disabled: states.Disabled ? true : null,
                 Selected: states.Selected ? true : null,
                 Expanded: states.ExpandedAbsent ? null : states.Expanded,

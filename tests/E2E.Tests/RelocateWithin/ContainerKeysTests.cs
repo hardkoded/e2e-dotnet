@@ -35,8 +35,14 @@ public sealed class ContainerKeysTests
     private static PreparedObservation Screen(params SemanticNode[] roots) =>
         global::E2E.Tests.TraceReplay.TestHost.Prepare(new Observation { Route = "/", Roots = roots }, Redactor.None);
 
-    private static string? KeyOf(SemanticNode root, SemanticNode node) =>
-        AgentActions.ContainerKey(node.ToEngine(), AgentActions.ParentsOf([root.ToEngine()]), Redactor.None);
+    private static string? KeyOf(SemanticNode root, SemanticNode node) => KeyOfEngine(root.ToEngine(), node.Ref);
+
+    private static string? KeyOfEngine(EngineNode root, string reference) =>
+        AgentActions.ContainerKey(
+            LocatorResolver.Walk([root]).Single(candidate => candidate.Ref.Id == reference),
+            AgentActions.ParentsOf([root]),
+            Redactor.None
+        );
 
     /// <summary>A two-row table: identical "Delete" buttons told apart only by their row.</summary>
     private static (SemanticNode Table, SemanticNode Cell1, SemanticNode Delete1, SemanticNode Delete2) Table()
