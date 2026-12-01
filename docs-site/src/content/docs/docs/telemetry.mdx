@@ -31,7 +31,7 @@ The CLI prints the exact payloads to stderr as `[telemetry] {...}` and sends not
 
 ## What is sent
 
-Each command sends one `e2e_cli_session` event. `explore` also sends `e2e_run_completed`, and `init` sends `e2e_init_completed`. `--help` and `--version` send nothing, on any command. The tests you run under `dotnet test` send nothing: the port has no `e2e run`, `e2e upgrade`, or `runner.run()`, so it never sends an `e2e_upgrade_completed` event: update the package with `dotnet add package` instead. `e2e mcp` sends one `e2e_mcp_session` per MCP session. The port has no `e2e feedback`.
+Each command sends one `e2e_cli_session` event. `explore` also sends `e2e_run_completed`, and `init` sends `e2e_init_completed`. `--help` and `--version` send nothing, on any command. The tests you run under `dotnet test` send nothing: the port has no `e2e run`, `e2e upgrade`, or `runner.run()`, so it never sends an `e2e_upgrade_completed` event: update the packages a project references with `dotnet add package`, and the installed CLI with `dotnet tool update --global E2E.Cli`, instead. `e2e mcp` sends one `e2e_mcp_session` per MCP session. The port has no `e2e feedback`.
 
 The events go in one request when the command ends, with a two-second deadline. `e2e_mcp_session` events are the exception: each is sent when its session ends.
 
