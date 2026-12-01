@@ -1282,6 +1282,8 @@ public sealed class E2ESession : IAsyncDisposable
             if (_cancelsOnClose is { } cancels)
             {
                 _scope.Steps.NameRunning(cancels.Closed(), cancels.Cut);
+                // The steps named end a moment later; closing returns once they have, so the owner does not find them still running and record them as not awaited.
+                await _scope.Steps.WaitForRunningAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
             }
             else
             {

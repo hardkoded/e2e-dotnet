@@ -837,6 +837,29 @@ internal sealed class StepRecorder
     }
 
     /// <summary>
+    /// .NET-only: waits, for at most <paramref name="limit"/>, for the steps still running to end. A step the cancellation reached is cut a moment
+    /// later (<c>CutAfterCallsInsideAsync</c>), where upstream's microtask order ends it first; a close that read <see cref="AbandonRunning"/> in between
+    /// would record a step the timeout cut as not awaited. Never throws what a step threw.
+    /// </summary>
+    public async Task WaitForRunningAsync(TimeSpan limit)
+    {
+        Task[] tasks;
+        lock (_gate)
+        {
+            tasks = [.. _running.Select(id => _pending.GetValueOrDefault(id)).OfType<Task>()];
+        }
+
+        if (tasks.Length == 0)
+        {
+            return;
+        }
+
+        async Task AllEndedAsync() => await Task.WhenAll(tasks).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+
+        await Task.WhenAny(AllEndedAsync(), Task.Delay(limit)).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Fails every step still running once the test body has settled, and returns the error that names them, or null when every step
     /// was awaited. Each such step is recorded as failed at the line it was called on, its later outcome is dropped, and its failure
     /// is observed here: a step the body abandoned must not take the process down as an unobserved task exception.
