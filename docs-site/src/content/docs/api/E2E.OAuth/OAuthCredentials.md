@@ -118,7 +118,7 @@ public OAuthCredentials With(string name, string? value)
 ```
 
 
-A copy with &lt;code class="paramref"&gt;name&lt;/code&gt; set, or removed when &lt;code class="paramref"&gt;value&lt;/code&gt; is null.
+A copy with `name` set, or removed when `value` is null.
 
 **Parameters**
 

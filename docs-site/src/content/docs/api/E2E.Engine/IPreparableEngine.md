@@ -28,6 +28,8 @@ the session opens and finish when it closes, on every path.
 .NET-only name: upstream tests the engine handle for the members. [WebEngine](/api/E2E.Engine/WebEngine/) does not implement it, because it leases
 for the attempt it starts.
 
+**Derived:** [DesktopEngine](/api/E2E.Desktop/DesktopEngine/)
+
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/IPreparableEngine.cs)
 
 ## Methods
@@ -47,7 +49,7 @@ Runs once per run and target, after every worker of the target ended, on every e
 or a `PrepareAsync` that threw part-way. Release what `PrepareAsync` acquired for the run here (a leased
 hosted device, billed by the minute); what one worker holds belongs in its session's dispose. Runs only when `PrepareAsync`
 was called, within [CleanupTimeout](/api/E2E.Engine/EngineFinishInfo/#E2E_Engine_EngineFinishInfo_CleanupTimeout), and is never cancelled by an interrupt: an interrupted run is
-exactly when a leased device must still be released. &lt;code class="paramref"&gt;cancellationToken&lt;/code&gt; cancels when the budget is spent. A
+exactly when a leased device must still be released. `cancellationToken` cancels when the budget is spent. A
 failure is a cleanup error, reported with the attempt's other cleanup failures: `e2e explore` ends with it in place of the
 outcome, and `close_session` shows it as a `Cleanup:` line.
 
@@ -73,10 +75,10 @@ Task<EnginePrepareResult> PrepareAsync(EnginePrepareInfo info, CancellationToken
 
 Runs once per run and target, before any worker, app command, and the run's clock start. Download dependencies or boot devices
 here, for exactly [Slots](/api/E2E.Engine/EnginePrepareInfo/#E2E_Engine_EnginePrepareInfo_Slots) worker slots, and report progress through [Log](/api/E2E.Engine/EnginePrepareInfo/#E2E_Engine_EnginePrepareInfo_Log).
-No launch timeout applies: &lt;code class="paramref"&gt;cancellationToken&lt;/code&gt; cancels on an interrupt only, because a first-run download is as
+No launch timeout applies: `cancellationToken` cancels on an interrupt only, because a first-run download is as
 long as the network makes it. A failure ends the run before any test: an [E2EException](/api/E2E/E2EException/) keeps its code, a cancel stays
-a cancel (`CANCELLED` when &lt;code class="paramref"&gt;cancellationToken&lt;/code&gt; asked for it), an [OperationCanceledException](https://learn.microsoft.com/dotnet/api/system.operationcanceledexception) is kept as it is
-when &lt;code class="paramref"&gt;cancellationToken&lt;/code&gt; was not canceled, and any other exception is `ENGINE_FAILURE`.
+a cancel (`CANCELLED` when `cancellationToken` asked for it), an [OperationCanceledException](https://learn.microsoft.com/dotnet/api/system.operationcanceledexception) is kept as it is
+when `cancellationToken` was not canceled, and any other exception is `ENGINE_FAILURE`.
 The result can lower the target's worker cap (see [Workers](/api/E2E.Engine/EnginePrepareResult/#E2E_Engine_EnginePrepareResult_Workers)), for an engine that only learns its capacity here, and hands the workers an
 environment ([Env](/api/E2E.Engine/EnginePrepareResult/#E2E_Engine_EnginePrepareResult_Env)).
 

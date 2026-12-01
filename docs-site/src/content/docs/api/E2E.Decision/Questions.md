@@ -135,7 +135,7 @@ public static DecisionRequest PointRequest(StepExecutorContext ctx, string path,
 
 
 Upstream's `pointRequest`. Builds a point request: two score questions over the grid on the image, one for the column and one
-for the row of the control the goal needs (&lt;code class="paramref"&gt;target&lt;/code&gt;, as the text model named it). The probability-weighted means
+for the row of the control the goal needs (`target`, as the text model named it). The probability-weighted means
 give a point finer than any one cell. The state is the goal alone: the element table adds nothing to where a drawn control sits,
 and measured on gpt-6-luna it pulls the estimate off. A dependent decision goes in its own request, as the Decisions API asks.
 Sizes are in the pixels of the image the model sees: the runner hands over a downscaled capture, and a model told CSS sizes for a

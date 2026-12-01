@@ -56,7 +56,7 @@ public Task ToBeAttachedAsync(bool attached = true, TimeSpan? timeout = null, Ca
 ```
 
 
-Waits for one match to exist, visible or not. &lt;code class="paramref"&gt;attached&lt;/code&gt; false waits for none.
+Waits for one match to exist, visible or not. `attached` false waits for none.
 
 **Parameters**
 
@@ -79,7 +79,7 @@ public Task ToBeCheckedAsync(bool isChecked = true, TimeSpan? timeout = null, Ca
 ```
 
 
-Waits for checked state. &lt;code class="paramref"&gt;isChecked&lt;/code&gt; false waits for unchecked state.
+Waits for checked state. `isChecked` false waits for unchecked state.
 
 **Parameters**
 
@@ -124,7 +124,7 @@ public Task ToBeEditableAsync(bool editable = true, TimeSpan? timeout = null, Ca
 ```
 
 
-Waits for an enabled control that is not read-only; &lt;code class="paramref"&gt;editable&lt;/code&gt; false waits for a disabled or read-only one.
+Waits for an enabled control that is not read-only; `editable` false waits for a disabled or read-only one.
 Only a node the engine reports a read-only state for is read (on the web, an input, textarea, select, editing host, or a role
 that takes `aria-readonly`); any other node fails either way.
 
@@ -149,7 +149,7 @@ public Task ToBeEnabledAsync(bool enabled = true, TimeSpan? timeout = null, Canc
 ```
 
 
-Waits for enabled state. &lt;code class="paramref"&gt;enabled&lt;/code&gt; false waits for disabled state.
+Waits for enabled state. `enabled` false waits for disabled state.
 
 **Parameters**
 
@@ -240,9 +240,9 @@ public Task ToBeInViewportAsync(double? ratio = null, TimeSpan? timeout = null, 
 
 Waits for the one match to have a box inside the viewport, once the viewport and every clipping ancestor (a scroll container, a frame)
 cut it: on the web, as Playwright's `toBeInViewport` measures it. No match is outside the viewport, since a device leaves
-offscreen nodes out of its tree. &lt;code class="paramref"&gt;ratio&lt;/code&gt;, from 0 to 1, is the share of the box that must be inside; 0 asks for any
+offscreen nodes out of its tree. `ratio`, from 0 to 1, is the share of the box that must be inside; 0 asks for any
 area, as the default does. An engine that reports only the part of a box that is visible, as a device's does, refuses a
-&lt;code class="paramref"&gt;ratio&lt;/code&gt; above 0 with `UNSUPPORTED_CAPABILITY`, even under [Not](#E2E_LocatorExpect_Not).
+`ratio` above 0 with `UNSUPPORTED_CAPABILITY`, even under [Not](#E2E_LocatorExpect_Not).
 
 **Parameters**
 
@@ -287,7 +287,7 @@ public Task ToBeVisibleAsync(bool visible = true, TimeSpan? timeout = null, Canc
 ```
 
 
-Waits for one visible match. &lt;code class="paramref"&gt;visible&lt;/code&gt; false waits for hidden or absent, as `ToBeHiddenAsync`.
+Waits for one visible match. `visible` false waits for hidden or absent, as `ToBeHiddenAsync`.
 On a device, a node whose centre the soft keyboard covers is hidden, except for the keyboard's own keys, suggestion bar,
 and dock, the focused field, and a container with a child still showing.
 
@@ -522,7 +522,7 @@ public Task ToHaveTextAsync(TextMatch expected, bool? ignoreCase = null, TimeSpa
 
 
 Waits for exact normalized text: the node's rendered text (`innerText` on the web), not its label.
-&lt;code class="paramref"&gt;ignoreCase&lt;/code&gt; folds a string's case, and adds or removes a pattern's.
+`ignoreCase` folds a string's case, and adds or removes a pattern's.
 
 **Parameters**
 

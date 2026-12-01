@@ -53,7 +53,7 @@ the current state and does not redo them.
 | `ReplayedActions` | [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1) | Prose summaries of the actions the replay performed, in order. |
 | `TotalActions` | [int](https://learn.microsoft.com/dotnet/api/system.int32) | How many actions the recording holds. |
 | `StopReason` | [ReplayHandOffReason](/api/E2E/ReplayHandOffReason/) | Why the replay stopped. |
-| `UncertainAction` | [string](https://learn.microsoft.com/dotnet/api/system.string) | Present exactly when &lt;code class="paramref"&gt;StopReason&lt;/code&gt; is [ActionUncertain](/api/E2E/ReplayHandOffReason/#E2E_ReplayHandOffReason_ActionUncertain): the summary of a replayed action whose input may have reached the app although it failed. The executor verifies the state before it tries anything like it again. |
+| `UncertainAction` | [string](https://learn.microsoft.com/dotnet/api/system.string) | Present exactly when `StopReason` is [ActionUncertain](/api/E2E/ReplayHandOffReason/#E2E_ReplayHandOffReason_ActionUncertain): the summary of a replayed action whose input may have reached the app although it failed. The executor verifies the state before it tries anything like it again. |
 
 ## Properties
 
@@ -113,7 +113,7 @@ public string? UncertainAction { get; init; }
 ```
 
 
-Present exactly when &lt;code class="paramref"&gt;StopReason&lt;/code&gt; is [ActionUncertain](/api/E2E/ReplayHandOffReason/#E2E_ReplayHandOffReason_ActionUncertain): the summary of a
+Present exactly when `StopReason` is [ActionUncertain](/api/E2E/ReplayHandOffReason/#E2E_ReplayHandOffReason_ActionUncertain): the summary of a
 replayed action whose input may have reached the app although it failed. The executor verifies the state before it
 tries anything like it again.
 

@@ -40,7 +40,7 @@ public static Task<Host> LaunchAsync(IEngine engine, LaunchOptions? options = nu
 ```
 
 
-Launches &lt;code class="paramref"&gt;engine&lt;/code&gt;: prepares it (a first-run browser download, a device lease), initializes one worker, and returns the host that
+Launches `engine`: prepares it (a first-run browser download, a device lease), initializes one worker, and returns the host that
 opens sessions on it. Each launch needs its own engine instance.
 
 **Parameters**

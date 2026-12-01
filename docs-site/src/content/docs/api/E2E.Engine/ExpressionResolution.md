@@ -41,7 +41,7 @@ public static IReadOnlyList<SemanticNode> ResolveExpression(LocatorExpression ex
 ```
 
 
-Resolves one expression to the nodes it currently matches, in document order. &lt;code class="paramref"&gt;nodes&lt;/code&gt; are the tree's top-level nodes
+Resolves one expression to the nodes it currently matches, in document order. `nodes` are the tree's top-level nodes
 (an observation root's children, or the root itself); every node under them is a candidate.
 `frame` is `FRAME_NOT_FOUND`: a semantic tree has no nested documents.
 

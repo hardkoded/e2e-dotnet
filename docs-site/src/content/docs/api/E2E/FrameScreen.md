@@ -54,7 +54,7 @@ Creates a screen query scope inside an iframe nested in this frame.
 
 | Type | Condition |
 | --- | --- |
-| [TestException](/api/E2E/TestException/) | `INVALID_LOCATOR`: &lt;code class="paramref"&gt;selector&lt;/code&gt; is empty. |
+| [TestException](/api/E2E/TestException/) | `INVALID_LOCATOR`: `selector` is empty. |
 
 <a id="E2E_FrameScreen_Locator_"></a>
 <a id="E2E_FrameScreen_Locator_System_String_"></a>
@@ -81,4 +81,4 @@ Creates a web-only CSS or XPath locator inside this frame.
 
 | Type | Condition |
 | --- | --- |
-| [TestException](/api/E2E/TestException/) | `INVALID_LOCATOR`: &lt;code class="paramref"&gt;selector&lt;/code&gt; is empty. |
+| [TestException](/api/E2E/TestException/) | `INVALID_LOCATOR`: `selector` is empty. |

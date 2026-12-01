@@ -40,7 +40,7 @@ public static string Bound(string text, int maxChars)
 ```
 
 
-Caps prose at &lt;code class="paramref"&gt;maxChars&lt;/code&gt;, marking the cut with an ellipsis. A cut never splits a surrogate pair.
+Caps prose at `maxChars`, marking the cut with an ellipsis. A cut never splits a surrogate pair.
 
 **Parameters**
 
@@ -63,7 +63,7 @@ public static bool BoundIsAmbiguous(string text, int maxChars)
 
 
 Upstream's `boundIsAmbiguous`: whether `Bound(text, maxChars)` could equal what `Bound` makes of a different
-text: it cuts &lt;code class="paramref"&gt;text&lt;/code&gt;, or &lt;code class="paramref"&gt;text&lt;/code&gt; already ends like a cut.
+text: it cuts `text`, or `text` already ends like a cut.
 
 **Parameters**
 
@@ -108,8 +108,8 @@ public static bool Compare(string actual, TextMatch expected, bool contains, boo
 
 
 The text matcher rule. A pattern is tested anywhere in the subject in both modes. A string
-equals, or is contained by, the subject, folding case when &lt;code class="paramref"&gt;ignoreCase&lt;/code&gt; is true.
-&lt;code class="paramref"&gt;normalize&lt;/code&gt; collapses whitespace on both sides first.
+equals, or is contained by, the subject, folding case when `ignoreCase` is true.
+`normalize` collapses whitespace on both sides first.
 
 **Parameters**
 
@@ -135,7 +135,7 @@ public static Func<string, bool> CompileTextMatcher(TextMatch expected, bool exa
 
 
 Upstream's `compileTextMatcher` with its default comparison, which reads as `MatchesText` does: whitespace
-normalized, a string compared whole, or as a case-insensitive substring when &lt;code class="paramref"&gt;exact&lt;/code&gt; is false.
+normalized, a string compared whole, or as a case-insensitive substring when `exact` is false.
 
 **Parameters**
 
@@ -203,7 +203,7 @@ public static bool MatchesText(string actual, TextMatch expected, bool exact = t
 
 
 Matches normalized text against a pattern (upstream's `matchesText`): a string is compared exactly, or as a case-insensitive
-substring when &lt;code class="paramref"&gt;exact&lt;/code&gt; is false; a regular expression tests the normalized text.
+substring when `exact` is false; a regular expression tests the normalized text.
 
 **Parameters**
 
@@ -291,7 +291,7 @@ public static string TruncateUtf8(string text, int maxBytes)
 ```
 
 
-Upstream's `truncateUtf8`: cuts the text so its UTF-8 encoding fits &lt;code class="paramref"&gt;maxBytes&lt;/code&gt;, never inside a character.
+Upstream's `truncateUtf8`: cuts the text so its UTF-8 encoding fits `maxBytes`, never inside a character.
 
 **Parameters**
 

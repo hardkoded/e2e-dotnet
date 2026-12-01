@@ -81,5 +81,5 @@ Sends an HTTP request to the inner handler to send to the server as an asynchron
 
 | Type | Condition |
 | --- | --- |
-| [ArgumentNullException](https://learn.microsoft.com/dotnet/api/system.argumentnullexception) | The &lt;code class="paramref"&gt;request&lt;/code&gt; was &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null"&gt;null&lt;/a&gt;. |
+| [ArgumentNullException](https://learn.microsoft.com/dotnet/api/system.argumentnullexception) | The `request` was &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null"&gt;null&lt;/a&gt;. |
 | [OperationCanceledException](https://learn.microsoft.com/dotnet/api/system.operationcanceledexception) | The cancellation token was canceled. This exception is stored into the returned task. |

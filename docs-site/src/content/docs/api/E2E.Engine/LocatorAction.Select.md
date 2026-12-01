@@ -19,7 +19,7 @@ public sealed record LocatorAction.Select : LocatorAction, IEquatable<LocatorAct
 ```
 
 
-Selects one option: the one whose value or label is &lt;code class="paramref"&gt;Text&lt;/code&gt;, or the one &lt;code class="paramref"&gt;Option&lt;/code&gt; names by its label,
+Selects one option: the one whose value or label is `Text`, or the one `Option` names by its label,
 its value, or its index. Exactly one of the two is set.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [LocatorAction](/api/E2E.Engine/LocatorAction/)
@@ -57,7 +57,7 @@ public Select(string? Text, SelectOption? Option = null)
 ```
 
 
-Selects one option: the one whose value or label is &lt;code class="paramref"&gt;Text&lt;/code&gt;, or the one &lt;code class="paramref"&gt;Option&lt;/code&gt; names by its label,
+Selects one option: the one whose value or label is `Text`, or the one `Option` names by its label,
 its value, or its index. Exactly one of the two is set.
 
 **Parameters**

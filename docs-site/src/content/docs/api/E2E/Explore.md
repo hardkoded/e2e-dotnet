@@ -120,7 +120,7 @@ Runs one exploration and returns the outcome with the exploration record. The co
 [Agent](/api/E2E/ExploreOptions/#E2E_ExploreOptions_Agent) names, so the target, the agent the explorer is built from, and the credential inventory are
 what the run uses; a config that does not resolve, an unknown agent, or an unknown target is an error before anything starts,
 as a bad flag is. A step the app or the model fails is not thrown: it ends the run, and the outcome carries the error. A failure of closing the attempt (the engine's finish hook) is not thrown either: it joins the outcome as a cleanup error, and its exit code (3 for an engine failure) outranks a verdict's 1, as a run's run errors do.
-A cancelled &lt;code class="paramref"&gt;cancellationToken&lt;/code&gt; throws [OperationCanceledException](https://learn.microsoft.com/dotnet/api/system.operationcanceledexception); the run's own timeout ends it as an outcome whose error is `CANCELLED`.
+A cancelled `cancellationToken` throws [OperationCanceledException](https://learn.microsoft.com/dotnet/api/system.operationcanceledexception); the run's own timeout ends it as an outcome whose error is `CANCELLED`.
 
 **Parameters**
 

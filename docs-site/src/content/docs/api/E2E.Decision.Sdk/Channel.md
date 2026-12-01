@@ -70,7 +70,7 @@ public void BindStore<T>(AsyncLocal<T?> store, Func<object, T?> transform)
 ```
 
 
-`channel.bindStore`: while `RunStores&lt;T&gt;` runs, &lt;code class="paramref"&gt;store&lt;/code&gt; holds what &lt;code class="paramref"&gt;transform&lt;/code&gt; returns
+`channel.bindStore`: while `RunStores&lt;T&gt;` runs, `store` holds what `transform` returns
 for the message.
 
 **Type parameters**
@@ -117,7 +117,7 @@ public T RunStores<T>(object message, Func<T> execute)
 ```
 
 
-`channel.runStores`: binds the stores to the message, publishes it, and runs &lt;code class="paramref"&gt;execute&lt;/code&gt; inside them.
+`channel.runStores`: binds the stores to the message, publishes it, and runs `execute` inside them.
 
 **Type parameters**
 

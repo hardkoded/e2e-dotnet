@@ -122,7 +122,7 @@ public void Route(Action<AppEvent, DateTimeOffset>? sink)
 ```
 
 
-Sends everything from now on, and everything still waiting, to &lt;code class="paramref"&gt;sink&lt;/code&gt;; null holds it again.
+Sends everything from now on, and everything still waiting, to `sink`; null holds it again.
 
 **Parameters**
 

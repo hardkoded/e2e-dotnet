@@ -530,7 +530,7 @@ public static E2EConfig Parse(string json, string projectRoot, Func<string, stri
 ```
 
 
-Validates config JSON. &lt;code class="paramref"&gt;projectRoot&lt;/code&gt; anchors relative paths.
+Validates config JSON. `projectRoot` anchors relative paths.
 
 **Parameters**
 
@@ -553,7 +553,7 @@ public E2EConfig WithArtifactStore(IArtifactStore store)
 ```
 
 
-A copy of the config whose artifacts go to &lt;code class="paramref"&gt;store&lt;/code&gt; as well (upstream's `artifacts.store`). .NET-only: the config
+A copy of the config whose artifacts go to `store` as well (upstream's `artifacts.store`). .NET-only: the config
 file cannot name a store, so code sets it.
 
 **Parameters**
@@ -575,7 +575,7 @@ public E2EConfig WithCacheStore(IStepCache store)
 ```
 
 
-A copy of the config whose replay cache is &lt;code class="paramref"&gt;store&lt;/code&gt; (upstream's `cache.store`), over the file store at
+A copy of the config whose replay cache is `store` (upstream's `cache.store`), over the file store at
 `Cache.Directory`. .NET-only: the config file cannot name a store, so code sets it. Like upstream, a store ends the
 `E2E_CACHE_DIR` override (a store has no directory), and CI does not turn an unset mode into [ReadOnly](/api/E2E/CacheMode/#E2E_CacheMode_ReadOnly):
 the store states its own trust.
@@ -599,7 +599,7 @@ public E2EConfig WithCommandEnv(string target, CommandEnv env)
 ```
 
 
-A copy of the config whose target &lt;code class="paramref"&gt;target&lt;/code&gt; starts its app command with the variables &lt;code class="paramref"&gt;env&lt;/code&gt; returns
+A copy of the config whose target `target` starts its app command with the variables `env` returns
 (upstream's `app.command.env` as a function of the services). .NET-only: the config file cannot hold a function. The run calls
 it once, after the services start and before any app command starts (one function given to several targets is called once for all of them), and checks what it returns like an `env` object, with
 `{port}` expanded. Targets whose commands match and whose functions return the same variables share one process. Throws
@@ -626,11 +626,11 @@ public E2EConfig WithCredential(string name, string? username, SecretProvider pa
 ```
 
 
-A copy of the config with the `credentials` entry &lt;code class="paramref"&gt;name&lt;/code&gt; whose password &lt;code class="paramref"&gt;password&lt;/code&gt; computes on
+A copy of the config with the `credentials` entry `name` whose password `password` computes on
 every fill (upstream's `credentials: { name: { username, password: () => string | Promise<string> } }`,
 `CredentialConfig`; only the password may be a provider). .NET-only: the config file cannot hold a function. It replaces a file entry
 of the same name. `E2E_USER_<NAME>_USERNAME` and `E2E_USER_<NAME>_PASSWORD` still win. A null
-&lt;code class="paramref"&gt;username&lt;/code&gt; leaves it to `E2E_USER_<NAME>_USERNAME`.
+`username` leaves it to `E2E_USER_<NAME>_USERNAME`.
 
 **Parameters**
 
@@ -653,7 +653,7 @@ public E2EConfig WithExecutor(IStepExecutor executor, string? agent = null)
 ```
 
 
-A copy of the config whose agent &lt;code class="paramref"&gt;agent&lt;/code&gt; (the run's agent when null) runs &lt;code class="paramref"&gt;executor&lt;/code&gt;, in place of the
+A copy of the config whose agent `agent` (the run's agent when null) runs `executor`, in place of the
 built-in agent (upstream's `agents.default.executor`, such as `decisionExecutor(...)`). .NET-only: the config file cannot hold an
 executor (it is code, so `agents.*.executor` is refused there), so code sets it, as it sets `WithModel`. Throws
 `INVALID_CONFIG` for an executor with no name, or for an entry that sets `system` or `tools` beside it, as
@@ -679,7 +679,7 @@ public E2EConfig WithModel(IAgentModel model, IAgentModel? judge = null)
 ```
 
 
-A copy of the config whose [Agent](#E2E_E2EConfig_Agent) runs on &lt;code class="paramref"&gt;model&lt;/code&gt;, and judges with &lt;code class="paramref"&gt;judge&lt;/code&gt; (the model
+A copy of the config whose [Agent](#E2E_E2EConfig_Agent) runs on `model`, and judges with `judge` (the model
 when null), in place of the entry's `model` and `judge` ids. Upstream's `agents.default.model` takes an AI SDK instance;
 here the config file holds only ids, so code sets the instance, as it sets [WithCacheStore(IStepCache)](#E2E_E2EConfig_WithCacheStore_E2E_IStepCache_) (.NET-only).
 
@@ -726,7 +726,7 @@ public E2EConfig WithSecretProvider(string name, SecretProvider provider)
 ```
 
 
-A copy of the config with the `secrets` entry &lt;code class="paramref"&gt;name&lt;/code&gt; computed by &lt;code class="paramref"&gt;provider&lt;/code&gt; on every fill, in place
+A copy of the config with the `secrets` entry `name` computed by `provider` on every fill, in place
 of a value baked at load (upstream's `secrets: { name: () => string | Promise<string> }`, `SecretConfig`). .NET-only: the
 config file cannot hold a function, so code sets it, as it sets [WithCacheStore(IStepCache)](#E2E_E2EConfig_WithCacheStore_E2E_IStepCache_). It replaces a file entry of the same name.
 `E2E_SECRET_<NAME>` still wins, as it does over a file value, and then the secret is that static value. The provider's value
@@ -752,7 +752,7 @@ public E2EConfig WithService(string name, Service? service)
 ```
 
 
-A copy of the config that also starts &lt;code class="paramref"&gt;service&lt;/code&gt; as &lt;code class="paramref"&gt;name&lt;/code&gt; (upstream's `services: { name: service }`).
+A copy of the config that also starts `service` as `name` (upstream's `services: { name: service }`).
 .NET-only: the config file cannot hold a service, which is code, so code sets it, as it sets [WithCacheStore(IStepCache)](#E2E_E2EConfig_WithCacheStore_E2E_IStepCache_). A name
 that is already set keeps its place in the key order and takes the new service. A null service starts nothing, like an
 `undefined` entry upstream.
@@ -780,7 +780,7 @@ public E2EConfig WithTarget(string name, EngineHandle engine)
 `WithTarget` for an engine handle (upstream's `engine` of a target, `defineEngine(...)` or
 `connectEngine(...)`). Config resolution serves it through [ProtocolEngine(EngineHandle)](/api/E2E.Engine.Protocol/ProtocolClient/#E2E_Engine_Protocol_ProtocolClient_ProtocolEngine_E2E_Engine_EngineHandle_), so a
 connected engine stays as declared. The runner, `E2EFixture`, `E2EHost.OpenAsync`, explore, and mcp do not run a handle target
-yet: they refuse it with `INVALID_CONFIG`. The target's platform is the handle's; a handle that declares none keeps the platform of the existing target of that name, or takes &lt;code class="paramref"&gt;name&lt;/code&gt; for a new target.
+yet: they refuse it with `INVALID_CONFIG`. The target's platform is the handle's; a handle that declares none keeps the platform of the existing target of that name, or takes `name` for a new target.
 
 **Parameters**
 

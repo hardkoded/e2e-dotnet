@@ -142,7 +142,7 @@ protected virtual string? Refusal(AgentException failure)
 ```
 
 
-Why the account cannot use the model, when &lt;code class="paramref"&gt;failure&lt;/code&gt; is the provider refusing it; null for any other failure.
+Why the account cannot use the model, when `failure` is the provider refusing it; null for any other failure.
 
 **Parameters**
 

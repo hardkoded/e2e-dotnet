@@ -19,7 +19,7 @@ public sealed record PointerAction.Swipe : PointerAction, IEquatable<PointerActi
 ```
 
 
-A scroll gesture started at the point, as far as &lt;code class="paramref"&gt;Momentum&lt;/code&gt; says.
+A scroll gesture started at the point, as far as `Momentum` says.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [PointerAction](/api/E2E.Engine/PointerAction/)
 
@@ -40,7 +40,7 @@ public Swipe(ScrollDirection Direction, Momentum? Momentum = null)
 ```
 
 
-A scroll gesture started at the point, as far as &lt;code class="paramref"&gt;Momentum&lt;/code&gt; says.
+A scroll gesture started at the point, as far as `Momentum` says.
 
 **Parameters**
 

@@ -100,7 +100,7 @@ public static ModelResponse Judgment(string verdict, string explanation)
 ```
 
 
-A judge's answer: one `agent-judgment-2` object as the content of the turn. &lt;code class="paramref"&gt;verdict&lt;/code&gt; is
+A judge's answer: one `agent-judgment-2` object as the content of the turn. `verdict` is
 `holds`, `fails`, or `inconclusive`.
 
 **Parameters**

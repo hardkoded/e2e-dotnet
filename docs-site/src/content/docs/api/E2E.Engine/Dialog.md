@@ -70,7 +70,7 @@ public Task AcceptAsync(string? text = null)
 ```
 
 
-Accepts the dialog once. &lt;code class="paramref"&gt;text&lt;/code&gt; answers a prompt.
+Accepts the dialog once. `text` answers a prompt.
 
 **Parameters**
 

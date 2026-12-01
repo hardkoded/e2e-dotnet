@@ -71,7 +71,7 @@ public static implicit operator DialogHandler(Func<Dialog, Task> handler)
 ```
 
 
-A handler that runs &lt;code class="paramref"&gt;handler&lt;/code&gt; for each dialog.
+A handler that runs `handler` for each dialog.
 
 **Parameters**
 

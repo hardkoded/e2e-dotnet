@@ -119,7 +119,7 @@ public static ModelToolChoice Tool(string toolName)
 ```
 
 
-The model must call the tool named &lt;code class="paramref"&gt;toolName&lt;/code&gt; (the SDK's `{ type: 'tool', toolName }`).
+The model must call the tool named `toolName` (the SDK's `{ type: 'tool', toolName }`).
 
 **Parameters**
 

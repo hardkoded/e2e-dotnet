@@ -344,7 +344,7 @@ replayed. A passed or skipped attempt confirms only what a later check verified.
 An act that missed the cache and never passed leaves its key alone. An entry a
 verified replay finished, or one that already holds the same flow, is not
 rewritten. A model outage leaves existing entries in place, unless a failure on the app implicated them too. A cancelled
-&lt;code class="paramref"&gt;cancellationToken&lt;/code&gt; writes nothing.
+`cancellationToken` writes nothing.
 
 **Parameters**
 

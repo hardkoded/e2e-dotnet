@@ -60,7 +60,7 @@ public static AsymmetricMatcher Any(Type sample)
 ```
 
 
-Matches any instance of &lt;code class="paramref"&gt;sample&lt;/code&gt; (any number type for a number type), inside `ToEqual` and the other structural matchers. `typeof(object)` also matches `null`, as upstream's `expect.any(Object)` does.
+Matches any instance of `sample` (any number type for a number type), inside `ToEqual` and the other structural matchers. `typeof(object)` also matches `null`, as upstream's `expect.any(Object)` does.
 
 **Parameters**
 
@@ -96,7 +96,7 @@ public static AsymmetricMatcher ArrayContaining(IReadOnlyList<object?> sample)
 ```
 
 
-Matches an array that holds every element of &lt;code class="paramref"&gt;sample&lt;/code&gt;, in any order.
+Matches an array that holds every element of `sample`, in any order.
 
 **Parameters**
 
@@ -117,7 +117,7 @@ public static AsymmetricMatcher ObjectContaining(object sample)
 ```
 
 
-Matches an object that has every member of &lt;code class="paramref"&gt;sample&lt;/code&gt;, equal by `ToEqual` rules.
+Matches an object that has every member of `sample`, equal by `ToEqual` rules.
 
 **Parameters**
 
@@ -138,7 +138,7 @@ public static PollExpectation<T> Poll<T>(Func<CancellationToken, Task<T>> read, 
 ```
 
 
-Re-reads &lt;code class="paramref"&gt;read&lt;/code&gt; until the chosen matcher holds or the timeout passes.
+Re-reads `read` until the chosen matcher holds or the timeout passes.
 
 **Type parameters**
 
@@ -165,7 +165,7 @@ public static PollExpectation<T> Poll<T>(Func<Task<T>> read, PollOptions? option
 ```
 
 
-Re-reads &lt;code class="paramref"&gt;read&lt;/code&gt; until the chosen matcher holds or the timeout passes.
+Re-reads `read` until the chosen matcher holds or the timeout passes.
 
 **Type parameters**
 
@@ -192,7 +192,7 @@ public static PollExpectation<T> Poll<T>(Func<T> read, PollOptions? options = nu
 ```
 
 
-Re-reads &lt;code class="paramref"&gt;read&lt;/code&gt; until the chosen matcher holds or the timeout passes.
+Re-reads `read` until the chosen matcher holds or the timeout passes.
 
 **Type parameters**
 
@@ -243,7 +243,7 @@ public static SoftLocatorExpect Soft(Locator locator, string? message = null)
 The locator matchers, but a failure is kept on the session instead of
 thrown and the body runs on. The test fails at the end with every kept
 failure. `E2ETest` records each one as an NUnit assertion failure.
-&lt;code class="paramref"&gt;message&lt;/code&gt; opens every failure, as `That` does.
+`message` opens every failure, as `That` does.
 
 **Parameters**
 
@@ -265,7 +265,7 @@ public static SoftValueExpectation<Action> Soft(Screen screen, Action block, str
 
 
 A block to retry with `ToPassAsync`, which keeps a timeout on
-&lt;code class="paramref"&gt;screen&lt;/code&gt;'s session instead of throwing it: upstream's `expect.soft(fn)`.
+`screen`'s session instead of throwing it: upstream's `expect.soft(fn)`.
 
 **Parameters**
 
@@ -288,7 +288,7 @@ public static SoftValueExpectation<Func<CancellationToken, Task>> Soft(Screen sc
 
 
 A block to retry with `ToPassAsync`, which keeps a timeout on
-&lt;code class="paramref"&gt;screen&lt;/code&gt;'s session instead of throwing it: upstream's `expect.soft(fn)`.
+`screen`'s session instead of throwing it: upstream's `expect.soft(fn)`.
 
 **Parameters**
 
@@ -311,7 +311,7 @@ public static SoftValueExpectation<Func<Task>> Soft(Screen screen, Func<Task> bl
 
 
 A block to retry with `ToPassAsync`, which keeps a timeout on
-&lt;code class="paramref"&gt;screen&lt;/code&gt;'s session instead of throwing it: upstream's `expect.soft(fn)`.
+`screen`'s session instead of throwing it: upstream's `expect.soft(fn)`.
 
 **Parameters**
 
@@ -354,7 +354,7 @@ public static SoftValueExpectation<T> Soft<T>(Screen screen, T actual, string? m
 ```
 
 
-The value matchers, but a failure is kept on &lt;code class="paramref"&gt;screen&lt;/code&gt;'s session instead of thrown, as `Soft`
+The value matchers, but a failure is kept on `screen`'s session instead of thrown, as `Soft`
 keeps one. Upstream's `expect.soft(value)` finds the running attempt on its own; a .NET call has no ambient attempt, so it names the session
 through its screen.
 
@@ -385,7 +385,7 @@ public static AsymmetricMatcher StringContaining(string sample)
 ```
 
 
-Matches a string that contains &lt;code class="paramref"&gt;sample&lt;/code&gt;.
+Matches a string that contains `sample`.
 
 **Parameters**
 
@@ -406,7 +406,7 @@ public static AsymmetricMatcher StringMatching(string sample)
 ```
 
 
-Matches a string that matches &lt;code class="paramref"&gt;sample&lt;/code&gt;, read as a regular expression.
+Matches a string that matches `sample`, read as a regular expression.
 
 **Parameters**
 
@@ -426,7 +426,7 @@ public static AsymmetricMatcher StringMatching(Regex sample)
 ```
 
 
-Matches a string that matches &lt;code class="paramref"&gt;sample&lt;/code&gt;.
+Matches a string that matches `sample`.
 
 **Parameters**
 
@@ -467,7 +467,7 @@ public static LocatorExpect That(Locator locator, string? message = null)
 ```
 
 
-Waits for &lt;code class="paramref"&gt;locator&lt;/code&gt; with [LocatorExpect](/api/E2E/LocatorExpect/). &lt;code class="paramref"&gt;message&lt;/code&gt; opens every failure of the check,
+Waits for `locator` with [LocatorExpect](/api/E2E/LocatorExpect/). `message` opens every failure of the check,
 `Not` included, and the `LOCATOR_AMBIGUOUS` error.
 
 **Parameters**
@@ -511,7 +511,7 @@ public static ValueExpectation<Action> That(Action block, string? message = null
 
 
 A block to retry with `ToPassAsync`: upstream's `expect(fn)`.
-&lt;code class="paramref"&gt;message&lt;/code&gt; opens every failure of the check.
+`message` opens every failure of the check.
 
 **Parameters**
 
@@ -533,7 +533,7 @@ public static ValueExpectation<Func<CancellationToken, Task>> That(Func<Cancella
 
 
 A block to retry with `ToPassAsync`: upstream's `expect(fn)`.
-&lt;code class="paramref"&gt;message&lt;/code&gt; opens every failure of the check.
+`message` opens every failure of the check.
 
 **Parameters**
 
@@ -555,7 +555,7 @@ public static ValueExpectation<Func<Task>> That(Func<Task> block, string? messag
 
 
 A block to retry with `ToPassAsync`: upstream's `expect(fn)`.
-&lt;code class="paramref"&gt;message&lt;/code&gt; opens every failure of the check.
+`message` opens every failure of the check.
 
 **Parameters**
 
@@ -577,7 +577,7 @@ public static ValueExpectation<T> That<T>(T actual, string? message = null)
 
 
 Synchronous matchers over a plain value, such as `Expect.That(links, "the playground lists its pages").ToBeGreaterThanOrEqual(2)`.
-&lt;code class="paramref"&gt;message&lt;/code&gt; opens every failure of the check.
+`message` opens every failure of the check.
 
 **Type parameters**
 

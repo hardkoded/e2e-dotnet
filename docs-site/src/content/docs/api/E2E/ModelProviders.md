@@ -62,7 +62,7 @@ public static OpenAiResponsesModel AzureOpenAi(string deployment, string? resour
 
 
 An Azure OpenAI deployment over the Responses API (`/openai/v1`), reading `AZURE_API_KEY`.
-&lt;code class="paramref"&gt;resourceName&lt;/code&gt; defaults to `AZURE_RESOURCE_NAME`.
+`resourceName` defaults to `AZURE_RESOURCE_NAME`.
 
 **Parameters**
 

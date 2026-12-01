@@ -58,7 +58,7 @@ Task<TestFilterResult> FilterAsync(IReadOnlyList<TestFilterCandidate> tests, Tes
 ```
 
 
-Decides which of &lt;code class="paramref"&gt;tests&lt;/code&gt; to leave out; every test the result does not name runs.
+Decides which of `tests` to leave out; every test the result does not name runs.
 
 **Parameters**
 

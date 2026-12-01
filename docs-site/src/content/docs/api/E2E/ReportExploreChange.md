@@ -47,7 +47,7 @@ The change since `--changed-since` an exploration planned from, by counts.
 | Name | Type | Description |
 | --- | --- | --- |
 | `Base` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The merge base the change is measured from. |
-| `Files` | [int](https://learn.microsoft.com/dotnet/api/system.int32) | How many files changed since &lt;code class="paramref"&gt;Base&lt;/code&gt;; 0 when nothing did. |
+| `Files` | [int](https://learn.microsoft.com/dotnet/api/system.int32) | How many files changed since `Base`; 0 when nothing did. |
 
 ## Properties
 
@@ -77,6 +77,6 @@ public int Files { get; init; }
 ```
 
 
-How many files changed since &lt;code class="paramref"&gt;Base&lt;/code&gt;; 0 when nothing did.
+How many files changed since `Base`; 0 when nothing did.
 
 **Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)

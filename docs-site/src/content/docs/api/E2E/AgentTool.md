@@ -157,7 +157,7 @@ public bool AppliesTo(string platform)
 ```
 
 
-True when the tool is offered on &lt;code class="paramref"&gt;platform&lt;/code&gt;.
+True when the tool is offered on `platform`.
 
 **Parameters**
 

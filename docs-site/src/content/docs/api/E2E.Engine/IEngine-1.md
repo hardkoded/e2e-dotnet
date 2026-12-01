@@ -28,7 +28,7 @@ Upstream's `EngineHandle<Fixtures>` (`defineEngine<Fixtures>`).
 | --- | --- |
 | `TFixtures` | What a session on this engine holds beside `Screen` and `App`, such as `Device` on a mobile engine. |
 
-**Derived:** [WebEngine](/api/E2E.Engine/WebEngine/)
+**Derived:** [DesktopEngine](/api/E2E.Desktop/DesktopEngine/), [WebEngine](/api/E2E.Engine/WebEngine/)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/IEngine.cs)
 
@@ -45,7 +45,7 @@ TFixtures CreateFixtures(IEngineSession session, Session controls)
 ```
 
 
-The fixtures of one session, over the engine's own &lt;code class="paramref"&gt;session&lt;/code&gt; and the &lt;code class="paramref"&gt;controls&lt;/code&gt; the harness built (its `Browser` and `App`).
+The fixtures of one session, over the engine's own `session` and the `controls` the harness built (its `Browser` and `App`).
 
 **Parameters**
 

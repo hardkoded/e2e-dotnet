@@ -71,7 +71,7 @@ public static ResolvedLaunchArguments Of(IReadOnlyDictionary<string, LaunchArgum
 ```
 
 
-The object form of &lt;code class="paramref"&gt;values&lt;/code&gt;.
+The object form of `values`.
 
 **Parameters**
 
@@ -91,7 +91,7 @@ public static ResolvedLaunchArguments Of(IReadOnlyList<string> list)
 ```
 
 
-The list form of &lt;code class="paramref"&gt;list&lt;/code&gt;.
+The list form of `list`.
 
 **Parameters**
 

@@ -38,7 +38,7 @@ public static CoreAgent CreateAgent(Session session, CreateAgentOptions options)
 ```
 
 
-Creates an agent over &lt;code class="paramref"&gt;session&lt;/code&gt;. With [Cache](/api/E2E/CreateAgentOptions/#E2E_CreateAgentOptions_Cache), its `ActAsync` replays flows,
+Creates an agent over `session`. With [Cache](/api/E2E/CreateAgentOptions/#E2E_CreateAgentOptions_Cache), its `ActAsync` replays flows,
 each named by its [CacheKey](/api/E2E/CachingActOptions/#E2E_CachingActOptions_CacheKey), and records them when the session closes. A missing model fails the first call that
 needs one as `MODEL_UNAVAILABLE`, never the creation.
 

@@ -38,7 +38,7 @@ Task<T> ExclusiveAsync<T>(string providerId, Func<Task<T>> refresh, Cancellation
 ```
 
 
-Runs &lt;code class="paramref"&gt;refresh&lt;/code&gt; while no other process refreshes &lt;code class="paramref"&gt;providerId&lt;/code&gt;'s login from this store, so a
+Runs `refresh` while no other process refreshes `providerId`'s login from this store, so a
 rotating refresh token is sent once however many workers need it.
 
 **Type parameters**
@@ -131,7 +131,7 @@ Task<bool> ReplaceAsync(string providerId, OAuthCredentials expected, OAuthCrede
 ```
 
 
-Stores &lt;code class="paramref"&gt;next&lt;/code&gt; only while the stored login is still &lt;code class="paramref"&gt;expected&lt;/code&gt;; false when a
+Stores `next` only while the stored login is still `expected`; false when a
 login or logout replaced it meanwhile, which then stands.
 
 **Parameters**

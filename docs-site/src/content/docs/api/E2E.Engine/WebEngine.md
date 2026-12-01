@@ -258,7 +258,7 @@ public Task FinishAsync(EngineFinishInfo info, CancellationToken cancellationTok
 
 Releases the browsers `PrepareAsync` leased, once per run and target, then has the provider sweep up the
 leases a worker that died left open. Call it after every worker ended, on every exit path, with a cleanup budget in
-&lt;code class="paramref"&gt;cancellationToken&lt;/code&gt;.
+`cancellationToken`.
 
 **Parameters**
 

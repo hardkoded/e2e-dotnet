@@ -38,7 +38,7 @@ public static string BaseUrlOf(string href)
 ```
 
 
-The base URL as a test reads it (upstream's `baseUrlOf`): &lt;code class="paramref"&gt;href&lt;/code&gt; without its trailing slash, so `$"{BaseUrl}/path"` joins with one slash.
+The base URL as a test reads it (upstream's `baseUrlOf`): `href` without its trailing slash, so `$"{BaseUrl}/path"` joins with one slash.
 
 **Parameters**
 
@@ -123,7 +123,7 @@ public static string PrintableUrl(string url)
 ```
 
 
-&lt;code class="paramref"&gt;url&lt;/code&gt; without userinfo, query, or fragment, any of which may carry a credential: safe to print (upstream's
+`url` without userinfo, query, or fragment, any of which may carry a credential: safe to print (upstream's
 `printableUrl`).
 
 **Parameters**
@@ -145,7 +145,7 @@ public static bool SameSite(string url, string site)
 ```
 
 
-True when a URL's host is on &lt;code class="paramref"&gt;site&lt;/code&gt; as [SiteOf(string)](#E2E_Internal_Urls_SiteOf_System_String_) reads it (upstream's `sameSite`): the rule for which
+True when a URL's host is on `site` as [SiteOf(string)](#E2E_Internal_Urls_SiteOf_System_String_) reads it (upstream's `sameSite`): the rule for which
 child frames an observation reads. An unparseable URL is off every site.
 
 **Parameters**
@@ -192,8 +192,8 @@ public static bool UrlMatches(string current, string expected, string baseHref, 
 ```
 
 
-True when &lt;code class="paramref"&gt;current&lt;/code&gt; matches &lt;code class="paramref"&gt;expected&lt;/code&gt; (upstream's `urlMatches`): a string resolves against
-&lt;code class="paramref"&gt;baseHref&lt;/code&gt; and compares exactly after serialization, folding case when &lt;code class="paramref"&gt;ignoreCase&lt;/code&gt; is true.
+True when `current` matches `expected` (upstream's `urlMatches`): a string resolves against
+`baseHref` and compares exactly after serialization, folding case when `ignoreCase` is true.
 
 **Parameters**
 
@@ -216,8 +216,8 @@ public static bool UrlMatches(string current, Regex expected, bool? ignoreCase =
 ```
 
 
-True when &lt;code class="paramref"&gt;current&lt;/code&gt; matches &lt;code class="paramref"&gt;expected&lt;/code&gt;: a regular expression tests the whole serialized URL, with
-&lt;code class="paramref"&gt;ignoreCase&lt;/code&gt; as Playwright's (true adds the `i` flag, false removes it).
+True when `current` matches `expected`: a regular expression tests the whole serialized URL, with
+`ignoreCase` as Playwright's (true adds the `i` flag, false removes it).
 
 **Parameters**
 

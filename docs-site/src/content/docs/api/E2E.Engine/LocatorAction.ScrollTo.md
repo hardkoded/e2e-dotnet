@@ -22,7 +22,7 @@ public sealed record LocatorAction.ScrollTo : LocatorAction, IEquatable<LocatorA
 Scrolls a container to one of its edges, as far as it goes. On a node: the node when it scrolls along the edge's axis, else its nearest
 ancestor that does; an engine that cannot tell which node scrolls drags inside the node's own box. On the observation root: the screen's
 main scrolling content, else what is under the viewport's center. The engine resolves once the container cannot scroll further toward
-&lt;code class="paramref"&gt;Edge&lt;/code&gt;, at once when it is there already or nothing scrolls along that axis, and stops when the operation's budget runs
+`Edge`, at once when it is there already or nothing scrolls along that axis, and stops when the operation's budget runs
 out. Not a kind of SPI v1, so an engine lists it explicitly. Upstream's `scrollTo`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [LocatorAction](/api/E2E.Engine/LocatorAction/)
@@ -47,7 +47,7 @@ public ScrollTo(ScrollEdge Edge)
 Scrolls a container to one of its edges, as far as it goes. On a node: the node when it scrolls along the edge's axis, else its nearest
 ancestor that does; an engine that cannot tell which node scrolls drags inside the node's own box. On the observation root: the screen's
 main scrolling content, else what is under the viewport's center. The engine resolves once the container cannot scroll further toward
-&lt;code class="paramref"&gt;Edge&lt;/code&gt;, at once when it is there already or nothing scrolls along that axis, and stops when the operation's budget runs
+`Edge`, at once when it is there already or nothing scrolls along that axis, and stops when the operation's budget runs
 out. Not a kind of SPI v1, so an engine lists it explicitly. Upstream's `scrollTo`.
 
 **Parameters**

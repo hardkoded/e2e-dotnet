@@ -83,7 +83,7 @@ public static TimeSpan Between(TimeSpan value, TimeSpan least, TimeSpan most)
 ```
 
 
-&lt;code class="paramref"&gt;value&lt;/code&gt; held between &lt;code class="paramref"&gt;least&lt;/code&gt; and &lt;code class="paramref"&gt;most&lt;/code&gt; (.NET-only helper for upstream's `Math.max(1, ms)`).
+`value` held between `least` and `most` (.NET-only helper for upstream's `Math.max(1, ms)`).
 
 **Parameters**
 
@@ -149,7 +149,7 @@ public static bool IsOperationTimeout(Exception cause)
 ```
 
 
-Whether &lt;code class="paramref"&gt;cause&lt;/code&gt; is the engine's `OPERATION_TIMEOUT`, bare or wrapped by the locator failure it was translated into (upstream's `isOperationTimeout`).
+Whether `cause` is the engine's `OPERATION_TIMEOUT`, bare or wrapped by the locator failure it was translated into (upstream's `isOperationTimeout`).
 
 **Parameters**
 
@@ -219,7 +219,7 @@ public static TimeSpan PollDelay(TimeSpan elapsed)
 ```
 
 
-The pause before a wait's next read, &lt;code class="paramref"&gt;elapsed&lt;/code&gt; after the wait started (upstream's `pollDelay`): until the next time on the
+The pause before a wait's next read, `elapsed` after the wait started (upstream's `pollDelay`): until the next time on the
 wait's timeline (20 ms, 50 ms, then every multiple of [PollInterval](#E2E_Internal_Time_PollInterval)) at least 10 ms away, and never longer than
 [PollInterval](#E2E_Internal_Time_PollInterval). The timeline holds every multiple of the interval, so a state that arrives late is seen no later than a wait
 reading every [PollInterval](#E2E_Internal_Time_PollInterval) would see it; an engine whose reads outlast the early times reads as one did.
@@ -243,7 +243,7 @@ public static Task Sleep(TimeSpan duration, TimeProvider clock, CancellationToke
 ```
 
 
-Waits for &lt;code class="paramref"&gt;duration&lt;/code&gt; on &lt;code class="paramref"&gt;clock&lt;/code&gt; (upstream's `sleep`). A cancel rejects with `CANCELLED`,
+Waits for `duration` on `clock` (upstream's `sleep`). A cancel rejects with `CANCELLED`,
 immediately when it was already cancelled.
 
 **Parameters**
@@ -293,9 +293,9 @@ public static Deadline StepDeadline(TimeSpan? timeout, string api, TimeSpan fall
 ```
 
 
-The deadline of a step on a call's own &lt;code class="paramref"&gt;timeout&lt;/code&gt; (upstream's `stepTimeout`, capped by the phase as
-`Deadline.min` does): the timeout, or &lt;code class="paramref"&gt;fallback&lt;/code&gt; when none is given, from now. Zero sets no deadline of its
-own, so &lt;code class="paramref"&gt;phase&lt;/code&gt; alone bounds it; with no phase it is [Never](#E2E_Internal_Time_Never).
+The deadline of a step on a call's own `timeout` (upstream's `stepTimeout`, capped by the phase as
+`Deadline.min` does): the timeout, or `fallback` when none is given, from now. Zero sets no deadline of its
+own, so `phase` alone bounds it; with no phase it is [Never](#E2E_Internal_Time_Never).
 
 **Parameters**
 
@@ -320,7 +320,7 @@ public static Task<T> WithTimeout<T>(Task<T> work, TimeSpan timeout, Func<Except
 ```
 
 
-Races &lt;code class="paramref"&gt;work&lt;/code&gt; against a timeout; on timeout throws what &lt;code class="paramref"&gt;onTimeout&lt;/code&gt; builds (upstream's
+Races `work` against a timeout; on timeout throws what `onTimeout` builds (upstream's
 `withTimeout`). An infinite timeout sets no timer.
 
 **Type parameters**
@@ -350,8 +350,8 @@ public static Task WithinCleanupBudget(Task work, CancellationToken abort, TimeS
 ```
 
 
-Best-effort cleanup (upstream's `withinCleanupBudget`): returns when &lt;code class="paramref"&gt;work&lt;/code&gt; settles, when &lt;code class="paramref"&gt;abort&lt;/code&gt;
-fires, or after &lt;code class="paramref"&gt;timeout&lt;/code&gt;, and absorbs the work's failure, so a cleanup never fails the attempt it closes.
+Best-effort cleanup (upstream's `withinCleanupBudget`): returns when `work` settles, when `abort`
+fires, or after `timeout`, and absorbs the work's failure, so a cleanup never fails the attempt it closes.
 
 **Parameters**
 

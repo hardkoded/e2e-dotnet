@@ -55,7 +55,7 @@ public static Grid GridFor(double width, double height, double cellTarget)
 ```
 
 
-Upstream's `gridFor`: the grid for an image, as close to &lt;code class="paramref"&gt;cellTarget&lt;/code&gt; CSS pixels per cell as the level cap allows.
+Upstream's `gridFor`: the grid for an image, as close to `cellTarget` CSS pixels per cell as the level cap allows.
 
 **Parameters**
 
@@ -101,7 +101,7 @@ public static string? RegionHash(Screenshot? screenshot, Point center, double bo
 ```
 
 
-Upstream's `regionHash`: a hash of the &lt;code class="paramref"&gt;box&lt;/code&gt; by &lt;code class="paramref"&gt;box&lt;/code&gt; CSS-pixel region around &lt;code class="paramref"&gt;center&lt;/code&gt;: what a tap
+Upstream's `regionHash`: a hash of the `box` by `box` CSS-pixel region around `center`: what a tap
 there changed, read without the rest of the page. Null without pixels or when they cannot be decoded.
 
 **Parameters**
@@ -147,8 +147,8 @@ public static Zoom? ZoomAround(Screenshot screenshot, Point center, double box, 
 ```
 
 
-Upstream's `zoomAround`: the &lt;code class="paramref"&gt;box&lt;/code&gt; by &lt;code class="paramref"&gt;box&lt;/code&gt; CSS-pixel region around &lt;code class="paramref"&gt;center&lt;/code&gt;, kept inside the
-screenshot and enlarged &lt;code class="paramref"&gt;factor&lt;/code&gt; times (nearest neighbor), for a finer closer look at a drawn control. Null when
+Upstream's `zoomAround`: the `box` by `box` CSS-pixel region around `center`, kept inside the
+screenshot and enlarged `factor` times (nearest neighbor), for a finer closer look at a drawn control. Null when
 the pixels cannot be decoded or the region comes out under one pixel, which no PNG can hold.
 
 **Parameters**

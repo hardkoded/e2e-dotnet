@@ -336,7 +336,7 @@ public Task DragToAsync(Locator target, ActionOptions? options = null, Cancellat
 ```
 
 
-Drags the node onto &lt;code class="paramref"&gt;target&lt;/code&gt;. The drop target resolves inside the retry, so a target that changes under the
+Drags the node onto `target`. The drop target resolves inside the retry, so a target that changes under the
 drag is resolved again along with the source.
 
 **Parameters**
@@ -353,7 +353,7 @@ drag is resolved again along with the source.
 
 | Type | Condition |
 | --- | --- |
-| [TestException](/api/E2E/TestException/) | &lt;code class="paramref"&gt;target&lt;/code&gt; is a locator of another screen (`INVALID_LOCATOR`). |
+| [TestException](/api/E2E/TestException/) | `target` is a locator of another screen (`INVALID_LOCATOR`). |
 
 <a id="E2E_Locator_FillAsync_"></a>
 <a id="E2E_Locator_FillAsync_E2E_Secret_E2E_ActionOptions_System_Threading_CancellationToken_"></a>
@@ -411,7 +411,7 @@ public Locator Filter(Locator has)
 ```
 
 
-Keeps the matches with a descendant that &lt;code class="paramref"&gt;has&lt;/code&gt; matches. &lt;code class="paramref"&gt;has&lt;/code&gt; resolves inside each match.
+Keeps the matches with a descendant that `has` matches. `has` resolves inside each match.
 
 **Parameters**
 
@@ -431,7 +431,7 @@ public Locator Filter(TextMatch hasText)
 ```
 
 
-Keeps the matches whose own or descendants' name, text, or value contains &lt;code class="paramref"&gt;hasText&lt;/code&gt;, ignoring case.
+Keeps the matches whose own or descendants' name, text, or value contains `hasText`, ignoring case.
 
 **Parameters**
 
@@ -1046,7 +1046,7 @@ from the same screen and attempt. Upstream's `locator.or`.
 
 | Type | Condition |
 | --- | --- |
-| [TestException](/api/E2E/TestException/) | `INVALID_LOCATOR`: &lt;code class="paramref"&gt;other&lt;/code&gt; belongs to another screen or attempt. |
+| [TestException](/api/E2E/TestException/) | `INVALID_LOCATOR`: `other` belongs to another screen or attempt. |
 
 <a id="E2E_Locator_PressAsync_"></a>
 <a id="E2E_Locator_PressAsync_System_String_E2E_ActionOptions_System_Threading_CancellationToken_"></a>
@@ -1086,7 +1086,7 @@ public Task PressSequentiallyAsync(string text, PressSequentiallyOptions? option
 ```
 
 
-Focuses the input and types &lt;code class="paramref"&gt;text&lt;/code&gt;, so the app receives key events. Core composes it from the engine's
+Focuses the input and types `text`, so the app receives key events. Core composes it from the engine's
 `focus` action and its keyboard: with no [Delay](/api/E2E/PressSequentiallyOptions/#E2E_PressSequentiallyOptions_Delay) the whole text is one keyboard call, and with one
 each code point is its own call, with the delay waited between them. The whole call shares one [Timeout](/api/E2E/ActionOptions/#E2E_ActionOptions_Timeout): a
 pause is cut at the deadline, no character is sent past it, and the call fails with `ACTION_FAILED` naming how many it typed. A target
@@ -1134,7 +1134,7 @@ public Task ScrollToAsync(ScrollEdge edge, ActionOptions? options = null, Cancel
 ```
 
 
-Scrolls the node, or its nearest ancestor that scrolls along the edge's axis, to &lt;code class="paramref"&gt;edge&lt;/code&gt;, as far as it goes. See
+Scrolls the node, or its nearest ancestor that scrolls along the edge's axis, to `edge`, as far as it goes. See
 `ScrollToAsync`. Upstream's `locator.scrollTo(edge)`.
 
 **Parameters**
@@ -1158,7 +1158,7 @@ public Task ScrollUntilVisibleAsync(Locator target, ScrollUntilVisibleOptions? o
 ```
 
 
-Scrolls this locator's node until &lt;code class="paramref"&gt;target&lt;/code&gt; is visible: the node itself swipes, so a scroll container pages
+Scrolls this locator's node until `target` is visible: the node itself swipes, so a scroll container pages
 without the pointer having to hover it first. Both locators must come from the same screen. Upstream's `locator.scrollUntilVisible`.
 
 **Parameters**
@@ -1205,7 +1205,7 @@ public Task SelectOptionAsync(SelectOption option, ActionOptions? options = null
 ```
 
 
-Selects the option &lt;code class="paramref"&gt;option&lt;/code&gt; names by its label, its value, or its index. A select takes one option per call.
+Selects the option `option` names by its label, its value, or its index. A select takes one option per call.
 
 **Parameters**
 
@@ -1221,7 +1221,7 @@ Selects the option &lt;code class="paramref"&gt;option&lt;/code&gt; names by its
 
 | Type | Condition |
 | --- | --- |
-| [TestException](/api/E2E/TestException/) | `INVALID_ARGUMENT` when &lt;code class="paramref"&gt;option&lt;/code&gt; names none or more than one of the three, or an index below 0. |
+| [TestException](/api/E2E/TestException/) | `INVALID_ARGUMENT` when `option` names none or more than one of the three, or an index below 0. |
 
 <a id="E2E_Locator_SelectOptionAsync_System_String_E2E_ActionOptions_System_Threading_CancellationToken_"></a>
 
@@ -1233,7 +1233,7 @@ public Task SelectOptionAsync(string value, ActionOptions? options = null, Cance
 ```
 
 
-Selects the option whose value or label is &lt;code class="paramref"&gt;value&lt;/code&gt;.
+Selects the option whose value or label is `value`.
 
 **Parameters**
 
@@ -1256,7 +1256,7 @@ public Task SetInputFilesAsync(FilePayload file, ActionOptions? options = null, 
 ```
 
 
-Sets the files of exactly one file input, or of a control that opens a file chooser, from memory: &lt;code class="paramref"&gt;file&lt;/code&gt; supplies its
+Sets the files of exactly one file input, or of a control that opens a file chooser, from memory: `file` supplies its
 bytes. The combined size must be less than 50 MiB; pass a path for larger files. Web only: an engine that does not declare
 `setInputFilePayloads` fails with `UNSUPPORTED_CAPABILITY`.
 
@@ -1286,7 +1286,7 @@ public Task SetInputFilesAsync(IEnumerable<FilePayload> files, ActionOptions? op
 ```
 
 
-Sets the files of exactly one file input, or of a control that opens a file chooser, from memory: &lt;code class="paramref"&gt;file&lt;/code&gt; supplies its
+Sets the files of exactly one file input, or of a control that opens a file chooser, from memory: `file` supplies its
 bytes. The combined size must be less than 50 MiB; pass a path for larger files. Web only: an engine that does not declare
 `setInputFilePayloads` fails with `UNSUPPORTED_CAPABILITY`.
 
@@ -1318,7 +1318,7 @@ public Task SetInputFilesAsync(IEnumerable<string> paths, ActionOptions? options
 ```
 
 
-Sets the files of exactly one file input, or of a control that opens a file chooser; &lt;code class="paramref"&gt;path&lt;/code&gt; resolves from the project root.
+Sets the files of exactly one file input, or of a control that opens a file chooser; `path` resolves from the project root.
 On the web it also takes a button that opens a file chooser. An empty list of paths clears the input and fires `input` and `change`. A button that opens none fails with `ACTION_FAILED`, caused by the engine's `NOT_ACTIONABLE`.
 
 **Parameters**
@@ -1336,7 +1336,7 @@ On the web it also takes a button that opens a file chooser. An empty list of pa
 | Type | Condition |
 | --- | --- |
 | [TestException](/api/E2E/TestException/) | `INVALID_ARGUMENT` on the web for a path that does not exist or sits under a directory the runner cannot search, before anything is clicked. |
-| [ArgumentException](https://learn.microsoft.com/dotnet/api/system.argumentexception) | &lt;code class="paramref"&gt;paths&lt;/code&gt; has a blank entry (upstream's `INVALID_ARGUMENT`). |
+| [ArgumentException](https://learn.microsoft.com/dotnet/api/system.argumentexception) | `paths` has a blank entry (upstream's `INVALID_ARGUMENT`). |
 
 An empty collection expression binds here, not to the payload overload.
 
@@ -1350,7 +1350,7 @@ public Task SetInputFilesAsync(string path, ActionOptions? options = null, Cance
 ```
 
 
-Sets the files of exactly one file input, or of a control that opens a file chooser; &lt;code class="paramref"&gt;path&lt;/code&gt; resolves from the project root.
+Sets the files of exactly one file input, or of a control that opens a file chooser; `path` resolves from the project root.
 On the web it also takes a button that opens a file chooser. An empty list of paths clears the input and fires `input` and `change`. A button that opens none fails with `ACTION_FAILED`, caused by the engine's `NOT_ACTIONABLE`.
 
 **Parameters**

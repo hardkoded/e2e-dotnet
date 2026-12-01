@@ -768,7 +768,7 @@ protected Task SaveSessionAsync(string name, CancellationToken cancellationToken
 ```
 
 
-Saves the app's state under &lt;code class="paramref"&gt;name&lt;/code&gt; for tests that restore it with [E2ESessionAttribute](/api/E2E/E2ESessionAttribute/). Upstream's
+Saves the app's state under `name` for tests that restore it with [E2ESessionAttribute](/api/E2E/E2ESessionAttribute/). Upstream's
 `session.save(name)` (.NET-only shape: a method of the test base class, as the port has no fixtures object). Only a setup test
 can call it, once for each name it declares. The session lasts one run. It holds what the app keeps in the browser (cookies, local
 storage, IndexedDB), not what the server keeps, and it checks nothing: assert that sign-in worked before you save.
@@ -816,11 +816,11 @@ protected Task StartSessionAsync(string title, int attempt, Action<TestException
 ```
 
 
-Starts the session for one test. &lt;code class="paramref"&gt;title&lt;/code&gt; is the cache identity,
-&lt;code class="paramref"&gt;attempt&lt;/code&gt; is 1 for a first attempt, &lt;code class="paramref"&gt;onSoftFailure&lt;/code&gt; reports
+Starts the session for one test. `title` is the cache identity,
+`attempt` is 1 for a first attempt, `onSoftFailure` reports
 an `Expect.Soft` failure to the framework (null keeps them on the session), and
-&lt;code class="paramref"&gt;testFailed&lt;/code&gt; says whether the framework already failed the test.
-&lt;code class="paramref"&gt;testMethod&lt;/code&gt; is the test's method, which carries its [AgentAttribute](/api/E2E/AgentAttribute/) and [AgentContextAttribute](/api/E2E/AgentContextAttribute/).
+`testFailed` says whether the framework already failed the test.
+`testMethod` is the test's method, which carries its [AgentAttribute](/api/E2E/AgentAttribute/) and [AgentContextAttribute](/api/E2E/AgentContextAttribute/).
 
 **Parameters**
 

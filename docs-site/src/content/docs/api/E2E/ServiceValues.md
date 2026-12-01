@@ -85,8 +85,8 @@ Gets the element that has the specified key in the read-only dictionary.
 
 | Type | Condition |
 | --- | --- |
-| [ArgumentNullException](https://learn.microsoft.com/dotnet/api/system.argumentnullexception) | &lt;code class="paramref"&gt;key&lt;/code&gt; is &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null"&gt;null&lt;/a&gt;. |
-| [KeyNotFoundException](https://learn.microsoft.com/dotnet/api/system.collections.generic.keynotfoundexception) | The property is retrieved and &lt;code class="paramref"&gt;key&lt;/code&gt; is not found. |
+| [ArgumentNullException](https://learn.microsoft.com/dotnet/api/system.argumentnullexception) | `key` is &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null"&gt;null&lt;/a&gt;. |
+| [KeyNotFoundException](https://learn.microsoft.com/dotnet/api/system.collections.generic.keynotfoundexception) | The property is retrieved and `key` is not found. |
 
 <a id="E2E_ServiceValues_Keys_"></a>
 <a id="E2E_ServiceValues_Keys"></a>
@@ -145,7 +145,7 @@ Determines whether the read-only dictionary contains an element that has the spe
 
 | Type | Condition |
 | --- | --- |
-| [ArgumentNullException](https://learn.microsoft.com/dotnet/api/system.argumentnullexception) | &lt;code class="paramref"&gt;key&lt;/code&gt; is &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null"&gt;null&lt;/a&gt;. |
+| [ArgumentNullException](https://learn.microsoft.com/dotnet/api/system.argumentnullexception) | `key` is &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null"&gt;null&lt;/a&gt;. |
 
 <a id="E2E_ServiceValues_GetEnumerator_"></a>
 <a id="E2E_ServiceValues_GetEnumerator"></a>
@@ -173,7 +173,7 @@ public TValue Get<TValue>(string name) where TValue : class
 ```
 
 
-The value service &lt;code class="paramref"&gt;name&lt;/code&gt; yielded, as the type its `DefineService` yields.
+The value service `name` yielded, as the type its `DefineService` yields.
 
 **Type parameters**
 
@@ -213,7 +213,7 @@ Gets the value that is associated with the specified key.
 | Name | Type | Description |
 | --- | --- | --- |
 | `key` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The key to locate. |
-| `value` | [object](https://learn.microsoft.com/dotnet/api/system.object) | When this method returns, the value associated with the specified key, if the key is found; otherwise, the default value for the type of the &lt;code class="paramref"&gt;value&lt;/code&gt; parameter. This parameter is passed uninitialized. |
+| `value` | [object](https://learn.microsoft.com/dotnet/api/system.object) | When this method returns, the value associated with the specified key, if the key is found; otherwise, the default value for the type of the `value` parameter. This parameter is passed uninitialized. |
 
 **Returns:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean) — &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool"&gt;true&lt;/a&gt; if the object that implements the `IReadOnlyDictionary&lt;T&gt;` interface contains an element that has the specified key; otherwise, &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool"&gt;false&lt;/a&gt;.
 
@@ -221,4 +221,4 @@ Gets the value that is associated with the specified key.
 
 | Type | Condition |
 | --- | --- |
-| [ArgumentNullException](https://learn.microsoft.com/dotnet/api/system.argumentnullexception) | &lt;code class="paramref"&gt;key&lt;/code&gt; is &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null"&gt;null&lt;/a&gt;. |
+| [ArgumentNullException](https://learn.microsoft.com/dotnet/api/system.argumentnullexception) | `key` is &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null"&gt;null&lt;/a&gt;. |

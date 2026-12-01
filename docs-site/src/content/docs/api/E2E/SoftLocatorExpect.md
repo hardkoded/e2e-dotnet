@@ -121,7 +121,7 @@ public Task ToBeEditableAsync(bool editable = true, TimeSpan? timeout = null, Ca
 ```
 
 
-Waits for an enabled control that is not read-only; &lt;code class="paramref"&gt;editable&lt;/code&gt; false waits for a disabled or read-only one.
+Waits for an enabled control that is not read-only; `editable` false waits for a disabled or read-only one.
 Only a node the engine reports a read-only state for is read (on the web, an input, textarea, select, editing host, or a role
 that takes `aria-readonly`); any other node fails either way.
 
@@ -229,9 +229,9 @@ public Task ToBeInViewportAsync(double? ratio = null, TimeSpan? timeout = null, 
 
 Waits for the one match to have a box inside the viewport, once the viewport and every clipping ancestor (a scroll container, a frame)
 cut it: on the web, as Playwright's `toBeInViewport` measures it. No match is outside the viewport, since a device leaves
-offscreen nodes out of its tree. &lt;code class="paramref"&gt;ratio&lt;/code&gt;, from 0 to 1, is the share of the box that must be inside; 0 asks for any
+offscreen nodes out of its tree. `ratio`, from 0 to 1, is the share of the box that must be inside; 0 asks for any
 area, as the default does. An engine that reports only the part of a box that is visible, as a device's does, refuses a
-&lt;code class="paramref"&gt;ratio&lt;/code&gt; above 0 with `UNSUPPORTED_CAPABILITY`, even under [Not](/api/E2E/LocatorExpect/#E2E_LocatorExpect_Not).
+`ratio` above 0 with `UNSUPPORTED_CAPABILITY`, even under [Not](/api/E2E/LocatorExpect/#E2E_LocatorExpect_Not).
 
 **Parameters**
 

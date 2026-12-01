@@ -43,7 +43,7 @@ public GatewayDecisionProvider(GatewayProvider? gateway = null)
 ```
 
 
-Wraps &lt;code class="paramref"&gt;gateway&lt;/code&gt;, or a default Gateway (`AI_GATEWAY_API_KEY`, else `VERCEL_OIDC_TOKEN`).
+Wraps `gateway`, or a default Gateway (`AI_GATEWAY_API_KEY`, else `VERCEL_OIDC_TOKEN`).
 
 **Parameters**
 

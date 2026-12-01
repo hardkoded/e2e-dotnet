@@ -19,7 +19,7 @@ public sealed record ExploreProgress.Planning : ExploreProgress, IEquatable<Expl
 ```
 
 
-The planner is deciding the next charter, or (&lt;code class="paramref"&gt;Closing&lt;/code&gt;) the assessment that ends the run.
+The planner is deciding the next charter, or (`Closing`) the assessment that ends the run.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [ExploreProgress](/api/E2E/ExploreProgress/)
 
@@ -40,7 +40,7 @@ public Planning(bool Closing)
 ```
 
 
-The planner is deciding the next charter, or (&lt;code class="paramref"&gt;Closing&lt;/code&gt;) the assessment that ends the run.
+The planner is deciding the next charter, or (`Closing`) the assessment that ends the run.
 
 **Parameters**
 

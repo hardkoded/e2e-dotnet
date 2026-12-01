@@ -19,9 +19,9 @@ public sealed record LocatorAction.MultiTap : LocatorAction, IEquatable<LocatorA
 ```
 
 
-&lt;code class="paramref"&gt;Count&lt;/code&gt; taps in a row on one point: 3 or more, since 2 is [LocatorAction.DoubleTap](/api/E2E.Engine/LocatorAction.DoubleTap/). A browser reads them as one multi-click (a
+`Count` taps in a row on one point: 3 or more, since 2 is [LocatorAction.DoubleTap](/api/E2E.Engine/LocatorAction.DoubleTap/). A browser reads them as one multi-click (a
 triple click selects a paragraph); a device presses them at its own cadence, which a gesture detector may not read as one. Not a kind of SPI v1,
-so an engine lists it explicitly. &lt;code class="paramref"&gt;Modifiers&lt;/code&gt; are held for every click, as for [LocatorAction.Tap](/api/E2E.Engine/LocatorAction.Tap/). Upstream's `multiTap`.
+so an engine lists it explicitly. `Modifiers` are held for every click, as for [LocatorAction.Tap](/api/E2E.Engine/LocatorAction.Tap/). Upstream's `multiTap`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [LocatorAction](/api/E2E.Engine/LocatorAction/)
 
@@ -42,9 +42,9 @@ public MultiTap(long Count, IReadOnlyList<KeyModifier>? Modifiers = null)
 ```
 
 
-&lt;code class="paramref"&gt;Count&lt;/code&gt; taps in a row on one point: 3 or more, since 2 is [LocatorAction.DoubleTap](/api/E2E.Engine/LocatorAction.DoubleTap/). A browser reads them as one multi-click (a
+`Count` taps in a row on one point: 3 or more, since 2 is [LocatorAction.DoubleTap](/api/E2E.Engine/LocatorAction.DoubleTap/). A browser reads them as one multi-click (a
 triple click selects a paragraph); a device presses them at its own cadence, which a gesture detector may not read as one. Not a kind of SPI v1,
-so an engine lists it explicitly. &lt;code class="paramref"&gt;Modifiers&lt;/code&gt; are held for every click, as for [LocatorAction.Tap](/api/E2E.Engine/LocatorAction.Tap/). Upstream's `multiTap`.
+so an engine lists it explicitly. `Modifiers` are held for every click, as for [LocatorAction.Tap](/api/E2E.Engine/LocatorAction.Tap/). Upstream's `multiTap`.
 
 **Parameters**
 

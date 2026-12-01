@@ -102,7 +102,7 @@ Task<BrowserResponse> FetchAsync(TimeSpan timeout, CancellationToken cancellatio
 
 
 Reads the upstream response without deciding the route or following redirects. The configured headers
-are added on top of the request headers. Bounded by &lt;code class="paramref"&gt;timeout&lt;/code&gt;.
+are added on top of the request headers. Bounded by `timeout`.
 
 **Parameters**
 

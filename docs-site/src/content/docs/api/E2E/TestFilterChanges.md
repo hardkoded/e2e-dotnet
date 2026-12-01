@@ -47,8 +47,8 @@ What a run's test filters judge: every file that differs from the base commit (u
 | Name | Type | Description |
 | --- | --- | --- |
 | `Base` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The commit the change is measured from: the merge base of the base ref and HEAD. |
-| `Root` | [string](https://learn.microsoft.com/dotnet/api/system.string) | Absolute path of the git repository root, spelled as on disk like `ProjectRoot`; &lt;code class="paramref"&gt;Files&lt;/code&gt; are relative to it. |
-| `Files` | [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1) | Repository-relative POSIX paths of every file added, modified, or deleted since &lt;code class="paramref"&gt;Base&lt;/code&gt;, both paths of a rename, uncommitted and untracked files included; sorted by code point. Spelled as git prints them, which on macOS is NFC while a test's `File` keeps the bytes on disk, so compare a non-ASCII path in NFC on both sides. |
+| `Root` | [string](https://learn.microsoft.com/dotnet/api/system.string) | Absolute path of the git repository root, spelled as on disk like `ProjectRoot`; `Files` are relative to it. |
+| `Files` | [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1) | Repository-relative POSIX paths of every file added, modified, or deleted since `Base`, both paths of a rename, uncommitted and untracked files included; sorted by code point. Spelled as git prints them, which on macOS is NFC while a test's `File` keeps the bytes on disk, so compare a non-ASCII path in NFC on both sides. |
 
 ## Properties
 
@@ -78,7 +78,7 @@ public IReadOnlyList<string> Files { get; init; }
 ```
 
 
-Repository-relative POSIX paths of every file added, modified, or deleted since &lt;code class="paramref"&gt;Base&lt;/code&gt;, both paths of a rename,
+Repository-relative POSIX paths of every file added, modified, or deleted since `Base`, both paths of a rename,
 uncommitted and untracked files included; sorted by code point. Spelled as git prints them, which on macOS is NFC while a test's
 `File` keeps the bytes on disk, so compare a non-ASCII path in NFC on both sides.
 
@@ -95,6 +95,6 @@ public string Root { get; init; }
 ```
 
 
-Absolute path of the git repository root, spelled as on disk like `ProjectRoot`; &lt;code class="paramref"&gt;Files&lt;/code&gt; are relative to it.
+Absolute path of the git repository root, spelled as on disk like `ProjectRoot`; `Files` are relative to it.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)

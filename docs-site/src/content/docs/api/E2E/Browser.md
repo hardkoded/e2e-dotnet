@@ -218,7 +218,7 @@ public Task ClearCookiesAsync(CookieFilter? options = null, CancellationToken ca
 ```
 
 
-Removes the cookies matching every filter in &lt;code class="paramref"&gt;options&lt;/code&gt;. A string matches a field exactly and a regular expression
+Removes the cookies matching every filter in `options`. A string matches a field exactly and a regular expression
 matches its text (Playwright hands the source to the browser, which runs it as JavaScript). With no options it removes every cookie, HttpOnly ones included. Local and session storage stay.
 
 **Parameters**
@@ -241,7 +241,7 @@ public Task<IReadOnlyList<BrowserCookie>> CookiesAsync(IReadOnlyList<string>? ur
 ```
 
 
-Returns every cookie of the browser when &lt;code class="paramref"&gt;urls&lt;/code&gt; is null, or only the cookies a request to any of the
+Returns every cookie of the browser when `urls` is null, or only the cookies a request to any of the
 URLs would carry. An empty list returns no cookies. A null entry is `INVALID_ARGUMENT`.
 The URL rules are those of `CookiesAsync`.
 
@@ -264,7 +264,7 @@ public Task<IReadOnlyList<BrowserCookie>> CookiesAsync(string url, CancellationT
 ```
 
 
-Returns only the cookies a request to &lt;code class="paramref"&gt;url&lt;/code&gt; would carry, matched by domain, path, and `Secure`
+Returns only the cookies a request to `url` would carry, matched by domain, path, and `Secure`
 (a `Secure` cookie matches `https` URLs, and `http` ones on a loopback host such as `localhost`).
 A relative URL resolves against the base URL, as `GotoAsync` resolves it.
 Throws `POLICY_DENIED` for an unparseable URL or one that is not `http(s)`, and `APP_URL_REQUIRED` for a
@@ -365,7 +365,7 @@ public Task<T?> EvaluateAsync<T>(string expression, CancellationToken cancellati
 
 Evaluates trusted test code in the page: an expression, or a function
 source that is called. The result must be plain JSON, `null` when the code returns nothing, and is deserialized to
-&lt;code class="typeparamref"&gt;T&lt;/code&gt;. A class instance, such as a `DOMRect` or an element, fails with `INVALID_ARGUMENT`: return
+`T`. A class instance, such as a `DOMRect` or an element, fails with `INVALID_ARGUMENT`: return
 `rect.toJSON()` or the fields you need. A throwing script fails with `EVALUATE_FAILED`, and so does a page that replaced
 a JavaScript built-in (such as `Map`) that the engine's in-page code needs. A script that does not finish within the action
 timeout fails with `OPERATION_TIMEOUT`.
@@ -418,7 +418,7 @@ public FrameScreen FrameLocator(string selector)
 
 
 Creates a screen query scope inside one iframe: every [Screen](/api/E2E/Screen/) query answers from inside the frame. The frame is the
-one element &lt;code class="paramref"&gt;selector&lt;/code&gt; names; none yet is polled for by an action, and answers no match to a read. Upstream's
+one element `selector` names; none yet is polled for by an action, and answers no match to a read. Upstream's
 `browser.frameLocator`.
 
 **Parameters**
@@ -433,7 +433,7 @@ one element &lt;code class="paramref"&gt;selector&lt;/code&gt; names; none yet i
 
 | Type | Condition |
 | --- | --- |
-| [TestException](/api/E2E/TestException/) | `INVALID_LOCATOR`: &lt;code class="paramref"&gt;selector&lt;/code&gt; is empty. |
+| [TestException](/api/E2E/TestException/) | `INVALID_LOCATOR`: `selector` is empty. |
 
 <a id="E2E_Browser_GotoAsync_"></a>
 <a id="E2E_Browser_GotoAsync_System_String_E2E_GotoOptions_System_Threading_CancellationToken_"></a>
@@ -446,7 +446,7 @@ public Task GotoAsync(string url, GotoOptions? options = null, CancellationToken
 ```
 
 
-Navigates to &lt;code class="paramref"&gt;url&lt;/code&gt;, resolved against the base URL like `App.OpenAsync`,
+Navigates to `url`, resolved against the base URL like `App.OpenAsync`,
 and waits for [WaitUntil](/api/E2E/GotoOptions/#E2E_GotoOptions_WaitUntil) within [Timeout](/api/E2E/GotoOptions/#E2E_GotoOptions_Timeout).
 
 **Parameters**
@@ -486,7 +486,7 @@ locator. A selector that captures with `*` before its last part (`*css=article >
 
 | Type | Condition |
 | --- | --- |
-| [TestException](/api/E2E/TestException/) | `INVALID_LOCATOR`: &lt;code class="paramref"&gt;selector&lt;/code&gt; is empty. |
+| [TestException](/api/E2E/TestException/) | `INVALID_LOCATOR`: `selector` is empty. |
 
 <a id="E2E_Browser_NewTabAsync_"></a>
 <a id="E2E_Browser_NewTabAsync_System_Threading_CancellationToken_"></a>
@@ -544,7 +544,7 @@ public Task<Func<Task>> OnDialogAsync(Func<Dialog, Task> handler, CancellationTo
 ```
 
 
-Registers a handler that runs &lt;code class="paramref"&gt;handler&lt;/code&gt; for each dialog. See `OnDialogAsync`.
+Registers a handler that runs `handler` for each dialog. See `OnDialogAsync`.
 
 **Parameters**
 
@@ -612,8 +612,8 @@ public Task RouteAsync(string pattern, Func<WebRoute, Task> handler, Cancellatio
 
 
 Adds a network route for the rest of the attempt, matching a complete URL with
-the glob &lt;code class="paramref"&gt;pattern&lt;/code&gt; that `WaitForResponseAsync`
-takes. The route registered last runs first. &lt;code class="paramref"&gt;handler&lt;/code&gt; must take
+the glob `pattern` that `WaitForResponseAsync`
+takes. The route registered last runs first. `handler` must take
 exactly one decision on the [WebRoute](/api/E2E/WebRoute/). A handler that takes none,
 takes two, or throws fails the next step with that error, and an undecided
 request is aborted. A step the handler made fail, such as the `GotoAsync` whose
@@ -640,7 +640,7 @@ public Task RouteAsync(Regex pattern, Func<WebRoute, Task> handler, Cancellation
 ```
 
 
-Adds a network route for the URLs &lt;code class="paramref"&gt;pattern&lt;/code&gt; matches. See `RouteAsync`.
+Adds a network route for the URLs `pattern` matches. See `RouteAsync`.
 
 **Parameters**
 
@@ -853,7 +853,7 @@ public Task<BrowserDownload> WaitForDownloadAsync(Func<Task> trigger, TimeSpan? 
 ```
 
 
-Runs &lt;code class="paramref"&gt;trigger&lt;/code&gt; and waits for the download it starts, within &lt;code class="paramref"&gt;timeout&lt;/code&gt; (the action timeout by
+Runs `trigger` and waits for the download it starts, within `timeout` (the action timeout by
 default; zero waits for the test timeout). The file is kept under the attempt's `downloads` artifact folder, as an artifact of this step. A text download
 (`text/*` or `application/json`) is rewritten in place through the session's secrets when it holds any, and the report
 labels it `complete`; any other download stays as the app served it, `incomplete`. A trigger that
@@ -881,12 +881,12 @@ public Task<IReadOnlyList<BrowserDownload>> WaitForDownloadsAsync(Func<Task> tri
 ```
 
 
-Runs &lt;code class="paramref"&gt;trigger&lt;/code&gt; once and waits for the first &lt;code class="paramref"&gt;count&lt;/code&gt; downloads it starts, within
-&lt;code class="paramref"&gt;timeout&lt;/code&gt; (the action timeout by default; zero waits for the test timeout), and returns them in start order. Each file is kept under the attempt's
+Runs `trigger` once and waits for the first `count` downloads it starts, within
+`timeout` (the action timeout by default; zero waits for the test timeout), and returns them in start order. Each file is kept under the attempt's
 `downloads` artifact folder as its own artifact of this step, and a text download is rewritten through the session's secrets
 as `WaitForDownloadAsync` does. One timeout bounds the start, completion and
 save of every file. When fewer start in time the call fails with `ACTION_FAILED` naming both counts; extra downloads are
-ignored. A &lt;code class="paramref"&gt;count&lt;/code&gt; below one fails with `INVALID_ARGUMENT` before the trigger runs. A trigger that throws
+ignored. A `count` below one fails with `INVALID_ARGUMENT` before the trigger runs. A trigger that throws
 fails the call with its own error.
 
 **Parameters**
@@ -911,8 +911,8 @@ public Task<BrowserTab> WaitForPopupAsync(Func<Task> trigger, TimeSpan? timeout 
 ```
 
 
-Runs &lt;code class="paramref"&gt;trigger&lt;/code&gt; and waits for the tab it opens, then returns that tab once it is the active tab, within
-&lt;code class="paramref"&gt;timeout&lt;/code&gt; (the action timeout by default; zero waits for the test timeout). The wait takes the first tab the app opens
+Runs `trigger` and waits for the tab it opens, then returns that tab once it is the active tab, within
+`timeout` (the action timeout by default; zero waits for the test timeout). The wait takes the first tab the app opens
 after it starts, which can be one an earlier action opened whose page loaded only now. A trigger that throws fails the call with its own
 error, and no tab within the timeout fails with `ACTION_FAILED`, naming the page when a tab was still loading it.
 
@@ -959,7 +959,7 @@ public Task<WebRequest> WaitForRequestAsync(Func<WebRequest, bool> predicate, Ti
 ```
 
 
-Waits for a request that &lt;code class="paramref"&gt;predicate&lt;/code&gt; accepts. Predicate matching and errors work as in `WaitForResponseAsync`.
+Waits for a request that `predicate` accepts. Predicate matching and errors work as in `WaitForResponseAsync`.
 
 **Parameters**
 
@@ -981,7 +981,7 @@ public Task<WebRequest> WaitForRequestAsync(Func<WebRequest, Task<bool>> predica
 ```
 
 
-Waits for a request that an asynchronous &lt;code class="paramref"&gt;predicate&lt;/code&gt; accepts.
+Waits for a request that an asynchronous `predicate` accepts.
 
 **Parameters**
 
@@ -1003,7 +1003,7 @@ public Task<WebRequest> WaitForRequestAsync(string pattern, TimeSpan? timeout = 
 ```
 
 
-Waits for a request on the active tab whose complete URL matches the glob &lt;code class="paramref"&gt;pattern&lt;/code&gt;, and resolves when the page
+Waits for a request on the active tab whose complete URL matches the glob `pattern`, and resolves when the page
 sends it, before any response arrives. The glob grammar is the one of `WaitForResponseAsync`.
 The timeout bounds the match, and defaults to the action timeout; zero waits for the test timeout.
 
@@ -1027,7 +1027,7 @@ public Task<WebRequest> WaitForRequestAsync(Regex pattern, TimeSpan? timeout = n
 ```
 
 
-Waits for a request whose URL matches &lt;code class="paramref"&gt;pattern&lt;/code&gt;. See `WaitForRequestAsync`.
+Waits for a request whose URL matches `pattern`. See `WaitForRequestAsync`.
 
 **Parameters**
 
@@ -1074,7 +1074,7 @@ public Task<PageResponse> WaitForResponseAsync(Func<PageResponse, bool> predicat
 ```
 
 
-Waits for a response on the active tab that &lt;code class="paramref"&gt;predicate&lt;/code&gt; accepts. The predicate runs per response until one
+Waits for a response on the active tab that `predicate` accepts. The predicate runs per response until one
 returns `true`; throwing fails the wait with the predicate's own error. The timeout bounds the match only, and defaults to
 the action timeout; zero waits for the test timeout. A body read inside the predicate is bounded by the wait, not by the action
 timeout, and a read of a response the wait passed over that is still running when the wait ends fails with `CANCELLED`.
@@ -1099,7 +1099,7 @@ public Task<PageResponse> WaitForResponseAsync(Func<PageResponse, Task<bool>> pr
 ```
 
 
-Waits for a response that an asynchronous &lt;code class="paramref"&gt;predicate&lt;/code&gt; accepts. See `WaitForResponseAsync`.
+Waits for a response that an asynchronous `predicate` accepts. See `WaitForResponseAsync`.
 
 **Parameters**
 
@@ -1121,7 +1121,7 @@ public Task<PageResponse> WaitForResponseAsync(string pattern, TimeSpan? timeout
 ```
 
 
-Waits for a response whose complete URL matches the glob &lt;code class="paramref"&gt;pattern&lt;/code&gt;, in Playwright's URL glob grammar:
+Waits for a response whose complete URL matches the glob `pattern`, in Playwright's URL glob grammar:
 `*` matches within one path segment, `**` crosses `/`, `{a,b}` matches either, and `\` escapes the
 next character. `?` is a literal, so a query string reads as written, and a string with no wildcard matches that URL
 exactly. A relative glob resolves against the base URL, and a character the browser percent-encodes in a URL (non-ASCII text,
@@ -1148,7 +1148,7 @@ public Task<PageResponse> WaitForResponseAsync(Regex pattern, TimeSpan? timeout 
 ```
 
 
-Waits for a response whose URL matches &lt;code class="paramref"&gt;pattern&lt;/code&gt;. The timeout bounds the match only, and defaults to the action timeout; zero waits for the test timeout.
+Waits for a response whose URL matches `pattern`. The timeout bounds the match only, and defaults to the action timeout; zero waits for the test timeout.
 
 **Parameters**
 
@@ -1171,7 +1171,7 @@ public Task WaitForURLAsync(string url, TimeSpan? timeout = null, CancellationTo
 ```
 
 
-Waits until the current URL matches &lt;code class="paramref"&gt;url&lt;/code&gt;, read as a URL glob: `*` matches within one path segment, `**`
+Waits until the current URL matches `url`, read as a URL glob: `*` matches within one path segment, `**`
 crosses `/`, `{a,b}` matches either, `\` escapes the next character, and `?` is a literal. A relative glob resolves
 against the base URL, a string with no wildcard matches the one URL it resolves to, and the empty string matches any URL.
 Unlike `ToHaveURLAsync`, which compares a string exactly.
@@ -1197,7 +1197,7 @@ public Task WaitForURLAsync(Regex pattern, TimeSpan? timeout = null, Cancellatio
 ```
 
 
-Waits until the current URL matches &lt;code class="paramref"&gt;pattern&lt;/code&gt;. The default timeout is the assertion timeout; zero waits for the test timeout.
+Waits until the current URL matches `pattern`. The default timeout is the assertion timeout; zero waits for the test timeout.
 
 **Parameters**
 
