@@ -191,6 +191,8 @@ public sealed class AProviderKeyTheModelRepeatsTests : ProviderEnvironment
         );
         Assert.Contains("assistant: xxxxxxxx", reported, StringComparison.Ordinal);
         Assert.DoesNotContain(key[..10], reported, StringComparison.Ordinal);
+        // The debug transcript holds the prose cut at 1000 characters: redacted first, no head of the key is left at the cut.
+        Assert.DoesNotContain(key[..10], attempt.LogText ?? "", StringComparison.Ordinal);
         if (padding == 579)
         {
             Assert.Contains($"{new string('x', 579)}<secret:lo…[truncated]", reported, StringComparison.Ordinal);

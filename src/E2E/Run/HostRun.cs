@@ -109,7 +109,10 @@ internal sealed class HostRun : IDisposable
     {
         ArgumentNullException.ThrowIfNull(config);
         var agent = config.Agents.GetValueOrDefault(agentName);
-        var judge = agent?.Judge is { } judged && judged != agent.Model ? ModelLabel(agent, judged) : null;
+        var judge =
+            agent?.Judge is { } judged && judged != agent.Model
+                ? Secrecy.StaticOutputLedger(config.AllSecrets).Redact(ModelLabel(agent, judged))
+                : null;
         RunEvents.Emit(
             new RunStartedEvent
             {
@@ -120,7 +123,9 @@ internal sealed class HostRun : IDisposable
                 Ci = config.Ci,
                 Targets = targets ?? [.. config.Targets.Select(target => target.Name)],
                 Agents = agentName == "default" ? null : [agentName],
-                Model = agent?.Model is { } model ? ModelLabel(agent, model) : null,
+                Model = agent?.Model is { } model
+                    ? Secrecy.StaticOutputLedger(config.AllSecrets).Redact(ModelLabel(agent, model))
+                    : null,
                 Judge = judge,
             }
         );
