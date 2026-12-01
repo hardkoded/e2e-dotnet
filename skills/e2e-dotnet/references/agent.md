@@ -48,15 +48,8 @@ providers and their logins):
 - No model and no replay that finishes the step is `MODEL_UNAVAILABLE`, and so
   is a model GitHub Copilot does not serve to the account, at the first call.
   Auth failures surface on the first model call as `MODEL_PROVIDER_FAILED`.
-- A dense screen is cut to fit `maxObservationBytes` (default 262144) and
-  `maxInputTokens` (default 64000), with the marker
-  `[observation truncated at the resolved observation byte limit]` as its last
-  line, and the step's `observationTruncated` is set. A judgment still over
-  `maxInputTokens` fails with `STEP_BUDGET_EXHAUSTED` before it is sent.
-  `maxContextBytes` (default 16384) caps `context`; it counts against
-  `maxInputTokens`, so raise both together. `AgentOptions`,
-  `E2ESessionOptions`, and the fixture take the same values as
-  `MaxObservationBytes`, `MaxInputTokens`, and `MaxContextBytes`.
+- A dense screen is cut to `maxObservationBytes` and `maxInputTokens`, and
+  `maxContextBytes` caps `context` (topic: docs/features/agent-budgets.md).
 - `tools` declares project tools as commands (the command runs in the project
   root, the model's input is JSON on stdin, stdout is the answer, a non-zero
   exit or two minutes fails the call). Tools written as code are `AgentTools`
@@ -77,9 +70,8 @@ A custom `IAgentModel` follows these rules:
   or returns the `toolChoice` warning (`ModelWarning` `Type` `unsupported`), the
   loop retries with `Auto` and starts later steps on that model in `Auto`. A
   custom model that fails a forced choice should say so in its message.
-- It reports tokens, cache tokens, and cost in `ModelResponse.Usage` (a
-  `ModelCallUsage`). A call with no `Usage`, or with one side of the token
-  counts missing, marks the step's `tokenAccounting` as `adapter-upper-bound`.
+- It reports tokens, cache tokens, and cost in `ModelResponse.Usage`; a
+  missing side marks `tokenAccounting` as `adapter-upper-bound`.
 
 Full reference: docs/get-started/core-concepts.md, docs/api/E2E/AgentConfig.md, docs/api/E2E/ModelRequest.md.
 
@@ -376,11 +368,8 @@ for slow UI. `STEP_TIMEOUT` and `STEP_BUDGET_EXHAUSTED` fail the test;
 smaller goals help.
 
 A request the provider refuses as too large ends a judgment with
-`CONTEXT_OVERFLOW`. `ActAsync` shrinks its history once first (drops every
-superseded screen, cuts text past 16,384 characters) and sends it again; a
-second refusal is `CONTEXT_OVERFLOW`.
-`ToolLoopExecutorOptions.InconclusiveOnOverflow = true` fails with
-`ASSERTION_INCONCLUSIVE` instead.
+`CONTEXT_OVERFLOW`; `ActAsync` retries once with a shrunk history.
+Full reference: docs/features/agent-budgets.md.
 
 ## The replay cache
 
