@@ -45,16 +45,6 @@ The stored subscription logins as JSON, the contents of `oauth.json`, for a mach
 - `e2e login` and `e2e logout` refuse to change it.
 - Refreshed tokens are not written back.
 
-### Telemetry
-
-| Variable | Example | Reading | Effect |
-| --- | --- | --- | --- |
-| `E2E_TELEMETRY_DISABLED` | `E2E_TELEMETRY_DISABLED=1` | value other than blank, `0`, or `false` | Turns [telemetry](/docs/telemetry/) off. Wins over the saved setting |
-| `DO_NOT_TRACK` | `DO_NOT_TRACK=1` | value other than blank, `0`, or `false` | Turns telemetry off, by the cross-tool convention |
-| `E2E_TELEMETRY_DEBUG` | `E2E_TELEMETRY_DEBUG=1` | value other than blank, `0`, or `false` | Prints every event to stderr as `[telemetry] {...}` and sends nothing |
-| `E2E_TELEMETRY_FLEET` | `E2E_TELEMETRY_FLEET=acme-cloud` | value | Names the platform that runs e2e for its users: its events count as `fleet:<name>`, with no preferences file and no notice |
-| `XDG_CONFIG_HOME`, `APPDATA` | `XDG_CONFIG_HOME=~/.config` | value | Where the telemetry preferences live, `$XDG_CONFIG_HOME/e2e/telemetry.json`; `%APPDATA%\e2e` on Windows |
-
 ### Credentials and secrets
 
 | Variable | Example | Reading | Effect |
@@ -223,6 +213,6 @@ An app `command` receives `PATH`, `HOME`, `TMPDIR`, `TMP`, `TEMP`, `SystemRoot`,
 The port does not read these variables upstream documents, because the feature is not ported (see [Compatibility](/compatibility/)):
 
 - `FORCE_COLOR` and `TERM`: no colored output when piped, and no animated `e2e init` logo.
-- `E2E_UPDATE_CHECK_DISABLED`, `NO_UPDATE_NOTIFIER`, `npm_config_registry`, and the `npm_config_user_agent` marker of "Detected environments": the port has no update check or `e2e upgrade`. The telemetry variables are read (see [Telemetry](#telemetry)).
+- `E2E_UPDATE_CHECK_DISABLED`, `NO_UPDATE_NOTIFIER`, `npm_config_registry`, and the `npm_config_user_agent` marker of "Detected environments": the port has no update check or `e2e upgrade`. The port has no telemetry, so it reads no telemetry variable.
 - `LIGHTPANDA_PATH`: the port has no Lightpanda package.
 - `TESTMU_API_ENDPOINT`: the port's TestMu package has no session recording lookup.

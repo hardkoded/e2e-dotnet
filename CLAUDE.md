@@ -28,6 +28,10 @@ This repo is a .NET port of [tester-army/e2e](https://github.com/tester-army/e2e
   - If the port lacks a function the upstream test calls, the port test checks only part of it. Rename it, list it as partial in the PR report, and file an issue to extract the function.
   - Example: PR #380 first had a test named like upstream's action-uncertain `it`. It ran through the whole agent, because the port had no `replayTrace`.
 
+## No telemetry
+
+This port sends no usage telemetry, and no code, docs, or tests may add it. Upstream's `telemetry/*`, `e2e telemetry`, `e2e feedback`, and the telemetry of the public `run()` and `explore()` are deliberately not ported (COMPATIBILITY.md, "Telemetry"; issue #2520). When an upstream commit adds or changes telemetry (an event, a property, a `telemetry.mdx` row, an `E2E_TELEMETRY_*` variable), skip that part, port the rest of the commit, and name the skipped part in the PR report. Do not open a follow-up issue for it. Do not add an analytics client, a "phone home" request, or a notice either. The AI SDK decision callbacks in `E2E.Decision` and the local `--ai-trace` file are not telemetry and stay.
+
 ## Before you push
 
 - CSharpier owns formatting. Run `dotnet csharpier format .` from the repo root before every commit/push. The Husky.Net pre-push hook runs `dotnet csharpier check .` and blocks unformatted pushes. Do not run `dotnet format whitespace` or a plain `dotnet format`, because their whitespace pass fights CSharpier. Use `dotnet format style` / `dotnet format analyzers` only.
