@@ -4,6 +4,8 @@
 
 - Pick your framework
 - Structure: one class, arrange-act-assert, one behavior
+- Cases: what each requirement needs
+- Review: before the suite is done
 - Fixtures
 - Locators
 - Expect
@@ -45,7 +47,7 @@ The agent drives the flow. A passing `Agent.AssertAsync` or locator
 matcher checks the outcome and confirms the preceding actions for replay.
 `Screen` actions are for low-level mechanics under test (like the empty
 submit above) or configs with no model; a goal takes its values in
-`Params`. Always read "Structure" next. Every test starts from a
+`Params`. Always read "Structure", "Cases", and "Review" next. Every test starts from a
 fresh browser context with no page open, so it calls `App.OpenAsync` first.
 There is no `describe`, `test.setup`, or tag of e2e's own: grouping, setup, and
 categories are the framework's. For a serial group whose members share one
@@ -226,6 +228,71 @@ confirm nothing, so end with a locator check too. When the test fails,
 every goal after the last passing confirmation runs live again on the next
 run: the arrange block's closing wait keeps the setup goals cached while
 you fix the act or the assertions.
+
+## Cases: what each requirement needs
+
+List the cases before writing tests: one happy path per requirement misses
+most regressions. For each sentence of the requirement, add every case below
+that applies, each as its own test with its own arrange steps.
+
+- **A limit it states:** the largest and the smallest allowed value, the
+  first value outside each end, and empty, whitespace-only, zero, and
+  negative input where a value is required.
+- **A rule that compares records** ("already exists", "at most N"): break it
+  with a record the test created, not only with seeded data.
+- **A row action:** keep the two-item minimum from "Act on the second item
+  shown" (unless the requirement is about position 1), adding a third row
+  where the list allows when both neighbors need checking. Repeat each row
+  action available in that view with each view control on that list
+  (filter, sort, search) switched on alone, acting on the second row shown
+  after the control hides or moves an earlier row.
+- **A reversible action** (tick, favorite, lock): one test does it, another
+  starts from the done state and undoes it.
+- **A sum, count, or progress line:** at least three counted items with
+  different values, plus one in an excluded state when the figure excludes
+  any.
+- **A view control** (filter, sort, search): for a filter or search, a list
+  where every item matches, one where none does, and a mixed one; for a
+  sort, create the records out of that order.
+- **A rejection** (a refused form, a failed sign-in): the message, and
+  that the state the refusal protects held, such as no record created or
+  changed, or protected content still gated. For each, add a test where a
+  valid try follows the rejected one.
+- **A state it says is kept or ended** (saved, signed out, removed): in its
+  own test, wait for confirmation, reload or reopen afresh, and check it
+  there; for a signed-out or removed state, also open the screen that
+  needed it.
+- **A fixed set** (the seeded items, the options of a select): compare the
+  whole rendered list (`ToHaveTextAsync([...])` when order is promised, or
+  sorted copies when only membership is promised), and run one test per
+  member with the framework's parameterized test (`[TestCase]`,
+  `[Theory]`, or `[Arguments]`) when each member has behavior to exercise,
+  never only the first two.
+
+## Review: before the suite is done
+
+Reread every file as its reviewer and fix what you find.
+
+- **Setup written twice:** extract to a helper or a base class with typed
+  parameters (per Structure).
+- **A CSS selector, test id, or `Browser.EvaluateAsync` read** where a role,
+  label, or text locator and matcher can observe the state (keeping
+  `Expect.Poll` for computed CSS or DOM values no matcher reads): use the
+  accessible locator and matcher.
+- **An assertion another row could satisfy:** scope it to the named row or
+  card (`ToHaveTextAsync`, `ToBeCheckedAsync`, `ToHaveCountAsync(0)`, per
+  Structure).
+- **A rejection checked by its message or a count alone:** verify the
+  protected state per Structure (list-form `ToHaveTextAsync` when order is
+  promised, sorted copies when order can vary).
+- **A persisted change checked only on the screen that made it:** add a
+  reload or reopen test (per Structure).
+- **An opaque value the app assigns** (order number, generated id,
+  timestamp): read it from the screen rather than guessing a formula; when
+  the requirement specifies a calculation, assert the expected literal from
+  the inputs.
+- **A test that needs another to run first, or changes records another
+  test reads:** give it its own records (per Structure).
 
 ## Fixtures
 
