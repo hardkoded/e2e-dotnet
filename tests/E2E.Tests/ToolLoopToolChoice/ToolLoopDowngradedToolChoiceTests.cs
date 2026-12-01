@@ -112,6 +112,69 @@ public sealed class ToolLoopDowngradedToolChoiceTests
         Assert.Equal(loop.Calls[0].System, loop.Calls[1].System);
     }
 
+    private const string Thinking = """{"anthropic":{"thinking":{"type":"enabled","budgetTokens":2048}}}""";
+
+    [Fact]
+    public async Task Remembers_a_downgrade_only_for_the_providerOptions_it_came_with()
+    {
+        // The Anthropic provider downgrades a forced choice under manual thinking and says only toolChoice.
+        var loop = new FakeLoopModel(call =>
+            call.ProviderOptions is not null && call.ToolChoice != "auto"
+                ? new ModelResponse { ToolCalls = Done().ToolCalls, Warnings = [Downgrade] }
+                : Done()
+        );
+
+        var attempt = await RunAsync(
+            async ctx =>
+            {
+                await ctx.App.OpenAsync("/start");
+                await ctx.Agent.ActAsync("thinking step");
+                await ctx.Agent.ActAsync("lean step", new ActOptions { Agent = "lean" });
+                await ctx.Agent.ActAsync("second thinking step");
+            },
+            Page(),
+            loop.Model,
+            providerOptions: FakeLoopModel.Options(Thinking),
+            agents: new Dictionary<string, AgentOptions>
+            {
+                ["lean"] = new() { Model = loop.Model, MaxModelCalls = 1 },
+            }
+        );
+
+        Assert.Null(attempt.Error);
+        Assert.Equal(["required", "tool:complete_step", "auto"], loop.Calls.Select(call => call.ToolChoice));
+    }
+
+    [Fact]
+    public async Task Remembers_a_prose_reply_under_a_forced_choice_only_for_the_providerOptions_it_came_with()
+    {
+        var loop = new FakeLoopModel(call =>
+            call.ProviderOptions is not null && call.ToolChoice != "auto"
+                ? new ModelResponse { Content = "Let me look around first." }
+                : Done()
+        );
+
+        var attempt = await RunAsync(
+            async ctx =>
+            {
+                await ctx.App.OpenAsync("/start");
+                await ctx.Agent.ActAsync("thinking step");
+                await ctx.Agent.ActAsync("lean step", new ActOptions { Agent = "lean" });
+                await ctx.Agent.ActAsync("second thinking step");
+            },
+            Page(),
+            loop.Model,
+            providerOptions: FakeLoopModel.Options(Thinking),
+            agents: new Dictionary<string, AgentOptions>
+            {
+                ["lean"] = new() { Model = loop.Model, MaxModelCalls = 1 },
+            }
+        );
+
+        Assert.Null(attempt.Error);
+        Assert.Equal(["required", "auto", "tool:complete_step", "auto"], loop.Calls.Select(call => call.ToolChoice));
+    }
+
     [Fact]
     public async Task Ignores_warnings_about_other_features()
     {

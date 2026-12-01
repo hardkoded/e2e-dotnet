@@ -248,7 +248,7 @@ internal static class ModelHttp
     /// <summary>
     /// The AI SDK throws a <c>RetryError</c> (<c>reason: 'maxRetriesExceeded'</c>) once its retries are spent. The port keeps the
     /// <see cref="AgentException"/> callers match (its code, <c>ProviderStatus</c>, and message are the last attempt's) and carries the
-    /// <see cref="RetryError"/> with every attempt as its <see cref="Exception.InnerException"/>, so <see cref="ToolChoice.IsForcedToolChoiceRejected"/>
+    /// <see cref="RetryError"/> with every attempt as its <see cref="Exception.InnerException"/>, so <see cref="ToolChoice.ForcedToolChoiceRefusal"/>
     /// reads <c>lastError</c> through it. A request that failed on its first attempt has no chain and throws the failure itself.
     /// </summary>
     private static AgentException Spent(AgentException last, List<Exception> attempts)
