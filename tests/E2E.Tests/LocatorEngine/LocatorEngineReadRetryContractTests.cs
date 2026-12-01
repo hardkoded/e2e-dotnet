@@ -9,10 +9,8 @@ using E2E.Internal;
 namespace E2E.Tests.LocatorEngine;
 
 /// <summary>
-/// The port reads a locator over one observation per try and has no engine <c>read</c> by reference, so the count of
-/// resolves is the count of observations. The other
-/// upstream its of this describe are not ported: the shared deadline after a stale read, the re-resolve of a superseded
-/// ref, and the non-retryable stale read all need the engine reference API the port does not have.
+/// Upstream's <c>describe('LocatorEngine read retry contract')</c> (<c>packages/e2e/tests/unit/locator-engine.test.ts</c>). The port polls over one
+/// observation per try, so the count of resolves is the count of observations; the engine tests run on a <see cref="ScriptedLocatorEngine"/>.
 /// </summary>
 public sealed class LocatorEngineReadRetryContractTests
 {
@@ -29,6 +27,58 @@ public sealed class LocatorEngineReadRetryContractTests
             actionTimeout,
             actionTimeout
         );
+
+    [Fact]
+    public async Task Shares_the_original_deadline_with_a_resolution_after_a_stale_read()
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var scripted = ScriptedLocatorEngine.Make(
+            read:
+            [
+                node =>
+                {
+                    clock.Advance(TimeSpan.FromMilliseconds(60));
+                    return ScriptedLocatorEngine.ReadStaleRetryable(node);
+                },
+            ],
+            actionTimeout: TimeSpan.FromMilliseconds(100),
+            clock: clock
+        );
+
+        Assert.Equal(
+            ScriptedLocatorEngine.Node,
+            await scripted.Engine.ReadAsync(ScriptedLocatorEngine.Expression, CancellationToken.None)
+        );
+        Assert.Equal([TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(40)], scripted.ResolveTimeouts);
+    }
+
+    [Fact]
+    public async Task Re_resolves_a_read_whose_ref_a_concurrent_resolution_superseded()
+    {
+        var scripted = ScriptedLocatorEngine.Make(
+            read: [ScriptedLocatorEngine.ReadStaleRetryable, ScriptedLocatorEngine.ReadNode]
+        );
+
+        Assert.Equal(
+            ScriptedLocatorEngine.Node,
+            await scripted.Engine.ReadAsync(ScriptedLocatorEngine.Expression, CancellationToken.None)
+        );
+        Assert.Equal(2, scripted.Resolves);
+        Assert.Equal(2, scripted.Reads);
+    }
+
+    [Fact]
+    public async Task Translates_a_non_retryable_stale_read_without_retrying()
+    {
+        var scripted = ScriptedLocatorEngine.Make(read: [ScriptedLocatorEngine.ReadStale]);
+
+        var error = await Assert.ThrowsAsync<TestException>(() =>
+            scripted.Engine.ReadAsync(ScriptedLocatorEngine.Expression, CancellationToken.None)
+        );
+
+        Assert.Equal("LOCATOR_NOT_FOUND", error.Code);
+        Assert.Equal(1, scripted.Reads);
+    }
 
     [Fact]
     public async Task Polls_zero_matches_until_the_node_appears_then_reads_it()

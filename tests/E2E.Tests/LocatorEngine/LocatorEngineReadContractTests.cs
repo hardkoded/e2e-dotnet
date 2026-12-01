@@ -7,9 +7,7 @@ using E2E.Engine;
 namespace E2E.Tests.LocatorEngine;
 
 /// <summary>
-/// Upstream's <c>describe('LocatorEngine read contract')</c> (<c>packages/e2e/tests/unit/locator-engine.test.ts</c>). Not ported: 'direct
-/// read surfaces stale nodes as LOCATOR_NOT_FOUND', because the port's <c>ReadAsync</c> resolves the node and does not read it again from
-/// the resolution that minted it (tracked in the PR report).
+/// Upstream's <c>describe('LocatorEngine read contract')</c> (<c>packages/e2e/tests/unit/locator-engine.test.ts</c>).
 /// </summary>
 public sealed class LocatorEngineReadContractTests
 {
@@ -45,5 +43,17 @@ public sealed class LocatorEngineReadContractTests
         var classified = ErrorSerializer.Classify(error);
         Assert.Equal("ENGINE_FAILURE", classified.Code);
         Assert.Equal("infrastructure", classified.Category);
+    }
+
+    [Fact]
+    public async Task Direct_read_surfaces_stale_nodes_as_LOCATOR_NOT_FOUND()
+    {
+        var scripted = ScriptedLocatorEngine.Make(read: [ScriptedLocatorEngine.ReadStale]);
+
+        var error = await Assert.ThrowsAsync<TestException>(() =>
+            scripted.Engine.ReadAsync(ScriptedLocatorEngine.Expression, CancellationToken.None)
+        );
+
+        Assert.Equal("LOCATOR_NOT_FOUND", error.Code);
     }
 }
