@@ -115,9 +115,9 @@ public static class EngineHandleAdapter
     }
 
     /// <summary>Maps an observation to the snapshot an engine hands the session: the roots under one root node, every ref minted from the engine's.</summary>
-    internal static EngineSnapshot ToSnapshot(Observation observation, Func<EngineNode, string> keep)
+    internal static EngineSnapshot ToSnapshot(Observation observation, Func<SemanticNode, string> keep)
     {
-        var children = observation.Roots.Select(root => Rekey(root, keep)).ToArray();
+        var children = observation.Roots.Select(root => Rekey(root, keep).Node).ToArray();
 
         var rootNode = observation.TreeUnavailable
             ? new EngineNode(new NodeRef(RootId, ""), Children: children)
@@ -145,13 +145,22 @@ public static class EngineHandleAdapter
         };
     }
 
-    // Mints every ref of a tree from the engine's: the ref a caller holds is the one the adapter kept.
-    private static EngineNode Rekey(EngineNode node, Func<EngineNode, string> keep) =>
-        node with
-        {
-            Ref = new NodeRef(keep(node), ""),
-            Children = node.Children?.Select(child => Rekey(child, keep)).ToArray(),
-        };
+    // Mints every ref of a tree from the engine's: the ref a caller holds is the one the adapter kept. Each node converts to its
+    // SemanticNode once, over its children's, which are what the session is handed back for that ref.
+    private static (EngineNode Node, SemanticNode Semantic) Rekey(EngineNode node, Func<SemanticNode, string> keep)
+    {
+        var children = (node.Children ?? []).Select(child => Rekey(child, keep)).ToArray();
+        var semantic = SemanticNode.Of(node, [.. children.Select(child => child.Semantic)]);
+        var id = keep(semantic);
+        return (
+            node with
+            {
+                Ref = new NodeRef(id, ""),
+                Children = node.Children is null ? null : [.. children.Select(child => child.Node)],
+            },
+            semantic
+        );
+    }
 
     /// <summary>Maps a tree an engine built as <see cref="SemanticNode"/>s, every ref kept as the engine minted it.</summary>
     internal static EngineNode ToNode(SemanticNode node) => ToNode(node, found => found.Ref);
@@ -362,9 +371,7 @@ public static class EngineHandleAdapter
         // fails as stale instead of selecting a node that took its number.
         private int NextGeneration() => Interlocked.Increment(ref _generation);
 
-        private static Func<EngineNode, string> Qualify(int generation) => node => generation + "." + node.Ref.Id;
-
-        private string Keep(int generation, EngineNode node) => Keep(generation, SemanticNode.Of(node));
+        private static Func<SemanticNode, string> Qualify(int generation) => node => generation + "." + node.Ref;
 
         private string Keep(int generation, SemanticNode node)
         {
