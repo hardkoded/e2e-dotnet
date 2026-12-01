@@ -6,14 +6,28 @@ using E2E.Tests.SessionSecrecy;
 
 namespace E2E.Tests.ProviderCredentials;
 
-/// <summary>
-/// The <c>describe('provider keys and the rest of redaction')</c> of upstream's <c>provider-credentials.test.ts</c>. Not ported: 'redacts a key from
-/// text this process alone writes before any session' and 'builds that ledger once per config' check <c>staticOutputLedger</c>, which the port does
-/// not have yet.
-/// </summary>
+/// <summary>The <c>describe('provider keys and the rest of redaction')</c> of upstream's <c>provider-credentials.test.ts</c>.</summary>
 [Collection(SharedSecretsCollection.Name)]
 public sealed class ProviderKeysAndTheRestOfRedactionTests : ProviderEnvironment
 {
+    [Fact]
+    public void Redacts_a_key_from_text_this_process_alone_writes_before_any_session_such_as_a_test_filter_note()
+    {
+        var key = FakeKey();
+        StubEnv("OPENAI_API_KEY", key);
+        var ledger = Secrecy.StaticOutputLedger(new List<Secret>());
+        Assert.Equal("note <secret:OPENAI_API_KEY>", ledger.Redact($"note {key}"));
+        Assert.Equal("diff <secret:OPENAI_API_KEY>", ledger.RedactFragments($"diff {key}"));
+    }
+
+    [Fact]
+    public void Builds_that_ledger_once_per_config_with_the_configs_own_secrets_in_it()
+    {
+        List<Secret> secrets = [Secret.Create("password", "config-secret-value-7719")];
+        Assert.Equal("<secret:password>", Secrecy.StaticOutputLedger(secrets).Redact("config-secret-value-7719"));
+        Assert.Equal("<secret:password>", Secrecy.StaticOutputLedger(secrets).Redact("config-secret-value-7719"));
+    }
+
     [Fact]
     public void Leaves_a_key_in_what_a_test_id_is_made_of_which_the_runner_and_a_worker_must_redact_alike_whatever_keys_each_knows()
     {

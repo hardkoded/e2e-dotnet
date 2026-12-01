@@ -7,10 +7,7 @@ using E2E.Tests.SessionSecrecy;
 
 namespace E2E.Tests.ProviderCredentials;
 
-/// <summary>
-/// The <c>describe('the ledger and what is beside it')</c> of upstream's <c>provider-credentials.test.ts</c>. Not ported: 'sees a key registered after
-/// the static ledger last redacted' checks <c>staticOutputLedger</c>, which the port does not have yet.
-/// </summary>
+/// <summary>The <c>describe('the ledger and what is beside it')</c> of upstream's <c>provider-credentials.test.ts</c>.</summary>
 [Collection(SharedSecretsCollection.Name)]
 public sealed class TheLedgerAndWhatIsBesideItTests : ProviderEnvironment
 {
@@ -73,5 +70,15 @@ public sealed class TheLedgerAndWhatIsBesideItTests : ProviderEnvironment
         private readonly Action _close = SecretsSharedBySessionsInOneProcessTests.OpenHost();
 
         public void Dispose() => _close();
+    }
+
+    [Fact]
+    public void Sees_a_key_registered_after_the_static_ledger_last_redacted()
+    {
+        var ledger = Secrecy.StaticOutputLedger(new List<Secret>());
+        var key = FakeKey();
+        Assert.Equal(key, ledger.Redact(key));
+        ProviderKeys.RegisterProviderKey("agent.later-key", key);
+        Assert.Equal("<secret:agent.later-key>", ledger.Redact(key));
     }
 }

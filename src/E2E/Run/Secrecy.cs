@@ -44,6 +44,37 @@ internal static class Secrecy
             .. ((IReadOnlyList<(string Name, string Value)>)list).Where(entry => entry.Value.Length > 0),
         ]));
 
+    private static readonly ConditionalWeakTable<object, StaticOutputLedgerState> StaticOutputLedgers = new();
+
+    /// <summary>
+    /// <see cref="StaticSecretLedger(IReadOnlyList{Secret})"/> with the provider keys this process knows beside it, for text only this
+    /// process writes: a test filter's note, what a reporter redacts, a change brief. Never for a title or anything else a test's id is made
+    /// of: the runner and a worker need not know the same keys, and a name they redact differently is a test neither finds. Built once per
+    /// list. Upstream's <c>staticOutputLedger</c>.
+    /// </summary>
+    public static OutputLedger StaticOutputLedger(IReadOnlyList<Secret> secrets) =>
+        OutputLedgerOf(secrets, static list =>
+            [.. list.Where(secret => secret.Provider is null).Select(secret => (secret.Name, secret.Value))]
+        );
+
+    /// <summary><see cref="StaticOutputLedger(IReadOnlyList{Secret})"/> over a run's resolved values.</summary>
+    public static OutputLedger StaticOutputLedger(IReadOnlyList<(string Name, string Value)> secrets) =>
+        OutputLedgerOf(secrets, static list => [.. list.Where(entry => entry.Value.Length > 0)]);
+
+    private static OutputLedger OutputLedgerOf<T>(
+        IReadOnlyList<T> secrets,
+        Func<IReadOnlyList<T>, IReadOnlyList<(string Name, string Value)>> entries
+    )
+    {
+        var state = StaticOutputLedgers.GetValue(secrets, list => new StaticOutputLedgerState(
+            entries((IReadOnlyList<T>)list)
+        ));
+
+        // A key exported since the process started, by a config file or a setup step.
+        RegisterProviderKeys();
+        return new OutputLedger(state);
+    }
+
     /// <summary>
     /// Every secret value one session may have seen: the session's <see cref="AttemptScope"/>, seeded with the static secret values known up
     /// front; provider-backed values join as they resolve. Its values are shared with the sessions open beside it until
@@ -115,6 +146,38 @@ internal static class Secrecy
         public string RedactFragments(string text) => _redactor.RedactFragments(text);
 
         public IReadOnlyList<(string Name, string Value)> Entries() => entries;
+    }
+
+    /// <summary>The cached state of a <see cref="StaticOutputLedger(IReadOnlyList{Secret})"/>: its values and the redactor over them and the provider keys known when it last looked.</summary>
+    internal sealed class StaticOutputLedgerState(IReadOnlyList<(string Name, string Value)> entries)
+    {
+        private readonly object _gate = new();
+        private Redactor? _redactor;
+        private int _keys = -1;
+
+        public Redactor Current()
+        {
+            var keys = ProviderKeys();
+            lock (_gate)
+            {
+                // A provider key is only ever added, so how many there are says when they changed.
+                if (_redactor is null || keys.Count != _keys)
+                {
+                    _redactor = Redactor.For(entries, keys);
+                    _keys = keys.Count;
+                }
+
+                return _redactor;
+            }
+        }
+    }
+
+    /// <summary>The read-only ledger <see cref="StaticOutputLedger(IReadOnlyList{Secret})"/> hands out: upstream's <c>Pick&lt;SecretLedger, 'redact' | 'redactFragments'&gt;</c>.</summary>
+    internal sealed class OutputLedger(StaticOutputLedgerState state)
+    {
+        public string Redact(string text) => state.Current().Redact(text);
+
+        public string RedactFragments(string text) => state.Current().RedactFragments(text);
     }
 
     private static readonly RealmSlot<SharedSecrets> SharedSlot = new(Brands.SharedSecretsBrand);

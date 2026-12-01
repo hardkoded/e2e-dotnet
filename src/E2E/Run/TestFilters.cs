@@ -421,7 +421,7 @@ internal static class TestFilters
     )
     {
         var name = filter.Name;
-        var redactor = Redactor.For(scope.Secrets);
+        var redactor = Secrecy.StaticOutputLedger(scope.Secrets);
         if (scope.CancellationToken.IsCancellationRequested)
         {
             throw new OperationCanceledException(

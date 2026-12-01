@@ -217,7 +217,7 @@ public static class Explore
         CheckCredentialInventory(credentials);
         var secrets = config.AllSecrets.Concat(credentials.Values.Select(credential => credential.Password)).ToList();
         var redactor = Redactor.For(secrets);
-        var change = await ExploreChangeAsync(options.ChangedSince, projectRoot, redactor, notice, cancellationToken)
+        var change = await ExploreChangeAsync(options.ChangedSince, projectRoot, secrets, notice, cancellationToken)
             .ConfigureAwait(false);
         var goal = givenGoal ?? (change is null ? DefaultGoal : DefaultChangeGoal);
 
@@ -536,7 +536,7 @@ public static class Explore
     private static async Task<ExploreChange?> ExploreChangeAsync(
         string? changedSince,
         string projectRoot,
-        Redactor redactor,
+        IReadOnlyList<Secret> secrets,
         Action<string> notice,
         CancellationToken cancellationToken
     )
@@ -553,7 +553,7 @@ public static class Explore
                     Cwd = projectRoot,
                     ChangedSince = changedSince,
                     CancellationToken = cancellationToken,
-                    Redact = redactor.RedactFragments,
+                    Redact = Secrecy.StaticOutputLedger(secrets).RedactFragments,
                 }
             )
             .ConfigureAwait(false);
