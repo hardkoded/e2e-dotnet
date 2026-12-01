@@ -194,7 +194,7 @@ public static partial class Program
 
         if (args[0] == "mcp")
         {
-            return await McpAsync(args.Skip(1), stdout, stderr, cancellationToken).ConfigureAwait(false);
+            return await McpAsync(args.Skip(1), stdout, stderr, telemetry, cancellationToken).ConfigureAwait(false);
         }
 
         if (args[0] == "explore")
@@ -601,6 +601,7 @@ public static partial class Program
         IEnumerable<string> args,
         TextWriter stdout,
         TextWriter stderr,
+        Telemetry? telemetry,
         CancellationToken cancellationToken
     )
     {
@@ -700,7 +701,7 @@ public static partial class Program
             Headed = headed,
             MaxSessions = maxSessions,
         };
-        return await McpCommand.RunAsync(options, cancellationToken).ConfigureAwait(false);
+        return await McpCommand.RunAsync(options, telemetry, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task<string> PickAsync(

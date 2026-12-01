@@ -12,7 +12,11 @@ using E2E.Internal;
 namespace E2E.Cli.SessionTools;
 
 /// <summary>A catalog tool that refused or failed. The message is the whole text the agent reads, code first.</summary>
-internal sealed class ToolFailedException(string message) : Exception(message);
+internal sealed class ToolFailedException(string message, string? code = null) : Exception(message)
+{
+    /// <summary>The runner code the action failed with, when it has one.</summary>
+    public string? Code { get; } = code;
+}
 
 /// <summary>What a catalog tool needs of the live session it belongs to.</summary>
 internal interface ISessionContext
@@ -40,12 +44,14 @@ internal sealed class SessionCatalog
     private SessionCatalog(
         IReadOnlyList<KeyValuePair<string, CatalogTool>> entries,
         IReadOnlySet<string> readOnly,
+        IReadOnlySet<string> project,
         SessionTestLines lines,
         ScreenPresenter screen
     )
     {
         Entries = entries;
         ReadOnly = readOnly;
+        Project = project;
         Lines = lines;
         Screen = screen;
     }
@@ -61,6 +67,9 @@ internal sealed class SessionCatalog
 
     /// <summary>The tools that change nothing on the app.</summary>
     public IReadOnlySet<string> ReadOnly { get; }
+
+    /// <summary>The project's own tools among them (upstream's <c>project</c>).</summary>
+    public IReadOnlySet<string> Project { get; }
 
     /// <summary>The test lines the session's actions printed.</summary>
     public SessionTestLines Lines { get; }
@@ -486,6 +495,7 @@ internal sealed class SessionCatalog
 
         // The agent's project tools (agents.<name>.tools) follow the built-in ones, as upstream's catalog serves them. A name a built-in tool holds is not served.
         var readOnly = new HashSet<string>(["observe", "locate", "test_lines", "screenshot"], StringComparer.Ordinal);
+        var project = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (name, tool) in projectTools ?? new Dictionary<string, AgentTool>())
         {
             if (platform is not null && !tool.AppliesTo(platform))
@@ -502,13 +512,14 @@ internal sealed class SessionCatalog
             }
 
             tools.Add(new(name, ProjectTool(tool)));
+            project.Add(name);
             if (!tool.Mutates)
             {
                 readOnly.Add(name);
             }
         }
 
-        return new SessionCatalog(tools, readOnly, lines, screen);
+        return new SessionCatalog(tools, readOnly, project, lines, screen);
     }
 
     /// <summary>
@@ -959,7 +970,7 @@ internal sealed class SessionCatalog
         }
         catch (E2EException ex)
         {
-            throw new ToolFailedException(Failure(label, ex.Code, ex.Message));
+            throw new ToolFailedException(Failure(label, ex.Code, ex.Message), ex.Code);
         }
 
         if (!outcome.Succeeded)
@@ -970,7 +981,7 @@ internal sealed class SessionCatalog
                         ? outcome.Content["failed: ".Length..]
                         : outcome.Content
                 );
-            throw new ToolFailedException(Failure(label, outcome.Code, message));
+            throw new ToolFailedException(Failure(label, outcome.Code, message), outcome.Code);
         }
 
         return outcome;

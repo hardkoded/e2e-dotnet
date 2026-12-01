@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics;
+
 namespace E2E.Cli.Mcp;
 
 /// <summary>How a session ended: the agent's <c>close_session</c>, idleness, its step concluding (the TTL), or the server going away (upstream's <c>SessionEndedBy</c>).</summary>
@@ -59,4 +61,98 @@ internal sealed record McpSessionSummary
 
     /// <summary>How often each runner code failed a call.</summary>
     public IReadOnlyDictionary<string, int> ErrorCodes { get; init; } = new Dictionary<string, int>();
+}
+
+/// <summary>The live counters of one session (upstream's <c>SessionUsage</c>).</summary>
+internal sealed class SessionUsage(int concurrent, bool headed, bool attached)
+{
+    private readonly long _startedAt = Stopwatch.GetTimestamp();
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, int> _toolCalls = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _errorCodes = new(StringComparer.Ordinal);
+    private int _projectToolCalls;
+    private int _failedCalls;
+    private bool _headed = headed;
+    private (string Platform, SessionEngine? Engine)? _target;
+
+    /// <summary>Notes the target once the open resolved it, so a later failure still names the platform it failed on.</summary>
+    public void Resolved(string platform, SessionEngine? engine, bool? headed = null)
+    {
+        lock (_gate)
+        {
+            _headed = headed ?? _headed;
+            _target = (platform, engine);
+        }
+    }
+
+    /// <summary>Counts one call of a catalog tool.</summary>
+    public void Called(string name, bool project)
+    {
+        lock (_gate)
+        {
+            if (project)
+            {
+                _projectToolCalls++;
+            }
+            else
+            {
+                _toolCalls[name] = _toolCalls.GetValueOrDefault(name) + 1;
+            }
+        }
+    }
+
+    /// <summary>Counts one failed call, under its code when it has one.</summary>
+    public void Failed(string? code)
+    {
+        lock (_gate)
+        {
+            _failedCalls++;
+            if (code is not null)
+            {
+                _errorCodes[code] = _errorCodes.GetValueOrDefault(code) + 1;
+            }
+        }
+    }
+
+    /// <summary>The summary of a session that went live and has now closed.</summary>
+    public McpSessionSummary Closed(SessionEndedBy endedBy)
+    {
+        lock (_gate)
+        {
+            return new McpSessionSummary
+            {
+                Outcome = "closed",
+                EndedBy = endedBy,
+                Platform = _target?.Platform,
+                Engine = _target?.Engine,
+                Headed = _headed,
+                Attached = attached,
+                DurationMs = Stopwatch.GetElapsedTime(_startedAt).TotalMilliseconds,
+                Concurrent = concurrent,
+                ToolCalls = new Dictionary<string, int>(_toolCalls),
+                ProjectToolCalls = _projectToolCalls,
+                FailedCalls = _failedCalls,
+                ErrorCodes = new Dictionary<string, int>(_errorCodes),
+            };
+        }
+    }
+
+    /// <summary>The summary of an <c>open_session</c> that failed with <paramref name="code"/>.</summary>
+    public McpSessionSummary OpenFailed(string code)
+    {
+        lock (_gate)
+        {
+            return new McpSessionSummary
+            {
+                Outcome = "open-failed",
+                OpenErrorCode = code,
+                Platform = _target?.Platform,
+                Engine = _target?.Engine,
+                Headed = _headed,
+                Attached = attached,
+                DurationMs = Stopwatch.GetElapsedTime(_startedAt).TotalMilliseconds,
+                Concurrent = concurrent,
+            };
+        }
+    }
 }

@@ -31,9 +31,9 @@ The CLI prints the exact payloads to stderr as `[telemetry] {...}` and sends not
 
 ## What is sent
 
-Each command sends one `e2e_cli_session` event. `explore` also sends `e2e_run_completed`, and `init` sends `e2e_init_completed`. `--help` and `--version` send nothing, on any command. The tests you run under `dotnet test` send nothing: the port has no `e2e run`, `e2e upgrade`, or `runner.run()`, so it sends no `e2e_upgrade_completed` event yet (the event is built, but nothing sends it), and `e2e mcp` sends no `e2e_mcp_session` event yet. The port has no `e2e feedback`.
+Each command sends one `e2e_cli_session` event. `explore` also sends `e2e_run_completed`, and `init` sends `e2e_init_completed`. `--help` and `--version` send nothing, on any command. The tests you run under `dotnet test` send nothing: the port has no `e2e run`, `e2e upgrade`, or `runner.run()`, so it sends no `e2e_upgrade_completed` event yet (the event is built, but nothing sends it). `e2e mcp` sends one `e2e_mcp_session` per MCP session. The port has no `e2e feedback`.
 
-The events go in one request when the command ends, with a two-second deadline.
+The events go in one request when the command ends, with a two-second deadline. `e2e_mcp_session` events are the exception: each is sent when its session ends.
 
 Events hold only the properties below. An error code that isn't an upper-case token is sent as `OTHER`. An engine, platform, model, fleet, or MCP client name, or an MCP client version, that isn't a plain token of letters, digits, dots, dashes, and underscores is sent as `other`. An engine version that isn't semver is sent as `unversioned`. In action and tool call counts, a project's own tools count together as `tool`, and any other name as `other`.
 
@@ -112,6 +112,21 @@ Counts of what the exploration was given and found:
 | `explore_steps`, `explore_steps_passed`, `explore_steps_failed`, `explore_steps_blocked`, `explore_steps_exhausted` | Exploration steps, by how each ended |
 | `explore_assessed` | Whether the agent gave a closing assessment |
 | `explore_issues`, `explore_warnings`, `explore_findings_by_severity` | Findings by kind, and by severity: `{"1": 0, "2": 1, "3": 0, "4": 0, "5": 1}` |
+
+### e2e_mcp_session, once per MCP session
+
+An `e2e mcp` server sends one for each `open_session` it receives, when the session closes or the open fails. The event leaves as soon as the session ends, not at the flush when the server exits. A client that closes stdin or sends SIGTERM makes the server close its sessions first, and each is sent with `ended_by` set to `server`. A session still open when the server is killed without cleanup, such as with SIGKILL, isn't sent.
+
+| Property | Value |
+| --- | --- |
+| `client`, `client_version` | The name and version the MCP client gives itself (`claude-code`, `cursor-vscode`, ...). `null` before the client introduced itself |
+| `outcome`, `error_code` | `closed` for a session that opened, `open-failed` with the runner code of the failure (`APP_UNREACHABLE`, `ENGINE_FAILURE`, ...) |
+| `ended_by` | `agent` for `close_session`, `idle`, `step` when the session reaches its time limit, `server` when the server shut down. `null` for a failed open |
+| `platform`, `engine`, `headed` | The target's platform and engine with its version, as for a run, and whether the UI was shown |
+| `attached` | Always `false`: the port has no held tests to attach to |
+| `duration_ms`, `sessions_open` | How long the session lived, and how many other sessions were open when it opened |
+| `calls_total`, `calls_failed`, `calls` | Tool calls, failed calls, and calls by the session's own tool names: `{"observe": 4, "tap": 9, "locate": 2, "screenshot": 1}`. A project's own tools count together as `tool` |
+| `error_codes` | How often each runner code failed a call: `{"LOCATOR_NOT_FOUND": 2}`, at most 20 codes |
 
 ## What is never sent
 
