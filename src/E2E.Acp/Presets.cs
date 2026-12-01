@@ -90,35 +90,245 @@ internal static class Presets
     {
         var package = AdapterPackage("@agentclientprotocol/codex-acp");
         var bin = BinOf(package, "codex-acp");
-        Task<AgentLaunch>? launch = null;
+        Task<IReadOnlyList<string>>? servers = null;
         var gate = new object();
-        return token =>
+        return async token =>
         {
-            Task<AgentLaunch> shared;
+            Task<IReadOnlyList<string>> shared;
             lock (gate)
             {
                 // A failed list is not kept: the next step lists again. The list belongs to no caller, so one caller's cancel
                 // does not fail another; it is bounded by its own timeout.
-                if (launch is not { IsFaulted: false, IsCanceled: false })
+                if (servers is not { IsFaulted: false, IsCanceled: false })
                 {
-                    launch = StartAsync(CancellationToken.None);
+                    servers = CodexServersAsync(package, options.Env, CancellationToken.None);
                 }
 
-                shared = launch;
+                shared = servers;
             }
 
-            return shared.WaitAsync(token);
-        };
-
-        async Task<AgentLaunch> StartAsync(CancellationToken token)
-        {
-            var servers = await CodexServersAsync(package, options.Env, token).ConfigureAwait(false);
-            var env = new Dictionary<string, string>(options.Env ?? new Dictionary<string, string>())
+            var config = CodexConfig(await shared.WaitAsync(token).ConfigureAwait(false)).ToJsonString();
+            // Read at each session, so a request or key set after the first one counts, and pinned for it.
+            var auth = CodexAuth(options.Env);
+            var env = new Dictionary<string, string>(options.Env ?? new Dictionary<string, string>());
+            foreach (var (name, value) in auth.Env)
             {
-                ["CODEX_CONFIG"] = CodexConfig(servers).ToJsonString(),
-            };
-            return new AgentLaunch("node", [bin], env, options.Model, "read-only", SignIn: "run `codex login`");
+                env[name] = value;
+            }
+
+            env["CODEX_CONFIG"] = config;
+            return new AgentLaunch(
+                "node",
+                [bin],
+                env,
+                options.Model,
+                "read-only",
+                SignIn: auth.SignIn,
+                LoginRefused: auth.LoginRefused
+            );
+        };
+    }
+
+    /// <summary>
+    /// How one Codex session signs in: the variables it starts with, the hint for a session it refuses, and the hint for a turn refused because
+    /// the saved login no longer works, which Codex keeps until logout. Upstream's <c>CodexAuth</c>.
+    /// </summary>
+    internal sealed record CodexAuthResult(IReadOnlyDictionary<string, string> Env, string SignIn, string LoginRefused);
+
+    /// <summary>The credential Codex ACP reads from an explicit API-key auth request. Upstream's <c>registerCodexRequestKey</c>.</summary>
+    private static void RegisterCodexRequestKey(string request)
+    {
+        JsonNode? decoded;
+        try
+        {
+            decoded = JsonNode.Parse(request);
         }
+        catch (JsonException)
+        {
+            // The adapter owns validation and gets the original text.
+            return;
+        }
+
+        if (
+            decoded is JsonObject parsed
+            && parsed["methodId"] is JsonValue method
+            && method.TryGetValue<string>(out var methodId)
+            && methodId == "api-key"
+            && parsed["_meta"] is JsonObject meta
+            && meta["api-key"] is JsonObject apiKey
+            && apiKey["apiKey"] is JsonValue key
+            && key.TryGetValue<string>(out var secret)
+        )
+        {
+            ProviderKeys.RegisterProviderKey("codex.api-key", secret);
+        }
+    }
+
+    /// <summary>
+    /// Signs Codex in with an OpenAI API key when one is set, in <paramref name="env"/> or the runner's environment, and no
+    /// <c>DEFAULT_AUTH_REQUEST</c> is. The adapter takes the first nonblank of <c>CODEX_API_KEY</c> and <c>OPENAI_API_KEY</c>, but logs in with
+    /// it only when the client asks; <c>DEFAULT_AUTH_REQUEST</c> asks whenever Codex has no login of its own. The request names the method only.
+    /// The adapter's log, which <c>APP_SERVER_LOGS</c> turns on, records the request and the login call it makes, key included, in plain text,
+    /// so with that log on the adapter gets no request at all. A variable in <paramref name="env"/> replaces the runner's, blank included; a
+    /// blank request or key then counts as none, and none reaches the adapter empty. Every variable the decision read is pinned, an unset one
+    /// as empty, so the agent starts on what was decided even if the environment changes before it spawns. Upstream's <c>codexAuth</c>.
+    /// </summary>
+    internal static CodexAuthResult CodexAuth(IReadOnlyDictionary<string, string>? env)
+    {
+        string Value(string name) =>
+            (env is not null && env.TryGetValue(name, out var given) ? given : Environment.GetEnvironmentVariable(name))
+            ?? "";
+        string Nonblank(string name) => string.IsNullOrWhiteSpace(Value(name)) ? "" : Value(name);
+
+        var apiKey = Nonblank("CODEX_API_KEY");
+        var openAiKey = Nonblank("OPENAI_API_KEY");
+        var authRequest = Nonblank("DEFAULT_AUTH_REQUEST");
+        var pinned = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["CODEX_API_KEY"] = apiKey,
+            ["OPENAI_API_KEY"] = openAiKey,
+            ["DEFAULT_AUTH_REQUEST"] = authRequest,
+            ["APP_SERVER_LOGS"] = Value("APP_SERVER_LOGS"),
+        };
+        var logged = pinned["APP_SERVER_LOGS"] != "";
+        var request = authRequest != "";
+        var keyName = apiKey == "" ? "OPENAI_API_KEY" : "CODEX_API_KEY";
+        var signIn = $"run `codex login`, or set {keyName}";
+        var freshAction = request ? "fix DEFAULT_AUTH_REQUEST" : $"set a working {keyName}";
+        var withLoggingDisabled = $"unset APP_SERVER_LOGS and {freshAction}";
+        var fresh = logged
+            ? $"`codex login`, or {withLoggingDisabled}"
+            : $"`codex login`{(request ? "," : "")} or {freshAction}";
+        var loginRefused =
+            $"the model provider refused Codex's credentials. If Codex signed in with a saved login or key, run `codex logout` first, then {fresh}. If they come from a custom model provider's key, fix that key";
+        var withoutRequest = new Dictionary<string, string>(pinned, StringComparer.Ordinal)
+        {
+            ["DEFAULT_AUTH_REQUEST"] = "",
+        };
+        var key = apiKey != "" || openAiKey != "";
+        // The adapter logs whenever the variable is not empty, spaces included.
+        if (logged && (request || key))
+        {
+            return new CodexAuthResult(
+                withoutRequest,
+                "APP_SERVER_LOGS is set, and the Codex adapter would write sign-in credentials to its log in plain text, so e2e passes it no sign-in request: unset APP_SERVER_LOGS, or run `codex login`",
+                loginRefused
+            );
+        }
+
+        if (request)
+        {
+            RegisterCodexRequestKey(authRequest);
+            return new CodexAuthResult(
+                pinned,
+                "the DEFAULT_AUTH_REQUEST you set did not sign Codex in: fix or unset it, or run `codex login`",
+                loginRefused
+            );
+        }
+
+        if (!key)
+        {
+            return new CodexAuthResult(
+                withoutRequest,
+                logged ? "run `codex login`, or unset APP_SERVER_LOGS and set OPENAI_API_KEY" : signIn,
+                loginRefused
+            );
+        }
+
+        pinned["DEFAULT_AUTH_REQUEST"] = "{\"methodId\":\"api-key\"}";
+        return new CodexAuthResult(pinned, signIn, loginRefused);
+    }
+
+    /// <summary>More than any <c>auth.json</c> holds: a login with its tokens is a few kilobytes.</summary>
+    private const int MaxSavedLoginBytes = 1_048_576;
+
+    /// <summary>
+    /// Has the run redact the login Codex saved in <c>CODEX_HOME/auth.json</c>: a key from an earlier <c>codex login --with-api-key</c>, which
+    /// need not be the environment's, or the tokens of a ChatGPT login. Codex signs in with it ahead of any key, and a provider that quotes it
+    /// back would otherwise put it in the report. A login in the OS keyring cannot be read, and is not redacted; nor is a file that is no
+    /// login: not a regular file, or larger than any login. Upstream's <c>registerSavedCodexLogin</c>.
+    /// </summary>
+    public static void RegisterSavedCodexLogin(IReadOnlyDictionary<string, string>? env)
+    {
+        try
+        {
+            ReadSavedCodexLogin(env);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            // No saved login, or one this version cannot read: the registration runs where a step's own error must survive it.
+            return;
+        }
+    }
+
+    private static void ReadSavedCodexLogin(IReadOnlyDictionary<string, string>? env)
+    {
+        // Where the agent will look, from the environment it starts with: its CODEX_HOME, an empty one being none, else `.codex` in its home.
+        string? Given(string name) =>
+            env is not null && env.TryGetValue(name, out var value) ? value : Environment.GetEnvironmentVariable(name);
+        var codexHome = Given("CODEX_HOME");
+        var home = !string.IsNullOrEmpty(codexHome)
+            ? codexHome
+            : Path.Combine(
+                Given("HOME") is { Length: > 0 } userHome
+                    ? userHome
+                    : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                ".codex"
+            );
+        JsonNode? saved;
+        try
+        {
+            saved = JsonNode.Parse(ReadBounded(Path.Combine(home, "auth.json")) ?? "null");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        {
+            // No saved login, or one this version cannot read.
+            return;
+        }
+
+        if (saved is not JsonObject login)
+        {
+            return;
+        }
+
+        var tokens = login["tokens"] as JsonObject;
+        foreach (
+            var (name, value) in new (string, JsonNode?)[]
+            {
+                ("codex.api-key", login["OPENAI_API_KEY"]),
+                ("codex.id-token", tokens?["id_token"]),
+                ("codex.access-token", tokens?["access_token"]),
+                ("codex.refresh-token", tokens?["refresh_token"]),
+            }
+        )
+        {
+            // A field of another shape is left out, as the rest of the login is still read.
+            ProviderKeys.RegisterProviderKey(
+                name,
+                value is JsonValue text && text.TryGetValue<string>(out var secret) ? secret : null
+            );
+        }
+    }
+
+    /// <summary>
+    /// The text of a regular file of at most <see cref="MaxSavedLoginBytes"/>, checked and read through one open file, so what is read is
+    /// what was checked. Null for a file that is neither; throws where there is none. Upstream's <c>readBounded</c>.
+    /// </summary>
+    private static string? ReadBounded(string file)
+    {
+        if (Directory.Exists(file))
+        {
+            return null;
+        }
+
+        using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        if (!stream.CanSeek || stream.Length > MaxSavedLoginBytes)
+        {
+            return null;
+        }
+
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        return reader.ReadToEnd();
     }
 
     private static JsonObject CodexConfig(IEnumerable<string> servers)

@@ -13,7 +13,8 @@ using System.Text.Json.Nodes;
 // asking (ran), say something, refuse the turn, fail the turn with a message in the error's data, or hang until cancelled or for good. Every prompt and
 // tool result is appended to ACP_LOG as JSON lines, with the tool list the session saw, and the E2E_ variables and CODEX_CONFIG it
 // started with. ACP_USAGE is the usage each turn reports. With ACP_HANG_INIT set, the agent never answers initialize; with ACP_IMAGES=1 it
-// takes images in a prompt and logs their types. The agent speaks
+// takes images in a prompt and logs their types; with ACP_AUTH_REQUIRED=1 it refuses session/new as not signed in, and with
+// ACP_PROMPT_AUTH_REQUIRED=1 every prompt. It also logs which Codex sign-in variables it got, never their values. The agent speaks
 // raw newline-delimited JSON-RPC and, as a client of the MCP server it is given, raw streamable HTTP, as the real agents do.
 var script = JsonNode.Parse(Environment.GetEnvironmentVariable("ACP_SCRIPT") ?? "[]")!;
 var logFile = Environment.GetEnvironmentVariable("ACP_LOG");
@@ -45,8 +46,58 @@ Log(
                 .ToArray()
         ),
         ["codexConfig"] = Environment.GetEnvironmentVariable("CODEX_CONFIG"),
+        ["defaultAuthRequest"] = AuthRequest(Environment.GetEnvironmentVariable("DEFAULT_AUTH_REQUEST")),
+        ["authEnv"] = AuthEnv(),
     }
 );
+
+// The `DEFAULT_AUTH_REQUEST` the agent got, as the method it names and a SHA-256 of the whole request, never the request: it may carry a key.
+// Unset or empty is none, as the Codex adapter reads it; anything it could not parse, spaces included, is `unreadable`.
+static JsonNode? AuthRequest(string? request)
+{
+    if (string.IsNullOrEmpty(request))
+    {
+        return null;
+    }
+
+    string[] known = ["api-key", "chat-gpt", "chat-gpt-device-code", "gateway"];
+    try
+    {
+        var methodId =
+            (JsonNode.Parse(request) as JsonObject)?["methodId"] is JsonValue method
+            && method.TryGetValue<string>(out var text)
+            && known.Contains(text)
+                ? text
+                : "other";
+        return new JsonObject
+        {
+            ["methodId"] = methodId,
+            ["sha256"] = Convert.ToHexStringLower(
+                System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(request))
+            ),
+        };
+    }
+    catch (JsonException)
+    {
+        return "unreadable";
+    }
+}
+
+// Whether each variable Codex signs in from is unset, empty, or set: never a value.
+static JsonObject AuthEnv()
+{
+    var result = new JsonObject();
+    foreach (var name in new[] { "CODEX_API_KEY", "OPENAI_API_KEY", "DEFAULT_AUTH_REQUEST", "APP_SERVER_LOGS" })
+    {
+        var value = Environment.GetEnvironmentVariable(name);
+        result[name] =
+            value is null ? "unset"
+            : value == "" ? "empty"
+            : "set";
+    }
+
+    return result;
+}
 
 var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
 var writeGate = new object();
@@ -145,6 +196,11 @@ async Task<JsonNode> Prompt(JsonNode parameters)
             .Select(block => block!["type"]!.GetValue<string>() == "text" ? block["text"]!.GetValue<string>() : "")
     );
     Log(new JsonObject { ["prompt"] = text });
+    if (Environment.GetEnvironmentVariable("ACP_PROMPT_AUTH_REQUIRED") == "1")
+    {
+        throw new RpcFailure(-32000, "Authentication required", null);
+    }
+
     var images = parameters["prompt"]!
         .AsArray()
         .Where(block => block!["type"]!.GetValue<string>() == "image")
@@ -421,7 +477,9 @@ async Task Handle(JsonObject message)
                     ["authMethods"] = new JsonArray(),
                 }
                 : await new TaskCompletionSource<JsonNode?>().Task,
-            "session/new" => await NewSession(parameters),
+            "session/new" => Environment.GetEnvironmentVariable("ACP_AUTH_REQUIRED") == "1"
+                ? throw new RpcFailure(-32000, "Authentication required", null)
+                : await NewSession(parameters),
             "session/set_mode" => LogAndAnswer(new JsonObject { ["mode"] = parameters["modeId"]!.DeepClone() }),
             "session/set_config_option" => LogAndAnswer(
                 new JsonObject
