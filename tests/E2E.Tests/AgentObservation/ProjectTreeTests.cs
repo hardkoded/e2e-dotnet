@@ -49,7 +49,7 @@ public sealed class ProjectTreeTests
             ],
         };
 
-        var projected = global::E2E.AgentObservation.ProjectTree([tree], redactor, null).Single();
+        var projected = global::E2E.AgentObservation.ProjectTree([tree.ToEngine()], redactor, null).Single();
 
         Assert.Equal("root", projected.Id);
         Assert.Equal("document", projected.Role);

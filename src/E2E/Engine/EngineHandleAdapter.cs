@@ -176,12 +176,26 @@ public static class EngineHandleAdapter
             node.TestId,
             node.InputPurpose,
             node.Level,
-            node.Attributes.Count == 0 ? null : node.Attributes,
+            WithPlaceholder(node),
             node.Rect,
             node.Origin,
             node.Selector,
             node.FramePath
         );
+    }
+
+    // The placeholder is an attribute on the engine contract (the placeholder query reads it from there).
+    private static IReadOnlyDictionary<string, string>? WithPlaceholder(SemanticNode node)
+    {
+        if (node.Placeholder is null || node.Attributes.ContainsKey("placeholder"))
+        {
+            return node.Attributes.Count == 0 ? null : node.Attributes;
+        }
+
+        return new Dictionary<string, string>(node.Attributes, StringComparer.Ordinal)
+        {
+            ["placeholder"] = node.Placeholder,
+        };
     }
 
     /// <summary>The one attempt a handle serves: its session and the nodes it has minted refs for.</summary>

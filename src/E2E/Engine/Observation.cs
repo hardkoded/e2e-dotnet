@@ -71,6 +71,25 @@ public sealed class NodeStates
 
     /// <summary>The node has no pressed state. A role query for <c>Pressed</c> of either value skips it. Set for a node a protocol engine sends with no <c>pressed</c> flag (.NET-only; upstream reads the state as nullable).</summary>
     public bool PressedAbsent { get; init; }
+
+    /// <summary>The states of a node as the engine contract reports them (<see cref="EngineNodeStates"/>); an absent flag reads false and sets its <c>Absent</c> twin.</summary>
+    internal static NodeStates Of(EngineNodeStates? states) =>
+        new()
+        {
+            Checked = states?.Checked ?? false,
+            CheckedReported = states?.Checked is not null,
+            CheckedAbsent = states?.Checked is null,
+            Disabled = states?.Disabled ?? false,
+            Expanded = states?.Expanded ?? false,
+            ExpandedAbsent = states?.Expanded is null,
+            Focused = states?.Focused ?? false,
+            Hidden = states?.Hidden ?? false,
+            Secure = states?.Secure ?? false,
+            Readonly = states?.Readonly,
+            Selected = states?.Selected ?? false,
+            Pressed = states?.Pressed ?? false,
+            PressedAbsent = states?.Pressed is null,
+        };
 }
 
 /// <summary>A viewport-relative rectangle in CSS pixels.</summary>
@@ -140,6 +159,35 @@ public sealed class SemanticNode
     public IReadOnlyList<string>? FramePath { get; init; }
 
     public IReadOnlyList<SemanticNode> Children { get; init; } = [];
+
+    /// <summary>
+    /// A node of the engine contract as the engine session still takes it (.NET-only: <see cref="IEngineSession"/> takes this type, which an
+    /// action on a node of a <see cref="PreparedObservation"/> crosses here; the engine finds the node by <see cref="Ref"/>).
+    /// </summary>
+    internal static SemanticNode Of(EngineNode node)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        return new SemanticNode
+        {
+            Ref = node.Ref.Id,
+            Role = node.Role,
+            Name = node.Name,
+            Text = node.Text,
+            Value = node.Value,
+            Selection = node.Selection,
+            TestId = node.TestId,
+            Placeholder = node.Attributes?.GetValueOrDefault("placeholder"),
+            InputPurpose = node.InputPurpose,
+            Level = node.Level,
+            States = NodeStates.Of(node.States),
+            Attributes = node.Attributes ?? new Dictionary<string, string>(StringComparer.Ordinal),
+            Rect = node.Rect,
+            Origin = node.Origin,
+            Selector = node.Selector,
+            FramePath = node.FramePath,
+            Children = [.. (node.Children ?? []).Select(Of)],
+        };
+    }
 }
 
 /// <summary>A redacted semantic snapshot of the current screen.</summary>

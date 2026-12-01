@@ -81,5 +81,5 @@ internal static class PointTapScreen
             Viewport = new TraceViewport(1280, 720),
         };
 
-    public static SemanticNode Find(string id) => E2E.LocatorResolver.Walk(Screen.Tree).Single(node => node.Ref == id);
+    public static EngineNode Find(string id) => E2E.LocatorResolver.Walk(Screen.Tree).Single(node => node.Ref.Id == id);
 }

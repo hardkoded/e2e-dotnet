@@ -108,9 +108,9 @@ public sealed class TraceRecorderTests
                 Text = "Upgrade",
                 TestId = "upgrade-cta",
                 Selector = "[data-testid=\"upgrade-cta\"]",
-            }
+            }.ToEngine()
         );
-        recorder.Record("fill", UpgradeButton, value: "yearly");
+        recorder.Record("fill", UpgradeButton.ToEngine(), value: "yearly");
 
         var entry = Finalize(recorder, "/settings");
 
@@ -140,7 +140,7 @@ public sealed class TraceRecorderTests
     public void Always_finalizes_into_a_trace_the_reader_accepts()
     {
         var recorder = MakeRecorder();
-        recorder.Record("tap", UpgradeButton);
+        recorder.Record("tap", UpgradeButton.ToEngine());
         recorder.RecordGap("seed_cart");
 
         var read = RoundTrip(Finalize(recorder)!);
@@ -153,7 +153,7 @@ public sealed class TraceRecorderTests
     public void Records_a_secret_fill_as_its_marker_with_page_strings_redacted()
     {
         var recorder = MakeRecorder(Secret.Create("member-password", "hunter2", "password"));
-        recorder.Record("fill", PasswordField, value: "<secret:member-password>");
+        recorder.Record("fill", PasswordField.ToEngine(), value: "<secret:member-password>");
         recorder.Record(
             "tap",
             new SemanticNode
@@ -162,7 +162,7 @@ public sealed class TraceRecorderTests
                 Role = "button",
                 Name = "Greeting hunter2",
                 TestId = "upgrade-cta",
-            }
+            }.ToEngine()
         );
 
         var entry = recorder.Finalize(Step, "/settings", "/settings", [], [], recordedBy: "example/hunter2")!;
@@ -182,7 +182,7 @@ public sealed class TraceRecorderTests
     public void Masks_a_secret_resolved_after_capture_in_the_container_the_node_sat_within()
     {
         var recorder = MakeRecorder(Secret.Create("token", "token-2718-value", "generic-secret"));
-        recorder.Record("tap", UpgradeButton, within: "Row token-2718-value");
+        recorder.Record("tap", UpgradeButton.ToEngine(), within: "Row token-2718-value");
 
         var entry = Finalize(recorder)!;
 
@@ -196,7 +196,7 @@ public sealed class TraceRecorderTests
     public void Omits_an_oversized_recorded_model_and_keeps_one_at_the_limit()
     {
         var recorder = MakeRecorder();
-        recorder.Record("tap", UpgradeButton);
+        recorder.Record("tap", UpgradeButton.ToEngine());
 
         var atLimit = recorder.Finalize(Step, "/settings", "/settings", [], [], recordedBy: new string('x', 300));
         var oversized = recorder.Finalize(Step, "/settings", "/settings", [], [], recordedBy: new string('x', 301));
@@ -213,7 +213,7 @@ public sealed class TraceRecorderTests
     public void Omits_a_blank_recording_identity(string recordedBy)
     {
         var recorder = MakeRecorder();
-        recorder.Record("tap", UpgradeButton);
+        recorder.Record("tap", UpgradeButton.ToEngine());
 
         Assert.Null(recorder.Finalize(Step, "/settings", "/settings", [], [], recordedBy: recordedBy)?.RecordedBy);
     }
@@ -232,7 +232,7 @@ public sealed class TraceRecorderTests
         };
         // A provider-backed fill resolves the value only inside the action.
         redactor = Redactor.For([Secret.Create("token", "token-2718-value")]);
-        recorder.Record("fill", field, value: "<secret:token>");
+        recorder.Record("fill", field.ToEngine(), value: "<secret:token>");
 
         var serialized = JsonSerializer.Serialize(Finalize(recorder), Relaxed);
 
@@ -365,7 +365,7 @@ public sealed class TraceRecorderTests
     public void Marks_a_gap_that_ends_replay_by_tool_name_for_a_mutating_project_tool()
     {
         var recorder = MakeRecorder();
-        recorder.Record("tap", UpgradeButton);
+        recorder.Record("tap", UpgradeButton.ToEngine());
         recorder.RecordGap("seed_cart");
 
         var entry = Finalize(recorder)!;
@@ -381,11 +381,11 @@ public sealed class TraceRecorderTests
     {
         var icon = new SemanticNode { Ref = "i", Role = "button" };
         var orphan = MakeRecorder();
-        orphan.Record("tap", icon, position: new TracePosition { Index = 1, Of = 2 });
+        orphan.Record("tap", icon.ToEngine(), position: new TracePosition { Index = 1, Of = 2 });
         Assert.True(Finalize(orphan)?.Truncated);
 
         var rowed = MakeRecorder();
-        rowed.Record("tap", icon, within: "Alpha", position: new TracePosition { Index = 0, Of = 1 });
+        rowed.Record("tap", icon.ToEngine(), within: "Alpha", position: new TracePosition { Index = 0, Of = 1 });
         Assert.Null(Finalize(rowed)?.Truncated);
     }
 
@@ -395,7 +395,7 @@ public sealed class TraceRecorderTests
     {
         // A typed value carrying a registered secret would be altered by redaction; a value over the cap cannot be stored whole. Both poison.
         var leaking = MakeRecorder(Secret.Create("pw", "hunter2", "password"));
-        leaking.Record("fill", UpgradeButton, value: "say hunter2");
+        leaking.Record("fill", UpgradeButton.ToEngine(), value: "say hunter2");
         var leaked = Finalize(leaking);
         Assert.True(leaked?.Truncated);
         Assert.DoesNotContain("hunter2", JsonSerializer.Serialize(leaked, Relaxed), StringComparison.Ordinal);
@@ -413,8 +413,8 @@ public sealed class TraceRecorderTests
         // Every other replay input, and a location, is kept or poisoned the same way (upstream's one `verbatim`).
         Action<Recorder>[] inputs =
         [
-            recorder => recorder.Record("press", UpgradeButton, key: "hunter2"),
-            recorder => recorder.Record("select", UpgradeButton, value: "hunter2"),
+            recorder => recorder.Record("press", UpgradeButton.ToEngine(), key: "hunter2"),
+            recorder => recorder.Record("select", UpgradeButton.ToEngine(), value: "hunter2"),
             recorder =>
                 recorder.Record(
                     new RecordedAction
@@ -455,7 +455,7 @@ public sealed class TraceRecorderTests
         }
 
         var located = MakeRecorder(Secret.Create("pw", "hunter2", "password"));
-        located.Record("tap", UpgradeButton);
+        located.Record("tap", UpgradeButton.ToEngine());
         var path = located.Finalize(Step, "/pay?token=hunter2", "/settings", [], []);
         Assert.True(path?.Truncated);
         Assert.DoesNotContain("hunter2", JsonSerializer.Serialize(path, Relaxed), StringComparison.Ordinal);
@@ -466,7 +466,7 @@ public sealed class TraceRecorderTests
     public void Keeps_a_secret_fill_marker_without_poisoning_the_trace()
     {
         var recorder = MakeRecorder(Secret.Create("password", "secret", "password"));
-        recorder.Record("fill", PasswordField, value: "<secret:password>");
+        recorder.Record("fill", PasswordField.ToEngine(), value: "<secret:password>");
 
         var entry = Finalize(recorder)!;
 
@@ -478,9 +478,9 @@ public sealed class TraceRecorderTests
     public void Truncates_past_the_action_cap_instead_of_dropping_the_flag()
     {
         var recorder = MakeRecorder(2);
-        recorder.Record("tap", UpgradeButton);
-        recorder.Record("tap", UpgradeButton);
-        recorder.Record("tap", UpgradeButton);
+        recorder.Record("tap", UpgradeButton.ToEngine());
+        recorder.Record("tap", UpgradeButton.ToEngine());
+        recorder.Record("tap", UpgradeButton.ToEngine());
 
         var entry = Finalize(recorder);
 
@@ -500,22 +500,22 @@ public sealed class TraceRecorderTests
         var recorder = MakeRecorder();
         foreach (var kind in new[] { "hover", "doubleTap", "longPress", "secondaryTap", "scrollTo", "uncheck" })
         {
-            recorder.Record(kind, UpgradeButton);
+            recorder.Record(kind, UpgradeButton.ToEngine());
         }
 
-        var drag = Recorder.ActionOf("drag", Recorder.DescribeTarget(UpgradeButton, Redactor.None));
+        var drag = Recorder.ActionOf("drag", Recorder.DescribeTarget(UpgradeButton.ToEngine(), Redactor.None));
         drag.Destination = Recorder.DescribeTarget(
             new SemanticNode
             {
                 Ref = "e9",
                 Role = "region",
                 Name = "Done column",
-            },
+            }.ToEngine(),
             Redactor.None,
             "Board"
         );
         recorder.Record(drag);
-        var upload = Recorder.ActionOf("upload", Recorder.DescribeTarget(UpgradeButton, Redactor.None));
+        var upload = Recorder.ActionOf("upload", Recorder.DescribeTarget(UpgradeButton.ToEngine(), Redactor.None));
         upload.Paths = ["fixtures/a.txt", "fixtures/b.txt"];
         recorder.Record(upload);
         recorder.Record(new RecordedAction { Kind = "back" });
@@ -581,8 +581,8 @@ public sealed class TraceRecorderTests
     public void Summarizes_a_check_and_a_clear_the_port_records_as_their_own_kinds()
     {
         var recorder = MakeRecorder();
-        recorder.Record("check", UpgradeButton);
-        recorder.Record("clear", UpgradeButton);
+        recorder.Record("check", UpgradeButton.ToEngine());
+        recorder.Record("clear", UpgradeButton.ToEngine());
 
         Assert.Equal(
             ["check button \"Upgrade\"", "type \"\" into button \"Upgrade\""],
@@ -598,12 +598,12 @@ public sealed class TraceRecorderTests
     public void Partial_Rejects_a_stored_check_upload_drag_resize_tab_switch_or_tab_close_that_lost_a_field()
     {
         var recorder = MakeRecorder();
-        recorder.Record("check", UpgradeButton);
-        var upload = Recorder.ActionOf("upload", Recorder.DescribeTarget(UpgradeButton, Redactor.None));
+        recorder.Record("check", UpgradeButton.ToEngine());
+        var upload = Recorder.ActionOf("upload", Recorder.DescribeTarget(UpgradeButton.ToEngine(), Redactor.None));
         upload.Paths = ["fixtures/a.txt"];
         recorder.Record(upload);
-        var drag = Recorder.ActionOf("drag", Recorder.DescribeTarget(UpgradeButton, Redactor.None));
-        drag.Destination = Recorder.DescribeTarget(UpgradeButton, Redactor.None);
+        var drag = Recorder.ActionOf("drag", Recorder.DescribeTarget(UpgradeButton.ToEngine(), Redactor.None));
+        drag.Destination = Recorder.DescribeTarget(UpgradeButton.ToEngine(), Redactor.None);
         recorder.Record(drag);
         recorder.Record(new RecordedAction { Kind = "resize", Size = new TraceViewport(390, 844) });
         recorder.Record(new RecordedAction { Kind = "switchTab", Tab = 1 });

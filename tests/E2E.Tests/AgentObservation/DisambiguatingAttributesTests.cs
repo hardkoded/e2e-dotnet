@@ -116,7 +116,12 @@ public sealed class DisambiguatingAttributesTests
         IEnumerable<SemanticNode> nodes,
         string? appOrigin = null,
         Redactor? redactor = null
-    ) => global::E2E.AgentObservation.ProjectTree(nodes.ToList(), redactor ?? Redactor.None, appOrigin);
+    ) =>
+        global::E2E.AgentObservation.ProjectTree(
+            [.. nodes.Select(node => node.ToEngine())],
+            redactor ?? Redactor.None,
+            appOrigin
+        );
 
     [Fact]
     public void Never_splits_a_surrogate_pair_at_the_cut_and_bounds_the_target_an_executor_tree_carries_the_same_way()

@@ -34,10 +34,10 @@ public sealed class DescribePositionForATargetOnlyAMintedTestIdIdentifiesTests
     {
         var a = CanvasNode("a", A);
         var one = Screen(a);
-        Assert.Equal((0, 1), Position(Relocate.DescribePosition(a, null, one, Redactor.None)));
+        Assert.Equal((0, 1), Position(Relocate.DescribePosition(a.ToEngine(), null, one, Redactor.None)));
         var b = CanvasNode("b", B);
         var two = Screen(CanvasNode("a", A), b);
-        Assert.Equal((1, 2), Position(Relocate.DescribePosition(b, null, two, Redactor.None)));
+        Assert.Equal((1, 2), Position(Relocate.DescribePosition(b.ToEngine(), null, two, Redactor.None)));
     }
 
     [Fact]
@@ -46,10 +46,10 @@ public sealed class DescribePositionForATargetOnlyAMintedTestIdIdentifiesTests
         var a = CanvasNode("a", "rf__node-dndnode_0");
         var o = CanvasNode("o", "order-12345678");
         var numbered = Screen(a, o);
-        Assert.Null(Relocate.DescribePosition(a, null, numbered, Redactor.None));
-        Assert.Null(Relocate.DescribePosition(o, null, numbered, Redactor.None));
+        Assert.Null(Relocate.DescribePosition(a.ToEngine(), null, numbered, Redactor.None));
+        Assert.Null(Relocate.DescribePosition(o.ToEngine(), null, numbered, Redactor.None));
         var d = CanvasNode("d", A, "button", "Delete");
-        Assert.Null(Relocate.DescribePosition(d, null, Screen(d), Redactor.None));
+        Assert.Null(Relocate.DescribePosition(d.ToEngine(), null, Screen(d), Redactor.None));
     }
 
     private static (int Index, int Of) Position(TracePosition? position) => (position!.Index, position.Of);

@@ -239,14 +239,14 @@ internal sealed partial record FailureEvidence
         var markerBytes = Encoding.UTF8.GetByteCount(TruncationMarker) + 1;
         var budget = Math.Max(0, maxObservationBytes - markerBytes);
 
-        void Emit(SemanticNode node, int depth)
+        void Emit(EngineNode node, int depth)
         {
             if (cut)
             {
                 return;
             }
 
-            var shown = !node.States.Hidden;
+            var shown = node.States?.Hidden != true;
             if (shown)
             {
                 var line = SnapshotText.FormatNode(node, depth, redactor, appOrigin);
@@ -261,7 +261,7 @@ internal sealed partial record FailureEvidence
                 lines.Add(line);
             }
 
-            foreach (var child in node.Children)
+            foreach (var child in node.Children ?? [])
             {
                 Emit(child, shown ? depth + 1 : depth);
             }
@@ -269,7 +269,7 @@ internal sealed partial record FailureEvidence
 
         foreach (var root in observation.Roots)
         {
-            Emit(root, 0);
+            Emit(EngineHandleAdapter.ToNode(root, node => node.Ref), 0);
         }
 
         var nodes = lines.Count;
@@ -311,7 +311,7 @@ internal sealed partial record FailureEvidence
             return [];
         }
 
-        var scored = new List<(int Score, SemanticNode Node)>();
+        var scored = new List<(int Score, EngineNode Node)>();
         foreach (var node in LocatorResolver.Walk(observation.Roots))
         {
             var nodeTestId = node.TestId is null ? null : redactor.Redact(node.TestId);
@@ -351,7 +351,7 @@ internal sealed partial record FailureEvidence
                 + (exact * 2)
                 + near
                 + (words.Count > 0 && exact == words.Count ? 2 : 0);
-            scored.Add((score, node));
+            scored.Add((score, EngineHandleAdapter.ToNode(node, n => n.Ref)));
         }
 
         return
