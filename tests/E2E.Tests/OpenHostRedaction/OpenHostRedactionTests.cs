@@ -10,14 +10,20 @@ namespace E2E.Tests.OpenHostRedaction;
 
 /// <summary>
 /// Upstream's <c>describe('openHost: redaction')</c> (<c>tests/integration/open-host-redaction.test.ts</c>), the <c>it</c> that registers a provider
-/// key. The other three <c>it</c> of the file read a secret a session resolves and are tracked apart, not by provider keys.
+/// key. The other three <c>it</c> of the file read a secret a session resolves, not a provider key, and are tracked in issue #2608.
 /// </summary>
 [Collection(SharedSecretsCollection.Name)]
-public sealed class OpenHostRedactionTests : ProviderEnvironment
+public sealed class OpenHostRedactionTests : ProviderEnvironment, IDisposable
 {
     private static readonly IReadOnlyDictionary<string, string?> NoEnv = new Dictionary<string, string?>();
 
     private readonly string _dir = Directory.CreateTempSubdirectory("e2e-open-host-redaction-").FullName;
+
+    public new void Dispose()
+    {
+        base.Dispose();
+        Directory.Delete(_dir, recursive: true);
+    }
 
     [Fact]
     public async Task Throws_an_agent_steps_provider_failure_redacted_and_without_its_raw_cause()
@@ -50,8 +56,16 @@ public sealed class OpenHostRedactionTests : ProviderEnvironment
         try
         {
             var session = await host.OpenSessionAsync(new OpenSessionOptions { Name = "provider echo" });
-            var error = await Assert.ThrowsAsync<AgentException>(() => session.Agent.ActAsync("look around"));
-            await session.CloseAsync();
+            AgentException error;
+            try
+            {
+                error = await Assert.ThrowsAsync<AgentException>(() => session.Agent.ActAsync("look around"));
+            }
+            finally
+            {
+                await session.CloseAsync();
+            }
+
             Assert.Equal("MODEL_PROVIDER_FAILED", error.Code);
             Assert.Contains("<secret:hosted.echo-key>", error.Message, StringComparison.Ordinal);
             Assert.DoesNotContain(key[^12..], error.ToString(), StringComparison.Ordinal);
@@ -60,7 +74,6 @@ public sealed class OpenHostRedactionTests : ProviderEnvironment
         finally
         {
             await host.CloseAsync();
-            Directory.Delete(_dir, recursive: true);
         }
     }
 

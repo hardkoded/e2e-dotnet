@@ -160,11 +160,11 @@ public sealed class AProviderKeyTheModelRepeatsTests : ProviderEnvironment
     }
 
     [Theory]
-    [InlineData("the 600 characters a reported turn is cut to", 579)]
-    [InlineData("the 1000 characters a turn's prose is cut to", 990)]
-    public async Task Is_redacted_in_the_turn_the_step_reports_before_the_cut_at(string label, int padding)
+    // 579: the 600 characters a reported turn is cut to. 990: the 1000 characters a turn's prose is cut to.
+    [InlineData(579)]
+    [InlineData(990)]
+    public async Task Is_redacted_in_the_turn_the_step_reports_before_the_cut_at(int padding)
     {
-        Assert.NotEmpty(label);
         var key = $"sk-loop-report-{padding}-3c8f0a5d7e2b9146";
         ProviderKeys.RegisterProviderKey("loop.report-key", key);
         // The key starts 10 characters before the cut: cutting first would keep its head.
