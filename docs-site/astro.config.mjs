@@ -90,6 +90,7 @@ export default defineConfig({
                     items: [
                         { label: "Authentication", slug: "features/signing-in" },
                         { label: "Caching & self-healing", slug: "features/caching" },
+                        { label: "Observation limits", slug: "features/agent-budgets" },
                         { label: "Test filters", slug: "docs/test-filters" },
                         { label: "Services", slug: "docs/services" },
                         { label: "Decision models", slug: "docs/decision-models" },
