@@ -16,11 +16,11 @@ public sealed class NodeReadingTests
 {
     /// <summary>Partial: the port has no word boundary, so "Row 120" reads "Row 12". Only a whole label, spacing and case are checked.</summary>
     [Fact]
-    public void Reads_a_label_whatever_its_spacing_and_case()
+    public void Partial_Reads_a_label_whatever_its_spacing_and_case()
     {
         var needle = TextRules.Normalize("Row 12");
-        Assert.Equal("b", Read(needle, Node("a", text: "Row 1"), Node("b", text: "Row 12"))?.Ref);
-        Assert.Equal("a", Read(needle, Node("a", text: "row  12"))?.Ref);
+        Assert.Equal("b", Read(needle, Node("a", text: "Row 1"), Node("b", text: "Row 12"))?.Ref.Id);
+        Assert.Equal("a", Read(needle, Node("a", text: "row  12"))?.Ref.Id);
     }
 
     /// <summary>Partial: the port has no length slack, so a sentence that mentions the text reads it. Only the hidden node is checked.</summary>
@@ -42,14 +42,14 @@ public sealed class NodeReadingTests
         );
         var needle = TextRules.Normalize("Row 333");
         Assert.Null(ReadIn(needle, list, jump, list));
-        Assert.Equal("jump", ReadIn(needle, null, jump, list)?.Ref);
+        Assert.Equal("jump", ReadIn(needle, null, jump, list)?.Ref.Id);
         var rendered = Node(
             "list",
             role: "list",
             name: "Ledger",
             children: [.. list.Children, Node("r333", role: "listitem", text: "Row 333")]
         );
-        Assert.Equal("r333", ReadIn(needle, rendered, jump, rendered)?.Ref);
+        Assert.Equal("r333", ReadIn(needle, rendered, jump, rendered)?.Ref.Id);
     }
 
     private static SemanticNode Node(
@@ -70,8 +70,8 @@ public sealed class NodeReadingTests
             Children = children ?? [],
         };
 
-    private static SemanticNode? Read(string needle, params SemanticNode[] roots) => ReadIn(needle, null, roots);
+    private static EngineNode? Read(string needle, params SemanticNode[] roots) => ReadIn(needle, null, roots);
 
-    private static SemanticNode? ReadIn(string needle, SemanticNode? scope, params SemanticNode[] roots) =>
-        Reading.NodeReading(new Observation { Route = "/", Roots = roots }, needle, Redactor.None, scope);
+    private static EngineNode? ReadIn(string needle, SemanticNode? scope, params SemanticNode[] roots) =>
+        Reading.NodeReading(new Observation { Route = "/", Roots = roots }, needle, Redactor.None, scope?.ToEngine());
 }

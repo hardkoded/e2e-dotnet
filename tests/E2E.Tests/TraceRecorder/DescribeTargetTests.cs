@@ -34,9 +34,9 @@ public sealed class DescribeTargetTests
             Value = "s3cr3t",
         };
 
-        var described = Recorder.DescribeTarget(field, Redactor.None);
+        var described = Recorder.DescribeTarget(field.ToEngine(), Redactor.None);
 
-        Assert.Null(Recorder.DescribeTarget(button, Redactor.None).Text);
+        Assert.Null(Recorder.DescribeTarget(button.ToEngine(), Redactor.None).Text);
         Assert.Equal(("textbox", "Password"), (described.Role, described.Name));
         Assert.DoesNotContain("s3cr3t", JsonSerializer.Serialize(described), StringComparison.Ordinal);
     }

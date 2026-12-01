@@ -57,13 +57,13 @@ public sealed class SamePlaceTests
     [Fact]
     public void Re_finds_the_list_in_its_old_frame_not_the_carousel_of_the_same_role_inside_it()
     {
-        Assert.Equal("n40", ScrollTarget.SamePlace(Screen, "scroll-view", List)?.Ref);
+        Assert.Equal("n40", ScrollTarget.SamePlace(Screen, "scroll-view", List)?.Ref.Id);
     }
 
     [Fact]
     public void Re_finds_a_carousel_in_its_old_frame_and_never_the_list_around_one_that_is_gone()
     {
-        Assert.Equal("n41", ScrollTarget.SamePlace(Screen, "scroll-view", Carousel)?.Ref);
+        Assert.Equal("n41", ScrollTarget.SamePlace(Screen, "scroll-view", Carousel)?.Ref.Id);
         Assert.Null(ScrollTarget.SamePlace(Screen, "scroll-view", new BoundingBox(0, 600, 402, 160)));
     }
 

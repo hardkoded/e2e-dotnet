@@ -134,7 +134,7 @@ internal sealed partial class ActionDispatcher
                 && TakesNodeVerb("drag")
                 && fromHit.Control is not null
                 && toHit.Control is not null
-                && fromHit.Control.Ref != toHit.Control.Ref;
+                && fromHit.Control.Ref.Id != toHit.Control.Ref.Id;
             var summary = PointTap.DescribePointDrag(
                 start,
                 end,
@@ -200,7 +200,7 @@ internal sealed partial class ActionDispatcher
     }
 
     // The tap or hover of a listed control by its id, for an engine without the bare point: the node verb of upstream's pointVerb.
-    private async Task ByIdAsync(SemanticNode control, string nodeVerb, CancellationToken token)
+    private async Task ByIdAsync(EngineNode control, string nodeVerb, CancellationToken token)
     {
         if (nodeVerb == "hover")
         {
@@ -250,7 +250,7 @@ internal sealed partial class ActionDispatcher
     // withinOf to place the point inside its box, so replay can follow the node when the layout shifts. Nothing for a screen without a tree.
     // The port's tree has no single root that stands for the page (it lists the page's top-level nodes), so upstream's skip of the root has
     // nothing to skip.
-    private PlacedPoint Placed(PreparedObservation observation, SemanticNode? under, Point point)
+    private PlacedPoint Placed(PreparedObservation observation, EngineNode? under, Point point)
     {
         if (under is null || observation.Kind == PreparedKind.Pixels)
         {

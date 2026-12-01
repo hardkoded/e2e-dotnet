@@ -16,7 +16,7 @@ namespace E2E;
 /// Upstream's action dispatcher (<c>agent/action-dispatcher.ts</c>): the <see cref="IExecutorActions"/> of one act step. Each
 /// verb performs the action on the engine, records it in the step's accounting, and arms the change wait its settle policy
 /// asks for. Upstream's <c>commitTargeted</c> is <see cref="CommitAsync(RecordedAction)"/>, and its private <c>targeted</c> is
-/// <see cref="TargetedAsync(SemanticNode, CancellationToken, Func{SemanticNode, int, Task})"/>.
+/// <see cref="TargetedAsync(EngineNode, CancellationToken, Func{EngineNode, int, Task})"/>.
 /// </summary>
 internal sealed partial class ActionDispatcher : IExecutorActions
 {
@@ -145,7 +145,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     private async Task DragOntoAsync(ExecutorTarget source, ExecutorTarget destination, CancellationToken token)
     {
         var node = Resolve(source);
-        SemanticNode? dropped = null;
+        EngineNode? dropped = null;
         node = await TargetedAsync(node, token, async (found, attempt) =>
             {
                 // The first attempt reads the node the tool loop resolved; one after a relocation reads the fresh look.
@@ -156,8 +156,8 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                             ?? throw ObservationFeed.NodeGone(destination.Id.TrimStart('#'));
                 await _scope
                     .Session.PerformAsync(
-                        found,
-                        new LocatorAction.DragTo(dropped),
+                        SemanticNode.Of(found),
+                        new LocatorAction.DragTo(SemanticNode.Of(dropped)),
                         _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
                         token
                     )
@@ -300,7 +300,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                                 .ConfigureAwait(false);
                             await _scope
                                 .Session.PerformAsync(
-                                    found,
+                                    SemanticNode.Of(found),
                                     new LocatorAction.Fill(resolved.Value, true),
                                     _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
                                     token
@@ -521,7 +521,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                 var node = Resolve(target);
                 await _scope
                     .Session.PerformAsync(
-                        node,
+                        SemanticNode.Of(node),
                         new LocatorAction.ScrollIntoView(),
                         _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
                         token
@@ -597,7 +597,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
             async token =>
             {
                 var actions = _accounting.Recorder.Actions;
-                SemanticNode? node = null;
+                EngineNode? node = null;
                 for (var repeat = 0; repeat < times; repeat++)
                 {
                     if (repeat > 0)
@@ -626,7 +626,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                     node = resolved.Node;
                     await _scope
                         .Session.PerformAsync(
-                            node,
+                            SemanticNode.Of(node),
                             new LocatorAction.Swipe(direction),
                             _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
                             token
@@ -827,7 +827,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     }
 
     // The node an id names on the screens the step has seen. The tool loop's targets hold theirs already.
-    private SemanticNode Resolve(ExecutorTarget target)
+    private EngineNode Resolve(ExecutorTarget target)
     {
         ArgumentNullException.ThrowIfNull(target);
         return target.Node
@@ -844,7 +844,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     /// list that does not move hands the paging to the viewport. The list is re-found before
     /// every page.
     /// </summary>
-    internal async Task<(SemanticNode? Node, double? Spans, int Screens)> PageUntilAsync(
+    internal async Task<(EngineNode? Node, double? Spans, int Screens)> PageUntilAsync(
         string text,
         ScrollDirection direction,
         ExecutorTarget? list,
@@ -852,7 +852,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     )
     {
         PageReading? previous = null;
-        (SemanticNode? Node, double? Spans) paged = (null, null);
+        (EngineNode? Node, double? Spans) paged = (null, null);
         var still = 0;
         for (var screens = 0; ; screens++)
         {
@@ -872,13 +872,17 @@ internal sealed partial class ActionDispatcher : IExecutorActions
             // Only the list being paged is read while it is on screen; once it is gone the whole screen is.
             var within = list is null
                 ? null
-                : LocatorResolver.Walk(observation.Roots).FirstOrDefault(node => node.Ref == list.Id.TrimStart('#'));
+                : LocatorResolver
+                    .Walk(observation.Roots)
+                    .Where(node => node.Ref == list.Id.TrimStart('#'))
+                    .Select(node => EngineHandleAdapter.ToNode(node, n => n.Ref))
+                    .FirstOrDefault();
             var found = Reading.NodeReading(observation, text, _scope.Redactor, within);
             if (found is not null)
             {
                 await _scope
                     .Session.PerformAsync(
-                        found,
+                        SemanticNode.Of(found),
                         new LocatorAction.ScrollIntoView(),
                         _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
                         token
@@ -965,7 +969,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
 
     // One page of a scroll to a text: on the re-found list, else on the viewport, which also takes over for good once the
     // list cannot be re-found. What was paged goes into the record, and the list to page next (upstream's page).
-    private async Task<((SemanticNode? Node, double? Spans) Paged, ExecutorTarget? Within)> PageAsync(
+    private async Task<((EngineNode? Node, double? Spans) Paged, ExecutorTarget? Within)> PageAsync(
         ScrollDirection direction,
         ExecutorTarget? list,
         CancellationToken token
@@ -987,7 +991,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
 
         await _scope
             .Session.PerformAsync(
-                resolved.Node,
+                SemanticNode.Of(resolved.Node),
                 new LocatorAction.Swipe(direction),
                 _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
                 token
@@ -1010,15 +1014,15 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     }
 
     // The share of the viewport a list covered, or null when the engine measured no box or no viewport.
-    private static double? SpansOf(SemanticNode? list, TraceViewport? viewport) =>
+    private static double? SpansOf(EngineNode? list, TraceViewport? viewport) =>
         list?.Rect is { } box && viewport is not null ? Geometry.ViewportShare(box, viewport) : null;
 
-    private static SemanticNode? Single(List<SemanticNode> matches)
+    private static EngineNode? Single(List<EngineNode> matches)
     {
         return matches.Count == 1 ? matches[0] : null;
     }
 
-    private void RecordScroll(ScrollDirection direction, SemanticNode? list, TraceViewport? viewport)
+    private void RecordScroll(ScrollDirection direction, EngineNode? list, TraceViewport? viewport)
     {
         var scroll = list is null ? new RecordedAction { Kind = "scroll" } : Target(list, "scroll");
         scroll.Direction = DirectionName(direction);
@@ -1029,22 +1033,22 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     }
 
     // The node as the target an action names it by, not yet recorded.
-    private RecordedAction Target(SemanticNode node, string kind, Placement placement = default) =>
+    private RecordedAction Target(EngineNode node, string kind, Placement placement = default) =>
         TraceRecorder.ActionOf(kind, DescribePlaced(node, placement));
 
     // Upstream's describePlaced: the node's descriptor with the placement it was acted on in.
-    private RecordedTarget DescribePlaced(SemanticNode node) => DescribePlaced(node, PlacementOf(node));
+    private RecordedTarget DescribePlaced(EngineNode node) => DescribePlaced(node, PlacementOf(node));
 
-    private RecordedTarget DescribePlaced(SemanticNode node, Placement placement) =>
+    private RecordedTarget DescribePlaced(EngineNode node, Placement placement) =>
         TraceRecorder.DescribeTarget(node, _scope.Redactor, placement.Within, placement.Position);
 
     // Upstream's placementOf: where a node sat when it was acted on, for the trace. The container it sits in is what tells this row's "Delete"
     // from the next row's when the flow replays; when the description still matches several controls, its position among them lets a replay
     // that finds the same number pick the same one. The screen is the newest one that listed the node, and the node is the one that screen
     // lists under its ref: a look taken since the node was resolved holds new node objects.
-    private Placement PlacementOf(SemanticNode node)
+    private Placement PlacementOf(EngineNode node)
     {
-        if (_feed.LastSeen(node.Ref) is not { } seen)
+        if (_feed.LastSeen(node.Ref.Id) is not { } seen)
         {
             return default;
         }
@@ -1058,7 +1062,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     }
 
     // Upstream's commitTargeted: the action is the step's own once it ran, so it is recorded and arms the next look.
-    private Task CommitAsync(string kind, SemanticNode node, string? value = null, string? key = null)
+    private Task CommitAsync(string kind, EngineNode node, string? value = null, string? key = null)
     {
         var placement = PlacementOf(node);
         return ArmAndNotifyAsync(
@@ -1253,10 +1257,10 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     /// control on screen under a dead ref. A description that matches nothing, or several nodes, fails the action.
     /// Returns the node the action reached, which is what the trace records.
     /// </summary>
-    private Task<SemanticNode> TargetedAsync(SemanticNode node, LocatorAction action, CancellationToken token) =>
+    private Task<EngineNode> TargetedAsync(EngineNode node, LocatorAction action, CancellationToken token) =>
         TargetedAsync(node, token, (found, _) =>
             _scope.Session.PerformAsync(
-                found,
+                SemanticNode.Of(found),
                 action,
                 _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
                 token
@@ -1264,10 +1268,10 @@ internal sealed partial class ActionDispatcher : IExecutorActions
         );
 
     // The loop with the action built per attempt, which gets the node and the attempt's number: a drag reads its destination anew after a relocation.
-    internal async Task<SemanticNode> TargetedAsync(
-        SemanticNode node,
+    internal async Task<EngineNode> TargetedAsync(
+        EngineNode node,
         CancellationToken token,
-        Func<SemanticNode, int, Task> perform
+        Func<EngineNode, int, Task> perform
     )
     {
         for (var relocations = 0; ; relocations++)

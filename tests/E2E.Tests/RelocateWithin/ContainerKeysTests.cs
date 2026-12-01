@@ -35,8 +35,14 @@ public sealed class ContainerKeysTests
     private static PreparedObservation Screen(params SemanticNode[] roots) =>
         global::E2E.Tests.TraceReplay.TestHost.Prepare(new Observation { Route = "/", Roots = roots }, Redactor.None);
 
-    private static string? KeyOf(SemanticNode root, SemanticNode node) =>
-        AgentActions.ContainerKey(node, AgentActions.ParentsOf([root]), Redactor.None);
+    private static string? KeyOf(SemanticNode root, SemanticNode node) => KeyOfEngine(root.ToEngine(), node.Ref);
+
+    private static string? KeyOfEngine(EngineNode root, string reference) =>
+        AgentActions.ContainerKey(
+            LocatorResolver.Walk([root]).Single(candidate => candidate.Ref.Id == reference),
+            AgentActions.ParentsOf([root]),
+            Redactor.None
+        );
 
     /// <summary>A two-row table: identical "Delete" buttons told apart only by their row.</summary>
     private static (SemanticNode Table, SemanticNode Cell1, SemanticNode Delete1, SemanticNode Delete2) Table()
@@ -65,7 +71,7 @@ public sealed class ContainerKeysTests
     {
         var (_, _, delete1, _) = Table();
 
-        var recorded = new Recorder(() => Redactor.None).Record("tap", delete1, within: "Budget draft");
+        var recorded = new Recorder(() => Redactor.None).Record("tap", delete1.ToEngine(), within: "Budget draft");
 
         Assert.Equal("Budget draft", recorded.Within);
         Assert.Equal("tap button \"Delete\" in \"Budget draft\"", AgentActions.DescribeAction(recorded, Redactor.None));
@@ -112,7 +118,7 @@ public sealed class ContainerKeysTests
         var (recorded, recordedAlpha) = List("Alpha", "Beta");
         var within = KeyOf(recorded, recordedAlpha);
         Assert.Equal("Alpha", within);
-        var position = Relocate.DescribePosition(recordedAlpha, within, Screen(recorded), Redactor.None);
+        var position = Relocate.DescribePosition(recordedAlpha.ToEngine(), within, Screen(recorded), Redactor.None);
         Assert.Equal((0, 1), (position?.Index, position?.Of));
 
         var (live, liveAlpha) = List("Beta", "Alpha");

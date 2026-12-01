@@ -279,7 +279,7 @@ internal sealed partial class ActTools(
                     .ConfigureAwait(false);
         }
 
-        SemanticNode node;
+        EngineNode node;
         try
         {
             node = await ResolveAsync(arguments, token).ConfigureAwait(false);
@@ -295,8 +295,8 @@ internal sealed partial class ActTools(
         {
             var value = Args.String(arguments, "value") ?? "";
             return await ActingAsync(
-                    NodeLabel(call.Name, arguments, "#" + node.Ref),
-                    () => TypeIntoNodeAsync(actions, target, value, "#" + node.Ref, token),
+                    NodeLabel(call.Name, arguments, "#" + node.Ref.Id),
+                    () => TypeIntoNodeAsync(actions, target, value, "#" + node.Ref.Id, token),
                     token
                 )
                 .ConfigureAwait(false);
@@ -304,11 +304,11 @@ internal sealed partial class ActTools(
 
         if (call.Name == "press")
         {
-            return await PressAsync(arguments, target, "#" + node.Ref, actions, token).ConfigureAwait(false);
+            return await PressAsync(arguments, target, "#" + node.Ref.Id, actions, token).ConfigureAwait(false);
         }
 
         return await ActingAsync(
-                NodeLabel(call.Name, arguments, "#" + node.Ref),
+                NodeLabel(call.Name, arguments, "#" + node.Ref.Id),
                 () =>
                     call.Name switch
                     {
@@ -1005,8 +1005,8 @@ internal sealed partial class ActTools(
             "",
             "drag " + ReferenceOf(arguments) + " to " + (to is null ? "target" : "#" + to.TrimStart('#'))
         );
-        SemanticNode source;
-        SemanticNode destination;
+        EngineNode source;
+        EngineNode destination;
         try
         {
             if (to is null)
@@ -1025,8 +1025,8 @@ internal sealed partial class ActTools(
         }
 
         label = new ActionLabel(
-            "Dragged #" + source.Ref + " to #" + destination.Ref + ".",
-            "drag #" + source.Ref + " to #" + destination.Ref
+            "Dragged #" + source.Ref.Id + " to #" + destination.Ref.Id + ".",
+            "drag #" + source.Ref.Id + " to #" + destination.Ref.Id
         );
         return await ActingAsync(
                 label,
@@ -1089,7 +1089,7 @@ internal sealed partial class ActTools(
         try
         {
             var node = await ResolveAsync(arguments, token).ConfigureAwait(false);
-            reference = "#" + node.Ref;
+            reference = "#" + node.Ref.Id;
             await actions.ScrollToAsync(new ExecutorTarget(node), token).ConfigureAwait(false);
         }
         catch (E2EException ex) when (!StepExecutors.IsRuntimeHardStop(ex))
@@ -1125,7 +1125,7 @@ internal sealed partial class ActTools(
 
         var listed = string.Join(", ", files.Select(UploadPaths.Quote));
         label = new ActionLabel("", "upload " + listed + " to " + reference);
-        SemanticNode node;
+        EngineNode node;
         try
         {
             node = await ResolveAsync(arguments, token).ConfigureAwait(false);
@@ -1147,7 +1147,7 @@ internal sealed partial class ActTools(
             return await FailedAsync(label, missing, token).ConfigureAwait(false);
         }
 
-        reference = "#" + node.Ref;
+        reference = "#" + node.Ref.Id;
         label = new ActionLabel(
             "Uploaded " + listed + " to " + reference + ".",
             "upload " + listed + " to " + reference
@@ -1220,13 +1220,13 @@ internal sealed partial class ActTools(
         return new ClickOptions { Modifiers = modifiers };
     }
 
-    private async Task<SemanticNode> ResolveAsync(JsonElement arguments, CancellationToken token) =>
+    private async Task<EngineNode> ResolveAsync(JsonElement arguments, CancellationToken token) =>
         ResolveIn(arguments, _feed.PreparedOf(await _feed.ObserveAsync(SettleMode.Raw, token).ConfigureAwait(false)));
 
-    private SemanticNode ResolveIn(JsonElement arguments, PreparedObservation observation) =>
+    private EngineNode ResolveIn(JsonElement arguments, PreparedObservation observation) =>
         ResolveIn(Args.String(arguments, "target"), observation);
 
-    private SemanticNode ResolveIn(string? target, PreparedObservation observation)
+    private EngineNode ResolveIn(string? target, PreparedObservation observation)
     {
         // The id the listing prefixes with `#`, which a model copies now and then (upstream's `lookup` trims it too).
         var id = target?.TrimStart('#');

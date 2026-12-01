@@ -45,10 +45,10 @@ internal static class SnapshotText
     /// One node as <c>#id role "name" text="…" value="…" selection="…" [states]</c>, indented by its depth (upstream's <c>formatNode</c>,
     /// <c>agent/observation.ts</c>). A node with no role reads as <c>text</c>, as in the lines the model reads. Focus is listed.
     /// </summary>
-    internal static string FormatNode(SemanticNode node, int depth, Redactor redactor, string? appOrigin) =>
+    internal static string FormatNode(EngineNode node, int depth, Redactor redactor, string? appOrigin) =>
         new string(' ', Math.Min(depth, MaxIndentDepth))
         + "#"
-        + node.Ref
+        + node.Ref.Id
         + " "
         + Describe(node, redactor, appOrigin, focus: true);
 
@@ -57,7 +57,7 @@ internal static class SnapshotText
     /// that hold. Upstream's <c>describeNode</c> (<c>agent/observation.ts</c>). The line is the node as a reader comparing two screens
     /// counts it: ids are minted per observation and focus moves with every action. <paramref name="focus"/> lists focus.
     /// </summary>
-    internal static string Describe(SemanticNode node, Redactor redactor, string? appOrigin, bool focus = false)
+    internal static string Describe(EngineNode node, Redactor redactor, string? appOrigin, bool focus = false)
     {
         var builder = new StringBuilder();
         // The role is page text too (a secret can be used as one), redacted like every other string field of the node.
@@ -69,7 +69,7 @@ internal static class SnapshotText
         var name = TextRules.Collapse(
             string.IsNullOrEmpty(node.Name)
                 ? AgentObservation.RedactText(shown ?? "", redactor, ObservationLimits.Text)
-                : AgentObservation.RedactText(node.Name, redactor, ObservationLimits.Name)
+                : AgentObservation.RedactText(node.Name!, redactor, ObservationLimits.Name)
         );
         if (name.Length > 0)
         {
@@ -94,25 +94,28 @@ internal static class SnapshotText
                 .Append('"');
         }
 
-        if (node.Attributes.TryGetValue("href", out var href) && href.Length > 0)
+        if (node.Attributes is not null && node.Attributes.TryGetValue("href", out var href) && href.Length > 0)
         {
             builder.Append(" href=\"").Append(Href(href, redactor, appOrigin)).Append('"');
         }
 
-        if (!string.IsNullOrEmpty(node.Placeholder) && string.IsNullOrEmpty(node.Name))
+        if (
+            node.Attributes?.GetValueOrDefault("placeholder") is { Length: > 0 } placeholder
+            && string.IsNullOrEmpty(node.Name)
+        )
         {
             builder
                 .Append(" placeholder=\"")
-                .Append(TextRules.Collapse(AgentObservation.RedactText(node.Placeholder, redactor)))
+                .Append(TextRules.Collapse(AgentObservation.RedactText(placeholder, redactor)))
                 .Append('"');
         }
 
         // A checkbox's or radio's value is an app token its checked state already says more than.
-        if (!node.States.Secure && !string.IsNullOrEmpty(node.Value) && !LocatorResolver.IsCheckable(node))
+        if (node.States?.Secure != true && !string.IsNullOrEmpty(node.Value) && !Roles.IsCheckable(node))
         {
             builder
                 .Append(" value=\"")
-                .Append(AgentObservation.RedactText(node.Value, redactor, ObservationLimits.Text))
+                .Append(AgentObservation.RedactText(node.Value!, redactor, ObservationLimits.Text))
                 .Append('"');
         }
 
@@ -123,7 +126,7 @@ internal static class SnapshotText
             builder.Append(" selection=").Append(Quote(selection));
         }
 
-        if (node.States.Secure)
+        if (node.States?.Secure == true)
         {
             builder.Append(" secure");
         }
@@ -133,37 +136,37 @@ internal static class SnapshotText
             builder.Append(" purpose=").Append(node.InputPurpose);
         }
 
-        if (node.States.Checked)
+        if (node.States?.Checked == true)
         {
             builder.Append(" [checked]");
         }
 
-        if (node.States.Disabled)
+        if (node.States?.Disabled == true)
         {
             builder.Append(" [disabled]");
         }
 
-        if (node.States.Expanded)
+        if (node.States?.Expanded == true)
         {
             builder.Append(" [expanded]");
         }
 
-        if (node.States.Selected)
+        if (node.States?.Selected == true)
         {
             builder.Append(" [selected]");
         }
 
-        if (node.States.Pressed)
+        if (node.States?.Pressed == true)
         {
             builder.Append(" [pressed]");
         }
 
-        if (node.States.Focused && focus)
+        if (node.States?.Focused == true && focus)
         {
             builder.Append(" [focused]");
         }
 
-        if (node.States.Readonly == true)
+        if (node.States?.Readonly == true)
         {
             builder.Append(" [readonly]");
         }
@@ -254,9 +257,9 @@ internal static class SnapshotText
     /// field's value or text holds a secret, whole or cut short at its end; or one of them was cut at its limit and the
     /// selection lies in neither, so it may come from the cut-off rest, which the runner never sees.
     /// </summary>
-    internal static string? Selection(SemanticNode node, Redactor redactor)
+    internal static string? Selection(EngineNode node, Redactor redactor)
     {
-        if (string.IsNullOrEmpty(node.Selection) || node.States.Secure)
+        if (string.IsNullOrEmpty(node.Selection) || node.States?.Secure == true)
         {
             return null;
         }
@@ -277,12 +280,12 @@ internal static class SnapshotText
 
         if (
             fields.Any(field => field.Length == ObservationLimits.Text)
-            && !fields.Any(field => field.Contains(node.Selection, StringComparison.Ordinal))
+            && !fields.Any(field => field.Contains(node.Selection!, StringComparison.Ordinal))
         )
         {
             return null;
         }
 
-        return AgentObservation.RedactText(node.Selection, redactor, ObservationLimits.Text);
+        return AgentObservation.RedactText(node.Selection!, redactor, ObservationLimits.Text);
     }
 }

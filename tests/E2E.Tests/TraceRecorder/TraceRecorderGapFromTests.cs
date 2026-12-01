@@ -34,7 +34,7 @@ public sealed class TraceRecorderGapFromTests
     {
         foreach (var digit in "482913")
         {
-            recorder.Record("fill", DigitBox, digit.ToString());
+            recorder.Record("fill", DigitBox.ToEngine(), digit.ToString());
         }
     }
 
@@ -65,7 +65,7 @@ public sealed class TraceRecorderGapFromTests
         var recorder = TraceRecorderTests.MakeRecorder();
         TypeDigits(recorder);
         recorder.GapFrom(0, DerivedReason.MintedToken);
-        recorder.Record("tap", UpgradeButton);
+        recorder.Record("tap", UpgradeButton.ToEngine());
 
         Assert.Equal(["tool", "tap"], TraceRecorderTests.Finalize(recorder)!.Actions.Select(action => action.Kind));
     }

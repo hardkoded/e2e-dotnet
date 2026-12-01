@@ -46,7 +46,7 @@ internal static class SecretFill
         ISecretFillHost host,
         ISecretFillRuntime runtime,
         Secret secret,
-        SemanticNode node,
+        EngineNode node,
         CancellationToken cancellationToken = default
     )
     {
@@ -62,7 +62,7 @@ internal static class SecretFill
             throw new AgentException(code, "secret \"" + secret.Name + "\" is not configured", blocked: true);
         }
 
-        if (node.States.Disabled)
+        if (node.States?.Disabled == true)
         {
             host.RecordPolicy("secret.sink", PolicyDecision.Denied, "POLICY_DENIED");
             throw Denied("the target field is disabled");

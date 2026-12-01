@@ -2305,6 +2305,19 @@ internal static class LocatorResolver
         }
     }
 
+    /// <summary>Every node of the trees, each before its children, in document order.</summary>
+    public static IEnumerable<EngineNode> Walk(IEnumerable<EngineNode> roots)
+    {
+        foreach (var root in roots)
+        {
+            yield return root;
+            foreach (var child in Walk(root.Children ?? []))
+            {
+                yield return child;
+            }
+        }
+    }
+
     /// <summary>
     /// Resolves <paramref name="query"/> among the candidates <paramref name="within"/>. The candidates are always one contiguous span:
     /// the whole tree, or the descendants of one <c>filter</c> match (a subtree within a span is a span).

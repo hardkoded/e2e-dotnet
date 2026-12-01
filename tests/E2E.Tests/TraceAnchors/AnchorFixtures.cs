@@ -65,7 +65,9 @@ internal static class AnchorFixtures
     internal static List<AnchorNode> Project(IEnumerable<SemanticNode> nodes, Func<string, string>? record = null)
     {
         return Anchors.Project(
-            LocatorResolver.Walk(nodes.ToList()).ToDictionary(node => node.Ref, StringComparer.Ordinal),
+            LocatorResolver
+                .Walk(nodes.Select(node => node.ToEngine()).ToList())
+                .ToDictionary(node => node.Ref.Id, StringComparer.Ordinal),
             record ?? (value => value),
             value => value
         );

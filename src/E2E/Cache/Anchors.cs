@@ -119,7 +119,7 @@ internal static class Anchors
     /// strings were redacted as the engine cut them, so a secret the cut stopped partway through leaves no part to see. A secure field's value is never read.
     /// </summary>
     public static List<AnchorNode> Project(
-        IReadOnlyDictionary<string, SemanticNode> nodes,
+        IReadOnlyDictionary<string, EngineNode> nodes,
         Func<string, string> record,
         Func<string, string> redact
     )
@@ -132,13 +132,13 @@ internal static class Anchors
             var name = Field(node.Name);
             var text = Field(node.Text) is { } read && read != name ? read : null;
             var testId = Field(node.TestId);
-            var placeholder = Field(node.Placeholder);
-            if (node.States.Hidden || (name is null && text is null && testId is null && placeholder is null))
+            var placeholder = Field(node.Attributes?.GetValueOrDefault("placeholder"));
+            if (node.States?.Hidden == true || (name is null && text is null && testId is null && placeholder is null))
             {
                 continue;
             }
 
-            var value = node.Value is null || node.States.Secure ? null : Field(node.Value);
+            var value = node.Value is null || node.States?.Secure == true ? null : Field(node.Value);
             var states = States.Where(state => StateOf(node.States, state)).ToList();
             // Each field is bounded to the descriptor budget after it is redacted (upstream's describeTarget bounds each field the same way), so
             // a stored anchor is one the reader accepts.
@@ -153,7 +153,7 @@ internal static class Anchors
                 Value = value is null ? null : Trace.BoundDescriptor(record(value)),
                 States = states.Count == 0 ? null : states,
             };
-            anchors.Add(new AnchorNode(target, KeyOf(target), node.Children.Count == 0));
+            anchors.Add(new AnchorNode(target, KeyOf(target), node.Children is null or { Count: 0 }));
         }
 
         return anchors;
@@ -466,14 +466,14 @@ internal static class Anchors
         return anchor.States is null ? "" : string.Join(',', anchor.States);
     }
 
-    private static bool StateOf(NodeStates states, string state)
+    private static bool StateOf(EngineNodeStates? states, string state)
     {
         return state switch
         {
-            "checked" => states.Checked,
-            "expanded" => states.Expanded,
-            "pressed" => states.Pressed,
-            _ => states.Selected,
+            "checked" => states?.Checked == true,
+            "expanded" => states?.Expanded == true,
+            "pressed" => states?.Pressed == true,
+            _ => states?.Selected == true,
         };
     }
 }

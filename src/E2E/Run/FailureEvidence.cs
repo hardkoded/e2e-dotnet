@@ -239,14 +239,14 @@ internal sealed partial record FailureEvidence
         var markerBytes = Encoding.UTF8.GetByteCount(TruncationMarker) + 1;
         var budget = Math.Max(0, maxObservationBytes - markerBytes);
 
-        void Emit(SemanticNode node, int depth)
+        void Emit(EngineNode node, int depth)
         {
             if (cut)
             {
                 return;
             }
 
-            var shown = !node.States.Hidden;
+            var shown = node.States?.Hidden != true;
             if (shown)
             {
                 var line = SnapshotText.FormatNode(node, depth, redactor, appOrigin);
@@ -261,7 +261,7 @@ internal sealed partial record FailureEvidence
                 lines.Add(line);
             }
 
-            foreach (var child in node.Children)
+            foreach (var child in node.Children ?? [])
             {
                 Emit(child, shown ? depth + 1 : depth);
             }
@@ -269,7 +269,7 @@ internal sealed partial record FailureEvidence
 
         foreach (var root in observation.Roots)
         {
-            Emit(root, 0);
+            Emit(EngineHandleAdapter.ToNode(root, node => node.Ref), 0);
         }
 
         var nodes = lines.Count;
@@ -361,7 +361,12 @@ internal sealed partial record FailureEvidence
                 .Take(MaxCandidates)
                 .Select(entry =>
                     TextRules.TruncateUtf8(
-                        SnapshotText.FormatNode(entry.Node, 0, redactor, appOrigin),
+                        SnapshotText.FormatNode(
+                            EngineHandleAdapter.ToNode(entry.Node, n => n.Ref),
+                            0,
+                            redactor,
+                            appOrigin
+                        ),
                         MaxCandidateBytes
                     )
                 ),

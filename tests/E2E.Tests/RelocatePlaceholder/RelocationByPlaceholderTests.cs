@@ -24,7 +24,8 @@ public sealed class RelocationByPlaceholderTests
             Attributes = new Dictionary<string, string> { ["type"] = "search", ["placeholder"] = placeholder },
         };
 
-    private static RecordedTarget Describe(SemanticNode node) => Recorder.DescribeTarget(node, Redactor.None);
+    private static RecordedTarget Describe(SemanticNode node) =>
+        Recorder.DescribeTarget(node.ToEngine(), Redactor.None);
 
     [Fact]
     public void Records_the_placeholder_on_the_descriptor_beside_the_name_the_engine_derived_from_it()

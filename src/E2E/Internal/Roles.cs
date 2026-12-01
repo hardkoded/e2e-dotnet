@@ -46,4 +46,14 @@ internal static class Roles
     /// </summary>
     public static bool IsCheckable(SemanticNode node) =>
         node.States.CheckedReported || node.States.Mixed || CheckedRoles.Contains(node.Role ?? "");
+
+    /// <summary>True for a node of a role that takes typed text.</summary>
+    public static bool TakesText(EngineNode node) => EditableRoles.Contains(node.Role ?? "");
+
+    /// <summary>True for a node of a role that carries a value, so a value the platform did not report reads as empty.</summary>
+    public static bool IsValueControl(EngineNode node) => ValueRoles.Contains(node.Role ?? "");
+
+    /// <summary>True for a node that has a checked state: one the platform reported, or a role that carries one.</summary>
+    public static bool IsCheckable(EngineNode node) =>
+        node.States?.Checked is not null || CheckedRoles.Contains(node.Role ?? "");
 }

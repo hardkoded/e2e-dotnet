@@ -171,9 +171,9 @@ internal static class StepScreens
 
         var lines = new List<ScreenLine>();
         var bytes = 0;
-        bool Walk(SemanticNode node)
+        bool Walk(EngineNode node)
         {
-            var shown = !node.States.Hidden;
+            var shown = node.States?.Hidden != true;
             if (shown)
             {
                 var text = SnapshotText.Describe(node, options.Redactor, options.AppOrigin);
@@ -183,13 +183,13 @@ internal static class StepScreens
                     return false;
                 }
 
-                lines.Add(new ScreenLine(node.Ref, text));
+                lines.Add(new ScreenLine(node.Ref.Id, text));
             }
 
-            return node.Children.All(Walk);
+            return (node.Children ?? []).All(Walk);
         }
 
-        _ = observation.Roots.All(Walk);
+        _ = observation.Roots.All(root => Walk(EngineHandleAdapter.ToNode(root, node => node.Ref)));
         return new ScreenText(options.Redactor.Redact(observation.Route), lines);
     }
 }

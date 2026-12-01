@@ -45,13 +45,13 @@ public sealed class AnAnonymousTargetTests
         var vat = Textbox("vat");
         var form = Screen(name, site, vat);
 
-        var first = Relocate.DescribePosition(name, null, form, Redactor.None);
-        var second = Relocate.DescribePosition(vat, null, form, Redactor.None);
+        var first = Relocate.DescribePosition(name.ToEngine(), null, form, Redactor.None);
+        var second = Relocate.DescribePosition(vat.ToEngine(), null, form, Redactor.None);
 
         Assert.Equal((0, 2), (first?.Index, first?.Of));
         Assert.Equal((1, 2), (second?.Index, second?.Of));
         // The named one relocates by name and needs no position.
-        Assert.Null(Relocate.DescribePosition(site, null, form, Redactor.None));
+        Assert.Null(Relocate.DescribePosition(site.ToEngine(), null, form, Redactor.None));
     }
 
     [Fact]
@@ -60,7 +60,7 @@ public sealed class AnAnonymousTargetTests
         var name = Textbox("name");
         var form = Screen(name, Textbox("site", "https://example.com"));
 
-        var position = Relocate.DescribePosition(name, null, form, Redactor.None);
+        var position = Relocate.DescribePosition(name.ToEngine(), null, form, Redactor.None);
 
         Assert.Equal((0, 1), (position?.Index, position?.Of));
     }

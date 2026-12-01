@@ -84,7 +84,7 @@ public sealed class RelocationWithARecordedPositionTests
         var b = Button("b");
         var recorder = new Recorder(() => Redactor.None);
 
-        var recorded = recorder.Record("tap", b, position: new TracePosition { Index = 1, Of = 2 });
+        var recorded = recorder.Record("tap", b.ToEngine(), position: new TracePosition { Index = 1, Of = 2 });
 
         Assert.Equal("tap button \"Set up\" (2 of 2)", AgentActions.DescribeAction(recorded, Redactor.None));
         Assert.Equal((1, 2), (recorded.Position?.Index, recorded.Position?.Of));

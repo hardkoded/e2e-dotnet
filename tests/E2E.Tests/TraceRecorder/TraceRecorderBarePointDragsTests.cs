@@ -35,8 +35,8 @@ public sealed class TraceRecorderBarePointDragsTests
     {
         var recorder = MakeRecorder();
         recorder.Record(
-            new PlacedPoint(new Point(200, 250), Board),
-            new PlacedPoint(new Point(400, 350), Board),
+            new PlacedPoint(new Point(200, 250), Board.ToEngine()),
+            new PlacedPoint(new Point(400, 350), Board.ToEngine()),
             Viewport
         );
 
@@ -79,8 +79,8 @@ public sealed class TraceRecorderBarePointDragsTests
     {
         var recorder = MakeRecorder();
         recorder.Record(
-            new PlacedPoint(new Point(200, 250), Board, "Sprint 1", new TracePosition { Index = 0, Of = 2 }),
-            new PlacedPoint(new Point(400, 350), Board, "Sprint 2"),
+            new PlacedPoint(new Point(200, 250), Board.ToEngine(), "Sprint 1", new TracePosition { Index = 0, Of = 2 }),
+            new PlacedPoint(new Point(400, 350), Board.ToEngine(), "Sprint 2"),
             Viewport
         );
 
@@ -102,7 +102,11 @@ public sealed class TraceRecorderBarePointDragsTests
     public void Records_an_end_on_nothing_listed_by_the_viewport_alone_and_reads_the_drag_back()
     {
         var recorder = MakeRecorder();
-        recorder.Record(new PlacedPoint(new Point(200, 250), Board), new PlacedPoint(new Point(700, 600)), Viewport);
+        recorder.Record(
+            new PlacedPoint(new Point(200, 250), Board.ToEngine()),
+            new PlacedPoint(new Point(700, 600)),
+            Viewport
+        );
         var entry = TraceRecorderTests.Finalize(recorder, "/canvas")!;
 
         var action = Assert.Single(entry.Actions);

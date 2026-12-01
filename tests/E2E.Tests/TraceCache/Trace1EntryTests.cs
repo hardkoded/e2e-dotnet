@@ -690,7 +690,7 @@ public sealed class Trace1EntryTests
             Name = "Save",
             Text = new string('x', 350),
         };
-        var target = Recorder.DescribeTarget(node, Redactor.None);
+        var target = Recorder.DescribeTarget(node.ToEngine(), Redactor.None);
         var entry = Entry(
             new RecordedAction
             {
@@ -720,7 +720,7 @@ public sealed class Trace1EntryTests
             Text = new string('y', 350),
             InputPurpose = "password",
         };
-        var target = Recorder.DescribeTarget(nameless, Redactor.None);
+        var target = Recorder.DescribeTarget(nameless.ToEngine(), Redactor.None);
         var entry = Entry(
             new RecordedAction
             {
@@ -735,14 +735,9 @@ public sealed class Trace1EntryTests
         Assert.Equal("password", target.InputPurpose);
         Assert.NotNull(TraceRead.ReadTraceEntry(entry));
 
-        var nodes = new Dictionary<string, SemanticNode>
+        var nodes = new Dictionary<string, EngineNode>
         {
-            ["n3"] = new SemanticNode
-            {
-                Ref = "n3",
-                Role = "status",
-                Text = new string('z', 350),
-            },
+            ["n3"] = new EngineNode(new NodeRef("n3", ""), Role: "status", Text: new string('z', 350)),
         };
         var anchors = Anchors.Project(nodes, text => text, text => text);
         var status = new CacheEntry

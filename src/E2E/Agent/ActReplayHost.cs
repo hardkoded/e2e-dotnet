@@ -114,7 +114,13 @@ public sealed partial class Agent
             ExecutorTarget source,
             ExecutorTarget destination,
             CancellationToken cancellationToken = default
-        ) => PerformAsync(source, new LocatorAction.DragTo(Resolve(destination)), "drag", cancellationToken);
+        ) =>
+            PerformAsync(
+                source,
+                new LocatorAction.DragTo(SemanticNode.Of(Resolve(destination))),
+                "drag",
+                cancellationToken
+            );
 
         private Task ClickAsync(
             string kind,
@@ -165,7 +171,7 @@ public sealed partial class Agent
                         .ConfigureAwait(false);
                     await scope
                         .Session.PerformAsync(
-                            found,
+                            SemanticNode.Of(found),
                             new LocatorAction.Fill(resolved.Value, true),
                             budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout),
                             cancellationToken
@@ -302,7 +308,7 @@ public sealed partial class Agent
                 {
                     await scope
                         .Session.PerformAsync(
-                            Resolve(list),
+                            SemanticNode.Of(Resolve(list)),
                             new LocatorAction.Swipe(direction),
                             budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout),
                             cancellationToken
@@ -427,7 +433,7 @@ public sealed partial class Agent
         public Task<PointHit> HitTestAsync(Point point, CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("A replay never hit-tests a point.");
 
-        private static SemanticNode Resolve(ExecutorTarget target) =>
+        private static EngineNode Resolve(ExecutorTarget target) =>
             target.Node ?? throw new InvalidOperationException("A replayed target holds the node it was found as.");
 
         private async Task PerformAsync(
@@ -446,7 +452,7 @@ public sealed partial class Agent
 
             await scope
                 .Session.PerformAsync(
-                    Resolve(target),
+                    SemanticNode.Of(Resolve(target)),
                     action,
                     budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout),
                     cancellationToken

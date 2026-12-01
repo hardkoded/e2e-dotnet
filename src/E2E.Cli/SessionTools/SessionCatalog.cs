@@ -119,7 +119,7 @@ internal sealed class SessionCatalog
         var lines = new SessionTestLines(
             new TestLineOptions
             {
-                Newest = () => context.Session.Agent.Feed.Latest?.Tree,
+                Newest = () => context.Session.Agent.Feed.Latest?.Tree.Select(SemanticNode.Of).ToList(),
                 Resolve = () => LineResolver(context.Session.Engine),
                 Redact = context.Session.Redactor.Redact,
                 AppBase = appBase,

@@ -66,7 +66,7 @@ public sealed class AuthorizeSecretFillTests
             recorder,
             new Runtime(),
             Admin.Password,
-            AndroidPasswordField()
+            AndroidPasswordField().ToEngine()
         );
 
         Assert.Equal("hunter2", resolved.Value);
@@ -79,7 +79,7 @@ public sealed class AuthorizeSecretFillTests
         var recorder = new RecordingHost();
 
         var error = await Assert.ThrowsAsync<AgentException>(() =>
-            SecretFill.AuthorizeSecretFillAsync(recorder, new Runtime(), Admin.Password, AsPlainTextbox())
+            SecretFill.AuthorizeSecretFillAsync(recorder, new Runtime(), Admin.Password, AsPlainTextbox().ToEngine())
         );
 
         Assert.Equal("POLICY_DENIED", error.Code);
@@ -95,7 +95,7 @@ public sealed class AuthorizeSecretFillTests
         var runtime = new Runtime();
 
         var error = await Assert.ThrowsAsync<AgentException>(() =>
-            SecretFill.AuthorizeSecretFillAsync(recorder, runtime, claimsGeneric, AsPlainTextbox())
+            SecretFill.AuthorizeSecretFillAsync(recorder, runtime, claimsGeneric, AsPlainTextbox().ToEngine())
         );
 
         Assert.Equal("POLICY_DENIED", error.Code);
@@ -119,7 +119,7 @@ public sealed class AuthorizeSecretFillTests
         );
 
         var error = await Assert.ThrowsAsync<AgentException>(() =>
-            SecretFill.AuthorizeSecretFillAsync(recorder, runtime, Admin.Password, node)
+            SecretFill.AuthorizeSecretFillAsync(recorder, runtime, Admin.Password, node.ToEngine())
         );
 
         Assert.Equal("POLICY_DENIED", error.Code);

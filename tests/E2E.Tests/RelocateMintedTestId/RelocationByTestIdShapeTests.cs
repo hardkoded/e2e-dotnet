@@ -88,7 +88,7 @@ public sealed class RelocationByTestIdShapeTests
         };
         AssertNotFound(Relocated(ordered, CanvasNode("x", A), CanvasNode("y", C)));
         var recorded = Screen(Row("r1", "Start", CanvasNode("a", A)), Row("r2", "End", CanvasNode("b", B)));
-        var b = recorded.Tree[1].Children[1];
+        var b = recorded.Tree[1].Children![1];
         var position = Relocate.DescribePosition(b, "End", recorded, Redactor.None);
         Assert.Equal((0, 1), (position!.Index, position.Of));
         var end = new RecordedTarget

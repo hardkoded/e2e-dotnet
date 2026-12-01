@@ -212,9 +212,9 @@ public sealed class PrepareObservationTests
         var again = global::E2E.AgentObservation.RedactNodesAgain(prepared.Nodes, after);
         Assert.DoesNotContain("tok_9f8e7d6c5b4a3210", Json(again.Values), StringComparison.Ordinal);
         Assert.Equal("<secret:token>", again["n2"].Name);
-        Assert.Equal("<secret:token>", again["n2"].Children.Single().Text);
-        Assert.Same(again["n3"], again["n2"].Children.Single());
-        Assert.Empty(again["n3"].Children);
+        Assert.Equal("<secret:token>", again["n2"].Children!.Single().Text);
+        Assert.Same(again["n3"], again["n2"].Children!.Single());
+        Assert.Empty(again["n3"].Children!);
     }
 
     [Fact]
@@ -450,16 +450,28 @@ public sealed class PrepareObservationTests
     }
 
     // upstream's toEqual(tree.children[..]) of a node nothing redacted: every field the node carries reads as it was.
-    private static void AssertUntouched(SemanticNode expected, SemanticNode actual)
+    private static void AssertUntouched(SemanticNode expected, EngineNode actual)
     {
-        Assert.Equal(expected.Ref, actual.Ref);
+        Assert.Equal(expected.Ref, actual.Ref.Id);
         Assert.Equal(expected.Role, actual.Role);
         Assert.Equal(expected.Name, actual.Name);
         Assert.Equal(expected.Text, actual.Text);
         Assert.Equal(expected.Value, actual.Value);
         Assert.Equal(expected.Selection, actual.Selection);
         Assert.Equal(expected.TestId, actual.TestId);
-        Assert.Equal(expected.States, actual.States);
+        var states = actual.States;
+        Assert.Equal(expected.States.Secure, states?.Secure == true);
+        Assert.Equal(expected.States.Hidden, states?.Hidden == true);
+        Assert.Equal(expected.States.Disabled, states?.Disabled == true);
+        Assert.Equal(expected.States.Focused, states?.Focused == true);
+        Assert.Equal(expected.States.Selected, states?.Selected == true);
+        Assert.Equal(expected.States.ExpandedAbsent ? null : expected.States.Expanded, states?.Expanded);
+        Assert.Equal(expected.States.PressedAbsent ? null : expected.States.Pressed, states?.Pressed);
+        Assert.Equal(
+            expected.States.CheckedAbsent || !expected.States.CheckedReported ? null : expected.States.Checked,
+            states?.Checked
+        );
+        Assert.Equal(expected.States.Readonly, states?.Readonly);
         Assert.Equal(expected.Selector, actual.Selector);
         Assert.Equal(expected.FramePath, actual.FramePath);
     }
@@ -549,7 +561,7 @@ public sealed class PrepareObservationTests
             StringComparison.Ordinal
         );
         Assert.DoesNotContain(Token[..12], Json(projected.Take(3)), StringComparison.Ordinal);
-        Assert.Same(prepared.Tree[0].Children[0], prepared.Nodes["n2"]);
+        Assert.Same(prepared.Tree[0].Children![0], prepared.Nodes["n2"]);
         Assert.Equal(CutText("plain-control-plain"), prepared.Nodes["n5"].Text);
         // A field under its limit was not cut, so a fragment inside it is only app text.
         Assert.Equal("whole " + Token[..20], prepared.Nodes["n6"].Text);
@@ -616,7 +628,11 @@ public sealed class PrepareObservationTests
             ],
         };
         var prepared = Prepare(new Observation { Route = "/", Roots = [tree] }, redactor, 16_384);
-        var projected = global::E2E.AgentObservation.ProjectTree(tree.Children, redactor, null);
+        var projected = global::E2E.AgentObservation.ProjectTree(
+            [.. tree.Children.Select(node => node.ToEngine())],
+            redactor,
+            null
+        );
         Assert.Contains("testid=\"<secret:probe>\"", prepared.Text, StringComparison.Ordinal);
         Assert.Equal(
             new Dictionary<string, string>
@@ -632,7 +648,11 @@ public sealed class PrepareObservationTests
         Assert.Equal("<secret:probe>", prepared.Nodes["n3"].Role);
         AssertUntouched(tree.Children[3], prepared.Nodes["n6"]);
         var again = global::E2E.AgentObservation.RedactNodesAgain(
-            new Dictionary<string, SemanticNode> { ["n5"] = tree.Children[2].Children[0], ["n2"] = tree.Children[0] },
+            new Dictionary<string, EngineNode>
+            {
+                ["n5"] = tree.Children[2].Children[0].ToEngine(),
+                ["n2"] = tree.Children[0].ToEngine(),
+            },
             redactor
         );
         Assert.Equal(["iframe[name=\"<secret:probe>\"]"], again["n5"].FramePath);
@@ -643,10 +663,13 @@ public sealed class PrepareObservationTests
                 ["data-<secret:probe>"] = "<secret:probe>",
                 ["placeholder"] = "<secret:probe>",
             },
-            global::E2E.AgentObservation.ProjectTree([tree], redactor, null).Single().Children[0].Attributes
+            global::E2E.AgentObservation.ProjectTree([tree.ToEngine()], redactor, null).Single().Children[0].Attributes
         );
         Assert.Equal("<secret:probe>", projected[1].Role);
-        Assert.Equal("<secret:probe>", global::E2E.Cache.TraceRecorder.DescribeTarget(tree.Children[1], redactor).Role);
+        Assert.Equal(
+            "<secret:probe>",
+            global::E2E.Cache.TraceRecorder.DescribeTarget(tree.Children[1].ToEngine(), redactor).Role
+        );
         foreach (
             var shown in new[]
             {

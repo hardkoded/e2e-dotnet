@@ -29,12 +29,19 @@ internal static class Reading
     /// <paramref name="scope"/>, the list being paged, only its descendants count. The port keeps the raw nodes, so the
     /// <paramref name="redactor"/> is applied to each field as it is read (see <see cref="RedactField"/>).
     /// </summary>
-    public static SemanticNode? NodeReading(
+    public static EngineNode? NodeReading(
         Observation observation,
         string text,
         Redactor redactor,
-        SemanticNode? scope = null
-    ) => Innermost(scope is null ? observation.Roots : scope.Children, text, redactor);
+        EngineNode? scope = null
+    ) =>
+        Innermost(
+            scope is null
+                ? [.. observation.Roots.Select(root => EngineHandleAdapter.ToNode(root, node => node.Ref))]
+                : scope.Children ?? [],
+            text,
+            redactor
+        );
 
     /// <summary>
     /// What a screen reads and where, for telling a page that moved from one that did not. Name and text both count: a
@@ -164,16 +171,16 @@ internal static class Reading
             >= Math.Max(LandedMinNewLines, (int)Math.Ceiling(after.Lines.Count * LandedNewShare));
     }
 
-    private static SemanticNode? Innermost(IReadOnlyList<SemanticNode> nodes, string text, Redactor redactor)
+    private static EngineNode? Innermost(IReadOnlyList<EngineNode> nodes, string text, Redactor redactor)
     {
         foreach (var node in nodes)
         {
-            if (node.States.Hidden)
+            if (node.States?.Hidden == true)
             {
                 continue;
             }
 
-            var inner = Innermost(node.Children, text, redactor);
+            var inner = Innermost(node.Children ?? [], text, redactor);
             if (inner is not null)
             {
                 return inner;

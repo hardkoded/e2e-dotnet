@@ -35,7 +35,7 @@ public sealed class TraceRecorderBarePointTapsTests
     public void Records_the_point_with_its_viewport_and_where_it_sat_inside_the_node_that_contained_it()
     {
         var recorder = MakeRecorder();
-        recorder.Record("tapAt", new PlacedPoint(new Point(400, 260), Map), Viewport);
+        recorder.Record("tapAt", new PlacedPoint(new Point(400, 260), Map.ToEngine()), Viewport);
 
         var entry = TraceRecorderTests.Finalize(recorder, "/canvas");
 
@@ -63,7 +63,7 @@ public sealed class TraceRecorderBarePointTapsTests
             Role = "group",
             Rect = new BoundingBox(0, 0, 1280, 720),
         };
-        recorder.Record("tapAt", new PlacedPoint(new Point(400, 260), merged), Viewport);
+        recorder.Record("tapAt", new PlacedPoint(new Point(400, 260), merged.ToEngine()), Viewport);
 
         var entry = TraceRecorderTests.Finalize(recorder, "/canvas")!;
         var action = Assert.Single(entry.Actions);

@@ -458,9 +458,9 @@ public sealed class ExecutorTarget
         Id = id;
     }
 
-    internal ExecutorTarget(SemanticNode node)
+    internal ExecutorTarget(EngineNode node)
     {
-        Id = node.Ref;
+        Id = node.Ref.Id;
         Node = node;
     }
 
@@ -470,7 +470,7 @@ public sealed class ExecutorTarget
     /// The node the runtime resolved the id to. A target the tool loop built already holds its node. An action that finds the
     /// node again after the page changed it (a scroll that pages a list) leaves the node it found last there.
     /// </summary>
-    internal SemanticNode? Node { get; set; }
+    internal EngineNode? Node { get; set; }
 
     /// <summary>The recorded action a replay found this node for, so the action that follows reads its target as recorded.</summary>
     internal RecordedAction? Recorded { get; init; }
@@ -645,7 +645,7 @@ public interface IExecutorActions
         );
 
     /// <summary>
-    /// Taps one viewport point, in the CSS pixels of the newest observation (<see cref="SemanticNode.Rect"/> space; a point read off
+    /// Taps one viewport point, in the CSS pixels of the newest observation (<see cref="EngineNode.Rect"/> space; a point read off
     /// <see cref="ExecutorPixels"/> is divided by its <see cref="ExecutorPixels.Scale"/>). The engine gets the bare point when it takes the
     /// <c>tap</c> pointer kind (<see cref="ExecutorVerb.TapAt"/> in <see cref="ExecutorTargetInfo.Verbs"/>), where the model aimed; an
     /// engine that taps listed nodes only gets the enabled control whose box contains the point, tapped by its id like

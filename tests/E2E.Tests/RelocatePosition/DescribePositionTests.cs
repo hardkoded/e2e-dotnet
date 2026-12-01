@@ -31,7 +31,7 @@ public sealed class DescribePositionTests
         var b = Button("b");
         var cards = Screen(Button("a"), b, Button("c"));
 
-        var position = Relocate.DescribePosition(b, null, cards, Redactor.None);
+        var position = Relocate.DescribePosition(b.ToEngine(), null, cards, Redactor.None);
 
         Assert.Equal((1, 3), (position?.Index, position?.Of));
     }
@@ -42,7 +42,7 @@ public sealed class DescribePositionTests
         var x = Button("x", "Save");
         var cards = Screen(Button("a"), x);
 
-        Assert.Null(Relocate.DescribePosition(x, null, cards, Redactor.None));
+        Assert.Null(Relocate.DescribePosition(x.ToEngine(), null, cards, Redactor.None));
     }
 
     [Fact]
@@ -64,6 +64,6 @@ public sealed class DescribePositionTests
             }
         );
 
-        Assert.Null(Relocate.DescribePosition(d2, "Beta", rows, Redactor.None));
+        Assert.Null(Relocate.DescribePosition(d2.ToEngine(), "Beta", rows, Redactor.None));
     }
 }

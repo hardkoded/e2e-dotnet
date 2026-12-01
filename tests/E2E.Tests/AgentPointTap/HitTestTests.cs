@@ -13,8 +13,8 @@ public sealed class HitTestTests
     public void Resolves_a_point_inside_a_control_to_the_innermost_control()
     {
         var hit = PointTap.HitTest(PointTapScreen.Screen, new Point(50, 30));
-        Assert.Equal("n2", hit.Control?.Ref);
-        Assert.Equal("n2", hit.Under?.Ref);
+        Assert.Equal("n2", hit.Control?.Ref.Id);
+        Assert.Equal("n2", hit.Under?.Ref.Id);
     }
 
     [Fact]
@@ -22,14 +22,14 @@ public sealed class HitTestTests
     {
         var hit = PointTap.HitTest(PointTapScreen.Screen, new Point(640, 120));
         Assert.Null(hit.Control);
-        Assert.Equal("n5", hit.Under?.Ref);
+        Assert.Equal("n5", hit.Under?.Ref.Id);
     }
 
     [Fact]
     public void Skips_hidden_and_disabled_controls()
     {
         Assert.Null(PointTap.HitTest(PointTapScreen.Screen, new Point(250, 30)).Control);
-        Assert.Equal("n1", PointTap.HitTest(PointTapScreen.Screen, new Point(250, 30)).Under?.Ref);
+        Assert.Equal("n1", PointTap.HitTest(PointTapScreen.Screen, new Point(250, 30)).Under?.Ref.Id);
         Assert.Null(PointTap.HitTest(PointTapScreen.Screen, new Point(450, 30)).Control);
     }
 
@@ -39,14 +39,14 @@ public sealed class HitTestTests
     public void Partial_finds_a_control_whose_box_is_in_top_level_viewport_pixels()
     {
         var framed = PointTap.HitTest(PointTapScreen.Screen, new Point(50, 220));
-        Assert.Equal("n6", framed.Control?.Ref);
-        Assert.Equal("n6", framed.Under?.Ref);
+        Assert.Equal("n6", framed.Control?.Ref.Id);
+        Assert.Equal("n6", framed.Under?.Ref.Id);
     }
 
     [Fact]
     public void Treats_the_box_as_half_open_so_adjacent_controls_never_share_an_edge()
     {
         Assert.Null(PointTap.HitTest(PointTapScreen.Screen, new Point(110, 30)).Control);
-        Assert.Equal("n2", PointTap.HitTest(PointTapScreen.Screen, new Point(109, 30)).Control?.Ref);
+        Assert.Equal("n2", PointTap.HitTest(PointTapScreen.Screen, new Point(109, 30)).Control?.Ref.Id);
     }
 }

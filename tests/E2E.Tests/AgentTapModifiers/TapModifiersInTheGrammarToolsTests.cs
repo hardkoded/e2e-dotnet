@@ -249,7 +249,7 @@ public sealed class TapModifiersInTheGrammarToolsTests
                 Modifiers = ["Shift"],
             }
         );
-        recorder.Record("tap", save);
+        recorder.Record("tap", save.ToEngine());
         var store = new FileStepCache(CoreTests.TempCache());
         store.Write(StepCacheHarness.Key, recorder.Finalize(StepCacheHarness.ExampleStep, "/", "/", [], [])!);
 
