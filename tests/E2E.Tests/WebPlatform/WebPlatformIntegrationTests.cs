@@ -372,6 +372,23 @@ public sealed class WebPlatformIntegrationTests
     }
 
     [Fact]
+    public async Task Prints_a_URL_glob_as_written_not_resolved_into_a_URL_nothing_matches()
+    {
+        var error = Assert.IsType<TestException>(
+            await RunAsync(async session =>
+            {
+                await session.App.OpenAsync("/classes");
+                await session.Browser.WaitForURLAsync("**/checkout", TimeSpan.FromMilliseconds(300));
+            })
+        );
+        Assert.Equal("ASSERTION_FAILED", error.Code);
+        Assert.Matches(
+            "^browser\\.waitForURL failed\nexpected: URL \\*\\*/checkout\nobserved: URL http://127\\.0\\.0\\.1:\\d+/classes$",
+            error.Message
+        );
+    }
+
+    [Fact]
     public async Task Prints_a_relative_toHaveURL_expectation_resolved_against_the_app_URL_like_the_observed_one()
     {
         var error = Assert.IsType<TestException>(
