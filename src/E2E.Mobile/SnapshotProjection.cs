@@ -295,7 +295,9 @@ public static partial class SnapshotProjection
             // native control's value is its own.
             var spelled = android || kind != "other" ? null : ReactNativeValue(source.Value);
             var role = EditableRole(
-                spelled?.Role ?? DescribedRole(source, echoedTexts.Contains(position)) ?? RoleOf(kind, android, parent?.Kind),
+                spelled?.Role
+                    ?? DescribedRole(source, echoedTexts.Contains(position))
+                    ?? RoleOf(kind, android, parent?.Kind),
                 source.Editable
             );
             var editable = source.Editable == true || (role is not null && TextInputRoles.Contains(role));
@@ -314,7 +316,8 @@ public static partial class SnapshotProjection
             // An echoing link span takes the disabled state of its `Text`, which React Native sets on the
             // `Text` alone.
             var disabled =
-                source.Enabled == false || (echoes.TryGetValue(position, out var echoedText) && raw[echoedText].Enabled == false);
+                source.Enabled == false
+                || (echoes.TryGetValue(position, out var echoedText) && raw[echoedText].Enabled == false);
             if (disabled)
             {
                 reported["disabled"] = true;
