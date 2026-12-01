@@ -288,7 +288,14 @@ internal static unsafe class Input
             }
         });
 
-    /// <summary>Parses <c>cmd+shift+a</c>: modifiers, then one key. A lone capital letter adds Shift.</summary>
+    /// <summary>
+    /// Whether a combo's key adds Shift: a capital letter does, so it types a capital, but not under Command, Control, or Option, where it
+    /// is its key alone, as on the web: <c>cmd+A</c> is Command-A. Upstream's <c>adds_shift</c>.
+    /// </summary>
+    internal static bool AddsShift(Rune character, ulong flags) =>
+        character.Value is >= 'A' and <= 'Z' && (flags & ShortcutFlags) == 0;
+
+    /// <summary>Parses <c>cmd+shift+a</c>: modifiers, then one key (<see cref="AddsShift"/> says when a capital letter adds Shift).</summary>
     public static Combo ParseCombo(string combo)
     {
         var parts = combo.Split('+');
@@ -311,7 +318,7 @@ internal static unsafe class Input
         if (characters.Count == 1)
         {
             var character = characters[0];
-            if (character.Value is >= 'A' and <= 'Z')
+            if (AddsShift(character, flags))
             {
                 flags |= FlagShift;
             }
@@ -504,8 +511,17 @@ internal static unsafe class Input
     /// checks <paramref name="run"/> and <paramref name="deadline"/>: a cancelled run, or one out of time, sends nothing more, so keys
     /// never keep going after the caller gave up, when another app may have taken the keyboard. <paramref name="still"/> is asked before
     /// each key too: a Return can open another window or app, and the keys after it must not follow the keyboard there.
+    /// <paramref name="finished"/> runs once after the last key, so the caller can wait for the app to take it: a key posted to the app is
+    /// only in its queue, and a read right after typing would miss it.
     /// </summary>
-    public static void TypeText(string text, Route route, TypingRun run, Instant deadline, Action still)
+    public static void TypeText(
+        string text,
+        Route route,
+        TypingRun run,
+        Instant deadline,
+        Action still,
+        Action finished
+    )
     {
         using var source = new EventSource();
 
@@ -577,6 +593,8 @@ internal static unsafe class Input
 
             Thread.Sleep(1);
         }
+
+        finished();
     }
 
     /// <summary>

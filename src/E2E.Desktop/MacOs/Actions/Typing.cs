@@ -83,10 +83,11 @@ internal static partial class Actions
         // Set once a key showed no change in its whole wait: a field that drops or caps characters would spend the wait on every
         // key after it, so the rest get the short one.
         var quiet = false;
-        void Still()
+        // A key posted to the app is in its queue, not yet handled: wait until the element it went to shows it, or focus moved, so a
+        // window the key opened (a handler on the text, a Return) holds the keyboard by the time the next check reads it, and the text
+        // has landed by the time typing answers.
+        void TakenLast()
         {
-            // A key posted to the app is in its queue, not yet handled: wait until the element it went to shows it, or focus moved,
-            // so a window the key opened (a handler on the text, a Return) holds the keyboard by the time the check below reads it.
             var last = sentTo;
             if (last is { } sent)
             {
@@ -114,13 +115,18 @@ internal static partial class Actions
                     Thread.Sleep(KeySettleUnread < remaining ? KeySettleUnread : remaining);
                 }
             }
+        }
+
+        void Still()
+        {
+            TakenLast();
 
             // The element the key will reach, read before the checks below, so nothing reads the app between them and the key: focus
             // that moves while they run is caught by them, not followed. The first key goes only to the field. Past the first key, an
             // unanswered read only shortens the wait for the next key's effect.
-            var target = last is null ? FocusedChecked() : FocusedElement();
+            var target = sentTo is null ? FocusedChecked() : FocusedElement();
             var held = target is null ? (double?)null : Length(target);
-            if (last is null && !Element.Same(target, entry.Element))
+            if (sentTo is null && !Element.Same(target, entry.Element))
             {
                 throw Failure.Refused(
                     Codes.ActionFailed,
@@ -142,7 +148,7 @@ internal static partial class Actions
             var forward = !physical || Frontmost(entry.Pid);
             if (holding && forward)
             {
-                if (last is null)
+                if (sentTo is null)
                 {
                     // The first key goes only to the field, read once more: the reads above wait on the app, and a handler that moved
                     // focus to another field of the window meanwhile would take the key.
@@ -177,6 +183,6 @@ internal static partial class Actions
         }
 
         var current = t_current ?? throw Failure.Refused(Codes.Internal, "type ran outside an action");
-        Input.TypeText(text, route, current.Run, deadline, Still);
+        Input.TypeText(text, route, current.Run, deadline, Still, TakenLast);
     }
 }
