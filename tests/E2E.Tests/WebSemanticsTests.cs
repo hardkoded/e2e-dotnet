@@ -219,7 +219,7 @@ public sealed class WebSemanticsTests
         await using var session = await OpenAsync(site.Url, new WebEngineOptions { Headless = true });
         var nodes = Flatten((await session.ObserveAsync(CancellationToken.None)).Roots).ToList();
         var item = Assert.Single(nodes, node => node.TestId == "item");
-        Assert.Equal("Order $42.00 due", item.OwnText);
+        Assert.Equal("Order $42.00 due", item.Text);
         Assert.Equal("Order $42.00 due", item.Text);
         Assert.DoesNotContain(nodes, node => node.Text == "$42.00");
     }

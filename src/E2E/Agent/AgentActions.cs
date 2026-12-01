@@ -216,7 +216,7 @@ internal static class AgentActions
     // A container's own name or text, when it has one.
     private static string? OwnLabel(SemanticNode node, Redactor redactor)
     {
-        var label = (Read(node.Name ?? node.OwnText ?? node.Text, redactor) ?? "").Trim();
+        var label = (Read(node.Name ?? node.Text, redactor) ?? "").Trim();
         return label.Length == 0 ? null : label;
     }
 

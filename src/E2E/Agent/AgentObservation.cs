@@ -467,7 +467,7 @@ internal static partial class AgentObservation
     }
 
     // The fields of one node, each redacted the way it is shown, linked to the given children. The ref and the closed-set fields are the
-    // engine's own and pass as they are; a field the port reads that upstream has no counterpart for (own text, labels, the whole href) is redacted too.
+    // engine's own and pass as they are.
     private static SemanticNode RedactFields(SemanticNode node, Redactor redactor, IReadOnlyList<SemanticNode> children)
     {
         string? Text(string? value, int? limit = null) => value is null ? null : RedactText(value, redactor, limit);
@@ -483,10 +483,6 @@ internal static partial class AgentObservation
             Role = Text(node.Role),
             Name = Text(node.Name, ObservationLimits.Name),
             Text = Text(node.Text, ObservationLimits.Text),
-            OwnText = Text(node.OwnText, ObservationLimits.Text),
-            InlineNodes = node.InlineNodes.Select(inline => RedactNode(inline, redactor)).ToList(),
-            DomText = Text(node.DomText),
-            Labels = node.Labels?.Select(label => RedactText(label, redactor)).ToList(),
             Value = node.States.Secure ? null : Text(node.Value, ObservationLimits.Text),
             Selection = SnapshotText.Selection(node, redactor),
             TestId = Text(node.TestId),
@@ -495,8 +491,6 @@ internal static partial class AgentObservation
             Level = node.Level,
             States = node.States,
             Attributes = attributes,
-            WholeHref = Text(node.WholeHref),
-            TestIdAttribute = Text(node.TestIdAttribute),
             Frame = node.Frame,
             Rect = node.Rect,
             Origin = node.Origin,

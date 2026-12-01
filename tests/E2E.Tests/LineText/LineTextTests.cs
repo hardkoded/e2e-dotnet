@@ -93,7 +93,7 @@ public sealed class LineTextTests
             <p>extra<wbr>ordinary</p>
             """
         );
-        var texts = nodes.Where(node => node.Role is null or "paragraph").Select(node => node.OwnText ?? node.Text);
+        var texts = nodes.Where(node => node.Role is null or "paragraph").Select(node => node.Text);
         Assert.Equal(
             ["Intro tail", "Block", "one two", "Show per page", "Shown end", "Price today", "extraordinary"],
             texts
@@ -159,8 +159,8 @@ public sealed class LineTextTests
             $"<p>{string.Concat(Enumerable.Repeat("word ", 120))}<strong>Total: $42</strong></p>"
         );
         Assert.Equal(2, nodes.Count);
-        Assert.StartsWith("word word", (nodes[0].OwnText ?? nodes[0].Text));
-        Assert.Equal("Total: $42", (nodes[1].OwnText ?? nodes[1].Text));
+        Assert.StartsWith("word word", nodes[0].Text);
+        Assert.Equal("Total: $42", nodes[1].Text);
     }
 
     /// <summary>
@@ -183,8 +183,8 @@ public sealed class LineTextTests
             .Select(node =>
                 string.Join(
                     ' ',
-                    new[] { node.Role, node.Name is null ? null : $"\"{node.Name}\"", node.OwnText ?? node.Text }.Where(
-                        part => !string.IsNullOrEmpty(part)
+                    new[] { node.Role, node.Name is null ? null : $"\"{node.Name}\"", node.Text }.Where(part =>
+                        !string.IsNullOrEmpty(part)
                     )
                 )
             )

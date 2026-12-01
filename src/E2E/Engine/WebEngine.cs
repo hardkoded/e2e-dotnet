@@ -2044,7 +2044,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         Route = Routes.LocationOf(url),
                         Location = url,
                         Tabs = TabsReport(),
-                        Roots = roots.Select(node => ToNode(node, _testIdAttribute)).ToList(),
+                        Roots = roots.Select(node => ToNode(node, _testIdAttribute, located: false)).ToList(),
                         Truncated = walk.Truncated,
                         ScrollPosition = walk.Scroll,
                         Viewport = walk.Viewport,
@@ -2275,7 +2275,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     }
                 }
 
-                var nodes = reads.Select(raw => ToNode(raw, _testIdAttribute)).ToList();
+                var nodes = reads.Select(raw => ToNode(raw, _testIdAttribute, located: true)).ToList();
                 var candidates = nodes
                     .Select((node, index) => (Node: node, Index: index))
                     .Where(candidate => !(projected.Visible && !LocatorEngine.IsNodeVisible(candidate.Node)))
@@ -2283,18 +2283,20 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
                 // An exact label query matches any of the control's labels as the reader names them, so text a label marks aria-hidden (a
                 // required-field marker) never hides a field, and an aria-label override or a second label does not either.
-                Func<SemanticNode, bool>? predicate = projected switch
+                Func<(SemanticNode Node, int Index), bool>? predicate = projected switch
                 {
-                    { DisplayValue: { } value } => node => value.Match.Matches(node.Value ?? "", value.Exact),
-                    { Name: { } name } => node =>
-                        node.Labels is { } labels && labels.Any(label => name.Match.Matches(label, name.Exact)),
+                    { DisplayValue: { } value } => candidate =>
+                        value.Match.Matches(candidate.Node.Value ?? "", value.Exact),
+                    { Name: { } name } => candidate =>
+                        reads[candidate.Index].Labels is { } labels
+                        && labels.Any(label => name.Match.Matches(label, name.Exact)),
                     _ => null,
                 };
                 var matches = predicate is null
                     ? candidates
                     : await WebLocators
                         .ApplyPostSteps(
-                            candidates.Where(candidate => predicate(candidate.Node)).ToList(),
+                            candidates.Where(candidate => predicate(candidate)).ToList(),
                             projected.Steps,
                             // A filter after a position runs on that one element alone.
                             async (candidate, options) =>
@@ -2328,7 +2330,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         : new LocatorTarget(reads.Count == 1 ? projected.Locator : projected.Locator.Nth(index));
                     var id = _refs.StoreLocated(target);
                     reads[index].Ref = id;
-                    var stored = ToNode(reads[index], _testIdAttribute);
+                    var stored = ToNode(reads[index], _testIdAttribute, located: true);
                     if (handles is null && reads.Count == 1)
                     {
                         _strict.AddOrUpdate(stored, expression);
@@ -6514,22 +6516,35 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 _ => (0, distance),
             };
 
-        private static SemanticNode ToNode(WebNode dto, string testIdAttribute)
+        // The engine's own projection of one read. A node of the observation lists the text it owns, so a container does not repeat its
+        // children's; a node Locate returns keeps the whole text and the whole href, and reports the test-id attribute, which is what
+        // getAttribute reads of it.
+        private static SemanticNode ToNode(WebNode dto, string testIdAttribute, bool located)
         {
+            var attributes = dto.Attributes ?? new Dictionary<string, string>(StringComparer.Ordinal);
+            if (located && (dto.WholeHref is not null || dto.TestId is not null))
+            {
+                attributes = new Dictionary<string, string>(attributes, StringComparer.Ordinal);
+                if (dto.WholeHref is not null)
+                {
+                    attributes["href"] = dto.WholeHref;
+                }
+
+                if (dto.TestId is not null && !attributes.ContainsKey(testIdAttribute))
+                {
+                    attributes[testIdAttribute] = dto.TestId;
+                }
+            }
+
             return new SemanticNode
             {
                 Ref = dto.Ref,
                 Role = dto.Role,
                 Name = dto.Name,
-                Text = dto.Text,
-                InlineNodes = dto.Inline?.Select(inline => ToNode(inline, testIdAttribute)).ToList() ?? [],
-                OwnText = dto.OwnText,
-                DomText = dto.DomText,
-                Labels = dto.Labels,
+                Text = located ? dto.Text : dto.OwnText ?? dto.Text,
                 Value = dto.Secure ? null : dto.Value,
                 Selection = dto.Secure ? null : dto.Selection,
                 TestId = dto.TestId,
-                TestIdAttribute = dto.TestId is null ? null : testIdAttribute,
                 Placeholder = dto.Placeholder,
                 InputPurpose = dto.InputPurpose,
                 Level = dto.Level,
@@ -6551,11 +6566,10 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     Readonly = dto.Readonly,
                     Selected = dto.Selected,
                 },
-                Attributes = dto.Attributes ?? new Dictionary<string, string>(StringComparer.Ordinal),
-                WholeHref = dto.WholeHref,
+                Attributes = attributes,
                 Rect = dto.Rect is { } rect ? new BoundingBox(rect.X, rect.Y, rect.Width, rect.Height) : null,
                 Origin = dto.Origin is { } origin ? new Point(origin.X, origin.Y) : null,
-                Children = dto.Children?.Select(child => ToNode(child, testIdAttribute)).ToList() ?? [],
+                Children = dto.Children?.Select(child => ToNode(child, testIdAttribute, located)).ToList() ?? [],
             };
         }
     }
