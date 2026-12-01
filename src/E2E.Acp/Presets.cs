@@ -250,6 +250,18 @@ internal static class Presets
     /// </summary>
     public static void RegisterSavedCodexLogin(IReadOnlyDictionary<string, string>? env)
     {
+        try
+        {
+            ReadSavedCodexLogin(env);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            // No saved login, or one this version cannot read: the registration runs where a step's own error must survive it.
+        }
+    }
+
+    private static void ReadSavedCodexLogin(IReadOnlyDictionary<string, string>? env)
+    {
         // Where the agent will look, from the environment it starts with: its CODEX_HOME, an empty one being none, else `.codex` in its home.
         string? Given(string name) =>
             env is not null && env.TryGetValue(name, out var value) ? value : Environment.GetEnvironmentVariable(name);
@@ -309,7 +321,7 @@ internal static class Presets
         }
 
         using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        if (stream.Length > MaxSavedLoginBytes)
+        if (!stream.CanSeek || stream.Length > MaxSavedLoginBytes)
         {
             return null;
         }
