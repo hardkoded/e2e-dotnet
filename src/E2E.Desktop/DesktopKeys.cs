@@ -115,17 +115,9 @@ public static partial class DesktopKeys
             );
         }
 
+        // A capital letter under Command, Control, or Option is its key alone, as on the web: ControlOrMeta+A is Select All.
+        // The driver adds Shift only for a capital with no such modifier.
         var modifiers = parsed.Modifiers.Select(ModifierName).ToList();
-        // A capital letter with other modifiers is matched by its key alone, so Shift says it.
-        if (
-            parsed.Character is { } letter
-            && CapitalLetter().IsMatch(letter)
-            && modifiers.Count > 0
-            && !modifiers.Contains("shift")
-        )
-        {
-            modifiers.Add("shift");
-        }
 
         var pressed = name.ToLowerInvariant();
         if (
@@ -146,7 +138,4 @@ public static partial class DesktopKeys
 
     [GeneratedRegex(@"\A[A-Za-z0-9]\z")]
     private static partial Regex AlphanumericKey();
-
-    [GeneratedRegex(@"\A[A-Z]\z")]
-    private static partial Regex CapitalLetter();
 }

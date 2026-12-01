@@ -11,6 +11,9 @@ namespace E2E.Desktop.Tests.MacOsDriver;
 public sealed class InputTests
 {
     private const ulong FlagShift = 0x0002_0000;
+    private const ulong FlagControl = 0x0004_0000;
+    private const ulong FlagAlternate = 0x0008_0000;
+    private const ulong FlagCommand = 0x0010_0000;
 
     private static (ushort, Rune)[] Table(params (ushort, char)[] entries) =>
         [.. entries.Select(entry => (entry.Item1, new Rune(entry.Item2)))];
@@ -82,6 +85,13 @@ public sealed class InputTests
 
         Assert.True(Input.ParseCombo("shift+a").HasShift);
         Assert.Equal(FlagShift, Input.ParseCombo("shift+a").Flags);
+
+        // A lone capital types a capital; under Command, Control, or Option it is its key alone, as on the web.
+        Assert.True(Input.ParseCombo("A").HasShift);
+        Assert.False(Input.AddsShift(new Rune('A'), FlagCommand));
+        Assert.False(Input.AddsShift(new Rune('A'), FlagControl));
+        Assert.False(Input.AddsShift(new Rune('A'), FlagAlternate));
+        Assert.False(Input.AddsShift(new Rune('a'), 0));
     }
 
     [Fact]
@@ -103,15 +113,32 @@ public sealed class InputTests
         var route = Route.Process(-1);
         using var first = Input.TypingRun.Start(null);
         var lost = Assert.Throws<Failure>(() =>
-            Input.TypeText("ab", route, first, later, () =>
-                throw Failure.Refused(Codes.ActionFailed, "lost the keyboard")
+            Input.TypeText(
+                "ab",
+                route,
+                first,
+                later,
+                () => throw Failure.Refused(Codes.ActionFailed, "lost the keyboard"),
+                () => { }
             )
         );
         Assert.Equal(Delivery.NotDelivered, lost.Delivery);
         Input.CancelInput(1_000_041);
         using var run = Input.TypingRun.Start(1_000_041);
-        var cancelled = Assert.Throws<Failure>(() => Input.TypeText("ab", route, run, later, () => { }));
+        var cancelled = Assert.Throws<Failure>(() => Input.TypeText("ab", route, run, later, () => { }, () => { }));
         Assert.Equal(Delivery.NotDelivered, cancelled.Delivery);
+    }
+
+    [MacOnlyFact]
+    public void Calls_finished_once_for_empty_text()
+    {
+        var later = Instant.After(TimeSpan.FromSeconds(60));
+        var finished = 0;
+
+        // No text sends no key, and still answers once the wait for the last one ran.
+        using var run = Input.TypingRun.Start(null);
+        Input.TypeText("", Route.Process(-1), run, later, () => { }, () => finished++);
+        Assert.Equal(1, finished);
     }
 
     [Fact]

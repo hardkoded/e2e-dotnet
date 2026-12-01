@@ -33,10 +33,12 @@ public sealed class ToComboTests
     }
 
     [Fact]
-    public void Keeps_a_capital_letter_capital_with_Shift_beside_other_modifiers()
+    public void Keeps_a_lone_capital_letter_capital_and_reads_one_under_a_modifier_as_its_key_as_the_web_does()
     {
         Assert.Equal("A", DesktopKeys.ToCombo("A"));
-        Assert.Equal("ctrl+shift+A", DesktopKeys.ToCombo("Control+A"));
+        Assert.Equal("shift+A", DesktopKeys.ToCombo("Shift+A"));
+        Assert.Equal("ctrl+A", DesktopKeys.ToCombo("Control+A"));
+        Assert.Equal("cmd+A", DesktopKeys.ToCombo("ControlOrMeta+A"));
     }
 
     [Fact]
