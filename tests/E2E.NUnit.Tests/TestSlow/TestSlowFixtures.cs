@@ -6,6 +6,31 @@ using E2E;
 
 namespace E2E.NUnit.Tests.TestSlow;
 
+/// <summary>Where each fixture's attempts and <c>report.json</c> go, so a test reads the report of the run it started.</summary>
+internal static class TestSlowResults
+{
+    private static readonly string Root = Path.Combine(
+        Path.GetTempPath(),
+        "e2e-test-slow-" + Guid.NewGuid().ToString("N")
+    );
+
+    /// <summary>The <c>results</c> directory of the run of <paramref name="fixture"/>; <c>report.json</c> is its sibling.</summary>
+    public static string Of(Type fixture) => Path.Combine(Root, fixture.Name, "results");
+
+    public static string ReportOf(Type fixture) => Path.Combine(Path.GetDirectoryName(Of(fixture))!, "report.json");
+
+    /// <summary>A marker file of the run of <paramref name="fixture"/>: what upstream's fixtures write to tell a retry from the first attempt.</summary>
+    public static string MarkerOf(Type fixture, string name) => Path.Combine(Root, fixture.Name, name);
+
+    public static void Clear()
+    {
+        if (Directory.Exists(Root))
+        {
+            Directory.Delete(Root, recursive: true);
+        }
+    }
+}
+
 /// <summary>
 /// A base for the fixtures of <c>test-slow.test.ts</c>: explicit, so a normal run never starts them. The port's clock starts before the engine launches,
 /// so every timeout is longer than upstream's (4 s for 300 ms), and each body sleeps past it.
@@ -22,7 +47,7 @@ public abstract class TestSlowFixtureBase : E2ETest
 
     protected override string? BaseUrl => E2E.Playground.Testbed.Url;
 
-    protected override string? ResultsDirectory => Path.Combine(Path.GetTempPath(), "e2e-test-slow", GetType().Name);
+    protected override string? ResultsDirectory => TestSlowResults.Of(GetType());
 
     protected override TimeSpan TestTimeout => TimeSpan.FromSeconds(4);
 
@@ -126,4 +151,42 @@ public sealed class SlowFromAfterEachAfterBodyFixture : TestSlowFixtureBase
 
     [Test]
     public void Slow_is_refused_too() => Slow();
+}
+
+/// <summary>The retry tests of <c>test-slow.test.ts</c>. <c>[Retry(1)]</c> is NUnit's retry policy, standing for upstream's <c>retries: 1</c>.</summary>
+[Explicit("Run by TestSlowTests")]
+public sealed class SlowRetriesFixture : TestSlowFixtureBase
+{
+    [Test]
+    [Retry(2)]
+    public async Task Slow_slows_a_retry_again()
+    {
+        Slow();
+        var marker = TestSlowResults.MarkerOf(GetType(), "slowed-retry.marker");
+        if (!File.Exists(marker))
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(marker)!);
+            File.WriteAllText(marker, "");
+            Assert.Fail("first attempt fails");
+        }
+
+        // Past the 4 s option, inside the retry's own tripled 12 s.
+        await SleepThenCallAsync(6);
+    }
+
+    [Test]
+    [Retry(2)]
+    public async Task Slow_starts_a_retry_from_its_own_timeout()
+    {
+        var marker = TestSlowResults.MarkerOf(GetType(), "retried.marker");
+        if (!File.Exists(marker))
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(marker)!);
+            File.WriteAllText(marker, "");
+            Slow();
+            Assert.Fail("first attempt fails");
+        }
+
+        await SleepThenCallAsync(14);
+    }
 }
