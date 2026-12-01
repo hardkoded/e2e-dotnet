@@ -189,6 +189,11 @@ public sealed class ControlsWindowTests : TestbedTest
         // A tab list selects by label too, and checks the tab shows it is selected.
         await Screen.GetByRole("tablist").SelectOptionAsync("First");
         await Expect.That(first).ToBeSelectedAsync();
+        // Its options are its tabs alone: the first tab's page holds a radio button "Third" and a text "Second".
+        var missing = await RefusedAsync(() => Screen.GetByRole("tablist").SelectOptionAsync("Third"));
+        Assert.That(missing.ToString(), Does.Match("no option \"Third\""));
+        await Screen.GetByRole("tablist").SelectOptionAsync("Second");
+        await Expect.That(second).ToBeSelectedAsync();
     }
 
     [Test]
