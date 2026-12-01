@@ -88,7 +88,7 @@ public sealed class EngineErrorTests
         {
             await session.OpenAsync(site.Url, CancellationToken.None);
             var observation = await session.ObserveAsync(CancellationToken.None);
-            var button = Flatten(observation.Roots).First(node => node.Role == "button");
+            var button = Flatten(observation.Roots.Select(SemanticNode.Of)).First(node => node.Role == "button");
 
             var blocked = await Assert.ThrowsAsync<EngineException>(() =>
                 session.PerformAsync(button, new LocatorAction.Tap(), CancellationToken.None)

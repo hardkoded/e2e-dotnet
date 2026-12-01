@@ -17,7 +17,11 @@ internal static class ScreenFixture
 
     public static Screen Create(params SemanticNode[] nodes)
     {
-        var observation = new Observation { Route = "/", Roots = nodes };
+        var observation = new Observation
+        {
+            Route = "/",
+            Roots = [.. (nodes).Select(n => EngineHandleAdapter.ToNode(n))],
+        };
         return new Screen(
             _ => Task.FromResult(observation),
             (_, _, _) => Task.CompletedTask,

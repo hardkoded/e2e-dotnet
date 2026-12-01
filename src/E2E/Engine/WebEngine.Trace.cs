@@ -57,7 +57,9 @@ public sealed partial class WebEngine
             {
                 Route = Routes.LocationOf(url),
                 Location = url,
-                Roots = roots.Select(node => ToNode(node, _testIdAttribute, located: false)).ToList(),
+                Roots = roots
+                    .Select(node => EngineHandleAdapter.ToNode(ToNode(node, _testIdAttribute, located: false)))
+                    .ToList(),
                 Truncated = walk.Truncated,
                 ScrollPosition = walk.Scroll,
                 Viewport = walk.Viewport,

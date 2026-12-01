@@ -170,7 +170,8 @@ public sealed class LocatorActionOptionsTapCountTests
             new global::E2E.LocatorEngine(
                 new global::E2E.LocatorEngineOptions
                 {
-                    Observe = _ => Task.FromResult(new Observation { Route = "/", Roots = [box] }),
+                    Observe = _ =>
+                        Task.FromResult(new Observation { Route = "/", Roots = [EngineHandleAdapter.ToNode(box)] }),
                     Perform = (_, action, _, _) =>
                     {
                         received.Add(action);

@@ -159,7 +159,18 @@ public sealed class LocatorWaitForStatesTests
         var clock = Stopwatch.StartNew();
         var screen = new Screen(
             _ =>
-                Task.FromResult(new Observation { Route = "/", Roots = clock.Elapsed < ChangeAfter ? initial : later }),
+                Task.FromResult(
+                    new Observation
+                    {
+                        Route = "/",
+                        Roots =
+                        [
+                            .. (clock.Elapsed < ChangeAfter ? initial : later).Select(n =>
+                                EngineHandleAdapter.ToNode(n)
+                            ),
+                        ],
+                    }
+                ),
             (_, _, _) => Task.CompletedTask,
             () => CancellationToken.None,
             verified ?? (() => { }),

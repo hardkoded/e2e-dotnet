@@ -185,7 +185,7 @@ public sealed class WebEngineLifecycleTests
         {
             await session.App.OpenAsync("/");
             var observed = WebSemanticsTests
-                .Flatten((await session.Screen.ObserveAsync(CancellationToken.None)).Roots)
+                .Flatten((await session.Screen.ObserveAsync(CancellationToken.None)).Roots.Select(SemanticNode.Of))
                 .ToList();
             var go = observed.Single(node => node.Name == "Go");
             var stop = observed.Single(node => node.Name == "Stop");
@@ -272,7 +272,7 @@ public sealed class WebEngineLifecycleTests
                         TimeSpan.FromSeconds(10),
                         CancellationToken.None
                     )
-                ).Roots
+                ).Roots.Select(SemanticNode.Of)
             )
             .ToList();
         var textbox = observed.First(node => node.Role == "textbox" && node.Name == "First");
@@ -390,7 +390,9 @@ public sealed class WebEngineLifecycleTests
 
         await using var second = await StartWithArtifactsAsync(engine, site.Url, dir.Path);
         await second.OpenAsync(site.Url + "login", CancellationToken.None);
-        var nodes = WebSemanticsTests.Flatten((await second.ObserveAsync(CancellationToken.None)).Roots).ToList();
+        var nodes = WebSemanticsTests
+            .Flatten((await second.ObserveAsync(CancellationToken.None)).Roots.Select(SemanticNode.Of))
+            .ToList();
         var user = nodes.First(node => node.Role == "textbox" && node.Name == "User");
         var password = nodes.First(node => node.States.Secure);
         Assert.NotNull(user.Rect);
@@ -557,7 +559,7 @@ public sealed class WebEngineLifecycleTests
 
     private static async Task<string?> HeadingAsync(IEngineSession session) =>
         WebSemanticsTests
-            .Flatten((await session.ObserveAsync(CancellationToken.None)).Roots)
+            .Flatten((await session.ObserveAsync(CancellationToken.None)).Roots.Select(SemanticNode.Of))
             .First(node => node.Role == "heading")
             .Name;
 }

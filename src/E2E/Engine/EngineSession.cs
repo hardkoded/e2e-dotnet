@@ -167,7 +167,7 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
 
         var secure = Math.Max(
             observation.SecureNodeCount ?? 0,
-            LocatorResolver.Walk(observation.Roots).Count(node => node.States.Secure)
+            LocatorResolver.Walk(observation.Roots).Count(node => node.States?.Secure == true)
         );
         var masked = shot?.MaskedRegionCount ?? observation.MaskedRegionCount ?? 0;
         return Secrecy.PixelsProvenMasked(new ObservationRedaction(secure, masked))

@@ -82,23 +82,25 @@ internal sealed class EvidenceEngine(params string[] buttons) : IEngine
                 Route = Route,
                 Roots =
                 [
-                    new SemanticNode
-                    {
-                        Ref = "root",
-                        Role = "document",
-                        Children =
-                        [
-                            .. engine._buttons.Select(
-                                (name, index) =>
-                                    new SemanticNode
-                                    {
-                                        Ref = "b" + index,
-                                        Role = "button",
-                                        Name = name,
-                                    }
-                            ),
-                        ],
-                    },
+                    EngineHandleAdapter.ToNode(
+                        new SemanticNode
+                        {
+                            Ref = "root",
+                            Role = "document",
+                            Children =
+                            [
+                                .. engine._buttons.Select(
+                                    (name, index) =>
+                                        new SemanticNode
+                                        {
+                                            Ref = "b" + index,
+                                            Role = "button",
+                                            Name = name,
+                                        }
+                                ),
+                            ],
+                        }
+                    ),
                 ],
             };
         }

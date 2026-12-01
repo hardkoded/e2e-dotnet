@@ -189,7 +189,7 @@ internal static class FallbackFixtures
         {
             Route = route,
             Location = location,
-            Roots = nodes,
+            Roots = [.. (nodes).Select(n => EngineHandleAdapter.ToNode(n))],
             Viewport = Viewport,
             Pixels = pixels,
         };

@@ -25,7 +25,11 @@ public sealed class DisambiguatingAttributesTests
     ) =>
         SnapshotText
             .Render(
-                new Observation { Route = "/", Roots = [new SemanticNode { Ref = "n1", Children = nodes.ToList() }] },
+                new Observation
+                {
+                    Route = "/",
+                    Roots = [EngineHandleAdapter.ToNode(new SemanticNode { Ref = "n1", Children = nodes.ToList() })],
+                },
                 redactor ?? Redactor.None,
                 appOrigin
             )

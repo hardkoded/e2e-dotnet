@@ -117,11 +117,7 @@ public static class EngineHandleAdapter
     /// <summary>Maps an observation to the snapshot an engine hands the session: the roots under one root node, every ref minted from the engine's.</summary>
     internal static EngineSnapshot ToSnapshot(Observation observation, Func<SemanticNode, string> keep)
     {
-        var children = new List<EngineNode>();
-        foreach (var root in observation.Roots)
-        {
-            children.Add(ToNode(root, keep));
-        }
+        var children = observation.Roots.Select(root => Rekey(root, keep).Node).ToArray();
 
         var rootNode = observation.TreeUnavailable
             ? new EngineNode(new NodeRef(RootId, ""), Children: children)
@@ -148,6 +144,26 @@ public static class EngineHandleAdapter
                 : null,
         };
     }
+
+    // Mints every ref of a tree from the engine's: the ref a caller holds is the one the adapter kept. Each node converts to its
+    // SemanticNode once, over its children's, which are what the session is handed back for that ref.
+    private static (EngineNode Node, SemanticNode Semantic) Rekey(EngineNode node, Func<SemanticNode, string> keep)
+    {
+        var children = (node.Children ?? []).Select(child => Rekey(child, keep)).ToArray();
+        var semantic = SemanticNode.Of(node, [.. children.Select(child => child.Semantic)]);
+        var id = keep(semantic);
+        return (
+            node with
+            {
+                Ref = new NodeRef(id, ""),
+                Children = node.Children is null ? null : [.. children.Select(child => child.Node)],
+            },
+            semantic
+        );
+    }
+
+    /// <summary>Maps a tree an engine built as <see cref="SemanticNode"/>s, every ref kept as the engine minted it.</summary>
+    internal static EngineNode ToNode(SemanticNode node) => ToNode(node, found => found.Ref);
 
     /// <summary>Maps one node: states become nullable flags, the ref is minted from the engine's.</summary>
     internal static EngineNode ToNode(SemanticNode node, Func<SemanticNode, string> keep)

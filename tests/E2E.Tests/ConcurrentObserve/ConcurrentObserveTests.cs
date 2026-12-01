@@ -33,8 +33,10 @@ public sealed class ConcurrentObserveTests
             session.ObserveAsync(CancellationToken.None)
         );
 
-        Assert.All(observed, observation => Assert.Contains(Flatten(observation.Roots), node => node.Role == "button"));
-        var button = Flatten(observed[1].Roots).First(node => node.Role == "button");
+        Assert.All(observed, observation =>
+            Assert.Contains(Flatten(observation.Roots.Select(SemanticNode.Of)), node => node.Role == "button")
+        );
+        var button = Flatten(observed[1].Roots.Select(SemanticNode.Of)).First(node => node.Role == "button");
         await session.PerformAsync(button, new LocatorAction.Tap(), CancellationToken.None);
         Assert.Equal("yes", await page.EvaluateAsync<string>("() => document.body.dataset.clicked"));
     }

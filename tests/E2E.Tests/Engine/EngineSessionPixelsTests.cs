@@ -59,13 +59,14 @@ public sealed class EngineSessionPixelsTests
         );
     }
 
-    private static Observation Screen(params SemanticNode[] nodes) => new() { Route = "/", Roots = nodes };
+    private static Observation Screen(params SemanticNode[] nodes) =>
+        new() { Route = "/", Roots = [.. (nodes).Select(n => EngineHandleAdapter.ToNode(n))] };
 
     private static Observation WithPixels(int? masked, params SemanticNode[] nodes) =>
         new()
         {
             Route = "/",
-            Roots = nodes,
+            Roots = [.. (nodes).Select(n => EngineHandleAdapter.ToNode(n))],
             Pixels = new EngineScreenshot(ScreenshotShot(), 1, masked),
         };
 
@@ -101,7 +102,7 @@ public sealed class EngineSessionPixelsTests
             new Observation
             {
                 Route = "/",
-                Roots = [Password],
+                Roots = [EngineHandleAdapter.ToNode(Password)],
                 MaskedRegionCount = 0,
             },
             Asked

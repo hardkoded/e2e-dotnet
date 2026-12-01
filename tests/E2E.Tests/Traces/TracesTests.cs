@@ -476,23 +476,25 @@ public sealed class TracesTests : IDisposable
                 Route = "/",
                 Roots =
                 [
-                    new SemanticNode
-                    {
-                        Ref = "root",
-                        Role = "document",
-                        Children =
-                        [
-                            .. names.Select(
-                                (name, index) =>
-                                    new SemanticNode
-                                    {
-                                        Ref = $"{(name == "Submit" ? "submit" : mint + "-" + index)}",
-                                        Role = "button",
-                                        Name = name,
-                                    }
-                            ),
-                        ],
-                    },
+                    EngineHandleAdapter.ToNode(
+                        new SemanticNode
+                        {
+                            Ref = "root",
+                            Role = "document",
+                            Children =
+                            [
+                                .. names.Select(
+                                    (name, index) =>
+                                        new SemanticNode
+                                        {
+                                            Ref = $"{(name == "Submit" ? "submit" : mint + "-" + index)}",
+                                            Role = "button",
+                                            Name = name,
+                                        }
+                                ),
+                            ],
+                        }
+                    ),
                 ],
             };
     }

@@ -42,7 +42,7 @@ internal sealed class ListedNodesOnlyEngine(string actionKind, SemanticNode[] ro
                 new Observation
                 {
                     Route = Route,
-                    Roots = roots,
+                    Roots = [.. (roots).Select(n => EngineHandleAdapter.ToNode(n))],
                     Viewport = new TraceViewport(1280, 720),
                 }
             );

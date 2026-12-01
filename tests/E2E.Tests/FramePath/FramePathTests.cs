@@ -42,7 +42,7 @@ public sealed class FramePathTests : IAsyncLifetime
     public async Task Every_node_of_a_nested_document_carries_the_iframe_selectors_enclosing_it_outermost_first()
     {
         var observation = await _session.ObserveAsync(CancellationToken.None);
-        var nodes = Flatten(observation.Roots).ToList();
+        var nodes = Flatten(observation.Roots.Select(SemanticNode.Of)).ToList();
 
         var inside = nodes.Single(node => node.Role == "button" && node.Name == "Inside");
         Assert.Equal(["[name=\"ad-slot\"]"], inside.FramePath);
@@ -58,7 +58,8 @@ public sealed class FramePathTests : IAsyncLifetime
     public async Task The_main_document_carries_no_frame_path()
     {
         var observation = await _session.ObserveAsync(CancellationToken.None);
-        var top = Flatten(observation.Roots).Single(node => node.Role == "button" && node.Name == "Top");
+        var top = Flatten(observation.Roots.Select(SemanticNode.Of))
+            .Single(node => node.Role == "button" && node.Name == "Top");
 
         Assert.Null(top.FramePath);
     }

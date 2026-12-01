@@ -36,7 +36,7 @@ public sealed partial class WindowSession
     {
         ArgumentNullException.ThrowIfNull(expression);
         var observation = await ObserveAsync(null, timeout, cancellationToken).ConfigureAwait(false);
-        return ExpressionResolution.ResolveExpression(expression, observation.Roots);
+        return ExpressionResolution.ResolveExpression(expression, [.. observation.Roots.Select(SemanticNode.Of)]);
     }
 
     /// <summary>
@@ -137,7 +137,7 @@ public sealed partial class WindowSession
             Route = Route,
             Pixels = pixels,
             MaskedRegionCount = maskedRegionCount,
-            Roots = [UiaProjection.ScreenRoot(roots, viewport)],
+            Roots = [EngineHandleAdapter.ToNode(UiaProjection.ScreenRoot(roots, viewport))],
             Viewport =
                 viewport.Width >= 0.5 && viewport.Height >= 0.5
                     ? new TraceViewport((int)Math.Round(viewport.Width), (int)Math.Round(viewport.Height))

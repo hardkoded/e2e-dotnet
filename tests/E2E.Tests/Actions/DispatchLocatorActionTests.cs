@@ -260,6 +260,6 @@ public sealed class DispatchLocatorActionTests
     private static async Task<SemanticNode> FindByNameAsync(IEngineSession session, string name)
     {
         var observation = await session.ObserveAsync(CancellationToken.None);
-        return Flatten(observation.Roots).First(node => node.Name == name);
+        return Flatten(observation.Roots.Select(SemanticNode.Of)).First(node => node.Name == name);
     }
 }

@@ -127,12 +127,14 @@ internal sealed class HostFakeEngine : IEngine
                     Route = "/",
                     Roots =
                     [
-                        new SemanticNode
-                        {
-                            Ref = "submit",
-                            Role = "button",
-                            Name = "Submit",
-                        },
+                        EngineHandleAdapter.ToNode(
+                            new SemanticNode
+                            {
+                                Ref = "submit",
+                                Role = "button",
+                                Name = "Submit",
+                            }
+                        ),
                     ],
                 }
             );

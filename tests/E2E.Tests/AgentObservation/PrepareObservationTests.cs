@@ -63,7 +63,9 @@ public sealed class PrepareObservationTests
             Assert.Throws<TestException>(() => Prepare(unavailable)).Message,
             StringComparison.Ordinal
         );
-        var empty = Prepare(new Observation { Route = "/", Roots = [new SemanticNode { Ref = "root" }] });
+        var empty = Prepare(
+            new Observation { Route = "/", Roots = [EngineHandleAdapter.ToNode(new SemanticNode { Ref = "root" })] }
+        );
         Assert.Equal(PreparedKind.Semantic, empty.Kind);
         Assert.DoesNotContain("unavailable", empty.Text, StringComparison.Ordinal);
     }
@@ -108,7 +110,7 @@ public sealed class PrepareObservationTests
             new Observation
             {
                 Route = "/",
-                Roots = [tree],
+                Roots = [EngineHandleAdapter.ToNode(tree)],
                 Truncated = true,
             }
         );
@@ -144,7 +146,10 @@ public sealed class PrepareObservationTests
             Role = "document",
             Children = children,
         };
-        var prepared = Prepare(new Observation { Route = "/", Roots = [tree] }, maxBytes: 256);
+        var prepared = Prepare(
+            new Observation { Route = "/", Roots = [EngineHandleAdapter.ToNode(tree)] },
+            maxBytes: 256
+        );
         Assert.Equal(PreparedKind.Semantic, prepared.Kind);
         Assert.True(prepared.Truncated);
         Assert.StartsWith("#n1 document", prepared.Text, StringComparison.Ordinal);
@@ -174,7 +179,7 @@ public sealed class PrepareObservationTests
             new Observation
             {
                 Route = "/",
-                Roots = [tree],
+                Roots = [EngineHandleAdapter.ToNode(tree)],
                 Truncated = true,
             },
             maxBytes: 256
@@ -207,14 +212,14 @@ public sealed class PrepareObservationTests
                 },
             ],
         };
-        var prepared = Prepare(new Observation { Route = "/", Roots = [tree] });
+        var prepared = Prepare(new Observation { Route = "/", Roots = [EngineHandleAdapter.ToNode(tree)] });
         var after = Redactor.For([Secret.Create("token", "tok_9f8e7d6c5b4a3210")]);
         var again = global::E2E.AgentObservation.RedactNodesAgain(prepared.Nodes, after);
         Assert.DoesNotContain("tok_9f8e7d6c5b4a3210", Json(again.Values), StringComparison.Ordinal);
         Assert.Equal("<secret:token>", again["n2"].Name);
         Assert.Equal("<secret:token>", again["n2"].Children!.Single().Text);
         Assert.Same(again["n3"], again["n2"].Children!.Single());
-        Assert.Empty(again["n3"].Children!);
+        Assert.Empty(again["n3"].Children ?? []);
     }
 
     [Fact]
@@ -224,7 +229,7 @@ public sealed class PrepareObservationTests
             new Observation
             {
                 Route = "/",
-                Roots = [new SemanticNode { Ref = "root" }],
+                Roots = [EngineHandleAdapter.ToNode(new SemanticNode { Ref = "root" })],
                 Pixels = Shot(maskedRegionCount: 2),
             },
             pixelsAllowed: true
@@ -249,7 +254,7 @@ public sealed class PrepareObservationTests
         var withheld = new Observation
         {
             Route = "/",
-            Roots = [new SemanticNode { Ref = "root" }],
+            Roots = [EngineHandleAdapter.ToNode(new SemanticNode { Ref = "root" })],
             PixelsWithheld = PixelsWithheld.MaskingUnproven,
         };
         var prepared = Prepare(withheld);
@@ -258,7 +263,9 @@ public sealed class PrepareObservationTests
         Assert.Equal(VisionDegradation.MaskingUnproven, prepared.PixelsWithheld);
         Assert.Equal("#root text", prepared.Text);
         Assert.Equal(VisionDegradation.MaskingUnproven, global::E2E.AgentObservation.PixelsForModel(prepared).Withheld);
-        var untaken = Prepare(new Observation { Route = "/", Roots = [new SemanticNode { Ref = "root" }] });
+        var untaken = Prepare(
+            new Observation { Route = "/", Roots = [EngineHandleAdapter.ToNode(new SemanticNode { Ref = "root" })] }
+        );
         Assert.Equal(
             VisionDegradation.UnsupportedCapability,
             global::E2E.AgentObservation.PixelsForModel(untaken).Withheld
@@ -293,7 +300,10 @@ public sealed class PrepareObservationTests
                 },
             ],
         };
-        var text = SnapshotText.Render(new Observation { Route = "/", Roots = [tree] }, Redactor.None);
+        var text = SnapshotText.Render(
+            new Observation { Route = "/", Roots = [EngineHandleAdapter.ToNode(tree)] },
+            Redactor.None
+        );
         Assert.Equal(
             ["#n1 document \"Home\"", " #n2 heading \"Welcome\"", " #n3 button \"Buy\" [disabled]"],
             text.Split('\n')
@@ -319,7 +329,10 @@ public sealed class PrepareObservationTests
                 },
             ],
         };
-        var text = SnapshotText.Render(new Observation { Route = "/", Roots = [tree] }, Redactor.None);
+        var text = SnapshotText.Render(
+            new Observation { Route = "/", Roots = [EngineHandleAdapter.ToNode(tree)] },
+            Redactor.None
+        );
         Assert.Contains(" secure", text, StringComparison.Ordinal);
         Assert.Contains("purpose=password", text, StringComparison.Ordinal);
         Assert.DoesNotContain("should-not-appear", text, StringComparison.Ordinal);
@@ -349,7 +362,7 @@ public sealed class PrepareObservationTests
             ],
         };
         var text = SnapshotText.Render(
-            new Observation { Route = "/reset?token=hunter2", Roots = [tree] },
+            new Observation { Route = "/reset?token=hunter2", Roots = [EngineHandleAdapter.ToNode(tree)] },
             Redactor.For([Secret.Create("member", "hunter2")])
         );
         Assert.DoesNotContain("hunter2", text, StringComparison.Ordinal);
@@ -365,12 +378,14 @@ public sealed class PrepareObservationTests
                 Route = "/",
                 Roots =
                 [
-                    new SemanticNode
-                    {
-                        Ref = "n1",
-                        Role = "status",
-                        Text = "line\u0007one\n   two  ",
-                    },
+                    EngineHandleAdapter.ToNode(
+                        new SemanticNode
+                        {
+                            Ref = "n1",
+                            Role = "status",
+                            Text = "line\u0007one\n   two  ",
+                        }
+                    ),
                 ],
             },
             Redactor.None
@@ -387,7 +402,7 @@ public sealed class PrepareObservationTests
                 {
                     Route = "/",
                     Location = location,
-                    Roots = [new SemanticNode { Ref = "root" }],
+                    Roots = [EngineHandleAdapter.ToNode(new SemanticNode { Ref = "root" })],
                 },
                 pixelsAllowed: true
             ).Path;
@@ -402,7 +417,11 @@ public sealed class PrepareObservationTests
     {
         var redactor = Redactor.For([Secret.Create("token", "hunter2")]);
         var routed = Prepare(
-            new Observation { Route = "/reset?token=hunter2", Roots = [new SemanticNode { Ref = "root" }] },
+            new Observation
+            {
+                Route = "/reset?token=hunter2",
+                Roots = [EngineHandleAdapter.ToNode(new SemanticNode { Ref = "root" })],
+            },
             redactor
         );
         Assert.Null(routed.Location);
@@ -412,7 +431,7 @@ public sealed class PrepareObservationTests
             {
                 Route = "/",
                 Location = "https://app.test/reset?token=hunter2#hunter2",
-                Roots = [new SemanticNode { Ref = "root" }],
+                Roots = [EngineHandleAdapter.ToNode(new SemanticNode { Ref = "root" })],
             },
             redactor
         );
@@ -439,7 +458,7 @@ public sealed class PrepareObservationTests
             ],
         };
         var redactor = Redactor.For([Secret.Create("phrase", "correct horse battery staple")]);
-        var prepared = Prepare(new Observation { Route = "/", Roots = [tree] }, redactor);
+        var prepared = Prepare(new Observation { Route = "/", Roots = [EngineHandleAdapter.ToNode(tree)] }, redactor);
         Assert.Equal("say <secret:phrase> now", prepared.Nodes["n2"].Name);
         Assert.Equal("<secret:phrase>", prepared.Nodes["n2"].TestId);
         // The anchors read the redacted nodes, as upstream's describeDelta reads the node index.
@@ -527,7 +546,11 @@ public sealed class PrepareObservationTests
                 },
             ],
         };
-        var prepared = Prepare(new Observation { Route = "/", Roots = [tree] }, redactor, 16_384);
+        var prepared = Prepare(
+            new Observation { Route = "/", Roots = [EngineHandleAdapter.ToNode(tree)] },
+            redactor,
+            16_384
+        );
         var text = prepared.Text;
         var projected = global::E2E.AgentObservation.ProjectTree(prepared.Tree, redactor, null).Single().Children;
 
@@ -627,7 +650,11 @@ public sealed class PrepareObservationTests
                 },
             ],
         };
-        var prepared = Prepare(new Observation { Route = "/", Roots = [tree] }, redactor, 16_384);
+        var prepared = Prepare(
+            new Observation { Route = "/", Roots = [EngineHandleAdapter.ToNode(tree)] },
+            redactor,
+            16_384
+        );
         var projected = global::E2E.AgentObservation.ProjectTree(
             [.. tree.Children.Select(node => node.ToEngine())],
             redactor,

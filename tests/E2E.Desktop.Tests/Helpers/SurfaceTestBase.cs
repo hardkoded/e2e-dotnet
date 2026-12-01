@@ -272,15 +272,15 @@ public abstract class SurfaceTestBase : IAsyncLifetime
         launch ??= new LaunchOptions();
         var (surface, fake) = await Initialized(fakeDriver, launch);
         await surface.RestartAsync(Operation(timeoutMs: launch.OpenTimeoutMs));
-        List<SemanticNode> nodes = [];
+        List<EngineNode> nodes = [];
         if (launch.Observe)
         {
             var observed = await surface.ObserveAsync(Operation(), null);
-            nodes = [observed.Roots[0], .. observed.Roots[0].Children];
+            nodes = [observed.Roots[0], .. observed.Roots[0].Children!];
         }
 
         string ByTestId(string value) =>
-            nodes.FirstOrDefault(candidate => candidate.TestId == value)?.Ref
+            nodes.FirstOrDefault(candidate => candidate.TestId == value)?.Ref.Id
             ?? throw new InvalidOperationException($"no node {value}");
         return (surface, fake, ByTestId);
     }

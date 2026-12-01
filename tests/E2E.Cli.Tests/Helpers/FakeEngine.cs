@@ -187,20 +187,22 @@ internal sealed class FakeEngine : IEngine
                         Route = Route,
                         Roots =
                         [
-                            new SemanticNode
-                            {
-                                Ref = "k-0",
-                                Role = "root",
-                                Children =
-                                [
-                                    new SemanticNode
-                                    {
-                                        Ref = "k-1",
-                                        Role = "button",
-                                        Name = engine.ButtonName ?? "Greet",
-                                    },
-                                ],
-                            },
+                            EngineHandleAdapter.ToNode(
+                                new SemanticNode
+                                {
+                                    Ref = "k-0",
+                                    Role = "root",
+                                    Children =
+                                    [
+                                        new SemanticNode
+                                        {
+                                            Ref = "k-1",
+                                            Role = "button",
+                                            Name = engine.ButtonName ?? "Greet",
+                                        },
+                                    ],
+                                }
+                            ),
                         ],
                     }
                 );
@@ -212,26 +214,28 @@ internal sealed class FakeEngine : IEngine
                     Route = Route,
                     Roots =
                     [
-                        new SemanticNode
-                        {
-                            Ref = "k-0",
-                            Role = "root",
-                            Children =
-                            [
-                                new SemanticNode
-                                {
-                                    Ref = "k-1",
-                                    Role = "button",
-                                    Name = engine.ButtonName ?? "Submit",
-                                },
-                                new SemanticNode
-                                {
-                                    Ref = "k-2",
-                                    Role = "textbox",
-                                    Name = "Table",
-                                },
-                            ],
-                        },
+                        EngineHandleAdapter.ToNode(
+                            new SemanticNode
+                            {
+                                Ref = "k-0",
+                                Role = "root",
+                                Children =
+                                [
+                                    new SemanticNode
+                                    {
+                                        Ref = "k-1",
+                                        Role = "button",
+                                        Name = engine.ButtonName ?? "Submit",
+                                    },
+                                    new SemanticNode
+                                    {
+                                        Ref = "k-2",
+                                        Role = "textbox",
+                                        Name = "Table",
+                                    },
+                                ],
+                            }
+                        ),
                     ],
                 }
             );
@@ -252,7 +256,7 @@ internal sealed class FakeEngine : IEngine
         ) =>
             ExpressionResolution.ResolveExpression(
                 expression,
-                (await ObserveAsync(cancellationToken).ConfigureAwait(false)).Roots
+                [.. (await ObserveAsync(cancellationToken).ConfigureAwait(false)).Roots.Select(SemanticNode.Of)]
             );
 
         public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)

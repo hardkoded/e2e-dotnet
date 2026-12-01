@@ -447,7 +447,11 @@ public sealed class PollConditionTests
     private Screen Over(Func<CancellationToken, Task<SemanticNode[]>> read)
     {
         return new Screen(
-            async token => new Observation { Route = "/", Roots = await read(token) },
+            async token => new Observation
+            {
+                Route = "/",
+                Roots = [.. (await read(token)).Select(n => EngineHandleAdapter.ToNode(n))],
+            },
             (_, _, _) => Task.CompletedTask,
             () => CancellationToken.None,
             () => { },

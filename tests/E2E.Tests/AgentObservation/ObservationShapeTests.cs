@@ -19,12 +19,14 @@ public sealed class ObservationShapeTests
                 Route = "/",
                 Roots =
                 [
-                    new SemanticNode
-                    {
-                        Ref = "e1",
-                        Role = "document",
-                        Name = "Map",
-                    },
+                    EngineHandleAdapter.ToNode(
+                        new SemanticNode
+                        {
+                            Ref = "e1",
+                            Role = "document",
+                            Name = "Map",
+                        }
+                    ),
                 ],
                 Pixels = new EngineScreenshot(data, 1, 0),
             }
@@ -39,12 +41,14 @@ public sealed class ObservationShapeTests
                 Route = "/",
                 Roots =
                 [
-                    new SemanticNode
-                    {
-                        Ref = "e1",
-                        Role = "document",
-                        Name = "Map",
-                    },
+                    EngineHandleAdapter.ToNode(
+                        new SemanticNode
+                        {
+                            Ref = "e1",
+                            Role = "document",
+                            Name = "Map",
+                        }
+                    ),
                 ],
             }
         );

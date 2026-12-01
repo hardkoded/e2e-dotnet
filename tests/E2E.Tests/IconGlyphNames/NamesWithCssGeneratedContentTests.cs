@@ -44,7 +44,7 @@ public sealed class NamesWithCssGeneratedContentTests
         await using var engine = await WebSemanticsTests.OpenAsync(site.Url, new WebEngineOptions { Headless = true });
         var observation = await engine.ObserveAsync(CancellationToken.None);
         var read = WebSemanticsTests
-            .Flatten(observation.Roots)
+            .Flatten(observation.Roots.Select(SemanticNode.Of))
             .Where(node => node.Role is "button" or "link")
             .Select(node => (node.Role, node.Name))
             .ToList();

@@ -31,12 +31,14 @@ public sealed class ObservationByteBudgetTests
                     Route = "/",
                     Roots =
                     [
-                        new SemanticNode
-                        {
-                            Ref = "n1",
-                            Role = "document",
-                            Children = children,
-                        },
+                        EngineHandleAdapter.ToNode(
+                            new SemanticNode
+                            {
+                                Ref = "n1",
+                                Role = "document",
+                                Children = children,
+                            }
+                        ),
                     ],
                 },
                 new PrepareObservationOptions { Redactor = Redactor.None, MaxBytes = maxBytes }

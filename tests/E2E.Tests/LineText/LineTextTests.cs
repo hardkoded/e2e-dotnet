@@ -172,7 +172,7 @@ public sealed class LineTextTests
         using var site = await TinySite.StartAsync($"<!DOCTYPE html><html><body>{body}</body></html>");
         await using var engine = await WebSemanticsTests.OpenAsync(site.Url, new WebEngineOptions { Headless = true });
         return WebSemanticsTests
-            .Flatten((await engine.ObserveAsync(CancellationToken.None)).Roots)
+            .Flatten((await engine.ObserveAsync(CancellationToken.None)).Roots.Select(SemanticNode.Of))
             .Where(node => !node.States.Hidden && node.Rect is { Width: > 0, Height: > 0 })
             .ToList();
     }

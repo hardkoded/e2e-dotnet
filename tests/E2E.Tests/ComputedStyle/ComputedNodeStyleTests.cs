@@ -27,7 +27,7 @@ public sealed class ComputedNodeStyleTests
         nodes.SelectMany(node => (IEnumerable<SemanticNode>)[node, .. Flatten(node.Children)]);
 
     private static async Task<SemanticNode> ObserveNamedAsync(IEngineSession session, string name) =>
-        Named((await session.ObserveAsync(Agent, CancellationToken.None)).Roots, name)!;
+        Named((await session.ObserveAsync(Agent, CancellationToken.None)).Roots.Select(SemanticNode.Of), name)!;
 
     private static async Task<(IEngineSession Session, IPage Page)> StartAsync()
     {

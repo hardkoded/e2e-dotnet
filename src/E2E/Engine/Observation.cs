@@ -167,6 +167,13 @@ public sealed class SemanticNode
     internal static SemanticNode Of(EngineNode node)
     {
         ArgumentNullException.ThrowIfNull(node);
+        return Of(node, [.. (node.Children ?? []).Select(Of)]);
+    }
+
+    /// <summary>The same conversion with the children already converted, so a tree converts each node once.</summary>
+    internal static SemanticNode Of(EngineNode node, IReadOnlyList<SemanticNode> children)
+    {
+        ArgumentNullException.ThrowIfNull(node);
         return new SemanticNode
         {
             Ref = node.Ref.Id,
@@ -185,7 +192,7 @@ public sealed class SemanticNode
             Origin = node.Origin,
             Selector = node.Selector,
             FramePath = node.FramePath,
-            Children = [.. (node.Children ?? []).Select(Of)],
+            Children = children,
         };
     }
 }
@@ -209,7 +216,7 @@ public sealed class Observation
     /// </summary>
     public EngineTabs? Tabs { get; init; }
 
-    public required IReadOnlyList<SemanticNode> Roots { get; init; }
+    public required IReadOnlyList<EngineNode> Roots { get; init; }
 
     /// <summary>True when the engine left nodes out to stay within its node budget. Scrolling brings them in.</summary>
     public bool Truncated { get; init; }

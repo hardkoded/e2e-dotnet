@@ -101,7 +101,7 @@ internal sealed class TestHost : IReplayHost
         new()
         {
             Route = "/plan",
-            Roots = nodes,
+            Roots = [.. (nodes).Select(n => EngineHandleAdapter.ToNode(n))],
             Viewport = viewport ?? Viewport,
         };
 

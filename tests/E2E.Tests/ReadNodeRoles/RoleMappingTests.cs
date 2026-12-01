@@ -521,7 +521,9 @@ public sealed class RoleMappingTests
     private static async Task<List<SemanticNode>> CaptureAsync(string url)
     {
         await using var engine = await WebSemanticsTests.OpenAsync(url, new WebEngineOptions { Headless = true });
-        return WebSemanticsTests.Flatten((await engine.ObserveAsync(CancellationToken.None)).Roots).ToList();
+        return WebSemanticsTests
+            .Flatten((await engine.ObserveAsync(CancellationToken.None)).Roots.Select(SemanticNode.Of))
+            .ToList();
     }
 
     private static Dictionary<string, SemanticNode> ByTestId(IEnumerable<SemanticNode> tree) =>

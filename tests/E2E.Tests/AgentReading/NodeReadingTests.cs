@@ -73,5 +73,10 @@ public sealed class NodeReadingTests
     private static EngineNode? Read(string needle, params SemanticNode[] roots) => ReadIn(needle, null, roots);
 
     private static EngineNode? ReadIn(string needle, SemanticNode? scope, params SemanticNode[] roots) =>
-        Reading.NodeReading(new Observation { Route = "/", Roots = roots }, needle, Redactor.None, scope?.ToEngine());
+        Reading.NodeReading(
+            new Observation { Route = "/", Roots = [.. (roots).Select(n => EngineHandleAdapter.ToNode(n))] },
+            needle,
+            Redactor.None,
+            scope?.ToEngine()
+        );
 }

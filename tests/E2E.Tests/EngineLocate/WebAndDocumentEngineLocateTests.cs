@@ -110,7 +110,7 @@ public sealed class WebAndDocumentEngineLocateTests
         using var site = await TinySite.StartAsync(Rows);
         await using var session = await WebSemanticsTests.OpenAsync(site.Url, new WebEngineOptions { Headless = true });
         var observed = WebSemanticsTests
-            .Flatten((await session.ObserveAsync(CancellationToken.None)).Roots)
+            .Flatten((await session.ObserveAsync(CancellationToken.None)).Roots.Select(SemanticNode.Of))
             .Single(node => node.Role == "button" && node.Name == "Delete");
         // A located node has a ref of its own (upstream's storeLocated), apart from the observation's.
         var located = Assert.Single(

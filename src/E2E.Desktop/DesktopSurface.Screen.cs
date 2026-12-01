@@ -290,7 +290,7 @@ internal sealed partial class DesktopSurface
             return new Observation
             {
                 Route = "",
-                Roots = [new SemanticNode { Ref = DesktopNodes.RootId, Role = "window" }],
+                Roots = [new EngineNode(new NodeRef(DesktopNodes.RootId, ""), Role: "window")],
                 Viewport = new TraceViewport(0, 0),
             };
         }
@@ -343,7 +343,7 @@ internal sealed partial class DesktopSurface
         {
             Route = location ?? "",
             Location = location,
-            Roots = [Bounded(screen.Root)],
+            Roots = [EngineHandleAdapter.ToNode(Bounded(screen.Root))],
             Viewport = new TraceViewport((int)Math.Round(screen.ViewportWidth), (int)Math.Round(screen.ViewportHeight)),
             Truncated = screen.Truncated,
         };

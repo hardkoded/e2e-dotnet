@@ -53,7 +53,7 @@ public sealed class SemanticCaptureFallbackTests
         Assert.NotEmpty(setup.Screenshots[1].Mask!);
         Assert.Equal(1, disposed);
         var stale = await Assert.ThrowsAsync<EngineException>(() =>
-            setup.Session.PerformAsync(old, new LocatorAction.Tap(), None)
+            setup.Session.PerformAsync(SemanticNode.Of(old), new LocatorAction.Tap(), None)
         );
         Assert.Equal(EngineErrorCodes.NodeStale, stale.Code);
     }

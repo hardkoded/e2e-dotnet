@@ -45,7 +45,10 @@ public sealed class ToBeInViewportTests
         var engine = new E2E.LocatorEngine(
             new LocatorEngineOptions
             {
-                Observe = _ => Task.FromResult(new Observation { Route = "/", Roots = present() ? [node] : [] }),
+                Observe = _ =>
+                    Task.FromResult(
+                        new Observation { Route = "/", Roots = present() ? [EngineHandleAdapter.ToNode(node)] : [] }
+                    ),
                 Locate = (expression, _, _) =>
                     Task.FromResult(ExpressionResolution.ResolveExpression(expression, present() ? [node] : [])),
                 ViewportIntersection = session.MeasuresViewport ? session.ViewportIntersectionAsync : null,

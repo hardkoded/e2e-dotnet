@@ -189,7 +189,7 @@ internal static class StepScreens
             return (node.Children ?? []).All(Walk);
         }
 
-        _ = observation.Roots.All(root => Walk(EngineHandleAdapter.ToNode(root, node => node.Ref)));
+        _ = observation.Roots.All(Walk);
         return new ScreenText(options.Redactor.Redact(observation.Route), lines);
     }
 }

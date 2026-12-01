@@ -534,7 +534,7 @@ public sealed partial class DeviceSession : IEngineSession, IEngineFixtureHost
             Route = Route,
             Pixels = pixels,
             MaskedRegionCount = maskedRegionCount,
-            Roots = [SnapshotProjection.ScreenRoot(projected.Roots, viewport)],
+            Roots = [EngineHandleAdapter.ToNode(SnapshotProjection.ScreenRoot(projected.Roots, viewport))],
             Viewport = new TraceViewport((int)Math.Round(viewport.Width), (int)Math.Round(viewport.Height)),
             Truncated = raw.Truncated || raw.Sparse,
             KeyboardVisible = MeasuredKeyboard(raw),

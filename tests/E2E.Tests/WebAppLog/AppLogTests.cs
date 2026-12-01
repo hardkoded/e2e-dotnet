@@ -165,7 +165,7 @@ public sealed partial class AppLogTests
 
         // The screen is the trace's, never published: a ref from the observation acts after it, twice.
         var observed = await session.ObserveAsync(CancellationToken.None);
-        var count = observed.Roots.SelectMany(Flatten).First(node => node.Role == "button");
+        var count = observed.Roots.Select(SemanticNode.Of).SelectMany(Flatten).First(node => node.Role == "button");
         await session.PerformAsync(count, new LocatorAction.Tap(), CancellationToken.None);
         await session.PerformAsync(count, new LocatorAction.Tap(), CancellationToken.None);
         Assert.Equal(3, screens.Count);
@@ -173,7 +173,8 @@ public sealed partial class AppLogTests
         await WaitUntilAsync(() => went.Contains($"navigated to {url}/next"));
         Assert.Contains($"navigated to {url}/next", went);
         var help = (await session.ObserveAsync(CancellationToken.None))
-            .Roots.SelectMany(Flatten)
+            .Roots.Select(SemanticNode.Of)
+            .SelectMany(Flatten)
             .First(node => node.Role == "button");
         await session.PerformAsync(help, new LocatorAction.Tap(), CancellationToken.None);
         await WaitUntilAsync(() => went.Contains($"the app opened a new tab at {url}/tab"));

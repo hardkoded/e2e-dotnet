@@ -27,7 +27,7 @@ internal static class Screens
 
     /// <summary>A fresh observation of the screen, as the screen root.</summary>
     public static async Task<SemanticNode> RootOf(DeviceSession session) =>
-        (await session.ObserveAsync(CancellationToken.None)).Roots[0];
+        SemanticNode.Of((await session.ObserveAsync(CancellationToken.None)).Roots[0]);
 
     /// <summary>The observed node with this name, from a fresh observation.</summary>
     public static async Task<SemanticNode> Observed(DeviceSession session, string name) =>

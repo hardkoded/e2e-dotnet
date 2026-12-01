@@ -23,7 +23,10 @@ public sealed class DescribePositionTests
         };
 
     internal static PreparedObservation Screen(params SemanticNode[] roots) =>
-        global::E2E.Tests.TraceReplay.TestHost.Prepare(new Observation { Route = "/", Roots = roots }, Redactor.None);
+        global::E2E.Tests.TraceReplay.TestHost.Prepare(
+            new Observation { Route = "/", Roots = [.. (roots).Select(n => EngineHandleAdapter.ToNode(n))] },
+            Redactor.None
+        );
 
     [Fact]
     public void Records_where_a_target_stands_among_the_twins_its_description_matches()

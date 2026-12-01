@@ -35,7 +35,11 @@ public sealed class LocatorOrTests
     /// <summary>A screen over the two tabs, logging every expression it is asked to locate.</summary>
     private static (Screen Screen, List<LocatorExpression> Expressions) TabScreen()
     {
-        var observation = new Observation { Route = "/", Roots = Tabs };
+        var observation = new Observation
+        {
+            Route = "/",
+            Roots = [.. (Tabs).Select(n => EngineHandleAdapter.ToNode(n))],
+        };
         var expressions = new List<LocatorExpression>();
         var screen = new Screen(
             _ => Task.FromResult(observation),

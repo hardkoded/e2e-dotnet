@@ -26,7 +26,8 @@ public sealed class LocatorBlurTests
             new global::E2E.LocatorEngine(
                 new global::E2E.LocatorEngineOptions
                 {
-                    Observe = _ => Task.FromResult(new Observation { Route = "/", Roots = [node] }),
+                    Observe = _ =>
+                        Task.FromResult(new Observation { Route = "/", Roots = [EngineHandleAdapter.ToNode(node)] }),
                     Perform = (_, action, _, _) =>
                     {
                         performed.Add(action);

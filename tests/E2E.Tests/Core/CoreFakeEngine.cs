@@ -271,7 +271,13 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
         ) => E2E.LocatorResolver.Resolve(await ObserveAsync(cancellationToken), expression, expression.IncludeHidden);
 
         public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
-            Task.FromResult(new Observation { Route = "/", Roots = owner.Observed() });
+            Task.FromResult(
+                new Observation
+                {
+                    Route = "/",
+                    Roots = [.. (owner.Observed()).Select(n => EngineHandleAdapter.ToNode(n))],
+                }
+            );
 
         public Task<Observation> ObserveAsync(OperationContext context, CancellationToken cancellationToken)
         {

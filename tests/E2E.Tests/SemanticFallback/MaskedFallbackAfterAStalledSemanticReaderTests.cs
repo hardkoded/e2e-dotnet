@@ -153,7 +153,7 @@ public sealed class MaskedFallbackAfterAStalledSemanticReaderTests
 
         var fresh = await session.ObserveAsync(CancellationToken.None);
 
-        var observed = Flatten(fresh.Roots).ToList();
+        var observed = Flatten(fresh.Roots.Select(SemanticNode.Of)).ToList();
         var ids = observed.Select(node => node.Ref).ToList();
         Assert.Equal(ids.Count, ids.Distinct().Count());
         Assert.DoesNotContain(located.Ref, ids);

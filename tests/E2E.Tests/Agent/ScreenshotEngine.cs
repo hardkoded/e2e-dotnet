@@ -62,7 +62,7 @@ internal class ScreenshotEngine(DocumentWorld world, Func<int, byte[]>? shot = n
         public async Task<Observation> ObserveAsync(CancellationToken cancellationToken)
         {
             var observation = await inner.ObserveAsync(cancellationToken).ConfigureAwait(false);
-            _secure = LocatorResolver.Walk(observation.Roots).Count(node => node.States.Secure);
+            _secure = LocatorResolver.Walk(observation.Roots).Count(node => node.States?.Secure == true);
             return observation;
         }
 

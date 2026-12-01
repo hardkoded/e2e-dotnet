@@ -42,7 +42,10 @@ public sealed class LocatorEngineVisibleQueriesTests
 
     private static Screen ScreenOver(IReadOnlyList<SemanticNode> nodes, List<string> tapped) =>
         new(
-            _ => Task.FromResult(new Observation { Route = "/", Roots = nodes }),
+            _ =>
+                Task.FromResult(
+                    new Observation { Route = "/", Roots = [.. (nodes).Select(n => EngineHandleAdapter.ToNode(n))] }
+                ),
             (node, _, _) =>
             {
                 tapped.Add(node.Ref);

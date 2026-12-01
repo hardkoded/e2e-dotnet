@@ -51,7 +51,11 @@ public sealed class ScrollToTests
                         await Task.Delay(delay);
                     }
 
-                    return new Observation { Route = "/", Roots = [Title, Feed] };
+                    return new Observation
+                    {
+                        Route = "/",
+                        Roots = [EngineHandleAdapter.ToNode(Title), EngineHandleAdapter.ToNode(Feed)],
+                    };
                 },
                 async (node, action, _) =>
                 {

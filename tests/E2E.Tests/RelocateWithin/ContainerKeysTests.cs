@@ -33,7 +33,10 @@ public sealed class ContainerKeysTests
         };
 
     private static PreparedObservation Screen(params SemanticNode[] roots) =>
-        global::E2E.Tests.TraceReplay.TestHost.Prepare(new Observation { Route = "/", Roots = roots }, Redactor.None);
+        global::E2E.Tests.TraceReplay.TestHost.Prepare(
+            new Observation { Route = "/", Roots = [.. (roots).Select(n => EngineHandleAdapter.ToNode(n))] },
+            Redactor.None
+        );
 
     private static string? KeyOf(SemanticNode root, SemanticNode node) => KeyOfEngine(root.ToEngine(), node.Ref);
 

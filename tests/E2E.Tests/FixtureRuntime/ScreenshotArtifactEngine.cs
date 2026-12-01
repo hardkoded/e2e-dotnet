@@ -46,18 +46,22 @@ internal sealed class ScreenshotArtifactEngine(string artifact) : IEngine
                     Route = "/",
                     Roots =
                     [
-                        new SemanticNode
-                        {
-                            Ref = "echo",
-                            Role = "status",
-                            Text = owner.Filled ?? "",
-                        },
-                        new SemanticNode
-                        {
-                            Ref = "password",
-                            Role = "textbox",
-                            States = new NodeStates { Secure = true },
-                        },
+                        EngineHandleAdapter.ToNode(
+                            new SemanticNode
+                            {
+                                Ref = "echo",
+                                Role = "status",
+                                Text = owner.Filled ?? "",
+                            }
+                        ),
+                        EngineHandleAdapter.ToNode(
+                            new SemanticNode
+                            {
+                                Ref = "password",
+                                Role = "textbox",
+                                States = new NodeStates { Secure = true },
+                            }
+                        ),
                     ],
                 }
             );

@@ -20,10 +20,10 @@ public sealed class ObservationTests
         Assert.Equal("Desk / Settings", observation.Route);
         Assert.Equal("Desk / Settings", session.Route);
         var root = Assert.Single(observation.Roots);
-        Assert.Equal(UiaProjection.RootId, root.Ref);
+        Assert.Equal(UiaProjection.RootId, root.Ref.Id);
         Assert.Equal(new BoundingBox(0, 0, 800, 600), root.Rect);
         Assert.Equal(new TraceViewport(800, 600), observation.Viewport);
-        var window = Assert.Single(root.Children);
+        var window = Assert.Single(root.Children!);
         Assert.Equal("window", window.Role);
         Assert.Equal("Settings", window.Name);
         Assert.False(observation.Truncated);
@@ -56,11 +56,11 @@ public sealed class ObservationTests
             new Rect(300, 250, 200, 100)
         );
         var observation = await session.ObserveAsync(CancellationToken.None);
-        var roots = observation.Roots[0].Children;
+        var roots = observation.Roots[0].Children!;
         Assert.Equal(2, roots.Count);
         Assert.Equal("window", roots[0].Role);
         Assert.Equal("dialog", roots[1].Role);
-        Assert.Equal(new BoundingBox(200, 200, 200, 24), Assert.Single(roots[1].Children).Rect);
+        Assert.Equal(new BoundingBox(200, 200, 200, 24), Assert.Single(roots[1].Children!).Rect);
         Assert.Equal("Desk / Settings", observation.Route);
     }
 
@@ -152,7 +152,7 @@ public sealed class ObservationTests
         var session = await harness.OpenAsync(RawElements.Window("Big", RawElements.List("l", "Items", items)));
         var observation = await session.ObserveAsync(CancellationToken.None);
         Assert.True(observation.Truncated);
-        Assert.Equal(ObservationLimits.Nodes, Harness.Walk(observation.Roots).Count() - 1);
+        Assert.Equal(ObservationLimits.Nodes, Harness.Walk(observation.Roots.Select(SemanticNode.Of)).Count() - 1);
     }
 
     [Fact]

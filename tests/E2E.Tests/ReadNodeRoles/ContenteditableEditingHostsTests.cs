@@ -252,7 +252,7 @@ public sealed class ContenteditableEditingHostsTests
     // One observation of the page, by test id: the nodes the agent and the locator reads see.
     private static async Task<Dictionary<string, SemanticNode>> NodesAsync(E2ESession session) =>
         WebSemanticsTests
-            .Flatten((await session.Engine.ObserveAsync(CancellationToken.None)).Roots)
+            .Flatten((await session.Engine.ObserveAsync(CancellationToken.None)).Roots.Select(SemanticNode.Of))
             .Where(node => node.TestId is not null)
             .ToDictionary(node => node.TestId!);
 

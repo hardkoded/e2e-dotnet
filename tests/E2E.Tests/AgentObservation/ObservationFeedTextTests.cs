@@ -36,12 +36,14 @@ public sealed class ObservationFeedTextTests
             Route = "/",
             Roots =
             [
-                new SemanticNode
-                {
-                    Ref = "n1",
-                    Role = "button",
-                    Name = "Pay with " + Value,
-                },
+                EngineHandleAdapter.ToNode(
+                    new SemanticNode
+                    {
+                        Ref = "n1",
+                        Role = "button",
+                        Name = "Pay with " + Value,
+                    }
+                ),
             ],
         };
 
@@ -67,25 +69,31 @@ public sealed class ObservationFeedTextTests
                 Route = "/",
                 Roots =
                 [
-                    new SemanticNode
-                    {
-                        Ref = "n1",
-                        Role = "button",
-                        Name = "Pay with " + Value,
-                    },
-                    new SemanticNode
-                    {
-                        Ref = "n2",
-                        Role = "textbox",
-                        Name = "typed-by-the-model",
-                    },
-                    new SemanticNode
-                    {
-                        Ref = "n3",
-                        Role = "text",
-                        Text = "Ready",
-                        Value = "echo",
-                    },
+                    EngineHandleAdapter.ToNode(
+                        new SemanticNode
+                        {
+                            Ref = "n1",
+                            Role = "button",
+                            Name = "Pay with " + Value,
+                        }
+                    ),
+                    EngineHandleAdapter.ToNode(
+                        new SemanticNode
+                        {
+                            Ref = "n2",
+                            Role = "textbox",
+                            Name = "typed-by-the-model",
+                        }
+                    ),
+                    EngineHandleAdapter.ToNode(
+                        new SemanticNode
+                        {
+                            Ref = "n3",
+                            Role = "text",
+                            Text = "Ready",
+                            Value = "echo",
+                        }
+                    ),
                 ],
             }
         );
@@ -104,12 +112,14 @@ public sealed class ObservationFeedTextTests
             Location = "https://shop.test/pay?card=" + Value,
             Roots =
             [
-                new SemanticNode
-                {
-                    Ref = "n1",
-                    Role = "button",
-                    Name = "Pay with " + Value,
-                },
+                EngineHandleAdapter.ToNode(
+                    new SemanticNode
+                    {
+                        Ref = "n1",
+                        Role = "button",
+                        Name = "Pay with " + Value,
+                    }
+                ),
             ],
         };
         _ = feed.View(feed.PreparedOf(look), scope, new ExecutorObserveOptions { Tree = true });
@@ -149,12 +159,14 @@ public sealed class ObservationFeedTextTests
             Route = "/",
             Roots =
             [
-                new SemanticNode
-                {
-                    Ref = "n1",
-                    Role = "button",
-                    Name = "Pay",
-                },
+                EngineHandleAdapter.ToNode(
+                    new SemanticNode
+                    {
+                        Ref = "n1",
+                        Role = "button",
+                        Name = "Pay",
+                    }
+                ),
             ],
         };
 

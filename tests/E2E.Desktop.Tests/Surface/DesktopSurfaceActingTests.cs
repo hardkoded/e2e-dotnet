@@ -17,7 +17,7 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
         Options = new DesktopOptions { PhysicalInput = true },
     };
 
-    private static List<SemanticNode> Every(SemanticNode node) => [node, .. node.Children.SelectMany(Every)];
+    private static List<EngineNode> Every(EngineNode node) => [node, .. (node.Children ?? []).SelectMany(Every)];
 
     private static object Box(int x, int y, int width, int height) =>
         new
@@ -51,7 +51,7 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
             }
         );
 
-    private static async Task<SemanticNode> Observed(DesktopSurface surface, Func<SemanticNode, bool> match) =>
+    private static async Task<EngineNode> Observed(DesktopSurface surface, Func<EngineNode, bool> match) =>
         Every((await surface.ObserveAsync(Operation(), null)).Roots[0]).First(match);
 
     private static string[] Actions(FakeDriver fake) =>
@@ -143,7 +143,7 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
         );
         var observed = await surface.ObserveAsync(Operation(), null);
         await Rejects(
-            surface.PerformAsync(observed.Roots[0].Children[0].Ref, new LocatorAction.Tap(), Operation()),
+            surface.PerformAsync(observed.Roots[0].Children![0].Ref.Id, new LocatorAction.Tap(), Operation()),
             "NOT_ACTIONABLE"
         );
         Assert.Empty(Inputs(fake));
@@ -180,16 +180,16 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
             }
         );
         var swapped = await Launched(new Scenario { ["snapshot"] = [label, label, replaced] }, Headed);
-        var hello = (await swapped.Surface.ObserveAsync(Operation(), null)).Roots[0].Children[0];
+        var hello = (await swapped.Surface.ObserveAsync(Operation(), null)).Roots[0].Children![0];
         await Rejects(
-            swapped.Surface.PerformAsync(hello.Ref, new LocatorAction.DoubleTap(), Operation()),
+            swapped.Surface.PerformAsync(hello.Ref.Id, new LocatorAction.DoubleTap(), Operation()),
             "NODE_STALE",
             retryable: true
         );
         Assert.Empty(Inputs(swapped.Fake));
         var still = await Launched(new Scenario { ["snapshot"] = [label], ["listWindows"] = [Placed()] }, Headed);
-        var shown = (await still.Surface.ObserveAsync(Operation(), null)).Roots[0].Children[0];
-        await still.Surface.PerformAsync(shown.Ref, new LocatorAction.DoubleTap(), Operation());
+        var shown = (await still.Surface.ObserveAsync(Operation(), null)).Roots[0].Children![0];
+        await still.Surface.PerformAsync(shown.Ref.Id, new LocatorAction.DoubleTap(), Operation());
         Assert.Equal(["focusWindow", "pointer"], Inputs(still.Fake));
     }
 
@@ -225,7 +225,7 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
         );
         var top = await Observed(stuck.Surface, node => node.Name == "Top");
         await Rejects(
-            stuck.Surface.PerformAsync(top.Ref, new LocatorAction.Tap(), Operation()),
+            stuck.Surface.PerformAsync(top.Ref.Id, new LocatorAction.Tap(), Operation()),
             "NOT_ACTIONABLE",
             "not on screen"
         );
@@ -255,7 +255,7 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
         var second = Every((await scrolls.Surface.ObserveAsync(Operation(), null)).Roots[0])
             .Where(node => node.Name == "Delete")
             .ElementAt(1);
-        await scrolls.Surface.PerformAsync(second.Ref, new LocatorAction.Tap(), Operation());
+        await scrolls.Surface.PerformAsync(second.Ref.Id, new LocatorAction.Tap(), Operation());
         var acts = scrolls.Fake.Of("act").Select(call => (ActRequest)call.Args[0]!).ToArray();
         Assert.Equal([("@s:e2", "scrollTo"), ("@s:e2", "click")], acts.Select(act => (act.Ref, act.Action)).ToArray());
         // The scroll changed the app: a click that then fails, even as a stale ref, is never retried as if nothing happened.
@@ -267,7 +267,7 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
             .Where(node => node.Name == "Delete")
             .ElementAt(1);
         await Rejects(
-            moved.Surface.PerformAsync(stale.Ref, new LocatorAction.Tap(), Operation()),
+            moved.Surface.PerformAsync(stale.Ref.Id, new LocatorAction.Tap(), Operation()),
             "ACTION_MAY_HAVE_COMMITTED",
             retryable: false
         );
@@ -277,7 +277,7 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
         var hiddenPlain = Every((await plain.Surface.ObserveAsync(Operation(), null)).Roots[0])
             .Where(node => node.Name == "Delete")
             .ElementAt(1);
-        await plain.Surface.PerformAsync(hiddenPlain.Ref, new LocatorAction.SecondaryTap(), Operation());
+        await plain.Surface.PerformAsync(hiddenPlain.Ref.Id, new LocatorAction.SecondaryTap(), Operation());
         Assert.Equal(["rightClick"], plain.Fake.Acted());
         // A check goes to the driver, which reads the box first: one already right gets nothing, and one it must press out of view is scrolled into
         // view or refused there.
@@ -286,7 +286,7 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
             new LaunchOptions { Observe = false }
         );
         var hiddenBox = await Observed(box.Surface, node => node.Name == "Top");
-        await box.Surface.PerformAsync(hiddenBox.Ref, new LocatorAction.Check(), Operation());
+        await box.Surface.PerformAsync(hiddenBox.Ref.Id, new LocatorAction.Check(), Operation());
         Assert.Equal(["check"], Actions(box.Fake));
         // A button in a row the list holds out of view is hidden by the scroll area alone: it is scrolled into view too.
         var inRow = Form(
@@ -312,7 +312,7 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
         );
         var nested = await Launched(new Scenario { ["snapshot"] = [inRow] }, new LaunchOptions { Observe = false });
         var remove = await Observed(nested.Surface, node => node.Name == "Remove");
-        await nested.Surface.PerformAsync(remove.Ref, new LocatorAction.Tap(), Operation());
+        await nested.Surface.PerformAsync(remove.Ref.Id, new LocatorAction.Tap(), Operation());
         Assert.Equal(["scrollTo", "click"], Actions(nested.Fake));
         // Hidden for another reason than a scroll: no scroll shows a minimized window's control or one with no size, so each is refused at once,
         // though both offer ScrollTo.
@@ -338,9 +338,9 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
             new LaunchOptions { Observe = false }
         );
         var folded = await Observed(minimized.Surface, node => node.Name == "Top");
-        Assert.True(folded.States.Hidden);
+        Assert.True((folded.States?.Hidden ?? false));
         await Rejects(
-            minimized.Surface.PerformAsync(folded.Ref, new LocatorAction.Tap(), Operation()),
+            minimized.Surface.PerformAsync(folded.Ref.Id, new LocatorAction.Tap(), Operation()),
             "NOT_ACTIONABLE",
             "not on screen"
         );
@@ -358,7 +358,7 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
         var zero = await Launched(new Scenario { ["snapshot"] = [flat] }, new LaunchOptions { Observe = false });
         var none = await Observed(zero.Surface, node => node.Name == "Flat");
         await Rejects(
-            zero.Surface.PerformAsync(none.Ref, new LocatorAction.Tap(), Operation()),
+            zero.Surface.PerformAsync(none.Ref.Id, new LocatorAction.Tap(), Operation()),
             "NOT_ACTIONABLE",
             "not on screen"
         );
@@ -392,12 +392,12 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
         );
         var group = await Observed(surface, node => node.Role == "group" && node.Name == "Row");
         await Rejects(
-            surface.PerformAsync(group.Ref, new LocatorAction.DoubleTap(), Operation()),
+            surface.PerformAsync(group.Ref.Id, new LocatorAction.DoubleTap(), Operation()),
             "NOT_ACTIONABLE",
             "button is at the center of node"
         );
         Assert.Empty(Inputs(fake));
-        await surface.PerformAsync(group.Ref, new LocatorAction.Hover(), Operation());
+        await surface.PerformAsync(group.Ref.Id, new LocatorAction.Hover(), Operation());
         Assert.Equal(new object[] { 60d, 35d, "hover" }, fake.Of("pointer")[^1].Args);
         // A hover presses nothing: the driver is not told to refuse a control under it.
         Assert.Null(fake.PointerOptions[^1].Target?.Content);
@@ -423,7 +423,7 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
         var past = await Launched(new Scenario { ["snapshot"] = [wide], ["listWindows"] = [Placed()] }, Headed);
         var wideRow = await Observed(past.Surface, node => node.Role == "group" && node.Name == "Row");
         await Rejects(
-            past.Surface.PerformAsync(wideRow.Ref, new LocatorAction.DoubleTap(), Operation()),
+            past.Surface.PerformAsync(wideRow.Ref.Id, new LocatorAction.DoubleTap(), Operation()),
             "NOT_ACTIONABLE"
         );
         Assert.Empty(Inputs(past.Fake));
@@ -446,7 +446,7 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
         var over = await Launched(new Scenario { ["snapshot"] = [laid], ["listWindows"] = [Placed()] }, Headed);
         var notes = await Observed(over.Surface, node => node.Role == "text" || node.Name == "Notes");
         await Rejects(
-            over.Surface.PerformAsync(notes.Ref, new LocatorAction.DoubleTap(), Operation()),
+            over.Surface.PerformAsync(notes.Ref.Id, new LocatorAction.DoubleTap(), Operation()),
             "NOT_ACTIONABLE"
         );
         Assert.Empty(Inputs(over.Fake));
@@ -469,7 +469,7 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
         );
         var away = await Launched(new Scenario { ["snapshot"] = [scrolled], ["listWindows"] = [Placed()] }, Headed);
         var visible = await Observed(away.Surface, node => node.Name == "Notes");
-        await away.Surface.PerformAsync(visible.Ref, new LocatorAction.DoubleTap(), Operation());
+        await away.Surface.PerformAsync(visible.Ref.Id, new LocatorAction.DoubleTap(), Operation());
         Assert.Equal(new object[] { 60d, 20d, "doubleTap" }, away.Fake.Of("pointer")[^1].Args);
         // A read stopped at the depth limit may have left out the control at the center.
         var deep = Form(
@@ -484,7 +484,7 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
         var cut = await Launched(new Scenario { ["snapshot"] = [deep], ["listWindows"] = [Placed()] }, Headed);
         var shallow = await Observed(cut.Surface, node => node.Name == "Row");
         await Rejects(
-            cut.Surface.PerformAsync(shallow.Ref, new LocatorAction.DoubleTap(), Operation()),
+            cut.Surface.PerformAsync(shallow.Ref.Id, new LocatorAction.DoubleTap(), Operation()),
             "NODE_STALE",
             "read only in part"
         );
@@ -516,7 +516,7 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
         );
         var inButton = await Observed(button.Surface, node => node.Name == "Inner");
         await Rejects(
-            button.Surface.PerformAsync(inButton.Ref, new LocatorAction.DoubleTap(), Operation()),
+            button.Surface.PerformAsync(inButton.Ref.Id, new LocatorAction.DoubleTap(), Operation()),
             "NOT_ACTIONABLE"
         );
         var selectable = await Launched(
@@ -524,7 +524,7 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
             Headed
         );
         var inRow = await Observed(selectable.Surface, node => node.Name == "Inner");
-        await selectable.Surface.PerformAsync(inRow.Ref, new LocatorAction.DoubleTap(), Operation());
+        await selectable.Surface.PerformAsync(inRow.Ref.Id, new LocatorAction.DoubleTap(), Operation());
         Assert.True(selectable.Fake.PointerOptions[^1].Target?.Content);
     }
 
@@ -566,8 +566,8 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
             new Scenario { ["snapshot"] = [At(10), At(10), At(100)], ["listWindows"] = [Placed()] },
             Headed
         );
-        var hello = (await surface.ObserveAsync(Operation(), null)).Roots[0].Children[0];
-        await surface.PerformAsync(hello.Ref, new LocatorAction.DoubleTap(), Operation());
+        var hello = (await surface.ObserveAsync(Operation(), null)).Roots[0].Children![0];
+        await surface.PerformAsync(hello.Ref.Id, new LocatorAction.DoubleTap(), Operation());
         Assert.Equal(new object[] { 125d, 20d, "doubleTap" }, fake.Of("pointer")[^1].Args);
     }
 
@@ -706,7 +706,7 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
             new LaunchOptions { Observe = false }
         );
         await plain.Surface.PerformAsync(
-            (await plain.Surface.ObserveAsync(Operation(), null)).Roots[0].Children[0].Ref,
+            (await plain.Surface.ObserveAsync(Operation(), null)).Roots[0].Children![0].Ref.Id,
             new LocatorAction.ScrollIntoView(),
             Operation()
         );
@@ -716,7 +716,7 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
             new LaunchOptions { Observe = false }
         );
         await scrolls.Surface.PerformAsync(
-            (await scrolls.Surface.ObserveAsync(Operation(), null)).Roots[0].Children[0].Ref,
+            (await scrolls.Surface.ObserveAsync(Operation(), null)).Roots[0].Children![0].Ref.Id,
             new LocatorAction.ScrollIntoView(),
             Operation()
         );
@@ -741,7 +741,11 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
             new LaunchOptions { Observe = false }
         );
         var observed = await surface.ObserveAsync(Operation(), null);
-        await surface.PerformAsync(observed.Roots[0].Children[0].Ref, new LocatorAction.ScrollIntoView(), Operation());
+        await surface.PerformAsync(
+            observed.Roots[0].Children![0].Ref.Id,
+            new LocatorAction.ScrollIntoView(),
+            Operation()
+        );
         var act = Last<ActRequest>(fake, "act")!;
         Assert.Equal("@s:e1", act.Ref);
         Assert.Equal("scrollTo", act.Action);
@@ -881,7 +885,7 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
             new LaunchOptions { Observe = false }
         );
         var observed = await surface.ObserveAsync(Operation(), null);
-        await surface.PerformAsync(observed.Roots[0].Children[0].Ref, new LocatorAction.Tap(), Operation());
+        await surface.PerformAsync(observed.Roots[0].Children![0].Ref.Id, new LocatorAction.Tap(), Operation());
         var act = Last<ActRequest>(fake, "act")!;
         Assert.Equal(("@s1:e0", "click"), (act.Ref, act.Action));
     }

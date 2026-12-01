@@ -76,7 +76,14 @@ public abstract class BenchmarkTest : WinAppTest
             var observation = await Session.ObserveAsync(CancellationToken.None);
             if (Flatten(observation.Roots).FirstOrDefault(node => node.TestId == testId) is { } found)
             {
-                return found;
+                // The window session finds the node by its ref.
+                return new SemanticNode
+                {
+                    Ref = found.Ref.Id,
+                    Role = found.Role,
+                    Name = found.Name,
+                    TestId = found.TestId,
+                };
             }
 
             await Task.Delay(250);
@@ -85,6 +92,6 @@ public abstract class BenchmarkTest : WinAppTest
         throw new AssertionException($"no node with test id {testId} on the screen");
     }
 
-    private static IEnumerable<SemanticNode> Flatten(IEnumerable<SemanticNode> nodes) =>
-        nodes.SelectMany(node => new[] { node }.Concat(Flatten(node.Children)));
+    private static IEnumerable<EngineNode> Flatten(IEnumerable<EngineNode> nodes) =>
+        nodes.SelectMany(node => new[] { node }.Concat(Flatten(node.Children ?? [])));
 }

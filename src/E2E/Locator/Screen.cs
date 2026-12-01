@@ -2275,7 +2275,7 @@ internal static class LocatorResolver
         bool includeHidden = false
     )
     {
-        var tree = new TreeIndex(observation.Roots);
+        var tree = new TreeIndex(observation.Roots.Select(SemanticNode.Of));
         return Resolve(query, tree.Whole, tree, includeHidden);
     }
 
