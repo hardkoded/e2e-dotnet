@@ -18,6 +18,7 @@ namespace E2E.Acp;
 /// <param name="Mode">A session mode id to select.</param>
 /// <param name="SessionMeta"><c>_meta</c> for <c>session/new</c>.</param>
 /// <param name="SignIn">How the user signs the agent in, for a session it refuses until they do.</param>
+/// <param name="LoginRefused">What to tell the user when the agent refuses a prompt for its credentials: a saved login that no longer works.</param>
 internal sealed record AgentLaunch(
     string Command,
     IReadOnlyList<string> Args,
@@ -25,7 +26,8 @@ internal sealed record AgentLaunch(
     string? Model = null,
     string? Mode = null,
     IReadOnlyDictionary<string, object?>? SessionMeta = null,
-    string? SignIn = null
+    string? SignIn = null,
+    string? LoginRefused = null
 );
 
 /// <summary>What an agent reports of a prompt turn's token use. ACP's <c>Usage</c>.</summary>
@@ -218,6 +220,11 @@ internal sealed partial class AcpSession
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
+            if (error is AcpRequestException { Code: AuthRequired } && _launch.LoginRefused is { } refused)
+            {
+                throw new InvalidOperationException($"the agent's credentials were refused: {refused}", error);
+            }
+
             throw WithDetails(error);
         }
 

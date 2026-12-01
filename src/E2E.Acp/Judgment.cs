@@ -24,7 +24,8 @@ internal static class Judgment
 
     /// <summary><see cref="IStepExecutor.AnswerAsync"/> for one executor. Upstream's <c>createAnswer</c>.</summary>
     public static Func<ExecutorQuestion, CancellationToken, Task<ExecutorAnswer>> CreateAnswer(
-        Func<CancellationToken, Task<AgentLaunch>> launch
+        Func<CancellationToken, Task<AgentLaunch>> launch,
+        Action registerLogin
     )
     {
         var memoryKey = "E2E.Acp.judgment." + Guid.NewGuid().ToString("N");
@@ -35,7 +36,7 @@ internal static class Judgment
             // A session takes one prompt at a time, so each question waits for the one before it.
             var turn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var previous = Interlocked.Exchange(ref judging.Last, turn.Task);
-            return AnswerAfterAsync(judging, previous, turn, question, launch, token);
+            return AnswerAfterAsync(judging, previous, turn, question, launch, registerLogin, token);
         };
     }
 
@@ -45,6 +46,7 @@ internal static class Judgment
         TaskCompletionSource turn,
         ExecutorQuestion question,
         Func<CancellationToken, Task<AgentLaunch>> launch,
+        Action registerLogin,
         CancellationToken token
     )
     {
@@ -54,7 +56,7 @@ internal static class Judgment
 
             // A question that ran out of time while it waited leaves the session to the next one.
             token.ThrowIfCancellationRequested();
-            return await AskAsync(judging, Hold(judging, question, launch, token), question, token)
+            return await AskAsync(judging, Hold(judging, question, launch, registerLogin, token), question, registerLogin, token)
                 .ConfigureAwait(false);
         }
         finally
@@ -83,6 +85,7 @@ internal static class Judgment
         Judging judging,
         ExecutorQuestion question,
         Func<CancellationToken, Task<AgentLaunch>> launch,
+        Action registerLogin,
         CancellationToken token
     )
     {
@@ -109,7 +112,8 @@ internal static class Judgment
                     {
                         held?.Close();
                     }
-                }
+                },
+                registerLogin
             )
         );
         judging.Held = held;
@@ -121,6 +125,7 @@ internal static class Judgment
         Judging judging,
         HeldSession held,
         ExecutorQuestion question,
+        Action registerLogin,
         CancellationToken token
     )
     {
@@ -147,7 +152,17 @@ internal static class Judgment
         Volatile.Write(ref judging.Asking, 1);
         try
         {
-            var report = await session.PromptAsync(text, encoded).WaitAsync(token).ConfigureAwait(false);
+            // The agent renews a login between turns: registered once the turn settles, before anything it said is redacted and returned.
+            TurnReport report;
+            try
+            {
+                report = await session.PromptAsync(text, encoded).WaitAsync(token).ConfigureAwait(false);
+            }
+            finally
+            {
+                registerLogin();
+            }
+
             if (report.Ran.Count > 0)
             {
                 throw new AgentException(

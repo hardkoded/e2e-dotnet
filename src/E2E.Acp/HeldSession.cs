@@ -10,12 +10,14 @@ namespace E2E.Acp;
 /// <param name="Attempt">The attempt the session lives in: its end closes the session.</param>
 /// <param name="Signal">Of the step or question that starts the session: its end stops a startup still in progress.</param>
 /// <param name="OwnTool">Called when the agent ran a tool of its own.</param>
+/// <param name="RegisterLogin">Has the run redact the login the agent keeps on disk; run once the agent's start settles, however it ends.</param>
 internal sealed record HoldSpec(
     Func<CancellationToken, Task<AgentLaunch>> Launch,
     IReadOnlyList<ServedTool> Tools,
     ExecutorAttempt Attempt,
     CancellationToken Signal,
-    Action<string> OwnTool
+    Action<string> OwnTool,
+    Action RegisterLogin
 );
 
 /// <summary>One agent session held for a test attempt, for its steps or for its judgments. Upstream's <c>HeldSession</c> (<c>held.ts</c>).</summary>
@@ -23,12 +25,14 @@ internal sealed class HeldSession
 {
     private readonly Lock _gate = new();
     private readonly Task<AcpSession> _starting;
+    private readonly Action _registerLogin;
     private AcpSession? _session;
     private bool _closed;
     private CancellationTokenRegistration _attemptEnd;
 
     private HeldSession(HoldSpec spec)
     {
+        _registerLogin = spec.RegisterLogin;
         _starting = StartAsync(spec);
         _ = _starting.ContinueWith(
             static task => _ = task.Exception,
@@ -98,11 +102,14 @@ internal sealed class HeldSession
     {
         try
         {
-            return await _starting.WaitAsync(token).ConfigureAwait(false);
+            var started = await _starting.WaitAsync(token).ConfigureAwait(false);
+            _registerLogin();
+            return started;
         }
         catch (Exception error)
         {
             Close();
+            _registerLogin();
             token.ThrowIfCancellationRequested();
             if (error is ConfigurationException)
             {

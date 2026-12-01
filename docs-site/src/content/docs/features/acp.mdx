@@ -86,6 +86,12 @@ Each preset also turns off the agent's own tools that run without asking:
 - **Claude Code**: no built-in tools, no user, project, or local settings, no MCP servers but the step tools, no saved session, and no bypass of permission prompts.
 - **Codex**: read-only mode, no shell, web search, apps, plugins, browser, or computer use. Every MCP server from your Codex config is off for these sessions only (the preset reads the list with `codex mcp list --json`, which must finish in 30 seconds). Codex can still start a subagent, which fails the step like any tool of its own.
 
+### Codex sign-in
+
+Codex signs in with its own login. When Codex has none, a key in `CODEX_API_KEY` or `OPENAI_API_KEY` (in `AcpAgentOptions.Env`, else the process environment) signs it in; the preset asks the adapter for the `api-key` method and never puts the key in the request. A `DEFAULT_AUTH_REQUEST` you set is passed to the adapter unchanged and wins over a key. The adapter's log (`APP_SERVER_LOGS`) records sign-in credentials in plain text, so while it is on the preset passes no request at all. A saved login that Codex refuses at a prompt fails the step with a hint to run `codex logout` first.
+
+The run redacts the login Codex saved in `auth.json` under `CODEX_HOME` (else `~/.codex`) as `codex.api-key`, `codex.id-token`, `codex.access-token`, and `codex.refresh-token`, and the key in an explicit `api-key` `DEFAULT_AUTH_REQUEST` as `codex.api-key`. It reads the login again whenever the agent may have written one: after the agent starts and after each turn. A login in the OS keyring cannot be read, and a file larger than 1 MiB is ignored.
+
 ## Secrets
 
 A secret param reaches the agent by name only. The agent calls `type_secret` and the runner types the value, as for the built-in agent.

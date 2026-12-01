@@ -539,6 +539,12 @@ A coding agent the user already signs in to runs agent steps with no model
 provider (`AcpExecutor.ClaudeCode(...)`, `AcpExecutor.Codex()`), and answers
 `WaitForAsync` and `ExtractAsync` itself (`IStepExecutor.Answers`).
 
+`AcpExecutor.Codex()` also redacts the login Codex saved in `CODEX_HOME/auth.json`
+(`codex.api-key`, `codex.id-token`, `codex.access-token`, `codex.refresh-token`) and the key of
+an explicit `api-key` `DEFAULT_AUTH_REQUEST` (`codex.api-key`). A key in `CODEX_API_KEY` or
+`OPENAI_API_KEY` signs Codex in when it has no login; with `APP_SERVER_LOGS` set the preset
+sends no sign-in request, since the adapter would log the key.
+
 The run redacts the provider keys it finds in the environment (`OPENAI_API_KEY`,
 `ANTHROPIC_API_KEY`, ...) from whatever an executor returns, as
 `<secret:NAME>`. `ProviderKeys` (`E2E`) covers the rest, for an executor that knows

@@ -54,7 +54,7 @@ public static class AcpExecutor
             options.Mode,
             options.SessionMeta
         );
-        return Build(options.Name ?? "acp", options, _ => Task.FromResult(launch));
+        return Build(options.Name ?? "acp", options, _ => Task.FromResult(launch), NoLogin);
     }
 
     /// <summary>
@@ -67,7 +67,7 @@ public static class AcpExecutor
     public static IStepExecutor ClaudeCode(AcpAgentOptions? options = null)
     {
         options ??= new AcpAgentOptions();
-        return Build(options.Name ?? "claude-code", options, Presets.ClaudeCodeLaunch(options));
+        return Build(options.Name ?? "claude-code", options, Presets.ClaudeCodeLaunch(options), NoLogin);
     }
 
     /// <summary>
@@ -80,14 +80,27 @@ public static class AcpExecutor
     public static IStepExecutor Codex(AcpAgentOptions? options = null)
     {
         options ??= new AcpAgentOptions();
-        return Build(options.Name ?? "codex", options, Presets.CodexLaunch(options));
+        return Build(
+            options.Name ?? "codex",
+            options,
+            Presets.CodexLaunch(options),
+            () => Presets.RegisterSavedCodexLogin(options.Env)
+        );
     }
 
-    /// <summary>Upstream's <c>executor</c>: the step executor over how to start an agent.</summary>
+    /// <summary>Upstream's <c>NO_LOGIN</c>: the agents that keep no login on disk the run could redact.</summary>
+    private static void NoLogin() { }
+
+    /// <summary>
+    /// Upstream's <c>executor</c>: the step executor over how to start an agent. <paramref name="registerLogin"/> has the run redact the login
+    /// the agent keeps on disk: it runs once now, for a login saved before the run, then for each step once the agent is up, since the agent
+    /// renews a login between turns, and again once the turn is over, before anything the agent said in it is returned.
+    /// </summary>
     internal static IStepExecutor Build(
         string name,
         AcpAgentOptions options,
-        Func<CancellationToken, Task<AgentLaunch>> launch
+        Func<CancellationToken, Task<AgentLaunch>> launch,
+        Action registerLogin
     )
     {
         // A key only the agent's own Env holds, known before the first step's text is built.
@@ -98,7 +111,15 @@ public static class AcpExecutor
                 StringComparer.Ordinal
             )
         );
-        return new Runner(name, options, launch, new Dictionary<string, AgentTool>(StringComparer.Ordinal));
+        // A login the agent saved before this run, known before its first start: that start's stderr or the first step's text may quote it.
+        registerLogin();
+        return new Runner(
+            name,
+            options,
+            launch,
+            registerLogin,
+            new Dictionary<string, AgentTool>(StringComparer.Ordinal)
+        );
     }
 
     /// <summary>What an attempt keeps for its steps.</summary>
@@ -119,6 +140,7 @@ public static class AcpExecutor
         string name,
         AcpAgentOptions options,
         Func<CancellationToken, Task<AgentLaunch>> launch,
+        Action registerLogin,
         IReadOnlyDictionary<string, AgentTool> extra
     ) : IStepExecutor
     {
@@ -126,7 +148,7 @@ public static class AcpExecutor
         private readonly string _memoryKey = "E2E.Acp.session." + Guid.NewGuid().ToString("N");
 
         private readonly Func<ExecutorQuestion, CancellationToken, Task<ExecutorAnswer>> _answer =
-            Judgment.CreateAnswer(launch);
+            Judgment.CreateAnswer(launch, registerLogin);
 
         public string Name => name;
 
@@ -153,7 +175,13 @@ public static class AcpExecutor
                 extended[tool] = definition;
             }
 
-            return new Runner(name, system == "" ? options : options with { System = system }, launch, extended);
+            return new Runner(
+                name,
+                system == "" ? options : options with { System = system },
+                launch,
+                registerLogin,
+                extended
+            );
         }
 
         public async Task<StepVerdict> RunStepAsync(StepExecutorContext context, CancellationToken cancellationToken)
@@ -206,6 +234,8 @@ public static class AcpExecutor
                 {
                     held.Slot.Active = null;
                 }
+
+                registerLogin();
             }
 
             context.AttachTranscript(Transcript(text, active, report));
@@ -285,7 +315,7 @@ public static class AcpExecutor
 
                     active.Deny(title);
                     slot.Halt();
-                }));
+                }, registerLogin));
             var held = new Held
             {
                 Agent = agent,
