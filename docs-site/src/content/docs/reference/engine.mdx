@@ -651,7 +651,6 @@ One node of an observation tree. `Ref` is valid only for the observation it came
 | `Role` | Semantic role. |
 | `Name` | Accessible name, by the accname rules Playwright follows. Cut at `ObservationLimits.Name`. |
 | `Text` | Rendered text, which locator reads and text queries use. Cut at `ObservationLimits.Text`. |
-| `OwnText` | The text the node owns, read as a line, with its listed children's text left out. |
 | `Value` | Current input value; never reported for a secure field. |
 | `Selection` | Text selected inside the focused field or editing host; null for a caret, an unfocused field, or a secure one. |
 | `TestId` | The node's test id, when the platform gives it one: a document attribute, an iOS accessibility identifier, an Android resource id, or a desktop automation id. The test id query resolves against this field. |
