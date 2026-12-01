@@ -134,7 +134,7 @@ internal static class ToolChoice
     /// <summary>
     /// Upstream's <c>rememberAutoToolChoice</c>: records that <paramref name="model"/> rejected or downgraded forced tool choice, for the
     /// model or under <paramref name="providerOptions"/>. Upstream skips options with no JSON form (a <c>bigint</c>, a cycle); every
-    /// <see cref="JsonElement"/> has one, so the port always has a key.
+    /// <see cref="JsonElement"/> that is set has one, so the port always has a key.
     /// </summary>
     public static void RememberAutoToolChoice(
         IAgentModel model,
@@ -200,6 +200,7 @@ internal static class ToolChoice
         {
             JsonValueKind.Array => new JsonArray([.. value.EnumerateArray().Select(SortKeys)]),
             JsonValueKind.Object => SortedObject(value),
+            JsonValueKind.Undefined => null,
             _ => JsonNode.Parse(value.GetRawText()),
         };
 

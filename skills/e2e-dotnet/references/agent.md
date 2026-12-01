@@ -68,7 +68,11 @@ A custom `IAgentModel` follows these rules:
   `Tool(name)`) on every turn; null means `Auto`. When a model answers a forced
   choice with an HTTP 4xx naming `tool_choice`, answers a forced turn in prose,
   or returns the `toolChoice` warning (`ModelWarning` `Type` `unsupported`), the
-  loop retries with `Auto` and starts later steps on that model in `Auto`. A
+  loop retries with `Auto`. A refusal that names the model (`not supported for
+  this model`, `only auto is supported`) starts every later step on that model
+  in `Auto`; any other refusal, prose reply, or warning does so only for steps
+  with the same `ProviderOptions` (or none), so an agent with other options keeps
+  the forced tool call (Claude refuses forced tool use under manual thinking). A
   custom model that fails a forced choice should say so in its message.
 - It reports tokens, cache tokens, and cost in `ModelResponse.Usage`; a
   missing side marks `tokenAccounting` as `adapter-upper-bound`.

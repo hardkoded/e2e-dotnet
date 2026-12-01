@@ -549,14 +549,14 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
                     catch (Exception rejected)
                         when (turnToolChoice.Forced
                             && !token.IsCancellationRequested
-                            && ToolChoice.ForcedToolChoiceRefusal(rejected) is not null
+                            && ToolChoice.ForcedToolChoiceRefusal(rejected) is { } refusal
                         )
                     {
                         // The refused request was no turn, so it spends no call of the budget: the same request goes out again under auto.
                         toolChoice = FreeToolChoiceRetry(
                             model,
                             options.ProviderOptions ?? context.ProviderOptions,
-                            ToolChoice.ForcedToolChoiceRefusal(rejected)!.Value,
+                            refusal,
                             turns,
                             "the model rejected a forced tool choice before turn "
                                 + turns.Next.ToString(CultureInfo.InvariantCulture)
