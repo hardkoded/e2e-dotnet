@@ -19,8 +19,8 @@ internal static class ActionNames
     };
 
     /// <summary>
-    /// The name of each grammar action, as the dispatcher records it (upstream's <c>GRAMMAR_ACTION_NAMES</c>). Telemetry counts an agent's
-    /// actions by these names and nothing else.
+    /// The name of each grammar action, as the dispatcher records it (upstream's <c>GRAMMAR_ACTION_NAMES</c>). The port sends no telemetry; the
+    /// list names the grammar actions.
     /// </summary>
     public static readonly IReadOnlyList<string> GrammarActionNames =
     [

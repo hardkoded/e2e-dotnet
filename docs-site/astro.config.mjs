@@ -96,7 +96,6 @@ export default defineConfig({
                         { label: "Explore and bug bash", slug: "docs/explore" },
                         { label: "Driving without a test runner", slug: "docs/core" },
                         { label: "e2e doctor", slug: "docs/doctor" },
-                        { label: "Telemetry", slug: "docs/telemetry" },
                         { label: "Soft assertions & evidence", slug: "features/assertions" },
                         { label: "Debugging a run", slug: "features/debugging" },
                         { label: "Video & screenshots", slug: "features/video" },
