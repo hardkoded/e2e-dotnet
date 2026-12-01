@@ -837,7 +837,7 @@ internal sealed class StepRecorder
     }
 
     /// <summary>
-    /// .NET-only: waits, for at most <paramref name="limit"/>, for the steps still running to end. A step the cancellation reached is cut a moment
+    /// .NET-only: waits, for at most <paramref name="limit"/>, for the steps <see cref="NameRunning"/> named to end. A step the cancellation reached is cut a moment
     /// later (<c>CutAfterCallsInsideAsync</c>), where upstream's microtask order ends it first; a close that read <see cref="AbandonRunning"/> in between
     /// would record a step the timeout cut as not awaited. Never throws what a step threw.
     /// </summary>
@@ -846,7 +846,10 @@ internal sealed class StepRecorder
         Task[] tasks;
         lock (_gate)
         {
-            tasks = [.. _running.Select(id => _pending.GetValueOrDefault(id)).OfType<Task>()];
+            tasks =
+            [
+                .. _named.Keys.Where(_running.Contains).Select(id => _pending.GetValueOrDefault(id)).OfType<Task>(),
+            ];
         }
 
         if (tasks.Length == 0)
@@ -856,7 +859,12 @@ internal sealed class StepRecorder
 
         async Task AllEndedAsync() => await Task.WhenAll(tasks).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 
-        await Task.WhenAny(AllEndedAsync(), Task.Delay(limit)).ConfigureAwait(false);
+        using var bound = new CancellationTokenSource();
+        var ended = AllEndedAsync();
+        if (await Task.WhenAny(ended, Task.Delay(limit, bound.Token)).ConfigureAwait(false) == ended)
+        {
+            await bound.CancelAsync().ConfigureAwait(false);
+        }
     }
 
     /// <summary>
