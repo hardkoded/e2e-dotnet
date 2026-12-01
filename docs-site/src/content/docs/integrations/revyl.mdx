@@ -1,6 +1,6 @@
 ---
 title: Revyl
-description: Run mobile tests on Revyl's hosted iOS simulators and Android emulators, and web tests in Revyl's hosted Chrome.
+description: "Run e2e mobile tests on Revyl's hosted iOS simulators and Android emulators, and web tests in Revyl's hosted Chrome, from a .NET test project."
 ---
 
 Upstream's `@e2e-dev/revyl` (`docs/integrations/revyl.mdx`) is two packages here: `E2E.Revyl.Mobile` for devices and `E2E.Revyl` for hosted Chrome, so a web-only project does not restore `E2E.Mobile`. `RevylDevices` (upstream's `revyl()`) is a hosted device provider for the mobile engine: it starts a Revyl device for each worker, installs your app on it, and releases the device when the run ends. `RevylBrowsers` (upstream's `revylBrowsers()`) is a browser provider for the web engine ([Run web targets in browsers](#run-web-targets-in-browsers)).

@@ -1,6 +1,6 @@
 ---
 title: Errors
-description: The error codes the port raises, each one's class, and its exit code.
+description: "Reference for the e2e error codes in .NET: each code's class, its exit code, and the cause and fix of the common ones."
 ---
 
 This page ports upstream's `docs/reference/errors.mdx` (tester-army/e2e#1582, `f185ca8`), listing the codes the .NET port raises. Every runner error carries a class and a code. The class sets the exit code, and the code names the cause. A model never selects either. In the port the class and the code are the `E2EException` subclass and its `Code`: `AgentException` for an agent step, `TestException` for a locator or an expectation, `ConfigurationException` for a bad setup, and `EngineException` for an engine fault.

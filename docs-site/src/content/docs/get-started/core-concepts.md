@@ -1,6 +1,6 @@
 ---
 title: Core concepts
-description: The three kinds of test steps in e2e (agent goals, agent assertions, exact locators), when to use agentic or deterministic steps, and how to mix them in one test.
+description: "Learn the three kinds of e2e test steps (agent goals, agent assertions, exact locators), when to use agentic or deterministic steps, and how to mix them."
 sidebar:
   label: Core concepts
 ---

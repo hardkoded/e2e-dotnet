@@ -1,6 +1,6 @@
 ---
 title: Next.js
-description: Add E2E to a Next.js app, test it on `next dev` locally and on a production build in CI.
+description: "Add e2e to a Next.js app and test it from C# on next dev locally and on a production build in CI, including fixing a page that never hydrates."
 ---
 
 This ports upstream's Next.js page (`docs/frameworks/nextjs.mdx`, with its `docs/examples/nextjs/e2e.config.ts`). `e2e init` writes the Next.js target (below), but the port has no `SetupPrompt` card, and no `with-next` starter, so the page starts from a [web suite](/get-started/web/) and leaves out "Start a new app". The config is C# code, because `e2e.config.json` can't read `CI`.

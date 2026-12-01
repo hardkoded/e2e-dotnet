@@ -1,6 +1,6 @@
 ---
 title: Soft assertions and evidence
-description: Keep a failed check and continue, and save a redacted screenshot of the screen.
+description: "Keep a failed e2e check and continue the test with soft assertions, and save a redacted screenshot of the screen as a test artifact."
 sidebar:
   label: "Soft assertions & evidence"
 ---

@@ -1,6 +1,6 @@
 ---
 title: From Playwright .NET
-description: Run e2e beside Playwright .NET and migrate tests one class at a time, with NUnit or xUnit.
+description: "Migrate from Playwright .NET to e2e: run both side by side, map contexts, pages, and test attributes, and move one class at a time with NUnit or xUnit."
 ---
 
 This guide ports upstream's `docs/migrate/playwright.mdx` (tester-army/e2e at `7b1b8b27`, with `a60310f9`, tester-army/e2e#1508, and `0852e61`, tester-army/e2e#1545). Upstream maps Node Playwright. This guide maps Playwright for .NET (`Microsoft.Playwright.NUnit`, `Microsoft.Playwright.Xunit`, or `Microsoft.Playwright`) and keeps upstream's order. Playwright .NET has no `playwright.config.ts`, so the config tables map `BrowserNewContextOptions`, the runner settings, and `.runsettings` instead.

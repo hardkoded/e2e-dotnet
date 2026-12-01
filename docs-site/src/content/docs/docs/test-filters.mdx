@@ -1,6 +1,6 @@
 ---
 title: Test filters
-description: Run only the tests a change can affect, with --changed-since style filters in an NUnit, xUnit v3, or TUnit run.
+description: "Run only the e2e tests a code change can affect with --changed-since style filters in an NUnit, xUnit v3, or TUnit run, to speed up CI."
 ---
 
 A test filter leaves tests out of a run before anything starts. It sees the tests and the files that changed since a base ref, and it names the tests to leave out. This ports upstream's `filters` and `--changed-since` (`run/test-filters.ts`) to `dotnet test` with NUnit, xUnit v3, and TUnit.
