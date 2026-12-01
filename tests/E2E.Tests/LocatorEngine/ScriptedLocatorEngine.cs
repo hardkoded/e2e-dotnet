@@ -94,6 +94,9 @@ internal sealed class ScriptedLocatorEngine
     public int Resolves => Locked(() => _resolves);
 
     /// <inheritdoc cref="Resolves"/>
+    public int Reads => Locked(() => _reads);
+
+    /// <inheritdoc cref="Resolves"/>
     public int Performs => Locked(() => _performs);
 
     /// <summary>The budget each locate was given, in order (upstream's <c>resolveTimeouts</c>).</summary>
@@ -180,6 +183,11 @@ internal sealed class ScriptedLocatorEngine
             Task.FromException<SemanticNode>(
                 new EngineException(EngineErrorCodes.NodeStale, "stale", retryable: false)
             );
+
+    /// <summary>A read that fails with a retryable <c>NODE_STALE</c> (upstream's <c>'stale-retryable'</c>).</summary>
+    public static Func<SemanticNode, Task<SemanticNode>> ReadStaleRetryable { get; } =
+        _ =>
+            Task.FromException<SemanticNode>(new EngineException(EngineErrorCodes.NodeStale, "stale", retryable: true));
 
     /// <summary>A read that fails with a non-retryable <c>ENGINE_FAILURE</c>.</summary>
     public static Func<SemanticNode, Task<SemanticNode>> ReadFailure { get; } =

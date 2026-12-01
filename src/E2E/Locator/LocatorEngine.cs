@@ -615,7 +615,8 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
     private async Task<(SemanticNode? Node, bool Stale)> ReadLocatedAsync(
         SemanticNode located,
         CancellationToken token,
-        ReadWindow? reads
+        ReadWindow? reads,
+        bool throwStale = false
     )
     {
         if (options.Read is not { } read)
@@ -635,7 +636,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
                 .ConfigureAwait(false);
             return (node, false);
         }
-        catch (EngineException ex) when (ex.Code == EngineErrorCodes.NodeStale)
+        catch (EngineException ex) when (ex.Code == EngineErrorCodes.NodeStale && !throwStale)
         {
             return (null, true);
         }
@@ -680,7 +681,30 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
             sampled = true;
             if (node is not null)
             {
-                return node;
+                try
+                {
+                    var (read, _) = await ReadLocatedAsync(node, token, reads, throwStale: true).ConfigureAwait(false);
+                    return read ?? node;
+                }
+                catch (EngineException ex)
+                    when (ex is { Code: EngineErrorCodes.NodeStale, Retryable: true }
+                        && !token.IsCancellationRequested
+                        && !reads.Deadline.Expired(Clock.GetUtcNow())
+                    )
+                {
+                    // A concurrent locator superseded the ref between resolve and read: look again, within the deadline.
+                    continue;
+                }
+                catch (EngineException ex) when (!token.IsCancellationRequested)
+                {
+                    var translated = TranslateLocatorError(ex, expression);
+                    if (ReferenceEquals(translated, ex))
+                    {
+                        throw;
+                    }
+
+                    throw translated;
+                }
             }
 
             if (Clock.GetUtcNow() >= deadline)
