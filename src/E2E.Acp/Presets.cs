@@ -257,6 +257,7 @@ internal static class Presets
         catch (Exception error) when (error is not OperationCanceledException)
         {
             // No saved login, or one this version cannot read: the registration runs where a step's own error must survive it.
+            return;
         }
     }
 

@@ -43,6 +43,7 @@ public abstract class PresetsTestBase : IDisposable
             catch (IOException)
             {
                 // The scripted agent may still hold its log open.
+                continue;
             }
         }
     }
