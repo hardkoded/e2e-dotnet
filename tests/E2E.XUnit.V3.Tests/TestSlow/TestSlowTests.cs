@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json.Nodes;
 using E2E.XUnit.V3.Tests.EngineContract;
 
 namespace E2E.XUnit.V3.Tests.TestSlow;
@@ -29,21 +30,36 @@ public sealed class TestSlowTests : IDisposable
         Assert.Equal("Pass", results[nameof(SlowFixture.Slow_takes_a_condition_and_a_reason)].Result);
 
         // As in Playwright, a second call does nothing: 4 s tripled once, not twice.
-        AssertTimedOutAfter(results, nameof(SlowFixture.Slow_slows_an_attempt_once), 12000);
-        AssertTimedOutAfter(results, nameof(SlowFixture.Slow_times_out_without_it), 4000);
-        AssertTimedOutAfter(results, nameof(SlowFixture.Slow_leaves_the_timeout_on_a_false_condition), 4000);
+        AssertTimedOutAfter(results, typeof(SlowFixture), nameof(SlowFixture.Slow_slows_an_attempt_once), 12000);
+        AssertTimedOutAfter(results, typeof(SlowFixture), nameof(SlowFixture.Slow_times_out_without_it), 4000);
+        AssertTimedOutAfter(
+            results,
+            typeof(SlowFixture),
+            nameof(SlowFixture.Slow_leaves_the_timeout_on_a_false_condition),
+            4000
+        );
 
         // 3 s from SetTimeout, tripled: not the 4 s option tripled.
-        AssertTimedOutAfter(results, nameof(SlowFixture.Slow_triples_the_timeout_in_force), 9000);
+        AssertTimedOutAfter(results, typeof(SlowFixture), nameof(SlowFixture.Slow_triples_the_timeout_in_force), 9000);
 
         // A Slow after SetTimeout(3 s) in the same attempt does nothing: 3 s, not 9.
-        AssertTimedOutAfter(results, nameof(SlowFixture.Slow_is_replaced_by_a_later_SetTimeout), 3000);
+        AssertTimedOutAfter(
+            results,
+            typeof(SlowFixture),
+            nameof(SlowFixture.Slow_is_replaced_by_a_later_SetTimeout),
+            3000
+        );
 
         (results, _) = await NestedSessionRun.RunAsync(typeof(SlowedFromBeforeEachFixture));
         Assert.Equal("Pass", results[nameof(SlowedFromBeforeEachFixture.Slow_outlasts_its_own_timeout_too)].Result);
 
         (results, _) = await NestedSessionRun.RunAsync(typeof(SlowedFromBeforeEachAndBodyFixture));
-        AssertTimedOutAfter(results, nameof(SlowedFromBeforeEachAndBodyFixture.Slow_is_slowed_once), 12000);
+        AssertTimedOutAfter(
+            results,
+            typeof(SlowedFromBeforeEachAndBodyFixture),
+            nameof(SlowedFromBeforeEachAndBodyFixture.Slow_is_slowed_once),
+            12000
+        );
     }
 
     [Fact]
@@ -58,13 +74,21 @@ public sealed class TestSlowTests : IDisposable
         Assert.Contains("must be called inside a test body", outsideFalse.Message);
     }
 
+    // xUnit's own cancellation can outrun the timeout's message in the result, so the timeout is read from the fixture's report.json .
     private static void AssertTimedOutAfter(
         IReadOnlyDictionary<string, NestedResult> results,
+        Type fixture,
         string test,
         int milliseconds
     )
     {
         Assert.Equal("Fail", results[test].Result);
-        Assert.Contains($"test timed out after {milliseconds} ms", results[test].Message);
+        var report = JsonNode.Parse(File.ReadAllText(TestSlowResults.ReportOf(fixture)))!;
+        var error = report["run"]!["results"]!
+            .AsArray()
+            .Single(found =>
+                ((string?)found!["titlePath"]!.AsArray().Last())!.EndsWith("." + test, StringComparison.Ordinal)
+            )!["attempts"]![0]!["error"]!;
+        Assert.Contains($"test timed out after {milliseconds} ms", (string?)error["message"]);
     }
 }
