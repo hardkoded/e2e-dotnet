@@ -56,7 +56,13 @@ internal static class Judgment
 
             // A question that ran out of time while it waited leaves the session to the next one.
             token.ThrowIfCancellationRequested();
-            return await AskAsync(judging, Hold(judging, question, launch, registerLogin, token), question, registerLogin, token)
+            return await AskAsync(
+                    judging,
+                    Hold(judging, question, launch, registerLogin, token),
+                    question,
+                    registerLogin,
+                    token
+                )
                 .ConfigureAwait(false);
         }
         finally

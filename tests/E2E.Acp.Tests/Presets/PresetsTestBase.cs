@@ -25,8 +25,7 @@ public abstract class PresetsTestBase : IDisposable
     private readonly Dictionary<string, string?> _stubbed = new(StringComparer.Ordinal);
 
     // No test reads the developer's own Codex login: a test that wants one names its own home.
-    protected PresetsTestBase() =>
-        Stub("CODEX_HOME", Path.Combine(Path.GetTempPath(), "e2e-acp-no-codex-home"));
+    protected PresetsTestBase() => Stub("CODEX_HOME", Path.Combine(Path.GetTempPath(), "e2e-acp-no-codex-home"));
 
     public void Dispose()
     {

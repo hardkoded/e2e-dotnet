@@ -63,7 +63,8 @@ static JsonNode? AuthRequest(string? request)
     string[] known = ["api-key", "chat-gpt", "chat-gpt-device-code", "gateway"];
     try
     {
-        var methodId = (JsonNode.Parse(request) as JsonObject)?["methodId"] is JsonValue method
+        var methodId =
+            (JsonNode.Parse(request) as JsonObject)?["methodId"] is JsonValue method
             && method.TryGetValue<string>(out var text)
             && known.Contains(text)
                 ? text
@@ -71,7 +72,9 @@ static JsonNode? AuthRequest(string? request)
         return new JsonObject
         {
             ["methodId"] = methodId,
-            ["sha256"] = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(request))),
+            ["sha256"] = Convert.ToHexStringLower(
+                System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(request))
+            ),
         };
     }
     catch (JsonException)
@@ -87,7 +90,10 @@ static JsonObject AuthEnv()
     foreach (var name in new[] { "CODEX_API_KEY", "OPENAI_API_KEY", "DEFAULT_AUTH_REQUEST", "APP_SERVER_LOGS" })
     {
         var value = Environment.GetEnvironmentVariable(name);
-        result[name] = value is null ? "unset" : value == "" ? "empty" : "set";
+        result[name] =
+            value is null ? "unset"
+            : value == "" ? "empty"
+            : "set";
     }
 
     return result;

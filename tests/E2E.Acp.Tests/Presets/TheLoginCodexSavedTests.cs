@@ -98,16 +98,12 @@ public sealed class TheLoginCodexSavedTests : PresetsTestBase
     {
         const string agents = "sk-saved-agent-home-2c8e4a6f0b1d";
         const string runners = "sk-saved-runner-home-7f3b9d5a1c0e";
-        var (executor, log) = CodexWith(
-            Login(new { OPENAI_API_KEY = agents }),
-            home => new() { ["HOME"] = Path.GetDirectoryName(home)! }
+        var (executor, log) = CodexWith(Login(new { OPENAI_API_KEY = agents }), home =>
+            new() { ["HOME"] = Path.GetDirectoryName(home)! }
         );
         var runnerHome = Path.Combine(Path.GetDirectoryName(log)!, "runner");
         Directory.CreateDirectory(Path.Combine(runnerHome, ".codex"));
-        File.WriteAllText(
-            Path.Combine(runnerHome, ".codex", "auth.json"),
-            Login(new { OPENAI_API_KEY = runners })
-        );
+        File.WriteAllText(Path.Combine(runnerHome, ".codex", "auth.json"), Login(new { OPENAI_API_KEY = runners }));
         Stub("CODEX_HOME", null);
         Stub("HOME", runnerHome);
 
@@ -151,17 +147,13 @@ public sealed class TheLoginCodexSavedTests : PresetsTestBase
     {
         const string access = "access-token-beside-huge-3b7e1d9a5c";
         var huge = "eyJ" + string.Concat(Enumerable.Repeat("hugetoken", 2300));
-        var (executor, log) = CodexWith(
-            Login(new { tokens = new { id_token = huge, access_token = access } }),
-            home => new() { ["CODEX_HOME"] = home }
+        var (executor, log) = CodexWith(Login(new { tokens = new { id_token = huge, access_token = access } }), home =>
+            new() { ["CODEX_HOME"] = home }
         );
 
         await RunStepAsync(executor, new ScriptedAgent(executor, log));
 
-        Assert.Equal(
-            $"<secret:codex.access-token> {huge[..40]}",
-            ProviderKeys.RedactSecrets($"{access} {huge[..40]}")
-        );
+        Assert.Equal($"<secret:codex.access-token> {huge[..40]}", ProviderKeys.RedactSecrets($"{access} {huge[..40]}"));
     }
 
     [Fact]
@@ -228,10 +220,7 @@ public sealed class TheLoginCodexSavedTests : PresetsTestBase
     }
 
     /// <summary>A Codex home holding <paramref name="auth"/>, and a Codex executor on the scripted agent whose config names <paramref name="env"/>.</summary>
-    private (IStepExecutor Executor, string Log) CodexWith(
-        string? auth,
-        Func<string, Dictionary<string, string>> env
-    )
+    private (IStepExecutor Executor, string Log) CodexWith(string? auth, Func<string, Dictionary<string, string>> env)
     {
         var directory = Project("@agentclientprotocol/codex-acp");
         var home = Path.Combine(directory, "home", ".codex");

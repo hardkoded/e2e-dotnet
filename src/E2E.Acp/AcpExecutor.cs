@@ -80,11 +80,8 @@ public static class AcpExecutor
     public static IStepExecutor Codex(AcpAgentOptions? options = null)
     {
         options ??= new AcpAgentOptions();
-        return Build(
-            options.Name ?? "codex",
-            options,
-            Presets.CodexLaunch(options),
-            () => Presets.RegisterSavedCodexLogin(options.Env)
+        return Build(options.Name ?? "codex", options, Presets.CodexLaunch(options), () =>
+            Presets.RegisterSavedCodexLogin(options.Env)
         );
     }
 
@@ -304,18 +301,27 @@ public static class AcpExecutor
             HeldSession? agent = null;
             var slot = new StepSlot(() => agent?.Cancel() ?? Task.CompletedTask);
             var tools = StepTools.Create(slot, context, extra);
-            agent = HeldSession.Hold(new HoldSpec(launch, tools, context.Attempt, token, title =>
-                {
-                    if (slot.Active is not { } active)
+            agent = HeldSession.Hold(
+                new HoldSpec(
+                    launch,
+                    tools,
+                    context.Attempt,
+                    token,
+                    title =>
                     {
-                        // Run in the tail of a step that already ended: no step to fail, so no later step gets this conversation.
-                        agent?.Close();
-                        return;
-                    }
+                        if (slot.Active is not { } active)
+                        {
+                            // Run in the tail of a step that already ended: no step to fail, so no later step gets this conversation.
+                            agent?.Close();
+                            return;
+                        }
 
-                    active.Deny(title);
-                    slot.Halt();
-                }, registerLogin));
+                        active.Deny(title);
+                        slot.Halt();
+                    },
+                    registerLogin
+                )
+            );
             var held = new Held
             {
                 Agent = agent,

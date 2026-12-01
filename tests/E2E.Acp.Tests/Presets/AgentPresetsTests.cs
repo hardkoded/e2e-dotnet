@@ -199,7 +199,11 @@ public sealed class AgentPresetsTests : PresetsTestBase
 
     /// <summary>What the fixture logs of the <c>DEFAULT_AUTH_REQUEST</c> each Codex session started with, in order.</summary>
     private static List<JsonNode?> AuthRequests(IReadOnlyList<JsonObject> entries) =>
-        [.. entries.Where(entry => entry.ContainsKey("defaultAuthRequest")).Select(entry => entry["defaultAuthRequest"])];
+        [
+            .. entries
+                .Where(entry => entry.ContainsKey("defaultAuthRequest"))
+                .Select(entry => entry["defaultAuthRequest"]),
+        ];
 
     /// <summary>How the fixture logs <paramref name="request"/>: its method and a SHA-256 of the exact text, so a test can compare without the fixture logging it.</summary>
     private static JsonNode Logged(string request) =>
@@ -255,20 +259,16 @@ public sealed class AgentPresetsTests : PresetsTestBase
         var directory = Path.GetDirectoryName(log)!;
         const string request = "{";
 
-        var launch = await InProject(
-            directory,
-            () =>
-                E2E.Acp.Presets.CodexLaunch(
-                    new AcpAgentOptions
+        var launch = await InProject(directory, () => E2E.Acp.Presets.CodexLaunch(
+                new AcpAgentOptions
+                {
+                    Env = new Dictionary<string, string>
                     {
-                        Env = new Dictionary<string, string>
-                        {
-                            ["CODEX_PATH"] = CodexStub(directory),
-                            ["DEFAULT_AUTH_REQUEST"] = request,
-                        },
-                    }
-                )
-        )(CancellationToken.None);
+                        ["CODEX_PATH"] = CodexStub(directory),
+                        ["DEFAULT_AUTH_REQUEST"] = request,
+                    },
+                }
+            ))(CancellationToken.None);
 
         Assert.Equal(request, launch.Env!["DEFAULT_AUTH_REQUEST"]);
     }
@@ -290,18 +290,16 @@ public sealed class AgentPresetsTests : PresetsTestBase
         var withKey = await InProject(directory, () => E2E.Acp.Presets.CodexLaunch(new AcpAgentOptions { Env = env }))(
             CancellationToken.None
         );
-        var withRequest = await InProject(
-            directory,
-            () =>
-                E2E.Acp.Presets.CodexLaunch(
-                    new AcpAgentOptions
+        var withRequest = await InProject(directory, () =>
+            E2E.Acp.Presets.CodexLaunch(
+                new AcpAgentOptions
+                {
+                    Env = new Dictionary<string, string>(env)
                     {
-                        Env = new Dictionary<string, string>(env)
-                        {
-                            ["DEFAULT_AUTH_REQUEST"] = """{"methodId":"chat-gpt"}""",
-                        },
-                    }
-                )
+                        ["DEFAULT_AUTH_REQUEST"] = """{"methodId":"chat-gpt"}""",
+                    },
+                }
+            )
         )(CancellationToken.None);
 
         Assert.Contains(
@@ -366,9 +364,7 @@ public sealed class AgentPresetsTests : PresetsTestBase
         );
         // The config's own values replace the environment's, blank ones too, so a config can keep a key or request from Codex.
         Assert.True(Same(ApiKeyLogin, await CodexAuthRequestAsync(new() { ["DEFAULT_AUTH_REQUEST"] = "" })));
-        Assert.Null(
-            await CodexAuthRequestAsync(new() { ["DEFAULT_AUTH_REQUEST"] = "  ", ["OPENAI_API_KEY"] = "" })
-        );
+        Assert.Null(await CodexAuthRequestAsync(new() { ["DEFAULT_AUTH_REQUEST"] = "  ", ["OPENAI_API_KEY"] = "" }));
         Stub("DEFAULT_AUTH_REQUEST", null);
         Assert.Null(await CodexAuthRequestAsync(new() { ["OPENAI_API_KEY"] = " " }));
     }
@@ -431,8 +427,9 @@ public sealed class AgentPresetsTests : PresetsTestBase
         async Task<JsonNode?> AuthEnv(Dictionary<string, string> env)
         {
             var (executor, log) = CodexProject(env);
-            return (await RunStepAsync(executor, new ScriptedAgent(executor, log)))
-                .First(entry => entry.ContainsKey("authEnv"))["authEnv"];
+            return (await RunStepAsync(executor, new ScriptedAgent(executor, log))).First(entry =>
+                entry.ContainsKey("authEnv")
+            )["authEnv"];
         }
 
         static JsonNode Expect(string key, string openAi, string request, string logs) =>
@@ -470,15 +467,10 @@ public sealed class AgentPresetsTests : PresetsTestBase
         var directory = Path.GetDirectoryName(log)!;
         const string request = """{"methodId":"chat-gpt"}""";
         Stub("DEFAULT_AUTH_REQUEST", request);
-        var launch = await InProject(
-            directory,
-            () =>
-                E2E.Acp.Presets.CodexLaunch(
-                    new AcpAgentOptions
-                    {
-                        Env = new Dictionary<string, string> { ["CODEX_PATH"] = CodexStub(directory) },
-                    }
-                )
+        var launch = await InProject(directory, () =>
+            E2E.Acp.Presets.CodexLaunch(
+                new AcpAgentOptions { Env = new Dictionary<string, string> { ["CODEX_PATH"] = CodexStub(directory) } }
+            )
         )(CancellationToken.None);
         Stub("DEFAULT_AUTH_REQUEST", """{"methodId":"gateway"}""");
         Stub("APP_SERVER_LOGS", "/tmp/codex-logs");
@@ -542,7 +534,9 @@ public sealed class AgentPresetsTests : PresetsTestBase
             await StepFailureAsync(withRequest.Executor, withRequest.Log),
             StringComparison.Ordinal
         );
-        var withLogs = CodexProject(new() { ["ACP_PROMPT_AUTH_REQUIRED"] = "1", ["APP_SERVER_LOGS"] = "/tmp/codex-logs" });
+        var withLogs = CodexProject(
+            new() { ["ACP_PROMPT_AUTH_REQUIRED"] = "1", ["APP_SERVER_LOGS"] = "/tmp/codex-logs" }
+        );
         Assert.Contains(
             "first, then `codex login`, or unset APP_SERVER_LOGS and set a working OPENAI_API_KEY.",
             await StepFailureAsync(withLogs.Executor, withLogs.Log),
@@ -552,7 +546,10 @@ public sealed class AgentPresetsTests : PresetsTestBase
 
         // Any other failed turn keeps its own error.
         var failing = CodexProject(
-            new() { ["ACP_SCRIPT"] = JsonSerializer.Serialize(new[] { new object[] { new { fail = "quota exceeded" } } }) }
+            new()
+            {
+                ["ACP_SCRIPT"] = JsonSerializer.Serialize(new[] { new object[] { new { fail = "quota exceeded" } } }),
+            }
         );
         var other = await StepFailureAsync(failing.Executor, failing.Log);
         Assert.Contains("quota exceeded", other, StringComparison.Ordinal);
@@ -587,11 +584,7 @@ public sealed class AgentPresetsTests : PresetsTestBase
             ),
             genericLog
         );
-        Assert.Contains(
-            "the agent is not signed in\nAuthentication required",
-            generic,
-            StringComparison.Ordinal
-        );
+        Assert.Contains("the agent is not signed in\nAuthentication required", generic, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -620,7 +613,12 @@ public sealed class AgentPresetsTests : PresetsTestBase
             StringComparison.Ordinal
         );
         var bothKeys = CodexProject(
-            new() { ["ACP_AUTH_REQUIRED"] = "1", ["CODEX_API_KEY"] = "fixture-codex", ["OPENAI_API_KEY"] = "fixture-openai" }
+            new()
+            {
+                ["ACP_AUTH_REQUIRED"] = "1",
+                ["CODEX_API_KEY"] = "fixture-codex",
+                ["OPENAI_API_KEY"] = "fixture-openai",
+            }
         );
         Assert.Contains(
             "the agent is not signed in: run `codex login`, or set CODEX_API_KEY",
@@ -628,7 +626,12 @@ public sealed class AgentPresetsTests : PresetsTestBase
             StringComparison.Ordinal
         );
         var request = CodexProject(
-            new() { ["ACP_AUTH_REQUIRED"] = "1", ["OPENAI_API_KEY"] = "sk-test-codex", ["DEFAULT_AUTH_REQUEST"] = "{}" }
+            new()
+            {
+                ["ACP_AUTH_REQUIRED"] = "1",
+                ["OPENAI_API_KEY"] = "sk-test-codex",
+                ["DEFAULT_AUTH_REQUEST"] = "{}",
+            }
         );
         Assert.Contains(
             "the DEFAULT_AUTH_REQUEST you set did not sign Codex in",
