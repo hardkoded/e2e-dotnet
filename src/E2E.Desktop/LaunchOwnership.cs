@@ -137,24 +137,8 @@ internal static partial class LaunchOwnership
     }
 
     /// <summary>A regular file this user can execute: upstream's <c>stat().isFile()</c> and <c>access(X_OK)</c>. .NET-only helper.</summary>
-    private static bool IsRunnable(string binary)
-    {
-        if (!File.Exists(binary) || OperatingSystem.IsWindows())
-        {
-            return File.Exists(binary);
-        }
-
-        try
-        {
-            var mode = File.GetUnixFileMode(binary);
-            // Any execute bit: the approximation of access(X_OK) that needs no libc call.
-            return (mode & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0;
-        }
-        catch (Exception cause) when (cause is IOException or UnauthorizedAccessException)
-        {
-            return false;
-        }
-    }
+    private static bool IsRunnable(string binary) =>
+        OperatingSystem.IsWindows() ? File.Exists(binary) : Posix.IsExecutableFile(binary);
 
     /// <summary>
     /// The path with every symbolic link in it resolved, as Node's <c>fs.realpath</c> gives it (upstream's <c>init</c> launches the real path of
@@ -612,6 +596,47 @@ internal static partial class Posix
 
     [LibraryImport("libc", EntryPoint = "lstat", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
     private static partial int LStat(string path, Span<byte> buffer);
+
+    [LibraryImport("libc", EntryPoint = "stat", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int Stat(string path, Span<byte> buffer);
+
+    [LibraryImport("libc", EntryPoint = "access", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int Access(string path, int mode);
+
+    /// <summary>
+    /// Whether <paramref name="path"/>, with symbolic links followed, is a regular file this user can execute: <c>stat().isFile()</c> and
+    /// <c>access(X_OK)</c>, as upstream's <c>checkBundle</c> asks. False when the file cannot be read or libc is missing.
+    /// </summary>
+    public static bool IsExecutableFile(string path)
+    {
+        if (!OperatingSystem.IsMacOS() && !OperatingSystem.IsLinux())
+        {
+            return false;
+        }
+
+        try
+        {
+            Span<byte> buffer = stackalloc byte[256];
+            if (Stat(path, buffer) != 0)
+            {
+                return false;
+            }
+
+            // st_mode: a 16-bit field at offset 4 on macOS; a 32-bit field at 24 on Linux x64 and 16 on Linux arm64.
+            var mode =
+                OperatingSystem.IsMacOS() ? BitConverter.ToUInt16(buffer[4..])
+                : RuntimeInformation.ProcessArchitecture == Architecture.X64 ? BitConverter.ToUInt32(buffer[24..])
+                : BitConverter.ToUInt32(buffer[16..]);
+            const uint FileTypeMask = 0xF000;
+            const uint RegularFile = 0x8000;
+            const int ExecuteOk = 1;
+            return (mode & FileTypeMask) == RegularFile && Access(path, ExecuteOk) == 0;
+        }
+        catch (Exception cause) when (cause is DllNotFoundException or EntryPointNotFoundException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>Sends <paramref name="signal"/> to <paramref name="pid"/>; 0 on success. Never throws: a platform without libc answers -1.</summary>
     public static int Kill(int pid, int signal)
