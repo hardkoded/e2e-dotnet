@@ -338,6 +338,52 @@ public sealed class SharedAppProcessesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Stops_a_process_whose_start_settled_one_microtask_before_the_abort_won_the_wait()
+    {
+        var pool = new SharedPool(waitForAbandonedStart: true);
+        using var cancel = new CancellationTokenSource();
+        var stopCalls = 0;
+        var startGate = new TaskCompletionSource<IAppProcesses>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // The abort lands right after the start settled, before the wait on it ends.
+        pool.WaitOnStartAsync = async (started, token) =>
+        {
+            await started.ConfigureAwait(false);
+            cancel.Cancel();
+            token.ThrowIfCancellationRequested();
+            return await started.ConfigureAwait(false);
+        };
+        var pending = pool.AcquireAsync("app:late-race", _ => startGate.Task, cancel.Token);
+        await Task.Delay(10);
+        startGate.SetResult(
+            new FakeProcesses(_ =>
+            {
+                Interlocked.Increment(ref stopCalls);
+                return Task.CompletedTask;
+            })
+        );
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+        Assert.Equal(1, stopCalls);
+
+        var freshStarts = 0;
+        pool.WaitOnStartAsync = static (started, token) => started.WaitAsync(token);
+        var fresh = await pool.AcquireAsync(
+            "app:late-race",
+            _ =>
+            {
+                freshStarts++;
+                return Task.FromResult<IAppProcesses>(new FakeProcesses(_ => Task.CompletedTask));
+            },
+            CancellationToken.None
+        );
+        await fresh.StopAsync(_ => { });
+        Assert.Equal(1, freshStarts);
+        Assert.Equal(1, stopCalls);
+        await pool.DrainedAsync();
+    }
+
+    [Fact]
     public async Task Clears_settled_abandoned_starts_from_draining_so_ephemeral_keys_are_not_retained()
     {
         var pool = new SharedPool(waitForAbandonedStart: true);

@@ -59,6 +59,11 @@ internal sealed class SharedAppProcesses : IProcessPool
     /// <summary>Wait on cancellation when the caller still holds dependencies of the process it abandons (upstream's <c>waitForAbandonedStart</c>).</summary>
     public SharedAppProcesses(bool waitForAbandonedStart = false) => _waitForAbandonedStart = waitForAbandonedStart;
 
+    // .NET-only test seam: continuations run inline here, so a test cannot make a cancel land between the start settling and the wait ending
+    // the way upstream's microtask ordering does. A test replaces the wait to hold it.
+    internal Func<Task<IAppProcesses>, CancellationToken, Task<IAppProcesses>> WaitOnStartAsync { get; set; } =
+        static (started, cancellationToken) => started.WaitAsync(cancellationToken);
+
     public async Task<IAppProcesses> AcquireAsync(
         string key,
         Func<CancellationToken, Task<IAppProcesses>> start,
@@ -141,7 +146,7 @@ internal sealed class SharedAppProcesses : IProcessPool
             try
             {
                 // An attempt that gives up stops waiting at once, whether or not others still wait on the start.
-                processes = await shared.Started.WaitAsync(cancellationToken).ConfigureAwait(false);
+                processes = await WaitOnStartAsync(shared.Started, cancellationToken).ConfigureAwait(false);
                 bool cancelled;
                 lock (_gate)
                 {
