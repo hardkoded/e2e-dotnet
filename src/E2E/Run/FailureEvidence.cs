@@ -311,7 +311,7 @@ internal sealed partial record FailureEvidence
             return [];
         }
 
-        var scored = new List<(int Score, EngineNode Node)>();
+        var scored = new List<(int Score, SemanticNode Node)>();
         foreach (var node in LocatorResolver.Walk(observation.Roots))
         {
             var nodeTestId = node.TestId is null ? null : redactor.Redact(node.TestId);
@@ -351,7 +351,7 @@ internal sealed partial record FailureEvidence
                 + (exact * 2)
                 + near
                 + (words.Count > 0 && exact == words.Count ? 2 : 0);
-            scored.Add((score, EngineHandleAdapter.ToNode(node, n => n.Ref)));
+            scored.Add((score, node));
         }
 
         return
@@ -361,7 +361,12 @@ internal sealed partial record FailureEvidence
                 .Take(MaxCandidates)
                 .Select(entry =>
                     TextRules.TruncateUtf8(
-                        SnapshotText.FormatNode(entry.Node, 0, redactor, appOrigin),
+                        SnapshotText.FormatNode(
+                            EngineHandleAdapter.ToNode(entry.Node, n => n.Ref),
+                            0,
+                            redactor,
+                            appOrigin
+                        ),
                         MaxCandidateBytes
                     )
                 ),

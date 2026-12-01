@@ -16,7 +16,7 @@ public sealed class NodeReadingTests
 {
     /// <summary>Partial: the port has no word boundary, so "Row 120" reads "Row 12". Only a whole label, spacing and case are checked.</summary>
     [Fact]
-    public void Reads_a_label_whatever_its_spacing_and_case()
+    public void Partial_Reads_a_label_whatever_its_spacing_and_case()
     {
         var needle = TextRules.Normalize("Row 12");
         Assert.Equal("b", Read(needle, Node("a", text: "Row 1"), Node("b", text: "Row 12"))?.Ref.Id);

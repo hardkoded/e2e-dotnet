@@ -459,8 +459,16 @@ public sealed class PrepareObservationTests
         Assert.Equal(expected.Value, actual.Value);
         Assert.Equal(expected.Selection, actual.Selection);
         Assert.Equal(expected.TestId, actual.TestId);
-        Assert.Equal(expected.States.Secure, actual.States?.Secure == true);
-        Assert.Equal(expected.States.Hidden, actual.States?.Hidden == true);
+        var states = actual.States;
+        Assert.Equal(expected.States.Secure, states?.Secure == true);
+        Assert.Equal(expected.States.Hidden, states?.Hidden == true);
+        Assert.Equal(expected.States.Disabled, states?.Disabled == true);
+        Assert.Equal(expected.States.Focused, states?.Focused == true);
+        Assert.Equal(expected.States.Selected, states?.Selected == true);
+        Assert.Equal(expected.States.Expanded, states?.Expanded == true);
+        Assert.Equal(expected.States.Pressed, states?.Pressed == true);
+        Assert.Equal(expected.States.Checked, states?.Checked == true);
+        Assert.Equal(expected.States.Readonly, states?.Readonly);
         Assert.Equal(expected.Selector, actual.Selector);
         Assert.Equal(expected.FramePath, actual.FramePath);
     }
