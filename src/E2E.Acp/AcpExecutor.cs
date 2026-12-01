@@ -213,7 +213,15 @@ public static class AcpExecutor
             {
                 if (cancellationToken.IsCancellationRequested)
                 {
-                    // The step ended: stop the agent's turn, which the next step waits for.
+                    // The step ended: it is no longer the one a tool of the agent's own fails, so that tool (run as the turn
+                    // stops, once the cancel reaches the agent) closes the session instead. Upstream clears the slot before any
+                    // agent message can arrive; here the cancel's write is awaited first, so the slot is cleared before it.
+                    if (ReferenceEquals(held.Slot.Active, active))
+                    {
+                        held.Slot.Active = null;
+                    }
+
+                    // Stop the agent's turn, which the next step waits for.
                     await session.Cancel().ConfigureAwait(false);
                     cancellationToken.ThrowIfCancellationRequested();
                 }
