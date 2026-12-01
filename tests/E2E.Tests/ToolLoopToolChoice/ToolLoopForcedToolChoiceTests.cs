@@ -49,6 +49,146 @@ public sealed class ToolLoopForcedToolChoiceTests
         Assert.Equal(2, result!.ModelCalls);
     }
 
+    private const string Thinking = """{"anthropic":{"thinking":{"type":"enabled","budgetTokens":2048}}}""";
+
+    private const string ManualThinkingRefusal = "Thinking may not be enabled when tool_choice forces tool use.";
+
+    private static bool ManualThinking(LoopCall call) =>
+        call.ProviderOptions?["anthropic"].TryGetProperty("thinking", out var thinking) == true
+        && thinking.GetProperty("type").GetString() == "enabled";
+
+    [Theory]
+    [InlineData(10, "required")]
+    [InlineData(1, "tool:complete_step")]
+    public async Task Retries_Anthropic_manual_thinking_with_auto_after_forcedChoice_is_rejected(
+        int maxModelCalls,
+        string forcedChoice
+    )
+    {
+        var thinking = Options(Thinking);
+        var loop = new FakeLoopModel(call =>
+            call.ToolChoice != "auto"
+                ? throw Http400(
+                    """{"error":{"message":"Thinking may not be enabled when tool_choice forces tool use."}}"""
+                )
+                : Done()
+        );
+        ActResult? result = null;
+
+        var attempt = await RunAsync(
+            async ctx =>
+            {
+                await ctx.App.OpenAsync("/start");
+                result = await ctx.Agent.ActAsync("do the thing", new ActOptions { MaxModelCalls = maxModelCalls });
+            },
+            Page(),
+            loop.Model,
+            providerOptions: thinking
+        );
+
+        Assert.Null(attempt.Error);
+        Assert.Equal([forcedChoice, "auto"], loop.Calls.Select(call => call.ToolChoice));
+        Assert.Equal([thinking, thinking], loop.Calls.Select(call => call.ProviderOptions));
+        Assert.Equal(1, result!.ModelCalls);
+    }
+
+    [Fact]
+    public async Task Scopes_a_manual_thinking_refusal_to_matching_providerOptions_when_agents_share_a_model()
+    {
+        var loop = new FakeLoopModel(call =>
+            ManualThinking(call) && call.ToolChoice != "auto" ? throw Http400(ManualThinkingRefusal)
+            : !ManualThinking(call) && call.ToolChoice == "auto" ? new ModelResponse { Content = "Looks ready." }
+            : Done()
+        );
+
+        var attempt = await RunAsync(
+            async ctx =>
+            {
+                await ctx.App.OpenAsync("/start");
+                await ctx.Agent.ActAsync("first deep step", new ActOptions { Agent = "deep" });
+                await ctx.Agent.ActAsync("second deep step", new ActOptions { Agent = "deep" });
+                await ctx.Agent.ActAsync("fast non-thinking step", new ActOptions { MaxModelCalls = 1 });
+            },
+            Page(),
+            loop.Model,
+            agents: new Dictionary<string, AgentOptions>
+            {
+                ["deep"] = new() { Model = loop.Model, ProviderOptions = Options(Thinking) },
+            }
+        );
+
+        Assert.Null(attempt.Error);
+        Assert.Equal(["required", "auto", "auto", "tool:complete_step"], loop.Calls.Select(call => call.ToolChoice));
+    }
+
+    [Fact]
+    public async Task Keeps_forced_tool_calls_for_an_agent_that_turns_off_thinking_the_shared_model_enables_by_default()
+    {
+        const string Off = """{"anthropic":{"thinking":{"type":"disabled"}}}""";
+        // Thinking comes from the model itself here, as with AI SDK defaultSettingsMiddleware, so the agent that inherits it sends no
+        // providerOptions.
+        var loop = new FakeLoopModel(call =>
+        {
+            var thinkingOff = call.ProviderOptions is not null;
+            return !thinkingOff && call.ToolChoice != "auto" ? throw Http400(ManualThinkingRefusal)
+                : thinkingOff && call.ToolChoice == "auto" ? new ModelResponse { Content = "Looks ready." }
+                : Done();
+        });
+
+        var attempt = await RunAsync(
+            async ctx =>
+            {
+                await ctx.App.OpenAsync("/start");
+                await ctx.Agent.ActAsync("default-thinking step");
+                await ctx.Agent.ActAsync("lean step", new ActOptions { Agent = "lean" });
+            },
+            Page(),
+            loop.Model,
+            agents: new Dictionary<string, AgentOptions>
+            {
+                ["lean"] = new()
+                {
+                    Model = loop.Model,
+                    MaxModelCalls = 1,
+                    ProviderOptions = Options(Off),
+                },
+            }
+        );
+
+        Assert.Null(attempt.Error);
+        Assert.Equal(["required", "auto", "tool:complete_step"], loop.Calls.Select(call => call.ToolChoice));
+    }
+
+    [Fact]
+    public async Task Remembers_a_refusal_that_names_the_model_for_agents_with_other_providerOptions()
+    {
+        var loop = new FakeLoopModel(RefusingForcedChoice(_ => Done()));
+
+        var attempt = await RunAsync(
+            async ctx =>
+            {
+                await ctx.App.OpenAsync("/start");
+                await ctx.Agent.ActAsync("low step", new ActOptions { Agent = "low" });
+                await ctx.Agent.ActAsync("high step", new ActOptions { Agent = "high" });
+                await ctx.Agent.ActAsync("default step");
+            },
+            Page(),
+            loop.Model,
+            agents: new Dictionary<string, AgentOptions>
+            {
+                ["low"] = new() { Model = loop.Model, ProviderOptions = Options("""{"anthropic":{"effort":"low"}}""") },
+                ["high"] = new()
+                {
+                    Model = loop.Model,
+                    ProviderOptions = Options("""{"anthropic":{"effort":"high"}}"""),
+                },
+            }
+        );
+
+        Assert.Null(attempt.Error);
+        Assert.Equal(["required", "auto", "auto", "auto"], loop.Calls.Select(call => call.ToolChoice));
+    }
+
     [Fact]
     public async Task Remembers_the_refusal_for_later_steps_on_the_same_model()
     {

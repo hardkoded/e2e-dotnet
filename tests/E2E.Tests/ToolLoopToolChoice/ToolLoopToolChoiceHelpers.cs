@@ -13,6 +13,7 @@ namespace E2E.Tests.ToolLoopToolChoice;
 /// <param name="UserMessages">How many user messages the history held (upstream's <c>userMessages</c>).</param>
 /// <param name="ToolNames">The tools offered (upstream's <c>toolNames</c>).</param>
 /// <param name="AssistantText">What the assistant turns of the history held: the reasoning items, then the text, of each (upstream's <c>assistantText</c>).</param>
+/// <param name="ProviderOptions">The request-level provider options sent with the request, if any (upstream's <c>providerOptions</c>).</param>
 /// <param name="PromptText">The text of every message the history held, one per line (upstream's <c>prompt</c> as the model reads it).</param>
 /// <param name="LastToolResult">The text of the newest tool result in the history (upstream's <c>lastToolResult</c>).</param>
 internal sealed record LoopCall(
@@ -25,7 +26,8 @@ internal sealed record LoopCall(
     IReadOnlyList<string> ToolNames,
     IReadOnlyList<string> AssistantText,
     string? LastToolResult,
-    string PromptText
+    string PromptText,
+    IReadOnlyDictionary<string, System.Text.Json.JsonElement>? ProviderOptions = null
 );
 
 /// <summary>The port's counterpart of upstream's <c>installFakeLoopModel</c> and <c>loopCalls</c>.</summary>
@@ -59,7 +61,8 @@ internal sealed class FakeLoopModel
                         ),
                 ],
                 request.Messages.LastOrDefault(message => message.Role == "tool")?.Content,
-                string.Join('\n', request.Messages.Select(message => message.Content ?? ""))
+                string.Join('\n', request.Messages.Select(message => message.Content ?? "")),
+                request.ProviderOptions
             );
             Calls.Add(call);
             return respond(call);
@@ -77,6 +80,10 @@ internal sealed class FakeLoopModel
     /// <summary>A model that refuses every forced choice and otherwise follows the script (upstream's <c>refusingForcedChoice</c>).</summary>
     public static Func<LoopCall, ModelResponse> RefusingForcedChoice(Func<LoopCall, ModelResponse> respond) =>
         call => call.ToolChoice != "auto" ? throw Rejection : respond(call);
+
+    /// <summary>Provider options from JSON, as a config file writes them.</summary>
+    public static IReadOnlyDictionary<string, System.Text.Json.JsonElement> Options(string json) =>
+        System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, System.Text.Json.JsonElement>>(json)!;
 
     /// <summary>An HTTP 400 answer, as <c>ModelHttp</c> fails one.</summary>
     public static AgentException Http400(string body) =>

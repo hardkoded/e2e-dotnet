@@ -262,41 +262,6 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
     private const string TextReplyNotice =
         "[SYSTEM] Your last reply had no tool call, so nothing happened. Continue with a tool call, or call complete_step with your verdict.";
 
-    // Upstream's FREE_TOOL_CHOICE_MODELS: models that refused a forced tool choice once. A model that answers HTTP 400 to that request
-    // shape gets auto for the rest of the process, so the refusal costs one round trip per model, not one per step. Upstream's WeakSet
-    // is keyed by the SDK model object, which a worker builds once and shares across tests. The port builds a provider model per
-    // session, so a model object is the key for a model the caller owns (a ScriptedModel, a custom IAgentModel), and the provider
-    // type with the model id is the key for the built-in provider models, whose objects do not outlive a session. .NET-only.
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<
-        IAgentModel,
-        object
-    > FreeToolChoiceModels = new();
-
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<
-        string,
-        byte
-    > FreeToolChoiceProviderModels = new(StringComparer.Ordinal);
-
-    private static string? ProviderModelKey(IAgentModel model) =>
-        model is IDisposable ? model.GetType().FullName + ":" + model.Name : null;
-
-    private static bool IsFreeToolChoiceModel(IAgentModel model) =>
-        ProviderModelKey(model) is { } key
-            ? FreeToolChoiceProviderModels.ContainsKey(key)
-            : FreeToolChoiceModels.TryGetValue(model, out _);
-
-    private static void RememberFreeToolChoiceModel(IAgentModel model)
-    {
-        if (ProviderModelKey(model) is { } key)
-        {
-            FreeToolChoiceProviderModels[key] = 0;
-        }
-        else
-        {
-            FreeToolChoiceModels.AddOrUpdate(model, new object());
-        }
-    }
-
     // Only the definition and the stateless Decide policy of these are used: a shared instance must never run Execute, which keeps a verdict.
     // One per step kind, since an act drops an inconclusive code that an assertion keeps.
     private static readonly VerdictTool ActVerdict = AgentTools.CreateVerdictTool(ExecutorStepKind.Act);
@@ -356,7 +321,9 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
 
         // Upstream's LoopRun.toolChoice: how the step asks for tool calls. 'required' unless the model refused a forced choice before;
         // it flips to auto when the model rejects one (FreeToolChoiceRetry) or the provider downgrades one (NoticeToolChoiceDowngrade).
-        var toolChoice = IsFreeToolChoiceModel(model) ? ModelToolChoice.Auto : ModelToolChoice.Required;
+        var toolChoice = ToolChoice.PrefersAutoToolChoice(model, options.ProviderOptions ?? context.ProviderOptions)
+            ? ModelToolChoice.Auto
+            : ModelToolChoice.Required;
         var clockWindDownMs = Math.Min(ClockWindDownMs, budget.RemainingMs() / ClockWindDownFraction);
         string[]? lastShape = null;
         IReadOnlyList<string> previous = [];
@@ -582,12 +549,14 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
                     catch (Exception rejected)
                         when (turnToolChoice.Forced
                             && !token.IsCancellationRequested
-                            && ToolChoice.IsForcedToolChoiceRejected(rejected)
+                            && ToolChoice.ForcedToolChoiceRefusal(rejected) is { } refusal
                         )
                     {
                         // The refused request was no turn, so it spends no call of the budget: the same request goes out again under auto.
                         toolChoice = FreeToolChoiceRetry(
                             model,
+                            options.ProviderOptions ?? context.ProviderOptions,
+                            refusal,
                             turns,
                             "the model rejected a forced tool choice before turn "
                                 + turns.Next.ToString(CultureInfo.InvariantCulture)
@@ -649,7 +618,13 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
             using var generation = traced;
             var response = traced.Response;
             var turn = turns.Begin(response);
-            toolChoice = NoticeToolChoiceDowngrade(model, toolChoice, response, turns);
+            toolChoice = NoticeToolChoiceDowngrade(
+                model,
+                options.ProviderOptions ?? context.ProviderOptions,
+                toolChoice,
+                response,
+                turns
+            );
             if (response.ToolCalls.Count == 0)
             {
                 // A refusal is a verdict on the prompt, not a turn to coax a tool call out of.
@@ -670,6 +645,8 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
                 {
                     toolChoice = FreeToolChoiceRetry(
                         model,
+                        options.ProviderOptions ?? context.ProviderOptions,
+                        ForcedToolChoiceRefusal.Options,
                         turns,
                         "turn "
                             + turn.Index.ToString(CultureInfo.InvariantCulture)
@@ -897,19 +874,28 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
 
     // Upstream's LoopRun.freeToolChoiceRetry: a model that refuses a forced tool choice (an HTTP 400 naming tool_choice), or answers a
     // forced turn in prose, is asked again with auto on the same turn budget. The instructions already hold the tool-calls-only rule, so
-    // nothing else in the request changes. The model is remembered, so later steps start in auto.
-    private static ModelToolChoice FreeToolChoiceRetry(IAgentModel model, TurnLog turns, string note)
+    // nothing else in the request changes. The refusal is remembered: for the whole model when its message names the model, else for these
+    // providerOptions, so later steps that match start in auto.
+    private static ModelToolChoice FreeToolChoiceRetry(
+        IAgentModel model,
+        IReadOnlyDictionary<string, JsonElement>? providerOptions,
+        ForcedToolChoiceRefusal refusal,
+        TurnLog turns,
+        string note
+    )
     {
         turns.Note(note);
-        RememberFreeToolChoiceModel(model);
+        ToolChoice.RememberAutoToolChoice(model, providerOptions, refusal);
         return ModelToolChoice.Auto;
     }
 
     // Upstream's LoopRun.noticeToolChoiceDowngrade: a provider that downgraded a forced choice to auto on its own (a toolChoice warning
     // on a turn that otherwise succeeded) is treated like one that refused it: the rest of the step asks with auto under the
-    // tool-calls-only rule, and the model is remembered, so later steps start in auto.
+    // tool-calls-only rule. The downgrade is remembered for these providerOptions, since the warning does not say whether the model or the
+    // options caused it, so later steps with the same options start in auto.
     private static ModelToolChoice NoticeToolChoiceDowngrade(
         IAgentModel model,
+        IReadOnlyDictionary<string, JsonElement>? providerOptions,
         ModelToolChoice toolChoice,
         ModelResponse response,
         TurnLog turns
@@ -925,7 +911,7 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
                 + turns.Used.ToString(CultureInfo.InvariantCulture)
                 + ": continuing with auto"
         );
-        RememberFreeToolChoiceModel(model);
+        ToolChoice.RememberAutoToolChoice(model, providerOptions, ForcedToolChoiceRefusal.Options);
         return ModelToolChoice.Auto;
     }
 
