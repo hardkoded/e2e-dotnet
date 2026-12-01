@@ -72,22 +72,47 @@ public sealed class DesktopSurfaceDoctorTests : SurfaceTestBase
     }
 
     [MacOsFact]
-    public async Task Fails_doctor_on_a_bundle_init_would_refuse_no_bundle_id_or_not_the_targets()
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    public async Task Fails_doctor_on_a_bundle_init_would_refuse_no_bundle_id_not_the_targets_or_no_executable()
     {
         var directory = Artifacts();
         static string Plist(string body) =>
             $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>{body}</dict></plist>";
+        const string Named =
+            "<key>CFBundleIdentifier</key><string>dev.e2e.built</string><key>CFBundleExecutable</key><string>Built</string>";
         foreach (
             var (name, body) in new[]
             {
                 ("Anonymous.app", ""),
-                ("Built.app", "<key>CFBundleIdentifier</key><string>dev.e2e.built</string>"),
+                ("Built.app", Named),
+                ("Partial.app", Named),
+                ("Copied.app", Named),
+                ("Unnamed.app", "<key>CFBundleIdentifier</key><string>dev.e2e.unnamed</string>"),
             }
         )
         {
-            Directory.CreateDirectory(Path.Combine(directory, name, "Contents"));
+            Directory.CreateDirectory(Path.Combine(directory, name, "Contents", "MacOS"));
             File.WriteAllText(Path.Combine(directory, name, "Contents", "Info.plist"), Plist(body));
         }
+
+        const UnixFileMode Executable =
+            UnixFileMode.UserRead
+            | UnixFileMode.UserWrite
+            | UnixFileMode.UserExecute
+            | UnixFileMode.GroupRead
+            | UnixFileMode.OtherRead;
+        void Binary(string bundle, string name, UnixFileMode mode)
+        {
+            var path = Path.Combine(directory, bundle, "Contents", "MacOS", name);
+            File.WriteAllText(path, "");
+            File.SetUnixFileMode(path, mode);
+        }
+
+        // A build cut short: the plist names a binary that is not there (Partial.app). A copy that lost its execute bits.
+        Binary("Built.app", "Built", Executable);
+        Binary("Copied.app", "Built", UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        // With no CFBundleExecutable, macOS launches the binary named after the bundle.
+        Binary("Unnamed.app", "Unnamed", Executable);
 
         var surface = SurfaceOver(() => NewFake());
         async Task<EngineDoctorCheck?> AppPath(string appPath, string? bundleId = null) =>
@@ -101,5 +126,19 @@ public sealed class DesktopSurfaceDoctorTests : SurfaceTestBase
         Assert.Equal(EngineDoctorStatus.Fail, other?.Status);
         Assert.Contains("is not the CFBundleIdentifier \"dev.e2e.built\"", other?.Message);
         Assert.Equal(EngineDoctorStatus.Pass, (await AppPath("Built.app", "dev.e2e.built"))?.Status);
+        var partial = await AppPath("Partial.app");
+        Assert.Equal(EngineDoctorStatus.Fail, partial?.Status);
+        Assert.Contains("has no executable Contents/MacOS/Built", partial?.Message);
+        var copied = await AppPath("Copied.app");
+        Assert.Equal(EngineDoctorStatus.Fail, copied?.Status);
+        Assert.Contains("is not an executable file", copied?.Message);
+        Assert.Equal(EngineDoctorStatus.Pass, (await AppPath("Unnamed.app"))?.Status);
+        // A symlinked appPath launches the bundle it leads to, whose name names the binary.
+        Directory.CreateSymbolicLink(Path.Combine(directory, "Link.app"), Path.Combine(directory, "Unnamed.app"));
+        Assert.Equal(EngineDoctorStatus.Pass, (await AppPath("Link.app"))?.Status);
+        File.Delete(Path.Combine(directory, "Unnamed.app", "Contents", "MacOS", "Unnamed"));
+        var gone = await AppPath("Unnamed.app");
+        Assert.Equal(EngineDoctorStatus.Fail, gone?.Status);
+        Assert.Contains("has no executable Contents/MacOS/Unnamed", gone?.Message);
     }
 }

@@ -83,7 +83,7 @@ internal static partial class LaunchOwnership
 
     /// <summary>
     /// What <c>init</c> needs of an <c>appPath</c> bundle: an <c>Info.plist</c> naming the bundle id, which is the target's <c>bundleId</c> when that is
-    /// set too. Upstream's <c>checkBundle</c>.
+    /// set too, and the executable macOS launches, present and runnable by this user. Upstream's <c>checkBundle</c>.
     /// </summary>
     public static async Task<BundleCheck> CheckBundleAsync(string bundle, string? bundleId, CancellationToken signal)
     {
@@ -96,21 +96,49 @@ internal static partial class LaunchOwnership
         }
 
         // plutil exits with an error when the key is missing or the file is no plist.
-        var declared = (
-            await RunAsync("plutil", ["-extract", "CFBundleIdentifier", "raw", "-o", "-", plist], signal)
-                .ConfigureAwait(false)
-        ).Trim();
+        async Task<string> Read(string key) =>
+            (await RunAsync("plutil", ["-extract", key, "raw", "-o", "-", plist], signal).ConfigureAwait(false)).Trim();
+
+        var declared = await Read("CFBundleIdentifier").ConfigureAwait(false);
         if (declared.Length == 0)
         {
             return BundleCheck.Failed($"{plist} declares no CFBundleIdentifier");
         }
 
-        return bundleId is not null && bundleId != declared
-            ? BundleCheck.Failed(
+        if (bundleId is not null && bundleId != declared)
+        {
+            return BundleCheck.Failed(
                 $"app.bundleId \"{bundleId}\" is not the CFBundleIdentifier \"{declared}\" of app.appPath {bundle}; the build at appPath is what app.open() launches"
-            )
-            : BundleCheck.Ok(declared);
+            );
+        }
+
+        // A build cut short can leave the plist without the binary it names, and a copy can drop its execute bits: macOS
+        // refuses to launch either. With no CFBundleExecutable, macOS runs the binary named after the bundle: the bundle a
+        // symlinked appPath leads to, which is what app.open() launches.
+        var executable = await Read("CFBundleExecutable").ConfigureAwait(false);
+        if (executable.Length == 0)
+        {
+            executable = Path.GetFileNameWithoutExtension(RealPath(bundle).TrimEnd(Path.DirectorySeparatorChar));
+        }
+
+        var binary = Path.Combine(bundle, "Contents", "MacOS", executable);
+        if (!File.Exists(binary))
+        {
+            return BundleCheck.Failed(
+                $"app.appPath {bundle} has no executable Contents/MacOS/{executable}. Build the app first"
+            );
+        }
+
+        return IsRunnable(binary)
+            ? BundleCheck.Ok(declared)
+            : BundleCheck.Failed(
+                $"{binary} is not an executable file, so macOS cannot launch app.appPath {bundle}; rebuild it, or restore its execute permission"
+            );
     }
+
+    /// <summary>A regular file this user can execute: upstream's <c>stat().isFile()</c> and <c>access(X_OK)</c>. .NET-only helper.</summary>
+    private static bool IsRunnable(string binary) =>
+        OperatingSystem.IsWindows() ? File.Exists(binary) : Posix.IsExecutableFile(binary);
 
     /// <summary>
     /// The path with every symbolic link in it resolved, as Node's <c>fs.realpath</c> gives it (upstream's <c>init</c> launches the real path of
@@ -568,6 +596,47 @@ internal static partial class Posix
 
     [LibraryImport("libc", EntryPoint = "lstat", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
     private static partial int LStat(string path, Span<byte> buffer);
+
+    [LibraryImport("libc", EntryPoint = "stat", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int Stat(string path, Span<byte> buffer);
+
+    [LibraryImport("libc", EntryPoint = "access", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int Access(string path, int mode);
+
+    /// <summary>
+    /// Whether <paramref name="path"/>, with symbolic links followed, is a regular file this user can execute: <c>stat().isFile()</c> and
+    /// <c>access(X_OK)</c>, as upstream's <c>checkBundle</c> asks. False when the file cannot be read or libc is missing.
+    /// </summary>
+    public static bool IsExecutableFile(string path)
+    {
+        if (!OperatingSystem.IsMacOS() && !OperatingSystem.IsLinux())
+        {
+            return false;
+        }
+
+        try
+        {
+            Span<byte> buffer = stackalloc byte[256];
+            if (Stat(path, buffer) != 0)
+            {
+                return false;
+            }
+
+            // st_mode: a 16-bit field at offset 4 on macOS; a 32-bit field at 24 on Linux x64 and 16 on Linux arm64.
+            var mode =
+                OperatingSystem.IsMacOS() ? BitConverter.ToUInt16(buffer[4..])
+                : RuntimeInformation.ProcessArchitecture == Architecture.X64 ? BitConverter.ToUInt32(buffer[24..])
+                : BitConverter.ToUInt32(buffer[16..]);
+            const uint FileTypeMask = 0xF000;
+            const uint RegularFile = 0x8000;
+            const int ExecuteOk = 1;
+            return (mode & FileTypeMask) == RegularFile && Access(path, ExecuteOk) == 0;
+        }
+        catch (Exception cause) when (cause is DllNotFoundException or EntryPointNotFoundException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>Sends <paramref name="signal"/> to <paramref name="pid"/>; 0 on success. Never throws: a platform without libc answers -1.</summary>
     public static int Kill(int pid, int signal)
