@@ -119,4 +119,11 @@ public sealed class DeviceTargetsTests
         Assert.Empty(Targets.Credentials(Environment(("LIMRUN_API_KEY", "abc"))));
         Assert.Empty(Targets.Credentials(Environment()));
     }
+
+    [Fact]
+    public void Treats_the_revyl_key_of_a_revyl_browser_as_a_secret()
+    {
+        var secret = Assert.Single(Targets.Credentials(Environment(("REVYL_API_KEY", "revyl-key-12345"))));
+        Assert.Equal("REVYL_API_KEY", secret.Name);
+    }
 }

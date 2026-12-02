@@ -20,6 +20,7 @@ internal static class DeviceTargets
         "KERNEL_API_KEY",
         "LT_ACCESS_KEY",
         "TESTMU_ACCESS_KEY",
+        "REVYL_API_KEY",
     ];
 
     /// <summary>Builds the engine of <paramref name="target"/>. A hosted device is leased when the session opens, not here.</summary>
