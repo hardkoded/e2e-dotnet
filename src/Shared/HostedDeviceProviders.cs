@@ -33,20 +33,20 @@ internal static class HostedDeviceProviders
         {
             // A hosted device that outlives an interrupted run is billed until its hard timeout.
             "limrun" => new LimrunSimulators(
-                limrun
-                ?? new LimrunSimulatorsOptions
+                new LimrunSimulatorsOptions
                 {
-                    HardTimeout = "15m",
-                    Ios = new LimrunIosOptions { Model = LimrunIosModel.Iphone },
+                    Region = limrun?.Region,
+                    HardTimeout = limrun?.HardTimeout ?? "15m",
+                    Ios = limrun?.Ios ?? new LimrunIosOptions { Model = LimrunIosModel.Iphone },
+                    Android = limrun?.Android,
                 }
             ),
-            // The agent inside the running Debug build. E2E_DEVFLOW_PORT names its port; without it the broker is asked, then 9223.
+            // The agent inside the running Debug build. E2E_DEVFLOW_PORT names its port unless the options do; without either the broker is asked, then 9223.
             "devflow" => new DevFlowAgents(
-                devflow
-                ?? new DevFlowAgentsOptions
+                (devflow ?? new DevFlowAgentsOptions { AppName = environment("E2E_DEVFLOW_APP") is { Length: > 0 } app ? app : null })
+                    with
                 {
-                    Port = DevFlowPort(environment),
-                    AppName = environment("E2E_DEVFLOW_APP") is { Length: > 0 } app ? app : null,
+                    Port = devflow?.Port ?? DevFlowPort(environment),
                 }
             ),
             _ => null,

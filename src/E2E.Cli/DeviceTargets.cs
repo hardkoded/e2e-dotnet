@@ -55,7 +55,7 @@ internal static class DeviceTargets
     {
         try
         {
-            return HostedDeviceProviders.Create(name, environment, call?.LimrunOptions(), call?.DevFlowOptions())
+            return HostedDeviceProviders.Create(name, environment, call?.Name == "limrun" ? call.LimrunOptions() : null, call?.Name == "devflow" ? call.DevFlowOptions() : null)
                 ?? throw new ConfigurationException(
                     "INVALID_CONFIG",
                     $"E2E_MOBILE_PROVIDER must be local, {HostedDeviceProviders.Names}, not {name}"

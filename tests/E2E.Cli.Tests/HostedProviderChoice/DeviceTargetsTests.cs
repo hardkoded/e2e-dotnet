@@ -39,6 +39,15 @@ public sealed class DeviceTargetsTests
         Assert.Null(engine.Options.Device);
     }
 
+    [Theory]
+    [InlineData("limrun", """{"region":"us-west"}""")]
+    [InlineData("devflow", """{"port":4321}""")]
+    public void Reads_only_the_options_of_the_provider_the_call_names(string name, string options)
+    {
+        var call = new E2E.Cli.ProviderCall(name, System.Text.Json.JsonDocument.Parse(options).RootElement.Clone());
+        Assert.Equal(name, Targets.Create(Target, call).Options.Provider?.Name);
+    }
+
     [Fact]
     public void Tells_a_devflow_provider_to_attach_and_a_limrun_one_to_relaunch()
     {
