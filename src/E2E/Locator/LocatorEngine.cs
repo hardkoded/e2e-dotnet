@@ -154,8 +154,9 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
     /// <summary>Replaces secret values in text an event quotes from the screen, before it is clipped (upstream's <c>redact</c>); identity outside a session.</summary>
     internal Func<string, string> Redact { get; set; } = static text => text;
 
-    /// <summary>Canonical visibility predicate over a semantic node snapshot (upstream's <c>isNodeVisible</c>).</summary>
-    internal static bool IsNodeVisible(EngineNode? node) => node is not null && node.States?.Hidden != true;
+    /// <summary>Canonical visibility predicate over a semantic node snapshot (upstream's <c>isNodeVisible</c>). .NET-only: a web node with an empty box is not visible either, read from the node's <see cref="SemanticNode"/> (the bridge that goes away with #2341 and #2581); upstream's tree lists no box-less node.</summary>
+    internal static bool IsNodeVisible(EngineNode? node) =>
+        node is not null && node.States?.Hidden != true && !SemanticNode.Of(node).States.EmptyBox;
 
     /// <summary>
     /// Denies reading a value, text, or attribute when any node is a secure field: the engine withholds them there, so what reads as

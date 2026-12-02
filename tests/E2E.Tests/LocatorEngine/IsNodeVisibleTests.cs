@@ -36,4 +36,21 @@ public sealed class IsNodeVisibleTests
         );
         Assert.True(LocatorEngineType.IsNodeVisible(new EngineNode(new NodeRef("node-1", ""), Role: "button")));
     }
+
+    // .NET-only: upstream's tree lists no node with an empty box; the port lists it, marked EmptyBox, and it is not visible.
+    [Fact]
+    public void Treats_a_node_with_an_empty_box_as_not_visible()
+    {
+        var node = new SemanticNode
+        {
+            Ref = "node-1",
+            States = new NodeStates { EmptyBox = true },
+        };
+        Assert.False(LocatorEngineType.IsNodeVisible(EngineHandleAdapter.ToNode(node)));
+        Assert.True(
+            LocatorEngineType.IsNodeVisible(
+                EngineHandleAdapter.ToNode(new SemanticNode { Ref = "node-2", Rect = new BoundingBox(0, 0, 0, 0) })
+            )
+        );
+    }
 }
