@@ -156,8 +156,8 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                             ?? throw ObservationFeed.NodeGone(destination.Id.TrimStart('#'));
                 await _scope
                     .Session.PerformAsync(
-                        SemanticNode.Of(found),
-                        new LocatorAction.DragTo(SemanticNode.Of(dropped)),
+                        found,
+                        new LocatorAction.DragTo(dropped),
                         _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
                         token
                     )
@@ -300,7 +300,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                                 .ConfigureAwait(false);
                             await _scope
                                 .Session.PerformAsync(
-                                    SemanticNode.Of(found),
+                                    found,
                                     new LocatorAction.Fill(resolved.Value, true),
                                     _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
                                     token
@@ -521,7 +521,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                 var node = Resolve(target);
                 await _scope
                     .Session.PerformAsync(
-                        SemanticNode.Of(node),
+                        node,
                         new LocatorAction.ScrollIntoView(),
                         _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
                         token
@@ -626,7 +626,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                     node = resolved.Node;
                     await _scope
                         .Session.PerformAsync(
-                            SemanticNode.Of(node),
+                            node,
                             new LocatorAction.Swipe(direction),
                             _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
                             token
@@ -881,7 +881,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
             {
                 await _scope
                     .Session.PerformAsync(
-                        SemanticNode.Of(found),
+                        found,
                         new LocatorAction.ScrollIntoView(),
                         _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
                         token
@@ -990,7 +990,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
 
         await _scope
             .Session.PerformAsync(
-                SemanticNode.Of(resolved.Node),
+                resolved.Node,
                 new LocatorAction.Swipe(direction),
                 _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
                 token
@@ -1259,7 +1259,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     private Task<EngineNode> TargetedAsync(EngineNode node, LocatorAction action, CancellationToken token) =>
         TargetedAsync(node, token, (found, _) =>
             _scope.Session.PerformAsync(
-                SemanticNode.Of(found),
+                found,
                 action,
                 _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
                 token

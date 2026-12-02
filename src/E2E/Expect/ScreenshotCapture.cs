@@ -118,7 +118,7 @@ internal static partial class ScreenshotAssertion
                     return new Capture(null, "no node matches " + shown);
                 }
 
-                if (node.States.Hidden || node.Rect is null)
+                if (node.States?.Hidden is true || node.Rect is null)
                 {
                     return new Capture(null, shown + " is not visible");
                 }
@@ -168,7 +168,7 @@ internal static partial class ScreenshotAssertion
                                 .Engine.ReadAllNowAsync(mask.Query, cancellationToken, reads)
                                 .ConfigureAwait(false)
                         )
-                            .Where(node => !node.States.Hidden && node.Rect is not null)
+                            .Where(node => node.States?.Hidden is not true && node.Rect is not null)
                             .Select(node => node.Rect!)
                     );
                 }

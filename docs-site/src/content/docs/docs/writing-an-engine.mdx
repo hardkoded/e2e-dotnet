@@ -75,7 +75,7 @@ public sealed class HyperdriveSession(HyperdriveClient client, string bundleId) 
         };
     }
 
-    public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) => action switch
+    public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) => action switch
     {
         LocatorAction.Tap => client.TapAsync(node.Ref, cancellationToken),
         LocatorAction.Fill fill => client.TypeAsync(node.Ref, fill.Value, cancellationToken),

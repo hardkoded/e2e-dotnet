@@ -50,7 +50,7 @@ public sealed class ScrollToThroughTheEngineTests
                 )
             );
             await session.PerformAsync(
-                SemanticNode.Of(feed),
+                feed,
                 new LocatorAction.ScrollTo(ScrollEdge.Bottom),
                 operation,
                 CancellationToken.None

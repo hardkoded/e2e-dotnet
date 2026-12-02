@@ -11,35 +11,34 @@ internal static class AnchorFixtures
 {
     private static int _refs;
 
-    internal static readonly SemanticNode Heading = Node("heading", "Playbooks");
-    internal static readonly SemanticNode EmptyMarker = Node("status", "Marker", text: "empty");
-    internal static readonly SemanticNode SavedMarker = Node("status", "Marker", text: "saved");
-    internal static readonly SemanticNode Row = Node("link", "PB-Twin-Alpha");
-    internal static readonly SemanticNode Toast = Node(text: "Playbook saved");
+    internal static readonly EngineNode Heading = Node("heading", "Playbooks");
+    internal static readonly EngineNode EmptyMarker = Node("status", "Marker", text: "empty");
+    internal static readonly EngineNode SavedMarker = Node("status", "Marker", text: "saved");
+    internal static readonly EngineNode Row = Node("link", "PB-Twin-Alpha");
+    internal static readonly EngineNode Toast = Node(text: "Playbook saved");
 
-    internal static SemanticNode Node(
+    internal static EngineNode Node(
         string? role = null,
         string? name = null,
         string? text = null,
         string? value = null,
-        NodeStates? states = null,
+        EngineNodeStates? states = null,
         string? testId = null,
-        IReadOnlyList<SemanticNode>? children = null,
+        IReadOnlyList<EngineNode>? children = null,
         string? selector = null
     )
     {
-        return new SemanticNode
-        {
-            Ref = "e" + Interlocked.Increment(ref _refs),
-            Role = role,
-            Name = name,
-            Text = text,
-            Value = value,
-            TestId = testId,
-            Selector = selector,
-            States = states ?? new NodeStates(),
-            Children = children ?? [],
-        };
+        return new EngineNode(
+            new NodeRef("e" + Interlocked.Increment(ref _refs), ""),
+            role,
+            name,
+            children ?? [],
+            states ?? new EngineNodeStates(),
+            text,
+            value,
+            TestId: testId,
+            Selector: selector
+        );
     }
 
     internal static RecordedTarget Anchor(
@@ -62,11 +61,11 @@ internal static class AnchorFixtures
         };
     }
 
-    internal static List<AnchorNode> Project(IEnumerable<SemanticNode> nodes, Func<string, string>? record = null)
+    internal static List<AnchorNode> Project(IEnumerable<EngineNode> nodes, Func<string, string>? record = null)
     {
         return Anchors.Project(
             LocatorResolver
-                .Walk(nodes.Select(node => node.ToEngine()).ToList())
+                .Walk(nodes.Select(node => node).ToList())
                 .ToDictionary(node => node.Ref.Id, StringComparer.Ordinal),
             record ?? (value => value),
             value => value
@@ -74,8 +73,8 @@ internal static class AnchorFixtures
     }
 
     internal static (List<RecordedTarget> Appeared, List<RecordedTarget> Gone) Describe(
-        IEnumerable<SemanticNode> start,
-        IEnumerable<SemanticNode> end,
+        IEnumerable<EngineNode> start,
+        IEnumerable<EngineNode> end,
         bool routeMoved = false
     )
     {
@@ -84,8 +83,8 @@ internal static class AnchorFixtures
 
     internal static bool Holds(
         List<RecordedTarget> appeared,
-        IEnumerable<SemanticNode> live,
-        IEnumerable<SemanticNode>? before = null,
+        IEnumerable<EngineNode> live,
+        IEnumerable<EngineNode>? before = null,
         List<RecordedTarget>? gone = null
     )
     {

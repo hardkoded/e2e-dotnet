@@ -62,7 +62,7 @@ public sealed class ViewportIntersectionOnTheWebEngineTests : IAsyncLifetime
     public async Task DisposeAsync() => await _session.DisposeAsync();
 
     // The one element `selector` names, inside `frame` when given.
-    private async Task<SemanticNode> LocateAsync(string selector, string? frame = null)
+    private async Task<EngineNode> LocateAsync(string selector, string? frame = null)
     {
         var source = new LocatorExpression { Kind = "selector", Selector = selector };
         var expression = frame is null
@@ -73,10 +73,8 @@ public sealed class ViewportIntersectionOnTheWebEngineTests : IAsyncLifetime
                 Selector = frame,
                 Source = source,
             };
-        return SemanticNode.Of(
-            Assert.Single(
-                await _session.LocateAsync(expression, TimeSpan.FromSeconds(5), Operation, CancellationToken.None)
-            )
+        return Assert.Single(
+            await _session.LocateAsync(expression, TimeSpan.FromSeconds(5), Operation, CancellationToken.None)
         );
     }
 

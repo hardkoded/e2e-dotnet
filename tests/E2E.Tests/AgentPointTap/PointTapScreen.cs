@@ -9,25 +9,15 @@ namespace E2E.Tests.AgentPointTap;
 /// <summary>The screen of upstream's <c>agent-point-tap.test.ts</c>: a toolbar, a paragraph, a framed button, and a field.</summary>
 internal static class PointTapScreen
 {
-    public static SemanticNode Node(
+    public static EngineNode Node(
         string id,
         string? role = null,
         string? name = null,
         string? text = null,
         BoundingBox? rect = null,
-        NodeStates? states = null,
-        params SemanticNode[] children
-    ) =>
-        new()
-        {
-            Ref = id,
-            Role = role,
-            Name = name,
-            Text = text,
-            Rect = rect,
-            States = states ?? new NodeStates(),
-            Children = children,
-        };
+        EngineNodeStates? states = null,
+        params EngineNode[] children
+    ) => new(new NodeRef(id, ""), role, name, children, states ?? new EngineNodeStates(), text, Rect: rect);
 
     public static BoundingBox Rect(double x, double y, double width, double height) => new(x, y, width, height);
 
@@ -53,14 +43,14 @@ internal static class PointTapScreen
                                     "button",
                                     "Ghost",
                                     rect: Rect(200, 10, 100, 40),
-                                    states: new NodeStates { Hidden = true }
+                                    states: new EngineNodeStates(Hidden: true)
                                 ),
                                 Node(
                                     "n4",
                                     "button",
                                     "Off",
                                     rect: Rect(400, 10, 100, 40),
-                                    states: new NodeStates { Disabled = true }
+                                    states: new EngineNodeStates(Disabled: true)
                                 ),
                             ]
                         ),
@@ -73,11 +63,11 @@ internal static class PointTapScreen
             global::E2E.Internal.Redactor.None
         );
 
-    public static Observation Observe(SemanticNode tree) =>
+    public static Observation Observe(EngineNode tree) =>
         new()
         {
             Route = "/",
-            Roots = [EngineHandleAdapter.ToNode(tree)],
+            Roots = [tree],
             Viewport = new TraceViewport(1280, 720),
         };
 

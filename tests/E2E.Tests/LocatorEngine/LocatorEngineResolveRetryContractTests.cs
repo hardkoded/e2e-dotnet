@@ -40,22 +40,8 @@ public sealed class LocatorEngineResolveRetryContractTests
                     Route = "/",
                     Roots =
                     [
-                        EngineHandleAdapter.ToNode(
-                            new SemanticNode
-                            {
-                                Ref = "node-1",
-                                Role = "button",
-                                Name = "Submit",
-                            }
-                        ),
-                        EngineHandleAdapter.ToNode(
-                            new SemanticNode
-                            {
-                                Ref = "node-2",
-                                Role = "button",
-                                Name = "Submit",
-                            }
-                        ),
+                        new EngineNode(new NodeRef("node-1", ""), Role: "button", Name: "Submit"),
+                        new EngineNode(new NodeRef("node-2", ""), Role: "button", Name: "Submit"),
                     ],
                 },
             () => observations++
@@ -79,16 +65,15 @@ public sealed class LocatorEngineResolveRetryContractTests
         Assert.True(observations > 1);
     }
 
-    private static readonly SemanticNode Match = new()
-    {
-        Ref = "node-1",
-        Role = "button",
-        Name = "Submit",
-    };
+    private static readonly EngineNode Match = new EngineNode(
+        new NodeRef("node-1", ""),
+        Role: "button",
+        Name: "Submit"
+    );
 
     /// <summary>A screen whose engine resolves each locate with the next script entry, given the budget of that locate.</summary>
     private static Screen LocatingScreen(
-        List<Func<TimeSpan, Task<IReadOnlyList<SemanticNode>>>> script,
+        List<Func<TimeSpan, Task<IReadOnlyList<EngineNode>>>> script,
         List<TimeSpan> budgets,
         TimeSpan? actionTimeout = null,
         TimeProvider? clock = null
@@ -202,11 +187,11 @@ public sealed class LocatorEngineResolveRetryContractTests
         var clock = new SteppingTime();
         var budgets = new List<TimeSpan>();
         var stale = () =>
-            Task.FromException<IReadOnlyList<SemanticNode>>(
+            Task.FromException<IReadOnlyList<EngineNode>>(
                 new EngineException(EngineErrorCodes.NodeStale, "stale", retryable: true)
             );
         var screen = LocatingScreen(
-            [_ => stale(), _ => stale(), _ => Task.FromResult<IReadOnlyList<SemanticNode>>([Match])],
+            [_ => stale(), _ => stale(), _ => Task.FromResult<IReadOnlyList<EngineNode>>([Match])],
             budgets,
             TimeSpan.FromMilliseconds(1_000),
             clock

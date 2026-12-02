@@ -10,7 +10,7 @@ namespace E2E.Tests.AgentActPixelTools;
 /// The engine of upstream's "node-taps-only" and "node-drags-only" fixtures: a fixed screen of listed nodes, one declared action
 /// kind, and no pointer, so a point can only reach a node by its id. What the engine performed is read from <see cref="Performed"/>.
 /// </summary>
-internal sealed class ListedNodesOnlyEngine(string actionKind, SemanticNode[] roots) : IEngine
+internal sealed class ListedNodesOnlyEngine(string actionKind, EngineNode[] roots) : IEngine
 {
     public List<string> Performed { get; } = [];
 
@@ -23,7 +23,7 @@ internal sealed class ListedNodesOnlyEngine(string actionKind, SemanticNode[] ro
     public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
         Task.FromResult<IEngineSession>(new Session(this, actionKind, roots));
 
-    private sealed class Session(ListedNodesOnlyEngine engine, string actionKind, SemanticNode[] roots) : IEngineSession
+    private sealed class Session(ListedNodesOnlyEngine engine, string actionKind, EngineNode[] roots) : IEngineSession
     {
         public string Route => "/";
 
@@ -37,13 +37,11 @@ internal sealed class ListedNodesOnlyEngine(string actionKind, SemanticNode[] ro
             CancellationToken cancellationToken
         ) =>
             [
-                .. E2E
-                    .LocatorResolver.Resolve(
-                        await ObserveAsync(cancellationToken),
-                        expression,
-                        expression.IncludeHidden
-                    )
-                    .Select(EngineHandleAdapter.ToNode),
+                .. E2E.LocatorResolver.Resolve(
+                    await ObserveAsync(cancellationToken),
+                    expression,
+                    expression.IncludeHidden
+                ),
             ];
 
         public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
@@ -51,14 +49,16 @@ internal sealed class ListedNodesOnlyEngine(string actionKind, SemanticNode[] ro
                 new Observation
                 {
                     Route = Route,
-                    Roots = [.. (roots).Select(n => EngineHandleAdapter.ToNode(n))],
+                    Roots = [.. (roots).Select(n => n)],
                     Viewport = new TraceViewport(1280, 720),
                 }
             );
 
-        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)
+        public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken)
         {
-            engine.Performed.Add(action is LocatorAction.DragTo drag ? $"{node.Ref} onto {drag.Target.Ref}" : node.Ref);
+            engine.Performed.Add(
+                action is LocatorAction.DragTo drag ? $"{node.Ref.Id} onto {drag.Target.Ref.Id}" : node.Ref.Id
+            );
             return Task.CompletedTask;
         }
 

@@ -18,21 +18,10 @@ public sealed class SessionScreenRouteAndEnvironmentTests
             Route = "com.example.app",
             Roots =
             [
-                EngineHandleAdapter.ToNode(
-                    new SemanticNode
-                    {
-                        Ref = "root",
-                        Role = "document",
-                        Children =
-                        [
-                            new SemanticNode
-                            {
-                                Ref = "n1",
-                                Role = "button",
-                                Name = name,
-                            },
-                        ],
-                    }
+                new EngineNode(
+                    new NodeRef("root", ""),
+                    Role: "document",
+                    Children: [new EngineNode(new NodeRef("n1", ""), Role: "button", Name: name)]
                 ),
             ],
         };

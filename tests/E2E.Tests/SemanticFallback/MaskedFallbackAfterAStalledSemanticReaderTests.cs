@@ -68,7 +68,7 @@ public sealed class MaskedFallbackAfterAStalledSemanticReaderTests
         Assert.Equal([0, 0, 0, 255], PixelAt(image, 40, 30));
         Assert.Equal([0, 0, 255, 255], PixelAt(image, 200, 100));
         var stale = await Assert.ThrowsAsync<EngineException>(() =>
-            session.PerformAsync(SemanticNode.Of(password), new LocatorAction.Tap(), CancellationToken.None)
+            session.PerformAsync(password, new LocatorAction.Tap(), CancellationToken.None)
         );
         Assert.Equal(EngineErrorCodes.NodeStale, stale.Code);
     }
@@ -153,8 +153,8 @@ public sealed class MaskedFallbackAfterAStalledSemanticReaderTests
 
         var fresh = await session.ObserveAsync(CancellationToken.None);
 
-        var observed = Flatten(fresh.Roots.Select(SemanticNode.Of)).ToList();
-        var ids = observed.Select(node => node.Ref).ToList();
+        var observed = Flatten(fresh.Roots).ToList();
+        var ids = observed.Select(node => node.Ref.Id).ToList();
         Assert.Equal(ids.Count, ids.Distinct().Count());
         Assert.DoesNotContain(located.Ref.Id, ids);
         foreach (var name in new[] { "Button B", "Button C", "Button D" })
@@ -177,6 +177,6 @@ public sealed class MaskedFallbackAfterAStalledSemanticReaderTests
         return image.Data[at..(at + 4)];
     }
 
-    private static IEnumerable<SemanticNode> Flatten(IEnumerable<SemanticNode> nodes) =>
-        nodes.SelectMany(node => (IEnumerable<SemanticNode>)[node, .. Flatten(node.Children)]);
+    private static IEnumerable<EngineNode> Flatten(IEnumerable<EngineNode> nodes) =>
+        nodes.SelectMany(node => (IEnumerable<EngineNode>)[node, .. Flatten(node.Children ?? [])]);
 }

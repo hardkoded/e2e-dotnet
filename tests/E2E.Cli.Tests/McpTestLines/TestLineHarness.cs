@@ -25,19 +25,18 @@ internal sealed record Fake(
     params Fake[] Children
 )
 {
-    public SemanticNode ToNode() =>
-        new()
-        {
-            Ref = Id,
-            Role = Role,
-            Name = Name,
-            Text = Text,
-            TestId = TestId,
-            Placeholder = Placeholder,
-            States = new NodeStates { Hidden = Hidden },
-            Rect = new BoundingBox(0, Y, 100, 20),
-            Children = [.. Children.Select(child => child.ToNode())],
-        };
+    public EngineNode ToNode() =>
+        new EngineNode(
+            new NodeRef(Id, ""),
+            Role: Role,
+            Name: Name,
+            Text: Text,
+            TestId: TestId,
+            States: new EngineNodeStates(Hidden: Hidden),
+            Rect: new BoundingBox(0, Y, 100, 20),
+            Children: [.. Children.Select(child => child.ToNode())],
+            Attributes: Placeholder is null ? null : new Dictionary<string, string> { ["placeholder"] = Placeholder }
+        );
 }
 
 /// <summary>
@@ -60,12 +59,7 @@ internal sealed class TestLineHarness
         var seen = new Observation
         {
             Route = "/",
-            Roots =
-            [
-                EngineHandleAdapter.ToNode(
-                    new Fake("root", "document", "Page", Children: [.. live ?? screen]).ToNode()
-                ),
-            ],
+            Roots = [new Fake("root", "document", "Page", Children: [.. live ?? screen]).ToNode()],
         };
         Lines = new SessionTestLines(
             new TestLineOptions

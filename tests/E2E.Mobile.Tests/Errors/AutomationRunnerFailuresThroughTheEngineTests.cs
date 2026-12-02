@@ -182,7 +182,7 @@ public sealed class AutomationRunnerFailuresThroughTheEngineTests
         var h = Harness.Create(options => options with { Device = "iPhone 17 Pro" });
         var session = await h.Boot();
         var screen = (await session.ObserveAsync(CancellationToken.None)).Roots[0];
-        var about = Screens.Named(SemanticNode.Of(screen), "About");
+        var about = Screens.Named(screen, "About");
         h.Fake.Respond(DeviceMethods.InteractionsPress, _ => throw RunnerBusy());
         var tap = await Assert.ThrowsAsync<EngineException>(() =>
             session.PerformAsync(about, new LocatorAction.Tap(), CancellationToken.None)
@@ -196,11 +196,7 @@ public sealed class AutomationRunnerFailuresThroughTheEngineTests
         );
         h.Fake.Respond(DeviceMethods.InteractionsScroll, _ => throw RunnerBusy());
         var scroll = await Assert.ThrowsAsync<EngineException>(() =>
-            session.PerformAsync(
-                SemanticNode.Of(screen),
-                new LocatorAction.Swipe(ScrollDirection.Down),
-                CancellationToken.None
-            )
+            session.PerformAsync(screen, new LocatorAction.Swipe(ScrollDirection.Down), CancellationToken.None)
         );
         Assert.Equal("ENGINE_FAILURE", scroll.Code);
         Assert.Contains(

@@ -15,18 +15,17 @@ namespace E2E.Tests.SelectOptionShape;
 /// </summary>
 public sealed class LocatorSelectOptionShapeTests
 {
-    private static readonly SemanticNode Frequency = new()
-    {
-        Ref = "frequency",
-        Role = "listbox",
-        Name = "Frequency",
-    };
+    private static readonly EngineNode Frequency = new EngineNode(
+        new NodeRef("frequency", ""),
+        Role: "listbox",
+        Name: "Frequency"
+    );
 
     /// <summary>A screen over one select, logging every action the engine is asked to perform.</summary>
     private static (Locator Select, List<LocatorAction> Performed) SelectScreen()
     {
         var performed = new List<LocatorAction>();
-        var observation = new Observation { Route = "/", Roots = [EngineHandleAdapter.ToNode(Frequency)] };
+        var observation = new Observation { Route = "/", Roots = [Frequency] };
         var screen = new Screen(
             _ => Task.FromResult(observation),
             (_, action, _) =>

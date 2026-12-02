@@ -534,18 +534,18 @@ public sealed partial class DeviceSession : IEngineSession, IEngineFixtureHost
             Route = Route,
             Pixels = pixels,
             MaskedRegionCount = maskedRegionCount,
-            Roots = [EngineHandleAdapter.ToNode(SnapshotProjection.ScreenRoot(projected.Roots, viewport))],
+            Roots = [SnapshotProjection.ScreenRoot(projected.Roots, viewport)],
             Viewport = new TraceViewport((int)Math.Round(viewport.Width), (int)Math.Round(viewport.Height)),
             Truncated = raw.Truncated || raw.Sparse,
             KeyboardVisible = MeasuredKeyboard(raw),
         };
     }
 
-    public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
+    public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
         PerformAsync(node, action, DefaultContext, cancellationToken);
 
     public Task PerformAsync(
-        SemanticNode node,
+        EngineNode node,
         LocatorAction action,
         OperationContext context,
         CancellationToken cancellationToken
@@ -571,7 +571,7 @@ public sealed partial class DeviceSession : IEngineSession, IEngineFixtureHost
     /// </summary>
     public Task ScrollToAsync(ScrollEdge edge, OperationContext context, CancellationToken cancellationToken) =>
         PerformAsync(
-            new SemanticNode { Ref = SnapshotProjection.RootId },
+            new EngineNode(new NodeRef(SnapshotProjection.RootId, "")),
             new LocatorAction.ScrollTo(edge),
             context,
             cancellationToken

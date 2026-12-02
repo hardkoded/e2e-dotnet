@@ -8,7 +8,7 @@ using E2E.Engine;
 namespace E2E.Mobile;
 
 /// <summary>
-/// Projection of an agent-device accessibility snapshot onto the contract's <see cref="SemanticNode"/>
+/// Projection of an agent-device accessibility snapshot onto the contract's <see cref="EngineNode"/>
 /// tree. agent-device hands back a flat list with tree coordinates (<c>index</c>, <c>parentIndex</c>,
 /// <c>depth</c>) and platform element types; this class rebuilds the tree, maps the types onto the closed
 /// role vocabulary <c>screen.GetByRole</c> and trace relocation speak, and mints the ids the surface owns.
@@ -278,7 +278,7 @@ public static partial class SnapshotProjection
             return !children.TryGetValue(position, out var below) || below.All(DisplayOnly);
         }
 
-        SemanticNode Build(int position, ProjectedNode? parent, bool parentOnKeyboard)
+        EngineNode Build(int position, ProjectedNode? parent, bool parentOnKeyboard)
         {
             var source = raw[position];
             var id = mintId();
@@ -397,40 +397,37 @@ public static partial class SnapshotProjection
                 secure || string.IsNullOrEmpty(value) || (android && !editable && value == source.Label)
             );
             var placeholder = folded?.Placeholder ?? NonEmpty(source.Placeholder);
-            var node = new SemanticNode
-            {
-                Ref = id,
-                Role = role,
-
+            var node = new EngineNode(
+                new NodeRef(id, ""),
+                role,
                 // A device label is the node's visible text and, unless the platform carries an accessible
                 // name beside it, its name too: Android names a node by its text and reports the content
                 // description an app set beside visible text separately, so a labeled text view or a filled
                 // field answers `GetByLabel` by that description and `GetByText` by what it shows. The model
                 // rendering elides `Text` whenever it equals `Name`.
-                Name = name,
-                Text = label,
-                Value = showsValue ? value : null,
-                InputPurpose = secure ? "password" : null,
-                States = new NodeStates
-                {
-                    Disabled = reported.ContainsKey("disabled"),
-                    Selected = reported.ContainsKey("selected"),
-                    Focused = reported.ContainsKey("focused"),
-                    Hidden = reported.ContainsKey("hidden"),
-                    Secure = secure,
-                    Readonly = readOnly,
-                    Checked = checkedState == true,
-                    CheckedReported = checkedState is not null,
-                    Expanded = expanded == true,
-                },
-                Placeholder = placeholder,
-                Attributes = NodeAttributes(source, android, identifier, placeholder),
-
+                name,
+                childNodes,
+                new EngineNodeStates(
+                    Secure: secure ? true : null,
+                    Hidden: reported.ContainsKey("hidden") ? true : null,
+                    Checked: checkedState,
+                    Disabled: reported.ContainsKey("disabled") ? true : null,
+                    Selected: reported.ContainsKey("selected") ? true : null,
+                    Expanded: expanded == true,
+                    Pressed: false,
+                    Focused: reported.ContainsKey("focused") ? true : null,
+                    Readonly: readOnly
+                ),
+                label,
+                showsValue ? value : null,
+                null,
                 // The accessibility identifier (iOS) or resource id (Android) is the node's test id.
-                TestId = identifier,
-                Rect = source.Rect is { } rect ? new BoundingBox(rect.X, rect.Y, rect.Width, rect.Height) : null,
-                Children = childNodes,
-            };
+                identifier,
+                secure ? "password" : null,
+                null,
+                NodeAttributes(source, android, identifier, placeholder),
+                source.Rect is { } rect ? new BoundingBox(rect.X, rect.Y, rect.Width, rect.Height) : null
+            );
             entry.Node = node;
             return node;
         }
@@ -660,14 +657,13 @@ public static partial class SnapshotProjection
     /// viewport; it carries no name of its own, the foreground app being reported as the snapshot's
     /// location.
     /// </summary>
-    public static SemanticNode ScreenRoot(IReadOnlyList<SemanticNode> roots, ViewportSize viewport) =>
-        new()
-        {
-            Ref = RootId,
-            Role = "screen",
-            Rect = new BoundingBox(0, 0, viewport.Width, viewport.Height),
-            Children = roots,
-        };
+    public static EngineNode ScreenRoot(IReadOnlyList<EngineNode> roots, ViewportSize viewport) =>
+        new(
+            new NodeRef(RootId, ""),
+            "screen",
+            Children: roots,
+            Rect: new BoundingBox(0, 0, viewport.Width, viewport.Height)
+        );
 
     /// <summary>
     /// The visible screen's title. On iOS, the navigation bar's identifier when a text inside the bar shows
@@ -971,7 +967,7 @@ public static partial class SnapshotProjection
     /// an empty one over the placeholder it draws. A childless, valueless <c>other</c>, such as a React Native
     /// <c>Pressable</c>, and a container of controls stay refused.
     /// </summary>
-    public static bool MayTakeText(SemanticNode node)
+    public static bool MayTakeText(EngineNode node)
     {
         if (node.Role is null)
         {
@@ -990,7 +986,8 @@ public static partial class SnapshotProjection
 
         return node.Value is not null
             || (
-                node.Children.Count > 0 && node.Children.All(child => child.Role == "text" && child.Children.Count == 0)
+                node.Children is { Count: > 0 } children
+                && children.All(child => child.Role == "text" && child.Children is null or { Count: 0 })
             );
     }
 

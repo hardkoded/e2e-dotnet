@@ -168,37 +168,33 @@ public sealed class DismissKeyboardTests
                 CancellationToken cancellationToken
             ) =>
                 [
-                    .. E2E
-                        .LocatorResolver.Resolve(
-                            await ObserveAsync(cancellationToken),
-                            expression,
-                            expression.IncludeHidden
-                        )
-                        .Select(EngineHandleAdapter.ToNode),
+                    .. E2E.LocatorResolver.Resolve(
+                        await ObserveAsync(cancellationToken),
+                        expression,
+                        expression.IncludeHidden
+                    ),
                 ];
 
             public Task<Observation> ObserveAsync(CancellationToken cancellationToken)
             {
-                var children = new List<SemanticNode>
+                var children = new List<EngineNode>
                 {
-                    new()
-                    {
-                        Ref = "go",
-                        Role = "button",
-                        Name = "Go",
-                        Rect = new BoundingBox(10, 10, 50, 20),
-                    },
+                    new EngineNode(
+                        new NodeRef("go", ""),
+                        Role: "button",
+                        Name: "Go",
+                        Rect: new BoundingBox(10, 10, 50, 20)
+                    ),
                 };
                 if (device.Dismissed == 0)
                 {
                     children.Add(
-                        new SemanticNode
-                        {
-                            Ref = "kb",
-                            Role = "keyboard",
-                            Name = "Keyboard",
-                            Rect = new BoundingBox(0, 500, 400, 300),
-                        }
+                        new EngineNode(
+                            new NodeRef("kb", ""),
+                            Role: "keyboard",
+                            Name: "Keyboard",
+                            Rect: new BoundingBox(0, 500, 400, 300)
+                        )
                     );
                 }
 
@@ -209,20 +205,17 @@ public sealed class DismissKeyboardTests
                         Viewport = new TraceViewport(400, 800),
                         Roots =
                         [
-                            EngineHandleAdapter.ToNode(
-                                new SemanticNode
-                                {
-                                    Ref = "root",
-                                    Rect = new BoundingBox(0, 0, 400, 800),
-                                    Children = children,
-                                }
+                            new EngineNode(
+                                new NodeRef("root", ""),
+                                Rect: new BoundingBox(0, 0, 400, 800),
+                                Children: children
                             ),
                         ],
                     }
                 );
             }
 
-            public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
+            public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
                 Task.CompletedTask;
 
             public Task PressAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;

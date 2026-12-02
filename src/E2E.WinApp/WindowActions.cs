@@ -43,7 +43,7 @@ public sealed class WindowActions : IWindowActions
 
     public async Task PerformAsync(
         WindowSession session,
-        SemanticNode node,
+        EngineNode node,
         LocatorAction action,
         CancellationToken cancellationToken
     )
@@ -53,7 +53,7 @@ public sealed class WindowActions : IWindowActions
         ArgumentNullException.ThrowIfNull(action);
 
         // The observation root is the screen: a swipe on it scrolls the whole viewport, which is the one action a screen takes.
-        if (node.Ref == UiaProjection.RootId)
+        if (node.Ref.Id == UiaProjection.RootId)
         {
             if (action is not LocatorAction.Swipe screenSwipe)
             {
@@ -72,7 +72,7 @@ public sealed class WindowActions : IWindowActions
         if (
             action is LocatorAction.Check or LocatorAction.Uncheck
             && !session.Toggled(entry.Id)
-            && entry.Node.States.Checked == (action is LocatorAction.Check)
+            && (entry.Node.States?.Checked ?? false) == (action is LocatorAction.Check)
         )
         {
             return;
@@ -255,7 +255,7 @@ public sealed class WindowActions : IWindowActions
     }
 
     /// <summary>A hover over the middle of a node.</summary>
-    public static async Task HoverAsync(WindowSession session, SemanticNode node, CancellationToken cancellationToken)
+    public static async Task HoverAsync(WindowSession session, EngineNode node, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(session);
         var entry = session.Resolve(node);
@@ -277,7 +277,7 @@ public sealed class WindowActions : IWindowActions
     /// <summary>A right click on the middle of a node.</summary>
     public static async Task SecondaryTapAsync(
         WindowSession session,
-        SemanticNode node,
+        EngineNode node,
         CancellationToken cancellationToken
     )
     {
@@ -301,7 +301,7 @@ public sealed class WindowActions : IWindowActions
     /// <summary>A press held on the middle of a node: a drag that goes nowhere, held for the duration.</summary>
     public static async Task LongPressAsync(
         WindowSession session,
-        SemanticNode node,
+        EngineNode node,
         TimeSpan? duration,
         CancellationToken cancellationToken
     )
@@ -327,8 +327,8 @@ public sealed class WindowActions : IWindowActions
     /// <summary>A drag from the middle of one node to the middle of another.</summary>
     public static async Task DragToAsync(
         WindowSession session,
-        SemanticNode node,
-        SemanticNode destination,
+        EngineNode node,
+        EngineNode destination,
         CancellationToken cancellationToken
     )
     {
@@ -601,7 +601,7 @@ public sealed class WindowActions : IWindowActions
         CancellationToken cancellationToken
     )
     {
-        if (entry.Role == "combobox" && !entry.Node.States.Expanded)
+        if (entry.Role == "combobox" && entry.Node.States?.Expanded is not true)
         {
             await driver.InvokeAsync(entry.Handle, InvokeKind.Expand, cancellationToken).ConfigureAwait(false);
             await session.SettleAsync(cancellationToken).ConfigureAwait(false);
@@ -654,8 +654,8 @@ public sealed class WindowActions : IWindowActions
         return names.Count == 0 ? "none" : string.Join(", ", names);
     }
 
-    private static bool Contains(SemanticNode node, string id) =>
-        node.Children.Any(child => child.Ref == id || Contains(child, id));
+    private static bool Contains(EngineNode node, string id) =>
+        (node.Children ?? []).Any(child => child.Ref.Id == id || Contains(child, id));
 
     /// <summary>The screen point a pointer action lands on: the middle of the element's box. An element without one, or off the screen, cannot take a pointer.</summary>
     private static Point PointOf(NodeBinding entry, string kind)

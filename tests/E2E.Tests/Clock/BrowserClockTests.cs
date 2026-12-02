@@ -255,10 +255,7 @@ public sealed class BrowserClockTests
                 // The engine's own reads queue nothing in the page's clock: a pending timer would change its requestIdleCallback.
                 Task<int> Timers() => page.EvaluateAsync<int>("() => window.__pwClock.controller.countTimers()");
                 var before = await Timers();
-                Assert.Equal(
-                    new Intersection(false, 0),
-                    await session.ViewportIntersectionAsync(SemanticNode.Of(footer), op, None)
-                );
+                Assert.Equal(new Intersection(false, 0), await session.ViewportIntersectionAsync(footer, op, None));
                 Assert.Equal(before, await Timers());
                 var read = await ReadAsync(session);
                 Assert.Equal((T0 + Hour, "waiting"), (read.Now, read.Timer));

@@ -154,14 +154,10 @@ public sealed class ProjectToolDispatchTests
 
         public int Calls => Volatile.Read(ref _calls);
 
-        public (SemanticNode Node, IReadOnlyList<string> Properties, OperationContext Context)? Last
-        {
-            get;
-            private set;
-        }
+        public (EngineNode Node, IReadOnlyList<string> Properties, OperationContext Context)? Last { get; private set; }
 
         public Task<IReadOnlyDictionary<string, string>> Read(
-            SemanticNode node,
+            EngineNode node,
             IReadOnlyList<string> properties,
             OperationContext context
         )
@@ -235,7 +231,7 @@ public sealed class ProjectToolDispatchTests
         );
         Assert.Equal(1, reads.Calls);
         var (node, properties, context) = reads.Last!.Value;
-        Assert.Equal("message", node.Ref);
+        Assert.Equal("message", node.Ref.Id);
         Assert.Equal(["color", "opacity"], properties);
         Assert.Equal(OperationContext.Agent.Origin, context.Origin);
         var step = Assert.Single(session.Steps(), candidate => candidate.Api == "agent.act");
@@ -298,14 +294,7 @@ public sealed class ProjectToolDispatchTests
         var engine = new StyleEngine
         {
             Nodes = generation =>
-                [
-                    new SemanticNode
-                    {
-                        Ref = "message-" + generation,
-                        Role = "status",
-                        Text = "Error",
-                    },
-                ],
+                [new EngineNode(new NodeRef("message-" + generation, ""), Role: "status", Text: "Error")],
             ReadStyle = reads.Read,
         };
         var executor = new TestExecutor("test", async (context, _) =>
@@ -389,7 +378,7 @@ public sealed class ProjectToolDispatchTests
         ExecutorReadResult? value = null;
         var engine = new StyleEngine
         {
-            Nodes = _ => [new SemanticNode { Ref = "message", Role = "status" }],
+            Nodes = _ => [new EngineNode(new NodeRef("message", ""), Role: "status")],
             ReadStyle = async (node, properties, context) =>
             {
                 if (expires == "after")
@@ -464,7 +453,7 @@ public sealed class ProjectToolDispatchTests
         Exception? failure = null;
         var engine = new StyleEngine
         {
-            Nodes = _ => [new SemanticNode { Ref = "message", Role = "status" }],
+            Nodes = _ => [new EngineNode(new NodeRef("message", ""), Role: "status")],
             ReadStyle = async (_, _, _) =>
             {
                 var wait = rejectsAt - DateTimeOffset.UtcNow;
@@ -698,13 +687,11 @@ public sealed class ProjectToolDispatchTests
                 CancellationToken cancellationToken
             ) =>
                 [
-                    .. E2E
-                        .LocatorResolver.Resolve(
-                            await ObserveAsync(cancellationToken),
-                            expression,
-                            expression.IncludeHidden
-                        )
-                        .Select(EngineHandleAdapter.ToNode),
+                    .. E2E.LocatorResolver.Resolve(
+                        await ObserveAsync(cancellationToken),
+                        expression,
+                        expression.IncludeHidden
+                    ),
                 ];
 
             public async Task<Observation> ObserveAsync(CancellationToken cancellationToken)
@@ -719,7 +706,7 @@ public sealed class ProjectToolDispatchTests
                 };
             }
 
-            public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
+            public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
                 session.PerformAsync(node, action, cancellationToken);
 
             public Task PressAsync(string key, CancellationToken cancellationToken) =>

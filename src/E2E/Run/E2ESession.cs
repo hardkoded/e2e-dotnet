@@ -736,9 +736,7 @@ public sealed class E2ESession : IAsyncDisposable
                             await engine
                                 .LocateAsync(expression, timeout, OperationContext.Test, token)
                                 .ConfigureAwait(false)
-                        )
-                            .Select(SemanticNode.Of)
-                            .ToArray(),
+                        ).ToArray(),
                     Read = engine is EngineSession located ? located.ReadAsync : null,
                     ViewportIntersection = engine.MeasuresViewport ? engine.ViewportIntersectionAsync : null,
                     Perform = engine.PerformAsync,

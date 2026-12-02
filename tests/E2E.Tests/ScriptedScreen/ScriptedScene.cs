@@ -27,7 +27,7 @@ internal sealed class ScriptedScene : IDisposable
             _ => Task.FromResult(Observe()),
             (node, action, _) =>
             {
-                Perform(node.Ref, action);
+                Perform(node.Ref.Id, action);
                 return Task.CompletedTask;
             },
             () => CancellationToken.None,
@@ -87,34 +87,31 @@ internal sealed class ScriptedScene : IDisposable
         }
     }
 
-    private static SemanticNode ToSemantic(ScriptedNode node) =>
-        new()
-        {
-            Ref = node.Id,
-            Role = node.Role,
-            Name = node.Name,
-            Text = node.Text,
-            Value = node.Secure ? null : node.Value,
-            TestId = node.TestId,
-            InputPurpose = node.InputPurpose,
-            Level = node.Level,
-            States = new NodeStates
-            {
-                Checked = node.Checked,
-                CheckedReported = node.Checked,
-                Disabled = node.Disabled,
-                Expanded = node.Expanded,
-                Focused = node.Focused,
-                Hidden = node.Hidden,
-                Secure = node.Secure,
-                Readonly = node.Readonly,
-                Selected = node.Selected,
-                Pressed = node.Pressed,
-            },
-            Attributes = node.Attributes,
-            Rect = node.Rect,
-            Children = node.Children.Select(ToSemantic).ToList(),
-        };
+    private static EngineNode ToSemantic(ScriptedNode node) =>
+        new EngineNode(
+            new NodeRef(node.Id, ""),
+            Role: node.Role,
+            Name: node.Name,
+            Text: node.Text,
+            Value: node.Secure ? null : node.Value,
+            TestId: node.TestId,
+            InputPurpose: node.InputPurpose,
+            Level: node.Level,
+            States: new EngineNodeStates(
+                Checked: node.Checked ? true : null,
+                Disabled: node.Disabled,
+                Expanded: node.Expanded,
+                Focused: node.Focused,
+                Hidden: node.Hidden,
+                Secure: node.Secure,
+                Readonly: node.Readonly,
+                Selected: node.Selected,
+                Pressed: node.Pressed
+            ),
+            Attributes: node.Attributes,
+            Rect: node.Rect,
+            Children: node.Children.Select(ToSemantic).ToList()
+        );
 
     private static IEnumerable<ScriptedNode> All(IEnumerable<ScriptedNode> level)
     {
@@ -144,11 +141,7 @@ internal sealed class ScriptedScene : IDisposable
             throw new EngineException(EngineErrorCodes.InvalidState, "no app is open; call app.open() first");
         }
 
-        return new Observation
-        {
-            Route = "/",
-            Roots = [.. (_nodes.Select(ToSemantic).ToList()).Select(n => EngineHandleAdapter.ToNode(n))],
-        };
+        return new Observation { Route = "/", Roots = [.. (_nodes.Select(ToSemantic).ToList()).Select(n => n)] };
     }
 
     public void Perform(string id, LocatorAction action)

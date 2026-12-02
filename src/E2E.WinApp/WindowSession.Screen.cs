@@ -36,12 +36,7 @@ public sealed partial class WindowSession
     {
         ArgumentNullException.ThrowIfNull(expression);
         var observation = await ObserveAsync(null, timeout, cancellationToken).ConfigureAwait(false);
-        return
-        [
-            .. ExpressionResolution
-                .ResolveExpression(expression, [.. observation.Roots.Select(SemanticNode.Of)])
-                .Select(EngineHandleAdapter.ToNode),
-        ];
+        return [.. ExpressionResolution.ResolveExpression(expression, [.. observation.Roots])];
     }
 
     /// <summary>
@@ -82,7 +77,7 @@ public sealed partial class WindowSession
             )
             .ConfigureAwait(false);
         var budget = new ProjectionBudget(ObservationLimits.Nodes);
-        var roots = new List<SemanticNode>();
+        var roots = new List<EngineNode>();
         var bindings = new List<NodeBinding>();
         var truncated = false;
         foreach (var window in windows.OrderBy(window => window.Handle == main.Handle ? 0 : 1))
@@ -142,7 +137,7 @@ public sealed partial class WindowSession
             Route = Route,
             Pixels = pixels,
             MaskedRegionCount = maskedRegionCount,
-            Roots = [EngineHandleAdapter.ToNode(UiaProjection.ScreenRoot(roots, viewport))],
+            Roots = [UiaProjection.ScreenRoot(roots, viewport)],
             Viewport =
                 viewport.Width >= 0.5 && viewport.Height >= 0.5
                     ? new TraceViewport((int)Math.Round(viewport.Width), (int)Math.Round(viewport.Height))
@@ -159,12 +154,12 @@ public sealed partial class WindowSession
         return
         [
             .. latest
-                .Where(entry => entry.Node.States.Secure && entry.Raw.Bounds is not null)
+                .Where(entry => entry.Node.States?.Secure is true && entry.Raw.Bounds is not null)
                 .Select(entry => entry.Raw.Bounds!.Value),
         ];
     }
 
     /// <summary>True when a secure field of the last observation has no box: the mask cannot cover it, so the screenshot is withheld.</summary>
     internal bool HasUnmaskableSecureField() =>
-        Latest.Any(entry => entry.Node.States.Secure && entry.Raw.Bounds is null);
+        Latest.Any(entry => entry.Node.States?.Secure is true && entry.Raw.Bounds is null);
 }

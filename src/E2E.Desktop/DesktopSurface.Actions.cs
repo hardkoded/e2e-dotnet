@@ -52,7 +52,7 @@ internal sealed partial class DesktopSurface
             if (action is LocatorAction.ScrollIntoView)
             {
                 var shown = await CaptureAsync(operation).ConfigureAwait(false);
-                if (shown is null || shown.Root.States.Hidden)
+                if (shown is null || shown.Root.States?.Hidden is true)
                 {
                     throw NotActionable(
                         "the window is not on screen (minimized, or closed), so it cannot be brought into view"
@@ -1171,20 +1171,20 @@ internal sealed partial class DesktopSurface
         binding.Actions.Contains("Click") && !SelectedByClick.Contains(binding.Role ?? "");
 
     /// <summary>The ids of the nodes above the node <paramref name="id"/> in a tree, from the root down; none when the tree does not hold it.</summary>
-    private static List<string> Ancestors(SemanticNode root, string id)
+    private static List<string> Ancestors(EngineNode root, string id)
     {
-        static List<string>? Above(SemanticNode node, string id)
+        static List<string>? Above(EngineNode node, string id)
         {
-            if (node.Ref == id)
+            if (node.Ref.Id == id)
             {
                 return [];
             }
 
-            foreach (var child in node.Children)
+            foreach (var child in node.Children ?? [])
             {
                 if (Above(child, id) is { } below)
                 {
-                    return [node.Ref, .. below];
+                    return [node.Ref.Id, .. below];
                 }
             }
 

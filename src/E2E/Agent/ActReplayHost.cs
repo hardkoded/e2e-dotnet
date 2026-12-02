@@ -114,13 +114,7 @@ public sealed partial class Agent
             ExecutorTarget source,
             ExecutorTarget destination,
             CancellationToken cancellationToken = default
-        ) =>
-            PerformAsync(
-                source,
-                new LocatorAction.DragTo(SemanticNode.Of(Resolve(destination))),
-                "drag",
-                cancellationToken
-            );
+        ) => PerformAsync(source, new LocatorAction.DragTo(Resolve(destination)), "drag", cancellationToken);
 
         private Task ClickAsync(
             string kind,
@@ -171,7 +165,7 @@ public sealed partial class Agent
                         .ConfigureAwait(false);
                     await scope
                         .Session.PerformAsync(
-                            SemanticNode.Of(found),
+                            found,
                             new LocatorAction.Fill(resolved.Value, true),
                             budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout),
                             cancellationToken
@@ -308,7 +302,7 @@ public sealed partial class Agent
                 {
                     await scope
                         .Session.PerformAsync(
-                            SemanticNode.Of(Resolve(list)),
+                            Resolve(list),
                             new LocatorAction.Swipe(direction),
                             budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout),
                             cancellationToken
@@ -452,7 +446,7 @@ public sealed partial class Agent
 
             await scope
                 .Session.PerformAsync(
-                    SemanticNode.Of(Resolve(target)),
+                    Resolve(target),
                     action,
                     budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout),
                     cancellationToken

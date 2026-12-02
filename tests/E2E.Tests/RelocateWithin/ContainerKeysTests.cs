@@ -17,28 +17,27 @@ public sealed class ContainerKeysTests
 {
     private static int _next;
 
-    private static SemanticNode Node(
+    private static EngineNode Node(
         string role,
         string? name = null,
         string? text = null,
-        params SemanticNode[] children
+        params EngineNode[] children
     ) =>
-        new()
-        {
-            Ref = "n" + Interlocked.Increment(ref _next),
-            Role = role,
-            Name = name,
-            Text = text,
-            Children = children,
-        };
+        new EngineNode(
+            new NodeRef("n" + Interlocked.Increment(ref _next), ""),
+            Role: role,
+            Name: name,
+            Text: text,
+            Children: children
+        );
 
-    private static PreparedObservation Screen(params SemanticNode[] roots) =>
+    private static PreparedObservation Screen(params EngineNode[] roots) =>
         global::E2E.Tests.TraceReplay.TestHost.Prepare(
-            new Observation { Route = "/", Roots = [.. (roots).Select(n => EngineHandleAdapter.ToNode(n))] },
+            new Observation { Route = "/", Roots = [.. (roots).Select(n => n)] },
             Redactor.None
         );
 
-    private static string? KeyOf(SemanticNode root, SemanticNode node) => KeyOfEngine(root.ToEngine(), node.Ref);
+    private static string? KeyOf(EngineNode root, EngineNode node) => KeyOfEngine(root, node.Ref.Id);
 
     private static string? KeyOfEngine(EngineNode root, string reference) =>
         AgentActions.ContainerKey(
@@ -48,7 +47,7 @@ public sealed class ContainerKeysTests
         );
 
     /// <summary>A two-row table: identical "Delete" buttons told apart only by their row.</summary>
-    private static (SemanticNode Table, SemanticNode Cell1, SemanticNode Delete1, SemanticNode Delete2) Table()
+    private static (EngineNode Table, EngineNode Cell1, EngineNode Delete1, EngineNode Delete2) Table()
     {
         var cell1 = Node("cell", text: "Budget draft");
         var delete1 = Node("button", "Delete");
@@ -74,7 +73,7 @@ public sealed class ContainerKeysTests
     {
         var (_, _, delete1, _) = Table();
 
-        var recorded = new Recorder(() => Redactor.None).Record("tap", delete1.ToEngine(), within: "Budget draft");
+        var recorded = new Recorder(() => Redactor.None).Record("tap", delete1, within: "Budget draft");
 
         Assert.Equal("Budget draft", recorded.Within);
         Assert.Equal("tap button \"Delete\" in \"Budget draft\"", AgentActions.DescribeAction(recorded, Redactor.None));
@@ -88,7 +87,7 @@ public sealed class ContainerKeysTests
 
         // The match is the prepared (redacted) node of the screen, so it is the same node by its ref, not the same object.
         Assert.Same(
-            screen.Nodes[delete2.Ref],
+            screen.Nodes[delete2.Ref.Id],
             Assert.Single(E2E.Agent.Find(screen, "button", "Delete", null, null, Redactor.None, "Vendor list"))
         );
         Assert.Equal(2, E2E.Agent.Find(screen, "button", "Delete", null, null, Redactor.None).Count);
@@ -100,9 +99,9 @@ public sealed class ContainerKeysTests
     public void Keys_an_icon_button_by_its_rows_own_label_when_the_row_has_no_other_text_and_finds_it_after_the_rows_reorder()
     {
         // <li>Alpha <button><svg/></button></li>: the list item is named from its content, the button by nothing.
-        static (SemanticNode List, SemanticNode Alpha) List(params string[] order)
+        static (EngineNode List, EngineNode Alpha) List(params string[] order)
         {
-            SemanticNode? alpha = null;
+            EngineNode? alpha = null;
             var items = order
                 .Select(label =>
                 {
@@ -121,7 +120,7 @@ public sealed class ContainerKeysTests
         var (recorded, recordedAlpha) = List("Alpha", "Beta");
         var within = KeyOf(recorded, recordedAlpha);
         Assert.Equal("Alpha", within);
-        var position = Relocate.DescribePosition(recordedAlpha.ToEngine(), within, Screen(recorded), Redactor.None);
+        var position = Relocate.DescribePosition(recordedAlpha, within, Screen(recorded), Redactor.None);
         Assert.Equal((0, 1), (position?.Index, position?.Of));
 
         var (live, liveAlpha) = List("Beta", "Alpha");
@@ -136,29 +135,28 @@ public sealed class ContainerKeysTests
             Screen(live),
             Redactor.None
         );
-        Assert.Equal(new RelocationResult.Found(liveAlpha.Ref), found);
+        Assert.Equal(new RelocationResult.Found(liveAlpha.Ref.Id), found);
     }
 
     [Fact]
     public void Does_not_key_a_row_of_a_windowed_list_by_whichever_twin_row_is_rendered_first()
     {
         // An Android FlatList: an unnamed group of group rows, the rendered window moving with the scroll.
-        static (SemanticNode List, Dictionary<int, (SemanticNode Row, SemanticNode Text)> Rows) List(int first)
+        static (EngineNode List, Dictionary<int, (EngineNode Row, EngineNode Text)> Rows) List(int first)
         {
-            var rows = new Dictionary<int, (SemanticNode, SemanticNode)>();
+            var rows = new Dictionary<int, (EngineNode, EngineNode)>();
             for (var n = first; n < first + 14; n++)
             {
                 var label = "Row " + n.ToString("D4", System.Globalization.CultureInfo.InvariantCulture);
                 var text = Node("text", text: label);
                 rows[n] = (
-                    new SemanticNode
-                    {
-                        Ref = "row-" + n,
-                        Role = "group",
-                        Name = label,
-                        TestId = "row-" + n,
-                        Children = [text],
-                    },
+                    new EngineNode(
+                        new NodeRef("row-" + n, ""),
+                        Role: "group",
+                        Name: label,
+                        TestId: "row-" + n,
+                        Children: [text]
+                    ),
                     text
                 );
             }
@@ -176,7 +174,7 @@ public sealed class ContainerKeysTests
         var (live, liveRows) = List(501);
         var liveScreen = Screen(live);
         Assert.Same(
-            liveScreen.Nodes[liveRows[512].Row.Ref],
+            liveScreen.Nodes[liveRows[512].Row.Ref.Id],
             Assert.Single(E2E.Agent.Find(liveScreen, "group", "Row 0512", "row-512", null, Redactor.None))
         );
     }

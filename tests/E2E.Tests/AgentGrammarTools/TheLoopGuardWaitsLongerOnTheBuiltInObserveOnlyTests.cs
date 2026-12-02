@@ -201,12 +201,11 @@ public sealed class TheLoopGuardWaitsLongerOnTheBuiltInObserveOnlyTests
             .Concat(
                 Enumerable
                     .Range(0, 900)
-                    .Select(index => new SemanticNode
-                    {
-                        Ref = "row" + index,
-                        Role = "text",
-                        Name = $"row {index} {new string('x', 40)}",
-                    })
+                    .Select(index => new EngineNode(
+                        new NodeRef("row" + index, ""),
+                        Role: "text",
+                        Name: $"row {index} {new string('x', 40)}"
+                    ))
             )
             .ToArray();
         var engine = new FallbackEngine

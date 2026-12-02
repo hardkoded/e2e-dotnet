@@ -13,20 +13,12 @@ namespace E2E.Tests.FixtureRuntime;
 internal sealed class StyleEngine : IEngine
 {
     /// <summary>The nodes the next observation lists, by its generation (1 for the first).</summary>
-    public Func<int, IReadOnlyList<SemanticNode>> Nodes { get; init; } =
-        _ =>
-            [
-                new SemanticNode
-                {
-                    Ref = "message",
-                    Role = "status",
-                    Text = "Error",
-                },
-            ];
+    public Func<int, IReadOnlyList<EngineNode>> Nodes { get; init; } =
+        _ => [new EngineNode(new NodeRef("message", ""), Role: "status", Text: "Error")];
 
     /// <summary>Upstream's <c>readStyle</c>; null for an engine without the capability.</summary>
     public Func<
-        SemanticNode,
+        EngineNode,
         IReadOnlyList<string>,
         OperationContext,
         Task<IReadOnlyDictionary<string, string>>
@@ -57,13 +49,11 @@ internal sealed class StyleEngine : IEngine
             CancellationToken cancellationToken
         ) =>
             [
-                .. E2E
-                    .LocatorResolver.Resolve(
-                        await ObserveAsync(cancellationToken),
-                        expression,
-                        expression.IncludeHidden
-                    )
-                    .Select(EngineHandleAdapter.ToNode),
+                .. E2E.LocatorResolver.Resolve(
+                    await ObserveAsync(cancellationToken),
+                    expression,
+                    expression.IncludeHidden
+                ),
             ];
 
         public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
@@ -71,17 +61,12 @@ internal sealed class StyleEngine : IEngine
                 new Observation
                 {
                     Route = "/",
-                    Roots =
-                    [
-                        .. (engine.Nodes(Interlocked.Increment(ref _generation))).Select(n =>
-                            EngineHandleAdapter.ToNode(n)
-                        ),
-                    ],
+                    Roots = [.. (engine.Nodes(Interlocked.Increment(ref _generation))).Select(n => n)],
                 }
             );
 
         public Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(
-            SemanticNode node,
+            EngineNode node,
             IReadOnlyList<string> properties,
             OperationContext context,
             CancellationToken cancellationToken
@@ -92,7 +77,7 @@ internal sealed class StyleEngine : IEngine
                     new EngineException("UNSUPPORTED_CAPABILITY", "computed styles is not supported by this engine.")
                 );
 
-        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
+        public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public Task PressAsync(string key, CancellationToken cancellationToken) => throw new NotSupportedException();

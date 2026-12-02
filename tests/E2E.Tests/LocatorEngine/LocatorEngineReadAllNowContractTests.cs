@@ -14,12 +14,11 @@ namespace E2E.Tests.LocatorEngine;
 /// </summary>
 public sealed class LocatorEngineReadAllNowContractTests
 {
-    private static readonly SemanticNode Other = new()
-    {
-        Ref = "node-2",
-        Role = "button",
-        Name = "Cancel",
-    };
+    private static readonly EngineNode Other = new EngineNode(
+        new NodeRef("node-2", ""),
+        Role: "button",
+        Name: "Cancel"
+    );
 
     [Fact]
     public async Task Partial_Reads_every_current_match_in_the_order_the_engine_resolved_them()

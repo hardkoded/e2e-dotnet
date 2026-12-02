@@ -15,18 +15,16 @@ namespace E2E.Tests.FilterOptions;
 /// </summary>
 public sealed class LocatorFilterOptionsTests
 {
-    private static readonly SemanticNode Paid = new()
-    {
-        Ref = "paid",
-        Role = "row",
-        Text = "Invoice 41 Paid",
-    };
-    private static readonly SemanticNode Due = new()
-    {
-        Ref = "due",
-        Role = "row",
-        Text = "Invoice 42 Due",
-    };
+    private static readonly EngineNode Paid = new EngineNode(
+        new NodeRef("paid", ""),
+        Role: "row",
+        Text: "Invoice 41 Paid"
+    );
+    private static readonly EngineNode Due = new EngineNode(
+        new NodeRef("due", ""),
+        Role: "row",
+        Text: "Invoice 42 Due"
+    );
 
     [Fact]
     public async Task Keeps_hasText_as_the_only_predicate_when_it_is_the_only_key()
@@ -58,29 +56,21 @@ public sealed class LocatorFilterOptionsTests
     [Fact]
     public async Task Drops_rows_whose_subtree_resolves_hasNot_alone_and_beside_hasText()
     {
-        static SemanticNode Badge(string id, string text) =>
-            new()
-            {
-                Ref = id,
-                Role = "status",
-                Name = text,
-                Text = text,
-            };
+        static EngineNode Badge(string id, string text) =>
+            new EngineNode(new NodeRef(id, ""), Role: "status", Name: text, Text: text);
         var screen = ScreenFixture.Create(
-            new SemanticNode
-            {
-                Ref = "paid",
-                Role = "row",
-                Text = "Invoice 41 Paid",
-                Children = [Badge("paid-badge", "Paid")],
-            },
-            new SemanticNode
-            {
-                Ref = "due",
-                Role = "row",
-                Text = "Invoice 42 Due",
-                Children = [Badge("due-badge", "Due")],
-            }
+            new EngineNode(
+                new NodeRef("paid", ""),
+                Role: "row",
+                Text: "Invoice 41 Paid",
+                Children: [Badge("paid-badge", "Paid")]
+            ),
+            new EngineNode(
+                new NodeRef("due", ""),
+                Role: "row",
+                Text: "Invoice 42 Due",
+                Children: [Badge("due-badge", "Due")]
+            )
         );
         var all = screen.GetByRole("row");
 
