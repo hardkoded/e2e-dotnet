@@ -16,7 +16,7 @@ namespace E2E.Cli.Tests.Services;
 /// Upstream's <c>describe('e2e mcp')</c> in <c>services.test.ts</c>, on the in-process session host. The port has no <c>run_code</c> tool, so
 /// the test that reads a service through it is partial and the test that runs a test through <c>open_session</c> is <c>E2E.NUnit.Tests.Services.E2eMcpTests</c> (xunit cannot run an NUnit test); the three
 /// held-app tests (<c>Partial_</c> or not) run on the host, not on a child process on stdio (follow-up #2508); the stdin-close
-/// tests need the host as a child process and the credentials test needs the secret registry held while service code runs (follow-up issues).
+/// tests need the host as a child process (follow-up issues).
 /// </summary>
 public sealed partial class E2eMcpTests : IAsyncLifetime
 {
@@ -70,6 +70,35 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
             ["start alpha", "start beta", "env", appStart, "env", "app stop", "stop beta", "stop alpha"],
             EventLines()
         );
+    }
+
+    [Fact]
+    public async Task Lets_a_service_read_credentials_and_secrets_while_it_starts_and_while_it_stops()
+    {
+        var reads = new List<string>();
+        var config = E2EConfig
+            .Parse("""{ "targets": [{ "name": "fake", "platform": "web", "app": { "url": "http://127.0.0.1:4173/" } }] }""", _dir, _ => null)
+            .WithTarget("fake", new FakeEngine())
+            .WithCredential("admin", "ada", _ => Task.FromResult("admin-password-1"))
+            .WithSecretProvider("apiKey", _ => Task.FromResult("api-key-value-1"))
+            .WithService("inbox", Define.DefineService(_ => Reading(reads)));
+        var host = Host(_ => config);
+
+        await host.CloseAsync("done", SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions())));
+
+        Assert.Equal(["start ada apiKey", "stop ada apiKey"], reads);
+    }
+
+    private static string ApiKeyName() => global::E2E.Secrets.Current.Get("apiKey").Name;
+
+    private static async IAsyncEnumerable<object> Reading(List<string> reads)
+    {
+        var admin = Credentials.User("admin");
+        reads.Add($"start {admin.Username} {ApiKeyName()}");
+        await Task.Yield();
+        yield return new object();
+        admin = Credentials.User("admin");
+        reads.Add($"stop {admin.Username} {ApiKeyName()}");
     }
 
     [Fact]
@@ -372,14 +401,17 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
     }
 
     /// <summary>A session host whose sessions load <see cref="LoggingConfig"/> fresh, as a config file loads.</summary>
-    private SessionHost Host(int port, string? failing = null, bool held = false, bool ready = true)
+    private SessionHost Host(int port, string? failing = null, bool held = false, bool ready = true) =>
+        Host(_ => LoggingConfig(port, failing, held, ready));
+
+    private SessionHost Host(Func<string, E2EConfig> load)
     {
         var fake = new FakeEngine();
         var host = new SessionHost(
             new SessionHostOptions
             {
                 LocateConfig = requested => Path.Combine(_dir, requested ?? "e2e.config.json"),
-                LoadConfig = path => Task.FromResult(LoggingConfig(port, failing, held, ready)),
+                LoadConfig = path => Task.FromResult(load(path)),
                 LoadEngineConfig = _ => throw new InvalidOperationException("no engine sessions here"),
                 CreateEngine = (_, _) => fake,
                 Headed = false,
