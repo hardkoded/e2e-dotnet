@@ -7,11 +7,10 @@ using E2E.TUnit;
 namespace E2E.TUnit.Sample;
 
 /// <summary>
-/// The tests of <c>samples/E2E.Sample</c>, written for TUnit. They run against the live
-/// Dariten demo at https://dariten.vercel.app. Each browser keeps its own sample household,
-/// so the tests only read and check the app's structure, never specific balances or transactions.
+/// The tests of <c>samples/E2E.Sample</c>, written for TUnit. They drive the Ledger demo in <c>site/server.cs</c>, which the config starts on http://localhost:5199.
+/// The app keeps its data in memory, so the tests only read and check its structure.
 /// </summary>
-public sealed class DaritenTests : E2ETest
+public sealed class LedgerTests : E2ETest
 {
     [Test]
     public async Task The_dashboard_links_to_the_transaction_register()
