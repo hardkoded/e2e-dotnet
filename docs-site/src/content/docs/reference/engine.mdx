@@ -643,7 +643,7 @@ Upstream's `ENGINE_SPI_VERSION`, `LOCATOR_ACTION_KINDS` (`EngineActionKinds.Loca
 
 ### EngineNode
 
-Upstream's `SemanticNode`, named `EngineNode` in the port: one node of an engine's tree, in an observation and in what `LocateAsync` answers. `Ref` is valid only for the observation or resolution it came from. It is a positional record: build it with named arguments, `new EngineNode(new NodeRef("e1", ""), Role: "button", Name: "Save")`.
+Upstream's `SemanticNode`, named `EngineNode` in the port (.NET-only name: the port's own `SemanticNode` class held the upstream name until it was removed, and `EngineNodeStates` is the type of upstream's `states` field, which has no name upstream; renaming both to upstream's names is tracked in #2677): one node of an engine's tree, in an observation and in what `LocateAsync` answers. `Ref` is valid only for the observation or resolution it came from. It is a positional record: build it with named arguments, `new EngineNode(new NodeRef("e1", ""), Role: "button", Name: "Save")`.
 
 | Member | Meaning |
 | --- | --- |

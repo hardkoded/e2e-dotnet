@@ -90,7 +90,7 @@ public sealed record EngineNodeStates(
 
 /// <summary>
 /// Upstream's <c>SemanticNode</c> (<c>engine/contract.ts</c>): one node of an engine's tree, in an observation and in what <c>Locate</c>
-/// answers. Named <c>EngineNode</c> in the port (.NET-only name).
+/// answers. Named <c>EngineNode</c> in the port (.NET-only name): the port's own <c>SemanticNode</c> class held the upstream name until #2581 removed it, and renaming this record to upstream's name is tracked in #2677.
 /// </summary>
 /// <param name="Ref">Node reference, valid against the observation it came from.</param>
 /// <param name="Role">Semantic role.</param>
