@@ -49,6 +49,30 @@ public sealed class DeviceTargetsTests
     }
 
     [Fact]
+    public void Fills_the_devflow_app_and_port_from_the_environment_where_the_options_leave_them_unset()
+    {
+        var environment = Environment(("E2E_DEVFLOW_APP", "shop"), ("E2E_DEVFLOW_PORT", "4321"));
+        var filled = (DevFlowAgents)
+            HostedDeviceProviders.Create(
+                "devflow",
+                environment,
+                devflow: new DevFlowAgentsOptions { BrokerPort = 1234 }
+            )!;
+        Assert.Equal("shop", filled.Options.AppName);
+        Assert.Equal(4321, filled.Options.Port);
+        Assert.Equal(1234, filled.Options.BrokerPort);
+
+        var explicitOptions = (DevFlowAgents)
+            HostedDeviceProviders.Create(
+                "devflow",
+                environment,
+                devflow: new DevFlowAgentsOptions { AppName = "bank", Port = 5555 }
+            )!;
+        Assert.Equal("bank", explicitOptions.Options.AppName);
+        Assert.Equal(5555, explicitOptions.Options.Port);
+    }
+
+    [Fact]
     public void Tells_a_devflow_provider_to_attach_and_a_limrun_one_to_relaunch()
     {
         Assert.True(

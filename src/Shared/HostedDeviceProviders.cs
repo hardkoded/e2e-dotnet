@@ -41,17 +41,12 @@ internal static class HostedDeviceProviders
                     Android = limrun?.Android,
                 }
             ),
-            // The agent inside the running Debug build. E2E_DEVFLOW_PORT names its port unless the options do; without either the broker is asked, then 9223.
+            // The agent inside the running Debug build. E2E_DEVFLOW_PORT and E2E_DEVFLOW_APP name its port and app unless the options do; without either the broker is asked, then 9223.
             "devflow" => new DevFlowAgents(
-                (
-                    devflow
-                    ?? new DevFlowAgentsOptions
-                    {
-                        AppName = environment("E2E_DEVFLOW_APP") is { Length: > 0 } app ? app : null,
-                    }
-                ) with
+                (devflow ?? new DevFlowAgentsOptions()) with
                 {
                     Port = devflow?.Port ?? DevFlowPort(environment),
+                    AppName = devflow?.AppName ?? (environment("E2E_DEVFLOW_APP") is { Length: > 0 } app ? app : null),
                 }
             ),
             _ => null,
