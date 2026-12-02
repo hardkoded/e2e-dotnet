@@ -411,7 +411,7 @@ public sealed class PrepareObservationTests
         Assert.Equal(wanted?.Expanded, states?.Expanded);
         Assert.Equal(wanted?.Pressed, states?.Pressed);
         Assert.Equal(wanted?.Checked, states?.Checked);
-        Assert.Equal(expected.States!.Readonly, states?.Readonly);
+        Assert.Equal(wanted?.Readonly, states?.Readonly);
         Assert.Equal(expected.Selector, actual.Selector);
         Assert.Equal(expected.FramePath, actual.FramePath);
     }
