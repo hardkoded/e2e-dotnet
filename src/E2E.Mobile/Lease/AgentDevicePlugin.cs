@@ -20,7 +20,19 @@ public interface IAgentDevicePlugin
 /// </summary>
 public sealed class AgentDevicePlugin : IAgentDevicePlugin
 {
+    private static readonly SemaphoreSlim s_installing = new(1, 1);
+    private static readonly Dictionary<string, string> s_installed = new(StringComparer.Ordinal);
+
     private readonly string _name;
+
+    static AgentDevicePlugin() =>
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        {
+            foreach (var directory in s_installed.Values)
+            {
+                TryDelete(directory);
+            }
+        };
 
     /// <summary>The plugin whose npm package is <paramref name="name"/>: <c>@agent-device/revyl</c> (upstream's <c>agentDevicePlugin(entry)</c>).</summary>
     public AgentDevicePlugin(string name)
@@ -46,8 +58,70 @@ public sealed class AgentDevicePlugin : IAgentDevicePlugin
     /// <summary>
     /// Registers the plugin in a daemon's empty agent-device home, the layout <c>agent-device plugins add</c> writes (upstream's
     /// <c>prepareHome</c>). Upstream links the package its integration installed; this port installs the pinned release from the npm
-    /// registry.
+    /// registry once per process, into a cache home, and copies that installed layout into each lease's home.
     /// </summary>
-    public Task PrepareHomeAsync(string home, CancellationToken cancellationToken) =>
-        AgentDeviceDaemon.AddPluginAsync(home, $"{_name}@{AgentDeviceVersion.Pinned}", cancellationToken);
+    public async Task PrepareHomeAsync(string home, CancellationToken cancellationToken)
+    {
+        var installed = await InstalledHomeAsync($"{_name}@{AgentDeviceVersion.Pinned}", cancellationToken)
+            .ConfigureAwait(false);
+        CopyDirectory(installed, home);
+    }
+
+    private static async Task<string> InstalledHomeAsync(string package, CancellationToken cancellationToken)
+    {
+        await s_installing.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            // A failed install is not cached: the next lease tries again.
+            if (s_installed.TryGetValue(package, out var cached) && Directory.Exists(cached))
+            {
+                return cached;
+            }
+
+            var directory = Directory.CreateTempSubdirectory("agent-device-plugin-").FullName;
+            try
+            {
+                await AgentDeviceDaemon.AddPluginAsync(directory, package, cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                TryDelete(directory);
+                throw;
+            }
+
+            s_installed[package] = directory;
+            return directory;
+        }
+        finally
+        {
+            s_installing.Release();
+        }
+    }
+
+    private static void CopyDirectory(string source, string target)
+    {
+        Directory.CreateDirectory(target);
+        foreach (var file in Directory.EnumerateFiles(source))
+        {
+            File.Copy(file, Path.Combine(target, Path.GetFileName(file)), overwrite: true);
+        }
+
+        foreach (var directory in Directory.EnumerateDirectories(source))
+        {
+            CopyDirectory(directory, Path.Combine(target, Path.GetFileName(directory)));
+        }
+    }
+
+    private static void TryDelete(string directory)
+    {
+        try
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // A cache folder left behind is temp-folder litter, not a failure of the lease.
+            System.Diagnostics.Debug.WriteLine($"Could not delete {directory}: {exception.Message}");
+        }
+    }
 }
