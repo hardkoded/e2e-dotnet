@@ -100,8 +100,7 @@ public sealed class OpenHostReportTests : IDisposable
         var document = (JsonObject)JsonNode.Parse(File.ReadAllText(Path.Combine(_output, "report.json")))!;
         var written = ReportSerializer.Read(document);
 
-        // The typed report tells the whole document, bar the serial groups the port has none of.
-        document["run"]!.AsObject().Remove("serialGroups");
+        // The typed report tells the whole document.
         Assert.True(
             JsonNode.DeepEquals(document, JsonNode.Parse(ReportJsonWriter.Write(written))),
             "The typed report must tell the document of report.json."

@@ -366,6 +366,7 @@ public sealed record ReportSerialMember
     /// Whether the member's record is a run of its body: every record but a skip the runner wrote for a member it never started. A member that
     /// skipped itself started its body (upstream's <c>memberRan</c>).
     /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
     public bool Ran => Status != AttemptStatus.Skipped || Skip?.Cause is SkipCause.Explicit or SkipCause.Fixme;
 }
 
@@ -421,11 +422,11 @@ public sealed record ReportSerialGroup
 
     public string Platform { get; init; } = "";
 
-    /// <summary>The configured agent this variant of the group ran as.</summary>
-    public string Agent { get; init; } = "";
+    /// <summary>The configured agent this variant of the group ran as. Null in older reports.</summary>
+    public string? Agent { get; init; }
 
-    /// <summary>Which run of the group this is under repeated runs: 0 for the first.</summary>
-    public int Repeat { get; init; }
+    /// <summary>Which run of the group this is under repeated runs: 0 for the first. Null in older reports.</summary>
+    public int? Repeat { get; init; }
 
     public IReadOnlyList<string> MemberTestIds { get; init; } = [];
 

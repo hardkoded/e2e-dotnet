@@ -18,10 +18,7 @@ public sealed class TypedReportTests
         var document = (JsonObject)ReportSchema.ReadJson("fixtures", "report-v1.valid.json");
         var report = ReportSerializer.Read(document);
 
-        // The port has no serial groups, and the typed report leaves out the stack and the extensions of a document.
-        var run = document["run"]!.AsObject();
-        run.Remove("serialGroups");
-        run["carried"]?.AsObject().Remove("serialGroups");
+        // The typed report leaves out the stack and the extensions of a document.
         Strip(document);
 
         var difference = FirstDifference(document, JsonNode.Parse(ReportJsonWriter.Write(report)), "$");
@@ -85,7 +82,6 @@ public sealed class TypedReportTests
             case JsonObject obj:
                 obj.Remove("extensions");
                 obj.Remove("stack");
-                obj.Remove("serialGroupId");
                 foreach (var child in obj.Select(pair => pair.Value).ToList())
                 {
                     Strip(child);
