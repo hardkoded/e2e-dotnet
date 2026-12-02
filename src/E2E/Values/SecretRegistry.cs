@@ -28,9 +28,7 @@ internal static class SecretRegistry
 
     /// <summary>Installs <paramref name="credentials"/> alone, with no secrets, until the returned release is disposed.</summary>
     public static IDisposable Hold(IReadOnlyDictionary<string, ResolvedCredential> credentials) =>
-        Hold(
-            new Secrets(new Dictionary<string, Secret>(StringComparer.Ordinal), credentials)
-        );
+        Hold(new Secrets(new Dictionary<string, Secret>(StringComparer.Ordinal), credentials));
 
     /// <summary>The newest registry held, or null when none is held.</summary>
     public static Secrets? Current()

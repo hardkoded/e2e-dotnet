@@ -26,11 +26,7 @@ internal sealed class RunServices : IAppProcesses
     private readonly List<StartedService> _started;
     private readonly Secrets? _registry;
 
-    internal RunServices(
-        List<StartedService> started,
-        Dictionary<string, object> values,
-        Secrets? registry = null
-    )
+    internal RunServices(List<StartedService> started, Dictionary<string, object> values, Secrets? registry = null)
     {
         _started = started;
         _registry = registry;
@@ -155,8 +151,7 @@ internal sealed class RunServices : IAppProcesses
     }
 
     // Upstream's `holdSecretRegistry` of an optional registry: a hold on nothing when there is none.
-    private static IDisposable? Hold(Secrets? registry) =>
-        registry is null ? null : SecretRegistry.Hold(registry);
+    private static IDisposable? Hold(Secrets? registry) => registry is null ? null : SecretRegistry.Hold(registry);
 
     // Runs one service's iterator up to its first yield. The service is added to `started` as soon as the iterator is created, so cleanup
     // still resumes it if it yields after the runner stops waiting. Returns the yielded value, or null when `signal` was cancelled first.

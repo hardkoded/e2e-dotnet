@@ -251,9 +251,13 @@ public sealed class Secrets
     /// </summary>
     public static Secrets Current =>
         SecretRegistry.Current()
-        ?? throw new TestException("SECRET_UNAVAILABLE", "Secrets.Current is only available while the e2e runner is active");
+        ?? throw new TestException(
+            "SECRET_UNAVAILABLE",
+            "Secrets.Current is only available while the e2e runner is active"
+        );
 
-    internal ResolvedCredential? Credential(string name) => _credentials.TryGetValue(name, out var credential) ? credential : null;
+    internal ResolvedCredential? Credential(string name) =>
+        _credentials.TryGetValue(name, out var credential) ? credential : null;
 
     /// <summary>The override variable for a secret name, such as <c>E2E_SECRET_STRIPE_KEY</c> for <c>stripe-key</c>.</summary>
     public static string EnvironmentVariable(string name)
