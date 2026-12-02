@@ -66,6 +66,23 @@ public sealed class ReporterObjectsTests : IDisposable
     }
 
     [Fact]
+    public async Task Redacts_the_configured_secrets_and_fragments_of_them_in_text_a_reporter_brings_from_elsewhere()
+    {
+        const string token = "reporter-redact-token-42";
+        string? redacted = null;
+        var reading = new ReadingReporter(run =>
+            redacted = run.Redact($"fill('{token}') then '{token.Substring(3, 12)}'")
+        );
+        var config = new ResolvedConfig { ProjectRoot = _kit.ProjectRoot, Targets = [], AllSecrets = [("apiToken", token)] };
+
+        await _kit.RunAsync([reading], Runner.ReporterTimeout, config: config);
+
+        Assert.NotNull(redacted);
+        Assert.DoesNotContain(token.Substring(3, 12), redacted, StringComparison.Ordinal);
+        Assert.Contains("apiToken", redacted, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Never_calls_a_reporter_when_the_run_was_forced_to_stop_before_reporting_so_it_leaves_no_work_behind()
     {
         var recording = new RecordingReporter { Label = "uploading" };
@@ -264,6 +281,20 @@ public sealed class ReporterObjectsTests : IDisposable
                 new ReportFileRequest("reports/run.txt", run.Status.ToString().ToLowerInvariant()),
                 new ReportFileRequest(Path.Combine(run.OutputDir, "report.json"), "clobbered"),
             ]);
+    }
+
+    private sealed class ReadingReporter(Action<FinishedRun> read) : Reporter
+    {
+        public override string Name => "reading";
+
+        public override Task<IReadOnlyList<ReporterSummaryRow>?> OnRunFinishedAsync(
+            FinishedRun run,
+            CancellationToken cancellationToken
+        )
+        {
+            read(run);
+            return Task.FromResult<IReadOnlyList<ReporterSummaryRow>?>(null);
+        }
     }
 
     private sealed class RecordingReporter : Reporter

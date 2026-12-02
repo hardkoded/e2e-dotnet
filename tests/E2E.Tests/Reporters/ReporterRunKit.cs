@@ -36,7 +36,8 @@ internal sealed class ReporterRunKit : IDisposable
         int attempt = 1,
         RecordingMode trace = RecordingMode.On,
         string? file = "E2E.Tests.Reporters.ReporterRun",
-        bool emitRunEvents = true
+        bool emitRunEvents = true,
+        ResolvedConfig? config = null
     ) =>
         await E2ESession.StartAsync(
             new E2ESessionOptions
@@ -51,13 +52,14 @@ internal sealed class ReporterRunKit : IDisposable
                 Trace = new ResolvedRecording(trace, RecordingSource.Target),
                 Attempt = attempt,
                 EmitRunEvents = emitRunEvents,
+                Config = config,
             }
         );
 
     /// <summary>Runs the test that passes: opens the app, keeps a screenshot, and completes.</summary>
-    public async Task PassAsync(string title = "shows the submit button")
+    public async Task PassAsync(string title = "shows the submit button", ResolvedConfig? config = null)
     {
-        await using var session = await StartAsync(title);
+        await using var session = await StartAsync(title, config: config);
         await session.App.OpenAsync("/");
         await session.App.ScreenshotAsync("submit");
         session.Complete();
@@ -70,7 +72,8 @@ internal sealed class ReporterRunKit : IDisposable
     public async Task<(FinishedRun Finished, string Stderr)> RunAsync(
         IReadOnlyList<Reporter> reporters,
         TimeSpan? timeout = null,
-        CancellationToken force = default
+        CancellationToken force = default,
+        ResolvedConfig? config = null
     )
     {
         var stderr = new StringWriter();
@@ -85,7 +88,7 @@ internal sealed class ReporterRunKit : IDisposable
                 [new DiscoveredTest("case", "E2E.Tests.Reporters", "ReporterRun", "shows the submit button", [])],
                 new Dictionary<string, string>()
             );
-            await PassAsync();
+            await PassAsync(config: config);
             await run.FinishAsync(timeout, force);
         }
         finally
