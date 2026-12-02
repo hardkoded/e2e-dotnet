@@ -343,6 +343,71 @@ public sealed class ServicesTests
     }
 
     [Fact]
+    public async Task Partial_Aborts_the_signal_of_every_started_service_on_a_second_Ctrl_C_so_stop_code_can_wait_on_another_service()
+    {
+        using var force = new CancellationTokenSource();
+        var firstAborted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var events = new List<string>();
+        var services = await RunServices.StartAsync(
+            [
+                ("first", Define.DefineService(context => AbortsWith(context.Signal, firstAborted, null, null))),
+                (
+                    "second",
+                    Define.DefineService(
+                        _ => ForcesThenWaits(force, firstAborted.Task, () => events.Add("stop second")),
+                        shutdownTimeout: TimeSpan.FromMilliseconds(1000)
+                    )
+                ),
+            ],
+            CancellationToken.None,
+            CancellationToken.None,
+            new ServiceHooks()
+        );
+        var failures = new List<Exception>();
+        await services.StopAsync(failures.Add, force.Token);
+        Assert.Empty(failures);
+        Assert.Equal(["stop second"], events);
+    }
+
+    [Fact]
+    public async Task Partial_Aborts_the_signal_of_the_stopping_service_and_of_the_ones_after_it_on_a_second_Ctrl_C()
+    {
+        using var force = new CancellationTokenSource();
+        var events = new List<string>();
+        var services = await RunServices.StartAsync(
+            [
+                ("first", Define.DefineService(context => AbortsWith(context.Signal, null, events, "stop first"))),
+                ("second", Define.DefineService(context => ForcesThenWaitsForSignal(force, context.Signal, events))),
+            ],
+            CancellationToken.None,
+            CancellationToken.None,
+            new ServiceHooks()
+        );
+        var failures = new List<Exception>();
+        var stopped = System.Diagnostics.Stopwatch.StartNew();
+        await services.StopAsync(failures.Add, force.Token);
+        Assert.Empty(failures);
+        Assert.Equal(["stop second", "stop first, aborted: True"], events);
+        Assert.True(stopped.Elapsed < TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task Partial_Stops_waiting_for_a_service_that_has_not_yielded_yet_on_a_second_Ctrl_C()
+    {
+        using var interrupt = new CancellationTokenSource();
+        using var force = new CancellationTokenSource();
+        var events = new List<string>();
+        var late = Define.DefineService(context => LateYield(context.Signal, interrupt, force, events));
+        var stopped = System.Diagnostics.Stopwatch.StartNew();
+        var services = await RunServices.StartAsync([("late", late)], interrupt.Token, force.Token, new ServiceHooks());
+        var failures = new List<Exception>();
+        await services.StopAsync(failures.Add, force.Token);
+        Assert.Empty(failures);
+        Assert.Empty(events);
+        Assert.True(stopped.Elapsed < TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
     public async Task Ends_a_service_that_yields_a_second_time_and_runs_its_finally_block()
     {
         var finished = false;
@@ -580,6 +645,67 @@ public sealed class ServicesTests
         }
 
         yield break;
+    }
+
+    private static async IAsyncEnumerable<object> AbortsWith(
+        [EnumeratorCancellation] CancellationToken signal,
+        TaskCompletionSource? aborted,
+        List<string>? events,
+        string? name
+    )
+    {
+        signal.Register(() => aborted?.TrySetResult());
+        await Task.Yield();
+        yield return new object();
+        if (events is not null)
+        {
+            events.Add(name + ", aborted: " + signal.IsCancellationRequested);
+        }
+    }
+
+    private static async IAsyncEnumerable<object> ForcesThenWaits(
+        CancellationTokenSource force,
+        Task firstAborted,
+        Action stopped
+    )
+    {
+        await Task.Yield();
+        yield return new object();
+        await force.CancelAsync();
+        await firstAborted.WaitAsync(TimeSpan.FromSeconds(10));
+        stopped();
+    }
+
+    private static async IAsyncEnumerable<object> ForcesThenWaitsForSignal(
+        CancellationTokenSource force,
+        [EnumeratorCancellation] CancellationToken signal,
+        List<string> events
+    )
+    {
+        var aborted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        signal.Register(() => aborted.TrySetResult());
+        await Task.Yield();
+        yield return new object();
+        await force.CancelAsync();
+        await aborted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        events.Add("stop second");
+    }
+
+    private static async IAsyncEnumerable<object> LateYield(
+        [EnumeratorCancellation] CancellationToken signal,
+        CancellationTokenSource interrupt,
+        CancellationTokenSource force,
+        List<string> events
+    )
+    {
+        var aborted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        signal.Register(() => aborted.TrySetResult());
+        await interrupt.CancelAsync();
+        await aborted.Task;
+        force.CancelAfter(100);
+        await Task.Delay(8000);
+        yield return new object();
+        events.Add("stop late");
     }
 
     private static async IAsyncEnumerable<object> StopHangs(
