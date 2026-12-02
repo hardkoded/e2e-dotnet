@@ -62,11 +62,15 @@ The port has no package loader, so `engine` names a built-in engine:
 `@e2e-dev/web`, `@e2e-dev/mobile` (`options.platform` `ios` or `android`), or
 `@e2e-dev/desktop` (`options.platform` `windows` or `macos`). A mobile engine's
 `options.device` is a factory call that names a hosted device provider the port
-ships, `{package: "@e2e-dev/limrun"}` or `{package: "@e2e-dev/devflow"}`; they
-take no options. A web engine's `options.browser` is the same kind of call for a
-hosted browser, `{package: "@e2e-dev/kernel"}` (`KERNEL_API_KEY`) or
-`{package: "@e2e-dev/testmu"}` (`LT_USERNAME`, `LT_ACCESS_KEY`), with no options.
-Any other package, export, or option is `INVALID_ARGUMENT`. `app` takes any key of a
+ships, `{package: "@e2e-dev/limrun"}` or `{package: "@e2e-dev/devflow"}`, and
+its `options` (`region`, `hardTimeout`, `ios`, `android`; `host`, `port`,
+`useBroker`, `brokerPort`, `appName`). A web engine's `options.browser` is the
+same kind of call for a hosted browser, `{package: "@e2e-dev/kernel"}`
+(`KERNEL_API_KEY`; the create-browser body in snake_case, plus `scope` and
+`replay`), `{package: "@e2e-dev/testmu"}` (`LT_USERNAME`, `LT_ACCESS_KEY`), or
+`{package: "@e2e-dev/revyl/web"}` (`options.app` and `options.url` are required).
+Any other package or export, or an option the provider does not take, is
+`INVALID_ARGUMENT`. `app` takes any key of a
 config target's `app`. That session has no credentials, secrets, or project
 tools; `engine` excludes `target`, `config`, and `test` and is refused where a
 config file exists. `dotnet test` and `open_session {test}` still need a

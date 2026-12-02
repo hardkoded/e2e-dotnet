@@ -26,11 +26,15 @@ internal static class DeviceTargets
     public static MobileEngine Create(TargetConfig target) => Create(target, Environment.GetEnvironmentVariable);
 
     /// <summary>Builds the engine of <paramref name="target"/> on the hosted provider <paramref name="provider"/> names (<c>open_session</c>'s <c>engine.options.device</c>), whatever <c>E2E_MOBILE_PROVIDER</c> says.</summary>
-    public static MobileEngine Create(TargetConfig target, string provider) =>
-        Create(target, name => name == "E2E_MOBILE_PROVIDER" ? provider : Environment.GetEnvironmentVariable(name));
+    public static MobileEngine Create(TargetConfig target, ProviderCall provider) =>
+        Create(
+            target,
+            name => name == "E2E_MOBILE_PROVIDER" ? provider.Name : Environment.GetEnvironmentVariable(name),
+            provider
+        );
 
-    internal static MobileEngine Create(TargetConfig target, Func<string, string?> environment) =>
-        MobileTargetEngine.Create(target, environment, name => Provider(name, environment));
+    internal static MobileEngine Create(TargetConfig target, Func<string, string?> environment, ProviderCall? call = null) =>
+        MobileTargetEngine.Create(target, environment, name => Provider(name, environment, call));
 
     /// <summary>
     /// The credentials of the hosted device services in the environment, as secrets: an error from a service may quote the key it was sent,
@@ -47,11 +51,11 @@ internal static class DeviceTargets
                 .Select(variable => Secret.Create(variable.Name, variable.Value!)),
         ];
 
-    private static IDeviceProvider Provider(string name, Func<string, string?> environment)
+    private static IDeviceProvider Provider(string name, Func<string, string?> environment, ProviderCall? call)
     {
         try
         {
-            return HostedDeviceProviders.Create(name, environment)
+            return HostedDeviceProviders.Create(name, environment, call?.LimrunOptions(), call?.DevFlowOptions())
                 ?? throw new ConfigurationException(
                     "INVALID_CONFIG",
                     $"E2E_MOBILE_PROVIDER must be local, {HostedDeviceProviders.Names}, not {name}"

@@ -20,7 +20,12 @@ internal static class HostedDeviceProviders
     /// The provider <paramref name="name"/> names, or null when it names none. Nothing is leased here: a provider leases a device when
     /// its engine starts, and releases it when that session ends.
     /// </summary>
-    public static IDeviceProvider? Create(string name, Func<string, string?> environment)
+    public static IDeviceProvider? Create(
+        string name,
+        Func<string, string?> environment,
+        LimrunSimulatorsOptions? limrun = null,
+        DevFlowAgentsOptions? devflow = null
+    )
     {
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(environment);
@@ -28,7 +33,8 @@ internal static class HostedDeviceProviders
         {
             // A hosted device that outlives an interrupted run is billed until its hard timeout.
             "limrun" => new LimrunSimulators(
-                new LimrunSimulatorsOptions
+                limrun
+                ?? new LimrunSimulatorsOptions
                 {
                     HardTimeout = "15m",
                     Ios = new LimrunIosOptions { Model = LimrunIosModel.Iphone },
@@ -36,7 +42,8 @@ internal static class HostedDeviceProviders
             ),
             // The agent inside the running Debug build. E2E_DEVFLOW_PORT names its port; without it the broker is asked, then 9223.
             "devflow" => new DevFlowAgents(
-                new DevFlowAgentsOptions
+                devflow
+                ?? new DevFlowAgentsOptions
                 {
                     Port = DevFlowPort(environment),
                     AppName = environment("E2E_DEVFLOW_APP") is { Length: > 0 } app ? app : null,
