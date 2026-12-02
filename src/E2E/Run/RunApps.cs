@@ -190,8 +190,8 @@ internal static class RunApps
         return ServiceValuesByKey.TryGetValue(ServicesKey(config), out var values) ? values : ServiceValues.Empty;
     }
 
-    // One hold on the config's services, started if nobody holds them. The services start with the first hold and stop with the last.
-    private static async Task<(ServiceValues Values, IAppProcesses Hold)> AcquireServicesAsync(
+    /// <summary>One hold on the config's services, started if nobody holds them. The services start with the first hold and stop with the last.</summary>
+    public static async Task<(ServiceValues Values, IAppProcesses Hold)> AcquireServicesAsync(
         E2EConfig config,
         Action<string>? notice,
         CancellationToken cancellationToken

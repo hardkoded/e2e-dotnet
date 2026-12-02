@@ -466,6 +466,8 @@ internal sealed class SessionHost : IDisposable
         var abort = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token, request);
         StandaloneAttempt? attempt = null;
         IAppProcesses? apps = null;
+        IAppProcesses? testHold = null;
+        IAppProcesses? releaseTestHold = null;
         SessionTests.TestAssembly? loadedTests = null;
         try
         {
@@ -486,6 +488,10 @@ internal sealed class SessionHost : IDisposable
                 loadedTests = SessionTests.Load(assembly);
                 var (tests, runner) = loadedTests;
                 testName = SessionTests.SelectOne(runner, tests, testName, assembly);
+
+                // The host holds the config's services for the test, as for any session: the test's fixture takes them instead of starting its own.
+                (_, testHold) = await RunApps.AcquireServicesAsync(config, null, abort.Token).ConfigureAwait(false);
+                apps = testHold;
                 var started = Stopwatch.StartNew();
                 ran = await runner.RunAsync(tests, testName, abort.Token, config).ConfigureAwait(false)
                     ?? throw new ConfigurationException(
@@ -500,7 +506,7 @@ internal sealed class SessionHost : IDisposable
                 if (ran.Session is { } ranSession && ran.Engine is { } ranEngine)
                 {
                     engine = ranEngine;
-                    apps = HeldApps.Instance;
+                    apps = testHold;
                     var liveRun = ran.Run;
                     var unload = loadedTests;
                     attempt = new StandaloneAttempt(ranSession, async () =>
@@ -516,6 +522,9 @@ internal sealed class SessionHost : IDisposable
                     // No session holds the test's load context: it goes now.
                     loadedTests.Dispose();
                     loadedTests = null;
+                    // Released once the session below holds the services again (the pool keeps them running meanwhile).
+                    releaseTestHold = testHold;
+                    apps = null;
                 }
             }
 
@@ -535,6 +544,12 @@ internal sealed class SessionHost : IDisposable
 
                 // The target's app command starts before the session opens, and the URL is on the port it was started on.
                 (target, apps) = await RunApps.AcquireAsync(config, target, null, abort.Token).ConfigureAwait(false);
+                if (releaseTestHold is not null)
+                {
+                    await releaseTestHold.StopAsync(_ => { }).ConfigureAwait(false);
+                    releaseTestHold = null;
+                    testHold = null;
+                }
                 attempt = await Standalone
                     .OpenAttemptAsync(
                         new E2ESessionOptions
@@ -696,6 +711,11 @@ internal sealed class SessionHost : IDisposable
                         Log("warning", "closing the session that failed to open also failed: " + failure)
                     )
                     .ConfigureAwait(false);
+            }
+
+            if (releaseTestHold is not null)
+            {
+                await releaseTestHold.StopAsync(_ => { }).ConfigureAwait(false);
             }
 
             if (apps is not null)
@@ -1197,16 +1217,6 @@ internal sealed class SessionHost : IDisposable
                     await CloseAsync("closed by the agent", String(args, "session")).ConfigureAwait(false)
                 ),
         };
-    }
-
-    /// <summary>The app command of a session that ran a test is held by the test's fixture for the whole process, so closing the session stops nothing.</summary>
-    private sealed class HeldApps : IAppProcesses
-    {
-        public static readonly HeldApps Instance = new();
-
-        public bool Running => true;
-
-        public Task StopAsync(Action<Exception> onFailure) => Task.CompletedTask;
     }
 
     /// <summary>Where a session's config comes from: the project's file, or the engine the call names (upstream's <c>ConfigSource</c>).</summary>

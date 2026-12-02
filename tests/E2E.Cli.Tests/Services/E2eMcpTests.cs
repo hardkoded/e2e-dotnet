@@ -14,7 +14,7 @@ namespace E2E.Cli.Tests.Services;
 
 /// <summary>
 /// Upstream's <c>describe('e2e mcp')</c> in <c>services.test.ts</c>, on the in-process session host. The port has no <c>run_code</c> tool, so
-/// the test that reads a service through it is partial and the test that runs a test through <c>open_session</c> is not ported; the three
+/// the test that reads a service through it is partial and the test that runs a test through <c>open_session</c> is <c>E2E.NUnit.Tests.Services.E2eMcpTests</c> (xunit cannot run an NUnit test); the three
 /// held-app tests (<c>Partial_</c> or not) run on the host, not on a child process on stdio (follow-up #2508); the stdin-close
 /// tests need the host as a child process and the credentials test needs the secret registry held while service code runs (follow-up issues).
 /// </summary>
