@@ -118,7 +118,10 @@ public sealed class AgentDevicePlugin : IAgentDevicePlugin
         {
             Directory.Delete(directory, recursive: true);
         }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // A cache folder left behind is temp-folder litter, not a failure of the lease.
+            System.Diagnostics.Debug.WriteLine($"Could not delete {directory}: {exception.Message}");
+        }
     }
 }
