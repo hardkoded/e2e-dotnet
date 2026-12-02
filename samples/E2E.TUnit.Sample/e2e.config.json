@@ -1,12 +1,19 @@
 {
-  "targets": [{ "name": "dariten", "platform": "web", "app": { "url": "https://dariten.vercel.app" } }],
+  "targets": [{
+      "name": "ledger",
+      "platform": "web",
+      "app": {
+        "url": "http://localhost:5199",
+        "command": { "executable": "dotnet", "args": ["run", "--file", "site/server.cs", "--urls", "http://localhost:5199"], "reuseExisting": true }
+      }
+    }],
   "actionTimeout": 15000,
   "assertionTimeout": 10000,
   "agents": {
     "default": {
       "model": "claude-sonnet-5.5",
       "provider": "copilot",
-      "context": "Dariten is a local personal finance demo called Quicken Demo. This browser keeps its own sample household. Do not enter real bank data, and never add, edit, or delete data."
+      "context": "Ledger is a small personal finance demo served from memory. Never add, edit, or delete data."
     }
   },
   "cache": { "dir": ".e2e/cache" }

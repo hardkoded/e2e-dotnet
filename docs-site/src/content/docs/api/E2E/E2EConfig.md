@@ -814,3 +814,28 @@ engine's. The engine's secrets are checked against `secrets` when the run resolv
 | `engine` | [IEngine](/api/E2E.Engine/IEngine/) |  |
 
 **Returns:** [E2EConfig](./)
+
+<a id="E2E_E2EConfig_WithTools_"></a>
+<a id="E2E_E2EConfig_WithTools_System_Collections_Generic_IReadOnlyDictionary_System_String_E2E_AgentTool__System_String_"></a>
+
+### `WithTools(IReadOnlyDictionary<string, AgentTool>, string?)`
+
+
+```csharp
+public E2EConfig WithTools(IReadOnlyDictionary<string, AgentTool> tools, string? agent = null)
+```
+
+
+A copy of the config whose agent `agent` (the run's agent when null) has `tools` beside the project
+tools its entry declares, a tool of the same name replacing the declared one (upstream's `agents.default.tools` holds
+`defineTool(...)` calls, one of which can look at the screen through `getToolContext`). .NET-only: the config file holds
+command tools, which cannot read the screen, so code adds the tools that can, as it sets `WithExecutor`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `tools` | [IReadOnlyDictionary&lt;string, AgentTool&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2) |  |
+| `agent` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+
+**Returns:** [E2EConfig](./)
