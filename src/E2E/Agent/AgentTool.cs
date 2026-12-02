@@ -133,7 +133,9 @@ public sealed class AgentToolContext
     /// <summary>The context of a tool run outside a step: every call fails.</summary>
     internal static AgentToolContext Unavailable { get; } = new();
 
-    /// <summary>Upstream's <c>observe</c>. A mutating tool is refused with <c>POLICY_DENIED</c>.</summary>
+    /// <summary>
+    /// Upstream's <c>observe</c>. A mutating tool is refused with <c>POLICY_DENIED</c>. Over MCP the options are ignored: the answer is the whole screen as <see cref="ExecutorObservation.Text"/>.
+    /// </summary>
     public Task<ExecutorObservation> ObserveAsync(
         ExecutorObserveOptions? options = null,
         CancellationToken cancellationToken = default
@@ -185,7 +187,17 @@ public sealed class AgentToolContext
         ExecutorPixels pixels,
         string label,
         CancellationToken cancellationToken = default
-    ) => Context.AttachScreenshotAsync(pixels, label, cancellationToken);
+    )
+    {
+        if (_observe is not null)
+        {
+            return Task.FromException<string>(
+                new AgentException("POLICY_DENIED", "this tool host cannot attach screenshots", blocked: true)
+            );
+        }
+
+        return Context.AttachScreenshotAsync(pixels, label, cancellationToken);
+    }
 
     private StepExecutorContext Context =>
         _context
