@@ -38,6 +38,7 @@ jobs:
           dotnet pack src/E2E.Expo/E2E.Expo.csproj -c Release -o artifacts --nologo
           dotnet pack src/E2E.GitHub/E2E.GitHub.csproj -c Release -o artifacts --nologo
           dotnet pack src/E2E.TestMu/E2E.TestMu.csproj -c Release -o artifacts --nologo
+          dotnet pack src/E2E.TestMu.Mobile/E2E.TestMu.Mobile.csproj -c Release -o artifacts --nologo
           dotnet pack src/E2E.Kernel/E2E.Kernel.csproj -c Release -o artifacts --nologo
           dotnet pack src/E2E.Revyl/E2E.Revyl.csproj -c Release -o artifacts --nologo
           dotnet pack src/E2E.Revyl.Mobile/E2E.Revyl.Mobile.csproj -c Release -o artifacts --nologo

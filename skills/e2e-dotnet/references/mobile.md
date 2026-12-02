@@ -260,6 +260,22 @@ var provider = new BrowserStackDevices(new BrowserStackDevicesOptions
 
 The provider leases one BrowserStack App Automate real device for each worker slot, installs `App` (so leave `MobileApp.AppPath` out), and ends the session when the run ends, through the daemon before stopping it. A release fails the run when agent-device cannot confirm it ended the session: when BrowserStack session cleanup fails (with more than 20 seconds of `CleanupTimeout` remaining) or goes unconfirmed across daemon stop, or when the daemon exits during the run. On Windows, ending the session before daemon stop also needs more than 20 seconds of remaining `CleanupTimeout` (keep the default 30 seconds). Set `BROWSERSTACK_USERNAME` and `BROWSERSTACK_ACCESS_KEY` in the environment that starts the tests (`BROWSERSTACK_API_ENDPOINT` reaches another API). `Device` and `OsVersion` must match the App Automate catalog exactly. Set `AppiumVersion`, or BrowserStack runs Appium 1.x. Options: `Project`, `Build`, `SessionName`, `Orientation`, `GeoLocation`, `Timezone`, `Language`, `Locale`, `NetworkProfile` or `CustomNetwork`, and `NoResignApp` (iOS only). `E2E_MOBILE_PROVIDER` and `e2e explore`/`e2e mcp` do not know it: set the provider in code. Not verified against a live account.
 
+**A hosted TestMu AI device.** Add the `E2E.TestMu.Mobile` package and set `MobileOptions.Provider`:
+
+```csharp
+using E2E.TestMu.Mobile;
+
+var provider = new TestMuDevices(new TestMuDevicesOptions
+{
+    Device = "Galaxy S22 Ultra 5G",
+    OsVersion = "14",
+    App = "https://example.com/app.apk", // an lt:// id, an https URL, or a local path
+    DeviceType = TestMuDeviceType.Virtual, // or Real
+});
+```
+
+The provider leases one TestMu AI emulator, simulator, or real device for each worker slot, through agent-device's `@agent-device/testmu` plugin (installed from the npm registry for each lease, so the runner needs Node and network access to it), installs `App` (so leave `MobileApp.AppPath` out), and ends the session when the run ends, through the daemon before stopping it. A release fails the run when agent-device cannot confirm it ended the session. Set `LT_USERNAME` and `LT_ACCESS_KEY` (or `TESTMU_USERNAME` and `TESTMU_ACCESS_KEY`) in the environment that starts the tests (`TESTMU_API_ENDPOINT` reaches another sessions API). `Device` and `OsVersion` must match the catalog exactly: `18.0` on a virtual iOS device, `18` on a real one, `14` on Android. Options: `Project` (default `e2e`), `Build` (the run id), `SessionName` (`e2e-<run id>-<target>-<slot>`, with `-<slot>` added when the target leases more than one device), `Orientation`, `GeoLocation`, `Timezone`, `Language`, `Locale`, `AppiumVersion`. An attempt that records video links TestMu AI's recording of the whole session, found by `Build` and `SessionName`. `E2E_MOBILE_PROVIDER` and `e2e explore`/`e2e mcp` do not know it: set the provider in code. Not verified against a live account.
+
 **A hosted Revyl device.** Add the `E2E.Revyl.Mobile` package and set `MobileOptions.Provider`:
 
 ```csharp
