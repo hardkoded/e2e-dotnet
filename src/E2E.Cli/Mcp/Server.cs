@@ -137,7 +137,12 @@ internal static class Server
             // A blocking read on stdin ignores the token, so a signal stops the wait rather than the read.
             // The protocol task also waits for the handlers in flight, and an open_session that is still starting services is one: the end of
             // stdin closes the sessions, which is what cancels it.
-            await Task.WhenAny(running, stdin.Ended).WaitAsync(cancellationToken).ConfigureAwait(false);
+            var ended = await Task.WhenAny(running, stdin.Ended).WaitAsync(cancellationToken).ConfigureAwait(false);
+            if (ended == running)
+            {
+                await running.ConfigureAwait(false);
+            }
+
             options.Log("[info] client disconnected; closing every session");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -190,19 +195,19 @@ internal static class Server
             set => throw new NotSupportedException();
         }
 
-        public override int Read(byte[] buffer, int offset, int count) => Seen(inner.Read(buffer, offset, count));
+        public override int Read(byte[] buffer, int offset, int count) => Seen(inner.Read(buffer, offset, count), count);
 
-        public override int Read(Span<byte> buffer) => Seen(inner.Read(buffer));
+        public override int Read(Span<byte> buffer) => Seen(inner.Read(buffer), buffer.Length);
 
         public override async Task<int> ReadAsync(
             byte[] buffer,
             int offset,
             int count,
             CancellationToken cancellationToken
-        ) => Seen(await inner.ReadAsync(buffer.AsMemory(offset, count), cancellationToken).ConfigureAwait(false));
+        ) => Seen(await inner.ReadAsync(buffer.AsMemory(offset, count), cancellationToken).ConfigureAwait(false), count);
 
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
-            Seen(await inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false));
+            Seen(await inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false), buffer.Length);
 
         public override void Flush() { }
 
@@ -222,9 +227,9 @@ internal static class Server
             base.Dispose(disposing);
         }
 
-        private int Seen(int read)
+        private int Seen(int read, int requested)
         {
-            if (read == 0)
+            if (read == 0 && requested > 0)
             {
                 _ended.TrySetResult();
             }
