@@ -71,7 +71,7 @@ public sealed class CredentialsUserTests
                 Engine = new DocumentEngine(BillingWorld.Create()),
                 BaseUrl = "https://billing.test",
                 TestTitle = "billing > credentials",
-                Credentials = new Dictionary<string, ResolvedCredential> { [admin.Name] = admin },
+                Registry = new global::E2E.Secrets(new Dictionary<string, Secret>(), new Dictionary<string, ResolvedCredential> { [admin.Name] = admin }),
             }
         );
 

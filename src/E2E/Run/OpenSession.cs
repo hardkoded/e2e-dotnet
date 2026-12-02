@@ -288,7 +288,7 @@ public sealed class E2EHost : IAsyncDisposable
         {
             Engine = _engine,
             Services = RunApps.ServicesOf(_config),
-            Credentials = _config.Credentials,
+            Registry = _config.Secrets,
             Config = HostTestFilters.Resolve(_config, [], target: _target),
             AppIdentity = identity,
             Model = agent.CreateModel(),
