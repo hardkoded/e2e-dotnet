@@ -7,7 +7,7 @@ using E2E.Engine;
 
 namespace E2E.TestMu;
 
-/// <summary>How <see cref="TestMuBrowsers"/> groups and names its sessions on the TestMu AI dashboard (upstream's <c>dashboard.ts</c>).</summary>
+/// <summary>How <see cref="TestMuBrowsers"/> and <c>TestMuDevices</c> group and names its sessions on the TestMu AI dashboard (upstream's <c>dashboard.ts</c>).</summary>
 internal static class Dashboard
 {
     /// <summary>The dashboard project sessions are grouped under when none is set (upstream <c>DEFAULT_PROJECT</c>).</summary>
@@ -19,4 +19,11 @@ internal static class Dashboard
     /// </summary>
     internal static string DefaultSessionName(BrowserRequest request) =>
         $"e2e-{request.RunId}-{request.TargetName}-{(request.AttemptId is null ? (request.Slot + 1).ToString(CultureInfo.InvariantCulture) : "attempt-" + request.AttemptId)}";
+
+    /// <summary>
+    /// A worker slot's session name when none is set: <c>e2e-&lt;run id&gt;-&lt;target&gt;-&lt;slot&gt;</c>, slots counting from 1
+    /// (upstream <c>defaultSessionName</c>, which takes any object with those three fields; <c>TestMuDevices</c> passes its device request's).
+    /// </summary>
+    internal static string DefaultSessionName(string runId, string targetName, int slot) =>
+        $"e2e-{runId}-{targetName}-{(slot + 1).ToString(CultureInfo.InvariantCulture)}";
 }

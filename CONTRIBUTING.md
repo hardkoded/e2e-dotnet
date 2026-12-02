@@ -17,7 +17,7 @@ This repo is a community .NET port of [tester-army/e2e](https://github.com/teste
 | `src/E2E.Revyl.Mobile` | Revyl hosted devices for `MobileOptions.Provider`, packed as `E2E.Revyl.Mobile`. Upstream's root entry |
 | `src/E2E.Limrun` | Limrun hosted simulators and emulators for `MobileEngine`, packed as `E2E.Limrun` |
 | `src/E2E.BrowserStack` | BrowserStack App Automate real devices for `MobileEngine`, packed as `E2E.BrowserStack` |
-| `src/E2E.TestMu.Mobile` | TestMu AI real and virtual mobile devices for `MobileEngine`, driven through Appium, packed as `E2E.TestMu.Mobile`. No upstream counterpart |
+| `src/E2E.TestMu.Mobile` | TestMu AI hosted devices for `MobileOptions.Provider` (`TestMuDevices`, upstream's `testmu()`), packed as `E2E.TestMu.Mobile`. It also holds a .NET-only Appium client for those devices |
 | `src/E2E.Mobile.DevFlow` | .NET MAUI apps for `MobileEngine`, driven through the MAUI DevFlow agent inside the app, packed as `E2E.Mobile.DevFlow`. No upstream counterpart |
 | `src/E2E.NUnit` | NUnit fixture `E2ETest` |
 | `src/E2E.TestMu` | TestMu AI hosted browsers for `WebEngineOptions.Browser`, packed as `E2E.TestMu`. No upstream counterpart |
@@ -38,7 +38,7 @@ This repo is a community .NET port of [tester-army/e2e](https://github.com/teste
 | `tests/E2E.Revyl.Mobile.Tests` | Unit tests of `src/E2E.Revyl.Mobile`. Ported from upstream's `revyl.test.ts`, `entries.test.ts`, and `plugin.test.ts` (the last needs Node and the npm registry) |
 | `tests/E2E.BrowserStack.Tests` | Unit tests of `src/E2E.BrowserStack`, with a fake App Automate API and fake leases. No device, no account. The live test is skipped without `BROWSERSTACK_*` variables |
 | `tests/E2E.Limrun.Tests` | Unit tests of `src/E2E.Limrun`, with a fake Limrun API and a scripted device client. No device, no API key |
-| `tests/E2E.TestMu.Mobile.Tests` | Unit tests of `src/E2E.TestMu.Mobile`, with a fake Appium hub. No device, no account, no key |
+| `tests/E2E.TestMu.Mobile.Tests` | Unit tests of `src/E2E.TestMu.Mobile`. `Testmu/`, `Recording/`, `Entries/`, and `Plugin/` port upstream's `testmu.test.ts`, `recording.test.ts`, `entries.test.ts`, and `plugin.test.ts` (the last needs Node and the npm registry); the Appium client's tests use a fake hub. No device, no account, no key |
 | `tests/E2E.Mobile.DevFlow.Tests` | Unit tests of `src/E2E.Mobile.DevFlow`, with a fake DevFlow agent and broker. No device, no app |
 | `tests/E2E.TestMu.Tests` | Unit tests of `src/E2E.TestMu`: the endpoint, the capabilities, and the credentials. No API key. One live test attaches to the real grid and is skipped unless `LT_USERNAME` and `LT_ACCESS_KEY` are set. All are .NET-only |
 | `tests/E2E.Desktop.Tests` | Unit tests of `src/E2E.Desktop`, with snapshots captured from a real macOS app and a scripted driver whose launches start real stand-in processes. No Mac, no API key. Ported from upstream's `packages/desktop/tests`. The tests that need a Mac are skipped elsewhere |
@@ -104,6 +104,6 @@ That needs the .NET 11 SDK. It runs DocFX metadata, then writes Markdown into `d
 
 ## Release
 
-Push a version tag such as `v0.1.0` (previews use `v0.1.0-preview.1`). `.github/workflows/publish.yml` packs `E2E`, `E2E.NUnit`, `E2E.XUnit.V3`, `E2E.TUnit`, `E2E.Cli`, `E2E.Mobile`, `E2E.Mobile.DevFlow`, `E2E.Mobile.NUnit`, `E2E.Mobile.XUnit.V3`, `E2E.Mobile.TUnit`, `E2E.Limrun`, `E2E.BrowserStack`, `E2E.Expo`, `E2E.GitHub`, `E2E.TestMu`, `E2E.Kernel`, `E2E.Revyl`, `E2E.Revyl.Mobile`, `E2E.Acp`, and `E2E.Decision`, and pushes them to nuget.org with trusted publishing. The workflow runs no tests, so run the test projects before you push the tag. The policy is repository owner `hardkoded`, repository `e2e-dotnet`, workflow file `publish.yml`. The workflow has to be on the default branch before the tag is pushed.
+Push a version tag such as `v0.1.0` (previews use `v0.1.0-preview.1`). `.github/workflows/publish.yml` packs `E2E`, `E2E.NUnit`, `E2E.XUnit.V3`, `E2E.TUnit`, `E2E.Cli`, `E2E.Mobile`, `E2E.Mobile.DevFlow`, `E2E.Mobile.NUnit`, `E2E.Mobile.XUnit.V3`, `E2E.Mobile.TUnit`, `E2E.Limrun`, `E2E.BrowserStack`, `E2E.Expo`, `E2E.GitHub`, `E2E.TestMu`, `E2E.Kernel`, `E2E.Revyl`, `E2E.Revyl.Mobile`, `E2E.TestMu.Mobile`, `E2E.Acp`, and `E2E.Decision`, and pushes them to nuget.org with trusted publishing. The workflow runs no tests, so run the test projects before you push the tag. The policy is repository owner `hardkoded`, repository `e2e-dotnet`, workflow file `publish.yml`. The workflow has to be on the default branch before the tag is pushed.
 
 Docs are not published by the tag. Vercel publishes them on push to `main`. See [Documentation](#documentation).
