@@ -501,12 +501,28 @@ internal static class Runner
         var redact = Redactor.For(config.AllSecrets).Redact;
         E2EException? failure = null;
         var failedAny = false;
+        var started = false;
+        var cleanup = new List<Exception>();
         var startedAt = DateTimeOffset.UtcNow;
         try
         {
             var selection = await HostTestFilters
                 .ExcludeAsync(config, [], null, discovered, _ => { }, cancellationToken)
                 .ConfigureAwait(false);
+            // Services start before the app commands, because a command's `env` function can read their values; a run that selected no test starts
+            // neither (upstream's `hasWork`). A service that fails to stop after a failed start is a cleanup error of the run.
+            if (discovered.Any(test => !selection.Excluded.ContainsKey(test.Key)))
+            {
+                started = true;
+                await RunApps.StartServicesAsync(config, null, cancellationToken, cleanup.Add).ConfigureAwait(false);
+                foreach (var target in config.Targets)
+                {
+                    await RunApps
+                        .StartAsync(config, target, null, cancellationToken, cleanup.Add)
+                        .ConfigureAwait(false);
+                }
+            }
+
             foreach (var test in discovered)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -560,9 +576,44 @@ internal static class Runner
             failure = error;
             errors.Add(ReportError.Of(ErrorSerializer.Serialize(error, config.ProjectRoot, redact)));
         }
+        finally
+        {
+            // The apps stop first, then the services the apps depended on (upstream's teardown in `runner.ts`).
+            if (started)
+            {
+                await RunApps.StopAsync(config, cleanup.Add).ConfigureAwait(false);
+            }
+        }
+
+        // A failure to stop is a cleanup error of the run; the failure of the start, when there is one, is recorded after it, as upstream's is.
+        var cleanupErrors = cleanup
+            .Select(cause => ReportError.Of(ErrorSerializer.Serialize(cause, config.ProjectRoot, redact), "cleanup"))
+            .ToList();
+        if (failure is not null && cleanupErrors.Count > 0)
+        {
+            errors.InsertRange(0, cleanupErrors);
+        }
+        else
+        {
+            errors.AddRange(cleanupErrors);
+        }
 
         var exitCode = failure is null && failedAny ? 1 : ExitCodeOf(failure);
         var status = failure is null && failedAny ? RunStatus.Failed : StatusOf(failure);
+        foreach (var cause in cleanup)
+        {
+            var code = ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(cause).Category);
+            if (code > exitCode)
+            {
+                exitCode = code;
+            }
+
+            if (status == RunStatus.Passed)
+            {
+                status = RunStatus.Failed;
+            }
+        }
+
         var document = BuildReport.Build(
             new BuildReportOptions
             {

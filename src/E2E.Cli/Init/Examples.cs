@@ -71,8 +71,8 @@ internal static class Examples
     /// <summary>Every standalone test project under <c>samples/</c>.</summary>
     public static readonly IReadOnlyList<ExamplePreset> All =
     [
-        new("E2E.Sample", "NUnit tests of the Dariten demo"),
-        new("E2E.XUnit.V3.Sample", "xUnit v3 tests of the Dariten demo"),
+        new("E2E.Sample", "NUnit tests of the Ledger demo"),
+        new("E2E.XUnit.V3.Sample", "xUnit v3 tests of the Ledger demo"),
         new("TodoMvc", "NUnit agent tests of TodoMVC"),
     ];
 

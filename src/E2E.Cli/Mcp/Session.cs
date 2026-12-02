@@ -267,6 +267,9 @@ internal sealed class SessionHost : IDisposable
         var summaries = await _sessions
             .CloseAllAsync(reason, live => TeardownAsync(live, reason))
             .ConfigureAwait(false);
+
+        // An open the shutdown cancelled leaves its cleanup in the pools, and the process must not exit before that cleanup stops what it started.
+        await RunApps.DrainedAsync().ConfigureAwait(false);
         return summaries.Count == 0 ? null : string.Join('\n', summaries);
     }
 

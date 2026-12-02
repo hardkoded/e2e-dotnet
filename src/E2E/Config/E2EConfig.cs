@@ -338,6 +338,39 @@ public sealed class E2EConfig
     }
 
     /// <summary>
+    /// A copy of the config whose agent <paramref name="agent"/> (the run's agent when null) has <paramref name="tools"/> beside the project
+    /// tools its entry declares, a tool of the same name replacing the declared one (upstream's <c>agents.default.tools</c> holds
+    /// <c>defineTool(...)</c> calls, one of which can look at the screen through <c>getToolContext</c>). .NET-only: the config file holds
+    /// command tools, which cannot read the screen, so code adds the tools that can, as it sets <see cref="WithExecutor"/>.
+    /// </summary>
+    public E2EConfig WithTools(IReadOnlyDictionary<string, AgentTool> tools, string? agent = null)
+    {
+        ArgumentNullException.ThrowIfNull(tools);
+        var name = agent ?? AgentNames[0];
+        if (!Agents.TryGetValue(name, out var entry))
+        {
+            throw Invalid("agent \"" + name + "\" is not in the config; agents: " + string.Join(", ", Agents.Keys));
+        }
+
+        var merged = new Dictionary<string, AgentTool>(
+            entry.Tools ?? ReadOnlyDictionary<string, AgentTool>.Empty,
+            StringComparer.Ordinal
+        );
+        foreach (var tool in tools)
+        {
+            merged[tool.Key] = tool.Value;
+        }
+
+        var withTools = entry.WithTools(merged);
+        ResolvedAgent.From(name, withTools.CreateOptions());
+        var copy = (E2EConfig)MemberwiseClone();
+        copy.Agents = new ReadOnlyDictionary<string, AgentConfig>(
+            new Dictionary<string, AgentConfig>(Agents, StringComparer.Ordinal) { [name] = withTools }
+        );
+        return copy;
+    }
+
+    /// <summary>
     /// A copy of the config whose agent <paramref name="agent"/> (the run's agent when null) runs <paramref name="executor"/>, in place of the
     /// built-in agent (upstream's <c>agents.default.executor</c>, such as <c>decisionExecutor(...)</c>). .NET-only: the config file cannot hold an
     /// executor (it is code, so <c>agents.*.executor</c> is refused there), so code sets it, as it sets <see cref="WithModel"/>. Throws
@@ -2375,9 +2408,14 @@ public sealed class AgentConfig
     public IReadOnlyDictionary<string, JsonElement>? ProviderOptions { get; init; }
 
     /// <summary>The project tools <c>tools</c> declares, each a command (.NET-only: upstream's config holds <c>defineTool</c> calls, and a JSON file has no code). Null when the entry declares none.</summary>
-    public IReadOnlyDictionary<string, AgentTool>? Tools { get; init; }
+    public IReadOnlyDictionary<string, AgentTool>? Tools
+    {
+        get => _tools;
+        init => _tools = value;
+    }
 
     private IAgentModel? _modelInstance;
+    private IReadOnlyDictionary<string, AgentTool>? _tools;
     private IAgentModel? _judgeInstance;
     private IStepExecutor? _executor;
 
@@ -2414,6 +2452,13 @@ public sealed class AgentConfig
     {
         var copy = (AgentConfig)MemberwiseClone();
         copy._executor = executor;
+        return copy;
+    }
+
+    internal AgentConfig WithTools(IReadOnlyDictionary<string, AgentTool> tools)
+    {
+        var copy = (AgentConfig)MemberwiseClone();
+        copy._tools = tools;
         return copy;
     }
 

@@ -68,7 +68,7 @@ public sealed class E2eInitExampleTests : CliInitTestBase
             )
         );
         Assert.Equal("{}\n", await File.ReadAllTextAsync(Path.Combine(target, E2EConfig.FileName)));
-        Assert.Equal("// tests\n", await File.ReadAllTextAsync(Path.Combine(target, "DaritenTests.cs")));
+        Assert.Equal("// tests\n", await File.ReadAllTextAsync(Path.Combine(target, "LedgerTests.cs")));
         Assert.False(File.Exists(Path.Combine(target, "ExampleTests.cs")));
         Assert.True(File.Exists(Path.Combine(target, ".agents/skills/e2e-dotnet/SKILL.md")));
         Assert.True(File.Exists(Path.Combine(target, ".mcp.json")));
