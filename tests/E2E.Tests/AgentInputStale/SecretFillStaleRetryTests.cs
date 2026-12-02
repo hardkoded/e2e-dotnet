@@ -233,11 +233,11 @@ public sealed class SecretFillStaleRetryTests
                 CancellationToken cancellationToken
             ) => session.LocateAsync(expression, timeout, cancellationToken);
 
-            public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
+            public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
                 PerformAsync(node, action, OperationContext.Agent, cancellationToken);
 
             public Task PerformAsync(
-                SemanticNode node,
+                EngineNode node,
                 LocatorAction action,
                 OperationContext context,
                 CancellationToken cancellationToken

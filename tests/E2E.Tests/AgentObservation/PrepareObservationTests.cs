@@ -63,9 +63,7 @@ public sealed class PrepareObservationTests
             Assert.Throws<TestException>(() => Prepare(unavailable)).Message,
             StringComparison.Ordinal
         );
-        var empty = Prepare(
-            new Observation { Route = "/", Roots = [EngineHandleAdapter.ToNode(new SemanticNode { Ref = "root" })] }
-        );
+        var empty = Prepare(new Observation { Route = "/", Roots = [new EngineNode(new NodeRef("root", ""))] });
         Assert.Equal(PreparedKind.Semantic, empty.Kind);
         Assert.DoesNotContain("unavailable", empty.Text, StringComparison.Ordinal);
     }
@@ -92,25 +90,16 @@ public sealed class PrepareObservationTests
     [Fact]
     public void Carries_an_engine_reported_cut_through_as_truncated_with_its_own_marker()
     {
-        var tree = new SemanticNode
-        {
-            Ref = "n1",
-            Role = "document",
-            Children =
-            [
-                new SemanticNode
-                {
-                    Ref = "n2",
-                    Role = "button",
-                    Name = "One",
-                },
-            ],
-        };
+        var tree = new EngineNode(
+            new NodeRef("n1", ""),
+            Role: "document",
+            Children: [new EngineNode(new NodeRef("n2", ""), Role: "button", Name: "One")]
+        );
         var prepared = Prepare(
             new Observation
             {
                 Route = "/",
-                Roots = [EngineHandleAdapter.ToNode(tree)],
+                Roots = [tree],
                 Truncated = true,
             }
         );
@@ -133,23 +122,14 @@ public sealed class PrepareObservationTests
     {
         var children = Enumerable
             .Range(0, 200)
-            .Select(index => new SemanticNode
-            {
-                Ref = "c" + index,
-                Role = "button",
-                Name = "Button number " + index,
-            })
+            .Select(index => new EngineNode(
+                new NodeRef("c" + index, ""),
+                Role: "button",
+                Name: "Button number " + index
+            ))
             .ToList();
-        var tree = new SemanticNode
-        {
-            Ref = "n1",
-            Role = "document",
-            Children = children,
-        };
-        var prepared = Prepare(
-            new Observation { Route = "/", Roots = [EngineHandleAdapter.ToNode(tree)] },
-            maxBytes: 256
-        );
+        var tree = new EngineNode(new NodeRef("n1", ""), Role: "document", Children: children);
+        var prepared = Prepare(new Observation { Route = "/", Roots = [tree] }, maxBytes: 256);
         Assert.Equal(PreparedKind.Semantic, prepared.Kind);
         Assert.True(prepared.Truncated);
         Assert.StartsWith("#n1 document", prepared.Text, StringComparison.Ordinal);
@@ -162,24 +142,14 @@ public sealed class PrepareObservationTests
     {
         var children = Enumerable
             .Range(0, 200)
-            .Select(index => new SemanticNode
-            {
-                Ref = "c" + index,
-                Role = "button",
-                Name = "Button " + index,
-            })
+            .Select(index => new EngineNode(new NodeRef("c" + index, ""), Role: "button", Name: "Button " + index))
             .ToList();
-        var tree = new SemanticNode
-        {
-            Ref = "n1",
-            Role = "document",
-            Children = children,
-        };
+        var tree = new EngineNode(new NodeRef("n1", ""), Role: "document", Children: children);
         var prepared = Prepare(
             new Observation
             {
                 Route = "/",
-                Roots = [EngineHandleAdapter.ToNode(tree)],
+                Roots = [tree],
                 Truncated = true,
             },
             maxBytes: 256
@@ -197,22 +167,20 @@ public sealed class PrepareObservationTests
     [Fact]
     public void Redacts_an_earlier_capture_again_with_a_secret_resolved_since_keeping_which_nodes_are_leaves()
     {
-        var tree = new SemanticNode
-        {
-            Ref = "n1",
-            Role = "list",
-            Children =
+        var tree = new EngineNode(
+            new NodeRef("n1", ""),
+            Role: "list",
+            Children:
             [
-                new SemanticNode
-                {
-                    Ref = "n2",
-                    Role = "listitem",
-                    Name = "tok_9f8e7d6c5b4a3210",
-                    Children = [new SemanticNode { Ref = "n3", Text = "tok_9f8e7d6c5b4a3210" }],
-                },
-            ],
-        };
-        var prepared = Prepare(new Observation { Route = "/", Roots = [EngineHandleAdapter.ToNode(tree)] });
+                new EngineNode(
+                    new NodeRef("n2", ""),
+                    Role: "listitem",
+                    Name: "tok_9f8e7d6c5b4a3210",
+                    Children: [new EngineNode(new NodeRef("n3", ""), Text: "tok_9f8e7d6c5b4a3210")]
+                ),
+            ]
+        );
+        var prepared = Prepare(new Observation { Route = "/", Roots = [tree] });
         var after = Redactor.For([Secret.Create("token", "tok_9f8e7d6c5b4a3210")]);
         var again = global::E2E.AgentObservation.RedactNodesAgain(prepared.Nodes, after);
         Assert.DoesNotContain("tok_9f8e7d6c5b4a3210", Json(again.Values), StringComparison.Ordinal);
@@ -229,7 +197,7 @@ public sealed class PrepareObservationTests
             new Observation
             {
                 Route = "/",
-                Roots = [EngineHandleAdapter.ToNode(new SemanticNode { Ref = "root" })],
+                Roots = [new EngineNode(new NodeRef("root", ""))],
                 Pixels = Shot(maskedRegionCount: 2),
             },
             pixelsAllowed: true
@@ -254,7 +222,7 @@ public sealed class PrepareObservationTests
         var withheld = new Observation
         {
             Route = "/",
-            Roots = [EngineHandleAdapter.ToNode(new SemanticNode { Ref = "root" })],
+            Roots = [new EngineNode(new NodeRef("root", ""))],
             PixelsWithheld = PixelsWithheld.MaskingUnproven,
         };
         var prepared = Prepare(withheld);
@@ -263,9 +231,7 @@ public sealed class PrepareObservationTests
         Assert.Equal(VisionDegradation.MaskingUnproven, prepared.PixelsWithheld);
         Assert.Equal("#root text", prepared.Text);
         Assert.Equal(VisionDegradation.MaskingUnproven, global::E2E.AgentObservation.PixelsForModel(prepared).Withheld);
-        var untaken = Prepare(
-            new Observation { Route = "/", Roots = [EngineHandleAdapter.ToNode(new SemanticNode { Ref = "root" })] }
-        );
+        var untaken = Prepare(new Observation { Route = "/", Roots = [new EngineNode(new NodeRef("root", ""))] });
         Assert.Equal(
             VisionDegradation.UnsupportedCapability,
             global::E2E.AgentObservation.PixelsForModel(untaken).Withheld
@@ -278,32 +244,22 @@ public sealed class PrepareObservationTests
     [Fact]
     public void Serializes_the_tree_with_node_references_and_indentation()
     {
-        var tree = new SemanticNode
-        {
-            Ref = "n1",
-            Role = "document",
-            Name = "Home",
-            Children =
+        var tree = new EngineNode(
+            new NodeRef("n1", ""),
+            Role: "document",
+            Name: "Home",
+            Children:
             [
-                new SemanticNode
-                {
-                    Ref = "n2",
-                    Role = "heading",
-                    Name = "Welcome",
-                },
-                new SemanticNode
-                {
-                    Ref = "n3",
-                    Role = "button",
-                    Name = "Buy",
-                    States = new NodeStates { Disabled = true },
-                },
-            ],
-        };
-        var text = SnapshotText.Render(
-            new Observation { Route = "/", Roots = [EngineHandleAdapter.ToNode(tree)] },
-            Redactor.None
+                new EngineNode(new NodeRef("n2", ""), Role: "heading", Name: "Welcome"),
+                new EngineNode(
+                    new NodeRef("n3", ""),
+                    Role: "button",
+                    Name: "Buy",
+                    States: new EngineNodeStates(Disabled: true)
+                ),
+            ]
         );
+        var text = SnapshotText.Render(new Observation { Route = "/", Roots = [tree] }, Redactor.None);
         Assert.Equal(
             ["#n1 document \"Home\"", " #n2 heading \"Welcome\"", " #n3 button \"Buy\" [disabled]"],
             text.Split('\n')
@@ -313,26 +269,21 @@ public sealed class PrepareObservationTests
     [Fact]
     public void Masks_secure_fields_and_never_renders_their_value()
     {
-        var tree = new SemanticNode
-        {
-            Ref = "n1",
-            Children =
+        var tree = new EngineNode(
+            new NodeRef("n1", ""),
+            Children:
             [
-                new SemanticNode
-                {
-                    Ref = "n2",
-                    Role = "textbox",
-                    Name = "Password",
-                    Value = "should-not-appear",
-                    InputPurpose = "password",
-                    States = new NodeStates { Secure = true },
-                },
-            ],
-        };
-        var text = SnapshotText.Render(
-            new Observation { Route = "/", Roots = [EngineHandleAdapter.ToNode(tree)] },
-            Redactor.None
+                new EngineNode(
+                    new NodeRef("n2", ""),
+                    Role: "textbox",
+                    Name: "Password",
+                    Value: "should-not-appear",
+                    InputPurpose: "password",
+                    States: new EngineNodeStates(Secure: true)
+                ),
+            ]
         );
+        var text = SnapshotText.Render(new Observation { Route = "/", Roots = [tree] }, Redactor.None);
         Assert.Contains(" secure", text, StringComparison.Ordinal);
         Assert.Contains("purpose=password", text, StringComparison.Ordinal);
         Assert.DoesNotContain("should-not-appear", text, StringComparison.Ordinal);
@@ -341,28 +292,16 @@ public sealed class PrepareObservationTests
     [Fact]
     public void Replaces_every_exact_registered_secret_value_with_its_stable_name()
     {
-        var tree = new SemanticNode
-        {
-            Ref = "n1",
-            Children =
+        var tree = new EngineNode(
+            new NodeRef("n1", ""),
+            Children:
             [
-                new SemanticNode
-                {
-                    Ref = "n2",
-                    Role = "status",
-                    Text = "signed in as hunter2 (hunter2)",
-                },
-                new SemanticNode
-                {
-                    Ref = "n3",
-                    Role = "textbox",
-                    Name = "hunter2",
-                    Value = "hunter2",
-                },
-            ],
-        };
+                new EngineNode(new NodeRef("n2", ""), Role: "status", Text: "signed in as hunter2 (hunter2)"),
+                new EngineNode(new NodeRef("n3", ""), Role: "textbox", Name: "hunter2", Value: "hunter2"),
+            ]
+        );
         var text = SnapshotText.Render(
-            new Observation { Route = "/reset?token=hunter2", Roots = [EngineHandleAdapter.ToNode(tree)] },
+            new Observation { Route = "/reset?token=hunter2", Roots = [tree] },
             Redactor.For([Secret.Create("member", "hunter2")])
         );
         Assert.DoesNotContain("hunter2", text, StringComparison.Ordinal);
@@ -376,17 +315,7 @@ public sealed class PrepareObservationTests
             new Observation
             {
                 Route = "/",
-                Roots =
-                [
-                    EngineHandleAdapter.ToNode(
-                        new SemanticNode
-                        {
-                            Ref = "n1",
-                            Role = "status",
-                            Text = "line\u0007one\n   two  ",
-                        }
-                    ),
-                ],
+                Roots = [new EngineNode(new NodeRef("n1", ""), Role: "status", Text: "line\u0007one\n   two  ")],
             },
             Redactor.None
         );
@@ -402,7 +331,7 @@ public sealed class PrepareObservationTests
                 {
                     Route = "/",
                     Location = location,
-                    Roots = [EngineHandleAdapter.ToNode(new SemanticNode { Ref = "root" })],
+                    Roots = [new EngineNode(new NodeRef("root", ""))],
                 },
                 pixelsAllowed: true
             ).Path;
@@ -417,11 +346,7 @@ public sealed class PrepareObservationTests
     {
         var redactor = Redactor.For([Secret.Create("token", "hunter2")]);
         var routed = Prepare(
-            new Observation
-            {
-                Route = "/reset?token=hunter2",
-                Roots = [EngineHandleAdapter.ToNode(new SemanticNode { Ref = "root" })],
-            },
+            new Observation { Route = "/reset?token=hunter2", Roots = [new EngineNode(new NodeRef("root", ""))] },
             redactor
         );
         Assert.Null(routed.Location);
@@ -431,7 +356,7 @@ public sealed class PrepareObservationTests
             {
                 Route = "/",
                 Location = "https://app.test/reset?token=hunter2#hunter2",
-                Roots = [EngineHandleAdapter.ToNode(new SemanticNode { Ref = "root" })],
+                Roots = [new EngineNode(new NodeRef("root", ""))],
             },
             redactor
         );
@@ -443,22 +368,20 @@ public sealed class PrepareObservationTests
     [Fact]
     public void Collapses_a_field_whose_collapsed_form_shows_a_secret_its_written_form_hides_so_no_later_reader_brings_it_back()
     {
-        var tree = new SemanticNode
-        {
-            Ref = "n1",
-            Children =
+        var tree = new EngineNode(
+            new NodeRef("n1", ""),
+            Children:
             [
-                new SemanticNode
-                {
-                    Ref = "n2",
-                    Role = "heading",
-                    Name = "say correct\n\n  horse battery   staple now",
-                    TestId = "correct\t\thorse battery staple",
-                },
-            ],
-        };
+                new EngineNode(
+                    new NodeRef("n2", ""),
+                    Role: "heading",
+                    Name: "say correct\n\n  horse battery   staple now",
+                    TestId: "correct\t\thorse battery staple"
+                ),
+            ]
+        );
         var redactor = Redactor.For([Secret.Create("phrase", "correct horse battery staple")]);
-        var prepared = Prepare(new Observation { Route = "/", Roots = [EngineHandleAdapter.ToNode(tree)] }, redactor);
+        var prepared = Prepare(new Observation { Route = "/", Roots = [tree] }, redactor);
         Assert.Equal("say <secret:phrase> now", prepared.Nodes["n2"].Name);
         Assert.Equal("<secret:phrase>", prepared.Nodes["n2"].TestId);
         // The anchors read the redacted nodes, as upstream's describeDelta reads the node index.
@@ -469,9 +392,9 @@ public sealed class PrepareObservationTests
     }
 
     // upstream's toEqual(tree.children[..]) of a node nothing redacted: every field the node carries reads as it was.
-    private static void AssertUntouched(SemanticNode expected, EngineNode actual)
+    private static void AssertUntouched(EngineNode expected, EngineNode actual)
     {
-        Assert.Equal(expected.Ref, actual.Ref.Id);
+        Assert.Equal(expected.Ref.Id, actual.Ref.Id);
         Assert.Equal(expected.Role, actual.Role);
         Assert.Equal(expected.Name, actual.Name);
         Assert.Equal(expected.Text, actual.Text);
@@ -479,18 +402,16 @@ public sealed class PrepareObservationTests
         Assert.Equal(expected.Selection, actual.Selection);
         Assert.Equal(expected.TestId, actual.TestId);
         var states = actual.States;
-        Assert.Equal(expected.States.Secure, states?.Secure == true);
-        Assert.Equal(expected.States.Hidden, states?.Hidden == true);
-        Assert.Equal(expected.States.Disabled, states?.Disabled == true);
-        Assert.Equal(expected.States.Focused, states?.Focused == true);
-        Assert.Equal(expected.States.Selected, states?.Selected == true);
-        Assert.Equal(expected.States.ExpandedAbsent ? null : expected.States.Expanded, states?.Expanded);
-        Assert.Equal(expected.States.PressedAbsent ? null : expected.States.Pressed, states?.Pressed);
-        Assert.Equal(
-            expected.States.CheckedAbsent || !expected.States.CheckedReported ? null : expected.States.Checked,
-            states?.Checked
-        );
-        Assert.Equal(expected.States.Readonly, states?.Readonly);
+        var wanted = expected.States;
+        Assert.Equal(wanted?.Secure == true, states?.Secure == true);
+        Assert.Equal(wanted?.Hidden == true, states?.Hidden == true);
+        Assert.Equal(wanted?.Disabled == true, states?.Disabled == true);
+        Assert.Equal(wanted?.Focused == true, states?.Focused == true);
+        Assert.Equal(wanted?.Selected == true, states?.Selected == true);
+        Assert.Equal(wanted?.Expanded, states?.Expanded);
+        Assert.Equal(wanted?.Pressed, states?.Pressed);
+        Assert.Equal(wanted?.Checked, states?.Checked);
+        Assert.Equal(expected.States!.Readonly, states?.Readonly);
         Assert.Equal(expected.Selector, actual.Selector);
         Assert.Equal(expected.FramePath, actual.FramePath);
     }
@@ -502,55 +423,28 @@ public sealed class PrepareObservationTests
         var redactor = Redactor.For([Secret.Create("apiKey", Token)]);
         static string CutText(string tail) => new string('0', ObservationLimits.Text - tail.Length) + tail;
         var kept = Token[..59];
-        var tree = new SemanticNode
-        {
-            Ref = "n1",
-            Children =
+        var tree = new EngineNode(
+            new NodeRef("n1", ""),
+            Children:
             [
-                new SemanticNode
-                {
-                    Ref = "n2",
-                    Role = "paragraph",
-                    Text = CutText(kept),
-                },
-                new SemanticNode
-                {
-                    Ref = "n3",
-                    Role = "button",
-                    Name = new string('0', ObservationLimits.Name - 40) + Token[..40],
-                },
-                new SemanticNode
-                {
-                    Ref = "n4",
-                    Role = "textbox",
-                    Value = CutText(Token[..20]),
-                    Selection = CutText(Token[..12]),
-                },
-                new SemanticNode
-                {
-                    Ref = "n5",
-                    Role = "paragraph",
-                    Text = CutText("plain-control-plain"),
-                },
-                new SemanticNode
-                {
-                    Ref = "n6",
-                    Role = "paragraph",
-                    Text = "whole " + Token[..20],
-                },
-                new SemanticNode
-                {
-                    Ref = "n7",
-                    Role = "textbox",
-                    Value = "0" + CutText(Token[..20]),
-                },
-            ],
-        };
-        var prepared = Prepare(
-            new Observation { Route = "/", Roots = [EngineHandleAdapter.ToNode(tree)] },
-            redactor,
-            16_384
+                new EngineNode(new NodeRef("n2", ""), Role: "paragraph", Text: CutText(kept)),
+                new EngineNode(
+                    new NodeRef("n3", ""),
+                    Role: "button",
+                    Name: new string('0', ObservationLimits.Name - 40) + Token[..40]
+                ),
+                new EngineNode(
+                    new NodeRef("n4", ""),
+                    Role: "textbox",
+                    Value: CutText(Token[..20]),
+                    Selection: CutText(Token[..12])
+                ),
+                new EngineNode(new NodeRef("n5", ""), Role: "paragraph", Text: CutText("plain-control-plain")),
+                new EngineNode(new NodeRef("n6", ""), Role: "paragraph", Text: "whole " + Token[..20]),
+                new EngineNode(new NodeRef("n7", ""), Role: "textbox", Value: "0" + CutText(Token[..20])),
+            ]
         );
+        var prepared = Prepare(new Observation { Route = "/", Roots = [tree] }, redactor, 16_384);
         var text = prepared.Text;
         var projected = global::E2E.AgentObservation.ProjectTree(prepared.Tree, redactor, null).Single().Children;
 
@@ -588,14 +482,14 @@ public sealed class PrepareObservationTests
         Assert.Equal(CutText("plain-control-plain"), prepared.Nodes["n5"].Text);
         // A field under its limit was not cut, so a fragment inside it is only app text.
         Assert.Equal("whole " + Token[..20], prepared.Nodes["n6"].Text);
-        AssertUntouched(tree.Children[4], prepared.Nodes["n6"]);
+        AssertUntouched(tree.Children![4], prepared.Nodes["n6"]);
         // A value longer than the limit is a native control's, which no engine cuts.
         AssertUntouched(tree.Children[5], prepared.Nodes["n7"]);
     }
 
     /// <summary>
     /// Partial: upstream "redacts every string field a node carries, in the text, the executor tree, and the node index alike" also checks
-    /// that a field the contract does not name is dropped (its <c>extra</c> key on a node); a <c>SemanticNode</c> has no such field to carry, so
+    /// that a field the contract does not name is dropped (its <c>extra</c> key on a node); a <c>EngineNode</c> has no such field to carry, so
     /// that part has no C# counterpart. Everything else it checks is here: the role, the attribute names and values, the test id,
     /// <c>selector</c> (in the node index; upstream's executor tree leaves selectors behind), and <c>framePath</c> in the text, the executor tree, and the node index.
     /// </summary>
@@ -604,59 +498,45 @@ public sealed class PrepareObservationTests
     {
         const string Token = "field-secret-Kq7ZrT2mWx9pLd4sNv8bHc3jFg6y";
         var redactor = Redactor.For([Secret.Create("probe", Token)]);
-        var tree = new SemanticNode
-        {
-            Ref = "n1",
-            Role = "document",
-            Children =
+        var tree = new EngineNode(
+            new NodeRef("n1", ""),
+            Role: "document",
+            Children:
             [
-                new SemanticNode
-                {
-                    Ref = "n2",
-                    Role = "button",
-                    Name = "Go",
-                    TestId = Token,
-                    Placeholder = Token,
-                    Selector = $"[data-testid=\"{Token}\"]",
-                    Attributes = new Dictionary<string, string> { ["data-" + Token] = Token, ["placeholder"] = Token },
-                },
-                new SemanticNode
-                {
-                    Ref = "n3",
-                    Role = Token,
-                    Name = "Custom",
-                },
-                new SemanticNode
-                {
-                    Ref = "n4",
-                    Role = "iframe",
-                    Name = "Frame",
-                    Children =
+                new EngineNode(
+                    new NodeRef("n2", ""),
+                    Role: "button",
+                    Name: "Go",
+                    TestId: Token,
+                    Selector: $"[data-testid=\"{Token}\"]",
+                    Attributes: new Dictionary<string, string>
+                    {
+                        ["placeholder"] = Token,
+                        ["data-" + Token] = Token,
+                        ["placeholder"] = Token,
+                    }
+                ),
+                new EngineNode(new NodeRef("n3", ""), Role: Token, Name: "Custom"),
+                new EngineNode(
+                    new NodeRef("n4", ""),
+                    Role: "iframe",
+                    Name: "Frame",
+                    Children:
                     [
-                        new SemanticNode
-                        {
-                            Ref = "n5",
-                            Role = "button",
-                            Name = "Inner",
-                            FramePath = [$"iframe[name=\"{Token}\"]"],
-                        },
-                    ],
-                },
-                new SemanticNode
-                {
-                    Ref = "n6",
-                    Role = "status",
-                    Name = "Extra",
-                },
-            ],
-        };
-        var prepared = Prepare(
-            new Observation { Route = "/", Roots = [EngineHandleAdapter.ToNode(tree)] },
-            redactor,
-            16_384
+                        new EngineNode(
+                            new NodeRef("n5", ""),
+                            Role: "button",
+                            Name: "Inner",
+                            FramePath: [$"iframe[name=\"{Token}\"]"]
+                        ),
+                    ]
+                ),
+                new EngineNode(new NodeRef("n6", ""), Role: "status", Name: "Extra"),
+            ]
         );
+        var prepared = Prepare(new Observation { Route = "/", Roots = [tree] }, redactor, 16_384);
         var projected = global::E2E.AgentObservation.ProjectTree(
-            [.. tree.Children.Select(node => node.ToEngine())],
+            [.. tree.Children!.Select(node => node)],
             redactor,
             null
         );
@@ -673,13 +553,9 @@ public sealed class PrepareObservationTests
         Assert.Equal(["iframe[name=\"<secret:probe>\"]"], projected[2].Children[0].FramePath);
         Assert.Equal("[data-testid=\"<secret:probe>\"]", prepared.Nodes["n2"].Selector);
         Assert.Equal("<secret:probe>", prepared.Nodes["n3"].Role);
-        AssertUntouched(tree.Children[3], prepared.Nodes["n6"]);
+        AssertUntouched(tree.Children![3], prepared.Nodes["n6"]);
         var again = global::E2E.AgentObservation.RedactNodesAgain(
-            new Dictionary<string, EngineNode>
-            {
-                ["n5"] = tree.Children[2].Children[0].ToEngine(),
-                ["n2"] = tree.Children[0].ToEngine(),
-            },
+            new Dictionary<string, EngineNode> { ["n5"] = tree.Children![2].Children![0], ["n2"] = tree.Children[0] },
             redactor
         );
         Assert.Equal(["iframe[name=\"<secret:probe>\"]"], again["n5"].FramePath);
@@ -690,13 +566,10 @@ public sealed class PrepareObservationTests
                 ["data-<secret:probe>"] = "<secret:probe>",
                 ["placeholder"] = "<secret:probe>",
             },
-            global::E2E.AgentObservation.ProjectTree([tree.ToEngine()], redactor, null).Single().Children[0].Attributes
+            global::E2E.AgentObservation.ProjectTree([tree], redactor, null).Single().Children[0].Attributes
         );
         Assert.Equal("<secret:probe>", projected[1].Role);
-        Assert.Equal(
-            "<secret:probe>",
-            global::E2E.Cache.TraceRecorder.DescribeTarget(tree.Children[1].ToEngine(), redactor).Role
-        );
+        Assert.Equal("<secret:probe>", global::E2E.Cache.TraceRecorder.DescribeTarget(tree.Children[1], redactor).Role);
         foreach (
             var shown in new[]
             {

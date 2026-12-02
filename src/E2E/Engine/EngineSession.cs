@@ -23,8 +23,8 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
     private readonly string _attemptId;
     private readonly string _engineName;
     private readonly Lock _locatedLock = new();
-    private readonly OrderedDictionary<string, SemanticNode> _located = new(StringComparer.Ordinal);
-    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<SemanticNode, object> _minted = new();
+    private readonly OrderedDictionary<string, EngineNode> _located = new(StringComparer.Ordinal);
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<EngineNode, object> _minted = new();
 
     private EngineSession(IEngineSession engine, string runId, string attemptId, string engineName)
     {
@@ -175,7 +175,7 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
             : observation.WithPixels(null, PixelsWithheld.MaskingUnproven);
     }
 
-    public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
+    public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
         Guard("actions", cancellationToken, () =>
         {
             RequireKeyOf(action);
@@ -184,7 +184,7 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
         });
 
     public Task PerformAsync(
-        SemanticNode node,
+        EngineNode node,
         LocatorAction action,
         OperationContext context,
         CancellationToken cancellationToken
@@ -209,7 +209,7 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
         );
 
     public Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(
-        SemanticNode node,
+        EngineNode node,
         IReadOnlyList<string> properties,
         OperationContext context,
         CancellationToken cancellationToken
@@ -226,7 +226,7 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
     /// missing verdict, or a ratio that contradicts the verdict (<c>{ intersects: false, ratio: 1 }</c>).
     /// </summary>
     public async Task<ViewportIntersection> ViewportIntersectionAsync(
-        SemanticNode node,
+        EngineNode node,
         OperationContext context,
         CancellationToken cancellationToken
     ) =>
@@ -339,18 +339,18 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
     {
         lock (_locatedLock)
         {
-            var nodes = located.Select(SemanticNode.Of).ToArray();
+            var nodes = located.ToArray();
             var thisLocate = new HashSet<string>(StringComparer.Ordinal);
             foreach (var node in nodes)
             {
                 // A ref a locate names twice stays the first node, so the node the caller got first is not superseded by its own locate.
-                if (!thisLocate.Add(node.Ref))
+                if (!thisLocate.Add(node.Ref.Id))
                 {
                     continue;
                 }
 
-                _located.Remove(node.Ref);
-                _located[node.Ref] = node;
+                _located.Remove(node.Ref.Id);
+                _located[node.Ref.Id] = node;
                 _minted.AddOrUpdate(node, node);
             }
 
@@ -365,13 +365,13 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
     }
 
     /// <summary>Upstream's <c>rejectSupersededLocate</c>: a located node that a later locate replaced never reaches the engine.</summary>
-    private void RejectSuperseded(SemanticNode node)
+    private void RejectSuperseded(EngineNode node)
     {
         lock (_locatedLock)
         {
             if (
                 _minted.TryGetValue(node, out _)
-                && _located.TryGetValue(node.Ref, out var known)
+                && _located.TryGetValue(node.Ref.Id, out var known)
                 && !ReferenceEquals(known, node)
             )
             {
@@ -380,29 +380,25 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
         }
     }
 
-    private static EngineException Stale(SemanticNode node) =>
-        new(EngineErrorCodes.NodeStale, $"node {node.Ref} is stale; re-resolve", retryable: true);
+    private static EngineException Stale(EngineNode node) =>
+        new(EngineErrorCodes.NodeStale, $"node {node.Ref.Id} is stale; re-resolve", retryable: true);
 
     /// <summary>
     /// Reads one located node from the resolution that minted it (upstream's <c>session.read</c>), failing with <c>NODE_STALE</c> when a
     /// later locate superseded it, which the locator engine treats as retryable.
     /// </summary>
-    internal Task<SemanticNode> ReadAsync(
-        SemanticNode node,
-        OperationContext context,
-        CancellationToken cancellationToken
-    )
+    internal Task<EngineNode> ReadAsync(EngineNode node, OperationContext context, CancellationToken cancellationToken)
     {
         if (cancellationToken.IsCancellationRequested)
         {
-            return Task.FromCanceled<SemanticNode>(cancellationToken);
+            return Task.FromCanceled<EngineNode>(cancellationToken);
         }
 
         lock (_locatedLock)
         {
-            return _located.TryGetValue(node.Ref, out var known) && ReferenceEquals(known, node)
+            return _located.TryGetValue(node.Ref.Id, out var known) && ReferenceEquals(known, node)
                 ? Task.FromResult(known)
-                : Task.FromException<SemanticNode>(Stale(node));
+                : Task.FromException<EngineNode>(Stale(node));
         }
     }
 

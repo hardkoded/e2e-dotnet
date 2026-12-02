@@ -36,7 +36,7 @@ public sealed class KioskSession(KioskClient client) : IEngineSession
         return new Observation { Route = "", Roots = screen.Nodes, Viewport = new TraceViewport(screen.Width, screen.Height) };
     }
 
-    public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
+    public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
         client.TapAsync(node.Ref, cancellationToken);
 
     public Task PressAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;
@@ -369,8 +369,8 @@ void IEngine.ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info)
 | --- | --- | --- |
 | `Route` | `string` | Required. A path, query, and fragment without the origin; empty when the platform has no current location. .NET-only: upstream derives this path from `location`. |
 | `Location` | `string?` | `location`. Where the surface is: the page's address on the web. Null on a platform with none. The agent's `ExecutorObservation.Path` is the path, query, and fragment of its redacted value (a secret marker in the query is percent-encoded), as upstream's `observationPath`; without a `Location` it is the redacted `Route`. |
-| `Roots` | `IReadOnlyList<SemanticNode>` | `root`. A list of roots where upstream has one root. |
-| `Viewport` | `TraceViewport?` | `viewport`. The viewport `SemanticNode.Rect` and `Point` are measured in, in CSS pixels. Null when the engine did not measure it. |
+| `Roots` | `IReadOnlyList<EngineNode>` | `root`. A list of roots where upstream has one root. |
+| `Viewport` | `TraceViewport?` | `viewport`. The viewport `EngineNode.Rect` and `Point` are measured in, in CSS pixels. Null when the engine did not measure it. |
 | `Truncated` | `bool` | `truncated` |
 | `KeyboardVisible` | `bool?` | `keyboardVisible` |
 | `Tabs` | `EngineTabs?` | `tabs`. The tabs the surface has open when it has more than one: `Count`, and the zero-based place of the tab the observation reads, `Active`, in the order the tabs opened. The harness names the tab in every screen header and tells the model when a tab opened or the screen moved to another tab. Null with one tab. |
@@ -422,7 +422,7 @@ The grammar is closed. `Momentum` is `None`, `Slow`, or `Fast`: how far a swipe 
 #### Locator actions
 
 ```csharp
-public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) => action switch
+public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) => action switch
 {
     LocatorAction.Tap => client.TapAsync(node.Ref, cancellationToken),
     LocatorAction.Swipe swipe => client.ScrollAsync(node.Ref, swipe.Direction, cancellationToken),
@@ -641,29 +641,28 @@ The engine types live in the `E2E.Engine` namespace, and the error and exception
 
 Upstream's `ENGINE_SPI_VERSION`, `LOCATOR_ACTION_KINDS` (`EngineActionKinds.Locator`), `KNOWN_LOCATOR_ACTION_KINDS` (`EngineActionKinds.KnownLocator`), `POINTER_ACTION_KINDS` (`EngineActionKinds.Pointer`), `ENGINE_ERROR_CODES`, `RETRYABLE_ENGINE_ERROR_CODES` (`EngineErrorCodes.IsRetryable`), `JsonValue`, `WithoutUndefined`, `FixtureOperation`, and the engine protocol's exports have no public port. `OBSERVED_NAME_LIMIT` and `OBSERVED_TEXT_LIMIT` are `ObservationLimits.Name` and `ObservationLimits.Text`.
 
-### SemanticNode
+### EngineNode
 
-One node of an observation tree. `Ref` is valid only for the observation it came from.
+Upstream's `SemanticNode`, named `EngineNode` in the port: one node of an engine's tree, in an observation and in what `LocateAsync` answers. `Ref` is valid only for the observation or resolution it came from. It is a positional record: build it with named arguments, `new EngineNode(new NodeRef("e1", ""), Role: "button", Name: "Save")`.
 
 | Member | Meaning |
 | --- | --- |
-| `Ref` | Node reference. Required. A string, where upstream's `NodeRef` is `{ id, revision }`; the harness stamps the revision on the observation, not on the ref. |
+| `Ref` | Node reference. Required. A `NodeRef`, `{ Id, Revision }`, as upstream's. The harness stamps the revision on the observation, so an engine passes an empty one. |
 | `Role` | Semantic role. |
 | `Name` | Accessible name, by the accname rules Playwright follows. Cut at `ObservationLimits.Name`. |
+| `Children` | Child nodes. Null for none. |
+| `States` | `EngineNodeStates`: nullable `Secure`, `Hidden`, `Checked`, `Disabled`, `Selected`, `Expanded`, `Pressed`, `Focused`, `Readonly`, and `Empty`. A null flag is absent: the platform does not say. `Secure` marks a field whose value is never observed. `Readonly` is present only on a node that has a read-only state, as Playwright's `getReadonly` decides on the web (an input, textarea, or select by its `readonly` attribute, an element whose ARIA role takes `aria-readonly` by that attribute, any other editing host `false`), and only where the platform knows, as Android does. `Empty` is whether the node holds nothing; an engine reports it on the nodes `LocateAsync` returns, never in an observation, and never on a secure field. |
 | `Text` | Rendered text, which locator reads and text queries use. Cut at `ObservationLimits.Text`. |
 | `Value` | Current input value; never reported for a secure field. |
 | `Selection` | Text selected inside the focused field or editing host; null for a caret, an unfocused field, or a secure one. |
 | `TestId` | The node's test id, when the platform gives it one: a document attribute, an iOS accessibility identifier, an Android resource id, or a desktop automation id. The test id query resolves against this field. |
-| `Placeholder` | The field's placeholder. |
 | `InputPurpose` | What a field takes, deciding which secrets may fill it: `username`, `password`, `one-time-code`, `generic-secret`, or `none`. |
 | `Level` | Heading level of a heading node. |
-| `States` | `NodeStates`: `Checked`, `Disabled`, `Expanded`, `Focused`, `Hidden`, `Secure`, `Readonly`, `Selected`, `Pressed`, and the .NET-only `CheckedReported`, `ExpandedAbsent`, `Mixed`, `EmptyBox`. `Secure` marks a field whose value is never observed. `Readonly` is a nullable `bool?`, present only on a node that has a read-only state, as Playwright's `getReadonly` decides on the web (an input, textarea, or select by its `readonly` attribute, an element whose ARIA role takes `aria-readonly` by that attribute, any other editing host `false`), and only where the platform knows, as Android does: null means the node has no read-only state to read, not false. |
-| `Attributes` | Platform attributes by name, what `GetAttributeAsync` reads. A secure field never reports its value. |
+| `Attributes` | Platform attributes by name, what `GetAttributeAsync` reads. The `placeholder` query reads the `placeholder` attribute. A secure field never reports its value. |
 | `Rect` | The node's `BoundingBox` in the top-level viewport's CSS pixels, including nodes inside nested documents. |
 | `Origin` | The `Point` an offset into the node is measured from, when it is not `Rect`'s top-left corner. |
-| `Selector` | Platform selector that addresses the node within its own document, when the platform has one. It is structural, not semantic: it survives the content changes that rename a node, and a runner may store it to re-find the node cheaply on a later run. It is never part of the node's identity, so whatever it resolves to is still checked before it is used. It should be anchored on an attribute naming the node or one of its ancestors, and absent rather than positional all the way to the document root, since such a path is shifted by anything inserted above the node. Redacted like every string field; it stays out of the executor tree. The web engine does not fill it yet. |
-| `FramePath` | The enclosing nested-document chain as selectors of each boundary node, outermost first. Null in the main document. Each selector is redacted, and the executor tree carries the chain (`ExecutorNode.FramePath`). The web engine does not fill it yet: it keeps its own frame placement. |
-| `Children` | Child nodes. |
+| `Selector` | Platform selector that addresses the node within its own document, when the platform has one. It is structural, not semantic: it survives the content changes that rename a node, and a runner may store it to re-find the node cheaply on a later run. It is never part of the node's identity, so whatever it resolves to is still checked before it is used. It should be anchored on an attribute naming the node or one of its ancestors, and absent rather than positional all the way to the document root, since such a path is shifted by anything inserted above the node. Redacted like every string field; it stays out of the executor tree. |
+| `FramePath` | The enclosing nested-document chain as selectors of each boundary node, outermost first. Null in the main document. Each selector is redacted, and the executor tree carries the chain (`ExecutorNode.FramePath`). A query under a node does not look into the nested document that a longer `FramePath` names. |
 
 ### Observed field limits
 
@@ -683,7 +682,7 @@ The harness does not cut for you: `ObservationLimits` are constants for engines 
 
 `LocatorExpression` carries a query: its `Kind` is `role`, `label`, `placeholder`, `text`, `displayValue`, `testid`, `filter`, `index`, `union`, `selector`, or `frame`. `selector` carries a platform-native selector string (`Selector`); `frame` scopes `Source` into the nested document `Selector` names. A `union` matches either branch in document order, each node once.
 
-A query with `Visible` set must match only nodes whose `States.Hidden` is false. Use the same predicate the engine reports on `SemanticNode`, so `GetByText(..., Visible)` and `ToBeVisibleAsync()` never disagree. Apply it wherever the query sits in the expression, under a scope, filter, or index too.
+A query with `Visible` set must match only nodes whose `States.Hidden` is false. Use the same predicate the engine reports on `EngineNode`, so `GetByText(..., Visible)` and `ToBeVisibleAsync()` never disagree. Apply it wherever the query sits in the expression, under a scope, filter, or index too.
 
 ## Not in the port
 

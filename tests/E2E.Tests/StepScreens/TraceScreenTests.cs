@@ -13,21 +13,11 @@ public sealed class TraceScreenTests
 {
     private static readonly Redactor Secrecy = Redactor.For([("pw", "hunter2")]);
 
-    private static Observation Observed(params SemanticNode[] children) =>
+    private static Observation Observed(params EngineNode[] children) =>
         new()
         {
             Route = "/hunter2",
-            Roots =
-            [
-                EngineHandleAdapter.ToNode(
-                    new SemanticNode
-                    {
-                        Ref = "root",
-                        Role = "document",
-                        Children = children,
-                    }
-                ),
-            ],
+            Roots = [new EngineNode(new NodeRef("root", ""), Role: "document", Children: children)],
         };
 
     [Fact]
@@ -35,14 +25,13 @@ public sealed class TraceScreenTests
     {
         var kept = Screens.TraceScreen(
             Observed(
-                new SemanticNode
-                {
-                    Ref = "n2",
-                    Role = "textbox",
-                    Name = "Password hint",
-                    Value = "hunter2",
-                    States = new NodeStates { Focused = true, Disabled = true },
-                }
+                new EngineNode(
+                    new NodeRef("n2", ""),
+                    Role: "textbox",
+                    Name: "Password hint",
+                    Value: "hunter2",
+                    States: new EngineNodeStates(Focused: true, Disabled: true)
+                )
             ),
             new TraceScreenOptions(Secrecy, 10_000, null)
         );
@@ -63,12 +52,7 @@ public sealed class TraceScreenTests
     {
         var children = Enumerable
             .Range(0, 50)
-            .Select(index => new SemanticNode
-            {
-                Ref = $"n{index}",
-                Role = "button",
-                Name = $"購入する商品{index}",
-            })
+            .Select(index => new EngineNode(new NodeRef($"n{index}", ""), Role: "button", Name: $"購入する商品{index}"))
             .ToArray();
 
         var kept = Screens.TraceScreen(Observed(children), new TraceScreenOptions(Secrecy, 200, null));
@@ -82,12 +66,7 @@ public sealed class TraceScreenTests
     {
         var children = Enumerable
             .Range(0, 50)
-            .Select(index => new SemanticNode
-            {
-                Ref = $"n{index}",
-                Role = "button",
-                Name = $"Item {index}",
-            })
+            .Select(index => new EngineNode(new NodeRef($"n{index}", ""), Role: "button", Name: $"Item {index}"))
             .ToArray();
 
         var kept = Screens.TraceScreen(Observed(children), new TraceScreenOptions(Secrecy, 60, null));

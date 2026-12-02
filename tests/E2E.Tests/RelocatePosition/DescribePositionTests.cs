@@ -14,17 +14,12 @@ namespace E2E.Tests.RelocatePosition;
 /// </summary>
 public sealed class DescribePositionTests
 {
-    internal static SemanticNode Button(string id, string name = "Set up") =>
-        new()
-        {
-            Ref = id,
-            Role = "button",
-            Name = name,
-        };
+    internal static EngineNode Button(string id, string name = "Set up") =>
+        new EngineNode(new NodeRef(id, ""), Role: "button", Name: name);
 
-    internal static PreparedObservation Screen(params SemanticNode[] roots) =>
+    internal static PreparedObservation Screen(params EngineNode[] roots) =>
         global::E2E.Tests.TraceReplay.TestHost.Prepare(
-            new Observation { Route = "/", Roots = [.. (roots).Select(n => EngineHandleAdapter.ToNode(n))] },
+            new Observation { Route = "/", Roots = [.. (roots).Select(n => n)] },
             Redactor.None
         );
 
@@ -34,7 +29,7 @@ public sealed class DescribePositionTests
         var b = Button("b");
         var cards = Screen(Button("a"), b, Button("c"));
 
-        var position = Relocate.DescribePosition(b.ToEngine(), null, cards, Redactor.None);
+        var position = Relocate.DescribePosition(b, null, cards, Redactor.None);
 
         Assert.Equal((1, 3), (position?.Index, position?.Of));
     }
@@ -45,7 +40,7 @@ public sealed class DescribePositionTests
         var x = Button("x", "Save");
         var cards = Screen(Button("a"), x);
 
-        Assert.Null(Relocate.DescribePosition(x.ToEngine(), null, cards, Redactor.None));
+        Assert.Null(Relocate.DescribePosition(x, null, cards, Redactor.None));
     }
 
     [Fact]
@@ -53,20 +48,18 @@ public sealed class DescribePositionTests
     {
         var d2 = Button("d2", "Delete");
         var rows = Screen(
-            new SemanticNode
-            {
-                Ref = "r1",
-                Role = "row",
-                Children = [new SemanticNode { Ref = "t1", Text = "Alpha" }, Button("d1", "Delete")],
-            },
-            new SemanticNode
-            {
-                Ref = "r2",
-                Role = "row",
-                Children = [new SemanticNode { Ref = "t2", Text = "Beta" }, d2],
-            }
+            new EngineNode(
+                new NodeRef("r1", ""),
+                Role: "row",
+                Children: [new EngineNode(new NodeRef("t1", ""), Text: "Alpha"), Button("d1", "Delete")]
+            ),
+            new EngineNode(
+                new NodeRef("r2", ""),
+                Role: "row",
+                Children: [new EngineNode(new NodeRef("t2", ""), Text: "Beta"), d2]
+            )
         );
 
-        Assert.Null(Relocate.DescribePosition(d2.ToEngine(), "Beta", rows, Redactor.None));
+        Assert.Null(Relocate.DescribePosition(d2, "Beta", rows, Redactor.None));
     }
 }

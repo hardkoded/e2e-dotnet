@@ -157,21 +157,19 @@ public sealed class LocatorActionOptionsTapCountTests
     [Fact]
     public async Task Still_taps_at_the_point_for_count_1_with_a_position_the_default_count()
     {
-        var box = new SemanticNode
-        {
-            Ref = "agree",
-            Role = "checkbox",
-            Name = "Agree",
-            Rect = new BoundingBox(10, 20, 100, 40),
-        };
+        var box = new EngineNode(
+            new NodeRef("agree", ""),
+            Role: "checkbox",
+            Name: "Agree",
+            Rect: new BoundingBox(10, 20, 100, 40)
+        );
         var received = new List<LocatorAction>();
         var at = new List<string>();
         var screen = new Screen(
             new global::E2E.LocatorEngine(
                 new global::E2E.LocatorEngineOptions
                 {
-                    Observe = _ =>
-                        Task.FromResult(new Observation { Route = "/", Roots = [EngineHandleAdapter.ToNode(box)] }),
+                    Observe = _ => Task.FromResult(new Observation { Route = "/", Roots = [box] }),
                     Perform = (_, action, _, _) =>
                     {
                         received.Add(action);
@@ -180,7 +178,7 @@ public sealed class LocatorActionOptionsTapCountTests
                     Cancellation = () => CancellationToken.None,
                     ActionTimeout = TimeSpan.FromSeconds(1),
                     AssertionTimeout = TimeSpan.FromSeconds(1),
-                    Locate = (_, _, _) => Task.FromResult<IReadOnlyList<SemanticNode>>([box]),
+                    Locate = (_, _, _) => Task.FromResult<IReadOnlyList<EngineNode>>([box]),
                     PerformAt = (point, action, _, _) =>
                     {
                         at.Add($"{EngineActionKinds.Of(action)} @ {point.X},{point.Y}");

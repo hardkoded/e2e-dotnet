@@ -11,73 +11,35 @@ public sealed class ToHaveRoleTests
     private static readonly TimeSpan Soon = TimeSpan.FromMilliseconds(100);
 
     private static readonly Screen Screen = ScreenFixture.Create(
-        new SemanticNode
-        {
-            Ref = "node-1",
-            TestId = "secret",
-            Role = "textbox",
-            Name = "Password",
-            States = new NodeStates { Secure = true },
-        },
-        new SemanticNode
-        {
-            Ref = "node-2",
-            TestId = "heading",
-            Role = "heading",
-            Name = "Title",
-            Text = "Title",
-            Level = 1,
-        },
-        new SemanticNode
-        {
-            Ref = "node-3",
-            TestId = "switch",
-            Role = "switch",
-            Name = "Wi-Fi",
-            States = new NodeStates { Checked = true },
-        },
-        new SemanticNode
-        {
-            Ref = "node-4",
-            TestId = "logo",
-            Role = "image",
-            Name = "Logo",
-        },
-        new SemanticNode
-        {
-            Ref = "node-5",
-            TestId = "unroled",
-            Text = "Plain",
-        },
+        new EngineNode(
+            new NodeRef("node-1", ""),
+            TestId: "secret",
+            Role: "textbox",
+            Name: "Password",
+            States: new EngineNodeStates(Secure: true)
+        ),
+        new EngineNode(
+            new NodeRef("node-2", ""),
+            TestId: "heading",
+            Role: "heading",
+            Name: "Title",
+            Text: "Title",
+            Level: 1
+        ),
+        new EngineNode(
+            new NodeRef("node-3", ""),
+            TestId: "switch",
+            Role: "switch",
+            Name: "Wi-Fi",
+            States: new EngineNodeStates(Checked: true)
+        ),
+        new EngineNode(new NodeRef("node-4", ""), TestId: "logo", Role: "image", Name: "Logo"),
+        new EngineNode(new NodeRef("node-5", ""), TestId: "unroled", Text: "Plain"),
         // A role outside the getByRole vocabulary, as a device engine reports some verbatim.
-        new SemanticNode
-        {
-            Ref = "node-6",
-            TestId = "verbatim",
-            Role = "text",
-            Text = "Hi",
-        },
-        new SemanticNode
-        {
-            Ref = "node-7",
-            TestId = "twin",
-            Role = "button",
-            Name = "One",
-        },
-        new SemanticNode
-        {
-            Ref = "node-8",
-            TestId = "twin",
-            Role = "button",
-            Name = "Two",
-        },
-        new SemanticNode
-        {
-            Ref = "node-9",
-            TestId = "heading-text",
-            Role = "heading",
-            Text = "Title",
-        }
+        new EngineNode(new NodeRef("node-6", ""), TestId: "verbatim", Role: "text", Text: "Hi"),
+        new EngineNode(new NodeRef("node-7", ""), TestId: "twin", Role: "button", Name: "One"),
+        new EngineNode(new NodeRef("node-8", ""), TestId: "twin", Role: "button", Name: "Two"),
+        new EngineNode(new NodeRef("node-9", ""), TestId: "heading-text", Role: "heading", Text: "Title")
     );
 
     private static Locator At(string testId) => Screen.GetByTestId(testId);

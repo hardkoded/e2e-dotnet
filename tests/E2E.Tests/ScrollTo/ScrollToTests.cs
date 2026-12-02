@@ -15,20 +15,14 @@ namespace E2E.Tests.ScrollTo;
 /// </summary>
 public sealed class ScrollToTests
 {
-    private static readonly SemanticNode Title = new()
-    {
-        Ref = "title",
-        Role = "heading",
-        Name = "Inbox",
-    };
+    private static readonly EngineNode Title = new EngineNode(new NodeRef("title", ""), Role: "heading", Name: "Inbox");
 
-    private static readonly SemanticNode Feed = new()
-    {
-        Ref = "feed",
-        Role = "list",
-        Name = "Feed",
-        TestId = "feed",
-    };
+    private static readonly EngineNode Feed = new EngineNode(
+        new NodeRef("feed", ""),
+        Role: "list",
+        Name: "Feed",
+        TestId: "feed"
+    );
 
     /// <summary>A screen over one list, keeping every action and the node it was addressed to.</summary>
     private sealed class FeedScreen
@@ -36,7 +30,7 @@ public sealed class ScrollToTests
         public FeedScreen(
             IReadOnlyCollection<string>? actions = null,
             Func<LocatorAction, Task>? perform = null,
-            Func<Task<IReadOnlyList<SemanticNode>>>? relocate = null,
+            Func<Task<IReadOnlyList<EngineNode>>>? relocate = null,
             TimeSpan? timeout = null,
             TimeSpan? observeFor = null
         )
@@ -51,15 +45,11 @@ public sealed class ScrollToTests
                         await Task.Delay(delay);
                     }
 
-                    return new Observation
-                    {
-                        Route = "/",
-                        Roots = [EngineHandleAdapter.ToNode(Title), EngineHandleAdapter.ToNode(Feed)],
-                    };
+                    return new Observation { Route = "/", Roots = [Title, Feed] };
                 },
                 async (node, action, _) =>
                 {
-                    Received.Add((node.Ref, action));
+                    Received.Add((node.Ref.Id, action));
                     if (perform is not null)
                     {
                         await perform(action);
@@ -74,7 +64,7 @@ public sealed class ScrollToTests
                     : (_, _, _) =>
                     {
                         Locates++;
-                        return ++locates > 1 ? relocate() : Task.FromResult<IReadOnlyList<SemanticNode>>([Feed]);
+                        return ++locates > 1 ? relocate() : Task.FromResult<IReadOnlyList<EngineNode>>([Feed]);
                     },
                 scrollTo: async (edge, operation, _) =>
                 {

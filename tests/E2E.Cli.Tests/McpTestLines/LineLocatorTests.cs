@@ -27,22 +27,14 @@ public sealed class LineLocatorTests
             Locate = (expression, timeout) =>
             {
                 asked.Add((expression, timeout));
-                return
-                [
-                    new SemanticNode
-                    {
-                        Ref = "bound-1",
-                        Role = "button",
-                        Name = "Save",
-                    },
-                ];
+                return [new EngineNode(new NodeRef("bound-1", ""), Role: "button", Name: "Save")];
             },
         };
         await using var context = await SessionContext.StartAsync(engine);
 
         var matches = await SessionCatalog.LineResolver(context.Session.Engine)(Save, CancellationToken.None);
 
-        Assert.Equal(["bound-1"], matches.Select(node => node.Ref));
+        Assert.Equal(["bound-1"], matches.Select(node => node.Ref.Id));
         Assert.Equal([(Save, TimeSpan.FromSeconds(2))], asked);
         Assert.Equal(0, engine.Observations);
     }

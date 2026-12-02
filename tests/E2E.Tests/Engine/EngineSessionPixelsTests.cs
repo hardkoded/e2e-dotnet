@@ -15,13 +15,12 @@ namespace E2E.Tests.Engine;
 /// </summary>
 public sealed class EngineSessionPixelsTests
 {
-    private static readonly SemanticNode Password = new()
-    {
-        Ref = "password",
-        Role = "textbox",
-        Name = "Password",
-        States = new NodeStates { Secure = true },
-    };
+    private static readonly EngineNode Password = new EngineNode(
+        new NodeRef("password", ""),
+        Role: "textbox",
+        Name: "Password",
+        States: new EngineNodeStates(Secure: true)
+    );
 
     private static readonly ObserveOptions Asked = new() { Pixels = true };
 
@@ -59,14 +58,14 @@ public sealed class EngineSessionPixelsTests
         );
     }
 
-    private static Observation Screen(params SemanticNode[] nodes) =>
-        new() { Route = "/", Roots = [.. (nodes).Select(n => EngineHandleAdapter.ToNode(n))] };
+    private static Observation Screen(params EngineNode[] nodes) =>
+        new() { Route = "/", Roots = [.. (nodes).Select(n => n)] };
 
-    private static Observation WithPixels(int? masked, params SemanticNode[] nodes) =>
+    private static Observation WithPixels(int? masked, params EngineNode[] nodes) =>
         new()
         {
             Route = "/",
-            Roots = [.. (nodes).Select(n => EngineHandleAdapter.ToNode(n))],
+            Roots = [.. (nodes).Select(n => n)],
             Pixels = new EngineScreenshot(ScreenshotShot(), 1, masked),
         };
 
@@ -102,7 +101,7 @@ public sealed class EngineSessionPixelsTests
             new Observation
             {
                 Route = "/",
-                Roots = [EngineHandleAdapter.ToNode(Password)],
+                Roots = [Password],
                 MaskedRegionCount = 0,
             },
             Asked

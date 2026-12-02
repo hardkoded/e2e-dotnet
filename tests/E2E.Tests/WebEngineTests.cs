@@ -149,7 +149,7 @@ public sealed class WebEngineTests
         {
             await session.OpenAsync(site.Url, CancellationToken.None);
             var observation = await session.ObserveAsync(CancellationToken.None);
-            var nodes = Flatten(observation.Roots.Select(SemanticNode.Of))
+            var nodes = Flatten(observation.Roots)
                 .Where(node => node.TestId is not null)
                 .ToDictionary(node => node.TestId!);
 
@@ -180,12 +180,12 @@ public sealed class WebEngineTests
         }
     }
 
-    private static IEnumerable<SemanticNode> Flatten(IEnumerable<SemanticNode> nodes)
+    private static IEnumerable<EngineNode> Flatten(IEnumerable<EngineNode> nodes)
     {
         foreach (var node in nodes)
         {
             yield return node;
-            foreach (var child in Flatten(node.Children))
+            foreach (var child in Flatten(node.Children ?? []))
             {
                 yield return child;
             }

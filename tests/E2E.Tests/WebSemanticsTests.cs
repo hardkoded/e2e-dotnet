@@ -80,7 +80,7 @@ public sealed class WebSemanticsTests
             new WebEngineOptions { Headless = true, TestIdAttribute = "data-qa" }
         );
         var observation = await session.ObserveAsync(CancellationToken.None);
-        var nodes = Flatten(observation.Roots.Select(SemanticNode.Of)).ToList();
+        var nodes = Flatten(observation.Roots).ToList();
         var roles = nodes.Select(node => node.Role).ToHashSet();
         foreach (
             var role in new[]
@@ -118,15 +118,15 @@ public sealed class WebSemanticsTests
         Assert.Single(nodes, node => node.Role == "form");
         Assert.Single(nodes, node => node.Role == "image");
         var size = Assert.Single(nodes, node => node.Role == "combobox");
-        Assert.Equal(["S", "M"], size.Children.Select(child => child.Name));
-        Assert.True(size.Children[1].States.Selected);
-        Assert.False(size.Children[0].States.Selected);
-        Assert.All(size.Children, child => Assert.False(child.States.Hidden));
-        Assert.True(nodes.Single(node => node.Name == "Menu").States.Expanded);
-        Assert.True(nodes.Single(node => node.Name == "Bold").States.Pressed);
-        Assert.True(nodes.Single(node => node.Role == "tab").States.Selected);
-        Assert.True(nodes.Single(node => node.Name == "Focus me").States.Focused);
-        Assert.False(nodes.Single(node => node.Name == "Menu").States.Focused);
+        Assert.Equal(["S", "M"], size.Children!.Select(child => child.Name));
+        Assert.True(size.Children![1].States!.Selected);
+        Assert.NotEqual(true, size.Children![0].States?.Selected);
+        Assert.All(size.Children!, child => Assert.NotEqual(true, child.States?.Hidden));
+        Assert.True(nodes.Single(node => node.Name == "Menu").States!.Expanded);
+        Assert.True(nodes.Single(node => node.Name == "Bold").States!.Pressed);
+        Assert.True(nodes.Single(node => node.Role == "tab").States!.Selected);
+        Assert.True(nodes.Single(node => node.Name == "Focus me").States!.Focused);
+        Assert.NotEqual(true, nodes.Single(node => node.Name == "Menu").States?.Focused);
         Assert.Equal("custom", Assert.Single(nodes, node => node.TestId is not null).TestId);
         Assert.False(observation.Truncated);
     }
@@ -155,14 +155,12 @@ public sealed class WebSemanticsTests
             var observation = await engine.ObserveAsync(CancellationToken.None);
             var frame = Assert.Single(observation.Roots, node => node.Role == "iframe");
             Assert.Equal("Checkout", frame.Name);
-            var inside = Flatten((frame.Children ?? []).Select(SemanticNode.Of)).ToList();
+            var inside = Flatten((frame.Children ?? [])).ToList();
             Assert.Contains(inside, node => node.Role == "button" && node.Name == "Pay");
             var nested = Assert.Single(inside, node => node.Role == "iframe");
-            Assert.Contains(Flatten(nested.Children), node => node.Role == "link" && node.Name == "Deep");
-            Assert.DoesNotContain(Flatten(observation.Roots.Select(SemanticNode.Of)), node =>
-                node.Name == "Hidden frame"
-            );
-            var refs = Flatten(observation.Roots.Select(SemanticNode.Of)).Select(node => node.Ref).ToList();
+            Assert.Contains(Flatten(nested.Children ?? []), node => node.Role == "link" && node.Name == "Deep");
+            Assert.DoesNotContain(Flatten(observation.Roots), node => node.Name == "Hidden frame");
+            var refs = Flatten(observation.Roots).Select(node => node.Ref).ToList();
             Assert.Equal(refs.Count, refs.Distinct().Count());
         }
 
@@ -209,9 +207,7 @@ public sealed class WebSemanticsTests
         await using var session = await OpenAsync(site.Url, new WebEngineOptions { Headless = true });
         var observation = await session.ObserveAsync(CancellationToken.None);
         Assert.True(observation.Truncated);
-        Assert.Contains(Flatten(observation.Roots.Select(SemanticNode.Of)), node =>
-            node.Role == "button" && node.Name == "Last"
-        );
+        Assert.Contains(Flatten(observation.Roots), node => node.Role == "button" && node.Name == "Last");
     }
 
     [Fact]
@@ -221,8 +217,7 @@ public sealed class WebSemanticsTests
             "<!DOCTYPE html><html><body><ul><li data-testid=\"item\">Order <strong>$42.00</strong> due</li></ul></body></html>"
         );
         await using var session = await OpenAsync(site.Url, new WebEngineOptions { Headless = true });
-        var nodes = Flatten((await session.ObserveAsync(CancellationToken.None)).Roots.Select(SemanticNode.Of))
-            .ToList();
+        var nodes = Flatten((await session.ObserveAsync(CancellationToken.None)).Roots).ToList();
         var item = Assert.Single(nodes, node => node.TestId == "item");
         Assert.Equal("Order $42.00 due", item.Text);
         Assert.Equal("Order $42.00 due", item.Text);
@@ -299,8 +294,7 @@ public sealed class WebSemanticsTests
                 BasicAuth = new WebBasicAuth("ada", Secret.Create("pw", "s3cret")),
             }
         );
-        var nodes = Flatten((await session.ObserveAsync(CancellationToken.None)).Roots.Select(SemanticNode.Of))
-            .ToList();
+        var nodes = Flatten((await session.ObserveAsync(CancellationToken.None)).Roots).ToList();
         string TextOf(string testId) => nodes.Single(node => node.TestId == testId).Text ?? "";
         Assert.Equal("ada:s3cret", TextOf("auth"));
         Assert.Equal("bypass", TextOf("header"));
@@ -366,28 +360,17 @@ public sealed class WebSemanticsTests
             Truncated = true,
             Roots =
             [
-                EngineHandleAdapter.ToNode(
-                    new SemanticNode
-                    {
-                        Ref = "e1",
-                        Role = "button",
-                        Name = "Menu",
-                        States = new NodeStates
-                        {
-                            Expanded = true,
-                            Pressed = true,
-                            Focused = true,
-                        },
-                    }
+                new EngineNode(
+                    new NodeRef("e1", ""),
+                    Role: "button",
+                    Name: "Menu",
+                    States: new EngineNodeStates(Expanded: true, Pressed: true, Focused: true)
                 ),
-                EngineHandleAdapter.ToNode(
-                    new SemanticNode
-                    {
-                        Ref = "e2",
-                        Role = "tab",
-                        Name = "General",
-                        States = new NodeStates { Selected = true },
-                    }
+                new EngineNode(
+                    new NodeRef("e2", ""),
+                    Role: "tab",
+                    Name: "General",
+                    States: new EngineNodeStates(Selected: true)
                 ),
             ],
         };
@@ -398,12 +381,12 @@ public sealed class WebSemanticsTests
         Assert.Contains("the engine stopped listing nodes", text, StringComparison.Ordinal);
     }
 
-    internal static IEnumerable<SemanticNode> Flatten(IEnumerable<SemanticNode> nodes)
+    internal static IEnumerable<EngineNode> Flatten(IEnumerable<EngineNode> nodes)
     {
         foreach (var node in nodes)
         {
             yield return node;
-            foreach (var child in Flatten(node.Children))
+            foreach (var child in Flatten(node.Children ?? []))
             {
                 yield return child;
             }

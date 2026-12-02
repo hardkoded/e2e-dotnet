@@ -32,7 +32,7 @@ public sealed class UiaProjectionTests
         );
     }
 
-    private static SemanticNode Find(ProjectedWindow window, string handle) =>
+    private static EngineNode Find(ProjectedWindow window, string handle) =>
         window.Index.First(entry => entry.Raw.Handle == handle).Node;
 
     [Theory]
@@ -78,7 +78,7 @@ public sealed class UiaProjectionTests
     {
         var window = Project(RawElements.Settings());
         var password = Find(window, "edit-pass");
-        Assert.True(password.States.Secure);
+        Assert.True(password.States!.Secure);
         Assert.Equal("password", password.InputPurpose);
         Assert.Null(password.Value);
         Assert.Equal("textbox", password.Role);
@@ -95,7 +95,7 @@ public sealed class UiaProjectionTests
                 }
             )
         );
-        Assert.True(Find(byClass, "p").States.Secure);
+        Assert.True(Find(byClass, "p").States!.Secure);
         Assert.Null(Find(byClass, "p").Value);
     }
 
@@ -115,28 +115,28 @@ public sealed class UiaProjectionTests
             RawElements.Radio("rad", "Small", selected: true)
         );
         var window = Project(root);
-        Assert.True(Find(window, "chk").States.Checked);
-        Assert.True(Find(window, "combo").States.Expanded);
-        Assert.True(Find(window, "rad").States.Checked);
-        Assert.True(Find(window, "rad").States.Selected);
+        Assert.True(Find(window, "chk").States!.Checked);
+        Assert.True(Find(window, "combo").States!.Expanded);
+        Assert.True(Find(window, "rad").States!.Checked);
+        Assert.True(Find(window, "rad").States!.Selected);
     }
 
     [Fact]
     public void Reports_states_off_the_pattern_values()
     {
         var window = Project(RawElements.Settings(), focused: "edit-name");
-        Assert.True(Find(window, "chk-terms").States.Checked);
-        Assert.False(Find(window, "tog-dark").States.Checked);
-        Assert.True(Find(window, "grp-footer").States.Disabled);
-        Assert.True(Find(window, "btn-off").States.Hidden);
-        Assert.True(Find(window, "edit-name").States.Focused);
-        Assert.False(Find(window, "btn-save").States.Focused);
-        Assert.False(Find(window, "combo-size").States.Expanded);
+        Assert.True(Find(window, "chk-terms").States!.Checked);
+        Assert.NotEqual(true, Find(window, "tog-dark").States?.Checked);
+        Assert.True(Find(window, "grp-footer").States!.Disabled);
+        Assert.True(Find(window, "btn-off").States!.Hidden);
+        Assert.True(Find(window, "edit-name").States!.Focused);
+        Assert.NotEqual(true, Find(window, "btn-save").States?.Focused);
+        Assert.NotEqual(true, Find(window, "combo-size").States?.Expanded);
         Assert.True(
             Find(
                 Project(RawElements.Window("W", RawElements.ComboBox("c", "Size", expanded: true))),
                 "c"
-            ).States.Expanded
+            ).States!.Expanded
         );
     }
 
@@ -208,7 +208,7 @@ public sealed class UiaProjectionTests
         var window = Project(RawElements.Window("W", RawElements.List("l", "Items", items)), budget: 5);
         Assert.True(window.Truncated);
         Assert.Equal(5, window.Index.Count);
-        Assert.Equal(3, Find(window, "l").Children.Count);
+        Assert.Equal(3, Find(window, "l").Children!.Count);
     }
 
     [Fact]
@@ -223,10 +223,10 @@ public sealed class UiaProjectionTests
     public void The_screen_root_has_the_stable_id_and_the_viewport_box()
     {
         var root = UiaProjection.ScreenRoot([Project(RawElements.Settings()).Node], new ViewportSize(800, 600));
-        Assert.Equal(UiaProjection.RootId, root.Ref);
+        Assert.Equal(UiaProjection.RootId, root.Ref.Id);
         Assert.Equal("screen", root.Role);
         Assert.Equal(new BoundingBox(0, 0, 800, 600), root.Rect);
-        Assert.Single(root.Children);
+        Assert.Single(root.Children ?? []);
     }
 
     [Theory]

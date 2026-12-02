@@ -62,7 +62,7 @@ public sealed record ScrollTargets(string? Vertical, string? Horizontal);
 /// <summary>A snapshot as the engine keeps it: the tree the harness sees, and a binding for every node in it. Upstream's <c>ProjectedScreen</c>.</summary>
 public sealed record ProjectedScreen
 {
-    public required SemanticNode Root { get; init; }
+    public required EngineNode Root { get; init; }
 
     public required IReadOnlyDictionary<string, NodeBinding> Bindings { get; init; }
 
@@ -355,7 +355,7 @@ public static partial class DesktopNodes
         // state only. `Scrolled` when a scroll area is all that hides it, which a scroll into view of the node can undo, else `Other`.
         // `prior`: the id the node held before, which a cut gave it a fresh one in place of; look-alikes under it are reported against that id,
         // which their identities are kept under.
-        SemanticNode Project(RawNode node, string id, bool stable, string likeness, Hiding hiddenAbove, string? prior)
+        EngineNode Project(RawNode node, string id, bool stable, string likeness, Hiding hiddenAbove, string? prior)
         {
             var offscreen = HasState(node, "offscreen");
             var role =
@@ -600,7 +600,7 @@ public static partial class DesktopNodes
             // "Delete" buttons goes, the second must not take over its id, so each look-alike gets a new id every snapshot. A node whose children
             // the read cut off lists only some of them: one that looks unique may have a twin the read did not reach, so none takes an id.
             var cut = ChildrenCut(node) || wrapperCut;
-            var children = new List<SemanticNode>();
+            var children = new List<EngineNode>();
             foreach (var child in kept)
             {
                 var plainKey = IdentityOf(child);
@@ -641,22 +641,36 @@ public static partial class DesktopNodes
                 );
             }
 
-            return new SemanticNode
+            if (placeholder is not null && !attributes.ContainsKey("placeholder"))
             {
-                Ref = id,
-                Role = role,
-                Name = name,
-                Text = text,
-                Value = value,
-                TestId = testId,
-                InputPurpose = secure ? "password" : null,
-                States = states,
-                Level = node.Role == "heading" ? HeadingLevel(node) : null,
-                Attributes = attributes,
-                Placeholder = placeholder,
-                Rect = rect,
-                Children = children,
-            };
+                attributes["placeholder"] = placeholder;
+            }
+
+            return new EngineNode(
+                new NodeRef(id, ""),
+                role,
+                name,
+                children,
+                new EngineNodeStates(
+                    Secure: states.Secure ? true : null,
+                    Hidden: states.Hidden ? true : null,
+                    Checked: states.CheckedReported ? states.Checked : null,
+                    Disabled: states.Disabled ? true : null,
+                    Selected: states.Selected ? true : null,
+                    Expanded: states.Expanded,
+                    Pressed: states.Pressed,
+                    Focused: states.Focused ? true : null,
+                    Readonly: states.Readonly
+                ),
+                text,
+                value,
+                null,
+                testId,
+                secure ? "password" : null,
+                node.Role == "heading" ? HeadingLevel(node) : null,
+                attributes,
+                rect
+            );
         }
 
         var root = Project(raw.Tree, RootId, true, "", Hiding.None, RootId);

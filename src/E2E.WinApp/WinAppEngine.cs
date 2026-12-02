@@ -13,7 +13,7 @@ public interface IWindowActions
 {
     Task PerformAsync(
         WindowSession session,
-        SemanticNode node,
+        EngineNode node,
         LocatorAction action,
         CancellationToken cancellationToken
     );

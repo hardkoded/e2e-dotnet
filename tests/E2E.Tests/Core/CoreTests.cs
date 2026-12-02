@@ -42,16 +42,8 @@ public sealed class CoreTests : IAsyncLifetime
         Directory.Delete(_dir, recursive: true);
     }
 
-    private static List<SemanticNode> Password() =>
-        [
-            new SemanticNode
-            {
-                Ref = "password",
-                Role = "textbox",
-                Name = "Password",
-                Text = "",
-            },
-        ];
+    private static List<EngineNode> Password() =>
+        [new EngineNode(new NodeRef("password", ""), Role: "textbox", Name: "Password", Text: "")];
 
     private async Task<Host> HostOf(CoreFakeEngine engine, LaunchOptions? options = null)
     {
@@ -93,14 +85,13 @@ public sealed class CoreTests : IAsyncLifetime
         var fake = new CoreFakeEngine(
             scene:
             [
-                new SemanticNode
-                {
-                    Ref = "price",
-                    Role = "text",
-                    Name = "Price",
-                    Text = "39,000",
-                    TestId = "sale-price",
-                },
+                new EngineNode(
+                    new NodeRef("price", ""),
+                    Role: "text",
+                    Name: "Price",
+                    Text: "39,000",
+                    TestId: "sale-price"
+                ),
             ]
         );
         var opened = await FixtureHostOf(fake, new LaunchOptions { App = FakeApp });
@@ -258,20 +249,8 @@ public sealed class CoreTests : IAsyncLifetime
         var fake = new CoreFakeEngine(
             scene:
             [
-                new SemanticNode
-                {
-                    Ref = "add",
-                    Role = "button",
-                    Name = "Add to cart",
-                },
-                new SemanticNode
-                {
-                    Ref = "price",
-                    Role = "text",
-                    Name = "Price",
-                    Text = "$9",
-                    TestId = "sale-price",
-                },
+                new EngineNode(new NodeRef("add", ""), Role: "button", Name: "Add to cart"),
+                new EngineNode(new NodeRef("price", ""), Role: "text", Name: "Price", Text: "$9", TestId: "sale-price"),
             ]
         )
         {
@@ -318,14 +297,7 @@ public sealed class CoreTests : IAsyncLifetime
         var fake = new CoreFakeEngine(
             scene:
             [
-                new SemanticNode
-                {
-                    Ref = "price",
-                    Role = "text",
-                    Name = "Price",
-                    Text = "$9",
-                    TestId = "sale-price",
-                },
+                new EngineNode(new NodeRef("price", ""), Role: "text", Name: "Price", Text: "$9", TestId: "sale-price"),
             ]
         )
         {
@@ -436,18 +408,7 @@ public sealed class CoreTests : IAsyncLifetime
         const string browserSecret = "browser-only-secret-5511";
         const string phoneSecret = "phone-only-secret-8823";
         static CoreFakeEngine Showing(string text, bool state = false) =>
-            new(
-                [
-                    new SemanticNode
-                    {
-                        Ref = "echo",
-                        Role = "paragraph",
-                        Name = "",
-                        Text = text,
-                    },
-                ],
-                state: state
-            );
+            new([new EngineNode(new NodeRef("echo", ""), Role: "paragraph", Name: "", Text: text)], state: state);
 
         var browser = await HostOf(
             Showing($"the phone sent {phoneSecret}", state: true),
@@ -529,15 +490,7 @@ public sealed class CoreTests : IAsyncLifetime
         );
 
         var echo = new CoreFakeEngine(
-            [
-                new SemanticNode
-                {
-                    Ref = "echo",
-                    Role = "paragraph",
-                    Name = "",
-                    Text = "remembered hunter2-secret",
-                },
-            ],
+            [new EngineNode(new NodeRef("echo", ""), Role: "paragraph", Name: "", Text: "remembered hunter2-secret")],
             state: true
         );
         var restoring = await HostOf(echo, new LaunchOptions { App = FakeApp });

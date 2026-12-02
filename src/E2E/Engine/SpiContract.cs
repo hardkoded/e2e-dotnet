@@ -89,8 +89,8 @@ public sealed record EngineNodeStates(
 );
 
 /// <summary>
-/// Upstream's <c>SemanticNode</c> (<c>engine/contract.ts</c>): one node of an engine's tree. Named <c>EngineNode</c> because the port's IEngine
-/// already has a <see cref="SemanticNode"/>, which carries the port's own observation fields.
+/// Upstream's <c>SemanticNode</c> (<c>engine/contract.ts</c>): one node of an engine's tree, in an observation and in what <c>Locate</c>
+/// answers. Named <c>EngineNode</c> in the port (.NET-only name).
 /// </summary>
 /// <param name="Ref">Node reference, valid against the observation it came from.</param>
 /// <param name="Role">Semantic role.</param>

@@ -25,37 +25,35 @@ public sealed class AuthorizeSecretFillTests
     /// An Android password <c>EditText</c> as <c>E2E.Mobile</c> projects it: UIAutomator flags it <c>password</c> while the class stays the
     /// plain one, so the engine derives <c>secure</c> and the purpose from the flag and drops the value.
     /// </summary>
-    private static SemanticNode AndroidPasswordField(
+    private static EngineNode AndroidPasswordField(
         bool disabled = false,
         string role = "textbox",
         bool secure = true
     ) =>
-        new()
-        {
-            Ref = "n3",
-            Role = role,
-            Name = "Password",
-            Text = "Password",
-            InputPurpose = "password",
-            States = new NodeStates { Secure = secure, Disabled = disabled },
-            TestId = "com.example:id/password",
-            Rect = new BoundingBox(0, 270, 390, 44),
-            Selector = "id=com.example:id/password",
-        };
+        new EngineNode(
+            new NodeRef("n3", ""),
+            Role: role,
+            Name: "Password",
+            Text: "Password",
+            InputPurpose: "password",
+            States: new EngineNodeStates(Secure: secure, Disabled: disabled),
+            TestId: "com.example:id/password",
+            Rect: new BoundingBox(0, 270, 390, 44),
+            Selector: "id=com.example:id/password"
+        );
 
     /// <summary>The same field as the engine projected it before it read the flag: an open textbox carrying the typed value.</summary>
-    private static SemanticNode AsPlainTextbox() =>
-        new()
-        {
-            Ref = "n3",
-            Role = "textbox",
-            Name = "Password",
-            Text = "Password",
-            Value = "hunter2",
-            TestId = "com.example:id/password",
-            Rect = new BoundingBox(0, 270, 390, 44),
-            Selector = "id=com.example:id/password",
-        };
+    private static EngineNode AsPlainTextbox() =>
+        new EngineNode(
+            new NodeRef("n3", ""),
+            Role: "textbox",
+            Name: "Password",
+            Text: "Password",
+            Value: "hunter2",
+            TestId: "com.example:id/password",
+            Rect: new BoundingBox(0, 270, 390, 44),
+            Selector: "id=com.example:id/password"
+        );
 
     [Fact]
     public async Task Lets_a_credential_password_into_an_Android_password_field_as_the_mobile_engine_projects_it()
@@ -66,7 +64,7 @@ public sealed class AuthorizeSecretFillTests
             recorder,
             new Runtime(),
             Admin.Password,
-            AndroidPasswordField().ToEngine()
+            AndroidPasswordField()
         );
 
         Assert.Equal("hunter2", resolved.Value);
@@ -79,7 +77,7 @@ public sealed class AuthorizeSecretFillTests
         var recorder = new RecordingHost();
 
         var error = await Assert.ThrowsAsync<AgentException>(() =>
-            SecretFill.AuthorizeSecretFillAsync(recorder, new Runtime(), Admin.Password, AsPlainTextbox().ToEngine())
+            SecretFill.AuthorizeSecretFillAsync(recorder, new Runtime(), Admin.Password, AsPlainTextbox())
         );
 
         Assert.Equal("POLICY_DENIED", error.Code);
@@ -95,7 +93,7 @@ public sealed class AuthorizeSecretFillTests
         var runtime = new Runtime();
 
         var error = await Assert.ThrowsAsync<AgentException>(() =>
-            SecretFill.AuthorizeSecretFillAsync(recorder, runtime, claimsGeneric, AsPlainTextbox().ToEngine())
+            SecretFill.AuthorizeSecretFillAsync(recorder, runtime, claimsGeneric, AsPlainTextbox())
         );
 
         Assert.Equal("POLICY_DENIED", error.Code);
@@ -119,7 +117,7 @@ public sealed class AuthorizeSecretFillTests
         );
 
         var error = await Assert.ThrowsAsync<AgentException>(() =>
-            SecretFill.AuthorizeSecretFillAsync(recorder, runtime, Admin.Password, node.ToEngine())
+            SecretFill.AuthorizeSecretFillAsync(recorder, runtime, Admin.Password, node)
         );
 
         Assert.Equal("POLICY_DENIED", error.Code);

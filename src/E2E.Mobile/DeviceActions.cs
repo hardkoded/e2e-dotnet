@@ -60,14 +60,14 @@ public sealed class DeviceActions : IDeviceActions
 
     public Task PerformAsync(
         DeviceSession session,
-        SemanticNode node,
+        EngineNode node,
         LocatorAction action,
         CancellationToken cancellationToken
     ) => PerformAsync(session, node, action, session.DefaultContext, cancellationToken);
 
     public async Task PerformAsync(
         DeviceSession session,
-        SemanticNode node,
+        EngineNode node,
         LocatorAction action,
         OperationContext context,
         CancellationToken cancellationToken
@@ -89,7 +89,7 @@ public sealed class DeviceActions : IDeviceActions
         // takes. It sends no amount and keeps agent-device's default for every momentum: agent-device centres the
         // gesture on the viewport, so the finger starts at 0.5 + amount / 2 of the height, and a larger amount lands it
         // in bottom chrome (a sticky footer, a tab bar) that swallows the drag.
-        if (node.Ref == SnapshotProjection.RootId)
+        if (node.Ref.Id == SnapshotProjection.RootId)
         {
             if (action is LocatorAction.ScrollTo screenScroll)
             {
@@ -630,7 +630,7 @@ public sealed class DeviceActions : IDeviceActions
     /// <summary>A hold on a node. Without a duration it holds <see cref="DefaultLongPress"/>.</summary>
     internal static Task LongPressAsync(
         DeviceSession session,
-        SemanticNode node,
+        EngineNode node,
         TimeSpan? duration,
         CancellationToken cancellationToken
     ) =>
@@ -668,7 +668,7 @@ public sealed class DeviceActions : IDeviceActions
         );
 
     /// <summary>A pointer hover over a node. agent-device sends no settle wait with it.</summary>
-    internal static Task HoverAsync(DeviceSession session, SemanticNode node, CancellationToken cancellationToken) =>
+    internal static Task HoverAsync(DeviceSession session, EngineNode node, CancellationToken cancellationToken) =>
         RunNodeAsync(
             session,
             node,
@@ -697,8 +697,8 @@ public sealed class DeviceActions : IDeviceActions
     /// <summary>A drag from one node to another.</summary>
     internal static Task DragToAsync(
         DeviceSession session,
-        SemanticNode node,
-        SemanticNode destination,
+        EngineNode node,
+        EngineNode destination,
         CancellationToken cancellationToken
     ) =>
         RunNodeAsync(
@@ -741,12 +741,12 @@ public sealed class DeviceActions : IDeviceActions
     /// <summary>A swipe inside a node's bounds, as far as <paramref name="momentum"/> says.</summary>
     internal static Task SwipeAsync(
         DeviceSession session,
-        SemanticNode node,
+        EngineNode node,
         ScrollDirection direction,
         Momentum? momentum,
         CancellationToken cancellationToken
     ) =>
-        node.Ref == SnapshotProjection.RootId
+        node.Ref.Id == SnapshotProjection.RootId
             ? ScrollScreenAsync(
                 session,
                 direction,
@@ -778,7 +778,7 @@ public sealed class DeviceActions : IDeviceActions
     /// <summary>One action the fixture methods above run: a test's own step, as upstream marks every action a test performs.</summary>
     private static async Task RunNodeAsync(
         DeviceSession session,
-        SemanticNode node,
+        EngineNode node,
         string kind,
         Func<IDeviceClient, NodeBinding, JsonObject, InputBudget, CancellationToken, Task> run,
         CancellationToken cancellationToken

@@ -266,7 +266,7 @@ public sealed class WebHeadersBasicAuthTests
     {
         await session.OpenAsync(url, CancellationToken.None);
         return WebSemanticsTests
-            .Flatten((await session.ObserveAsync(CancellationToken.None)).Roots.Select(SemanticNode.Of))
+            .Flatten((await session.ObserveAsync(CancellationToken.None)).Roots)
             .First(node => node.Role == "heading")
             .Name;
     }

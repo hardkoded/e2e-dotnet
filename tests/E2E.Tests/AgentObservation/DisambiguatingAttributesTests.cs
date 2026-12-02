@@ -9,26 +9,21 @@ namespace E2E.Tests.AgentObservation;
 
 public sealed class DisambiguatingAttributesTests
 {
-    private static SemanticNode Link(string name, string href) =>
-        new()
-        {
-            Ref = "n",
-            Role = "link",
-            Name = name,
-            Attributes = new Dictionary<string, string> { ["href"] = href },
-        };
+    private static EngineNode Link(string name, string href) =>
+        new EngineNode(
+            new NodeRef("n", ""),
+            Role: "link",
+            Name: name,
+            Attributes: new Dictionary<string, string> { ["href"] = href }
+        );
 
-    private static string[] Lines(
-        IEnumerable<SemanticNode> nodes,
-        string? appOrigin = null,
-        Redactor? redactor = null
-    ) =>
+    private static string[] Lines(IEnumerable<EngineNode> nodes, string? appOrigin = null, Redactor? redactor = null) =>
         SnapshotText
             .Render(
                 new Observation
                 {
                     Route = "/",
-                    Roots = [EngineHandleAdapter.ToNode(new SemanticNode { Ref = "n1", Children = nodes.ToList() })],
+                    Roots = [new EngineNode(new NodeRef("n1", ""), Children: nodes.ToList())],
                 },
                 redactor ?? Redactor.None,
                 appOrigin
@@ -39,33 +34,24 @@ public sealed class DisambiguatingAttributesTests
     public void Renders_test_IDs_hrefs_and_unnamed_placeholders_for_the_model()
     {
         var lines = Lines([
-            new SemanticNode
-            {
-                Ref = "n2",
-                Role = "link",
-                Name = "About",
-                Attributes = new Dictionary<string, string> { ["href"] = "https://app.test/about" },
-            },
-            new SemanticNode
-            {
-                Ref = "n3",
-                Role = "listitem",
-                Text = "Alpha",
-                TestId = "item",
-            },
-            new SemanticNode
-            {
-                Ref = "n4",
-                Role = "textbox",
-                Placeholder = "you@example.test",
-            },
-            new SemanticNode
-            {
-                Ref = "n5",
-                Role = "textbox",
-                Name = "Email",
-                Placeholder = "ignored",
-            },
+            new EngineNode(
+                new NodeRef("n2", ""),
+                Role: "link",
+                Name: "About",
+                Attributes: new Dictionary<string, string> { ["href"] = "https://app.test/about" }
+            ),
+            new EngineNode(new NodeRef("n3", ""), Role: "listitem", Text: "Alpha", TestId: "item"),
+            new EngineNode(
+                new NodeRef("n4", ""),
+                Role: "textbox",
+                Attributes: new Dictionary<string, string> { ["placeholder"] = "you@example.test" }
+            ),
+            new EngineNode(
+                new NodeRef("n5", ""),
+                Role: "textbox",
+                Name: "Email",
+                Attributes: new Dictionary<string, string> { ["placeholder"] = "ignored" }
+            ),
         ]);
 
         Assert.Equal(" #n2 link \"About\" href=\"https://app.test/about\"", lines[1]);
@@ -117,15 +103,11 @@ public sealed class DisambiguatingAttributesTests
     }
 
     private static IReadOnlyList<ExecutorNode> Tree(
-        IEnumerable<SemanticNode> nodes,
+        IEnumerable<EngineNode> nodes,
         string? appOrigin = null,
         Redactor? redactor = null
     ) =>
-        global::E2E.AgentObservation.ProjectTree(
-            [.. nodes.Select(node => node.ToEngine())],
-            redactor ?? Redactor.None,
-            appOrigin
-        );
+        global::E2E.AgentObservation.ProjectTree([.. nodes.Select(node => node)], redactor ?? Redactor.None, appOrigin);
 
     [Fact]
     public void Never_splits_a_surrogate_pair_at_the_cut_and_bounds_the_target_an_executor_tree_carries_the_same_way()
@@ -174,7 +156,7 @@ public sealed class DisambiguatingAttributesTests
         Assert.DoesNotContain("tok-", line, StringComparison.Ordinal);
     }
 
-    private static SemanticNode Field(
+    private static EngineNode Field(
         string refId,
         string? name = null,
         string? value = null,
@@ -183,16 +165,15 @@ public sealed class DisambiguatingAttributesTests
         bool focused = false,
         bool secure = false
     ) =>
-        new()
-        {
-            Ref = refId,
-            Role = "textbox",
-            Name = name,
-            Value = value,
-            Text = text,
-            Selection = selection,
-            States = new NodeStates { Focused = focused, Secure = secure },
-        };
+        new EngineNode(
+            new NodeRef(refId, ""),
+            Role: "textbox",
+            Name: name,
+            Value: value,
+            Text: text,
+            Selection: selection,
+            States: new EngineNodeStates(Focused: focused, Secure: secure)
+        );
 
     [Fact]
     public void Renders_the_selected_text_of_a_focused_field_verbatim_after_its_value_a_lone_space_included_never_for_a_secure_one()

@@ -194,7 +194,7 @@ internal static partial class DeviceLocator
     private static bool MatchesQuery(ProjectedNode entry, LocatorExpression query, bool withoutPackage)
     {
         var node = entry.Node;
-        if (query.Visible && node.States.Hidden)
+        if (query.Visible && node.States?.Hidden is true)
         {
             return false;
         }
@@ -212,18 +212,18 @@ internal static partial class DeviceLocator
                     return false;
                 }
 
-                if (node.States.Hidden)
+                if (node.States?.Hidden is true)
                 {
                     return false;
                 }
 
-                var states = node.States;
+                var states = node.States ?? new EngineNodeStates();
                 if (
-                    !StateIs(query.Checked, states.Checked)
-                    || !StateIs(query.Disabled, states.Disabled)
-                    || !StateIs(query.Selected, states.Selected)
-                    || !StateIs(query.Expanded, states.Expanded)
-                    || !StateIs(query.Pressed, states.Pressed)
+                    !StateIs(query.Checked, states.Checked ?? false)
+                    || !StateIs(query.Disabled, states.Disabled ?? false)
+                    || !StateIs(query.Selected, states.Selected ?? false)
+                    || !StateIs(query.Expanded, states.Expanded ?? false)
+                    || !StateIs(query.Pressed, states.Pressed ?? false)
                 )
                 {
                     return false;
@@ -234,7 +234,8 @@ internal static partial class DeviceLocator
             case "label":
                 return node.Name is not null && query.Value!.Matches(node.Name, query.Exact);
             case "placeholder":
-                return node.Placeholder is not null && query.Value!.Matches(node.Placeholder, query.Exact);
+                return node.Attributes?.GetValueOrDefault("placeholder") is { } placeholder
+                    && query.Value!.Matches(placeholder, query.Exact);
             case "text":
                 var shown = ExpressionResolution.ShownText(node);
                 return shown is not null && query.Value!.Matches(shown, query.Exact);

@@ -187,7 +187,7 @@ public sealed class CapturedDeviceSnapshotsTests
     }
 
     /// <summary>One line per node: role, name, text, value, states, test id, and attributes; geometry is left out as capture noise.</summary>
-    private static List<string> Render(SemanticNode node, int depth, List<string> output)
+    private static List<string> Render(EngineNode node, int depth, List<string> output)
     {
         var parts = new List<string> { node.Role ?? "(no role)" };
         if (!string.IsNullOrEmpty(node.Name))
@@ -207,14 +207,14 @@ public sealed class CapturedDeviceSnapshotsTests
 
         var states = new (string Name, bool Set)[]
         {
-            ("checked", node.States.Checked),
-            ("disabled", node.States.Disabled),
-            ("selected", node.States.Selected),
-            ("expanded", node.States.Expanded),
-            ("pressed", node.States.Pressed),
-            ("focused", node.States.Focused),
-            ("hidden", node.States.Hidden),
-            ("secure", node.States.Secure),
+            ("checked", node.States?.Checked is true),
+            ("disabled", node.States?.Disabled is true),
+            ("selected", node.States?.Selected is true),
+            ("expanded", node.States?.Expanded is true),
+            ("pressed", node.States?.Pressed is true),
+            ("focused", node.States?.Focused is true),
+            ("hidden", node.States?.Hidden is true),
+            ("secure", node.States?.Secure is true),
         }
             .Where(state => state.Set)
             .Select(state => state.Name)
@@ -229,7 +229,12 @@ public sealed class CapturedDeviceSnapshotsTests
             parts.Add($"#{node.TestId}");
         }
 
-        foreach (var (key, value) in node.Attributes.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        foreach (
+            var (key, value) in (node.Attributes ?? new Dictionary<string, string>()).OrderBy(
+                pair => pair.Key,
+                StringComparer.Ordinal
+            )
+        )
         {
             if (!RestatedAttributes.Contains(key))
             {
@@ -238,7 +243,7 @@ public sealed class CapturedDeviceSnapshotsTests
         }
 
         output.Add($"{new string(' ', depth * 2)}{string.Join(' ', parts)}");
-        foreach (var child in node.Children)
+        foreach (var child in node.Children ?? [])
         {
             Render(child, depth + 1, output);
         }

@@ -203,7 +203,7 @@ public sealed class WebEngineOptions
     /// </summary>
     public WebViewport? Viewport { get; init; } = WebViewport.Default;
 
-    /// <summary>The attribute that carries an element's test id: what <c>GetByTestId</c> resolves and <see cref="SemanticNode.TestId"/> reports.</summary>
+    /// <summary>The attribute that carries an element's test id: what <c>GetByTestId</c> resolves and <see cref="EngineNode.TestId"/> reports.</summary>
     public string TestIdAttribute { get; init; } = "data-testid";
 
     /// <summary>
@@ -1857,7 +1857,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         // The locator that matched each located node alone, the way upstream keeps a single match on the strict Playwright locator.
         // Keyed by the node a locate returned, so a node the observation listed (same ref) is never strict.
-        private readonly System.Runtime.CompilerServices.ConditionalWeakTable<SemanticNode, LocatorExpression> _strict =
+        private readonly System.Runtime.CompilerServices.ConditionalWeakTable<EngineNode, LocatorExpression> _strict =
             new();
         private IBrowser _browser;
 
@@ -2044,9 +2044,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         Route = Routes.LocationOf(url),
                         Location = url,
                         Tabs = TabsReport(),
-                        Roots = roots
-                            .Select(node => EngineHandleAdapter.ToNode(ToNode(node, _testIdAttribute, located: false)))
-                            .ToList(),
+                        Roots = roots.Select(node => ToNode(node, _testIdAttribute, located: false)).ToList(),
                         Truncated = walk.Truncated,
                         ScrollPosition = walk.Scroll,
                         Viewport = walk.Viewport,
@@ -2178,7 +2176,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         ReadingTabAsync(() => LocateNowAsync(expression, timeout, cancellationToken), cancellationToken)
                     )
                     .ConfigureAwait(false);
-                return [.. located.Select(EngineHandleAdapter.ToNode)];
+                return [.. located];
             }
             catch (EngineException ex)
                 when (ex.Code == EngineErrorCodes.EngineFailure && ex.InnerException is PlaywrightException cause)
@@ -2192,7 +2190,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         }
 
         /// <summary>The body of <see cref="LocateAsync"/>, inside its guard (upstream's <c>locateNow</c>).</summary>
-        private async Task<IReadOnlyList<SemanticNode>> LocateNowAsync(
+        private async Task<IReadOnlyList<EngineNode>> LocateNowAsync(
             LocatorExpression expression,
             TimeSpan timeout,
             CancellationToken cancellationToken
@@ -2286,7 +2284,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
                 // An exact label query matches any of the control's labels as the reader names them, so text a label marks aria-hidden (a
                 // required-field marker) never hides a field, and an aria-label override or a second label does not either.
-                Func<(SemanticNode Node, int Index), bool>? predicate = projected switch
+                Func<(EngineNode Node, int Index), bool>? predicate = projected switch
                 {
                     { DisplayValue: { } value } => candidate =>
                         value.Match.Matches(candidate.Node.Value ?? "", value.Exact),
@@ -2323,7 +2321,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     }
                 }
 
-                var located = new List<SemanticNode>(matches.Count);
+                var located = new List<EngineNode>(matches.Count);
                 foreach (var (node, index) in matches)
                 {
                     // A single match keeps the strict locator, so a ref that turns ambiguous between locate and perform is stale instead of
@@ -2502,7 +2500,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// <c>PlaywrightSurface.readStyle</c>). The properties are checked before any page access.
         /// </summary>
         public Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(
-            SemanticNode node,
+            EngineNode node,
             IReadOnlyList<string> properties,
             OperationContext context,
             CancellationToken cancellationToken
@@ -2523,7 +2521,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             return GuardAsync("read computed style", cancellationToken, async () =>
             {
                 var budget = Budget("readstyle", cancellationToken, context.Timeout);
-                var lookup = _refs.LookupObservedPinnedAsync(node.Ref);
+                var lookup = _refs.LookupObservedPinnedAsync(node.Ref.Id);
                 IElementHandle element;
                 IDisposable pin;
                 try
@@ -2583,7 +2581,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// <c>IntersectionObserver</c> changes what it reads. Upstream's <c>viewportIntersection</c>.
         /// </summary>
         public Task<ViewportIntersection> ViewportIntersectionAsync(
-            SemanticNode node,
+            EngineNode node,
             OperationContext context,
             CancellationToken cancellationToken
         )
@@ -2594,7 +2592,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     async () =>
                     {
                         var budget = Budget("viewportintersection", cancellationToken, context.Timeout);
-                        var lookup = _refs.LookupPinnedAsync(node.Ref);
+                        var lookup = _refs.LookupPinnedAsync(node.Ref.Id);
                         ActionTarget target;
                         IDisposable pin;
                         try
@@ -2633,7 +2631,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
                                         throw new EngineException(
                                             EngineErrorCodes.NodeStale,
-                                            $"node reference {node.Ref} no longer matches one element",
+                                            $"node reference {node.Ref.Id} no longer matches one element",
                                             retryable: true
                                         );
                                     }
@@ -2685,15 +2683,15 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 ));
         }
 
-        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
+        public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
             PerformAsync(node, action, OperationContext.Test, cancellationToken);
 
         /// <summary>
-        /// <see cref="PerformAsync(SemanticNode, LocatorAction, CancellationToken)"/> within <paramref name="context"/>'s timeout, the Playwright
+        /// <see cref="PerformAsync(EngineNode, LocatorAction, CancellationToken)"/> within <paramref name="context"/>'s timeout, the Playwright
         /// <c>timeout</c> of the action (upstream's <c>operation.timeoutMs</c> in <c>actions.ts</c>); the action timeout when it carries none.
         /// </summary>
         public Task PerformAsync(
-            SemanticNode node,
+            EngineNode node,
             LocatorAction action,
             OperationContext context,
             CancellationToken cancellationToken
@@ -2769,9 +2767,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// <c>dispatchLocatorAction</c> hands <c>scrollToEdge</c> the target. It bounds its own page calls, so its failure names why the budget ran
         /// out rather than that it did.
         /// </summary>
-        private async Task ScrollNodeToAsync(SemanticNode node, LocatorAction.ScrollTo action, OperationBudget budget)
+        private async Task ScrollNodeToAsync(EngineNode node, LocatorAction.ScrollTo action, OperationBudget budget)
         {
-            var lookup = _refs.LookupPinnedAsync(node.Ref);
+            var lookup = _refs.LookupPinnedAsync(node.Ref.Id);
             try
             {
                 var (target, pin) = await budget.WithinAsync(lookup).ConfigureAwait(false);
@@ -2793,12 +2791,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// resolved now (upstream's <c>dispatchLocatorAction</c> acts through it), and its handle is released with the pin.
         /// </summary>
         private async Task<(IElementHandle Element, IDisposable Pin)> FindElementAsync(
-            SemanticNode node,
+            EngineNode node,
             LocatorAction action,
             OperationBudget budget
         )
         {
-            var lookup = _refs.LookupPinnedAsync(node.Ref);
+            var lookup = _refs.LookupPinnedAsync(node.Ref.Id);
             try
             {
                 var (target, pin) = await budget.WithinAsync(lookup).ConfigureAwait(false);
@@ -2854,7 +2852,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private async Task DragAsync(
             IElementHandle source,
             IElementHandle target,
-            SemanticNode dropNode,
+            EngineNode dropNode,
             OperationBudget budget
         )
         {
@@ -5013,7 +5011,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// it, the node is ambiguous: acting could hit the wrong element, so it is stale. A node the observation listed, or one of several
         /// matches, names its own element and is never ambiguous.
         /// </summary>
-        private async Task RequireNoNewTwinAsync(SemanticNode node, OperationBudget budget)
+        private async Task RequireNoNewTwinAsync(EngineNode node, OperationBudget budget)
         {
             if (!_strict.TryGetValue(node, out var expression))
             {
@@ -5032,7 +5030,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 {
                     throw new EngineException(
                         EngineErrorCodes.NodeStale,
-                        $"Node {node.Ref} now matches more than one element. Observe again.",
+                        $"Node {node.Ref.Id} now matches more than one element. Observe again.",
                         retryable: true
                     );
                 }
@@ -6531,7 +6529,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         // The engine's own projection of one read. A node of the observation lists the text it owns, so a container does not repeat its
         // children's; a node Locate returns keeps the whole text and the whole href, and reports the test-id attribute, which is what
         // getAttribute reads of it.
-        private static SemanticNode ToNode(WebNode dto, string testIdAttribute, bool located)
+        private static EngineNode ToNode(WebNode dto, string testIdAttribute, bool located)
         {
             var attributes = dto.Attributes ?? new Dictionary<string, string>(StringComparer.Ordinal);
             if (located && (dto.WholeHref is not null || dto.TestId is not null))
@@ -6548,41 +6546,43 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 }
             }
 
-            return new SemanticNode
+            if (dto.Placeholder is not null && !attributes.ContainsKey("placeholder"))
             {
-                Ref = dto.Ref,
-                Role = dto.Role,
-                Name = dto.Name,
-                Text = located ? dto.Text : dto.OwnText ?? dto.Text,
-                Value = dto.Secure ? null : dto.Value,
-                Selection = dto.Secure ? null : dto.Selection,
-                TestId = dto.TestId,
-                Placeholder = dto.Placeholder,
-                InputPurpose = dto.InputPurpose,
-                Level = dto.Level,
-                Frame = dto.Frame,
-                FramePath = dto.FramePath,
-                States = new NodeStates
+                attributes = new Dictionary<string, string>(attributes, StringComparer.Ordinal)
                 {
-                    Checked = dto.Checked,
-                    CheckedReported = dto.CheckedReported,
-                    Disabled = dto.Disabled,
-                    Expanded = dto.Expanded,
-                    ExpandedAbsent = dto.ExpandedAbsent,
-                    Mixed = dto.Mixed,
-                    EmptyBox = dto.EmptyBox,
-                    Focused = dto.Focused,
-                    Hidden = dto.Hidden,
-                    Pressed = dto.Pressed,
-                    Secure = dto.Secure,
-                    Readonly = dto.Readonly,
-                    Selected = dto.Selected,
-                },
-                Attributes = attributes,
-                Rect = dto.Rect is { } rect ? new BoundingBox(rect.X, rect.Y, rect.Width, rect.Height) : null,
-                Origin = dto.Origin is { } origin ? new Point(origin.X, origin.Y) : null,
-                Children = dto.Children?.Select(child => ToNode(child, testIdAttribute, located)).ToList() ?? [],
-            };
+                    ["placeholder"] = dto.Placeholder,
+                };
+            }
+
+            return new EngineNode(
+                new NodeRef(dto.Ref, ""),
+                dto.Role,
+                dto.Name,
+                dto.Children?.Select(child => ToNode(child, testIdAttribute, located)).ToArray() ?? [],
+                new EngineNodeStates(
+                    Secure: dto.Secure ? true : null,
+                    Hidden: dto.Hidden ? true : null,
+                    Checked: dto.CheckedReported ? dto.Checked : null,
+                    Disabled: dto.Disabled ? true : null,
+                    Selected: dto.Selected ? true : null,
+                    Expanded: dto.ExpandedAbsent ? null : dto.Expanded,
+                    Pressed: dto.Pressed,
+                    Focused: dto.Focused ? true : null,
+                    Readonly: dto.Readonly,
+                    Empty: located && dto.EmptyBox ? true : null
+                ),
+                located ? dto.Text : dto.OwnText ?? dto.Text,
+                dto.Secure ? null : dto.Value,
+                dto.Secure ? null : dto.Selection,
+                dto.TestId,
+                dto.InputPurpose,
+                dto.Level,
+                attributes.Count == 0 ? null : attributes,
+                dto.Rect is { } rect ? new BoundingBox(rect.X, rect.Y, rect.Width, rect.Height) : null,
+                dto.Origin is { } origin ? new Point(origin.X, origin.Y) : null,
+                null,
+                dto.FramePath
+            );
         }
     }
 

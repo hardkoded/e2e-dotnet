@@ -25,9 +25,7 @@ public sealed class ACheckboxOrRadioAnObservationListsOverNoBoxTests
             async session =>
             {
                 var observed = await session.ObserveAsync(CancellationToken.None);
-                var listed = Flatten(observed.Roots.Select(SemanticNode.Of))
-                    .Where(node => node.Role is "checkbox" or "radio")
-                    .ToList();
+                var listed = Flatten(observed.Roots).Where(node => node.Role is "checkbox" or "radio").ToList();
                 Assert.Equal(["Agree", "Small"], listed.Select(node => node.Name));
                 foreach (var node in listed)
                 {
@@ -47,7 +45,7 @@ public sealed class ACheckboxOrRadioAnObservationListsOverNoBoxTests
                 }
 
                 // The one a `display: contents` label holds is left out; a tap on the label text sets it.
-                var text = Flatten(observed.Roots.Select(SemanticNode.Of)).First(node => node.Text == "Contents");
+                var text = Flatten(observed.Roots).First(node => node.Text == "Contents");
                 await session.PerformAsync(text, new LocatorAction.Tap(), CancellationToken.None);
                 Assert.True(await EvaluateAsync<bool>(session, "() => document.getElementById('contents').checked"));
             }

@@ -95,12 +95,12 @@ public sealed class DeviceNodeAttributesTests
         var hint = Project(
             N(index: 0, type: "android.widget.EditText", label: "Type your name", hintShowing: true)
         ).Roots[0];
-        Assert.DoesNotContain("label", hint.Attributes.Keys);
+        Assert.DoesNotContain("label", hint.Attributes!.Keys);
         Assert.DoesNotContain("content-desc", hint.Attributes.Keys);
         var described = Project(
             N(index: 0, type: "android.widget.EditText", label: "Email address", text: "", hintShowing: true)
         ).Roots[0];
-        Assert.Equal("Email address", described.Attributes["label"]);
+        Assert.Equal("Email address", described.Attributes!["label"]);
         Assert.Equal("Email address", described.Attributes["content-desc"]);
     }
 
@@ -115,7 +115,7 @@ public sealed class DeviceNodeAttributesTests
             new Dictionary<string, string> { ["class"] = "TextField" },
             Project(N(index: 0, type: "XCUIElementTypeTextField")).Roots[0].Attributes
         );
-        Assert.Empty(Project(N(index: 0)).Roots[0].Attributes);
+        Assert.Empty(Project(N(index: 0)).Roots[0].Attributes!);
     }
 
     [Fact]

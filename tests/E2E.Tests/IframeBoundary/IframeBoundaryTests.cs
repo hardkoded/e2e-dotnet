@@ -27,7 +27,7 @@ public sealed class IframeBoundaryTests
         {
             await session.App.OpenAsync("/");
             var nodes = WebSemanticsTests
-                .Flatten((await session.Engine.ObserveAsync(CancellationToken.None)).Roots.Select(SemanticNode.Of))
+                .Flatten((await session.Engine.ObserveAsync(CancellationToken.None)).Roots)
                 .ToList();
             var frames = nodes
                 .Where(node => node.Role is "none" or "presentation" or "iframe")

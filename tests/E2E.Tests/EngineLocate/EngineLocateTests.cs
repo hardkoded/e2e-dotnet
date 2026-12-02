@@ -9,12 +9,7 @@ namespace E2E.Tests.EngineLocate;
 /// <summary>.NET-only: a screen whose engine resolves locators itself, as upstream's engines all do. Upstream has no <c>it</c> for core's side of it.</summary>
 public sealed class EngineLocateTests
 {
-    private static readonly SemanticNode Banner = new()
-    {
-        Ref = "banner",
-        Role = "alert",
-        Name = "Saved",
-    };
+    private static readonly EngineNode Banner = new EngineNode(new NodeRef("banner", ""), Role: "alert", Name: "Saved");
 
     /// <summary>
     /// A deadline no loaded runner outruns: a test that waits for an answer after N retries needs N poll sleeps to fit inside it,
@@ -23,7 +18,7 @@ public sealed class EngineLocateTests
     private static readonly TimeSpan Patient = TimeSpan.FromSeconds(60);
 
     private static Screen ScreenOver(
-        Func<int, IReadOnlyList<SemanticNode>> locate,
+        Func<int, IReadOnlyList<EngineNode>> locate,
         out Func<int> calls,
         out Func<int> observes,
         TimeSpan? timeout = null
@@ -101,13 +96,12 @@ public sealed class EngineLocateTests
     [Fact]
     public async Task Holds_a_visible_query_to_its_predicate_whatever_the_engine_answers()
     {
-        var hidden = new SemanticNode
-        {
-            Ref = "gone",
-            Role = "alert",
-            Name = "Saved",
-            States = new NodeStates { Hidden = true },
-        };
+        var hidden = new EngineNode(
+            new NodeRef("gone", ""),
+            Role: "alert",
+            Name: "Saved",
+            States: new EngineNodeStates(Hidden: true)
+        );
         var screen = ScreenOver(_ => [hidden, Banner], out _, out _);
         Assert.Equal(1, await screen.GetByRole("alert", new RoleOptions { Visible = true }).CountAsync());
     }

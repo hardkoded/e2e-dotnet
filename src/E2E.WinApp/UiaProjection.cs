@@ -21,13 +21,13 @@ public sealed class ProjectedElement
     public ProjectedElement? Parent { get; init; }
 
     /// <summary>The node as the contract reports it. Set once its children are projected.</summary>
-    public SemanticNode Node { get; internal set; } = null!;
+    public EngineNode Node { get; internal set; } = null!;
 }
 
 /// <summary>One window as the projection reports it.</summary>
 public sealed class ProjectedWindow
 {
-    public required SemanticNode Node { get; init; }
+    public required EngineNode Node { get; init; }
 
     /// <summary>Every element in document order, parents before children.</summary>
     public required IReadOnlyList<ProjectedElement> Index { get; init; }
@@ -59,7 +59,7 @@ public sealed class ProjectionBudget(int limit)
 }
 
 /// <summary>
-/// Projection of a UI Automation element tree onto the contract's <see cref="SemanticNode"/> tree: maps control types onto the
+/// Projection of a UI Automation element tree onto the contract's <see cref="EngineNode"/> tree: maps control types onto the
 /// closed role vocabulary <c>screen.GetByRole</c> and trace relocation speak, converts physical screen boxes to the window's
 /// device-independent pixels, and mints the ids the surface owns. The mobile engine's <c>SnapshotProjection</c>, for Windows.
 /// </summary>
@@ -163,7 +163,7 @@ public static class UiaProjection
         var index = new List<ProjectedElement>();
         var truncated = false;
 
-        SemanticNode? Build(RawElement source, ProjectedElement? parent, bool isRoot)
+        EngineNode? Build(RawElement source, ProjectedElement? parent, bool isRoot)
         {
             if (!budget.Take())
             {
@@ -181,7 +181,7 @@ public static class UiaProjection
                 Parent = parent,
             };
             index.Add(entry);
-            var children = new List<SemanticNode>();
+            var children = new List<EngineNode>();
             foreach (var child in source.Children)
             {
                 if (Build(child, entry, isRoot: false) is { } projected)
@@ -204,37 +204,36 @@ public static class UiaProjection
                 role is not null && TextRoles.Contains(role)
                     ? Cut(NonEmpty(source.Name), ObservationLimits.Text)
                     : null;
-            var node = new SemanticNode
-            {
-                Ref = entry.Id,
-                Role = role,
-                Name = name,
-                Text = text,
-
-                // A secure field's value is never observed; the tree carries that it is secure, not what it holds.
-                Value = secure ? null : Cut(NonEmpty(source.Value), ObservationLimits.Text),
-                InputPurpose = secure ? "password" : null,
-                States = new NodeStates
-                {
-                    Disabled = !source.IsEnabled,
-                    Hidden = source.IsOffscreen,
-                    Checked =
-                        string.Equals(source.ToggleState, "On", StringComparison.OrdinalIgnoreCase)
-                        || (role == "radio" && source.IsSelected == true),
-                    CheckedReported = source.ToggleState is not null,
-                    Selected = source.IsSelected == true,
-                    Expanded =
-                        string.Equals(source.ExpandState, "Expanded", StringComparison.OrdinalIgnoreCase)
+            var node = new EngineNode(
+                new NodeRef(entry.Id, ""),
+                role,
+                name,
+                children,
+                new EngineNodeStates(
+                    Secure: secure ? true : null,
+                    Hidden: source.IsOffscreen ? true : null,
+                    Checked: source.ToggleState is null && !(role == "radio" && source.IsSelected == true)
+                        ? null
+                        : string.Equals(source.ToggleState, "On", StringComparison.OrdinalIgnoreCase)
+                            || (role == "radio" && source.IsSelected == true),
+                    Disabled: !source.IsEnabled ? true : null,
+                    Selected: source.IsSelected == true ? true : null,
+                    Expanded: string.Equals(source.ExpandState, "Expanded", StringComparison.OrdinalIgnoreCase)
                         || string.Equals(source.ExpandState, "PartiallyExpanded", StringComparison.OrdinalIgnoreCase),
-                    Focused = focused is not null && source.Handle == focused,
-                    Secure = secure,
-                },
-
+                    Pressed: false,
+                    Focused: focused is not null && source.Handle == focused ? true : null
+                ),
+                text,
+                // A secure field's value is never observed; the tree carries that it is secure, not what it holds.
+                secure ? null : Cut(NonEmpty(source.Value), ObservationLimits.Text),
+                null,
                 // The automation id is the node's test id: what Reactor's `.AutomationId()` and XAML's `AutomationProperties.AutomationId` set.
-                TestId = NonEmpty(source.AutomationId),
-                Rect = source.Bounds is { } bounds ? WinAppSupport.Logical(bounds, origin, scale) : null,
-                Children = children,
-            };
+                NonEmpty(source.AutomationId),
+                secure ? "password" : null,
+                null,
+                null,
+                source.Bounds is { } bounds ? WinAppSupport.Logical(bounds, origin, scale) : null
+            );
             entry.Node = node;
             return node;
         }
@@ -253,14 +252,13 @@ public static class UiaProjection
     /// The one root the contract wants over the app's windows. Its box is the main window's client area; it carries no name of
     /// its own, the app and the window title being reported as the observation's location.
     /// </summary>
-    public static SemanticNode ScreenRoot(IReadOnlyList<SemanticNode> roots, ViewportSize viewport) =>
-        new()
-        {
-            Ref = RootId,
-            Role = "screen",
-            Rect = new BoundingBox(0, 0, viewport.Width, viewport.Height),
-            Children = roots,
-        };
+    public static EngineNode ScreenRoot(IReadOnlyList<EngineNode> roots, ViewportSize viewport) =>
+        new(
+            new NodeRef(RootId, ""),
+            "screen",
+            Children: roots,
+            Rect: new BoundingBox(0, 0, viewport.Width, viewport.Height)
+        );
 
     /// <summary>True when <paramref name="entry"/> is a strict descendant of <paramref name="ancestor"/>.</summary>
     public static bool IsWithin(ProjectedElement entry, ProjectedElement ancestor)

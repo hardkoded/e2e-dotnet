@@ -19,10 +19,10 @@ public sealed class TheTreeWalkThroughABoxWithNoSizeTests
             </nav>
             """
         );
-        Assert.False(nodes[0].States.Hidden);
+        Assert.NotEqual(true, nodes[0].States?.Hidden);
         Assert.Equal("Reset", nodes.First(node => node.Role == "button").Name);
         // Upstream leaves the empty wrapper out. A box with no size is not hidden here, so it is listed and shown.
-        Assert.False(nodes.Single(node => node.TestId == "wrapper").States.Hidden);
+        Assert.NotEqual(true, nodes.Single(node => node.TestId == "wrapper").States?.Hidden);
     }
 
     // Partial: upstream lists neither the document of a frame with no box nor the options of a select with none.

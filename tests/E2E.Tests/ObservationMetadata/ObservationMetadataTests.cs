@@ -50,7 +50,7 @@ public sealed class ObservationMetadataTests
         Assert.True(observation.Roots[1].States?.Secure == true);
         Assert.Equal("Password", observation.Roots[1].Name);
         Assert.DoesNotContain("withheld-secret", JsonSerializer.Serialize(observation.Roots), StringComparison.Ordinal);
-        await session.PerformAsync(SemanticNode.Of(button), new LocatorAction.Tap(), CancellationToken.None);
+        await session.PerformAsync(button, new LocatorAction.Tap(), CancellationToken.None);
         Assert.Equal(
             "Clicked",
             Assert

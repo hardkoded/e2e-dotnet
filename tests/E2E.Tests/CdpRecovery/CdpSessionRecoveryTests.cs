@@ -118,7 +118,7 @@ public sealed class CdpSessionRecoveryTests
                     None
                 )
             );
-            await session.PerformAsync(SemanticNode.Of(fresh), new LocatorAction.Hover(), None);
+            await session.PerformAsync(fresh, new LocatorAction.Hover(), None);
             await session.ObserveAsync(None);
             await session.PerformAtAsync(new Point(1, 1), new PointerAction.Tap(), None);
             Assert.Equal(1, provisioned);
@@ -957,15 +957,15 @@ public sealed class CdpSessionRecoveryTests
         return value;
     }
 
-    private static SemanticNode Find(Observation observation, Func<SemanticNode, bool> predicate) =>
-        Flatten(observation.Roots.Select(SemanticNode.Of)).First(predicate);
+    private static EngineNode Find(Observation observation, Func<EngineNode, bool> predicate) =>
+        Flatten(observation.Roots).First(predicate);
 
-    private static IEnumerable<SemanticNode> Flatten(IEnumerable<SemanticNode> nodes)
+    private static IEnumerable<EngineNode> Flatten(IEnumerable<EngineNode> nodes)
     {
         foreach (var node in nodes)
         {
             yield return node;
-            foreach (var child in Flatten(node.Children))
+            foreach (var child in Flatten(node.Children ?? []))
             {
                 yield return child;
             }

@@ -12,19 +12,9 @@ namespace E2E.Tests.LocatorActionOptions;
 /// </summary>
 public sealed class LocatorActionOptionsTests
 {
-    private static readonly SemanticNode Box = new()
-    {
-        Ref = "agree",
-        Role = "checkbox",
-        Name = "Agree",
-    };
+    private static readonly EngineNode Box = new EngineNode(new NodeRef("agree", ""), Role: "checkbox", Name: "Agree");
 
-    private static readonly SemanticNode Bin = new()
-    {
-        Ref = "bin",
-        Role = "region",
-        Name = "Bin",
-    };
+    private static readonly EngineNode Bin = new EngineNode(new NodeRef("bin", ""), Role: "region", Name: "Bin");
 
     private static readonly Dictionary<string, Func<Locator, ActionOptions, Screen, Task>> Calls = new()
     {
@@ -61,11 +51,7 @@ public sealed class LocatorActionOptionsTests
     )
     {
         var received = new List<LocatorAction>();
-        var observation = new Observation
-        {
-            Route = "/",
-            Roots = [EngineHandleAdapter.ToNode(Box), EngineHandleAdapter.ToNode(Bin)],
-        };
+        var observation = new Observation { Route = "/", Roots = [Box, Bin] };
         var screen = new Screen(
             _ =>
             {

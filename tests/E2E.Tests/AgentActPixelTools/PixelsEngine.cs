@@ -100,13 +100,11 @@ internal sealed class PixelsEngine(IEngine inner) : IEngine
             CancellationToken cancellationToken
         ) =>
             [
-                .. E2E
-                    .LocatorResolver.Resolve(
-                        await ObserveAsync(cancellationToken),
-                        expression,
-                        expression.IncludeHidden
-                    )
-                    .Select(EngineHandleAdapter.ToNode),
+                .. E2E.LocatorResolver.Resolve(
+                    await ObserveAsync(cancellationToken),
+                    expression,
+                    expression.IncludeHidden
+                ),
             ];
 
         public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
@@ -151,7 +149,7 @@ internal sealed class PixelsEngine(IEngine inner) : IEngine
             }
         }
 
-        public async Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)
+        public async Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken)
         {
             engine.Changed();
             await session.PerformAsync(node, action, cancellationToken).ConfigureAwait(false);

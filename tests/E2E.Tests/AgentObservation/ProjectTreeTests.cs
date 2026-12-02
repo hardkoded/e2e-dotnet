@@ -14,42 +14,33 @@ public sealed class ProjectTreeTests
     {
         var redactor = Redactor.For([Secret.Create("password", "hunter2")]);
         var rect = new BoundingBox(1, 2, 3, 4);
-        var tree = new SemanticNode
-        {
-            Ref = "root",
-            Role = "document",
-            Children =
+        var tree = new EngineNode(
+            new NodeRef("root", ""),
+            Role: "document",
+            Children:
             [
-                new SemanticNode
-                {
-                    Ref = "n1",
-                    Role = "textbox",
-                    Name = "Password",
-                    Value = "hunter2",
-                    Selection = "hunter2",
-                    Selector = "input[name=password]",
-                    States = new NodeStates { Secure = true, Focused = true },
-                },
-                new SemanticNode
-                {
-                    Ref = "n3",
-                    Role = "textbox",
-                    Value = "hunter2 stays",
-                    Selection = "hunter2",
-                },
-                new SemanticNode
-                {
-                    Ref = "n2",
-                    Role = "link",
-                    Name = "hunter2 profile",
-                    Text = "see hunter2",
-                    Attributes = new Dictionary<string, string> { ["href"] = "/u/hunter2" },
-                    Rect = rect,
-                },
-            ],
-        };
+                new EngineNode(
+                    new NodeRef("n1", ""),
+                    Role: "textbox",
+                    Name: "Password",
+                    Value: "hunter2",
+                    Selection: "hunter2",
+                    Selector: "input[name=password]",
+                    States: new EngineNodeStates(Secure: true, Focused: true)
+                ),
+                new EngineNode(new NodeRef("n3", ""), Role: "textbox", Value: "hunter2 stays", Selection: "hunter2"),
+                new EngineNode(
+                    new NodeRef("n2", ""),
+                    Role: "link",
+                    Name: "hunter2 profile",
+                    Text: "see hunter2",
+                    Attributes: new Dictionary<string, string> { ["href"] = "/u/hunter2" },
+                    Rect: rect
+                ),
+            ]
+        );
 
-        var projected = global::E2E.AgentObservation.ProjectTree([tree.ToEngine()], redactor, null).Single();
+        var projected = global::E2E.AgentObservation.ProjectTree([tree], redactor, null).Single();
 
         Assert.Equal("root", projected.Id);
         Assert.Equal("document", projected.Role);

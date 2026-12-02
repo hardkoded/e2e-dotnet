@@ -36,7 +36,7 @@ public sealed class TheTraceTests
         );
         Assert.Equal(snapshots + 1, h.Fake.Calls.Count(call => call.Method == "capture.snapshot"));
         var screen = Assert.Single(screens);
-        Assert.Equal("button", Named(SemanticNode.Of(screen.Roots[0]), "Back").Role);
+        Assert.Equal("button", Named(screen.Roots[0], "Back").Role);
         Assert.Contains("com.apple.Preferences", screen.Route, StringComparison.Ordinal);
     }
 }

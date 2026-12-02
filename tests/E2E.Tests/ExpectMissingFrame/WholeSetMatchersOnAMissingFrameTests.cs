@@ -13,13 +13,12 @@ namespace E2E.Tests.ExpectMissingFrame;
 /// </summary>
 public sealed class WholeSetMatchersOnAMissingFrameTests : IDisposable
 {
-    private static readonly SemanticNode Pay = new()
-    {
-        Ref = "pay",
-        Role = "button",
-        Name = "Pay",
-        Text = "Pay",
-    };
+    private static readonly EngineNode Pay = new EngineNode(
+        new NodeRef("pay", ""),
+        Role: "button",
+        Name: "Pay",
+        Text: "Pay"
+    );
 
     private readonly List<Timer> _timers = [];
 
@@ -49,7 +48,7 @@ public sealed class WholeSetMatchersOnAMissingFrameTests : IDisposable
             TimeSpan.FromSeconds(5),
             locate: (_, _, _) =>
                 Volatile.Read(ref frame.Value)
-                    ? Task.FromResult<IReadOnlyList<SemanticNode>>([Pay])
+                    ? Task.FromResult<IReadOnlyList<EngineNode>>([Pay])
                     : throw new EngineException(
                         EngineErrorCodes.FrameNotFound,
                         "no frame matches #checkout",

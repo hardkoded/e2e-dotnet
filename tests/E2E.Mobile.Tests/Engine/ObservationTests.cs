@@ -17,12 +17,12 @@ public sealed class ObservationTests
             ["snapshotQuality"] = new JsonObject { ["state"] = "sparse" },
         };
 
-    private static SemanticNode Named(SemanticNode root, string name) => Walk(root).First(node => node.Name == name);
+    private static EngineNode Named(EngineNode root, string name) => Walk(root).First(node => node.Name == name);
 
     /// <summary>Every node under the root, the root excluded: the device's own tree.</summary>
-    private static IEnumerable<SemanticNode> Walk(SemanticNode root)
+    private static IEnumerable<EngineNode> Walk(EngineNode root)
     {
-        foreach (var node in root.Children)
+        foreach (var node in root.Children!)
         {
             yield return node;
             foreach (var inner in Walk(node))
@@ -91,11 +91,11 @@ public sealed class ObservationTests
         Assert.Equal(new BoundingBox(0, 0, 390, 844), root.Rect);
         Assert.Equal("application", Assert.Single(root.Children!).Role);
         JsonAssert.Args("""{"interactiveOnly":false}""", h.Fake.LastArgs("capture.snapshot"));
-        var about = Named(SemanticNode.Of(root), "About");
+        var about = Named(root, "About");
 
         var second = await session.ObserveAsync(CancellationToken.None);
         Assert.Equal(root.Ref, second.Roots[0].Ref);
-        Assert.NotEqual(about.Ref, Named(SemanticNode.Of(second.Roots[0]), "About").Ref);
+        Assert.NotEqual(about.Ref, Named(second.Roots[0], "About").Ref);
     }
 
     [Fact]
@@ -211,7 +211,7 @@ public sealed class ObservationTests
         var session = await OpenAttempt(h);
         var snapshot = await session.ObserveAsync(CancellationToken.None);
         Assert.Equal(2, calls);
-        Assert.Equal(11, Walk(SemanticNode.Of(snapshot.Roots[0])).Count());
+        Assert.Equal(11, Walk(snapshot.Roots[0]).Count());
         Assert.Equal([TimeSpan.FromMilliseconds(1200)], h.Delays);
     }
 
@@ -239,7 +239,7 @@ public sealed class ObservationTests
         });
         var sparse = await session.ObserveAsync(CancellationToken.None);
         Assert.Equal(3, calls);
-        Assert.Single(Walk(SemanticNode.Of(sparse.Roots[0])));
+        Assert.Single(Walk(sparse.Roots[0]));
         Assert.True(sparse.Truncated);
     }
 
@@ -286,7 +286,7 @@ public sealed class ObservationTests
         });
         var session = await OpenAttempt(h);
         var observation = await session.ObserveAsync(CancellationToken.None);
-        var secure = Walk(SemanticNode.Of(observation.Roots[0])).Count(node => node.States.Secure);
+        var secure = Walk(observation.Roots[0]).Count(node => node.States?.Secure == true);
         Assert.True(secure > 0);
         Assert.Equal(secure, (await session.ScreenshotAsync(CancellationToken.None)).MaskedRegionCount);
     }
@@ -410,9 +410,9 @@ public sealed class ObservationTests
         );
         var android = await session.ObserveAsync(new ObserveOptions { Pixels = true }, timeout, CancellationToken.None);
         Assert.Equal(1, android.Pixels!.MaskedRegionCount);
-        var password = Named(SemanticNode.Of(android.Roots[0]), "Password");
+        var password = Named(android.Roots[0], "Password");
         Assert.Equal("textbox", password.Role);
-        Assert.True(password.States.Secure);
+        Assert.True(password.States!.Secure);
         Assert.Null(password.Value);
         var androidPixels = PngCodec.Decode(android.Pixels.Png);
         Assert.Equal([0, 0, 0], At(androidPixels, 100, 290 / 2));
