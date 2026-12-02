@@ -229,7 +229,7 @@ internal static partial class TestMuSessions
                 );
             }
 
-            throw new InvalidOperationException($"{what} failed: {cause.Message}", cause);
+            throw new InvalidOperationException($"{what} failed: {cause.GetType().Name}");
         }
 
         JsonObject? body;
@@ -251,11 +251,32 @@ internal static partial class TestMuSessions
         if (status is < HttpStatusCode.OK or >= HttpStatusCode.MultipleChoices)
         {
             var message = Text(body["message"]);
-            var detail = message is { Length: > 0 } ? $" ({(message.Length <= 200 ? message : message[..200])})" : "";
+            var detail = message is { Length: > 0 } ? $" ({Truncate(Redact(message, auth), 200)})" : "";
             throw new InvalidOperationException($"{what} failed: HTTP {code}{detail}");
         }
 
         return body;
+    }
+
+    /// <summary><paramref name="message"/> without the Basic credentials of <paramref name="auth"/> or the user and key they carry.</summary>
+    private static string Redact(string message, string auth)
+    {
+        var token = auth["Basic ".Length..];
+        var pair = Encoding.UTF8.GetString(Convert.FromBase64String(token)).Split(':', 2);
+        return new[] { token, pair[0], pair.Length > 1 ? pair[1] : "" }
+            .Where(secret => secret.Length > 0)
+            .Aggregate(message, (text, secret) => text.Replace(secret, "<redacted>", StringComparison.Ordinal));
+    }
+
+    /// <summary>The first <paramref name="length"/> characters, never splitting a surrogate pair.</summary>
+    private static string Truncate(string text, int length)
+    {
+        if (text.Length <= length)
+        {
+            return text;
+        }
+
+        return char.IsHighSurrogate(text[length - 1]) ? text[..(length - 1)] : text[..length];
     }
 
     /// <summary>The text as JSON writes it, quotes included, as upstream names a build or session.</summary>
@@ -268,6 +289,10 @@ internal static partial class TestMuSessions
         Uri.TryCreate(value, UriKind.Absolute, out var url)
         && (url.Scheme == Uri.UriSchemeHttp || url.Scheme == Uri.UriSchemeHttps);
 
-    [GeneratedRegex(@"^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2}(?:\.\d+)?)(Z|[+-]\d{2}:\d{2})?\z")]
+    [GeneratedRegex(
+        @"^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2}(?:\.\d+)?)(Z|[+-]\d{2}:\d{2})?\z",
+        RegexOptions.None,
+        1000
+    )]
     private static partial Regex Timestamp();
 }

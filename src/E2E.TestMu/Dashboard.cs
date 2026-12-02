@@ -18,7 +18,9 @@ internal static class Dashboard
     /// (upstream <c>defaultSessionName</c>). A per-attempt lease, which upstream does not have, is <c>e2e-&lt;run id&gt;-&lt;target&gt;-attempt-&lt;attempt id&gt;</c>.
     /// </summary>
     internal static string DefaultSessionName(BrowserRequest request) =>
-        $"e2e-{request.RunId}-{request.TargetName}-{(request.AttemptId is null ? (request.Slot + 1).ToString(CultureInfo.InvariantCulture) : "attempt-" + request.AttemptId)}";
+        request.AttemptId is null
+            ? DefaultSessionName(request.RunId, request.TargetName, request.Slot)
+            : $"e2e-{request.RunId}-{request.TargetName}-attempt-{request.AttemptId}";
 
     /// <summary>
     /// A worker slot's session name when none is set: <c>e2e-&lt;run id&gt;-&lt;target&gt;-&lt;slot&gt;</c>, slots counting from 1

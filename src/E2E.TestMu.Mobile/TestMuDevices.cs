@@ -40,6 +40,7 @@ public sealed partial class TestMuDevices : IDeviceProvider
     private readonly IAgentDevicePlugin _plugin;
     private readonly HttpClient _http;
 
+    /// <summary>Creates the provider; throws <c>INVALID_CONFIG</c> for an option TestMu AI does not take.</summary>
     public TestMuDevices(TestMuDevicesOptions options)
         : this(options, static leaseOptions => new AgentDeviceLeases(leaseOptions), Plugin, SharedHttp) { }
 
@@ -60,8 +61,10 @@ public sealed partial class TestMuDevices : IDeviceProvider
         _leases = leases(new AgentDeviceLeaseOptions { Provider = Provider, Label = "TestMu AI" });
     }
 
+    /// <inheritdoc />
     public string Name => Provider;
 
+    /// <inheritdoc />
     public async Task<DeviceLease> AcquireAsync(DeviceRequest request, CancellationToken cancellationToken)
     {
         _plugin.AssertVersion(request.AgentDeviceVersion);
@@ -106,6 +109,7 @@ public sealed partial class TestMuDevices : IDeviceProvider
             .ConfigureAwait(false);
     }
 
+    /// <inheritdoc />
     public Task ReleaseAsync(DeviceLease lease, DeviceReleaseContext context, CancellationToken cancellationToken) =>
         _leases.ReleaseAsync(lease, context, cancellationToken);
 
