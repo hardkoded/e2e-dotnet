@@ -5,6 +5,7 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using E2E.Engine;
+using E2E.Reports;
 using E2E.Tests.ManagedProcess;
 
 namespace E2E.Tests.Services;
@@ -12,7 +13,7 @@ namespace E2E.Tests.Services;
 /// <summary>
 /// Upstream's <c>describe('services')</c> in <c>services.test.ts</c>. The port runs a test in the process that started the services, so the
 /// worker-process, copy, and wire-protocol <c>it</c>s have nothing to port (named in the PR report), and the runner's report and exit code
-/// are read as the exception the start throws.
+/// are read from <c>Runner.RunDiscoveredAsync</c>, which starts the services and the app commands before the tests and stops them after.
 /// </summary>
 public sealed class ServicesTests
 {
@@ -178,32 +179,30 @@ public sealed class ServicesTests
     }
 
     [Fact]
-    public async Task Partial_Fails_with_APP_UNREACHABLE_when_an_env_function_does_not_return_within_startupTimeout_and_stops_the_services()
+    public async Task Fails_with_APP_UNREACHABLE_when_an_env_function_does_not_return_within_startupTimeout_and_stops_the_services()
     {
         var dir = Directory.CreateTempSubdirectory("e2e-services-").FullName;
         var events = new List<string>();
         var config = CommandConfig(
                 dir,
                 ["serve", "{port}"],
-                new Dictionary<string, Service?>
-                {
-                    ["alpha"] = Define.DefineService(context => Recording(events, "alpha", context)),
-                },
+                new Dictionary<string, Service?> { ["alpha"] = Define.DefineService(_ => StopLogged(events, "alpha")) },
                 startupTimeout: 200
             )
             .WithCommandEnv("fake", (_, token) =>
                 Task.Delay(Timeout.Infinite, token).ContinueWith(_ => NoEnv, TaskScheduler.Default)
             );
-        var failure = await Assert.ThrowsAsync<EngineException>(() =>
-            E2E.RunApps.AcquireAsync(config, config.Target, null, CancellationToken.None)
+        var outcome = await RunInProcess(config);
+        Assert.Equal(
+            [("APP_UNREACHABLE", "target \"fake\" app.command.env didn't return within 200 ms")],
+            RunErrors(outcome)
         );
-        Assert.Equal("APP_UNREACHABLE", failure.Code);
-        Assert.Equal("target \"fake\" app.command.env didn't return within 200 ms", failure.Message);
-        Assert.Equal(["start alpha", "stop alpha"], events);
+        Assert.Equal(["stop alpha"], events);
+        Assert.DoesNotContain(outcome.Report.Run.Results, result => result.Status == E2E.Reports.ResultStatus.Passed);
     }
 
     [Fact]
-    public async Task Partial_Stops_the_services_that_started_when_a_later_one_fails_to_start_and_starts_no_app_command()
+    public async Task Stops_the_services_that_started_when_a_later_one_fails_to_start_and_starts_no_app_command()
     {
         var dir = Directory.CreateTempSubdirectory("e2e-services-").FullName;
         var log = Path.Combine(dir, "events.log");
@@ -218,86 +217,95 @@ public sealed class ServicesTests
                 ["never"] = Define.DefineService(context => Recording(events, "never", context)),
             }
         );
-        var failure = await Assert.ThrowsAsync<EngineException>(() =>
-            E2E.RunApps.AcquireAsync(config, config.Target, null, CancellationToken.None)
-        );
+        var outcome = await RunInProcess(config);
         Assert.Equal(["start first", "start broken", "stop first"], events);
-        Assert.Equal("SERVICE_START_FAILED", failure.Code);
-        Assert.Equal("service \"broken\" failed to start: port 4010 is taken", failure.Message);
+        Assert.Equal(
+            [("SERVICE_START_FAILED", "service \"broken\" failed to start: port 4010 is taken")],
+            RunErrors(outcome)
+        );
+        Assert.Equal(3, outcome.ExitCode);
+        Assert.DoesNotContain(outcome.Report.Run.Results, result => result.Status == E2E.Reports.ResultStatus.Passed);
         Assert.False(File.Exists(log));
     }
 
     [Fact]
-    public async Task Partial_Reports_a_cleanup_error_for_a_service_that_fails_to_stop_after_a_later_one_fails_to_start()
+    public async Task Reports_a_cleanup_error_for_a_service_that_fails_to_stop_after_a_later_one_fails_to_start()
     {
-        var stopFailures = new List<Exception>();
-        var failure = await Assert.ThrowsAsync<EngineException>(() =>
-            RunServices.StartAsync(
-                [
-                    ("first", Define.DefineService(_ => StopThrows("could not flush the inbox"))),
-                    ("broken", Define.DefineService(_ => Failing(new List<string>(), "broken", "port 4010 is taken"))),
-                ],
-                CancellationToken.None,
-                CancellationToken.None,
-                new ServiceHooks { StopFailed = stopFailures.Add }
-            )
+        var config = CommandConfig(
+            Directory.CreateTempSubdirectory("e2e-services-").FullName,
+            ["serve", "{port}"],
+            new Dictionary<string, Service?>
+            {
+                ["first"] = Define.DefineService(_ => StopThrows("could not flush the inbox")),
+                ["broken"] = Define.DefineService(_ => Failing([], "broken", "port 4010 is taken", false)),
+            }
         );
-        Assert.Equal("service \"broken\" failed to start: port 4010 is taken", failure.Message);
-        var cleanup = Assert.IsType<EngineException>(Assert.Single(stopFailures));
-        Assert.Equal("SERVICE_STOP_FAILED", cleanup.Code);
-        Assert.Equal("service \"first\" failed to stop: could not flush the inbox", cleanup.Message);
-    }
-
-    [Fact]
-    public async Task Partial_Reports_service_inbox_finished_without_yielding_Yield_a_value_once_between_the_startup_code_and_the_stop_code()
-    {
-        var failure = await StartFails(Define.DefineService<object>(_ => Empty()));
-        Assert.Equal("SERVICE_START_FAILED", failure.Code);
+        var outcome = await RunInProcess(config);
         Assert.Equal(
-            "service \"inbox\" finished without yielding. Yield a value once between the startup code and the stop code",
-            failure.Message
+            [
+                (
+                    "SERVICE_STOP_FAILED",
+                    "service \"first\" failed to stop: could not flush the inbox",
+                    ErrorPhase.Cleanup
+                ),
+                ("SERVICE_START_FAILED", "service \"broken\" failed to start: port 4010 is taken", (ErrorPhase?)null),
+            ],
+            RunErrorsWithPhase(outcome)
         );
     }
 
     [Fact]
-    public async Task Partial_Reports_service_inbox_failed_to_start_no_inbox_today()
+    public async Task Reports_service_inbox_finished_without_yielding_Yield_a_value_once_between_the_startup_code_and_the_stop_code()
     {
-        var failure = await StartFails(
-            Define.DefineService<object>(_ => Failing([], "inbox", "no inbox today", false))
+        var outcome = await RunInProcess(InboxConfig(Define.DefineService<object>(_ => Empty())));
+        Assert.Equal(
+            [
+                (
+                    "SERVICE_START_FAILED",
+                    "service \"inbox\" finished without yielding. Yield a value once between the startup code and the stop code"
+                ),
+            ],
+            RunErrors(outcome)
         );
-        Assert.Equal("SERVICE_START_FAILED", failure.Code);
-        Assert.Equal("service \"inbox\" failed to start: no inbox today", failure.Message);
     }
 
     [Fact]
-    public async Task Partial_Reports_service_inbox_failed_to_stop_could_not_flush_the_inbox()
+    public async Task Reports_service_inbox_failed_to_start_no_inbox_today()
     {
-        var failures = new List<Exception>();
-        var services = await RunServices.StartAsync(
-            [("inbox", Define.DefineService(_ => StopThrows("could not flush the inbox")))],
-            CancellationToken.None,
-            CancellationToken.None,
-            new ServiceHooks()
+        var outcome = await RunInProcess(
+            InboxConfig(Define.DefineService<object>(_ => Failing([], "inbox", "no inbox today", false)))
         );
-        await services.StopAsync(failures.Add);
-        var failure = Assert.IsType<EngineException>(Assert.Single(failures));
-        Assert.Equal("SERVICE_STOP_FAILED", failure.Code);
-        Assert.Equal("service \"inbox\" failed to stop: could not flush the inbox", failure.Message);
+        Assert.Equal(
+            [("SERVICE_START_FAILED", "service \"inbox\" failed to start: no inbox today")],
+            RunErrors(outcome)
+        );
     }
 
     [Fact]
-    public async Task Partial_Aborts_the_signal_and_fails_the_run_when_a_service_does_not_yield_within_the_start_limit()
+    public async Task Reports_service_inbox_failed_to_stop_could_not_flush_the_inbox()
+    {
+        var outcome = await RunInProcess(
+            InboxConfig(Define.DefineService(_ => StopThrows("could not flush the inbox")))
+        );
+        Assert.Equal(
+            [("SERVICE_STOP_FAILED", "service \"inbox\" failed to stop: could not flush the inbox")],
+            RunErrors(outcome)
+        );
+    }
+
+    [Fact]
+    public async Task Aborts_the_signal_and_fails_the_run_when_a_service_does_not_yield_within_the_start_limit()
     {
         var reason = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var slow = Define.DefineService<object>(
             context => WaitsForAbort(context.Signal, () => reason.TrySetResult(true)),
             startupTimeout: TimeSpan.FromMilliseconds(100)
         );
-        var failure = await Assert.ThrowsAsync<EngineException>(() =>
-            RunServices.StartAsync([("slow", slow)], CancellationToken.None, CancellationToken.None, new ServiceHooks())
+        var outcome = await RunInProcess(InboxConfig(slow, "slow"));
+        Assert.Equal(
+            [("SERVICE_START_FAILED", "service \"slow\" didn't yield within 0.1 seconds")],
+            RunErrors(outcome)
         );
-        Assert.Equal("SERVICE_START_FAILED", failure.Code);
-        Assert.Equal("service \"slow\" didn't yield within 0.1 seconds", failure.Message);
         Assert.True(await reason.Task.WaitAsync(TimeSpan.FromSeconds(10)));
     }
 
@@ -318,82 +326,79 @@ public sealed class ServicesTests
     }
 
     [Fact]
-    public async Task Partial_Aborts_the_signal_and_reports_a_cleanup_error_when_the_stop_code_does_not_finish_within_the_stop_limit()
+    public async Task Aborts_the_signal_and_reports_a_cleanup_error_when_the_stop_code_does_not_finish_within_the_stop_limit()
     {
         var aborted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var stuck = Define.DefineService(
             context => StopHangs(context.Signal, () => aborted.TrySetResult(true), []),
             shutdownTimeout: TimeSpan.FromMilliseconds(100)
         );
-        var services = await RunServices.StartAsync(
-            [("stuck", stuck)],
-            CancellationToken.None,
-            CancellationToken.None,
-            new ServiceHooks()
+        var outcome = await RunInProcess(InboxConfig(stuck, "stuck"));
+        Assert.Equal(
+            [("SERVICE_STOP_FAILED", "service \"stuck\" didn't stop within 0.1 seconds", ErrorPhase.Cleanup)],
+            RunErrorsWithPhase(outcome)
         );
-        var failures = new List<Exception>();
-        await services.StopAsync(failures.Add);
-        var failure = Assert.IsType<EngineException>(Assert.Single(failures));
-        Assert.Equal("SERVICE_STOP_FAILED", failure.Code);
-        Assert.Equal("service \"stuck\" didn't stop within 0.1 seconds", failure.Message);
+        Assert.Equal([E2E.Reports.ResultStatus.Passed], outcome.Report.Run.Results.Select(result => result.Status));
         Assert.True(await aborted.Task.WaitAsync(TimeSpan.FromSeconds(10)));
     }
 
     [Fact]
-    public async Task Partial_Ends_a_service_that_yields_a_second_time_and_runs_its_finally_block()
+    public async Task Ends_a_service_that_yields_a_second_time_and_runs_its_finally_block()
     {
         var finished = false;
-        var twice = Define.DefineService(_ => YieldsTwice(() => finished = true));
-        var services = await RunServices.StartAsync(
-            [("twice", twice)],
-            CancellationToken.None,
-            CancellationToken.None,
-            new ServiceHooks()
+        var outcome = await RunInProcess(
+            InboxConfig(Define.DefineService(_ => YieldsTwice(() => finished = true)), "twice")
         );
-        var failures = new List<Exception>();
-        await services.StopAsync(failures.Add);
-        var failure = Assert.IsType<EngineException>(Assert.Single(failures));
-        Assert.Equal("SERVICE_STOP_FAILED", failure.Code);
         Assert.Equal(
-            "service \"twice\" yielded a second time. Yield only once, and put stop code after the yield",
-            failure.Message
+            [
+                (
+                    "SERVICE_STOP_FAILED",
+                    "service \"twice\" yielded a second time. Yield only once, and put stop code after the yield",
+                    null
+                ),
+            ],
+            RunErrorsWithPhase(outcome).Select(error => (error.Code, error.Message, (ErrorPhase?)null))
         );
         Assert.True(finished);
     }
 
     [Fact]
-    public async Task Partial_Stops_the_services_before_one_that_fails_to_stop_whichever_way_it_fails()
+    public async Task Stops_the_services_before_one_that_fails_to_stop_whichever_way_it_fails()
     {
         var events = new List<string>();
         var stuckAborted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var services = await RunServices.StartAsync(
-            [
-                ("first", Define.DefineService(context => Recording(events, "first", context))),
-                ("throwing", Define.DefineService(_ => StopThrows("could not flush the inbox", events, "throwing"))),
-                ("twice", Define.DefineService(_ => YieldsTwiceLogged(events))),
-                (
-                    "stuck",
-                    Define.DefineService(
-                        context => StopHangs(context.Signal, () => stuckAborted.TrySetResult(true), events),
-                        shutdownTimeout: TimeSpan.FromMilliseconds(100)
-                    )
+        var config = CommandConfig(
+            Directory.CreateTempSubdirectory("e2e-services-").FullName,
+            ["serve", "{port}"],
+            new Dictionary<string, Service?>
+            {
+                ["first"] = Define.DefineService(_ => StopLogged(events, "first")),
+                ["throwing"] = Define.DefineService(_ => StopThrows("could not flush the inbox", events, "throwing")),
+                ["twice"] = Define.DefineService(_ => YieldsTwiceLogged(events)),
+                ["stuck"] = Define.DefineService(
+                    context => StopHangs(context.Signal, () => stuckAborted.TrySetResult(true), events),
+                    shutdownTimeout: TimeSpan.FromMilliseconds(100)
                 ),
-            ],
-            CancellationToken.None,
-            CancellationToken.None,
-            new ServiceHooks()
+            }
         );
-        var failures = new List<Exception>();
-        await services.StopAsync(failures.Add);
+        var outcome = await RunInProcess(config);
         Assert.Equal(
             [
-                "SERVICE_STOP_FAILED service \"stuck\" didn't stop within 0.1 seconds",
-                "SERVICE_STOP_FAILED service \"twice\" yielded a second time. Yield only once, and put stop code after the yield",
-                "SERVICE_STOP_FAILED service \"throwing\" failed to stop: could not flush the inbox",
+                ("SERVICE_STOP_FAILED", "service \"stuck\" didn't stop within 0.1 seconds", ErrorPhase.Cleanup),
+                (
+                    "SERVICE_STOP_FAILED",
+                    "service \"twice\" yielded a second time. Yield only once, and put stop code after the yield",
+                    ErrorPhase.Cleanup
+                ),
+                (
+                    "SERVICE_STOP_FAILED",
+                    "service \"throwing\" failed to stop: could not flush the inbox",
+                    ErrorPhase.Cleanup
+                ),
             ],
-            failures.Cast<EngineException>().Select(failure => failure.Code + " " + failure.Message)
+            RunErrorsWithPhase(outcome)
         );
-        Assert.Equal(["start first", "stop stuck", "stop twice", "stop throwing", "stop first"], events);
+        Assert.Equal(["stop stuck", "stop twice", "stop throwing", "stop first"], events);
         Assert.True(await stuckAborted.Task.WaitAsync(TimeSpan.FromSeconds(10)));
     }
 
@@ -409,15 +414,35 @@ public sealed class ServicesTests
         Assert.Equal(ResolvedConfig.ComputeConfigDigest(plain), ResolvedConfig.ComputeConfigDigest(withEnv));
     }
 
-    private static async Task<EngineException> StartFails(Service service) =>
-        await Assert.ThrowsAsync<EngineException>(() =>
-            RunServices.StartAsync(
-                [("inbox", service)],
-                CancellationToken.None,
-                CancellationToken.None,
-                new ServiceHooks()
-            )
+    // Upstream's `runInProcess`: the run the config describes, one passing test, and the report it ends with. The port's run is
+    // `Runner.RunDiscoveredAsync`, which starts the services and the app commands before the tests and stops them after.
+    private static async Task<RunOutcome> RunInProcess(E2EConfig config)
+    {
+        var passes = new DiscoveredTest("E2E.Tests.Services.a", "E2E.Tests.Services", "a", "passes", []);
+        return await Runner.RunDiscoveredAsync(config, [passes], _ => Task.CompletedTask);
+    }
+
+    // The run's errors as code, message, and phase (upstream's `runErrors`, with the phase the cleanup tests read).
+    private static IReadOnlyList<(string Code, string Message)> RunErrors(RunOutcome outcome) =>
+        [.. outcome.Report.Run.Errors.Select(error => (error.Code, error.Message))];
+
+    private static IReadOnlyList<(string Code, string Message, ErrorPhase? Phase)> RunErrorsWithPhase(
+        RunOutcome outcome
+    ) => [.. outcome.Report.Run.Errors.Select(error => (error.Code, error.Message, error.Phase))];
+
+    private static E2EConfig InboxConfig(Service service, string name = "inbox") =>
+        CommandConfig(
+            Directory.CreateTempSubdirectory("e2e-services-").FullName,
+            ["serve", "{port}"],
+            new Dictionary<string, Service?> { [name] = service }
         );
+
+    private static async IAsyncEnumerable<object> StopLogged(List<string> events, string name)
+    {
+        await Task.Yield();
+        yield return new object();
+        events.Add("stop " + name);
+    }
 
     private static E2EConfig CommandConfig(
         string dir,

@@ -49,12 +49,13 @@ internal static class RunApps
         E2EConfig config,
         TargetConfig target,
         Action<string>? notice,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        Action<Exception>? stopFailed = null
     )
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(target);
-        var services = await StartServicesAsync(config, notice, cancellationToken).ConfigureAwait(false);
+        var services = await StartServicesAsync(config, notice, cancellationToken, stopFailed).ConfigureAwait(false);
         if (target.App.Command is null)
         {
             return target;
@@ -154,7 +155,8 @@ internal static class RunApps
     public static async Task<ServiceValues> StartServicesAsync(
         E2EConfig config,
         Action<string>? notice,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        Action<Exception>? stopFailed = null
     )
     {
         ArgumentNullException.ThrowIfNull(config);
@@ -173,7 +175,8 @@ internal static class RunApps
                 return running;
             }
 
-            var (values, hold) = await AcquireServicesAsync(config, notice, cancellationToken).ConfigureAwait(false);
+            var (values, hold) = await AcquireServicesAsync(config, notice, cancellationToken, stopFailed)
+                .ConfigureAwait(false);
             ServiceRunHolds[key] = hold;
             return values;
         }
@@ -194,7 +197,8 @@ internal static class RunApps
     public static async Task<(ServiceValues Values, IAppProcesses Hold)> AcquireServicesAsync(
         E2EConfig config,
         Action<string>? notice,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        Action<Exception>? stopFailed = null
     )
     {
         if (config.ServiceEntries.Count == 0)
@@ -227,7 +231,11 @@ internal static class RunApps
                             RunEvents.Emit(
                                 new SetupEvent(ServiceStep(name), SetupState.Finished, (long)duration.TotalMilliseconds)
                             ),
-                        StopFailed = failure => say("cleanup after a failed start: " + failure.Message),
+                        StopFailed = failure =>
+                        {
+                            say("cleanup after a failed start: " + failure.Message);
+                            stopFailed?.Invoke(failure);
+                        },
                     };
                     var started = await RunServices
                         .StartAsync(config.ServiceEntries, scope, CancellationToken.None, hooks, config.Secrets)
@@ -277,6 +285,31 @@ internal static class RunApps
                     )
                     .ConfigureAwait(false);
             }
+        }
+    }
+
+    /// <summary>
+    /// Releases the holds <see cref="StartAsync"/> took for this config, the apps first and the services after them (upstream's teardown in
+    /// <c>runner.ts</c>: <c>processes.stop</c>, then <c>services.stop</c>). A failure to stop goes to <paramref name="onFailure"/>, which
+    /// records it as a cleanup error of the run, instead of the standard error stream.
+    /// </summary>
+    public static async Task StopAsync(E2EConfig config, Action<Exception> onFailure)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(onFailure);
+        foreach (var target in config.Targets)
+        {
+            var key = KeyOf(config, target);
+            if (RunHolds.TryRemove(key, out var held))
+            {
+                Resolved.TryRemove(key, out _);
+                await held.StopAsync(onFailure).ConfigureAwait(false);
+            }
+        }
+
+        if (ServiceRunHolds.TryRemove(ServicesKey(config), out var services))
+        {
+            await services.StopAsync(onFailure).ConfigureAwait(false);
         }
     }
 
