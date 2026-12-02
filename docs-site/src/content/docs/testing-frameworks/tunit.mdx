@@ -11,7 +11,7 @@ import { CardGrid, LinkCard } from '@astrojs/starlight/components';
 
 - The .NET 10 or 11 SDK.
 - A model to sign in to, unless the tests never call the agent. See [Before you start](/get-started/#before-you-start).
-- An app to test. The example below runs against the live [Dariten](https://dariten.vercel.app) demo.
+- An app to test. The example below drives the Ledger demo app in [`samples/E2E.Sample/site`](https://github.com/hardkoded/e2e-dotnet/tree/main/samples/E2E.Sample/site). Copy that folder next to your test project. The config starts it with `dotnet run`.
 
 ## 1. Create the test project
 
@@ -52,18 +52,27 @@ Without it, `dotnet test` fails with `Testing with VSTest target is no longer su
 
 ## 2. Point at your app
 
-Put `e2e.config.json` next to the `.csproj`. Step 2 of [Web](/get-started/web/#2-point-at-your-app) has the file and the `CopyToOutputDirectory` item. For this example, use the Dariten target:
+Put `e2e.config.json` next to the `.csproj`. Step 2 of [Web](/get-started/web/#2-point-at-your-app) has the file and the `CopyToOutputDirectory` item. For this example, use the Ledger target, which starts the demo app:
 
 ```json
 {
-  "targets": [{ "name": "dariten", "platform": "web", "app": { "url": "https://dariten.vercel.app" } }],
+  "targets": [
+    {
+      "name": "ledger",
+      "platform": "web",
+      "app": {
+        "url": "http://localhost:5199",
+        "command": { "executable": "dotnet", "args": ["run", "--file", "site/server.cs", "--urls", "http://localhost:5199"], "reuseExisting": true }
+      }
+    }
+  ],
   "actionTimeout": 15000,
   "assertionTimeout": 10000,
   "agents": {
     "default": {
       "provider": "copilot",
       "model": "claude-sonnet-5.5",
-      "context": "Dariten is a personal finance demo. Never add, edit, or delete data."
+      "context": "Ledger is a small personal finance demo served from memory. Never add, edit, or delete data."
     }
   },
   "cache": { "dir": ".e2e/cache" }
@@ -72,14 +81,14 @@ Put `e2e.config.json` next to the `.csproj`. Step 2 of [Web](/get-started/web/#2
 
 ## 3. Write a test
 
-Derive from `E2ETest`. Add a file named `DaritenTests.cs`:
+Derive from `E2ETest`. Add a file named `LedgerTests.cs`:
 
 ```csharp
 using E2E.TUnit;
 
 namespace MyApp.E2ETests;
 
-public sealed class DaritenTests : E2ETest
+public sealed class LedgerTests : E2ETest
 {
     [Test]
     public async Task The_dashboard_links_to_the_transaction_register()

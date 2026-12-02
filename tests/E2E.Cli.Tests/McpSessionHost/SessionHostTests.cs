@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -716,45 +717,64 @@ public sealed class SessionHostTests : IAsyncLifetime
         await host.CloseAsync("done");
     }
 
-    /// <summary>
-    /// Partial port of upstream's <c>catalogs and runs the project tools of a custom engine target, with only the verbs it declares</c>.
-    /// Not covered: the output of a command tool ends in a newline, so the three tool outputs are compared after <c>Trim()</c>; the target's platform is <c>android</c>, as the port drives no custom platform <c>kiosk</c>; <c>count_nodes</c> reads the screen through <c>getToolContext</c>, which a command tool of a JSON config cannot (it prints a fixed count).
-    /// </summary>
+    /// <summary>Upstream's <c>catalogs and runs the project tools of a custom engine target, with only the verbs it declares</c>.</summary>
     [Fact]
-    public async Task Partial_Catalogs_and_runs_the_project_tools_of_a_custom_engine_target_with_only_the_verbs_it_declares()
+    public async Task Catalogs_and_runs_the_project_tools_of_a_custom_engine_target_with_only_the_verbs_it_declares()
     {
         var app = JsonSerializer.Serialize(Path.Combine(AppContext.BaseDirectory, "E2E.Tests.App.dll"));
         var host = Host(
             new FakeEngine
             {
                 Device = true,
-                PlatformName = "android",
+                PlatformName = "kiosk",
                 ButtonName = "Start order",
             },
             config: $$"""
-            { "targets": [{ "name": "kiosk", "platform": "android", "app": { "bundleId": "com.example.kiosk" } }],
+            { "targets": [{ "name": "web", "app": { "url": "http://localhost" } }],
               "agents": { "default": { "tools": {
                 "seed_data": { "description": "Seed a tenant with demo data.", "mutates": true,
                   "inputSchema": { "type": "object", "properties": { "tenant": { "type": "string" } }, "required": ["tenant"], "additionalProperties": false },
                   "command": ["dotnet", {{app}}, "echo-input", "Seeded {tenant}."] },
-                "count_nodes": { "description": "Count the nodes on screen.", "mutates": false,
-                  "command": ["dotnet", {{app}}, "print", "0", "3 nodes"] },
                 "shake": { "description": "Shake the phone.", "mutates": true, "platforms": ["ios"],
                   "command": ["dotnet", {{app}}, "print", "0", "shaken"] },
-                "kiosk_reset": { "description": "Reset the kiosk.", "mutates": true, "platforms": ["android"],
+                "kiosk_reset": { "description": "Reset the kiosk.", "mutates": true, "platforms": ["kiosk"],
                   "command": ["dotnet", {{app}}, "print", "0", "kiosk reset"] }
               } } } }
-            """
+            """,
+            configure: (config, engine) =>
+                config
+                    .WithTarget("kiosk", engine)
+                    .WithTools(
+                        new Dictionary<string, AgentTool>
+                        {
+                            ["count_nodes"] = new AgentTool(
+                                "Count the nodes on screen.",
+                                new JsonObject
+                                {
+                                    ["type"] = "object",
+                                    ["properties"] = new JsonObject(),
+                                    ["additionalProperties"] = false,
+                                },
+                                mutates: false,
+                                async (_, context, cancellationToken) =>
+                                {
+                                    var observation = await context.ObserveAsync(null, cancellationToken);
+                                    return observation.Text.Split('\n').Length.ToString(CultureInfo.InvariantCulture)
+                                        + " nodes";
+                                }
+                            ),
+                        }
+                    )
         );
         var pathed = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            host.OpenAsync(new Mcp.OpenSessionOptions { Path = "/menu" })
+            host.OpenAsync(new Mcp.OpenSessionOptions { Target = "kiosk", Path = "/menu" })
         );
         Assert.True(pathed.Code == "INVALID_ARGUMENT", pathed.Message);
         Assert.Contains("open_session: path opens a page", pathed.Message, StringComparison.Ordinal);
         Assert.False(host.IsOpen);
-        var opened = await host.OpenAsync(new Mcp.OpenSessionOptions());
+        var opened = await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "kiosk" });
         var id = SessionId(opened);
-        Assert.Contains("platform android, engine android", opened, StringComparison.Ordinal);
+        Assert.Contains("platform kiosk, engine kiosk", opened, StringComparison.Ordinal);
         Assert.Contains("- seed_data {tenant}: Seed a tenant with demo data.", opened, StringComparison.Ordinal);
         Assert.Contains("- count_nodes: Count the nodes on screen. [read-only]", opened, StringComparison.Ordinal);
         Assert.Contains(
@@ -771,13 +791,13 @@ public sealed class SessionHostTests : IAsyncLifetime
 
         var seeded = await host.CallAsync(id, "seed_data", Json("""{"tenant":"acme"}"""), CancellationToken.None);
         Assert.NotEqual(true, seeded.IsError);
-        Assert.Equal("Seeded acme.", Text(seeded).Trim());
+        Assert.Equal("Seeded acme.", Text(seeded));
         var counted = await host.CallAsync(id, "count_nodes", Json("{}"), CancellationToken.None);
-        Assert.NotEqual(true, counted.IsError);
-        Assert.Matches(new Regex(@"^\d+ nodes$", RegexOptions.None, TimeSpan.FromSeconds(5)), Text(counted).Trim());
+        Assert.True(counted.IsError != true, Text(counted));
+        Assert.Matches(new Regex(@"^\d+ nodes$", RegexOptions.None, TimeSpan.FromSeconds(5)), Text(counted));
         var reset = await host.CallAsync(id, "kiosk_reset", Json("{}"), CancellationToken.None);
         Assert.NotEqual(true, reset.IsError);
-        Assert.Equal("kiosk reset", Text(reset).Trim());
+        Assert.Equal("kiosk reset", Text(reset));
         var foreign = await Assert.ThrowsAsync<ConfigurationException>(() =>
             host.CallAsync(id, "shake", Json("{}"), CancellationToken.None)
         );
@@ -968,7 +988,8 @@ public sealed class SessionHostTests : IAsyncLifetime
         string? config = null,
         Action<Mcp.EngineSession>? onEngineSession = null,
         bool engineConfig = false,
-        Action<TargetConfig>? onTarget = null
+        Action<TargetConfig>? onTarget = null,
+        Func<E2EConfig, FakeEngine, E2EConfig>? configure = null
     )
     {
         var host = new SessionHost(
@@ -983,7 +1004,8 @@ public sealed class SessionHostTests : IAsyncLifetime
                     }
 
                     onLoad?.Invoke(path);
-                    return E2EConfig.Parse(config ?? FixtureProject.Config(Url, secrets), _dir);
+                    var parsed = E2EConfig.Parse(config ?? FixtureProject.Config(Url, secrets), _dir);
+                    return configure is null ? parsed : configure(parsed, engine);
                 },
                 LoadEngineConfig = session =>
                 {

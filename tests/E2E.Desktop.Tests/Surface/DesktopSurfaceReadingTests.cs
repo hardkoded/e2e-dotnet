@@ -210,7 +210,7 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
             new LaunchOptions { Observe = false }
         );
         var username = (await surface.LocateAsync(TestId("username"), Operation())).FirstOrDefault();
-        Assert.True(username?.States.Hidden);
+        Assert.True(username?.States?.Hidden);
     }
 
     [Fact]

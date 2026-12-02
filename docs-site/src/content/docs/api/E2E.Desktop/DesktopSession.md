@@ -119,7 +119,7 @@ Ends this attempt: the app the attempt launched is quit, and the worker's privat
 
 
 ```csharp
-public Task<IReadOnlyList<SemanticNode>> LocateAsync(LocatorExpression expression, TimeSpan timeout, OperationContext context, CancellationToken cancellationToken)
+public Task<IReadOnlyList<EngineNode>> LocateAsync(LocatorExpression expression, TimeSpan timeout, OperationContext context, CancellationToken cancellationToken)
 ```
 
 
@@ -134,7 +134,7 @@ public Task<IReadOnlyList<SemanticNode>> LocateAsync(LocatorExpression expressio
 | `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
-**Returns:** [Task&lt;IReadOnlyList&lt;SemanticNode&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+**Returns:** [Task&lt;IReadOnlyList&lt;EngineNode&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_Desktop_DesktopSession_LocateAsync_E2E_LocatorExpression_System_TimeSpan_System_Threading_CancellationToken_"></a>
 
@@ -142,7 +142,7 @@ public Task<IReadOnlyList<SemanticNode>> LocateAsync(LocatorExpression expressio
 
 
 ```csharp
-public Task<IReadOnlyList<SemanticNode>> LocateAsync(LocatorExpression expression, TimeSpan timeout, CancellationToken cancellationToken)
+public Task<IReadOnlyList<EngineNode>> LocateAsync(LocatorExpression expression, TimeSpan timeout, CancellationToken cancellationToken)
 ```
 
 
@@ -162,7 +162,7 @@ An engine ends the resolve at this budget, with `OPERATION_TIMEOUT`, and does no
 | `timeout` | [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
-**Returns:** [Task&lt;IReadOnlyList&lt;SemanticNode&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+**Returns:** [Task&lt;IReadOnlyList&lt;EngineNode&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_Desktop_DesktopSession_ObserveAsync_"></a>
 <a id="E2E_Desktop_DesktopSession_ObserveAsync_E2E_Engine_ObserveOptions_System_TimeSpan_System_Threading_CancellationToken_"></a>

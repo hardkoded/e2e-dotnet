@@ -67,7 +67,7 @@ public sealed class ANodeInsideAHiddenFrameTests : IAsyncLifetime
                     Source = inner,
                 });
 
-    private Task<IReadOnlyList<SemanticNode>> LocateAsync(string[] frames, LocatorExpression source) =>
+    private Task<IReadOnlyList<EngineNode>> LocateAsync(string[] frames, LocatorExpression source) =>
         _session.LocateAsync(WithinFrames(frames, source), Timeout, CancellationToken.None);
 
     [Fact]
@@ -76,7 +76,7 @@ public sealed class ANodeInsideAHiddenFrameTests : IAsyncLifetime
         foreach (var frames in new[] { new[] { "#hidden" }, ["#hidden-parent"], ["#outer", "#inner"] })
         {
             var match = Assert.Single(await LocateAsync(frames, Button));
-            Assert.True(match.States.Hidden);
+            Assert.True(match.States?.Hidden);
         }
     }
 
@@ -84,7 +84,7 @@ public sealed class ANodeInsideAHiddenFrameTests : IAsyncLifetime
     public async Task Reads_as_shown_in_a_frame_that_shows_itself_again_under_a_hidden_ancestor()
     {
         var match = Assert.Single(await LocateAsync(["#override"], Button));
-        Assert.False(match.States.Hidden);
+        Assert.False(match.States?.Hidden ?? false);
     }
 
     [Fact]
@@ -115,6 +115,6 @@ public sealed class ANodeInsideAHiddenFrameTests : IAsyncLifetime
         await _page.Locator("#hidden").EvaluateAsync("frame => { frame.style.visibility = 'visible'; }");
 
         var match = Assert.Single(await LocateAsync(["#hidden"], Button));
-        Assert.False(match.States.Hidden);
+        Assert.False(match.States?.Hidden ?? false);
     }
 }

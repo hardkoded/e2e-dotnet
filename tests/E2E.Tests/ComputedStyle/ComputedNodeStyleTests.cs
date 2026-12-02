@@ -171,7 +171,7 @@ public sealed class ComputedNodeStyleTests
         );
 
         var error = await Assert.ThrowsAsync<EngineException>(() =>
-            session.ReadStyleAsync(located, ["color"], Agent, CancellationToken.None)
+            session.ReadStyleAsync(SemanticNode.Of(located), ["color"], Agent, CancellationToken.None)
         );
 
         Assert.Equal(EngineErrorCodes.NodeStale, error.Code);

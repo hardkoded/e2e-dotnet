@@ -451,7 +451,7 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
         );
 
         var stale = await Assert.ThrowsAsync<EngineException>(() =>
-            session.PerformAsync(go, new LocatorAction.Tap(), CancellationToken.None)
+            session.PerformAsync(SemanticNode.Of(go), new LocatorAction.Tap(), CancellationToken.None)
         );
         Assert.Equal("NODE_STALE", stale.Code);
         Assert.True(stale.Retryable);
@@ -487,7 +487,11 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
         )[0];
 
         var committed = await Assert.ThrowsAsync<EngineException>(() =>
-            session.PerformAsync(card, new LocatorAction.DragTo(zone), CancellationToken.None)
+            session.PerformAsync(
+                SemanticNode.Of(card),
+                new LocatorAction.DragTo(SemanticNode.Of(zone)),
+                CancellationToken.None
+            )
         );
         Assert.Equal("ACTION_MAY_HAVE_COMMITTED", committed.Code);
         Assert.False(committed.Retryable);
@@ -543,7 +547,11 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
         )[0];
 
         var refused = await Assert.ThrowsAsync<EngineException>(() =>
-            session.PerformAsync(feed, new LocatorAction.Swipe(ScrollDirection.Down), CancellationToken.None)
+            session.PerformAsync(
+                SemanticNode.Of(feed),
+                new LocatorAction.Swipe(ScrollDirection.Down),
+                CancellationToken.None
+            )
         );
         Assert.Equal("NOT_ACTIONABLE", refused.Code);
     }

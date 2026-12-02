@@ -511,7 +511,7 @@ internal sealed class SessionCatalog
                 continue;
             }
 
-            tools.Add(new(name, ProjectTool(tool)));
+            tools.Add(new(name, ProjectTool(tool, context, screen)));
             project.Add(name);
             if (!tool.Mutates)
             {
@@ -876,16 +876,29 @@ internal sealed class SessionCatalog
     }
 
     /// <summary>A project tool as a catalog tool: the model's input as the tool reads it, and its answer as text.</summary>
-    private static CatalogTool ProjectTool(AgentTool tool) =>
+    private static CatalogTool ProjectTool(AgentTool tool, ISessionContext context, ScreenPresenter screen) =>
         new()
         {
             Description = tool.Description,
             InputSchema = JsonSerializer.SerializeToElement(tool.InputSchema),
             Execute = async (args, token) =>
-                await tool.ExecuteAsync(
+                await tool.RunAsync(
                         args.ValueKind == JsonValueKind.Object
                             ? JsonNode.Parse(args.GetRawText())!.AsObject()
                             : throw new ConfigurationException("INVALID_ARGUMENT", "a project tool takes an object"),
+                        // The tool looks at the screen as the session's own observe does: the whole screen, as text.
+                        new AgentToolContext(
+                            async (_, observeToken) =>
+                                new ExecutorObservation(
+                                    (string)
+                                        (
+                                            await Observe(context, screen)
+                                                .Execute!(JsonSerializer.SerializeToElement(new { }), observeToken)
+                                                .ConfigureAwait(false)
+                                        )!
+                                ),
+                            tool.Mutates
+                        ),
                         token
                     )
                     .ConfigureAwait(false),
@@ -1152,7 +1165,10 @@ internal sealed class SessionCatalog
         IEngineSession engine
     )
     {
-        return (expression, token) => engine.LocateAsync(expression, LineLocateBudget, token);
+        return async (expression, token) =>
+            (await engine.LocateAsync(expression, LineLocateBudget, token).ConfigureAwait(false))
+                .Select(SemanticNode.Of)
+                .ToArray();
     }
 
     private static string? Text(JsonElement args, string name) =>

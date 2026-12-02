@@ -148,7 +148,7 @@ public sealed class DocumentEngine : IEngine
         public IReadOnlyCollection<string> ActionKinds => DocumentEngine.DocumentActionKinds;
 
         /// <summary>Resolves a locator against the document as it is now, over the observation it takes. Upstream's <c>locate</c>. <paramref name="timeout"/> is not used: the document answers at once.</summary>
-        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
+        public async Task<IReadOnlyList<EngineNode>> LocateAsync(
             LocatorExpression expression,
             TimeSpan timeout,
             CancellationToken cancellationToken
@@ -157,7 +157,12 @@ public sealed class DocumentEngine : IEngine
             ArgumentNullException.ThrowIfNull(expression);
             var observation = await ObserveAsync(cancellationToken).ConfigureAwait(false);
             TraceFeed.Show(_screen, observation);
-            return LocatorResolver.Resolve(observation, expression, expression.IncludeHidden);
+            return
+            [
+                .. LocatorResolver
+                    .Resolve(observation, expression, expression.IncludeHidden)
+                    .Select(EngineHandleAdapter.ToNode),
+            ];
         }
 
         public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)

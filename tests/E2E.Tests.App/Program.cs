@@ -13,6 +13,7 @@ using System.Text;
 //   spawn <port>                   starts `serve <port>` as a child, then exits at once
 //   serve-logged <port>            appends `app` to startup.log in the working directory, then serves like `serve`
 //   serve-graceful <port> <file>   serves; on SIGTERM it writes `finished` to the file 50 ms later and exits 0
+//   mcp-services <dir> <port> <logged|slow>  the CLI's e2e mcp server over the code config of services.test.ts (see McpServicesHost)
 //   serve-hold <port>              serves; on SIGTERM it writes `stopping` to the working directory, then writes `stopped` and exits 0 once `release-stop` exists there
 //   serve-receipt <port> <file> <dir>  serves; on SIGTERM it writes {"projectExists":<whether dir exists>} to the file 100 ms later and exits 0
 //   wrap <pidFile> <mode> <arg>... starts `<mode> <arg>...` as a child, writes its pid to the file, and exits 0 on SIGTERM, staying up until then
@@ -69,6 +70,13 @@ switch (args[0])
             int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture),
             args[2],
             hold: true
+        );
+    case "mcp-services":
+        // The e2e mcp server of the stdin-close tests of services.test.ts, over the code config that declares their services (see McpServicesHost).
+        return await McpServicesHost.RunAsync(
+            args[1],
+            int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture),
+            args[3]
         );
     case "serve-hold":
         return await ServeHold(int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture));

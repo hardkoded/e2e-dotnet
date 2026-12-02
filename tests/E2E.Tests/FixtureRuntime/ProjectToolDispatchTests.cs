@@ -692,16 +692,20 @@ public sealed class ProjectToolDispatchTests
             public Task OpenAsync(string url, CancellationToken cancellationToken) =>
                 session.OpenAsync(url, cancellationToken);
 
-            public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
+            public async Task<IReadOnlyList<EngineNode>> LocateAsync(
                 LocatorExpression expression,
                 TimeSpan timeout,
                 CancellationToken cancellationToken
             ) =>
-                E2E.LocatorResolver.Resolve(
-                    await ObserveAsync(cancellationToken),
-                    expression,
-                    expression.IncludeHidden
-                );
+                [
+                    .. E2E
+                        .LocatorResolver.Resolve(
+                            await ObserveAsync(cancellationToken),
+                            expression,
+                            expression.IncludeHidden
+                        )
+                        .Select(EngineHandleAdapter.ToNode),
+                ];
 
             public async Task<Observation> ObserveAsync(CancellationToken cancellationToken)
             {

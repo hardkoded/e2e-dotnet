@@ -162,7 +162,7 @@ public sealed partial class DeviceSession
     /// Resolves a locator against a fresh snapshot of the screen and binds only the matches, so the observation's ids stay valid.
     /// Upstream's <c>locate</c>.
     /// </summary>
-    public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
+    public async Task<IReadOnlyList<EngineNode>> LocateAsync(
         LocatorExpression expression,
         TimeSpan timeout,
         CancellationToken cancellationToken
@@ -192,7 +192,7 @@ public sealed partial class DeviceSession
             }
         }
 
-        return matches.Select(entry => entry.Node).ToList();
+        return [.. matches.Select(entry => EngineHandleAdapter.ToNode(entry.Node))];
     }
 
     /// <summary>

@@ -163,7 +163,7 @@ public static class EngineHandleAdapter
     }
 
     /// <summary>Maps a tree an engine built as <see cref="SemanticNode"/>s, every ref kept as the engine minted it.</summary>
-    internal static EngineNode ToNode(SemanticNode node) => ToNode(node, found => found.Ref);
+    internal static EngineNode ToNode(SemanticNode node) => SemanticNode.Pair(ToNode(node, found => found.Ref), node);
 
     /// <summary>Maps one node: states become nullable flags, the ref is minted from the engine's.</summary>
     internal static EngineNode ToNode(SemanticNode node, Func<SemanticNode, string> keep)
@@ -321,7 +321,7 @@ public static class EngineHandleAdapter
                 .ConfigureAwait(false);
 
             var generation = NextGeneration();
-            return [.. matches.Select(node => ToNode(node, found => KeepLocated(generation, found)))];
+            return [.. matches.Select(node => ToNode(SemanticNode.Of(node), found => KeepLocated(generation, found)))];
         }
 
         internal Task PerformAsync(NodeRef reference, LocatorAction action, OperationContext operation)
