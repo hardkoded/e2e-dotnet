@@ -429,6 +429,70 @@ public sealed class WithACiWorkflowTests : CliInitTestBase
     }
 
     [Fact]
+    // Partial: the scaffold writes one target, so the config with both comes from an existing one; the Electron half is not ported.
+    public async Task Partial_Leaves_a_macOS_target_out_of_the_pipeline_and_says_so_and_writes_none_for_the_desktop_engine_alone()
+    {
+        await File.WriteAllTextAsync(Path_(ProjectFile()), EngineProject);
+        await File.WriteAllTextAsync(
+            Path_("e2e.config.json"),
+            """{ "targets": [{ "platform": "web" }, { "platform": "macos" }] }"""
+        );
+        Assert.Equal("github-actions", (await RunInitAsync(new InitOptions { Yes = true, Ci = "github-actions" })).Ci);
+        var workflow = Read(Workflow);
+        Assert.Contains("E2E_TARGET: web\n", workflow, StringComparison.Ordinal);
+        Assert.DoesNotContain("macos", workflow, StringComparison.Ordinal);
+        Assert.Contains(
+            "No CI job runs macos: a macOS app needs a Mac runner whose CI agent has the Accessibility permission; see "
+                + DocsUrl.Root
+                + "/get-started/macos",
+            Output,
+            StringComparison.Ordinal
+        );
+
+        var alone = Path_("alone");
+        var outcome = await RunInitAsync(
+            new InitOptions
+            {
+                Yes = true,
+                Engines = ["desktop"],
+                Ci = "github-actions",
+            },
+            alone
+        );
+        Assert.Equal(0, outcome.ExitCode);
+        Assert.Null(outcome.Ci);
+        Assert.False(Directory.Exists(Path.Combine(alone, ".github")));
+        Assert.Contains(
+            "public async Task Calculator_opens()",
+            File.ReadAllText(Path.Combine(alone, "ExampleTests.cs")),
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "Ignoring --ci: init writes a pipeline for web, iOS, and Android targets, and the project has none",
+            Output,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    // Partial: the port reads its JSON config without running it, so the config that fails is one that is not JSON.
+    public async Task Partial_Writes_no_pipeline_when_an_existing_web_and_desktop_config_does_not_read_rather_than_run_that_target_in_the_web_job()
+    {
+        await File.WriteAllTextAsync(
+            Path_(ProjectFile()),
+            EngineProject.Replace(
+                "<PackageReference Include=\"E2E.NUnit\" Version=\"*\" />",
+                "<PackageReference Include=\"E2E.NUnit\" Version=\"*\" /><PackageReference Include=\"E2E.Desktop.NUnit\" Version=\"*\" />",
+                StringComparison.Ordinal
+            )
+        );
+        await File.WriteAllTextAsync(Path_("e2e.config.json"), "{ not json");
+        await RunInitAsync(new InitOptions { Yes = true, Ci = "github-actions" });
+        Assert.False(Exists(Workflow));
+        Assert.Contains("No pipeline:", Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Warns_that_a_model_served_on_this_machine_is_out_of_the_runners_reach()
     {
         await RunInitAsync(

@@ -166,6 +166,20 @@ internal static partial class Ci
     /// <summary>Phone platforms run in their own job, on a runner with a simulator or an emulator.</summary>
     private static readonly string[] Phones = ["ios", "android"];
 
+    /// <summary>
+    /// Platforms init writes no job for, each with what running it takes and the docs path that says how (upstream's
+    /// <c>NO_JOB</c>): a macOS app needs a Mac whose CI agent holds the Accessibility permission. Upstream's Electron row is not
+    /// here, since the port has no Electron engine.
+    /// </summary>
+    private static readonly (string Platform, string Needs, string Docs)[] NoJob =
+    [
+        (
+            "macos",
+            "a macOS app needs a Mac runner whose CI agent has the Accessibility permission",
+            "/get-started/macos#prerequisites"
+        ),
+    ];
+
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromSeconds(1);
 
     /// <summary>The SDK version a pipeline sets up when the project names none.</summary>
@@ -330,6 +344,24 @@ internal static partial class Ci
         return null;
     }
 
+    /// <summary>Whether some job of the pipeline runs a target on this platform (upstream's <c>hasJob</c>).</summary>
+    internal static bool HasJob(string platform) => !NoJob.Any(entry => entry.Platform == platform);
+
+    /// <summary>One line per platform the pipeline leaves out: its targets, what running them takes, and the docs page (upstream's <c>withoutJobNotices</c>).</summary>
+    internal static IReadOnlyList<string> WithoutJobNotices(IReadOnlyList<CiTarget> targets) =>
+        [
+            .. NoJob.SelectMany(entry =>
+            {
+                List<string> names =
+                [
+                    .. targets.Where(target => target.Platform == entry.Platform).Select(target => target.Name),
+                ];
+                return names.Count == 0
+                    ? Array.Empty<string>()
+                    : [$"No CI job runs {string.Join(", ", names)}: {entry.Needs}; see {DocsUrl.Root}{entry.Docs}"];
+            }),
+        ];
+
     /// <summary>The names of a command's job and the settings the CI pipelines need, read from a config.</summary>
     internal static IReadOnlyList<CiTarget> ConfigTargets(JsonObject config)
     {
@@ -357,7 +389,7 @@ internal static partial class Ci
 
     /// <summary>
     /// The jobs for a config's targets (upstream's <c>ciJobs</c>). iOS and Android targets get a job each; the rest, web
-    /// and HTTP-only alike, run in the web job, which names them only when the config has phone targets too.
+    /// and HTTP-only alike, run in the web job, which names them only when the config has targets it does not run: a phone's, or one no job can run (<see cref="HasJob"/>).
     /// </summary>
     internal static CiJobs GetCiJobs(IReadOnlyList<CiTarget> targets, IosBuild ios, AndroidBuild android)
     {
@@ -365,9 +397,12 @@ internal static partial class Ci
             [.. targets.Where(target => target.Platform == platform).Select(target => target.Name)];
         List<string> others =
         [
-            .. targets.Where(target => !Phones.Contains(target.Platform)).Select(target => target.Name),
+            .. targets
+                .Where(target => !Phones.Contains(target.Platform) && HasJob(target.Platform))
+                .Select(target => target.Name),
         ];
-        var phones = targets.Any(target => Phones.Contains(target.Platform));
+        // The web job names its targets when the config has targets it does not run: a phone's, or one no job can run.
+        var phones = others.Count < targets.Count;
         var (iosTargets, androidTargets) = (Named("ios"), Named("android"));
         return new CiJobs(
             others.Count == 0 ? null : new CiWebJob(phones ? others : null),

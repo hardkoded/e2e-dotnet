@@ -79,10 +79,14 @@ public sealed class SnapshotTests
     [Fact]
     public void Reads_a_disclosure_triangle_by_its_value_and_no_menu_item_as_selected()
     {
-        Assert.True(Snapshot.Expanded("disclosure", null, 1));
-        Assert.False(Snapshot.Expanded("disclosure", null, 0));
-        Assert.False(Snapshot.Expanded("checkbox", null, 1));
-        Assert.True(Snapshot.Expanded("treeitem", true, null));
+        Assert.True(Snapshot.Expanded("disclosure", null, null, 1));
+        Assert.False(Snapshot.Expanded("disclosure", null, null, 0));
+        Assert.False(Snapshot.Expanded("checkbox", null, null, 1));
+        Assert.True(Snapshot.Expanded("treeitem", true, null, null));
+        // An outline row has no AXExpanded and says it shows its children as AXDisclosing.
+        Assert.True(Snapshot.Expanded("treeitem", null, true, null));
+        Assert.False(Snapshot.Expanded("treeitem", null, false, null));
+        Assert.False(Snapshot.Expanded("treeitem", false, true, null));
         Assert.False(Snapshot.Selected("menuitem", true, null));
         Assert.True(Snapshot.Selected("row", true, null));
 

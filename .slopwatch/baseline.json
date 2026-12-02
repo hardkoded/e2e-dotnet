@@ -3893,7 +3893,7 @@
       "baselinedAt": "2026-11-27T20:29:22.2490749+00:00"
     },
     {
-      "hash": "994aef971111a073",
+      "hash": "908d0120f5970284",
       "ruleId": "SW003",
       "filePath": "src/E2E.Desktop/LaunchOwnership.cs",
       "lineNumber": 78,

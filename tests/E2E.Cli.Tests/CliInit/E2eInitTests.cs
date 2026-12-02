@@ -567,7 +567,52 @@ public sealed partial class E2eInitTests : CliInitTestBase
         var target = Engines.GetEnginePresets(darwin).First(preset => preset.Id == "mobile").Target();
         Assert.Equal(platform, (string?)target["platform"]);
         Assert.Equal(app, (string?)target["app"]!["bundleId"]);
-        Assert.Equal(["web", "mobile"], Engines.GetEnginePresets(darwin).Select(preset => preset.Id));
+        Assert.Equal(["web", "mobile", "desktop"], Engines.GetEnginePresets(darwin).Select(preset => preset.Id));
+        Assert.Equal(
+            [("Web", "Playwright"), ("Mobile (iOS/Android)", "agent-device"), ("Desktop (macOS)", "native app")],
+            Engines.GetEnginePresets(darwin).Select(preset => (preset.Label, preset.Hint))
+        );
+    }
+
+    [Fact]
+    // Partial: one target per config, so the web and desktop engines are chosen in two runs, not both in one.
+    public async Task Partial_Says_a_desktop_target_does_not_run_off_macOS_and_says_nothing_on_a_Mac()
+    {
+        var linux = Path_("linux");
+        Assert.Equal(
+            0,
+            (
+                await RunInitAsync(
+                    new InitOptions
+                    {
+                        Yes = true,
+                        Engines = ["desktop"],
+                        Darwin = false,
+                    },
+                    linux
+                )
+            ).ExitCode
+        );
+        Assert.Contains(
+            "Desktop (macOS) does not run on this operating system: pick the other targets here with --target",
+            Output,
+            StringComparison.Ordinal
+        );
+        Assert.Equal(
+            "com.apple.calculator",
+            (string?)Json("linux/e2e.config.json")["targets"]![0]!["app"]!["bundleId"]
+        );
+
+        await RunInitAsync(
+            new InitOptions
+            {
+                Yes = true,
+                Engines = ["desktop"],
+                Darwin = true,
+            },
+            Path_("mac")
+        );
+        Assert.Single(Regex.Matches(Output, "does not run on this operating system"));
     }
 
     [Fact]
@@ -975,6 +1020,7 @@ public sealed partial class E2eInitTests : CliInitTestBase
     [InlineData("none", false)]
     [InlineData("web", true)]
     [InlineData("mobile", true)]
+    [InlineData("desktop", true)]
     // Partial: the packages are PackageReference items and the config is JSON; a request to the app stands for upstream's fetch example.
     public async Task Partial_Matches_imports_and_dependencies_to_engine_ai(string engine, bool ai)
     {
@@ -983,13 +1029,16 @@ public sealed partial class E2eInitTests : CliInitTestBase
         Prompts.NextConfirm(true, false);
         await RunInitAsync(new InitOptions());
         var device = engine == "mobile";
+        var desktop = engine == "desktop";
         var range = Versions.DependencyRange(Versions.RunnerVersion);
         Assert.Equal(
             [
                 "Microsoft.NET.Test.Sdk",
                 "NUnit",
                 "NUnit3TestAdapter",
-                .. device ? new[] { "E2E.Mobile.NUnit" } : ["E2E", "E2E.NUnit"],
+                .. device ? new[] { "E2E.Mobile.NUnit" }
+                : desktop ? ["E2E.Desktop.NUnit"]
+                : ["E2E", "E2E.NUnit"],
             ],
             XDocument
                 .Parse(Read(ProjectFile()))
@@ -1014,6 +1063,21 @@ public sealed partial class E2eInitTests : CliInitTestBase
         Assert.Empty(Prompts.TextCalls);
         Assert.Equal(engine == "web", Read("ExampleTests.cs").Contains("E2ETest", StringComparison.Ordinal));
         Assert.Equal(device, Read("ExampleTests.cs").Contains("MobileAppTest", StringComparison.Ordinal));
+        Assert.Equal(desktop, Read("ExampleTests.cs").Contains("DesktopTest", StringComparison.Ordinal));
+        Assert.Equal(
+            desktop,
+            Json("e2e.config.json")["targets"]?[0]?["app"]?["bundleId"]?.GetValue<string>() == "com.apple.calculator"
+        );
+        // A digit key reads the same in every system language, where a named key such as All Clear is translated.
+        Assert.Equal(
+            desktop,
+            Read("ExampleTests.cs").Contains("Screen.GetByRole(\"button\", \"7\")", StringComparison.Ordinal)
+        );
+        Assert.Equal(
+            desktop,
+            Read("ExampleTests.cs")
+                .Contains("// public async Task The_agent_adds_two_numbers()", StringComparison.Ordinal)
+        );
         Assert.Equal(engine == "none", Read("ExampleTests.cs").Contains("HttpClient", StringComparison.Ordinal));
         Assert.Contains("Next: dotnet test", Output, StringComparison.Ordinal);
     }
@@ -1257,6 +1321,7 @@ public sealed partial class E2eInitTests : CliInitTestBase
     [Theory]
     [InlineData("web", "E2E.TUnit")]
     [InlineData("mobile", "E2E.Mobile.TUnit")]
+    [InlineData("desktop", "E2E.Desktop.TUnit")]
     // .NET-only: each engine of the TUnit preset takes the adapter package of its own.
     public async Task Scaffolds_the_adapter_of_the_engine_for_TUnit(string engine, string adapter)
     {

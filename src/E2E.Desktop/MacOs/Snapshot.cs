@@ -61,6 +61,7 @@ internal static class Snapshot
         "AXVerticalScrollBar",
         "AXHorizontalScrollBar",
         "AXHeadingLevel",
+        "AXDisclosing",
     ];
 
     /// <summary>What a snapshot is asked for.</summary>
@@ -90,6 +91,8 @@ internal static class Snapshot
         public bool? Selected { get; init; }
 
         public bool? Expanded { get; init; }
+
+        public bool? Disclosing { get; init; }
 
         public Rect? Bounds { get; init; }
 
@@ -142,6 +145,7 @@ internal static class Snapshot
                 Focused = values[7]?.Boolean,
                 Selected = values[8]?.Boolean,
                 Expanded = values[9]?.Boolean,
+                Disclosing = values[18]?.Boolean,
                 Bounds = bounds,
                 Placeholder = Label(values[12]?.Text),
                 Help = Label(values[13]?.Text),
@@ -213,9 +217,9 @@ internal static class Snapshot
     /// <summary>Roles that float above their window: an open menu and a popover.</summary>
     private static bool Floats(string role) => role is "menu" or "popover";
 
-    /// <summary>Whether a node shows as expanded. A disclosure triangle shows its state as its value, and has no <c>AXExpanded</c>.</summary>
-    internal static bool Expanded(string role, bool? expanded, byte? toggle) =>
-        expanded == true || (role == "disclosure" && toggle == 1);
+    /// <summary>Whether a node shows as expanded. A disclosure triangle shows its state as its value, and an outline row says whether its children show as <c>AXDisclosing</c>; neither has <c>AXExpanded</c>, which wins when an element has both.</summary>
+    internal static bool Expanded(string role, bool? expanded, bool? disclosing, byte? toggle) =>
+        (expanded ?? disclosing) == true || (role == "disclosure" && toggle == 1);
 
     /// <summary>Whether a node shows as selected. A menu reports its highlighted item as selected: that is where the pointer is, not a choice.</summary>
     internal static bool Selected(string role, bool? selected, byte? toggle) =>
@@ -911,7 +915,7 @@ internal static class Snapshot
             }
 
             var toggle = ParseToggle(read.Value);
-            if (Expanded(role, read.Expanded, toggle))
+            if (Expanded(role, read.Expanded, read.Disclosing, toggle))
             {
                 states.Add("expanded");
             }

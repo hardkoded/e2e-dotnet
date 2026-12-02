@@ -93,6 +93,9 @@ internal sealed record InitOptions
 
     /// <summary>Test seam (.NET-only): the platform whose quoting <c>cd</c> uses, in place of this machine's.</summary>
     public bool? Windows { get; init; }
+
+    /// <summary>.NET-only test seam: whether the host is macOS, which the iOS default and the desktop engine's warning depend on.</summary>
+    public bool? Darwin { get; init; }
 }
 
 /// <summary>How init ended, with its exit code and what was chosen (upstream's <c>InitRunOutcome</c> without <c>ready</c>).</summary>
@@ -385,7 +388,7 @@ internal static partial class Init
 
         if (!existingConfig)
         {
-            var presets = Engines.GetEnginePresets();
+            var presets = Engines.GetEnginePresets(options.Darwin);
             var selected = options.Engines
                 ?? (
                     options.Yes
@@ -410,6 +413,16 @@ internal static partial class Init
 
             // Preset order, whatever order they were toggled or typed in, so the config reads the same each time.
             engines = [.. presets.Select(preset => preset.Id).Where(selected.Contains)];
+            foreach (var preset in presets.Where(preset => engines.Contains(preset.Id)))
+            {
+                if (preset.Host == "darwin" && !(options.Darwin ?? OperatingSystem.IsMacOS()))
+                {
+                    log.Warn(
+                        preset.Label
+                            + " does not run on this operating system: pick the other targets here with --target"
+                    );
+                }
+            }
 
             // The gateway is a visible choice, not a runner default: the config names its provider.
             var gateway = options.Gateway
@@ -611,13 +624,15 @@ internal static partial class Init
             );
         }
 
-        // A new config's engines are the ones just chosen; an existing config's are the ones its project references.
+        // A new config's engines are the ones just chosen; an existing config's are the ones its project references. Only engines a
+        // pipeline has a job for: init writes none for a macOS target, which needs a Mac with the Accessibility permission.
         var engineInstalled = existingConfig
             ? declared.Any(name =>
                 name.StartsWith("E2E", StringComparison.OrdinalIgnoreCase)
                 && !name.Equals("E2E.Cli", StringComparison.OrdinalIgnoreCase)
+                && !name.StartsWith("E2E.Desktop", StringComparison.OrdinalIgnoreCase)
             )
-            : engines.Count > 0;
+            : engines.Any(id => Ci.HasJob(Engines.GetEnginePreset(id).Platform));
 
         // Asked once: a later run finds e2e already running in some service's pipeline and leaves the question out.
         var setUp = Ci.Services.Any(service => service.Locate(repositoryRoot).Existing);
@@ -983,7 +998,10 @@ internal static partial class Init
         }
         else if (
             declared.Contains("E2E", StringComparer.OrdinalIgnoreCase)
-            && !declared.Any(name => name.StartsWith("E2E.Mobile", StringComparison.OrdinalIgnoreCase))
+            && !declared.Any(name =>
+                name.StartsWith("E2E.Mobile", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("E2E.Desktop", StringComparison.OrdinalIgnoreCase)
+            )
         )
         {
             log.Warn(
@@ -1001,6 +1019,11 @@ internal static partial class Init
                     + " reads"
             );
             return;
+        }
+
+        foreach (var notice in Ci.WithoutJobNotices(ciTargets))
+        {
+            log.Warn(notice);
         }
 
         if (!jobs.Any)

@@ -21,6 +21,8 @@ internal sealed record EngineExample(string Namespace, string BaseClass, string 
 /// <param name="Example">The example test for a test framework.</param>
 /// <param name="AiExample">The commented agent example that follows <paramref name="Example"/>, indented as a class member.</param>
 /// <param name="NeedsAppUrl">Whether the engine drives a URL.</param>
+/// <param name="Platform">The platform the target drives, which is also its name in the config, for the CI job that runs it.</param>
+/// <param name="Host">The only host OS the engine runs on, as <c>darwin</c>; any host when null.</param>
 internal sealed record EnginePreset(
     string Id,
     string Label,
@@ -29,7 +31,9 @@ internal sealed record EnginePreset(
     Func<FrameworkPreset, IReadOnlyList<string>> Dependencies,
     Func<FrameworkPreset, EngineExample> Example,
     Func<FrameworkPreset, string> AiExample,
-    bool NeedsAppUrl
+    bool NeedsAppUrl,
+    string Platform,
+    string? Host = null
 );
 
 /// <summary>Upstream's <c>cli/init/engines.ts</c>: CLI scaffold presets, with a `targets` entry in place of generated source.</summary>
@@ -80,7 +84,8 @@ internal static class Engines
                             //     await Agent.AssertAsync("one question about the screen");
                             // }
                         """,
-                true
+                true,
+                "web"
             ),
             new EnginePreset(
                 "mobile",
@@ -130,7 +135,49 @@ internal static class Engines
                                 //     await Expect.That(Device.Locator("id=com.android.settings:id/collapsing_toolbar")).ToHaveTextAsync("Network & internet");
                                 // }
                             """,
-                false
+                false,
+                ios ? "ios" : "android"
+            ),
+            new EnginePreset(
+                "desktop",
+                "Desktop (macOS)",
+                "native app",
+                () =>
+                    new JsonObject
+                    {
+                        ["name"] = "macos",
+                        ["platform"] = "macos",
+                        // Replace com.apple.calculator with your app's bundle id, or set appPath to a built .app.
+                        ["app"] = new JsonObject { ["bundleId"] = "com.apple.calculator" },
+                    },
+                framework => ["E2E.Desktop." + framework.AdapterSuffix],
+                framework => new EngineExample(
+                    "E2E.Desktop." + framework.AdapterSuffix,
+                    "DesktopTest",
+                    $$"""
+                        [{{framework.TestAttribute}}]
+                        public async Task Calculator_opens()
+                        {
+                            await App.OpenAsync();
+                            await Expect.That(Screen.GetByRole("button", "7")).ToBeVisibleAsync();
+                        }
+                    """
+                ),
+                framework =>
+                    $$"""
+
+                            // With the model key in the environment, uncomment:
+                            // [{{framework.TestAttribute}}]
+                            // public async Task The_agent_adds_two_numbers()
+                            // {
+                            //     await App.OpenAsync();
+                            //     await Agent.ActAsync("add 2 and 3");
+                            //     await Agent.AssertAsync("the display shows 5");
+                            // }
+                        """,
+                false,
+                "macos",
+                "darwin"
             ),
         ];
     }
