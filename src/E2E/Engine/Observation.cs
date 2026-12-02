@@ -175,6 +175,13 @@ public sealed class SemanticNode
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<EngineNode, SemanticNode> Converted =
         new();
 
+    /// <summary>Records that <paramref name="engine"/> was built from <paramref name="node"/>, so the node an engine keeps state on (by instance) is the one the session reads back.</summary>
+    internal static EngineNode Pair(EngineNode engine, SemanticNode node)
+    {
+        Converted.AddOrUpdate(engine, node);
+        return engine;
+    }
+
     /// <summary>The same conversion with the children already converted, so a tree converts each node once.</summary>
     internal static SemanticNode Of(EngineNode node, IReadOnlyList<SemanticNode> children)
     {

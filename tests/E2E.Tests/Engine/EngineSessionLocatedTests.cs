@@ -65,7 +65,10 @@ public sealed class EngineSessionLocatedTests
         Assert.Equal(2100, located.Count);
         foreach (var node in located)
         {
-            Assert.Same(node, await session.ReadAsync(SemanticNode.Of(node), OperationContext.Test, default));
+            Assert.Same(
+                SemanticNode.Of(node),
+                await session.ReadAsync(SemanticNode.Of(node), OperationContext.Test, default)
+            );
         }
 
         nodes = Enumerable.Range(0, 10).Select(i => Node($"b{i}", $"Row {i}")).ToArray();
