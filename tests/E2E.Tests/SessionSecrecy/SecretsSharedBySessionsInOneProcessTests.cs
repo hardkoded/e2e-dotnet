@@ -100,7 +100,7 @@ public sealed class SecretsSharedBySessionsInOneProcessTests : IDisposable
             Assert.Empty(ledger.Entries());
             Assert.Empty(Secrecy.CarriedSecrets(ledger, new List<(string Name, string Value)>()));
             // A download of either session may hold the value, so it is rewritten.
-            Assert.True(Secrecy.RedactsDownloads(ledger.Redactor));
+            Assert.True(ledger.Redactor.HasAppSecrets);
         }
 
         Assert.Equal("label <secret:invite>", Secrecy.RedactForSession(null, new List<Secret>(), $"label {value}"));

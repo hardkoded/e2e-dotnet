@@ -501,12 +501,11 @@ internal static class Secrecy
     }
 
     /// <summary>
-    /// Whether a text-like download of the session is rewritten through its ledger before it is kept: whenever the ledger holds a
-    /// value, filled or not. A value reaches the app in ways the runner never sees (a URL or a <c>fill</c> the test spelled it into, the
-    /// app's own config), so downloads are redacted like every report and observation, not only after a fill. Upstream's
-    /// <c>redactsDownloads</c>; the port has no <c>SessionSecrecy</c>, so it takes the ledger alone.
+    /// Whether the ledger knows any value worth looking for in a text download. App secrets may come from a session beside this one. A
+    /// provider key can reach the app through <c>inheritEnv</c> and matches only whole. Upstream's <c>redactsDownloads</c>; the port has
+    /// no <c>SessionSecrecy</c>, so it takes the ledger alone.
     /// </summary>
-    public static bool RedactsDownloads(Redactor ledger) => !ledger.IsEmpty;
+    public static bool RedactsDownloads(Redactor ledger) => ledger.RedactsAnything;
 
     /// <summary>
     /// The plaintext of one secret an engine option carries, a provider's value computed fresh. The value joins <paramref name="ledger"/>
