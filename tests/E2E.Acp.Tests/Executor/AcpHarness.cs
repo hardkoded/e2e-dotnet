@@ -248,7 +248,8 @@ internal static class AcpHarness
         string? projectRoot = null,
         IReadOnlyDictionary<string, AgentOptions>? agents = null,
         IEngine? engine = null,
-        string baseUrl = "https://todos.test"
+        string baseUrl = "https://todos.test",
+        ResolvedConfig? config = null
     )
     {
         var session = await E2ESession.StartAsync(
@@ -264,6 +265,7 @@ internal static class AcpHarness
                 TestTimeout = TimeSpan.FromSeconds(120),
                 ProjectRoot = projectRoot ?? Path.GetTempPath(),
                 Debug = debug,
+                Config = config,
             }
         );
         await session.App.OpenAsync("/");

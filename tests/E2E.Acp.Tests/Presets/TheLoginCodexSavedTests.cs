@@ -5,6 +5,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using E2E.Acp.Tests.Executor;
+using E2E.Engine;
 using static E2E.Acp.Tests.Executor.AcpHarness;
 
 namespace E2E.Acp.Tests.Presets;
@@ -62,6 +63,27 @@ public sealed class TheLoginCodexSavedTests : PresetsTestBase
         CodexWith(Login(new { OPENAI_API_KEY = key }), home => new() { ["CODEX_HOME"] = home });
 
         Assert.Equal("<secret:codex.api-key>", ProviderKeys.RedactSecrets(key));
+    }
+
+    [Fact]
+    public async Task Is_redacted_from_the_first_start_that_fails_quoting_it_before_the_line_is_cut()
+    {
+        // The last 2,000 characters of the line start inside the token: its last 30 characters are kept unless it was redacted first.
+        var token = $"access-token-{string.Concat(Enumerable.Repeat("4f9e2a7c", 6))}";
+        var (executor, log) = CodexWith(Login(new { tokens = new { access_token = token } }), home =>
+            new()
+            {
+                ["CODEX_HOME"] = home,
+                ["ACP_STARTUP_STDERR"] = $"fatal: {token} rejected{new string('y', 1961)}\n",
+            }
+        );
+
+        var failure = await StepFailureAsync(executor, log);
+
+        Assert.Contains("the agent exited (code 3)", failure, StringComparison.Ordinal);
+        Assert.Contains("<secret:codex.access-token> rejected", failure, StringComparison.Ordinal);
+        Assert.DoesNotContain(token[^16..], failure, StringComparison.Ordinal);
+        Assert.DoesNotContain("4f9e2a7c4f9e2a7c", failure, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -217,6 +239,41 @@ public sealed class TheLoginCodexSavedTests : PresetsTestBase
         await RunStepAsync(second.Executor, new ScriptedAgent(second.Executor, second.Log));
 
         Assert.Equal($"<secret:codex.api-key> {over}", ProviderKeys.RedactSecrets($"{fits} {over}"));
+    }
+
+    [Fact]
+    public async Task Is_read_again_before_each_step_and_once_the_turn_is_over_since_Codex_renews_it()
+    {
+        const string before = "sk-saved-before-step-two-7e1b4c9a2f";
+        const string during = "sk-saved-during-the-turn-0d5a8f3c6b";
+        var directory = Project("@agentclientprotocol/codex-acp");
+        var home = Path.Combine(directory, ".codex");
+        Directory.CreateDirectory(home);
+        var log = Path.Combine(directory, "agent.jsonl");
+        var variables = new Dictionary<string, string>
+        {
+            ["ACP_SCRIPT"] = JsonSerializer.Serialize(new[] { Pass, Pass }),
+            ["ACP_LOG"] = log,
+            ["CODEX_PATH"] = CodexStub(directory),
+            ["CODEX_HOME"] = home,
+        };
+        var executor = InProject(directory, () => AcpExecutor.Codex(new AcpAgentOptions { Env = variables }));
+        var world = new TodoPage().World();
+        var engine = new HookedEngine(new DocumentEngine(world));
+        await using var session = await StartAsync(executor, world, engine: engine);
+        await session.Agent.ActAsync("add a todo");
+        File.WriteAllText(Path.Combine(home, "auth.json"), Login(new { OPENAI_API_KEY = before }));
+        // The screen is read after the step has started and before its turn ends: a login saved then is one the turn renewed.
+        engine.After = engine.Observations;
+        engine.OnObserve = () =>
+        {
+            Assert.Equal("<secret:codex.api-key>", ProviderKeys.RedactSecrets(before));
+            File.WriteAllText(Path.Combine(home, "auth.json"), Login(new { OPENAI_API_KEY = during }));
+        };
+
+        await session.Agent.ActAsync("add a todo");
+
+        Assert.Equal("<secret:codex.api-key>", ProviderKeys.RedactSecrets(during));
     }
 
     /// <summary>A Codex home holding <paramref name="auth"/>, and a Codex executor on the scripted agent whose config names <paramref name="env"/>.</summary>
