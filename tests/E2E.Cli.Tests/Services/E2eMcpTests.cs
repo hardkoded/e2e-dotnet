@@ -14,8 +14,8 @@ namespace E2E.Cli.Tests.Services;
 
 /// <summary>
 /// Upstream's <c>describe('e2e mcp')</c> in <c>services.test.ts</c>, on the in-process session host. The port has no <c>run_code</c> tool, so
-/// the test that reads a service through it is partial and the test that runs a test through <c>open_session</c> is <c>E2E.NUnit.Tests.Services.E2eMcpTests</c> (xunit cannot run an NUnit test); the three
-/// held-app tests (<c>Partial_</c> or not) run on the host, not on a child process on stdio (follow-up #2508); the two stdin-close
+/// the test that reads a service through it is partial and the test that runs a test through <c>open_session</c> is <c>E2E.NUnit.Tests.Services.E2eMcpTests</c> (xunit cannot run an NUnit test); the first held-app
+/// test runs on the host, the other two and the two stdin-close
 /// tests run <c>E2E.Tests.App mcp-services</c>, the CLI's own server over a code config (the config file cannot hold a service).
 /// </summary>
 public sealed partial class E2eMcpTests : IAsyncLifetime
@@ -174,37 +174,27 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
         }
     }
 
-    /// <summary>
-    /// Partial: upstream's test runs <c>e2e mcp</c> as a child process and closes its stdin; this closes the in-process host, which is
-    /// what a closed stdin does to it (<c>CloseAllAsync</c>; follow-up #2508).
-    /// </summary>
     [Fact]
-    public async Task Partial_Stops_a_cancelled_app_start_before_releasing_its_services_on_server_shutdown()
+    public async Task Stops_a_cancelled_app_start_before_releasing_its_services_on_server_shutdown()
     {
         var port = FreePort();
-        var host = Host(port, held: true, ready: false);
-        var opening = host.OpenAsync(new Mcp.OpenSessionOptions { Target = "fake" });
-        Task<string?>? closing = null;
+        File.WriteAllText(Path.Combine(_dir, "e2e.config.json"), "{}");
+        using var server = RawServer.Start(_dir, ServicesHost(port, "held-unready"), readStdout: true);
+        await server.InitializeAsync();
         try
         {
+            await SendOpenSessionAsync(server, 2, "fake");
             await WaitForAsync(() => IsServing(port));
-            closing = host.CloseAllAsync("server shutdown");
+            server.CloseStdin();
             await WaitForAsync(() => EventLines().Contains("app stopping"));
         }
         finally
         {
             Release();
-            if (closing is not null)
-            {
-                await closing.WaitAsync(Patience);
-            }
-
-            await Task.WhenAny(opening).WaitAsync(Patience);
+            server.CloseStdin();
         }
 
-        var shutdown = await Assert.ThrowsAsync<E2EException>(() => opening);
-        Assert.Equal(EngineErrorCodes.Cancelled, shutdown.Code);
-
+        Assert.True(await server.ExitWithinAsync(TimeSpan.FromSeconds(30)) == 0, server.Stderr);
         Assert.Equal(
             [
                 "start alpha",
@@ -220,41 +210,70 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
         );
     }
 
-    /// <summary>
-    /// Partial: upstream's test sends <c>notifications/cancelled</c> to <c>e2e mcp</c> as a child process; this cancels the token of
-    /// <c>OpenAsync</c>, which is what the server passes down for that notification (follow-up #2508).
-    /// </summary>
     [Fact]
-    public async Task Partial_Frees_the_slot_when_a_queued_reopen_of_a_stopping_target_is_cancelled()
+    public async Task Frees_the_slot_when_a_queued_reopen_of_a_stopping_target_is_cancelled()
     {
         var port = FreePort();
-        var host = Host(port, held: true);
-        var slow = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "fake" }));
-        var closing = host.CloseAsync("done", slow);
+        File.WriteAllText(Path.Combine(_dir, "e2e.config.json"), "{}");
+        using var server = RawServer.Start(_dir, ServicesHost(port, "held"), readStdout: true);
+        await server.InitializeAsync();
         try
         {
-            await WaitForAsync(() => EventLines().Contains("app stopping"));
-            using var cancel = new CancellationTokenSource();
-            var queued = host.OpenAsync(new Mcp.OpenSessionOptions { Target = "fake" }, cancel.Token);
-            await WaitForAsync(() => EventLines().Count(line => line == "env") == 2);
-            await Task.Delay(100);
-            await cancel.CancelAsync();
-            var cancelled = await Assert.ThrowsAsync<E2EException>(() => queued);
-            Assert.Equal(EngineErrorCodes.Cancelled, cancelled.Code);
-            var other = SessionId(
-                await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "independent" }).WaitAsync(Patience)
-            );
-            Assert.NotEmpty(other);
-            Assert.DoesNotContain("app stop", EventLines());
-            Assert.DoesNotContain("stop alpha", EventLines());
-            await host.CloseAsync("done", other);
+            await SendOpenSessionAsync(server, 2, "fake");
+            var slow = SessionId(RawServer.ResultText(await server.ResponseAsync(2)));
+            await server.SendAsync(CallTool(3, "close_session", new { session = slow }));
+            try
+            {
+                await WaitForAsync(() => EventLines().Contains("app stopping"));
+                await SendOpenSessionAsync(server, 4, "fake");
+                await WaitForAsync(() => EventLines().Count(line => line == "env") == 2);
+                await Task.Delay(100);
+                await server.SendAsync(
+                    new
+                    {
+                        jsonrpc = "2.0",
+                        method = "notifications/cancelled",
+                        @params = new { requestId = 4, reason = "give up waiting on slow stop" },
+                    }
+                );
+                var other = "";
+                var id = 10;
+                var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(2);
+                while (other.Length == 0)
+                {
+                    Assert.True(
+                        DateTime.UtcNow < deadline,
+                        "the slot was not freed; events: " + string.Join(", ", EventLines())
+                    );
+                    id++;
+                    await SendOpenSessionAsync(server, id, "independent");
+                    var reply = await server.ResponseAsync(id);
+                    if (!(reply.GetProperty("result").TryGetProperty("isError", out var error) && error.GetBoolean()))
+                    {
+                        other = SessionId(RawServer.ResultText(reply));
+                    }
+                }
+
+                Assert.DoesNotContain("app stop", EventLines());
+                Assert.DoesNotContain("stop alpha", EventLines());
+                await server.SendAsync(CallTool(99, "close_session", new { session = other }));
+                Assert.False(
+                    (await server.ResponseAsync(99)).GetProperty("result").TryGetProperty("isError", out var closeError)
+                        && closeError.GetBoolean()
+                );
+            }
+            finally
+            {
+                Release();
+                await server.ResponseAsync(3);
+            }
         }
         finally
         {
-            Release();
-            await closing.WaitAsync(Patience);
+            server.CloseStdin();
         }
 
+        Assert.True(await server.ExitWithinAsync(TimeSpan.FromSeconds(30)) == 0, server.Stderr);
         Assert.Equal(
             [
                 "start alpha",
@@ -270,6 +289,18 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
             EventLines()
         );
     }
+
+    private static object CallTool(int id, string name, object arguments) =>
+        new
+        {
+            jsonrpc = "2.0",
+            id,
+            method = "tools/call",
+            @params = new { name, arguments },
+        };
+
+    private static Task SendOpenSessionAsync(RawServer server, int id, string target) =>
+        server.SendAsync(CallTool(id, "open_session", new { target }));
 
     /// <summary>
     /// Partial: upstream's test also calls <c>run_code</c> to read <c>services.alpha</c> and expects <c>alpha record over stdio</c> in the events; the port has no
