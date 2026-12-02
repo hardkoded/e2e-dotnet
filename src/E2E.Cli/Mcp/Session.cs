@@ -80,10 +80,10 @@ internal sealed class SessionHostOptions
             TargetEngines.Create(target, !headed, DeviceTargets.Create, WindowsTargets.Create, MacosTargets.Create);
 
     /// <summary>Creates the device engine of a session whose <c>engine.options.device</c> names a hosted provider (<c>limrun</c> or <c>devflow</c>).</summary>
-    public Func<TargetConfig, string, IEngine> CreateDeviceEngine { get; init; } = DeviceTargets.Create;
+    public Func<TargetConfig, ProviderCall, IEngine> CreateDeviceEngine { get; init; } = DeviceTargets.Create;
 
     /// <summary>Creates the web engine of a session whose <c>engine.options.browser</c> names a hosted browser provider (<c>kernel</c> or <c>testmu</c>).</summary>
-    public Func<TargetConfig, string, bool, IEngine> CreateBrowserEngine { get; init; } = BrowserTargets.Create;
+    public Func<TargetConfig, ProviderCall, bool, IEngine> CreateBrowserEngine { get; init; } = BrowserTargets.Create;
 
     /// <summary>The credentials of the hosted device services the session may lease from, redacted wherever the server returns or logs text.</summary>
     public Func<IReadOnlyList<Secret>> Credentials { get; init; } = DeviceTargets.Credentials;

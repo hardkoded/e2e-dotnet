@@ -20,7 +20,12 @@ internal static class HostedDeviceProviders
     /// The provider <paramref name="name"/> names, or null when it names none. Nothing is leased here: a provider leases a device when
     /// its engine starts, and releases it when that session ends.
     /// </summary>
-    public static IDeviceProvider? Create(string name, Func<string, string?> environment)
+    public static IDeviceProvider? Create(
+        string name,
+        Func<string, string?> environment,
+        LimrunSimulatorsOptions? limrun = null,
+        DevFlowAgentsOptions? devflow = null
+    )
     {
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(environment);
@@ -30,16 +35,18 @@ internal static class HostedDeviceProviders
             "limrun" => new LimrunSimulators(
                 new LimrunSimulatorsOptions
                 {
-                    HardTimeout = "15m",
-                    Ios = new LimrunIosOptions { Model = LimrunIosModel.Iphone },
+                    Region = limrun?.Region,
+                    HardTimeout = limrun?.HardTimeout ?? "15m",
+                    Ios = limrun?.Ios ?? new LimrunIosOptions { Model = LimrunIosModel.Iphone },
+                    Android = limrun?.Android,
                 }
             ),
-            // The agent inside the running Debug build. E2E_DEVFLOW_PORT names its port; without it the broker is asked, then 9223.
+            // The agent inside the running Debug build. E2E_DEVFLOW_PORT and E2E_DEVFLOW_APP name its port and app unless the options do; without either the broker is asked, then 9223.
             "devflow" => new DevFlowAgents(
-                new DevFlowAgentsOptions
+                (devflow ?? new DevFlowAgentsOptions()) with
                 {
-                    Port = DevFlowPort(environment),
-                    AppName = environment("E2E_DEVFLOW_APP") is { Length: > 0 } app ? app : null,
+                    Port = devflow?.Port ?? DevFlowPort(environment),
+                    AppName = devflow?.AppName ?? (environment("E2E_DEVFLOW_APP") is { Length: > 0 } app ? app : null),
                 }
             ),
             _ => null,
