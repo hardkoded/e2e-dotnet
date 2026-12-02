@@ -550,19 +550,19 @@ public interface IEngineSession : IAsyncDisposable
     /// <c>union</c> expression matches either branch in document order, without duplicate nodes. Engines that declare
     /// <see cref="EngineCapabilities.Location"/> implement it. Upstream's <c>locate</c>.
     /// </summary>
-    Task<IReadOnlyList<SemanticNode>> LocateAsync(
+    Task<IReadOnlyList<EngineNode>> LocateAsync(
         LocatorExpression expression,
         TimeSpan timeout,
         CancellationToken cancellationToken
     ) =>
-        Task.FromException<IReadOnlyList<SemanticNode>>(
+        Task.FromException<IReadOnlyList<EngineNode>>(
             new EngineException("UNSUPPORTED_CAPABILITY", "locators (screen) is not supported by this engine.")
         );
 
     /// <summary>
     /// <see cref="LocateAsync(LocatorExpression, TimeSpan, CancellationToken)"/> with <paramref name="context"/>: upstream's <c>locate(expression, operation)</c>. The default drops the context (.NET-only).
     /// </summary>
-    Task<IReadOnlyList<SemanticNode>> LocateAsync(
+    Task<IReadOnlyList<EngineNode>> LocateAsync(
         LocatorExpression expression,
         TimeSpan timeout,
         OperationContext context,

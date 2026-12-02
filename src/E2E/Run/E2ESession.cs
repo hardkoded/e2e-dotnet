@@ -731,8 +731,14 @@ public sealed class E2ESession : IAsyncDisposable
                 {
                     Observe = token => scope.ObserveAsync(OperationContext.Test, token),
                     ObserveWithin = (timeout, token) => scope.ObserveAsync(timeout, OperationContext.Test, token),
-                    Locate = (expression, timeout, token) =>
-                        engine.LocateAsync(expression, timeout, OperationContext.Test, token),
+                    Locate = async (expression, timeout, token) =>
+                        (
+                            await engine
+                                .LocateAsync(expression, timeout, OperationContext.Test, token)
+                                .ConfigureAwait(false)
+                        )
+                            .Select(SemanticNode.Of)
+                            .ToArray(),
                     Read = engine is EngineSession located ? located.ReadAsync : null,
                     ViewportIntersection = engine.MeasuresViewport ? engine.ViewportIntersectionAsync : null,
                     Perform = engine.PerformAsync,

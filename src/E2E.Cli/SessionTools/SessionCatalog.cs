@@ -1152,7 +1152,10 @@ internal sealed class SessionCatalog
         IEngineSession engine
     )
     {
-        return (expression, token) => engine.LocateAsync(expression, LineLocateBudget, token);
+        return async (expression, token) =>
+            (await engine.LocateAsync(expression, LineLocateBudget, token).ConfigureAwait(false))
+                .Select(SemanticNode.Of)
+                .ToArray();
     }
 
     private static string? Text(JsonElement args, string name) =>

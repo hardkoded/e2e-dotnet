@@ -123,14 +123,15 @@ public sealed class DeviceFixtureDismissingAKeyboardThatHasNoDismissKeyTests
         Assert.Empty(await session.LocateAsync(BrandRole, TimeSpan.FromSeconds(5), CancellationToken.None));
         Assert.True(
             (await session.LocateAsync(ByText("Brand"), TimeSpan.FromSeconds(5), CancellationToken.None))[0]
-                .States
+                .States!
                 .Hidden
         );
         h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
             FakeDeviceClient.SnapshotOf(below, ("keyboard", KeyboardFact("absent")))
         );
         Assert.False(
-            (await session.LocateAsync(BrandRole, TimeSpan.FromSeconds(5), CancellationToken.None))[0].States.Hidden
+            (await session.LocateAsync(BrandRole, TimeSpan.FromSeconds(5), CancellationToken.None))[0].States?.Hidden
+                ?? false
         );
     }
 
@@ -161,7 +162,7 @@ public sealed class DeviceFixtureDismissingAKeyboardThatHasNoDismissKeyTests
         );
         Assert.True(
             (await session.LocateAsync(ByText("Brand"), TimeSpan.FromSeconds(5), CancellationToken.None))[0]
-                .States
+                .States!
                 .Hidden
         );
         h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
@@ -170,7 +171,8 @@ public sealed class DeviceFixtureDismissingAKeyboardThatHasNoDismissKeyTests
         Assert.False(
             (await session.LocateAsync(ByText("Brand"), TimeSpan.FromSeconds(5), CancellationToken.None))[0]
                 .States
-                .Hidden
+                ?.Hidden
+                ?? false
         );
     }
 
@@ -216,13 +218,14 @@ public sealed class DeviceFixtureDismissingAKeyboardThatHasNoDismissKeyTests
         );
         Assert.True(
             (await session.LocateAsync(ByText("Phone"), TimeSpan.FromSeconds(5), CancellationToken.None))[0]
-                .States
+                .States!
                 .Hidden
         );
         Assert.False(
             (await session.LocateAsync(ByText("Suggestion"), TimeSpan.FromSeconds(5), CancellationToken.None))[0]
                 .States
-                .Hidden
+                ?.Hidden
+                ?? false
         );
     }
 

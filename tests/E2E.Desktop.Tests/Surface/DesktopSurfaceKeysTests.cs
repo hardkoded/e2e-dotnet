@@ -488,7 +488,7 @@ public sealed class DesktopSurfaceKeysTests : SurfaceTestBase
         var located = (await surface.LocateAsync(TestId("note"), Operation()))[0];
         var after = await surface.ObserveAsync(Operation(), null);
         Assert.Equal(before.Roots[0].Children![0].Children![0].Ref, after.Roots[0].Children![0].Children![0].Ref);
-        await surface.PerformAsync(located.Ref, new LocatorAction.Press("a"), Operation());
+        await surface.PerformAsync(located.Ref.Id, new LocatorAction.Press("a"), Operation());
         var press = LastPress(fake);
         Assert.Equal(("a", "w-mine"), (press.Combo, press.WindowId));
     }

@@ -674,7 +674,7 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
         var text = LocatorExpression.For("text", "Sign in to the testbed", new TextMatchOptions(), "value");
         var shown = await Launched(new Scenario { ["snapshot"] = [Read([])] }, new LaunchOptions { Observe = false });
         var label = (await shown.Surface.LocateAsync(text, Operation()))[0];
-        await shown.Surface.PerformAsync(label.Ref, new LocatorAction.ScrollIntoView(), Operation());
+        await shown.Surface.PerformAsync(label.Ref.Id, new LocatorAction.ScrollIntoView(), Operation());
         Assert.Empty(Inputs(shown.Fake));
         var away = await Launched(
             new Scenario { ["snapshot"] = [Read(["offscreen"])] },
@@ -682,7 +682,7 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
         );
         var hidden = (await away.Surface.LocateAsync(text, Operation()))[0];
         await Rejects(
-            away.Surface.PerformAsync(hidden.Ref, new LocatorAction.ScrollIntoView(), Operation()),
+            away.Surface.PerformAsync(hidden.Ref.Id, new LocatorAction.ScrollIntoView(), Operation()),
             "NOT_ACTIONABLE"
         );
     }

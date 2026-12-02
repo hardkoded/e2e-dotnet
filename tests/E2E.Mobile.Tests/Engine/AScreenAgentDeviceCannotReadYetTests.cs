@@ -66,7 +66,7 @@ public sealed class AScreenAgentDeviceCannotReadYetTests
     {
         var h = Harness.Create();
         var session = await OpenAttempt(h);
-        Task<IReadOnlyList<SemanticNode>> Locate() =>
+        Task<IReadOnlyList<EngineNode>> Locate() =>
             session.LocateAsync(About, TimeSpan.FromSeconds(5), CancellationToken.None);
         AgentDeviceError NotRunning() =>
             new(

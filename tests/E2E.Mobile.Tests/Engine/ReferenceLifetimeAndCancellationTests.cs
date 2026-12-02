@@ -24,10 +24,10 @@ public sealed class ReferenceLifetimeAndCancellationTests
         }
 
         var stale = await Assert.ThrowsAsync<EngineException>(() =>
-            session.PerformAsync(oldest, new LocatorAction.Tap(), CancellationToken.None)
+            session.PerformAsync(SemanticNode.Of(oldest), new LocatorAction.Tap(), CancellationToken.None)
         );
         Assert.Equal("NODE_STALE", stale.Code);
-        await session.PerformAsync(newest, new LocatorAction.Tap(), CancellationToken.None);
+        await session.PerformAsync(SemanticNode.Of(newest), new LocatorAction.Tap(), CancellationToken.None);
         await session.PerformAsync(observation, new LocatorAction.Tap(), CancellationToken.None);
     }
 

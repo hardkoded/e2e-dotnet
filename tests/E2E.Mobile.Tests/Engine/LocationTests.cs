@@ -25,7 +25,7 @@ public sealed class LocationTests
         );
         var back = Assert.Single(located);
         Assert.Equal("Back", back.Name);
-        await session.PerformAsync(back, new LocatorAction.Tap(), CancellationToken.None);
+        await session.PerformAsync(SemanticNode.Of(back), new LocatorAction.Tap(), CancellationToken.None);
         await session.PerformAsync(about, new LocatorAction.Tap(), CancellationToken.None);
         JsonAssert.Calls(
             h.Fake.Calls.Skip(before).Where(call => call.Method == "interactions.press"),
@@ -193,7 +193,11 @@ public sealed class LocationTests
             try
             {
                 // Read off the capture the locate took: no second snapshot, no device command.
-                return await session.ViewportIntersectionAsync(node, OperationContext.Test, CancellationToken.None);
+                return await session.ViewportIntersectionAsync(
+                    SemanticNode.Of(node),
+                    OperationContext.Test,
+                    CancellationToken.None
+                );
             }
             finally
             {
@@ -230,7 +234,11 @@ public sealed class LocationTests
             var node = Assert.Single(
                 await session.LocateAsync(ExactText("Below"), TimeSpan.FromSeconds(5), CancellationToken.None)
             );
-            return await session.ViewportIntersectionAsync(node, OperationContext.Test, CancellationToken.None);
+            return await session.ViewportIntersectionAsync(
+                SemanticNode.Of(node),
+                OperationContext.Test,
+                CancellationToken.None
+            );
         }
 
         h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => FakeDeviceClient.SnapshotOf(SettingsWith(below)));
@@ -263,7 +271,7 @@ public sealed class LocationTests
             await session.LocateAsync(ExactText("Hidden"), TimeSpan.FromSeconds(5), CancellationToken.None)
         );
         var error = await Assert.ThrowsAsync<EngineException>(() =>
-            session.ViewportIntersectionAsync(hidden, OperationContext.Test, CancellationToken.None)
+            session.ViewportIntersectionAsync(SemanticNode.Of(hidden), OperationContext.Test, CancellationToken.None)
         );
         Assert.Equal(EngineErrorCodes.UnsupportedCapability, error.Code);
         Assert.Contains(DeviceErrors.OriginUnknownBounds, error.Message);

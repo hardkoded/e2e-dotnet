@@ -68,7 +68,7 @@ public sealed class MaskedFallbackAfterAStalledSemanticReaderTests
         Assert.Equal([0, 0, 0, 255], PixelAt(image, 40, 30));
         Assert.Equal([0, 0, 255, 255], PixelAt(image, 200, 100));
         var stale = await Assert.ThrowsAsync<EngineException>(() =>
-            session.PerformAsync(password, new LocatorAction.Tap(), CancellationToken.None)
+            session.PerformAsync(SemanticNode.Of(password), new LocatorAction.Tap(), CancellationToken.None)
         );
         Assert.Equal(EngineErrorCodes.NodeStale, stale.Code);
     }
@@ -156,7 +156,7 @@ public sealed class MaskedFallbackAfterAStalledSemanticReaderTests
         var observed = Flatten(fresh.Roots.Select(SemanticNode.Of)).ToList();
         var ids = observed.Select(node => node.Ref).ToList();
         Assert.Equal(ids.Count, ids.Distinct().Count());
-        Assert.DoesNotContain(located.Ref, ids);
+        Assert.DoesNotContain(located.Ref.Id, ids);
         foreach (var name in new[] { "Button B", "Button C", "Button D" })
         {
             var target = Assert.Single(observed, node => node.Name == name);

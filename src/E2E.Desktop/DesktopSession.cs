@@ -144,14 +144,14 @@ public sealed class DesktopSession : IEngineSession, IEngineFixtureHost
     ) => _surface.TypeTextAsync(text, replace, Operation(context, cancellationToken));
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<SemanticNode>> LocateAsync(
+    public Task<IReadOnlyList<EngineNode>> LocateAsync(
         LocatorExpression expression,
         TimeSpan timeout,
         CancellationToken cancellationToken
     ) => LocateAsync(expression, timeout, OperationContext.Test, cancellationToken);
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<SemanticNode>> LocateAsync(
+    public Task<IReadOnlyList<EngineNode>> LocateAsync(
         LocatorExpression expression,
         TimeSpan timeout,
         OperationContext context,

@@ -75,7 +75,7 @@ internal sealed class HookedEngine(IEngine inner) : IEngine
         public Task TypeTextAsync(string text, bool replace, CancellationToken cancellationToken) =>
             inner.TypeTextAsync(text, replace, cancellationToken);
 
-        public Task<IReadOnlyList<SemanticNode>> LocateAsync(
+        public Task<IReadOnlyList<EngineNode>> LocateAsync(
             LocatorExpression expression,
             TimeSpan timeout,
             CancellationToken cancellationToken

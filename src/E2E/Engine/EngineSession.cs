@@ -293,7 +293,7 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
             _engine.DismissKeyboardAsync(Stamp(context), cancellationToken)
         );
 
-    public Task<IReadOnlyList<SemanticNode>> LocateAsync(
+    public Task<IReadOnlyList<EngineNode>> LocateAsync(
         LocatorExpression expression,
         TimeSpan timeout,
         CancellationToken cancellationToken
@@ -307,7 +307,7 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
             )
         );
 
-    public Task<IReadOnlyList<SemanticNode>> LocateAsync(
+    public Task<IReadOnlyList<EngineNode>> LocateAsync(
         LocatorExpression expression,
         TimeSpan timeout,
         OperationContext context,
@@ -328,19 +328,18 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
     /// Upstream's top-level <c>visible</c> filter of <c>locate</c>: an engine answers <c>visible</c> inside scopes, filters, and indices, where
     /// only it can; a top-level query is held to the same predicate so a direct query never resolves to a node its own state calls hidden.
     /// </summary>
-    private static IReadOnlyList<SemanticNode> Visible(
-        LocatorExpression expression,
-        IReadOnlyList<SemanticNode> nodes
-    ) => expression.Visible ? nodes.Where(node => node.States?.Hidden != true).ToArray() : nodes;
+    private static IReadOnlyList<EngineNode> Visible(LocatorExpression expression, IReadOnlyList<EngineNode> nodes) =>
+        expression.Visible ? nodes.Where(node => node.States?.Hidden != true).ToArray() : nodes;
 
     /// <summary>
     /// Records the nodes one locate answered, newest last, as the resolution <see cref="ReadAsync"/> answers from (upstream's <c>located</c>
     /// map). A node's revision upstream is the instance here: a node of an older locate is no longer the one held under its id.
     /// </summary>
-    private IReadOnlyList<SemanticNode> Mint(IReadOnlyList<SemanticNode> nodes)
+    private IReadOnlyList<EngineNode> Mint(IReadOnlyList<EngineNode> located)
     {
         lock (_locatedLock)
         {
+            var nodes = located.Select(SemanticNode.Of).ToArray();
             var thisLocate = new HashSet<string>(StringComparer.Ordinal);
             foreach (var node in nodes)
             {
@@ -355,14 +354,14 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
                 _minted.AddOrUpdate(node, node);
             }
 
-            var keep = Math.Max(EngineSessions.MaxLocatedRefs, nodes.Count);
+            var keep = Math.Max(EngineSessions.MaxLocatedRefs, nodes.Length);
             while (_located.Count > keep)
             {
                 _located.RemoveAt(0);
             }
         }
 
-        return nodes;
+        return located;
     }
 
     /// <summary>Upstream's <c>rejectSupersededLocate</c>: a located node that a later locate replaced never reaches the engine.</summary>
