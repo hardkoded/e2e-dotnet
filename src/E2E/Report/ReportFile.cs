@@ -225,6 +225,10 @@ internal static class ReportFile
         );
     }
 
+    /// <summary><c>FinishedRun.Redact</c>: the config's fixed secret values; a run whose config never loaded declared none. Upstream's <c>redactStaticSecrets</c>.</summary>
+    private static Func<string, string> RedactStaticSecrets(ResolvedConfig? config) =>
+        config is null ? static text => text : Secrecy.StaticOutputLedger(config.AllSecrets).RedactFragments;
+
     /// <summary>
     /// Adds the test in <paramref name="report"/> (the single result <see cref="RunReport.Add"/> returned, with every attempt the test has had) to the
     /// run, and writes the document of the run to <c>report.json</c> beside <paramref name="resultsRoot"/>. <paramref name="redact"/> is the
@@ -502,7 +506,7 @@ internal static class ReportFile
                         .AsObject()
                 );
                 // Each test's own redaction, one after the other: a text a reporter adds is cleaned of every secret the run's sessions held.
-                var redactions = state.Results.Values.Select(entry => entry.Redact).ToArray();
+                var redact = RedactStaticSecrets(state.Config);
                 Dictionary<string, string> traces;
                 lock (state.Traces)
                 {
@@ -522,7 +526,7 @@ internal static class ReportFile
                         Traces = traces,
                         AiTracePath = AiTrace.WrittenPath(Path.GetDirectoryName(resultsRoot)!),
                         OutputDir = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(resultsRoot))!,
-                        Redact = text => redactions.Aggregate(text, (current, redact) => redact(current)),
+                        Redact = redact,
                         LastRun = state.Previous?.Report,
                     }
                 );
