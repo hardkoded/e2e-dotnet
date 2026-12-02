@@ -77,7 +77,11 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
     {
         var reads = new List<string>();
         var config = E2EConfig
-            .Parse("""{ "targets": [{ "name": "fake", "platform": "web", "app": { "url": "http://127.0.0.1:4173/" } }] }""", _dir, _ => null)
+            .Parse(
+                """{ "targets": [{ "name": "fake", "platform": "web", "app": { "url": "http://127.0.0.1:4173/" } }] }""",
+                _dir,
+                _ => null
+            )
             .WithTarget("fake", new FakeEngine())
             .WithCredential("admin", "ada", _ => Task.FromResult("admin-password-1"))
             .WithSecretProvider("apiKey", _ => Task.FromResult("api-key-value-1"))
