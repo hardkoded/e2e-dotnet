@@ -14,6 +14,7 @@ public sealed class AbandonedSuiteHookTests
     public async Task Partial_Aborts_the_engine_calls_of_an_afterAll_hook_that_resumes_in_the_next_file_after_the_hooks_that_followed_it()
     {
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Exception? lateFailure = null;
         var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         SuiteHook AfterAll(TestBody run) =>
             new()
@@ -32,9 +33,10 @@ public sealed class AbandonedSuiteHookTests
             {
                 await OpenAsync(fixtures["app"], "/late-hook");
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                // The late call is cut; what matters is what the engine saw.
+                // The late call is cut (upstream's `.catch(() => undefined)`); what matters is what the engine saw.
+                lateFailure = ex;
             }
 
             finished.TrySetResult();
@@ -73,6 +75,7 @@ public sealed class AbandonedSuiteHookTests
                 .Operations.Where(operation => operation.Url?.EndsWith("/late-hook", StringComparison.Ordinal) == true)
                 .ToList();
             // Upstream sees the call reach the engine with its signal aborted; the port's adapter stops it before it reaches the engine.
+            Assert.NotNull(lateFailure);
             Assert.DoesNotContain(late, operation => !operation.AbortedAtCall);
         }
         finally
