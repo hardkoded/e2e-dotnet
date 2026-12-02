@@ -247,6 +247,8 @@ internal static class Runner
                 : null
         );
         var workers = new WorkerFixturePool(workerTarget);
+        // Failures that belong to no test, in the order they happened: a launch failure or a failed teardown (upstream's runErrors, recorded by its runError).
+        var suiteRunErrors = new List<E2E.Reports.ReportError>();
         var suiteAttempts = new SuiteAttemptContext(
             new InMemorySuiteAttemptHost(workerTarget, workers, (phase, failure) =>
             {
@@ -254,6 +256,22 @@ internal static class Runner
                     phase == "cleanup"
                         ? $"e2e: worker fixture teardown failed: {Redactor.For(config.AllSecrets).Redact(failure.Message)}"
                         : $"e2e: {phase} failed: {Redactor.For(config.AllSecrets).Redact(failure.Message)}"
+                );
+                var serialized = ErrorSerializer.Serialize(
+                    failure,
+                    config.ProjectRoot,
+                    Redactor.For(config.AllSecrets).Redact
+                );
+                suiteRunErrors.Add(
+                    new E2E.Reports.ReportError
+                    {
+                        Category = Enum.Parse<E2E.Reports.ErrorCategory>(serialized.Category, ignoreCase: true),
+                        Code = serialized.Code,
+                        Message = serialized.Message,
+                        Retryable = serialized.Retryable,
+                        Phase = Enum.Parse<E2E.Reports.ErrorPhase>(phase, ignoreCase: true),
+                        Details = serialized.Details,
+                    }
                 );
                 exitCodes.Add(ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category));
             }) { InterruptSignal = cancellationToken, Open = ct => new InMemoryFixture(config, options, options.Tests.File, prepared, SuiteHooks).OpenSuiteAttemptAsync(workerTarget, ct) },
@@ -266,7 +284,8 @@ internal static class Runner
             config.CleanupTimeout,
             suiteAttempts.Host,
             options.Tests.File,
-            Redactor.For(config.AllSecrets).Redact
+            Redactor.For(config.AllSecrets).Redact,
+            suiteRunErrors
         );
         try
         {
@@ -728,12 +747,14 @@ internal static class Runner
         }
 
         /// <summary>The built-in fixtures of the attempt the session just started is: the engine's, read now, and the ones the target alone decides.</summary>
-        private BuiltInReader AttemptBuiltIns(BuiltInTarget workerTarget, string reader)
+        private BuiltInReader AttemptBuiltIns(BuiltInTarget workerTarget, string reader, E2ESession? session = null)
         {
             var engine = options.EngineFixtures?.Read() ?? new Dictionary<string, object?>();
             var attemptless = BuiltInFixtures.Of(workerTarget, new Dictionary<string, object?>());
             return name =>
                 engine.TryGetValue(name, out var value) ? value
+                : session is not null && name == "app" ? session.App
+                : session is not null && name == "screen" ? session.Screen
                 : attemptless.NeedsAttempt(name)
                     ? throw new ConfigurationException(
                         "UNSUPPORTED_CAPABILITY",
@@ -753,7 +774,7 @@ internal static class Runner
         {
             await StartSessionAsync(SuiteHooksTitle, 1, null, () => false, cancellationToken).ConfigureAwait(false);
             var session = TakeSession()!;
-            return new InMemorySuiteSession(session, AttemptBuiltIns(workerTarget, "a suite hook"));
+            return new InMemorySuiteSession(session, AttemptBuiltIns(workerTarget, "a suite hook", session));
         }
 
         /// <summary>Runs the test as attempt <paramref name="attempt"/> and closes its session. What the body throws is the test's error; the session's close failures are the cleanup's.</summary>

@@ -17,7 +17,8 @@ internal sealed class RealmManager(
     TimeSpan? cleanupTimeout = null,
     ISuiteAttemptHost? host = null,
     string file = "",
-    Func<string, string>? redact = null
+    Func<string, string>? redact = null,
+    List<E2E.Reports.ReportError>? runErrors = null
 )
 {
     private readonly SuiteAttemptContext _suiteAttempts = new(
@@ -34,7 +35,7 @@ internal sealed class RealmManager(
     private readonly Dictionary<InMemoryScope, Exception> _failed = [];
 
     /// <summary>The suite hook failures of the run, which no test result carries (upstream's <c>runErrors</c>).</summary>
-    public List<E2E.Reports.ReportError> RunErrors { get; } = [];
+    public List<E2E.Reports.ReportError> RunErrors { get; } = runErrors ?? [];
 
     /// <summary>Enters, outermost first, each of <paramref name="scopes"/> not entered yet and runs its <c>beforeAll</c> hooks (upstream's <c>enterScopes</c>). Returns the failure of the first hook that failed, or null.</summary>
     public async Task<Exception?> EnterScopesAsync(

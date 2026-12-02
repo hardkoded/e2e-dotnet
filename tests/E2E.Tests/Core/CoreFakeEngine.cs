@@ -25,7 +25,7 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
     private int _finishes;
 
     private readonly List<string> _openedLinks = [];
-    private readonly List<(string Method, TimeSpan? Timeout)> _operations = [];
+    private readonly List<(string Method, TimeSpan? Timeout, bool AbortedAtCall, string? Url)> _operations = [];
 
     public CoreFakeEngine(
         IReadOnlyList<SemanticNode>? scene = null,
@@ -65,6 +65,31 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
 
     /// <summary>Runs when an attempt starts, before it is handed out. Upstream's <c>onStartAttempt</c>.</summary>
     public Func<Task>? OnStartAttempt { get; init; }
+
+    /// <summary>Runs when an attempt starts, with its index, before it is handed out. Upstream's <c>onStartAttempt(context, index)</c>.</summary>
+    public Func<int, Task>? OnStartAttemptAt { get; init; }
+
+    /// <summary>What the engine did, in order: <c>init</c>, <c>startAttempt:N</c>, <c>endAttempt:N</c>, <c>dispose</c>. Upstream's <c>events</c>.</summary>
+    public IReadOnlyList<string> Events
+    {
+        get
+        {
+            lock (_events)
+            {
+                return [.. _events];
+            }
+        }
+    }
+
+    private readonly List<string> _events = [];
+
+    private void Event(string name)
+    {
+        lock (_events)
+        {
+            _events.Add(name);
+        }
+    }
 
     /// <summary>What the engine counted. Upstream's <c>stats()</c>: <c>inits</c> and <c>disposes</c> are the engine's prepare and finish, <c>attemptsStarted</c> and <c>attemptsEnded</c> are its sessions' start and dispose.</summary>
     public (int Inits, int AttemptsStarted, int AttemptsEnded, int Disposes) Stats() =>
@@ -108,6 +133,7 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
     public Task<EnginePrepareResult> PrepareAsync(EnginePrepareInfo info, CancellationToken cancellationToken)
     {
         SawHost(info.HostId);
+        Event("init");
         Interlocked.Increment(ref _inits);
         return Task.FromResult(new EnginePrepareResult());
     }
@@ -115,6 +141,7 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
     public Task FinishAsync(EngineFinishInfo info, CancellationToken cancellationToken)
     {
         SawHost(info.HostId);
+        Event("dispose");
         Interlocked.Increment(ref _finishes);
         return Task.CompletedTask;
     }
@@ -131,8 +158,8 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
         }
     }
 
-    /// <summary>The engine calls that carry an operation, in order, with the timeout each was given. Upstream's <c>operations</c> (<c>timeoutMs</c>).</summary>
-    public IReadOnlyList<(string Method, TimeSpan? Timeout)> Operations
+    /// <summary>The engine calls that carry an operation, in order, with the timeout each was given. Upstream's <c>operations</c> (<c>timeoutMs</c>, <c>abortedAtCall</c>); <c>Url</c> is the argument of <c>session.open</c>.</summary>
+    public IReadOnlyList<(string Method, TimeSpan? Timeout, bool AbortedAtCall, string? Url)> Operations
     {
         get
         {
@@ -204,7 +231,8 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
 
     public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
     {
-        Interlocked.Increment(ref _starts);
+        var index = Interlocked.Increment(ref _starts) - 1;
+        Event($"startAttempt:{index}");
         lock (_initInfos)
         {
             _initInfos.Add((options.TargetName, options.HostId));
@@ -216,14 +244,19 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
             await onStart().ConfigureAwait(false);
         }
 
-        return new Session(this, options.ArtifactsDir);
+        if (OnStartAttemptAt is { } onStartAt)
+        {
+            await onStartAt(index).ConfigureAwait(false);
+        }
+
+        return new Session(this, options.ArtifactsDir) { Index = index };
     }
 
-    private void Record(string method, OperationContext context, TimeSpan? timeout = null)
+    private void Record(string method, OperationContext context, TimeSpan? timeout = null, string? url = null)
     {
         lock (_operations)
         {
-            _operations.Add((method, timeout ?? context.Timeout));
+            _operations.Add((method, timeout ?? context.Timeout, context.Signal.IsCancellationRequested, url));
         }
     }
 
@@ -232,13 +265,15 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
 
     private sealed class Session(CoreFakeEngine owner, string? artifactsDir) : IEngineSession, IEngineFixtureHost
     {
+        public int Index { get; init; }
+
         void IEngineFixtureHost.CreateFixtures(EngineFixtureContext context) => owner.Gadget = new CoreGadget(context);
 
         public string Route => "/";
 
         public Task OpenAsync(string url, OperationContext context, CancellationToken cancellationToken)
         {
-            owner.Record("session.open", context);
+            owner.Record("session.open", context, url: url);
             return OpenAsync(url, cancellationToken);
         }
 
@@ -389,6 +424,7 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
 
         public ValueTask DisposeAsync()
         {
+            owner.Event($"endAttempt:{Index}");
             Interlocked.Increment(ref owner._disposes);
             return ValueTask.CompletedTask;
         }
@@ -401,6 +437,10 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
 /// </summary>
 internal sealed class CoreGadget(EngineFixtureContext context)
 {
+    /// <summary>Upstream's <c>gadget.poke</c>: a <c>resource</c> step that answers <c>poked {what}</c>.</summary>
+    public Task<string> PokeAsync(string what) =>
+        context.RunOperationAsync(StepKind.Resource, "gadget.poke", what, () => Task.FromResult($"poked {what}"));
+
     public Task HangAsync(TimeSpan timeout) =>
         context.RunOperationAsync<bool>(StepKind.Resource, "gadget.hang", "", async () =>
         {
