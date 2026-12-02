@@ -326,7 +326,9 @@ Members of `E2ETest` in every framework:
 - `Browser`: URL, title, cookies, viewport, raw keyboard and mouse, and
   responses (below).
 - `Secrets.Get(name)`: a `Secret` from the config. `Credentials.User(name)`:
-  an account from `E2E_USER_<NAME>_USERNAME` and `_PASSWORD`.
+  an account from `E2E_USER_<NAME>_USERNAME` and `_PASSWORD`. Service code
+  (`Define.DefineService`) reads both while it starts and while it stops:
+  `Secrets.Current.Get(name)` for a secret, `Credentials.User(name)` for an account.
 
 Guard a teardown (NUnit `[TearDown]`, xUnit v3 `DisposeAsync`) with the id
 or a `created` flag (or clean up only what this attempt wrote), so a skipped

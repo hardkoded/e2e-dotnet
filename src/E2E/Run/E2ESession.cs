@@ -811,7 +811,7 @@ public sealed class E2ESession : IAsyncDisposable
                 (options.Cache as FileStepCache)?.CacheDirectory,
                 options.RerunDir
             );
-            var hold = options.Credentials is { } credentials ? SecretRegistry.Hold(credentials) : null;
+            var hold = options.Registry is { } registry ? SecretRegistry.Hold(registry) : null;
             try
             {
                 var session = new E2ESession(
@@ -2373,8 +2373,8 @@ public sealed class E2ESessionOptions
     /// <summary>A state an earlier session captured, restored at launch. Upstream's <c>state</c> of <c>StandaloneSessionOptions</c>.</summary>
     internal SavedSession? State { get; init; }
 
-    /// <summary>The config's accounts, which <see cref="E2E.Credentials.User"/> resolves while the session runs. A fixture passes <c>Config.Credentials</c>.</summary>
-    internal IReadOnlyDictionary<string, ResolvedCredential>? Credentials { get; init; }
+    /// <summary>The config's accounts and secrets, which <see cref="E2E.Credentials.User"/> and <see cref="Secrets.Current"/> resolve while the session runs. A fixture passes <c>Config.Secrets</c>.</summary>
+    internal Secrets? Registry { get; init; }
 
     /// <summary>The resolved config the session runs under, whose digest every report it writes carries as <c>project.configDigest</c> (upstream's <c>config</c> of <c>buildReport</c>). A fixture passes <c>HostTestFilters.Resolve</c> of its config.</summary>
     internal ResolvedConfig? Config { get; init; }

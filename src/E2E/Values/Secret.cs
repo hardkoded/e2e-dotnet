@@ -243,6 +243,22 @@ public sealed class Secrets
 
     public IEnumerable<string> Names => _values.Keys;
 
+    /// <summary>
+    /// The secrets of the config the running session or service holds (upstream's global <c>secrets</c>, so <c>secrets.get(name)</c> in a
+    /// service reads <c>Secrets.Current.Get(name)</c>). .NET-only: upstream's <c>secrets.get</c> is a module function, and a .NET instance
+    /// method cannot share its name with a static one. Throws <c>SECRET_UNAVAILABLE</c> outside a run (upstream returns a deferred handle at config
+    /// evaluation, which the port does not have; <c>E2EConfig.Secrets</c> serves a config).
+    /// </summary>
+    public static Secrets Current =>
+        SecretRegistry.Current()
+        ?? throw new TestException(
+            "SECRET_UNAVAILABLE",
+            "Secrets.Current is only available while the e2e runner is active"
+        );
+
+    internal ResolvedCredential? Credential(string name) =>
+        _credentials.TryGetValue(name, out var credential) ? credential : null;
+
     /// <summary>The override variable for a secret name, such as <c>E2E_SECRET_STRIPE_KEY</c> for <c>stripe-key</c>.</summary>
     public static string EnvironmentVariable(string name)
     {
@@ -254,7 +270,7 @@ public sealed class Secrets
     /// The configured secret (upstream's <c>secrets.get</c>, <c>secrets.ts</c>). A name the config does not declare throws <c>SECRET_UNAVAILABLE</c>,
     /// naming the <c>E2E_SECRET_&lt;NAME&gt;</c> variable and, when the name is a credential or its password handle, that the password is
     /// <c>Credentials.User(name).Password</c> (upstream's <c>credentialNamed</c> hint). The message holds names only, never a value.
-    /// Differences: the port has no registry slot, so the credentials come with the <see cref="Secrets"/> the config built.
+    /// The credentials come with the <see cref="Secrets"/> the config built.
     /// </summary>
     public Secret Get(string name)
     {

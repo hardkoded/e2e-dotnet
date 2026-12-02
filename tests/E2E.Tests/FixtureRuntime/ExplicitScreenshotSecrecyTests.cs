@@ -192,7 +192,7 @@ public sealed class ExplicitScreenshotSecrecyTests : IDisposable
         E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Credentials = config?.Credentials,
+                Registry = config?.Secrets,
                 Engine = engine,
                 TestTitle = "explicit screenshot",
                 ResultsDirectory = _results,

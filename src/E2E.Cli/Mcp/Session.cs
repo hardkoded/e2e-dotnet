@@ -556,7 +556,7 @@ internal sealed class SessionHost : IDisposable
                         {
                             Engine = engine,
                             Services = RunApps.ServicesOf(config),
-                            Credentials = config.Credentials,
+                            Registry = config.Secrets,
                             Config = HostTestFilters.Resolve(config, [], target: target),
                             BaseUrl = target.App.Url,
                             Permissions = target.App.Permissions,

@@ -13,8 +13,7 @@ namespace E2E.Tests.Services;
 /// <summary>
 /// Upstream's <c>describe('openHost')</c> in <c>services.test.ts</c>, through <see cref="E2EHost"/>. The config is a value
 /// (<see cref="OpenHostOptions.Config"/>) on <c>web</c>, with the test engine from <see cref="OpenHostOptions.EngineFactory"/> and
-/// <c>E2E.Tests.App</c>'s <c>serve-events</c> as upstream's <c>SERVER</c>. The port's <c>Secrets</c> belong to a config and have no
-/// process-wide registry slot, so only the credentials are read from a service.
+/// <c>E2E.Tests.App</c>'s <c>serve-events</c> as upstream's <c>SERVER</c>.
 /// </summary>
 public sealed class OpenHostTests : IDisposable
 {
@@ -64,18 +63,18 @@ public sealed class OpenHostTests : IDisposable
         );
     }
 
-    /// <summary>Partial: a service reads the credentials only. The port has no process-wide slot for <c>secrets.get</c> (see the class).</summary>
     [Fact]
-    public async Task Partial_Lets_a_service_read_credentials_and_secrets_while_it_starts_and_while_it_stops()
+    public async Task Lets_a_service_read_credentials_and_secrets_while_it_starts_and_while_it_stops()
     {
         var reads = new List<string>();
         var config = Config()
             .WithCredential("admin", "ada", _ => Task.FromResult("admin-password-1"))
+            .WithSecretProvider("apiKey", _ => Task.FromResult("api-key-value-1"))
             .WithService("inbox", Define.DefineService(_ => Reading(reads)));
         var host = await OpenAsync(config);
 
         Assert.Empty(await host.CloseAsync());
-        Assert.Equal(["start ada admin.password", "stop ada admin.password"], reads);
+        Assert.Equal(["start ada apiKey", "stop ada apiKey"], reads);
     }
 
     [Fact]
@@ -203,14 +202,16 @@ public sealed class OpenHostTests : IDisposable
         File.AppendAllText(Log, $"stop {name}\n");
     }
 
+    private static string ApiKeyName() => global::E2E.Secrets.Current.Get("apiKey").Name;
+
     private static async IAsyncEnumerable<object> Reading(List<string> reads)
     {
         var admin = Credentials.User("admin");
-        reads.Add($"start {admin.Username} {admin.Password.Name}");
+        reads.Add($"start {admin.Username} {ApiKeyName()}");
         await Task.Yield();
         yield return new object();
         admin = Credentials.User("admin");
-        reads.Add($"stop {admin.Username} {admin.Password.Name}");
+        reads.Add($"stop {admin.Username} {ApiKeyName()}");
     }
 
     private static async IAsyncEnumerable<object> StopThrows(List<string> stops)

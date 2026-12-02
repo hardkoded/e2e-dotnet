@@ -397,7 +397,7 @@ public abstract class E2EFixture
                     Engine = engine,
                     Services = services,
                     OffersGuests = true,
-                    Credentials = Config.Credentials,
+                    Registry = Config.Secrets,
                     Config = ResolvedConfigOf(defaultModel, defaultJudge, agents),
                     AppIdentity = identity,
                     Sessions = sessions,
