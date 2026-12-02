@@ -15,8 +15,8 @@ namespace E2E.Cli.Tests.Services;
 /// <summary>
 /// Upstream's <c>describe('e2e mcp')</c> in <c>services.test.ts</c>, on the in-process session host. The port has no <c>run_code</c> tool, so
 /// the test that reads a service through it is partial and the test that runs a test through <c>open_session</c> is <c>E2E.NUnit.Tests.Services.E2eMcpTests</c> (xunit cannot run an NUnit test); the three
-/// held-app tests (<c>Partial_</c> or not) run on the host, not on a child process on stdio (follow-up #2508); the stdin-close
-/// tests need the host as a child process (follow-up issues).
+/// held-app tests (<c>Partial_</c> or not) run on the host, not on a child process on stdio (follow-up #2508); the two stdin-close
+/// tests run <c>E2E.Tests.App mcp-services</c>, the CLI's own server over a code config (the config file cannot hold a service).
 /// </summary>
 public sealed partial class E2eMcpTests : IAsyncLifetime
 {
@@ -271,6 +271,84 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
         );
     }
 
+    /// <summary>
+    /// Partial: upstream's test also calls <c>run_code</c> to read <c>services.alpha</c> and expects <c>alpha record over stdio</c> in the events; the port has no
+    /// <c>run_code</c> (COMPATIBILITY.md), so that call and its event are left out. The server is the CLI's own over a code config (<c>McpServicesHost</c>).
+    /// </summary>
+    [Fact]
+    public async Task Partial_Stops_the_app_and_then_the_services_when_the_client_closes_stdin_with_sessions_open_and_leaves_no_process_behind()
+    {
+        var port = FreePort();
+        File.WriteAllText(Path.Combine(_dir, "e2e.config.json"), "{}");
+        using var server = RawServer.Start(_dir, ServicesHost(port, "logged"), readStdout: true);
+        await server.InitializeAsync();
+
+        await OpenSessionAsync(server, 2);
+        await OpenSessionAsync(server, 3);
+
+        server.CloseStdin();
+
+        Assert.True(await server.ExitWithinAsync(TimeSpan.FromSeconds(20)) == 0, server.Stderr);
+        var appStart = $"app start {port} http://alpha.test";
+        Assert.Equal(
+            ["start alpha", "start beta", "env", appStart, "env", "app stop", "stop beta", "stop alpha"],
+            EventLines()
+        );
+        Assert.False(IsServing(port));
+    }
+
+    [Fact]
+    public async Task Finishes_stopping_the_services_that_started_before_it_exits_when_the_client_closes_stdin_while_a_service_is_still_starting()
+    {
+        File.WriteAllText(Path.Combine(_dir, "e2e.config.json"), "{}");
+        using var server = RawServer.Start(_dir, ServicesHost(FreePort(), "slow"), readStdout: true);
+        await server.InitializeAsync();
+
+        await server.SendAsync(
+            new
+            {
+                jsonrpc = "2.0",
+                id = 2,
+                method = "tools/call",
+                @params = new { name = "open_session", arguments = new { } },
+            }
+        );
+
+        await WaitForAsync(() => EventLines().SequenceEqual(["start alpha", "start beta"]), TimeSpan.FromSeconds(20));
+
+        server.CloseStdin();
+
+        Assert.True(await server.ExitWithinAsync(TimeSpan.FromSeconds(20)) == 0, server.Stderr);
+        Assert.Equal(["start alpha", "start beta", "stop alpha"], EventLines());
+    }
+
+    private string[] ServicesHost(int port, string mode) =>
+        [
+            Path.Combine(AppContext.BaseDirectory, "E2E.Tests.App.dll"),
+            "mcp-services",
+            _dir,
+            port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            mode,
+        ];
+
+    private static async Task OpenSessionAsync(RawServer server, int id)
+    {
+        await server.SendAsync(
+            new
+            {
+                jsonrpc = "2.0",
+                id,
+                method = "tools/call",
+                @params = new { name = "open_session", arguments = new { } },
+            }
+        );
+        var opened = await server.ResponseAsync(id);
+        Assert.False(
+            opened.GetProperty("result").TryGetProperty("isError", out var error) && error.GetBoolean(),
+            RawServer.ResultText(opened)
+        );
+    }
+
     /// <summary>Lets the held app finish stopping.</summary>
     private void Release() => File.WriteAllText(Path.Combine(_dir, "release-stop"), "");
 
@@ -288,9 +366,9 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
         }
     }
 
-    private async Task WaitForAsync(Func<bool> condition)
+    private async Task WaitForAsync(Func<bool> condition, TimeSpan? limit = null)
     {
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        var deadline = DateTime.UtcNow + (limit ?? TimeSpan.FromSeconds(10));
         while (!condition())
         {
             Assert.True(DateTime.UtcNow < deadline, "timed out; events: " + string.Join(", ", EventLines()));
