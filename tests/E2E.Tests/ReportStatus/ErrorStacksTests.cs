@@ -11,12 +11,11 @@ namespace E2E.Tests.ReportStatus;
 /// <summary>Upstream's <c>describe('error stacks')</c> (<c>tests/unit/report-status.test.ts</c>).</summary>
 public sealed class ErrorStacksTests
 {
-    // Partial: the port has no serial groups, so the stack of a serial member's error is not checked. Its SerializedError keeps no
-    // stack at all, so the failure here is a thrown exception whose stack text names this file, and the test reads the document for it.
+    // The port's SerializedError keeps no stack at all, so the failure here is a thrown exception whose stack text names this file, and the test reads the document for it.
     private static string ThisFile([CallerFilePath] string path = "") => path;
 
     [Fact]
-    public void Never_carries_a_stack_into_the_report_from_a_step_an_attempt_or_the_run()
+    public void Never_carries_a_stack_into_the_report_from_a_step_an_attempt_a_serial_member_or_the_run()
     {
         var thisFile = ThisFile();
         Exception thrown;
@@ -49,7 +48,14 @@ public sealed class ErrorStacksTests
             Attempts = [plain.Attempts[0] with { SecondaryErrors = [withStack], Steps = [step] }],
         };
 
-        var document = Build([result], ReportRunStatus.Error, 3, [ReportError.Of(error, "report")]);
+        var (serialResults, serialGroups) = FailedSerialGroup(withStack);
+        var document = Build(
+            [result, .. serialResults],
+            ReportRunStatus.Error,
+            3,
+            [ReportError.Of(error, "report")],
+            serialGroups: serialGroups
+        );
         var json = JsonSerializer.Serialize(ReportWire.Document(document, "results"));
 
         Assert.Contains("expected the dashboard", json, StringComparison.Ordinal);

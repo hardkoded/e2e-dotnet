@@ -61,6 +61,10 @@ internal static class ReportFile
 
         public Dictionary<string, Entry> Results { get; } = new(StringComparer.Ordinal);
 
+        /// <summary>The serial groups the run ran, by group id, with the redactor of the session that last wrote each.</summary>
+        public Dictionary<string, (ReportSerialGroup Group, Func<string, string> Redact)> SerialGroups { get; } =
+            new(StringComparer.Ordinal);
+
         public List<ReportTarget> Targets { get; } = [];
 
         public ReportExplore? Explore { get; set; }
@@ -252,6 +256,13 @@ internal static class ReportFile
         try
         {
             state.Results[added.Id] = new Entry(added) { Redact = redact };
+
+            // The serial groups the report holds replace those the run kept under the same ids: a group's record grows as its members finish.
+            foreach (var group in report.Run.SerialGroups)
+            {
+                state.SerialGroups[group.Id] = (group, redact);
+            }
+
             if (added.Attempts.Select(attempt => attempt.StartedAt).Min() is { } earliest && earliest < state.StartedAt)
             {
                 state.StartedAt = earliest;
@@ -405,6 +416,7 @@ internal static class ReportFile
                 Status = status,
                 ExitCode = exitCode,
                 Results = [.. state.Results.Values.Select(entry => entry.Result)],
+                SerialGroups = [.. state.SerialGroups.Values.Select(held => held.Group)],
                 Explore = state.Explore,
                 Limits = state.Limits,
                 Vcs = await VcsOf(state.Vcs).ConfigureAwait(false),
@@ -433,7 +445,16 @@ internal static class ReportFile
             nodes[result.Id] = entry.Node;
         }
 
-        var wire = ReportWire.Document(document, nodes);
+        // A serial group is built again with the redactor of the session that wrote it, since the members' steps may hold a secret that session learned.
+        var groupNodes = document
+            .Run.SerialGroups.Select(group =>
+            {
+                var node = ReportWire.SerialGroup(group, resultsRoot);
+                ReportWire.Redact(node, state.SerialGroups[group.Id].Redact);
+                return (JsonNode)node;
+            })
+            .ToList();
+        var wire = ReportWire.Document(document, nodes, serialGroups: groupNodes);
 
         // What the report this run reran owed and this run did not run again is carried, and stays owed until a run carries it out.
         if (

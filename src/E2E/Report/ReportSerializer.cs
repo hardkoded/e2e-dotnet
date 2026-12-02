@@ -18,7 +18,7 @@ internal static class ReportSerializer
     /// <summary>Camel-case names and enum values in the schema's spelling.</summary>
     public static JsonSerializerOptions Options { get; } = CreateOptions();
 
-    /// <summary>The typed form of <paramref name="document"/>, a document <see cref="ReportWire.Document(Report1Document, IReadOnlyDictionary{string, JsonNode}, string?)"/> wrote.</summary>
+    /// <summary>The typed form of <paramref name="document"/>, a document <see cref="ReportWire.Document(Report1Document, IReadOnlyDictionary{string, JsonNode}, string?, IReadOnlyList{JsonNode})"/> wrote.</summary>
     public static Report Read(JsonObject document) =>
         document.Deserialize<Report>(Options) ?? throw new InvalidOperationException("The report document is empty.");
 
