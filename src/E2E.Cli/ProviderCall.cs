@@ -106,11 +106,7 @@ internal sealed record ProviderCall(string Name, JsonElement? Options = null)
 
     /// <summary>Revyl's browser options: <c>app</c> and <c>url</c> are required.</summary>
     public RevylBrowsersOptions RevylOptions() =>
-        Read<RevylBrowsersOptions>(
-            Bag ?? throw Invalid("revyl needs options with app and url"),
-            Camel,
-            "revyl"
-        );
+        Read<RevylBrowsersOptions>(Bag ?? throw Invalid("revyl needs options with app and url"), Camel, "revyl");
 
     /// <summary>Limrun's options (<c>region</c>, <c>hardTimeout</c>, <c>ios</c>, <c>android</c>), or null when the call passes none.</summary>
     public LimrunSimulatorsOptions? LimrunOptions() =>

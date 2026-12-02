@@ -168,7 +168,10 @@ internal static class Config
 
         if (package is not null && known.TryGetValue(package, out var name))
         {
-            if (export is not (null or "default") && !(namedExports?.TryGetValue(name, out var named) == true && export == named))
+            if (
+                export is not (null or "default")
+                && !(namedExports?.TryGetValue(name, out var named) == true && export == named)
+            )
             {
                 throw new ConfigurationException(
                     "INVALID_ARGUMENT",
@@ -180,9 +183,9 @@ internal static class Config
         }
 
         throw new ConfigurationException(
-                "INVALID_ARGUMENT",
-                $"open_session: {option} \"{package}\" is not one of the port's {option} providers: {string.Join(", ", known.Keys)}"
-            );
+            "INVALID_ARGUMENT",
+            $"open_session: {option} \"{package}\" is not one of the port's {option} providers: {string.Join(", ", known.Keys)}"
+        );
     }
 
     private static string PlatformOf(EngineRef engine)

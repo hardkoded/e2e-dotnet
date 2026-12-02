@@ -774,7 +774,10 @@ public sealed class E2EMcpTests : IClassFixture<E2EMcpTests.Served>
             new() { ["engine"] = Engine("@e2e-dev/web", null, Call("@e2e-dev/nowhere")), ["app"] = app }
         );
         Assert.True(unknown.IsError);
-        Assert.Contains("is not one of the port's browser providers: @e2e-dev/kernel, @e2e-dev/testmu, @e2e-dev/testmu/web, @e2e-dev/revyl/web", unknown.Text);
+        Assert.Contains(
+            "is not one of the port's browser providers: @e2e-dev/kernel, @e2e-dev/testmu, @e2e-dev/testmu/web, @e2e-dev/revyl/web",
+            unknown.Text
+        );
 
         var options = await other.InvokeAsync(
             "open_session",

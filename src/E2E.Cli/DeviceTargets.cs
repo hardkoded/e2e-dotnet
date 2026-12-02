@@ -33,8 +33,11 @@ internal static class DeviceTargets
             provider
         );
 
-    internal static MobileEngine Create(TargetConfig target, Func<string, string?> environment, ProviderCall? call = null) =>
-        MobileTargetEngine.Create(target, environment, name => Provider(name, environment, call));
+    internal static MobileEngine Create(
+        TargetConfig target,
+        Func<string, string?> environment,
+        ProviderCall? call = null
+    ) => MobileTargetEngine.Create(target, environment, name => Provider(name, environment, call));
 
     /// <summary>
     /// The credentials of the hosted device services in the environment, as secrets: an error from a service may quote the key it was sent,
@@ -55,7 +58,12 @@ internal static class DeviceTargets
     {
         try
         {
-            return HostedDeviceProviders.Create(name, environment, call?.Name == "limrun" ? call.LimrunOptions() : null, call?.Name == "devflow" ? call.DevFlowOptions() : null)
+            return HostedDeviceProviders.Create(
+                name,
+                environment,
+                call?.Name == "limrun" ? call.LimrunOptions() : null,
+                call?.Name == "devflow" ? call.DevFlowOptions() : null
+            )
                 ?? throw new ConfigurationException(
                     "INVALID_CONFIG",
                     $"E2E_MOBILE_PROVIDER must be local, {HostedDeviceProviders.Names}, not {name}"

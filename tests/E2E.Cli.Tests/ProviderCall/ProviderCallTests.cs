@@ -18,9 +18,10 @@ public sealed class ProviderCallTests
     public void Maps_kernel_options_the_create_browser_body_the_scope_and_the_replay()
     {
         var options = Call(
-            "kernel",
-            """{"stealth":true,"timeout_seconds":90,"region":"eu","scope":"attempt","replay":{"framerate":10}}"""
-        ).KernelOptions();
+                "kernel",
+                """{"stealth":true,"timeout_seconds":90,"region":"eu","scope":"attempt","replay":{"framerate":10}}"""
+            )
+            .KernelOptions();
 
         Assert.True(options.Stealth);
         Assert.Equal(90, options.TimeoutSeconds);
@@ -33,7 +34,8 @@ public sealed class ProviderCallTests
     [Fact]
     public void Maps_revyl_options_and_requires_app_and_url()
     {
-        var options = Call("revyl", """{"app":"a1","url":"https://example.com","idleTimeoutSeconds":30}""").RevylOptions();
+        var options = Call("revyl", """{"app":"a1","url":"https://example.com","idleTimeoutSeconds":30}""")
+            .RevylOptions();
 
         Assert.Equal("a1", options.App);
         Assert.Equal(30, options.IdleTimeoutSeconds);
