@@ -14,8 +14,7 @@ namespace E2E.Cli.Tests.Services;
 
 /// <summary>
 /// Upstream's <c>describe('e2e mcp')</c> in <c>services.test.ts</c>, on the in-process session host. The port has no <c>run_code</c> tool, so
-/// the test that reads a service through it is partial and the test that runs a test through <c>open_session</c> is <c>E2E.NUnit.Tests.Services.E2eMcpTests</c> (xunit cannot run an NUnit test); the first held-app
-/// test runs on the host, the other two and the two stdin-close
+/// the test that reads a service through it is partial and the test that runs a test through <c>open_session</c> is <c>E2E.NUnit.Tests.Services.E2eMcpTests</c> (xunit cannot run an NUnit test); the first held-app test runs on the host; the other two held-app tests and the two stdin-close
 /// tests run <c>E2E.Tests.App mcp-services</c>, the CLI's own server over a code config (the config file cannot hold a service).
 /// </summary>
 public sealed partial class E2eMcpTests : IAsyncLifetime
