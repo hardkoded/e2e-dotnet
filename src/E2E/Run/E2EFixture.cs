@@ -300,10 +300,9 @@ public abstract class E2EFixture
 
         // Services start before the app commands, so the app boots with them ready, and the test reads their values.
         // A test a host runs (open_session {test}) takes the services the host holds, as upstream's test runs with the host's; it starts none of its own.
-        var services =
-            SessionHandover.HostConfig is { } host
-                ? RunApps.ServicesOf(host)
-                : await RunApps.StartServicesAsync(Config, null, cancellationToken).ConfigureAwait(false);
+        var services = SessionHandover.HostConfig is { } host
+            ? RunApps.ServicesOf(host)
+            : await RunApps.StartServicesAsync(Config, null, cancellationToken).ConfigureAwait(false);
         if (declared.App.Command is not null && string.Equals(baseUrl, declared.App.Url, StringComparison.Ordinal))
         {
             // A fixture that points BaseUrl somewhere else does not use the declared app, so the command does not start for it.

@@ -26,7 +26,10 @@ public sealed class E2eMcpTests
         try
         {
             var opened = await sessions.OpenAsync(
-                new E2E.Cli.Mcp.OpenSessionOptions { Test = typeof(ServicesFixture).FullName + "." + nameof(ServicesFixture.Reads_a_service) }
+                new E2E.Cli.Mcp.OpenSessionOptions
+                {
+                    Test = typeof(ServicesFixture).FullName + "." + nameof(ServicesFixture.Reads_a_service),
+                }
             );
 
             Assert.That(opened, Does.StartWith("Test \"").And.Contain("ended without failing"));
@@ -36,14 +39,7 @@ public sealed class E2eMcpTests
             Assert.That(
                 File.ReadAllLines(ServicesFixture.Log),
                 Is.EqualTo(
-                    new[]
-                    {
-                        "start alpha",
-                        "start beta",
-                        "alpha record from the test",
-                        "stop beta",
-                        "stop alpha",
-                    }
+                    new[] { "start alpha", "start beta", "alpha record from the test", "stop beta", "stop alpha" }
                 )
             );
         }
