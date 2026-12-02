@@ -62,6 +62,7 @@ For a subscription gateway, sign in before the first run with `e2e login <provid
 | GitHub Actions | `.github/workflows/e2e.yml` | On pull requests and pushes to `main` | A repository secret, passed in the run step's `env` |
 | GitLab CI/CD | `.gitlab-ci.yml` | In merge request pipelines and on the default branch | A CI/CD variable, which GitLab gives the job |
 
+- A run under `CI=1` uses one retry, reads the replay cache without writing it, and refuses `[Only]`. See [CI defaults](/reference/environment/#run-mode) for the full list.
 - `init` reads the targets from the new config, or from the existing `e2e.config.json`. When that does not read, it falls back to the project's packages: with only `E2E`, one web job runs; with a mobile package, there is no pipeline.
 - The web job runs every target that is not iOS or Android. A job that runs one target sets `E2E_TARGET` in its run step; a job that runs several sets none, so the tests choose theirs (`E2EFixture.TargetName`). See [Environment variables](/reference/environment/).
 - The mobile jobs build your app when it is an Expo or a bare React Native app, with the package manager its lockfile names. For any other app, the job gets a build step that fails until you replace it, and `init` names the file to edit. The jobs name the device they booted in `E2E_DEVICE`; read it where the target sets its device.
