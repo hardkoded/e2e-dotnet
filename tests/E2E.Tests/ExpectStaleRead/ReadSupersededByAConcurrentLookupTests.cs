@@ -76,19 +76,18 @@ public sealed class ReadSupersededByAConcurrentLookupTests
 
                     return ExpressionResolution
                         .ResolveExpression(expression, [banner])
-                        .Select(node => new SemanticNode
-                        {
-                            Ref = $"{BannerRef}@{mine}",
-                            Role = node.Role,
-                            Name = node.Name,
-                            TestId = node.TestId,
-                        })
+                        .Select(node => new EngineNode(
+                            new NodeRef($"{BannerRef}@{mine}", ""),
+                            Role: node.Role,
+                            Name: node.Name,
+                            TestId: node.TestId
+                        ))
                         .ToList();
                 },
                 Read = (node, _, _) =>
                 {
                     var minted = int.Parse(
-                        node.Ref[(node.Ref.IndexOf('@') + 1)..],
+                        node.Ref.Id[(node.Ref.Id.IndexOf('@') + 1)..],
                         System.Globalization.CultureInfo.InvariantCulture
                     );
                     bool superseded;
@@ -98,7 +97,7 @@ public sealed class ReadSupersededByAConcurrentLookupTests
                     }
 
                     return superseded
-                        ? Task.FromException<SemanticNode>(
+                        ? Task.FromException<EngineNode>(
                             new EngineException(EngineErrorCodes.NodeStale, "superseded", retryable: false)
                         )
                         : Task.FromResult(node);

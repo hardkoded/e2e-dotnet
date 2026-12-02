@@ -372,7 +372,9 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
             Locator Alpha(bool visible) =>
                 screen.GetByDisplayValue("alpha", new TextMatchOptions { Visible = visible });
             async Task<List<bool>> Hidden(Locator locator) =>
-                (await locator.ResolveAsync(CancellationToken.None)).Select(node => node.States.Hidden).ToList();
+                (await locator.ResolveAsync(CancellationToken.None))
+                    .Select(node => node.States?.Hidden == true)
+                    .ToList();
 
             // The display:none control comes first in document order, so without
             // visible the first position is the hidden twin.

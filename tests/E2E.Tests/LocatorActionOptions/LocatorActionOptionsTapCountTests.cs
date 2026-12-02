@@ -180,7 +180,7 @@ public sealed class LocatorActionOptionsTapCountTests
                     Cancellation = () => CancellationToken.None,
                     ActionTimeout = TimeSpan.FromSeconds(1),
                     AssertionTimeout = TimeSpan.FromSeconds(1),
-                    Locate = (_, _, _) => Task.FromResult<IReadOnlyList<SemanticNode>>([box]),
+                    Locate = (_, _, _) => Task.FromResult<IReadOnlyList<EngineNode>>([EngineHandleAdapter.ToNode(box)]),
                     PerformAt = (point, action, _, _) =>
                     {
                         at.Add($"{EngineActionKinds.Of(action)} @ {point.X},{point.Y}");

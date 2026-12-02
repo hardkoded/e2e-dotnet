@@ -33,7 +33,7 @@ public sealed class LocatorEngineReadAllNowContractTests
             engine.Reads(engine.DeadlineFor())
         );
 
-        Assert.Equal([ScriptedLocatorEngine.Node.Ref, Other.Ref], nodes.Select(node => node.Ref));
+        Assert.Equal([ScriptedLocatorEngine.Node.Ref, Other.Ref], nodes.Select(node => node.Ref.Id));
         Assert.Equal(1, scripted.Resolves);
     }
 

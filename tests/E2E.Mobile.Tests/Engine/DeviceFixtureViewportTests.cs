@@ -107,8 +107,7 @@ public sealed class DeviceFixtureViewportTests
             () => { },
             TimeSpan.FromSeconds(5),
             TimeSpan.FromSeconds(5),
-            locate: async (expression, timeout, token) =>
-                (await session.LocateAsync(expression, timeout, token)).Select(SemanticNode.Of).ToArray()
+            locate: (expression, timeout, token) => session.LocateAsync(expression, timeout, token)
         );
         ((IEngineFixtureHost)session).CreateFixtures(new EngineFixtureContext(screen, operation));
         return session.Device;

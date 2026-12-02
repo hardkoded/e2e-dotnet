@@ -23,7 +23,7 @@ public sealed class ReadViewportTests
         Assert.True(stale.Stale);
 
         var fresh = await engine.ReadViewportAsync(ScriptedLocatorEngine.Expression, CancellationToken.None, reads);
-        Assert.Same(ScriptedLocatorEngine.Node, fresh.Node);
+        Assert.Same(ScriptedLocatorEngine.Node, global::E2E.Engine.SemanticNode.Of(fresh.Node!));
         Assert.Equal(1, fresh.Count);
         Assert.False(fresh.Stale);
         Assert.Equal(new global::E2E.Engine.ViewportIntersection(true, 1), fresh.Intersection);

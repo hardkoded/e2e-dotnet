@@ -387,22 +387,23 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
     /// Reads one located node from the resolution that minted it (upstream's <c>session.read</c>), failing with <c>NODE_STALE</c> when a
     /// later locate superseded it, which the locator engine treats as retryable.
     /// </summary>
-    internal Task<SemanticNode> ReadAsync(
-        SemanticNode node,
+    internal Task<EngineNode> ReadAsync(
+        EngineNode located,
         OperationContext context,
         CancellationToken cancellationToken
     )
     {
         if (cancellationToken.IsCancellationRequested)
         {
-            return Task.FromCanceled<SemanticNode>(cancellationToken);
+            return Task.FromCanceled<EngineNode>(cancellationToken);
         }
 
+        var node = SemanticNode.Of(located);
         lock (_locatedLock)
         {
             return _located.TryGetValue(node.Ref, out var known) && ReferenceEquals(known, node)
-                ? Task.FromResult(known)
-                : Task.FromException<SemanticNode>(Stale(node));
+                ? Task.FromResult(located)
+                : Task.FromException<EngineNode>(Stale(node));
         }
     }
 

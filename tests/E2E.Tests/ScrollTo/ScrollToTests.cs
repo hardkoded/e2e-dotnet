@@ -36,7 +36,7 @@ public sealed class ScrollToTests
         public FeedScreen(
             IReadOnlyCollection<string>? actions = null,
             Func<LocatorAction, Task>? perform = null,
-            Func<Task<IReadOnlyList<SemanticNode>>>? relocate = null,
+            Func<Task<IReadOnlyList<EngineNode>>>? relocate = null,
             TimeSpan? timeout = null,
             TimeSpan? observeFor = null
         )
@@ -74,7 +74,9 @@ public sealed class ScrollToTests
                     : (_, _, _) =>
                     {
                         Locates++;
-                        return ++locates > 1 ? relocate() : Task.FromResult<IReadOnlyList<SemanticNode>>([Feed]);
+                        return ++locates > 1
+                            ? relocate()
+                            : Task.FromResult<IReadOnlyList<EngineNode>>([EngineHandleAdapter.ToNode(Feed)]);
                     },
                 scrollTo: async (edge, operation, _) =>
                 {

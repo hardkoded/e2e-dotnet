@@ -70,4 +70,8 @@ internal static class SlowLocate
         await AnswerAsync(Timeout.InfiniteTimeSpan, [], budget).ConfigureAwait(false);
         return [];
     }
+
+    /// <summary>Hands what a fake locate answered on as the nodes the engine's locate answers (.NET-only: the fakes build <see cref="SemanticNode"/>s).</summary>
+    public static async Task<IReadOnlyList<EngineNode>> AsEngineNodes(this Task<IReadOnlyList<SemanticNode>> located) =>
+        [.. (await located.ConfigureAwait(false)).Select(EngineHandleAdapter.ToNode)];
 }

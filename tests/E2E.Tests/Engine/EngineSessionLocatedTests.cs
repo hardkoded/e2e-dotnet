@@ -65,26 +65,20 @@ public sealed class EngineSessionLocatedTests
         Assert.Equal(2100, located.Count);
         foreach (var node in located)
         {
-            Assert.Same(
-                SemanticNode.Of(node),
-                await session.ReadAsync(SemanticNode.Of(node), OperationContext.Test, default)
-            );
+            Assert.Same(node, await session.ReadAsync(node, OperationContext.Test, default));
         }
 
         nodes = Enumerable.Range(0, 10).Select(i => Node($"b{i}", $"Row {i}")).ToArray();
         var later = await session.LocateAsync(Query, TimeSpan.FromSeconds(1), OperationContext.Test, default);
         foreach (var node in later)
         {
-            await session.ReadAsync(SemanticNode.Of(node), OperationContext.Test, default);
+            await session.ReadAsync(node, OperationContext.Test, default);
         }
 
         var stale = await Assert.ThrowsAsync<EngineException>(() =>
-            session.ReadAsync(SemanticNode.Of(located[0]), OperationContext.Test, default)
+            session.ReadAsync(located[0], OperationContext.Test, default)
         );
         Assert.Equal(EngineErrorCodes.NodeStale, stale.Code);
-        Assert.Equal(
-            "Row 2099",
-            (await session.ReadAsync(SemanticNode.Of(located[^1]), OperationContext.Test, default)).Name
-        );
+        Assert.Equal("Row 2099", (await session.ReadAsync(located[^1], OperationContext.Test, default)).Name);
     }
 }

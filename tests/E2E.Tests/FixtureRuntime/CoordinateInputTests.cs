@@ -75,7 +75,7 @@ public sealed class CoordinateInputTests
                     Locate = (_, _, _) =>
                     {
                         locates.Add(1);
-                        return Task.FromResult<IReadOnlyList<SemanticNode>>([node]);
+                        return Task.FromResult<IReadOnlyList<EngineNode>>([EngineHandleAdapter.ToNode(node)]);
                     },
                     PerformAt = (point, action, operation, _) =>
                     {

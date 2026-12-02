@@ -39,7 +39,7 @@ public sealed class ASlowLastReadTests
             {
                 // The banner is read when the read ends, as a device answers with the screen of its end.
                 await SlowLocate.AnswerAsync(clock, TimeSpan.FromMilliseconds(350), [], budget).ConfigureAwait(false);
-                return clock.Elapsed >= TimeSpan.FromMilliseconds(1_050) ? [Banner] : [];
+                return clock.Elapsed >= TimeSpan.FromMilliseconds(1_050) ? [EngineHandleAdapter.ToNode(Banner)] : [];
             }
         );
         return screen.GetByTestId("banner");

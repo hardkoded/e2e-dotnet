@@ -50,8 +50,15 @@ public sealed class ToBeInViewportTests
                         new Observation { Route = "/", Roots = present() ? [EngineHandleAdapter.ToNode(node)] : [] }
                     ),
                 Locate = (expression, _, _) =>
-                    Task.FromResult(ExpressionResolution.ResolveExpression(expression, present() ? [node] : [])),
-                ViewportIntersection = session.MeasuresViewport ? session.ViewportIntersectionAsync : null,
+                    Task.FromResult<IReadOnlyList<EngineNode>>([
+                        .. ExpressionResolution
+                            .ResolveExpression(expression, present() ? [node] : [])
+                            .Select(EngineHandleAdapter.ToNode),
+                    ]),
+                ViewportIntersection = session.MeasuresViewport
+                    ? (found, context, signal) =>
+                        session.ViewportIntersectionAsync(SemanticNode.Of(found), context, signal)
+                    : null,
                 Perform = (_, _, _, _) => Task.CompletedTask,
                 Cancellation = () => CancellationToken.None,
                 ActionTimeout = TimeSpan.FromMilliseconds(300),

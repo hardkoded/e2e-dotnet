@@ -16,44 +16,24 @@ public sealed class IsNodeVisibleTests
         Assert.False(LocatorEngineType.IsNodeVisible(null));
         Assert.False(
             LocatorEngineType.IsNodeVisible(
-                new SemanticNode
-                {
-                    Ref = "node-1",
-                    Role = "button",
-                    Name = "Submit",
-                    States = new NodeStates { Hidden = true },
-                }
+                new EngineNode(
+                    new NodeRef("node-1", ""),
+                    Role: "button",
+                    Name: "Submit",
+                    States: new EngineNodeStates { Hidden = true }
+                )
             )
         );
         Assert.True(
             LocatorEngineType.IsNodeVisible(
-                new SemanticNode
-                {
-                    Ref = "node-1",
-                    Role = "button",
-                    Name = "Submit",
-                    States = new NodeStates { Hidden = false },
-                }
+                new EngineNode(
+                    new NodeRef("node-1", ""),
+                    Role: "button",
+                    Name: "Submit",
+                    States: new EngineNodeStates { Hidden = false }
+                )
             )
         );
-        Assert.True(LocatorEngineType.IsNodeVisible(new SemanticNode { Ref = "node-1", Role = "button" }));
-    }
-
-    // .NET-only: upstream's hidden state includes a box with no size; the port keeps that state to the render rules and reads EmptyBox here.
-    [Fact]
-    public void Treats_a_node_with_an_empty_box_as_not_visible()
-    {
-        Assert.False(
-            LocatorEngineType.IsNodeVisible(
-                new SemanticNode
-                {
-                    Ref = "node-1",
-                    States = new NodeStates { EmptyBox = true },
-                }
-            )
-        );
-        Assert.True(
-            LocatorEngineType.IsNodeVisible(new SemanticNode { Ref = "node-1", Rect = new BoundingBox(0, 0, 0, 0) })
-        );
+        Assert.True(LocatorEngineType.IsNodeVisible(new EngineNode(new NodeRef("node-1", ""), Role: "button")));
     }
 }

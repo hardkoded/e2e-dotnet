@@ -49,7 +49,7 @@ public sealed class WholeSetMatchersOnAMissingFrameTests : IDisposable
             TimeSpan.FromSeconds(5),
             locate: (_, _, _) =>
                 Volatile.Read(ref frame.Value)
-                    ? Task.FromResult<IReadOnlyList<SemanticNode>>([Pay])
+                    ? Task.FromResult<IReadOnlyList<EngineNode>>([EngineHandleAdapter.ToNode(Pay)])
                     : throw new EngineException(
                         EngineErrorCodes.FrameNotFound,
                         "no frame matches #checkout",

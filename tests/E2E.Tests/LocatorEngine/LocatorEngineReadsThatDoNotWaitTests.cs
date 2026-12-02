@@ -42,7 +42,7 @@ public sealed class LocatorEngineReadsThatDoNotWaitTests
 
         var matches = await scripted.Engine.ResolveNowAsync(Expression, CancellationToken.None);
 
-        Assert.Equal([Node.Ref], matches.Select(match => match.Ref));
+        Assert.Equal([Node.Ref], matches.Select(match => match.Ref.Id));
         Assert.Equal(2, scripted.Resolves);
     }
 
@@ -78,7 +78,7 @@ public sealed class LocatorEngineReadsThatDoNotWaitTests
 
         var node = await scripted.Engine.ReadNowAsync(Expression, CancellationToken.None);
 
-        Assert.Equal(Node.Ref, node?.Ref);
+        Assert.Equal(Node.Ref, node?.Ref.Id);
         Assert.Equal(2, scripted.Resolves);
     }
 
@@ -105,7 +105,7 @@ public sealed class LocatorEngineReadsThatDoNotWaitTests
     {
         Assert.Equal(
             Node.Ref,
-            (await ScriptedLocatorEngine.Make().Engine.ReadNowAsync(Expression, CancellationToken.None))?.Ref
+            (await ScriptedLocatorEngine.Make().Engine.ReadNowAsync(Expression, CancellationToken.None))?.Ref.Id
         );
         var twins = ScriptedLocatorEngine.Make([
             ScriptedLocatorEngine.Nodes(

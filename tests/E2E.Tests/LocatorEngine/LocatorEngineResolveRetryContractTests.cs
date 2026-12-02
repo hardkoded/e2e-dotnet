@@ -106,7 +106,7 @@ public sealed class LocatorEngineResolveRetryContractTests
             locate: (_, budget, _) =>
             {
                 budgets.Add(budget);
-                return script[Math.Min(next++, script.Count - 1)](budget);
+                return script[Math.Min(next++, script.Count - 1)](budget).AsEngineNodes();
             }
         );
     }
@@ -163,7 +163,7 @@ public sealed class LocatorEngineResolveRetryContractTests
         await clock.RunAsync(resolving.ContinueWith(_ => { }, TaskScheduler.Default));
         var node = await resolving;
 
-        Assert.Equal(Match.Ref, node.Ref);
+        Assert.Equal(Match.Ref, node.Ref.Id);
 
         // Upstream's budgets are [450, 350]: the first read gets the deadline, the second what is left of it plus the longest read.
         Assert.Equal(2, budgets.Count);
@@ -238,7 +238,7 @@ public sealed class LocatorEngineResolveRetryContractTests
             CancellationToken.None
         );
 
-        Assert.Equal(ScriptedLocatorEngine.Node.Ref, node.Ref);
+        Assert.Equal(ScriptedLocatorEngine.Node.Ref, node.Ref.Id);
         Assert.Equal(3, scripted.Resolves);
     }
 

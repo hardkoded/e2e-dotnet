@@ -731,17 +731,15 @@ public sealed class E2ESession : IAsyncDisposable
                 {
                     Observe = token => scope.ObserveAsync(OperationContext.Test, token),
                     ObserveWithin = (timeout, token) => scope.ObserveAsync(timeout, OperationContext.Test, token),
-                    Locate = async (expression, timeout, token) =>
-                        (
-                            await engine
-                                .LocateAsync(expression, timeout, OperationContext.Test, token)
-                                .ConfigureAwait(false)
-                        )
-                            .Select(SemanticNode.Of)
-                            .ToArray(),
+                    Locate = (expression, timeout, token) =>
+                        engine.LocateAsync(expression, timeout, OperationContext.Test, token),
                     Read = engine is EngineSession located ? located.ReadAsync : null,
-                    ViewportIntersection = engine.MeasuresViewport ? engine.ViewportIntersectionAsync : null,
-                    Perform = engine.PerformAsync,
+                    ViewportIntersection = engine.MeasuresViewport
+                        ? (node, operation, token) =>
+                            engine.ViewportIntersectionAsync(SemanticNode.Of(node), operation, token)
+                        : null,
+                    Perform = (node, action, operation, token) =>
+                        engine.PerformAsync(SemanticNode.Of(node), action, operation, token),
                     PerformAt = engine.PerformAtAsync,
                     ScrollTo = (edge, operation, token) => engine.ScrollToAsync(edge, operation, token),
                     TypeText = engine.TypeTextAsync,

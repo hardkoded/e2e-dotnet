@@ -544,5 +544,5 @@ public sealed class ResolveExpressionTests
     }
 
     private static async Task<IEnumerable<string>> Ids(Locator locator) =>
-        (await locator.ResolveAsync(CancellationToken.None)).Select(match => match.Ref);
+        (await locator.ResolveAsync(CancellationToken.None)).Select(match => match.Ref.Id);
 }

@@ -44,7 +44,8 @@ public sealed class EngineLocateTests
             () => { },
             timeout ?? ScreenFixture.Timeout,
             timeout ?? ScreenFixture.Timeout,
-            locate: (_, _, _) => Task.FromResult(locate(++located))
+            locate: (_, _, _) =>
+                Task.FromResult<IReadOnlyList<EngineNode>>([.. locate(++located).Select(EngineHandleAdapter.ToNode)])
         );
     }
 

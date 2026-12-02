@@ -200,7 +200,9 @@ public sealed class LocatorEnginePerformContractTests
             TimeSpan.FromMilliseconds(1000),
             clock: clock,
             locate: (_, budget, _) =>
-                SlowLocate.AnswerAsync(clock, TimeSpan.FromMilliseconds(200), ++resolves == 1 ? [] : [target], budget)
+                SlowLocate
+                    .AnswerAsync(clock, TimeSpan.FromMilliseconds(200), ++resolves == 1 ? [] : [target], budget)
+                    .AsEngineNodes()
         );
 
         var performing = screen
@@ -249,9 +251,11 @@ public sealed class LocatorEnginePerformContractTests
             locate: (_, budget, _) =>
                 ++resolves switch
                 {
-                    1 => Task.FromResult<IReadOnlyList<SemanticNode>>([visible]),
-                    2 => SlowLocate.AnswerAsync(clock, TimeSpan.FromMilliseconds(200), [], budget),
-                    _ => SlowLocate.AnswerAsync(clock, TimeSpan.FromMilliseconds(200), [visible], budget),
+                    1 => Task.FromResult<IReadOnlyList<EngineNode>>([EngineHandleAdapter.ToNode(visible)]),
+                    2 => SlowLocate.AnswerAsync(clock, TimeSpan.FromMilliseconds(200), [], budget).AsEngineNodes(),
+                    _ => SlowLocate
+                        .AnswerAsync(clock, TimeSpan.FromMilliseconds(200), [visible], budget)
+                        .AsEngineNodes(),
                 },
             performAt: (_, action, _) =>
             {
@@ -407,7 +411,7 @@ public sealed class LocatorEnginePerformContractTests
             () => { },
             TimeSpan.FromMilliseconds(1000),
             TimeSpan.FromMilliseconds(1000),
-            locate: (_, _, _) => Task.FromResult<IReadOnlyList<SemanticNode>>([node]),
+            locate: (_, _, _) => Task.FromResult<IReadOnlyList<EngineNode>>([EngineHandleAdapter.ToNode(node)]),
             performAt: (point, _, _) =>
             {
                 points.Add(point);

@@ -36,7 +36,7 @@ public class Screen
         TimeSpan assertionTimeout,
         SoftFailures? softFailures = null,
         TimeProvider? clock = null,
-        Func<LocatorExpression, TimeSpan, CancellationToken, Task<IReadOnlyList<SemanticNode>>>? locate = null,
+        Func<LocatorExpression, TimeSpan, CancellationToken, Task<IReadOnlyList<EngineNode>>>? locate = null,
         Func<ScrollDirection, Momentum?, CancellationToken, Task>? swipe = null,
         Func<TimeSpan, CancellationToken, Task<Observation>>? observeWithin = null,
         Func<Point, PointerAction, CancellationToken, Task>? performAt = null,
@@ -52,15 +52,18 @@ public class Screen
                     Locate = locate
                         ?? (
                             async (expression, timeout, token) =>
-                                LocatorResolver.Resolve(
-                                    await (
-                                        observeWithin is null ? observe(token) : observeWithin(timeout, token)
-                                    ).ConfigureAwait(false),
-                                    expression,
-                                    expression.IncludeHidden
-                                )
+                                LocatorResolver
+                                    .Resolve(
+                                        await (
+                                            observeWithin is null ? observe(token) : observeWithin(timeout, token)
+                                        ).ConfigureAwait(false),
+                                        expression,
+                                        expression.IncludeHidden
+                                    )
+                                    .Select(EngineHandleAdapter.ToNode)
+                                    .ToArray()
                         ),
-                    Perform = (node, action, _, token) => perform(node, action, token),
+                    Perform = (node, action, _, token) => perform(SemanticNode.Of(node), action, token),
                     PerformAt = performAt is null ? null : (point, action, _, token) => performAt(point, action, token),
                     TypeText = typeText,
                     ScrollTo = scrollTo is null ? null : scrollTo,
@@ -548,7 +551,7 @@ public class Screen
                 while (true)
                 {
                     token.ThrowIfCancellationRequested();
-                    SemanticNode? node;
+                    EngineNode? node;
                     try
                     {
                         node = await target.ResolveSingleAsync(token, reads).ConfigureAwait(false);
@@ -1043,7 +1046,9 @@ public sealed class Locator
         return ActAsync(
             "locator.dragTo",
             async (deadline, token) =>
-                new LocatorAction.DragTo(await target.ResolveExactlyOneAsync(deadline, token).ConfigureAwait(false)),
+                new LocatorAction.DragTo(
+                    SemanticNode.Of(await target.ResolveExactlyOneAsync(deadline, token).ConfigureAwait(false))
+                ),
             options,
             null,
             null,
@@ -1367,7 +1372,7 @@ public sealed class Locator
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         var node = await ResolveReadableAsync(cancellationToken).ConfigureAwait(false);
-        return node.Attributes.TryGetValue(name, out var attribute) ? attribute : null;
+        return node.Attributes is not null && node.Attributes.TryGetValue(name, out var attribute) ? attribute : null;
     }
 
     /// <summary>Reads current visibility: true when exactly one visible node matches. More than one match fails.</summary>
@@ -1388,7 +1393,7 @@ public sealed class Locator
     public async Task<bool> IsEnabledAsync(CancellationToken cancellationToken = default)
     {
         var node = await _screen.Engine.ReadAsync(Query, _screen.Token(cancellationToken)).ConfigureAwait(false);
-        return !node.States.Disabled;
+        return node.States?.Disabled != true;
     }
 
     /// <summary>Waits up to the action timeout for one match, then reads its disabled state once, the negation of <see cref="IsEnabledAsync"/>.</summary>
@@ -1402,7 +1407,7 @@ public sealed class Locator
     {
         var node = await _screen.Engine.ReadAsync(Query, _screen.Token(cancellationToken)).ConfigureAwait(false);
         return Roles.IsCheckable(node)
-            ? node.States.Checked
+            ? node.States?.Checked == true
             : throw new TestException("ACTION_FAILED", $"Not a checkbox or radio button: {Query.Describe()}");
     }
 
@@ -1546,7 +1551,7 @@ public sealed class Locator
     /// resolves locators skips a hidden node unless <paramref name="includeHidden"/> asks for it. <paramref name="reads"/> bounds the retries and the budget
     /// of each read, and defaults to a window of the action timeout. <paramref name="missingFrame"/> says what a frame the engine reports missing means.
     /// </summary>
-    internal Task<IReadOnlyList<SemanticNode>> ResolveAsync(
+    internal Task<IReadOnlyList<EngineNode>> ResolveAsync(
         CancellationToken cancellationToken,
         bool includeHidden = false,
         ReadWindow? reads = null,
@@ -1778,11 +1783,11 @@ public sealed class Locator
     ) => _screen.Engine.PerformUntilAsync(Query, action, deadline, token, anyState);
 
     /// <summary>A secure field's text, value, and attributes are withheld, so reading them is denied rather than read as empty.</summary>
-    internal void DenySecureRead(IReadOnlyList<SemanticNode> nodes) =>
+    internal void DenySecureRead(IReadOnlyList<EngineNode> nodes) =>
         LocatorEngine.DenySecureRead(nodes, Query.Describe());
 
     /// <summary>Returns the one match for a text or value read. A secure match fails with <c>POLICY_DENIED</c>.</summary>
-    private async Task<SemanticNode> ResolveReadableAsync(CancellationToken cancellationToken)
+    private async Task<EngineNode> ResolveReadableAsync(CancellationToken cancellationToken)
     {
         var node = await _screen.Engine.ReadAsync(Query, _screen.Token(cancellationToken)).ConfigureAwait(false);
         DenySecureRead([node]);
@@ -1790,7 +1795,7 @@ public sealed class Locator
     }
 
     /// <summary>Returns the one match, or null when nothing matches. More than one match fails.</summary>
-    internal Task<SemanticNode?> ResolveSingleAsync(
+    internal Task<EngineNode?> ResolveSingleAsync(
         CancellationToken token,
         ReadWindow? reads = null,
         MissingFrame missingFrame = MissingFrame.Wait
@@ -1799,7 +1804,7 @@ public sealed class Locator
     /// <summary>
     /// Waits until <paramref name="deadline"/> for the one match. Upstream's <c>resolveExactlyOne</c>, which a drag uses for the node it drops on.
     /// </summary>
-    internal Task<SemanticNode> ResolveExactlyOneAsync(Deadline deadline, CancellationToken token) =>
+    internal Task<EngineNode> ResolveExactlyOneAsync(Deadline deadline, CancellationToken token) =>
         _screen.Engine.ResolveExactlyOneAsync(Query, deadline, token);
 
     private static string StateName(WaitForState state) =>
@@ -2469,7 +2474,7 @@ internal static class LocatorResolver
     private static Func<SemanticNode, bool> CompileQueryMatcher(LocatorExpression query, bool includeHidden)
     {
         var matches = CompileKindMatcher(query, includeHidden);
-        return query.Visible ? node => LocatorEngine.IsNodeVisible(node) && matches(node) : matches;
+        return query.Visible ? node => node.States is { Hidden: false, EmptyBox: false } && matches(node) : matches;
     }
 
     private static Func<SemanticNode, bool> CompileKindMatcher(LocatorExpression query, bool includeHidden)

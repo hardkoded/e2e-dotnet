@@ -369,7 +369,7 @@ public sealed class LocatorExpect
     {
         return StateAsync(
             "toBeEnabled",
-            node => !node.States.Disabled,
+            node => node.States?.Disabled != true,
             enabled,
             enabled ? "enabled" : "disabled",
             timeout,
@@ -380,7 +380,14 @@ public sealed class LocatorExpect
     /// <summary>Waits for disabled state.</summary>
     public Task ToBeDisabledAsync(TimeSpan? timeout = null, CancellationToken cancellationToken = default)
     {
-        return StateAsync("toBeDisabled", node => node.States.Disabled, true, "disabled", timeout, cancellationToken);
+        return StateAsync(
+            "toBeDisabled",
+            node => node.States?.Disabled == true,
+            true,
+            "disabled",
+            timeout,
+            cancellationToken
+        );
     }
 
     /// <summary>
@@ -415,7 +422,7 @@ public sealed class LocatorExpect
     {
         return StateAsync(
             "toBeChecked",
-            node => node.States.Checked,
+            node => node.States?.Checked == true,
             isChecked,
             isChecked ? "checked" : "unchecked",
             timeout,
@@ -426,19 +433,40 @@ public sealed class LocatorExpect
     /// <summary>Waits for selected state.</summary>
     public Task ToBeSelectedAsync(TimeSpan? timeout = null, CancellationToken cancellationToken = default)
     {
-        return StateAsync("toBeSelected", node => node.States.Selected, true, "selected", timeout, cancellationToken);
+        return StateAsync(
+            "toBeSelected",
+            node => node.States?.Selected == true,
+            true,
+            "selected",
+            timeout,
+            cancellationToken
+        );
     }
 
     /// <summary>Waits for expanded state.</summary>
     public Task ToBeExpandedAsync(TimeSpan? timeout = null, CancellationToken cancellationToken = default)
     {
-        return StateAsync("toBeExpanded", node => node.States.Expanded, true, "expanded", timeout, cancellationToken);
+        return StateAsync(
+            "toBeExpanded",
+            node => node.States?.Expanded == true,
+            true,
+            "expanded",
+            timeout,
+            cancellationToken
+        );
     }
 
     /// <summary>Waits for focused state.</summary>
     public Task ToBeFocusedAsync(TimeSpan? timeout = null, CancellationToken cancellationToken = default)
     {
-        return StateAsync("toBeFocused", node => node.States.Focused, true, "focused", timeout, cancellationToken);
+        return StateAsync(
+            "toBeFocused",
+            node => node.States?.Focused == true,
+            true,
+            "focused",
+            timeout,
+            cancellationToken
+        );
     }
 
     /// <summary>
@@ -610,7 +638,7 @@ public sealed class LocatorExpect
 
     private Task StateAsync(
         string matcher,
-        Func<SemanticNode, bool> state,
+        Func<EngineNode, bool> state,
         bool expected,
         string describeExpected,
         TimeSpan? timeout,
@@ -676,7 +704,7 @@ public sealed class LocatorExpect
                 return entry.WithIgnoreCase(ignoreCase);
             })
             .ToList();
-        bool Satisfies(SemanticNode node, TextMatch pattern) =>
+        bool Satisfies(EngineNode node, TextMatch pattern) =>
             field.Read(node) is { } actual && field.Compare(actual, pattern, ignoreCase);
         return PollAsync(
             field.Matcher,
@@ -727,7 +755,7 @@ public sealed class LocatorExpect
             node =>
             {
                 _locator.DenySecureRead([node]);
-                if (!node.Attributes.TryGetValue(name, out var attribute))
+                if (node.Attributes is null || !node.Attributes.TryGetValue(name, out var attribute))
                 {
                     return new Verdict(false, "attribute \"" + name + "\" absent");
                 }
@@ -746,7 +774,7 @@ public sealed class LocatorExpect
         string matcher,
         string describeExpected,
         TimeSpan? timeout,
-        Func<SemanticNode, Verdict> check,
+        Func<EngineNode, Verdict> check,
         CancellationToken cancellationToken
     )
     {
@@ -776,10 +804,10 @@ public sealed class LocatorExpect
         string describeExpected,
         TimeSpan? timeout,
         bool includeHidden,
-        Func<IReadOnlyList<SemanticNode>, Verdict> evaluate,
+        Func<IReadOnlyList<EngineNode>, Verdict> evaluate,
         CancellationToken cancellationToken,
         MissingFrame missingFrame = MissingFrame.Wait,
-        Func<ReadWindow, CancellationToken, Task<IReadOnlyList<SemanticNode>>>? sample = null,
+        Func<ReadWindow, CancellationToken, Task<IReadOnlyList<EngineNode>>>? sample = null,
         bool readsNode = false
     ) =>
         _locator.Screen.RunStepAsync(
@@ -806,17 +834,17 @@ public sealed class LocatorExpect
         string describeExpected,
         TimeSpan? timeout,
         bool includeHidden,
-        Func<IReadOnlyList<SemanticNode>, Verdict> evaluate,
+        Func<IReadOnlyList<EngineNode>, Verdict> evaluate,
         MissingFrame missingFrame,
         CancellationToken cancellationToken,
-        Func<ReadWindow, CancellationToken, Task<IReadOnlyList<SemanticNode>>>? sample = null,
+        Func<ReadWindow, CancellationToken, Task<IReadOnlyList<EngineNode>>>? sample = null,
         bool readsNode = false
     )
     {
         var token = _locator.Screen.Token(cancellationToken);
         var clock = _locator.Screen.Clock;
         Verdict last = default;
-        IReadOnlyList<SemanticNode> lastMatches = [];
+        IReadOnlyList<EngineNode> lastMatches = [];
         var samples = new SampleHistory("expect", _locator.Screen.Redact);
         try
         {
@@ -884,7 +912,7 @@ public sealed class LocatorExpect
         string matcher,
         string describeExpected,
         Verdict verdict,
-        IReadOnlyList<SemanticNode> matches,
+        IReadOnlyList<EngineNode> matches,
         Exception? cause = null
     )
     {
@@ -930,9 +958,9 @@ public sealed class LocatorExpect
     }
 
     private static bool MatchesPositionally(
-        IReadOnlyList<SemanticNode> nodes,
+        IReadOnlyList<EngineNode> nodes,
         List<TextMatch> patterns,
-        Func<SemanticNode, TextMatch, bool> satisfies
+        Func<EngineNode, TextMatch, bool> satisfies
     )
     {
         if (nodes.Count != patterns.Count)
@@ -953,9 +981,9 @@ public sealed class LocatorExpect
 
     /// <summary>Whether every pattern is satisfied by a distinct node, in order. Greedy, which finds a subsequence whenever one exists.</summary>
     private static bool MatchesSubsequence(
-        IReadOnlyList<SemanticNode> nodes,
+        IReadOnlyList<EngineNode> nodes,
         List<TextMatch> patterns,
-        Func<SemanticNode, TextMatch, bool> satisfies
+        Func<EngineNode, TextMatch, bool> satisfies
     )
     {
         var next = 0;
@@ -979,24 +1007,24 @@ public sealed class LocatorExpect
     /// What <c>ToBeEditableAsync</c> reads: null for a node the engine reports no read-only state for, which the matcher cannot judge;
     /// else disabled first, as Playwright reads it, then read-only.
     /// </summary>
-    private static string? EditState(SemanticNode node)
+    private static string? EditState(EngineNode node)
     {
-        if (node.States.Readonly is not { } readOnly)
+        if (node.States?.Readonly is not { } readOnly)
         {
             return null;
         }
 
-        return node.States.Disabled ? "disabled"
+        return node.States?.Disabled == true ? "disabled"
             : readOnly ? "read-only"
             : "editable";
     }
 
-    private static string ObservedNoReadOnlyState(SemanticNode node) =>
+    private static string ObservedNoReadOnlyState(EngineNode node) =>
         (node.Role is null ? "no role" : "role " + Quote(node.Role)) + ", no read-only state";
 
-    private static string ObservedStates(SemanticNode node)
+    private static string ObservedStates(EngineNode node)
     {
-        var states = node.States;
+        var states = node.States ?? new EngineNodeStates();
         var active = new List<string>();
         void Add(bool on, string name)
         {
@@ -1006,15 +1034,15 @@ public sealed class LocatorExpect
             }
         }
 
-        Add(states.Checked, "checked");
-        Add(states.Disabled, "disabled");
-        Add(states.Expanded, "expanded");
-        Add(states.Focused, "focused");
-        Add(states.Hidden, "hidden");
-        Add(states.Secure, "secure");
+        Add(states.Checked == true, "checked");
+        Add(states.Disabled == true, "disabled");
+        Add(states.Expanded == true, "expanded");
+        Add(states.Focused == true, "focused");
+        Add(states.Hidden == true, "hidden");
+        Add(states.Secure == true, "secure");
         Add(states.Readonly == true, "readonly");
-        Add(states.Selected, "selected");
-        Add(states.Pressed, "pressed");
+        Add(states.Selected == true, "selected");
+        Add(states.Pressed == true, "pressed");
         return active.Count == 0 ? "default states" : "states: " + string.Join(", ", active);
     }
 
@@ -1124,7 +1152,7 @@ public sealed class LocatorExpect
         /// a control whose role carries one, because an engine omits an empty value; any other node is not a form
         /// control and has no value (null).
         /// </summary>
-        public string? Read(SemanticNode node)
+        public string? Read(EngineNode node)
         {
             if (ReferenceEquals(this, Value))
             {

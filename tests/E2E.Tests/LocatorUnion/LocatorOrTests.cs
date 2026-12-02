@@ -51,7 +51,9 @@ public sealed class LocatorOrTests
             locate: (expression, _, _) =>
             {
                 expressions.Add(expression);
-                return Task.FromResult(LocatorResolver.Resolve(observation, expression));
+                return Task.FromResult<IReadOnlyList<EngineNode>>([
+                    .. LocatorResolver.Resolve(observation, expression).Select(EngineHandleAdapter.ToNode),
+                ]);
             }
         );
         return (screen, expressions);

@@ -231,7 +231,8 @@ public sealed class LocatorFailureCandidateCountsTests
             new LocatorEngineOptions
             {
                 Observe = _ => Task.FromResult(new Observation { Route = "/", Roots = [] }),
-                Locate = locate,
+                Locate = async (expression, budget, signal) =>
+                    [.. (await locate(expression, budget, signal)).Select(EngineHandleAdapter.ToNode)],
                 Perform = (_, _, _, _) => throw new InvalidOperationException("unexpected perform"),
                 Cancellation = cancellation,
                 ActionTimeout = TimeSpan.FromMilliseconds(20),

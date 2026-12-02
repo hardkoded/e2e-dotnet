@@ -39,7 +39,7 @@ public sealed class LocatorBlurTests
                     Locate = (_, _, _) =>
                     {
                         locates++;
-                        return Task.FromResult<IReadOnlyList<SemanticNode>>([node]);
+                        return Task.FromResult<IReadOnlyList<EngineNode>>([EngineHandleAdapter.ToNode(node)]);
                     },
                 }
             ),

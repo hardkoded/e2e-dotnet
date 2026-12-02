@@ -175,7 +175,7 @@ public sealed class LocatorEngineVisibleQueriesTests
                 Locate = (expression, _, _) =>
                 {
                     expressions.Add(expression);
-                    return Task.FromResult(nodes);
+                    return Task.FromResult<IReadOnlyList<EngineNode>>([.. nodes.Select(EngineHandleAdapter.ToNode)]);
                 },
                 Perform = (_, _, _, _) => Task.CompletedTask,
                 Cancellation = () => CancellationToken.None,
@@ -206,7 +206,7 @@ public sealed class LocatorEngineVisibleQueriesTests
             CancellationToken.None
         );
 
-        Assert.Equal("unknown", node.Ref);
+        Assert.Equal("unknown", node.Ref.Id);
     }
 
     [Fact]

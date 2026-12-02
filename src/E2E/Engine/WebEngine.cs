@@ -2281,7 +2281,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 var nodes = reads.Select(raw => ToNode(raw, _testIdAttribute, located: true)).ToList();
                 var candidates = nodes
                     .Select((node, index) => (Node: node, Index: index))
-                    .Where(candidate => !(projected.Visible && !LocatorEngine.IsNodeVisible(candidate.Node)))
+                    .Where(candidate =>
+                        !(projected.Visible && candidate.Node.States is not { Hidden: false, EmptyBox: false })
+                    )
                     .ToList();
 
                 // An exact label query matches any of the control's labels as the reader names them, so text a label marks aria-hidden (a

@@ -47,7 +47,7 @@ public sealed class LocatorEngineReadRetryContractTests
 
         Assert.Equal(
             ScriptedLocatorEngine.Node,
-            await scripted.Engine.ReadAsync(ScriptedLocatorEngine.Expression, CancellationToken.None)
+            SemanticNode.Of(await scripted.Engine.ReadAsync(ScriptedLocatorEngine.Expression, CancellationToken.None))
         );
         Assert.Equal([TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(40)], scripted.ResolveTimeouts);
     }
@@ -61,7 +61,7 @@ public sealed class LocatorEngineReadRetryContractTests
 
         Assert.Equal(
             ScriptedLocatorEngine.Node,
-            await scripted.Engine.ReadAsync(ScriptedLocatorEngine.Expression, CancellationToken.None)
+            SemanticNode.Of(await scripted.Engine.ReadAsync(ScriptedLocatorEngine.Expression, CancellationToken.None))
         );
         Assert.Equal(2, scripted.Resolves);
         Assert.Equal(2, scripted.Reads);
@@ -123,7 +123,9 @@ public sealed class LocatorEngineReadRetryContractTests
             locate: (_, budget, _) =>
             {
                 budgets.Add(budget);
-                return Task.FromResult<IReadOnlyList<SemanticNode>>(budgets.Count == 5 ? [node] : []);
+                return Task.FromResult<IReadOnlyList<EngineNode>>(
+                    budgets.Count == 5 ? [EngineHandleAdapter.ToNode(node)] : []
+                );
             }
         );
 

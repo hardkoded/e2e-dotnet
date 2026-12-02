@@ -64,7 +64,7 @@ internal sealed class ScriptedLocatorEngine
             new LocatorEngineOptions
             {
                 Observe = _ => Task.FromResult(new Observation { Route = "/", Roots = [] }),
-                Locate = (_, budget, _) => LocateAsync(budget),
+                Locate = async (_, budget, _) => [.. (await LocateAsync(budget)).Select(EngineHandleAdapter.ToNode)],
                 Perform = (_, action, context, _) => PerformAsync(action, context),
                 PerformAt = (point, action, _, _) =>
                 {
@@ -79,7 +79,10 @@ internal sealed class ScriptedLocatorEngine
                 ActionTimeout = actionTimeout,
                 AssertionTimeout = TimeSpan.FromMilliseconds(1_000),
                 Clock = clock ?? TimeProvider.System,
-                Read = read.Count == 0 ? null : (node, _, _) => ReadAsync(node),
+                Read =
+                    read.Count == 0
+                        ? null
+                        : async (node, _, _) => EngineHandleAdapter.ToNode(await ReadAsync(SemanticNode.Of(node))),
                 ViewportIntersection = measuresViewport
                     ? (_, _, _) => Task.FromResult(new global::E2E.Engine.ViewportIntersection(true, 1))
                     : null,
