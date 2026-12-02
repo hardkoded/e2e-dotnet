@@ -45,7 +45,12 @@ public sealed class DeviceTargetsTests
     public void Reads_only_the_options_of_the_provider_the_call_names(string name, string options)
     {
         var call = new E2E.Cli.ProviderCall(name, System.Text.Json.JsonDocument.Parse(options).RootElement.Clone());
-        Assert.Equal(name, Targets.Create(Target, call).Options.Provider?.Name);
+        var provider = Targets.Create(Target, call).Options.Provider;
+        Assert.Equal(name, provider?.Name);
+        if (provider is DevFlowAgents devflow)
+        {
+            Assert.Equal(4321, devflow.Options.Port);
+        }
     }
 
     [Fact]
