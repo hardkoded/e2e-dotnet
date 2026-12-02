@@ -14,32 +14,16 @@ namespace E2E.Tests.LocatorUnion;
 /// </summary>
 public sealed class LocatorOrTests
 {
-    private static readonly SemanticNode[] Tabs =
+    private static readonly EngineNode[] Tabs =
     [
-        new()
-        {
-            Ref = "discover",
-            Role = "tab",
-            Name = "Discover",
-            Text = "Discover",
-        },
-        new()
-        {
-            Ref = "odkrywaj",
-            Role = "tab",
-            Name = "Odkrywaj",
-            Text = "Odkrywaj",
-        },
+        new EngineNode(new NodeRef("discover", ""), Role: "tab", Name: "Discover", Text: "Discover"),
+        new EngineNode(new NodeRef("odkrywaj", ""), Role: "tab", Name: "Odkrywaj", Text: "Odkrywaj"),
     ];
 
     /// <summary>A screen over the two tabs, logging every expression it is asked to locate.</summary>
     private static (Screen Screen, List<LocatorExpression> Expressions) TabScreen()
     {
-        var observation = new Observation
-        {
-            Route = "/",
-            Roots = [.. (Tabs).Select(n => EngineHandleAdapter.ToNode(n))],
-        };
+        var observation = new Observation { Route = "/", Roots = [.. (Tabs).Select(n => n)] };
         var expressions = new List<LocatorExpression>();
         var screen = new Screen(
             _ => Task.FromResult(observation),

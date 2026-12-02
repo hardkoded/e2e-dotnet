@@ -38,25 +38,19 @@ public sealed class CollapsedSecretCutTests
         var redactor = Redactor.For([Secret.Create("multi", lead + separator + tail)]);
         var collapsed = lead + " " + tail;
         string Cut(int limit) => new string('x', limit - kept - 1) + " " + collapsed[..kept];
-        var tree = new SemanticNode
-        {
-            Ref = "n1",
-            Role = "document",
-            Children =
+        var tree = new EngineNode(
+            new NodeRef("n1", ""),
+            Role: "document",
+            Children:
             [
-                new SemanticNode
-                {
-                    Ref = "n2",
-                    Role = "heading",
-                    Name = Cut(ObservationLimits.Name),
-                },
-                new SemanticNode { Ref = "n3", Text = Cut(ObservationLimits.Text) },
-            ],
-        };
+                new EngineNode(new NodeRef("n2", ""), Role: "heading", Name: Cut(ObservationLimits.Name)),
+                new EngineNode(new NodeRef("n3", ""), Text: Cut(ObservationLimits.Text)),
+            ]
+        );
         Assert.Equal(ObservationLimits.Name, Cut(ObservationLimits.Name).Length);
         Assert.Equal(ObservationLimits.Text, Cut(ObservationLimits.Text).Length);
         var prepared = global::E2E.AgentObservation.PrepareObservation(
-            new Observation { Route = "/", Roots = [EngineHandleAdapter.ToNode(tree)] },
+            new Observation { Route = "/", Roots = [tree] },
             new PrepareObservationOptions { Redactor = redactor, MaxBytes = 16_384 }
         );
         var anchors = Anchors

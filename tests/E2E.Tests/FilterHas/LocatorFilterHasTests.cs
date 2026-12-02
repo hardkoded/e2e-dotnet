@@ -13,32 +13,24 @@ namespace E2E.Tests.FilterHas;
 /// </summary>
 public sealed class LocatorFilterHasTests
 {
-    private static readonly SemanticNode Remove = new()
-    {
-        Ref = "remove",
-        Role = "button",
-        Name = "Remove",
-    };
-    private static readonly SemanticNode Note = new()
-    {
-        Ref = "note",
-        Role = "text",
-        Text = "Read only",
-    };
-    private static readonly SemanticNode Alpha = new()
-    {
-        Ref = "alpha",
-        Role = "listitem",
-        Text = "Alpha",
-        Children = [Remove],
-    };
-    private static readonly SemanticNode Beta = new()
-    {
-        Ref = "beta",
-        Role = "listitem",
-        Text = "Beta",
-        Children = [Note],
-    };
+    private static readonly EngineNode Remove = new EngineNode(
+        new NodeRef("remove", ""),
+        Role: "button",
+        Name: "Remove"
+    );
+    private static readonly EngineNode Note = new EngineNode(new NodeRef("note", ""), Role: "text", Text: "Read only");
+    private static readonly EngineNode Alpha = new EngineNode(
+        new NodeRef("alpha", ""),
+        Role: "listitem",
+        Text: "Alpha",
+        Children: [Remove]
+    );
+    private static readonly EngineNode Beta = new EngineNode(
+        new NodeRef("beta", ""),
+        Role: "listitem",
+        Text: "Beta",
+        Children: [Note]
+    );
 
     /// <summary>Partial: there is no engine call to hand the expression to, so the test reads the query the locator builds and the count the screen resolves from it.</summary>
     [Fact]

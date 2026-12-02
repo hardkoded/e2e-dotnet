@@ -518,7 +518,7 @@ internal sealed class ObservationFeed(IEngineSession session, TimeProvider time)
                 {
                     result = await scope
                         .Session.ReadStyleAsync(
-                            SemanticNode.Of(node),
+                            node,
                             properties,
                             accounting.Operation(OperationContext.Agent, scope.ActionTimeout),
                             token

@@ -15,13 +15,9 @@ internal static class ScreenFixture
     /// <summary>Action and assertion timeout of the fixture, short enough for failing-path tests.</summary>
     public static readonly TimeSpan Timeout = TimeSpan.FromMilliseconds(300);
 
-    public static Screen Create(params SemanticNode[] nodes)
+    public static Screen Create(params EngineNode[] nodes)
     {
-        var observation = new Observation
-        {
-            Route = "/",
-            Roots = [.. (nodes).Select(n => EngineHandleAdapter.ToNode(n))],
-        };
+        var observation = new Observation { Route = "/", Roots = [.. (nodes).Select(n => n)] };
         return new Screen(
             _ => Task.FromResult(observation),
             (_, _, _) => Task.CompletedTask,

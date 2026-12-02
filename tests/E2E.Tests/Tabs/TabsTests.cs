@@ -151,14 +151,13 @@ public sealed class TabsTests : IAsyncLifetime
         await body(session, browser);
     }
 
-    private static IEnumerable<SemanticNode> Flatten(SemanticNode node) => [node, .. node.Children.SelectMany(Flatten)];
+    private static IEnumerable<EngineNode> Flatten(EngineNode node) => [node, .. node.Children!.SelectMany(Flatten)];
 
     /// <summary>Taps the node the current screen names <paramref name="name"/>.</summary>
     private static async Task TapAsync(IEngineSession session, string name)
     {
         var node = (await session.ObserveAsync(None))
-            .Roots.Select(SemanticNode.Of)
-            .SelectMany(Flatten)
+            .Roots.SelectMany(Flatten)
             .FirstOrDefault(candidate => candidate.Name == name)
             ?? throw new InvalidOperationException($"no node named {name} on the screen");
         await session.PerformAsync(node, new LocatorAction.Tap(), None);
@@ -366,15 +365,9 @@ public sealed class TabsTests : IAsyncLifetime
                 await session.SwitchTabAsync(2, OperationContext.Test, None);
                 var written = await PollAsync(
                     () => session.ObserveAsync(None),
-                    observed =>
-                        observed
-                            .Roots.Select(SemanticNode.Of)
-                            .SelectMany(Flatten)
-                            .Any(node => node.Text == "Code TAB-88421")
+                    observed => observed.Roots.SelectMany(Flatten).Any(node => node.Text == "Code TAB-88421")
                 );
-                Assert.Contains(written.Roots.Select(SemanticNode.Of).SelectMany(Flatten), node =>
-                    node.Text == "Code TAB-88421"
-                );
+                Assert.Contains(written.Roots.SelectMany(Flatten), node => node.Text == "Code TAB-88421");
                 Assert.Equal(new EngineTabs(3, 2), (await session.ObserveAsync(None)).Tabs);
             }
         );

@@ -11,7 +11,7 @@ public sealed class SnapshotProjectionTests
 {
     private const string SystemUi = "com.android.systemui";
 
-    private static List<string?> ChildNames(SemanticNode node) => [.. node.Children.Select(child => child.Name)];
+    private static List<string?> ChildNames(EngineNode node) => [.. (node.Children ?? []).Select(child => child.Name)];
 
     private static List<string?> Roles(ProjectedSnapshot projected) =>
         [.. projected.Index.Select(entry => entry.Node.Role)];
@@ -29,7 +29,7 @@ public sealed class SnapshotProjectionTests
             ["General", "About", "Airplane Mode", "Search", "Password", "Hidden", "Scroller"],
             ChildNames(root)
         );
-        Assert.Equal("Back", root.Children[0].Children[0].Name);
+        Assert.Equal("Back", root.Children![0].Children![0].Name);
         Assert.Equal(
             SettingsNodes.Select((_, position) => $"n{position + 1}"),
             projected.Index.Select(entry => entry.Id)
@@ -48,7 +48,7 @@ public sealed class SnapshotProjectionTests
         );
         var window = Assert.Single(byDepth.Roots);
         Assert.Equal(["A", "B"], ChildNames(window));
-        Assert.Equal("inner", window.Children[0].Children[0].Name);
+        Assert.Equal("inner", window.Children![0].Children![0].Name);
 
         var flat = Project(N("@e1", type: "button"), N("@e2", type: "button"));
         Assert.Equal(2, flat.Roots.Count);
@@ -69,9 +69,9 @@ public sealed class SnapshotProjectionTests
         Assert.Equal("password", secure.Node.InputPurpose);
         Assert.Equal(S(("disabled", true), ("hidden", true)), ByName("Hidden").States);
         Assert.Equal("ABOUT", ByName("About").Node.TestId);
-        Assert.Equal("About", ByName("About").Node.Attributes["label"]);
-        Assert.Equal("ABOUT", ByName("About").Node.Attributes["resource-id"]);
-        Assert.DoesNotContain("placeholder", ByName("About").Node.Attributes.Keys);
+        Assert.Equal("About", ByName("About").Node.Attributes!["label"]);
+        Assert.Equal("ABOUT", ByName("About").Node.Attributes!["resource-id"]);
+        Assert.DoesNotContain("placeholder", ByName("About").Node.Attributes!.Keys);
         Assert.Equal("id=ABOUT", ByName("About").Selector);
         Assert.Null(ByName("Search").Selector);
         Assert.Equal(new BoundingBox(0, 47, 390, 44), ByName("Back").Node.Rect);
@@ -687,18 +687,18 @@ public sealed class SnapshotProjectionTests
         Assert.Equal("tab", tab.Node.Role);
         Assert.Equal("Fields", tab.Node.Name);
         Assert.Equal("Fields", tab.Node.Text);
-        Assert.True(tab.Node.States.Selected);
+        Assert.True(tab.Node.States!.Selected);
         Assert.Equal("textbox", filled.Node.Role);
         Assert.Equal("Name field", filled.Node.Name);
         Assert.Equal("Ada Lovelace", filled.Node.Text);
         Assert.Equal("Ada Lovelace", filled.Node.Value);
-        Assert.Equal("Type your name", filled.Node.Placeholder);
+        Assert.Equal("Type your name", filled.Node.Attributes!["placeholder"]);
 
         // An empty field shows its hint as its text; the hint flag says it holds nothing.
         Assert.Equal("textbox", empty.Node.Role);
         Assert.Equal("Name field", empty.Node.Name);
         Assert.Equal("Type your name", empty.Node.Text);
-        Assert.Equal("Type your name", empty.Node.Placeholder);
+        Assert.Equal("Type your name", empty.Node.Attributes!["placeholder"]);
         Assert.Null(empty.Node.Value);
         Assert.Equal("switch", toggle.Node.Role);
         Assert.Equal("Wi-Fi switch", toggle.Node.Name);
@@ -712,7 +712,7 @@ public sealed class SnapshotProjectionTests
         Assert.Equal("text", total.Node.Role);
         Assert.Equal("Total", total.Node.Name);
         Assert.Equal("Total", total.Node.Text);
-        Assert.DoesNotContain("placeholder", total.Node.Attributes.Keys);
+        Assert.DoesNotContain("placeholder", total.Node.Attributes!.Keys);
     }
 
     [Fact]
@@ -1073,7 +1073,7 @@ public sealed class SnapshotProjectionTests
         );
         Assert.Equal("textbox", empty.Index[0].Node.Role);
         Assert.Equal("Name", empty.Index[0].Node.Name);
-        Assert.Equal("Ada Lovelace", empty.Index[0].Node.Placeholder);
+        Assert.Equal("Ada Lovelace", empty.Index[0].Node.Attributes!["placeholder"]);
         Assert.Null(empty.Index[0].Node.Value);
 
         // Typed text that differs from the placeholder is the value.
@@ -1131,11 +1131,11 @@ public sealed class SnapshotProjectionTests
         var empty = Field("Name, Ada Lovelace", [hint]);
         Assert.Equal(["with-kotlin-multiplatform", "Name"], Names(empty));
         Assert.Equal("textbox", empty.Index[1].Node.Role);
-        Assert.Equal("Ada Lovelace", empty.Index[1].Node.Placeholder);
-        Assert.Empty(empty.Index[1].Node.Children);
+        Assert.Equal("Ada Lovelace", empty.Index[1].Node.Attributes!["placeholder"]);
+        Assert.Empty(empty.Index[1].Node.Children ?? []);
 
         // getAttribute('label') is the device's own label, as Appium reads it, not the folded name.
-        Assert.Equal("Name, Ada Lovelace", empty.Index[1].Node.Attributes["label"]);
+        Assert.Equal("Name, Ada Lovelace", empty.Index[1].Node.Attributes!["label"]);
 
         // Typed text drops the placeholder from the label and is the value.
         var typed = Field("Name", [], value: "Grace");
@@ -1158,8 +1158,8 @@ public sealed class SnapshotProjectionTests
         {
             var kept = Field(label, children, type, editable, value).Index[1].Node;
             Assert.Equal(label, kept.Name);
-            Assert.DoesNotContain("placeholder", kept.Attributes.Keys);
-            Assert.Equal(children.Length, kept.Children.Count);
+            Assert.DoesNotContain("placeholder", kept.Attributes!.Keys);
+            Assert.Equal(children.Length, kept.Children!.Count);
         }
     }
 
@@ -1406,26 +1406,26 @@ public sealed class SnapshotProjectionTests
             nodes[8]
         );
         Assert.Equal("textbox", name.Role);
-        Assert.Equal(false, name.States.Readonly);
+        Assert.Equal(false, name.States!.Readonly);
         Assert.Equal("textbox", orderId.Role);
-        Assert.Equal(true, orderId.States.Readonly);
+        Assert.Equal(true, orderId.States!.Readonly);
         // No flag: unknown, so no state, rather than an editable guess.
         Assert.Equal("textbox", city.Role);
-        Assert.Null(city.States.Readonly);
+        Assert.Null(city.States!.Readonly);
         // A picker takes no typed text, yet is not read-only.
-        Assert.Null(country.States.Readonly);
-        Assert.Null(hint.States.Readonly);
+        Assert.Null(country.States!.Readonly);
+        Assert.Null(hint.States!.Readonly);
         // A combobox the platform says takes text is editable.
         Assert.Equal("combobox", searchCity.Role);
-        Assert.Equal(false, searchCity.States.Readonly);
+        Assert.Equal(false, searchCity.States!.Readonly);
         // An iOS flag is a guess from the element type: no state, so a read-only text view does not pass as editable.
         Assert.Equal("textbox", terms.Role);
-        Assert.Null(terms.States.Readonly);
+        Assert.Null(terms.States!.Readonly);
         Assert.Equal("textbox", street.Role);
-        Assert.Null(street.States.Readonly);
+        Assert.Null(street.States!.Readonly);
         // An Android field with no flag is unknown too, not read-only.
         Assert.Equal("textbox", zip.Role);
-        Assert.Null(zip.States.Readonly);
+        Assert.Null(zip.States!.Readonly);
     }
 
     [Fact]

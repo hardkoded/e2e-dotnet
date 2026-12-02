@@ -42,12 +42,7 @@ public sealed class ACheckableControlsValueTests(ChromiumPage chromium) : IClass
             new Observation
             {
                 Route = "/",
-                Roots =
-                [
-                    .. (nodes.Select(node => node.ToSemanticNode()).ToList()).Select(n =>
-                        EngineHandleAdapter.ToNode(n)
-                    ),
-                ],
+                Roots = [.. (nodes.Select(node => node.ToSemanticNode()).ToList()).Select(n => n)],
             },
             Redactor.None
         );

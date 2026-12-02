@@ -25,10 +25,10 @@ public sealed class ThroughTheElementTargetTests
         """;
 
     /// <summary>The node of an observation whose text or name is <paramref name="text"/>: the innermost one, as a locator by text picks.</summary>
-    private static async Task<SemanticNode> FindTextAsync(IEngineSession session, string text)
+    private static async Task<EngineNode> FindTextAsync(IEngineSession session, string text)
     {
         var observation = await session.ObserveAsync(CancellationToken.None);
-        return Flatten(observation.Roots.Select(SemanticNode.Of)).Last(node => node.Text == text || node.Name == text);
+        return Flatten(observation.Roots).Last(node => node.Text == text || node.Name == text);
     }
 
     [Fact]

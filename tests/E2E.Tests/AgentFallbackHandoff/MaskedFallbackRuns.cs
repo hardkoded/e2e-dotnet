@@ -73,13 +73,12 @@ public sealed class MaskedFallbackRuns : IAsyncLifetime
             LocatorKinds = ["fill"],
             Locate = _ =>
                 [
-                    new SemanticNode
-                    {
-                        Ref = "password",
-                        Role = "textbox",
-                        InputPurpose = "password",
-                        States = new NodeStates { Secure = true },
-                    },
+                    new EngineNode(
+                        new NodeRef("password", ""),
+                        Role: "textbox",
+                        InputPurpose: "password",
+                        States: new EngineNodeStates(Secure: true)
+                    ),
                 ],
             Perform = (_, _) => secretFilled = true,
             Observe = (options, _, _) =>

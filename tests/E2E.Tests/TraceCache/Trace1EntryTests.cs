@@ -683,14 +683,8 @@ public sealed class Trace1EntryTests
     [Fact]
     public void Records_a_long_node_text_bounded_to_the_descriptor_budget_so_the_reader_accepts_it()
     {
-        var node = new SemanticNode
-        {
-            Ref = "n1",
-            Role = "button",
-            Name = "Save",
-            Text = new string('x', 350),
-        };
-        var target = Recorder.DescribeTarget(node.ToEngine(), Redactor.None);
+        var node = new EngineNode(new NodeRef("n1", ""), Role: "button", Name: "Save", Text: new string('x', 350));
+        var target = Recorder.DescribeTarget(node, Redactor.None);
         var entry = Entry(
             new RecordedAction
             {
@@ -713,14 +707,13 @@ public sealed class Trace1EntryTests
     [Fact]
     public void Bounds_a_nameless_nodes_label_and_an_anchor_text_and_keeps_the_input_purpose()
     {
-        var nameless = new SemanticNode
-        {
-            Ref = "n2",
-            Role = "textbox",
-            Text = new string('y', 350),
-            InputPurpose = "password",
-        };
-        var target = Recorder.DescribeTarget(nameless.ToEngine(), Redactor.None);
+        var nameless = new EngineNode(
+            new NodeRef("n2", ""),
+            Role: "textbox",
+            Text: new string('y', 350),
+            InputPurpose: "password"
+        );
+        var target = Recorder.DescribeTarget(nameless, Redactor.None);
         var entry = Entry(
             new RecordedAction
             {

@@ -15,19 +15,13 @@ namespace E2E.Tests.Time;
 /// </summary>
 public sealed class PollConditionTests
 {
-    private static readonly SemanticNode Shown = new()
-    {
-        Ref = "s",
-        Role = "status",
-        Name = "Saving",
-    };
+    private static readonly EngineNode Shown = new EngineNode(new NodeRef("s", ""), Role: "status", Name: "Saving");
 
-    private static readonly SemanticNode Unchecked = new()
-    {
-        Ref = "c",
-        Role = "checkbox",
-        Name = "Terms",
-    };
+    private static readonly EngineNode Unchecked = new EngineNode(
+        new NodeRef("c", ""),
+        Role: "checkbox",
+        Name: "Terms"
+    );
 
     private readonly SteppingTime _time = new();
 
@@ -38,7 +32,7 @@ public sealed class PollConditionTests
         var screen = Over(_ =>
         {
             readsAt.Add(_time.Elapsed.TotalMilliseconds);
-            return Task.FromResult<SemanticNode[]>(_time.Elapsed >= TimeSpan.FromMilliseconds(290) ? [Shown] : []);
+            return Task.FromResult<EngineNode[]>(_time.Elapsed >= TimeSpan.FromMilliseconds(290) ? [Shown] : []);
         });
         await Drive(Expect.That(screen.GetByRole("status")).ToBeVisibleAsync(timeout: TimeSpan.FromSeconds(1)));
         Assert.Equal([0, 20, 50, 100, 200, 300], readsAt);
@@ -77,7 +71,7 @@ public sealed class PollConditionTests
         var screen = Over(_ =>
         {
             readsAt.Add(_time.Elapsed.TotalMilliseconds);
-            return Task.FromResult<SemanticNode[]>(_time.Elapsed > budget ? [Shown] : []);
+            return Task.FromResult<EngineNode[]>(_time.Elapsed > budget ? [Shown] : []);
         });
         var error = await Assert.ThrowsAsync<TestException>(() =>
             Drive(Expect.That(screen.GetByRole("status")).ToBeVisibleAsync(timeout: budget))
@@ -108,7 +102,7 @@ public sealed class PollConditionTests
         var screen = Over(_ =>
         {
             readsAt.Add(_time.Elapsed.TotalMilliseconds);
-            return Task.FromResult<SemanticNode[]>(_time.Elapsed < TimeSpan.FromMilliseconds(290) ? [Shown] : []);
+            return Task.FromResult<EngineNode[]>(_time.Elapsed < TimeSpan.FromMilliseconds(290) ? [Shown] : []);
         });
         await Drive(Expect.That(screen.GetByRole("status")).Not.ToBeVisibleAsync(timeout: TimeSpan.FromSeconds(1)));
         Assert.Equal([0, 20, 50, 100, 200, 300], readsAt);
@@ -137,7 +131,7 @@ public sealed class PollConditionTests
         var screen = Over(_ =>
         {
             readsAt.Add(_time.Elapsed.TotalMilliseconds);
-            return Task.FromResult<SemanticNode[]>([Shown]);
+            return Task.FromResult<EngineNode[]>([Shown]);
         });
         var error = await Assert.ThrowsAsync<TestException>(() =>
             Drive(Expect.That(screen.GetByRole("status")).Not.ToBeVisibleAsync(timeout: TimeSpan.FromMilliseconds(350)))
@@ -186,7 +180,7 @@ public sealed class PollConditionTests
         var screen = Over(_ =>
         {
             calls++;
-            return _time.Elapsed < budget ? Task.FromResult<SemanticNode[]>([]) : throw cut;
+            return _time.Elapsed < budget ? Task.FromResult<EngineNode[]>([]) : throw cut;
         });
         var error = await Assert.ThrowsAsync<TestException>(() =>
             Drive(Expect.That(screen.GetByRole("status")).ToBeVisibleAsync(timeout: budget))
@@ -243,7 +237,7 @@ public sealed class PollConditionTests
                 throw cut;
             }
 
-            return Task.FromResult<SemanticNode[]>([Shown]);
+            return Task.FromResult<EngineNode[]>([Shown]);
         });
         var error = await Assert.ThrowsAsync<TestException>(() =>
             Drive(Expect.That(screen.GetByRole("status")).Not.ToBeVisibleAsync(timeout: budget))
@@ -438,20 +432,16 @@ public sealed class PollConditionTests
     }
 
     /// <summary>A screen whose nth read (from 1) shows the nodes <paramref name="read"/> returns for it.</summary>
-    private Screen Scripted(Func<int, SemanticNode[]> read)
+    private Screen Scripted(Func<int, EngineNode[]> read)
     {
         var calls = 0;
         return Over(_ => Task.FromResult(read(Interlocked.Increment(ref calls))));
     }
 
-    private Screen Over(Func<CancellationToken, Task<SemanticNode[]>> read)
+    private Screen Over(Func<CancellationToken, Task<EngineNode[]>> read)
     {
         return new Screen(
-            async token => new Observation
-            {
-                Route = "/",
-                Roots = [.. (await read(token)).Select(n => EngineHandleAdapter.ToNode(n))],
-            },
+            async token => new Observation { Route = "/", Roots = [.. (await read(token)).Select(n => n)] },
             (_, _, _) => Task.CompletedTask,
             () => CancellationToken.None,
             () => { },

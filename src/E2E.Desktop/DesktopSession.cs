@@ -96,19 +96,19 @@ public sealed class DesktopSession : IEngineSession, IEngineFixtureHost
     }
 
     /// <inheritdoc />
-    public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
+    public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
         PerformAsync(node, action, OperationContext.Agent, cancellationToken);
 
     /// <inheritdoc />
     public Task PerformAsync(
-        SemanticNode node,
+        EngineNode node,
         LocatorAction action,
         OperationContext context,
         CancellationToken cancellationToken
     )
     {
         ArgumentNullException.ThrowIfNull(node);
-        return _surface.PerformAsync(node.Ref, action, Operation(context, cancellationToken));
+        return _surface.PerformAsync(node.Ref.Id, action, Operation(context, cancellationToken));
     }
 
     /// <inheritdoc />

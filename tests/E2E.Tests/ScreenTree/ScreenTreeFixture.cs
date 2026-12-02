@@ -13,42 +13,25 @@ internal sealed class ScreenTreeFixture
 
     public ScreenTreeFixture()
     {
-        var list = new SemanticNode
-        {
-            Ref = "list",
-            Role = "list",
-            Name = "Todos",
-            Children =
+        var list = new EngineNode(
+            new NodeRef("list", ""),
+            Role: "list",
+            Name: "Todos",
+            Children:
             [
-                new SemanticNode
-                {
-                    Ref = "milk",
-                    Role = "checkbox",
-                    Name = "Milk",
-                    States = new NodeStates { Checked = true },
-                },
-            ],
-        };
-        var add = new SemanticNode
-        {
-            Ref = "add",
-            Role = "button",
-            Name = "Add",
-        };
+                new EngineNode(
+                    new NodeRef("milk", ""),
+                    Role: "checkbox",
+                    Name: "Milk",
+                    States: new EngineNodeStates(Checked: true)
+                ),
+            ]
+        );
+        var add = new EngineNode(new NodeRef("add", ""), Role: "button", Name: "Add");
         var observation = new Observation
         {
             Route = "/",
-            Roots =
-            [
-                EngineHandleAdapter.ToNode(
-                    new SemanticNode
-                    {
-                        Ref = "root",
-                        Role = "root",
-                        Children = [list, add],
-                    }
-                ),
-            ],
+            Roots = [new EngineNode(new NodeRef("root", ""), Role: "root", Children: [list, add])],
         };
         Steps = new StepRecorder("attempt");
         Screen = new Screen(

@@ -18,16 +18,16 @@ public sealed class ComputedNodeStyleTests
     private static readonly OperationContext Agent = OperationContext.Agent with { Timeout = TimeSpan.FromSeconds(10) };
 
     // Finds a listed node by its accessible name.
-    private static SemanticNode? Named(IEnumerable<SemanticNode> nodes, string name) =>
+    private static EngineNode? Named(IEnumerable<EngineNode> nodes, string name) =>
         nodes
-            .SelectMany(node => (IEnumerable<SemanticNode>)[node, .. Flatten(node.Children)])
+            .SelectMany(node => (IEnumerable<EngineNode>)[node, .. Flatten(node.Children ?? [])])
             .FirstOrDefault(node => node.Name == name);
 
-    private static IEnumerable<SemanticNode> Flatten(IEnumerable<SemanticNode> nodes) =>
-        nodes.SelectMany(node => (IEnumerable<SemanticNode>)[node, .. Flatten(node.Children)]);
+    private static IEnumerable<EngineNode> Flatten(IEnumerable<EngineNode> nodes) =>
+        nodes.SelectMany(node => (IEnumerable<EngineNode>)[node, .. Flatten(node.Children ?? [])]);
 
-    private static async Task<SemanticNode> ObserveNamedAsync(IEngineSession session, string name) =>
-        Named((await session.ObserveAsync(Agent, CancellationToken.None)).Roots.Select(SemanticNode.Of), name)!;
+    private static async Task<EngineNode> ObserveNamedAsync(IEngineSession session, string name) =>
+        Named((await session.ObserveAsync(Agent, CancellationToken.None)).Roots, name)!;
 
     private static async Task<(IEngineSession Session, IPage Page)> StartAsync()
     {
@@ -118,7 +118,12 @@ public sealed class ComputedNodeStyleTests
         foreach (var style in new[] { "content", "background-image", "--token" })
         {
             var refused = await Assert.ThrowsAsync<TestException>(() =>
-                session.ReadStyleAsync(new SemanticNode { Ref = "absent" }, [style], Agent, CancellationToken.None)
+                session.ReadStyleAsync(
+                    new EngineNode(new NodeRef("absent", "")),
+                    [style],
+                    Agent,
+                    CancellationToken.None
+                )
             );
             Assert.Equal("INVALID_ARGUMENT", refused.Code);
         }
@@ -171,7 +176,7 @@ public sealed class ComputedNodeStyleTests
         );
 
         var error = await Assert.ThrowsAsync<EngineException>(() =>
-            session.ReadStyleAsync(SemanticNode.Of(located), ["color"], Agent, CancellationToken.None)
+            session.ReadStyleAsync(located, ["color"], Agent, CancellationToken.None)
         );
 
         Assert.Equal(EngineErrorCodes.NodeStale, error.Code);

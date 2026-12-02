@@ -23,7 +23,7 @@ public sealed class MatchOrderAcrossOneClosedRootTests
         {
             // The host comes before the light-DOM button, so the reader reads Alpha first.
             var observed = WebSemanticsTests
-                .Flatten((await engine.ObserveAsync(CancellationToken.None)).Roots.Select(SemanticNode.Of))
+                .Flatten((await engine.ObserveAsync(CancellationToken.None)).Roots)
                 .Where(node => node.Role == "button");
             Assert.Equal(["Alpha", "Beta"], observed.Select(node => node.Name));
         }

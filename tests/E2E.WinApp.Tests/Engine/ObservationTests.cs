@@ -111,7 +111,11 @@ public sealed class ObservationTests
         var session = await harness.OpenAsync();
         await session.ObserveAsync(CancellationToken.None);
         var error = await Assert.ThrowsAsync<EngineException>(() =>
-            session.PerformAsync(new SemanticNode { Ref = "n999" }, new LocatorAction.Tap(), CancellationToken.None)
+            session.PerformAsync(
+                new EngineNode(new NodeRef("n999", "")),
+                new LocatorAction.Tap(),
+                CancellationToken.None
+            )
         );
         Assert.Equal(EngineErrorCodes.NodeStale, error.Code);
         Assert.Contains("n999 is not part of the newest observation", error.Message, StringComparison.Ordinal);
@@ -152,7 +156,7 @@ public sealed class ObservationTests
         var session = await harness.OpenAsync(RawElements.Window("Big", RawElements.List("l", "Items", items)));
         var observation = await session.ObserveAsync(CancellationToken.None);
         Assert.True(observation.Truncated);
-        Assert.Equal(ObservationLimits.Nodes, Harness.Walk(observation.Roots.Select(SemanticNode.Of)).Count() - 1);
+        Assert.Equal(ObservationLimits.Nodes, Harness.Walk(observation.Roots).Count() - 1);
     }
 
     [Fact]
@@ -189,13 +193,12 @@ public sealed class ObservationTests
     [Fact]
     public void Resolves_a_hidden_node_only_when_the_expression_asks_for_it()
     {
-        var hidden = new SemanticNode
-        {
-            Ref = "n1",
-            Role = "button",
-            Name = "Ghost",
-            States = new NodeStates { Hidden = true },
-        };
+        var hidden = new EngineNode(
+            new NodeRef("n1", ""),
+            Role: "button",
+            Name: "Ghost",
+            States: new EngineNodeStates(Hidden: true)
+        );
         var expression = new LocatorExpression
         {
             Kind = "role",

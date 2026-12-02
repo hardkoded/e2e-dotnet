@@ -14,13 +14,12 @@ public sealed class AttributeAndFocusExpectationsTests
     public async Task Matches_attribute_presence_and_values_without_normalizing_whitespace()
     {
         var screen = ScreenFixture.Create(
-            new SemanticNode
-            {
-                Ref = "node-1",
-                Role = "textbox",
-                Attributes = new Dictionary<string, string> { ["readonly"] = "", ["class"] = "card  active" },
-                States = new NodeStates { Focused = true },
-            }
+            new EngineNode(
+                new NodeRef("node-1", ""),
+                Role: "textbox",
+                Attributes: new Dictionary<string, string> { ["readonly"] = "", ["class"] = "card  active" },
+                States: new EngineNodeStates(Focused: true)
+            )
         );
         var locator = screen.GetByRole("textbox");
 
@@ -34,14 +33,13 @@ public sealed class AttributeAndFocusExpectationsTests
     [Fact]
     public async Task Refuses_to_judge_an_attribute_of_a_secure_field_whose_value_attribute_is_withheld_negated_or_not()
     {
-        var secure = new SemanticNode
-        {
-            Ref = "node-1",
-            Role = "textbox",
-            Name = "Password",
-            Attributes = new Dictionary<string, string> { ["type"] = "password" },
-            States = new NodeStates { Secure = true },
-        };
+        var secure = new EngineNode(
+            new NodeRef("node-1", ""),
+            Role: "textbox",
+            Name: "Password",
+            Attributes: new Dictionary<string, string> { ["type"] = "password" },
+            States: new EngineNodeStates(Secure: true)
+        );
         var locator = ScreenFixture.Create(secure).GetByRole("textbox");
         await ToHaveValueTests.Denied(() => locator.GetAttributeAsync("value"));
         await ToHaveValueTests.Denied(() => Expect.That(locator).ToHaveAttributeAsync("value"));
@@ -55,19 +53,13 @@ public sealed class AttributeAndFocusExpectationsTests
     public async Task Still_judges_the_value_attribute_of_a_plain_field_and_of_one_without_it()
     {
         var screen = ScreenFixture.Create(
-            new SemanticNode
-            {
-                Ref = "node-1",
-                Role = "textbox",
-                Name = "Plain",
-                Attributes = new Dictionary<string, string> { ["value"] = "synthetic" },
-            },
-            new SemanticNode
-            {
-                Ref = "node-2",
-                Role = "textbox",
-                Name = "Blank",
-            }
+            new EngineNode(
+                new NodeRef("node-1", ""),
+                Role: "textbox",
+                Name: "Plain",
+                Attributes: new Dictionary<string, string> { ["value"] = "synthetic" }
+            ),
+            new EngineNode(new NodeRef("node-2", ""), Role: "textbox", Name: "Blank")
         );
         var plain = screen.GetByRole("textbox", "Plain");
         var blank = screen.GetByRole("textbox", "Blank");

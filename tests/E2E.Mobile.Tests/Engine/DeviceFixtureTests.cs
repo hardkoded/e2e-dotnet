@@ -11,7 +11,7 @@ namespace E2E.Mobile.Tests.Engine;
 
 public sealed class DeviceFixtureTests
 {
-    private static Task Tap(DeviceSession session, SemanticNode node) =>
+    private static Task Tap(DeviceSession session, EngineNode node) =>
         session.PerformAsync(node, new LocatorAction.Tap(), OperationContext.Test, CancellationToken.None);
 
     /// <summary>One <c>tv_remote</c> call, as the agent makes it.</summary>
@@ -44,7 +44,7 @@ public sealed class DeviceFixtureTests
             TimeSpan.FromSeconds(5),
             TimeSpan.FromSeconds(5),
             locate: async (expression, timeout, token) =>
-                (await session.LocateAsync(expression, timeout, token)).Select(SemanticNode.Of).ToArray()
+                (await session.LocateAsync(expression, timeout, token)).ToArray()
         );
         ((IEngineFixtureHost)session).CreateFixtures(new EngineFixtureContext(screen));
 
@@ -1535,7 +1535,7 @@ public sealed class DeviceFixtureTests
             TimeSpan.FromSeconds(5),
             TimeSpan.FromSeconds(5),
             locate: async (expression, timeout, token) =>
-                (await session.LocateAsync(expression, timeout, token)).Select(SemanticNode.Of).ToArray()
+                (await session.LocateAsync(expression, timeout, token)).ToArray()
         )
         {
             Steps = new StepRecorder("attempt"),

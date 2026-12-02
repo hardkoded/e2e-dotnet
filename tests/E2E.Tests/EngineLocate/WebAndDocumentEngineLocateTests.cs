@@ -40,7 +40,7 @@ public sealed class WebAndDocumentEngineLocateTests
         Assert.Equal(["Save", "Cancel"], located.Select(node => node.Name));
 
         // The node is the engine's own: acting on it works without another look.
-        await session.PerformAsync(SemanticNode.Of(located[0]), new LocatorAction.Tap(), CancellationToken.None);
+        await session.PerformAsync(located[0], new LocatorAction.Tap(), CancellationToken.None);
         var log = Assert.Single(
             await session.LocateAsync(
                 LocatorExpression.For("text", "saved", new TextMatchOptions(), "text"),
@@ -84,16 +84,16 @@ public sealed class WebAndDocumentEngineLocateTests
                 CancellationToken.None
             )
         );
-        await session.PerformAsync(SemanticNode.Of(add), new LocatorAction.Tap(), CancellationToken.None);
+        await session.PerformAsync(add, new LocatorAction.Tap(), CancellationToken.None);
         var deletes = await session.LocateAsync(
             LocatorExpression.ForRole("button", "Delete", new RoleOptions()),
             Budget,
             CancellationToken.None
         );
         Assert.Equal(2, deletes.Count);
-        await session.PerformAsync(SemanticNode.Of(add), new LocatorAction.Tap(), CancellationToken.None);
+        await session.PerformAsync(add, new LocatorAction.Tap(), CancellationToken.None);
 
-        await session.PerformAsync(SemanticNode.Of(deletes[0]), new LocatorAction.Tap(), CancellationToken.None);
+        await session.PerformAsync(deletes[0], new LocatorAction.Tap(), CancellationToken.None);
         var log = Assert.Single(
             await session.LocateAsync(
                 LocatorExpression.For("text", "deleted", new TextMatchOptions(), "text"),
@@ -110,7 +110,7 @@ public sealed class WebAndDocumentEngineLocateTests
         using var site = await TinySite.StartAsync(Rows);
         await using var session = await WebSemanticsTests.OpenAsync(site.Url, new WebEngineOptions { Headless = true });
         var observed = WebSemanticsTests
-            .Flatten((await session.ObserveAsync(CancellationToken.None)).Roots.Select(SemanticNode.Of))
+            .Flatten((await session.ObserveAsync(CancellationToken.None)).Roots)
             .Single(node => node.Role == "button" && node.Name == "Delete");
         // A located node has a ref of its own (upstream's storeLocated), apart from the observation's.
         var located = Assert.Single(
@@ -120,7 +120,7 @@ public sealed class WebAndDocumentEngineLocateTests
                 CancellationToken.None
             )
         );
-        Assert.NotEqual(observed.Ref, located.Ref.Id);
+        Assert.NotEqual(observed.Ref.Id, located.Ref.Id);
         var add = Assert.Single(
             await session.LocateAsync(
                 LocatorExpression.ForRole("button", "Add", new RoleOptions()),
@@ -128,7 +128,7 @@ public sealed class WebAndDocumentEngineLocateTests
                 CancellationToken.None
             )
         );
-        await session.PerformAsync(SemanticNode.Of(add), new LocatorAction.Tap(), CancellationToken.None);
+        await session.PerformAsync(add, new LocatorAction.Tap(), CancellationToken.None);
 
         // The observation names its own element; only the located node was the locator's alone.
         await session.PerformAsync(observed, new LocatorAction.Tap(), CancellationToken.None);
@@ -167,10 +167,10 @@ public sealed class WebAndDocumentEngineLocateTests
                 CancellationToken.None
             )
         );
-        await session.PerformAsync(SemanticNode.Of(copy), new LocatorAction.Tap(), CancellationToken.None);
+        await session.PerformAsync(copy, new LocatorAction.Tap(), CancellationToken.None);
 
         // Upstream pins a display-value match to the element it read, even when it was the only one.
-        await session.PerformAsync(SemanticNode.Of(draft), new LocatorAction.Fill("final"), CancellationToken.None);
+        await session.PerformAsync(draft, new LocatorAction.Fill("final"), CancellationToken.None);
         Assert.Equal(
             "final",
             Assert
@@ -223,7 +223,7 @@ public sealed class WebAndDocumentEngineLocateTests
         Assert.Equal(["Save", "Cancel"], located.Select(node => node.Name));
 
         // The refs of a locate name the elements the engine acts on.
-        await session.PerformAsync(SemanticNode.Of(located[1]), new LocatorAction.Tap(), CancellationToken.None);
+        await session.PerformAsync(located[1], new LocatorAction.Tap(), CancellationToken.None);
         Assert.Equal(["Cancel"], tapped);
         Assert.Empty(
             await session.LocateAsync(

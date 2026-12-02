@@ -47,36 +47,35 @@ public sealed class NodeReadingTests
             "list",
             role: "list",
             name: "Ledger",
-            children: [.. list.Children, Node("r333", role: "listitem", text: "Row 333")]
+            children: [.. list.Children!, Node("r333", role: "listitem", text: "Row 333")]
         );
         Assert.Equal("r333", ReadIn(needle, rendered, jump, rendered)?.Ref.Id);
     }
 
-    private static SemanticNode Node(
+    private static EngineNode Node(
         string id,
         string? role = null,
         string? name = null,
         string? text = null,
         bool hidden = false,
-        IReadOnlyList<SemanticNode>? children = null
+        IReadOnlyList<EngineNode>? children = null
     ) =>
-        new()
-        {
-            Ref = id,
-            Role = role,
-            Name = name,
-            Text = text,
-            States = new NodeStates { Hidden = hidden },
-            Children = children ?? [],
-        };
+        new EngineNode(
+            new NodeRef(id, ""),
+            Role: role,
+            Name: name,
+            Text: text,
+            States: new EngineNodeStates(Hidden: hidden),
+            Children: children ?? []
+        );
 
-    private static EngineNode? Read(string needle, params SemanticNode[] roots) => ReadIn(needle, null, roots);
+    private static EngineNode? Read(string needle, params EngineNode[] roots) => ReadIn(needle, null, roots);
 
-    private static EngineNode? ReadIn(string needle, SemanticNode? scope, params SemanticNode[] roots) =>
+    private static EngineNode? ReadIn(string needle, EngineNode? scope, params EngineNode[] roots) =>
         Reading.NodeReading(
-            new Observation { Route = "/", Roots = [.. (roots).Select(n => EngineHandleAdapter.ToNode(n))] },
+            new Observation { Route = "/", Roots = [.. (roots).Select(n => n)] },
             needle,
             Redactor.None,
-            scope?.ToEngine()
+            scope
         );
 }

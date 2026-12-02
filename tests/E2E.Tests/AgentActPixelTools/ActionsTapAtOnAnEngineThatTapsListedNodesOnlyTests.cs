@@ -24,38 +24,34 @@ public sealed class ActionsTapAtOnAnEngineThatTapsListedNodesOnlyTests
         var engine = new ListedNodesOnlyEngine(
             "tap",
             [
-                new SemanticNode
-                {
-                    Ref = "root",
-                    Rect = Rect(0, 0, 1280, 720),
-                    Children =
+                new EngineNode(
+                    new NodeRef("root", ""),
+                    Rect: Rect(0, 0, 1280, 720),
+                    Children:
                     [
-                        new SemanticNode
-                        {
-                            Ref = "dismiss",
-                            Role = "button",
-                            Name = "Dismiss popover",
-                            Rect = Rect(0, 0, 1280, 720),
-                        },
-                        new SemanticNode
-                        {
-                            Ref = "dialog",
-                            Role = "dialog",
-                            Name = "Calendar",
-                            Rect = Rect(540, 260, 200, 200),
-                            Children =
+                        new EngineNode(
+                            new NodeRef("dismiss", ""),
+                            Role: "button",
+                            Name: "Dismiss popover",
+                            Rect: Rect(0, 0, 1280, 720)
+                        ),
+                        new EngineNode(
+                            new NodeRef("dialog", ""),
+                            Role: "dialog",
+                            Name: "Calendar",
+                            Rect: Rect(540, 260, 200, 200),
+                            Children:
                             [
-                                new SemanticNode
-                                {
-                                    Ref = "day",
-                                    Role = "button",
-                                    Name = "15",
-                                    Rect = Rect(540, 260, 200, 200),
-                                },
-                            ],
-                        },
-                    ],
-                },
+                                new EngineNode(
+                                    new NodeRef("day", ""),
+                                    Role: "button",
+                                    Name: "15",
+                                    Rect: Rect(540, 260, 200, 200)
+                                ),
+                            ]
+                        ),
+                    ]
+                ),
             ]
         );
         string? summary = null;

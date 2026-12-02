@@ -61,19 +61,17 @@ public sealed class EngineFixtureHostTests
                 CancellationToken cancellationToken
             ) =>
                 [
-                    .. E2E
-                        .LocatorResolver.Resolve(
-                            await ObserveAsync(cancellationToken),
-                            expression,
-                            expression.IncludeHidden
-                        )
-                        .Select(EngineHandleAdapter.ToNode),
+                    .. E2E.LocatorResolver.Resolve(
+                        await ObserveAsync(cancellationToken),
+                        expression,
+                        expression.IncludeHidden
+                    ),
                 ];
 
             public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
                 session.ObserveAsync(cancellationToken);
 
-            public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
+            public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
                 session.PerformAsync(node, action, cancellationToken);
 
             public Task PressAsync(string key, CancellationToken cancellationToken) =>

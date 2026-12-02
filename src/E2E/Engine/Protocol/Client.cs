@@ -304,35 +304,7 @@ public static partial class ProtocolClient
             IReadOnlyList<EngineNode> children
         )
         {
-            var index = new Dictionary<string, EngineNode>(StringComparer.Ordinal);
-            SemanticNode Convert(EngineNode node)
-            {
-                index[node.Ref.Id] = node;
-                var states = node.States;
-                return new SemanticNode
-                {
-                    Ref = node.Ref.Id,
-                    Role = node.Role,
-                    Name = node.Name,
-                    Text = node.Text,
-                    Value = node.Value,
-                    Selection = node.Selection,
-                    TestId = node.TestId,
-                    Placeholder = node.Attributes?.GetValueOrDefault("placeholder"),
-                    InputPurpose = node.InputPurpose,
-                    Level = node.Level,
-                    States = NodeStates.Of(states),
-                    Attributes = node.Attributes ?? new Dictionary<string, string>(StringComparer.Ordinal),
-                    Rect = node.Rect,
-                    Origin = node.Origin,
-                    Selector = node.Selector,
-                    FramePath = node.FramePath,
-                    Children = [.. (node.Children ?? []).Select(Convert)],
-                };
-            }
-
-            var roots = children.Select(Convert).ToList();
-            return [.. ExpressionResolution.ResolveExpression(expression, roots).Select(match => index[match.Ref])];
+            return [.. ExpressionResolution.ResolveExpression(expression, children)];
         }
 
         private EngineKeyboardSpec? Keyboard(Func<string, bool> has) =>

@@ -22,24 +22,18 @@ public sealed class IsTransitionalObservationTests
     {
         Assert.True(Transitional(Node(role)));
         Assert.False(Transitional(Node("button", "Continue")));
-        Assert.False(Transitional(Node("textbox", "Password", states: new NodeStates { Secure = true })));
+        Assert.False(Transitional(Node("textbox", "Password", states: new EngineNodeStates(Secure: true))));
         Assert.False(Transitional(Node(role, children: [Node("text", text: "Ready")])));
     }
 
     [Fact]
     public void Treats_an_empty_root_that_carries_pixels_or_has_no_tree_as_a_screen()
     {
-        var empty = new SemanticNode
-        {
-            Ref = "e1",
-            Role = "screen",
-            States = new NodeStates(),
-            Children = [],
-        };
+        var empty = new EngineNode(new NodeRef("e1", ""), Role: "screen", States: new EngineNodeStates(), Children: []);
         var canvas = new Observation
         {
             Route = "/",
-            Roots = [EngineHandleAdapter.ToNode(empty)],
+            Roots = [empty],
             Pixels = new EngineScreenshot([1], 1, 0),
         };
         Assert.False(global::E2E.AgentObservation.IsTransitional(canvas));
@@ -53,34 +47,27 @@ public sealed class IsTransitionalObservationTests
                 }
             )
         );
-        Assert.True(
-            global::E2E.AgentObservation.IsTransitional(
-                new Observation { Route = "/", Roots = [EngineHandleAdapter.ToNode(empty)] }
-            )
-        );
+        Assert.True(global::E2E.AgentObservation.IsTransitional(new Observation { Route = "/", Roots = [empty] }));
     }
 
-    private static bool Transitional(SemanticNode root) =>
-        global::E2E.AgentObservation.IsTransitional(
-            new Observation { Route = "/", Roots = [EngineHandleAdapter.ToNode(root)] }
-        );
+    private static bool Transitional(EngineNode root) =>
+        global::E2E.AgentObservation.IsTransitional(new Observation { Route = "/", Roots = [root] });
 
-    private static SemanticNode Node(
+    private static EngineNode Node(
         string role,
         string? name = null,
         string? text = null,
-        NodeStates? states = null,
-        List<SemanticNode>? children = null
+        EngineNodeStates? states = null,
+        List<EngineNode>? children = null
     )
     {
-        return new SemanticNode
-        {
-            Ref = "e1",
-            Role = role,
-            Name = name,
-            Text = text,
-            States = states ?? new NodeStates(),
-            Children = children ?? [],
-        };
+        return new EngineNode(
+            new NodeRef("e1", ""),
+            role,
+            name,
+            children ?? [],
+            states ?? new EngineNodeStates(),
+            text
+        );
     }
 }

@@ -649,7 +649,7 @@ public sealed class StepTraceSessionTests
         StepTraceSession Replay(
             RecordedTarget[]? endAnchors,
             RecordedTarget[]? goneAnchors,
-            params SemanticNode[][] screens
+            params EngineNode[][] screens
         ) =>
             MakeSession(
                 EntryContext(
@@ -688,14 +688,13 @@ public sealed class StepTraceSessionTests
     {
         var home = Node("h", "heading", "Home");
         var off = Node("s", "switch", "Email alerts");
-        var on = new SemanticNode
-        {
-            Ref = "s",
-            Role = "switch",
-            Name = "Email alerts",
-            States = new NodeStates { Checked = true },
-        };
-        StepTraceSession Replay(params SemanticNode[][] screens) =>
+        var on = new EngineNode(
+            new NodeRef("s", ""),
+            Role: "switch",
+            Name: "Email alerts",
+            States: new EngineNodeStates(Checked: true)
+        );
+        StepTraceSession Replay(params EngineNode[][] screens) =>
             MakeSession(
                 EntryContext(
                     endPath: "/settings",
@@ -728,13 +727,8 @@ public sealed class StepTraceSessionTests
     {
         var home = Node("h", "heading", "Home");
         var field = Node("f", "textbox", "Email");
-        var subscribed = new SemanticNode
-        {
-            Ref = "ok",
-            Role = "status",
-            Text = "You're subscribed",
-        };
-        StepTraceSession Replay(params SemanticNode[][] screens) =>
+        var subscribed = new EngineNode(new NodeRef("ok", ""), Role: "status", Text: "You're subscribed");
+        StepTraceSession Replay(params EngineNode[][] screens) =>
             MakeSession(
                 EntryContext(
                     endPath: "/newsletter",
@@ -948,7 +942,7 @@ public sealed class StepTraceSessionTests
         (string Bytes, DateTime Written) Snapshot() =>
             (System.IO.File.ReadAllText(File()), System.IO.File.GetLastWriteTimeUtc(File()));
 
-        async Task<StepTraceSession> Run(string[] paths, SemanticNode[][] screens, bool verified = true)
+        async Task<StepTraceSession> Run(string[] paths, EngineNode[][] screens, bool verified = true)
         {
             var host = MakeHost(paths, screens);
             var session = MakeSession(new CacheContext(cache), host);

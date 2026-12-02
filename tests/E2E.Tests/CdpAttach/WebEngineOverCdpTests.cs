@@ -146,7 +146,7 @@ public sealed class WebEngineOverCdpTests
 
     private static async Task<string?> HeadingAsync(IEngineSession session) =>
         WebSemanticsTests
-            .Flatten((await session.ObserveAsync(CancellationToken.None)).Roots.Select(SemanticNode.Of))
+            .Flatten((await session.ObserveAsync(CancellationToken.None)).Roots)
             .First(node => node.Role == "heading")
             .Name;
 }

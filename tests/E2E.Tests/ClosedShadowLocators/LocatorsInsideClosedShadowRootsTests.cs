@@ -27,9 +27,7 @@ public sealed class LocatorsInsideClosedShadowRootsTests
             )
         )
         {
-            var observed = WebSemanticsTests.Flatten(
-                (await engine.ObserveAsync(CancellationToken.None)).Roots.Select(SemanticNode.Of)
-            );
+            var observed = WebSemanticsTests.Flatten((await engine.ObserveAsync(CancellationToken.None)).Roots);
             Assert.Equal("submit", observed.First(node => node.Role == "button" && node.Name == "Submit").TestId);
         }
 
@@ -55,10 +53,10 @@ public sealed class LocatorsInsideClosedShadowRootsTests
             );
 
             var valued = await screen.GetByDisplayValue("ada").ResolveAsync(CancellationToken.None);
-            Assert.Equal(["nickname"], valued.Select(node => node.Attributes["name"]));
+            Assert.Equal(["nickname"], valued.Select(node => node.Attributes!["name"]));
 
             var byTestId = await screen.GetByTestId("code").ResolveAsync(CancellationToken.None);
-            Assert.Equal(["Access code"], byTestId.Select(node => node.Attributes["placeholder"]));
+            Assert.Equal(["Access code"], byTestId.Select(node => node.Attributes!["placeholder"]));
         });
     }
 
@@ -177,7 +175,7 @@ public sealed class LocatorsInsideClosedShadowRootsTests
         )
         {
             var observed = WebSemanticsTests
-                .Flatten((await engine.ObserveAsync(CancellationToken.None)).Roots.Select(SemanticNode.Of))
+                .Flatten((await engine.ObserveAsync(CancellationToken.None)).Roots)
                 .ToList();
             var pin = observed.First(node => node.TestId == "pin");
             Assert.Equal(("textbox", "PIN"), (pin.Role, pin.Name));
@@ -200,10 +198,10 @@ public sealed class LocatorsInsideClosedShadowRootsTests
         await WithScreenAsync(async screen =>
         {
             async Task<bool> FocusedAsync(string testId) =>
-                (await screen.GetByTestId(testId).ResolveAsync(CancellationToken.None))[0].States.Focused;
+                (await screen.GetByTestId(testId).ResolveAsync(CancellationToken.None))[0].States?.Focused == true;
             async Task<List<string?>> FocusedTestIdsAsync() =>
                 (await screen.GetByTestId(new Regex(".*")).ResolveAsync(CancellationToken.None))
-                    .Where(node => node.States.Focused)
+                    .Where(node => node.States?.Focused == true)
                     .Select(node => node.TestId)
                     .ToList();
 

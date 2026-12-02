@@ -49,7 +49,7 @@ public sealed class NestedFrameLocatorsTests
             CancellationToken.None
         );
         Assert.Equal(["Inner button"], matches.Select(node => node.Name));
-        await host.Session.PerformAsync(SemanticNode.Of(matches[0]), new LocatorAction.Tap(), CancellationToken.None);
+        await host.Session.PerformAsync(matches[0], new LocatorAction.Tap(), CancellationToken.None);
 
         Assert.Equal(
             "Inner clicked",

@@ -234,12 +234,7 @@ public sealed class TapModifiersInTheGrammarToolsTests
     public void Keeps_modifiers_through_the_trace_round_trip()
     {
         var recorder = new Recorder(() => Redactor.None);
-        var save = new SemanticNode
-        {
-            Ref = "n1",
-            Role = "button",
-            Name = "Save",
-        };
+        var save = new EngineNode(new NodeRef("n1", ""), Role: "button", Name: "Save");
         recorder.Record(
             new RecordedAction
             {
@@ -249,7 +244,7 @@ public sealed class TapModifiersInTheGrammarToolsTests
                 Modifiers = ["Shift"],
             }
         );
-        recorder.Record("tap", save.ToEngine());
+        recorder.Record("tap", save);
         var store = new FileStepCache(CoreTests.TempCache());
         store.Write(StepCacheHarness.Key, recorder.Finalize(StepCacheHarness.ExampleStep, "/", "/", [], [])!);
 

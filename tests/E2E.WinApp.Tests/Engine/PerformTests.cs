@@ -416,16 +416,12 @@ public sealed class PerformTests
         await using var _ = harness;
         var root = observation.Roots[0];
         var error = await Assert.ThrowsAsync<EngineException>(() =>
-            session.PerformAsync(SemanticNode.Of(root), new LocatorAction.Tap(), CancellationToken.None)
+            session.PerformAsync(root, new LocatorAction.Tap(), CancellationToken.None)
         );
         Assert.Equal(EngineErrorCodes.NotActionable, error.Code);
         Assert.Contains("the screen root takes swipe only, not tap", error.Message, StringComparison.Ordinal);
         harness.Driver.Calls.Clear();
-        await session.PerformAsync(
-            SemanticNode.Of(root),
-            new LocatorAction.Swipe(ScrollDirection.Down),
-            CancellationToken.None
-        );
+        await session.PerformAsync(root, new LocatorAction.Swipe(ScrollDirection.Down), CancellationToken.None);
         Assert.Equal([$"foreground {FakeWindowDriver.MainHandle}", "wheel 300,400 -6"], harness.Driver.Calls);
     }
 

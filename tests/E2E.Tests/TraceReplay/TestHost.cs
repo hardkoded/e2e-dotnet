@@ -15,7 +15,7 @@ internal sealed class TestHost : IReplayHost
 {
     private readonly Action<string, object?>? _onAction;
 
-    private TestHost(IReadOnlyList<SemanticNode> nodes, Action<string, object?>? onAction, TraceViewport? viewport)
+    private TestHost(IReadOnlyList<EngineNode> nodes, Action<string, object?>? onAction, TraceViewport? viewport)
     {
         _onAction = onAction;
         Actions = new Grammar(this);
@@ -26,21 +26,9 @@ internal sealed class TestHost : IReplayHost
         };
     }
 
-    public static SemanticNode Upgrade { get; } =
-        new()
-        {
-            Ref = "n1",
-            Role = "button",
-            Name = "Upgrade",
-        };
+    public static EngineNode Upgrade { get; } = new EngineNode(new NodeRef("n1", ""), Role: "button", Name: "Upgrade");
 
-    public static SemanticNode Email { get; } =
-        new()
-        {
-            Ref = "n2",
-            Role = "textbox",
-            Name = "Email",
-        };
+    public static EngineNode Email { get; } = new EngineNode(new NodeRef("n2", ""), Role: "textbox", Name: "Email");
 
     public static RecordedAction TapUpgrade { get; } =
         new()
@@ -88,7 +76,7 @@ internal sealed class TestHost : IReplayHost
     public TimeProvider Time { get; set; } = TimeProvider.System;
 
     public static TestHost MakeHost(
-        IReadOnlyList<SemanticNode>? nodes = null,
+        IReadOnlyList<EngineNode>? nodes = null,
         Action<string, object?>? onAction = null,
         TraceViewport? viewport = null
     ) => new(nodes ?? [Upgrade, Email], onAction, viewport);
@@ -97,11 +85,11 @@ internal sealed class TestHost : IReplayHost
     public static TraceViewport Viewport { get; } = new(1280, 720);
 
     /// <summary>One observed screen over the given nodes.</summary>
-    public static Observation Screen(IReadOnlyList<SemanticNode> nodes, TraceViewport? viewport = null) =>
+    public static Observation Screen(IReadOnlyList<EngineNode> nodes, TraceViewport? viewport = null) =>
         new()
         {
             Route = "/plan",
-            Roots = [.. (nodes).Select(n => EngineHandleAdapter.ToNode(n))],
+            Roots = [.. (nodes).Select(n => n)],
             Viewport = viewport ?? Viewport,
         };
 

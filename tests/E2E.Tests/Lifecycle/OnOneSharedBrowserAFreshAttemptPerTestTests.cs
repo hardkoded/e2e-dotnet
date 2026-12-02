@@ -48,13 +48,11 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
             await session.App.OpenAsync("/pointer");
             var screen = session.Screen;
 
-            var nodes = WebSemanticsTests
-                .Flatten((await screen.ObserveAsync(CancellationToken.None)).Roots.Select(SemanticNode.Of))
-                .ToList();
+            var nodes = WebSemanticsTests.Flatten((await screen.ObserveAsync(CancellationToken.None)).Roots).ToList();
             var heading = nodes.First(node => node.Role == "heading");
             Assert.Equal("Pointer", heading.Name);
             Assert.Equal(2, heading.Level);
-            Assert.False(nodes.First(node => node.Name == "Mute").States.Pressed);
+            Assert.NotEqual(true, nodes.First(node => node.Name == "Mute").States?.Pressed);
             Assert.All(nodes.Where(node => node.Role != "heading"), node => Assert.Null(node.Level));
 
             async Task<List<string?>> Names(Locator locator) =>
@@ -372,7 +370,9 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
             Locator Alpha(bool visible) =>
                 screen.GetByDisplayValue("alpha", new TextMatchOptions { Visible = visible });
             async Task<List<bool>> Hidden(Locator locator) =>
-                (await locator.ResolveAsync(CancellationToken.None)).Select(node => node.States.Hidden).ToList();
+                (await locator.ResolveAsync(CancellationToken.None))
+                    .Select(node => node.States?.Hidden == true)
+                    .ToList();
 
             // The display:none control comes first in document order, so without
             // visible the first position is the hidden twin.
@@ -405,26 +405,20 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
             new WebEngineOptions { Headless = true }
         );
         var first = await session.ObserveAsync(CancellationToken.None);
-        var textbox = WebSemanticsTests
-            .Flatten(first.Roots.Select(SemanticNode.Of))
-            .First(node => node.Role == "textbox");
+        var textbox = WebSemanticsTests.Flatten(first.Roots).First(node => node.Role == "textbox");
         await session.PerformAsync(textbox, new LocatorAction.Fill("fresh"), CancellationToken.None);
 
         // The id is stamped on the element: a second look names the same
         // textbox by the same id, and the earlier ref still acts on it.
         var second = await session.ObserveAsync(CancellationToken.None);
-        var again = WebSemanticsTests
-            .Flatten(second.Roots.Select(SemanticNode.Of))
-            .First(node => node.Role == "textbox");
+        var again = WebSemanticsTests.Flatten(second.Roots).First(node => node.Role == "textbox");
         Assert.Equal(textbox.Ref, again.Ref);
         await session.PerformAsync(textbox, new LocatorAction.Fill("late"), CancellationToken.None);
 
         // A new document has none of the old elements: the id is gone with it.
         await session.OpenAsync(site.Url, CancellationToken.None);
         var third = await session.ObserveAsync(CancellationToken.None);
-        Assert.DoesNotContain(WebSemanticsTests.Flatten(third.Roots.Select(SemanticNode.Of)), node =>
-            node.Ref == textbox.Ref
-        );
+        Assert.DoesNotContain(WebSemanticsTests.Flatten(third.Roots), node => node.Ref == textbox.Ref);
         var stale = await Assert.ThrowsAsync<EngineException>(() =>
             session.PerformAsync(textbox, new LocatorAction.Fill("gone"), CancellationToken.None)
         );
@@ -451,7 +445,7 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
         );
 
         var stale = await Assert.ThrowsAsync<EngineException>(() =>
-            session.PerformAsync(SemanticNode.Of(go), new LocatorAction.Tap(), CancellationToken.None)
+            session.PerformAsync(go, new LocatorAction.Tap(), CancellationToken.None)
         );
         Assert.Equal("NODE_STALE", stale.Code);
         Assert.True(stale.Retryable);
@@ -487,11 +481,7 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
         )[0];
 
         var committed = await Assert.ThrowsAsync<EngineException>(() =>
-            session.PerformAsync(
-                SemanticNode.Of(card),
-                new LocatorAction.DragTo(SemanticNode.Of(zone)),
-                CancellationToken.None
-            )
+            session.PerformAsync(card, new LocatorAction.DragTo(zone), CancellationToken.None)
         );
         Assert.Equal("ACTION_MAY_HAVE_COMMITTED", committed.Code);
         Assert.False(committed.Retryable);
@@ -508,9 +498,7 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
         );
         var first = await session.ObserveAsync(CancellationToken.None);
         // The element ids are stamped in the page.
-        Assert.All(WebSemanticsTests.Flatten(first.Roots.Select(SemanticNode.Of)), node =>
-            Assert.Matches(@"^e\d+$", node.Ref)
-        );
+        Assert.All(WebSemanticsTests.Flatten(first.Roots), node => Assert.Matches(@"^e\d+$", node.Ref.Id));
 
         // A new document stamps new numbers.
         await session.OpenAsync(site.Url, CancellationToken.None);
@@ -547,11 +535,7 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
         )[0];
 
         var refused = await Assert.ThrowsAsync<EngineException>(() =>
-            session.PerformAsync(
-                SemanticNode.Of(feed),
-                new LocatorAction.Swipe(ScrollDirection.Down),
-                CancellationToken.None
-            )
+            session.PerformAsync(feed, new LocatorAction.Swipe(ScrollDirection.Down), CancellationToken.None)
         );
         Assert.Equal("NOT_ACTIONABLE", refused.Code);
     }
@@ -565,7 +549,7 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
             new WebEngineOptions { Headless = true }
         );
         var fields = WebSemanticsTests
-            .Flatten((await session.ObserveAsync(CancellationToken.None)).Roots.Select(SemanticNode.Of))
+            .Flatten((await session.ObserveAsync(CancellationToken.None)).Roots)
             .Where(node => node.Role == "textbox")
             .Select(node => node.Name);
         Assert.Equal(["Email", "First name"], fields);
@@ -608,11 +592,9 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
             site.Url + "closed-login",
             new WebEngineOptions { Headless = true }
         );
-        var nodes = WebSemanticsTests
-            .Flatten((await session.ObserveAsync(CancellationToken.None)).Roots.Select(SemanticNode.Of))
-            .ToList();
+        var nodes = WebSemanticsTests.Flatten((await session.ObserveAsync(CancellationToken.None)).Roots).ToList();
         var user = nodes.First(node => node.Role == "textbox" && node.Name == "User");
-        var password = nodes.First(node => node.States.Secure);
+        var password = nodes.First(node => node.States?.Secure == true);
         Assert.NotNull(user.Rect);
         Assert.NotNull(password.Rect);
         await session.PerformAsync(

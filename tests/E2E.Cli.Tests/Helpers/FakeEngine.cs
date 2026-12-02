@@ -79,7 +79,7 @@ internal sealed class FakeEngine : IEngine
     public Func<Task>? OnDispose { get; init; }
 
     /// <summary>When set, answers a locator, given the budget left; otherwise the engine resolves it over its observation.</summary>
-    public Func<LocatorExpression, TimeSpan, IReadOnlyList<SemanticNode>>? Locate { get; init; }
+    public Func<LocatorExpression, TimeSpan, IReadOnlyList<EngineNode>>? Locate { get; init; }
 
     public int AttemptsStarted => Volatile.Read(ref _started);
 
@@ -187,21 +187,17 @@ internal sealed class FakeEngine : IEngine
                         Route = Route,
                         Roots =
                         [
-                            EngineHandleAdapter.ToNode(
-                                new SemanticNode
-                                {
-                                    Ref = "k-0",
-                                    Role = "root",
-                                    Children =
-                                    [
-                                        new SemanticNode
-                                        {
-                                            Ref = "k-1",
-                                            Role = "button",
-                                            Name = engine.ButtonName ?? "Greet",
-                                        },
-                                    ],
-                                }
+                            new EngineNode(
+                                new NodeRef("k-0", ""),
+                                Role: "root",
+                                Children:
+                                [
+                                    new EngineNode(
+                                        new NodeRef("k-1", ""),
+                                        Role: "button",
+                                        Name: engine.ButtonName ?? "Greet"
+                                    ),
+                                ]
                             ),
                         ],
                     }
@@ -214,27 +210,18 @@ internal sealed class FakeEngine : IEngine
                     Route = Route,
                     Roots =
                     [
-                        EngineHandleAdapter.ToNode(
-                            new SemanticNode
-                            {
-                                Ref = "k-0",
-                                Role = "root",
-                                Children =
-                                [
-                                    new SemanticNode
-                                    {
-                                        Ref = "k-1",
-                                        Role = "button",
-                                        Name = engine.ButtonName ?? "Submit",
-                                    },
-                                    new SemanticNode
-                                    {
-                                        Ref = "k-2",
-                                        Role = "textbox",
-                                        Name = "Table",
-                                    },
-                                ],
-                            }
+                        new EngineNode(
+                            new NodeRef("k-0", ""),
+                            Role: "root",
+                            Children:
+                            [
+                                new EngineNode(
+                                    new NodeRef("k-1", ""),
+                                    Role: "button",
+                                    Name: engine.ButtonName ?? "Submit"
+                                ),
+                                new EngineNode(new NodeRef("k-2", ""), Role: "textbox", Name: "Table"),
+                            ]
                         ),
                     ],
                 }
@@ -247,9 +234,7 @@ internal sealed class FakeEngine : IEngine
             CancellationToken cancellationToken
         ) =>
             engine.Locate is { } locate
-                ? Task.FromResult<IReadOnlyList<EngineNode>>([
-                    .. locate(expression, timeout).Select(EngineHandleAdapter.ToNode),
-                ])
+                ? Task.FromResult<IReadOnlyList<EngineNode>>([.. locate(expression, timeout)])
                 : LocateOverObservationAsync(expression, cancellationToken);
 
         private async Task<IReadOnlyList<EngineNode>> LocateOverObservationAsync(
@@ -257,15 +242,13 @@ internal sealed class FakeEngine : IEngine
             CancellationToken cancellationToken
         ) =>
             [
-                .. ExpressionResolution
-                    .ResolveExpression(
-                        expression,
-                        [.. (await ObserveAsync(cancellationToken).ConfigureAwait(false)).Roots.Select(SemanticNode.Of)]
-                    )
-                    .Select(EngineHandleAdapter.ToNode),
+                .. ExpressionResolution.ResolveExpression(
+                    expression,
+                    [.. (await ObserveAsync(cancellationToken).ConfigureAwait(false)).Roots]
+                ),
             ];
 
-        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)
+        public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref engine._performed);
             return Task.CompletedTask;

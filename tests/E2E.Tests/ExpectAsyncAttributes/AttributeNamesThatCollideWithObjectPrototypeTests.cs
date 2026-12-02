@@ -13,12 +13,11 @@ public sealed class AttributeNamesThatCollideWithObjectPrototypeTests
     public async Task An_absent_attribute_is_absent_whatever_its_name()
     {
         var screen = ScreenFixture.Create(
-            new SemanticNode
-            {
-                Ref = "node-1",
-                Role = "button",
-                Attributes = new Dictionary<string, string> { ["type"] = "submit" },
-            }
+            new EngineNode(
+                new NodeRef("node-1", ""),
+                Role: "button",
+                Attributes: new Dictionary<string, string> { ["type"] = "submit" }
+            )
         );
         var locator = screen.GetByRole("button");
 
@@ -37,17 +36,16 @@ public sealed class AttributeNamesThatCollideWithObjectPrototypeTests
     public async Task A_present_attribute_answers_its_string_whatever_its_name()
     {
         var screen = ScreenFixture.Create(
-            new SemanticNode
-            {
-                Ref = "node-1",
-                Role = "button",
-                Attributes = new Dictionary<string, string>
+            new EngineNode(
+                new NodeRef("node-1", ""),
+                Role: "button",
+                Attributes: new Dictionary<string, string>
                 {
                     ["constructor"] = "x",
                     ["toString"] = "",
                     ["__proto__"] = "proto",
-                },
-            }
+                }
+            )
         );
         var locator = screen.GetByRole("button");
 

@@ -88,14 +88,14 @@ public sealed class EngineErrorTests
         {
             await session.OpenAsync(site.Url, CancellationToken.None);
             var observation = await session.ObserveAsync(CancellationToken.None);
-            var button = Flatten(observation.Roots.Select(SemanticNode.Of)).First(node => node.Role == "button");
+            var button = Flatten(observation.Roots).First(node => node.Role == "button");
 
             var blocked = await Assert.ThrowsAsync<EngineException>(() =>
                 session.PerformAsync(button, new LocatorAction.Tap(), CancellationToken.None)
             );
             Assert.Equal("NOT_ACTIONABLE", blocked.Code);
 
-            var missing = new SemanticNode { Ref = "e9999", Role = "button" };
+            var missing = new EngineNode(new NodeRef("e9999", ""), Role: "button");
             var stale = await Assert.ThrowsAsync<EngineException>(() =>
                 session.PerformAsync(missing, new LocatorAction.Tap(), CancellationToken.None)
             );
@@ -108,12 +108,12 @@ public sealed class EngineErrorTests
         }
     }
 
-    private static IEnumerable<SemanticNode> Flatten(IEnumerable<SemanticNode> nodes)
+    private static IEnumerable<EngineNode> Flatten(IEnumerable<EngineNode> nodes)
     {
         foreach (var node in nodes)
         {
             yield return node;
-            foreach (var child in Flatten(node.Children))
+            foreach (var child in Flatten(node.Children ?? []))
             {
                 yield return child;
             }

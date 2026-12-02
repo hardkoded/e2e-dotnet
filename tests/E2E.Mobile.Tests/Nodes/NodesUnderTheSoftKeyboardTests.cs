@@ -101,7 +101,7 @@ public sealed class NodesUnderTheSoftKeyboardTests
         [
             .. SnapshotProjection
                 .ProjectSnapshot(nodes, () => $"n{++counter}", keyboard: keyboard)
-                .Index.Where(entry => entry.Node.States.Hidden)
+                .Index.Where(entry => entry.Node.States?.Hidden == true)
                 .Select(entry => entry.Node.Name),
         ];
     }
@@ -121,7 +121,7 @@ public sealed class NodesUnderTheSoftKeyboardTests
             var name in new[] { "q", "return", "Dictate", "Next keyboard", "Product name", "Form", "Notes", "Shop" }
         )
         {
-            Assert.False(index.First(entry => entry.Node.Name == name).Node.States.Hidden, name);
+            Assert.NotEqual(true, index.First(entry => entry.Node.Name == name).Node.States?.Hidden);
         }
     }
 

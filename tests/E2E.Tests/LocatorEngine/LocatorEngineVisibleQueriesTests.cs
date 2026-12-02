@@ -15,40 +15,35 @@ namespace E2E.Tests.LocatorEngine;
 public sealed class LocatorEngineVisibleQueriesTests
 {
     /// <summary>A visible node and its hidden twin, as an engine that ignores <c>visible</c> would report them.</summary>
-    private static readonly SemanticNode[] Twins =
+    private static readonly EngineNode[] Twins =
     [
-        new()
-        {
-            Ref = "shown",
-            Role = "button",
-            Name = "Save",
-            Text = "Save",
-            Placeholder = "Save",
-            Value = "Save",
-            TestId = "save",
-        },
-        new()
-        {
-            Ref = "hidden",
-            Role = "button",
-            Name = "Save",
-            Text = "Save",
-            Placeholder = "Save",
-            Value = "Save",
-            TestId = "save",
-            States = new NodeStates { Hidden = true },
-        },
+        new EngineNode(
+            new NodeRef("shown", ""),
+            Role: "button",
+            Name: "Save",
+            Text: "Save",
+            Value: "Save",
+            TestId: "save",
+            Attributes: new Dictionary<string, string> { ["placeholder"] = "Save" }
+        ),
+        new EngineNode(
+            new NodeRef("hidden", ""),
+            Role: "button",
+            Name: "Save",
+            Text: "Save",
+            Value: "Save",
+            TestId: "save",
+            States: new EngineNodeStates(Hidden: true),
+            Attributes: new Dictionary<string, string> { ["placeholder"] = "Save" }
+        ),
     ];
 
-    private static Screen ScreenOver(IReadOnlyList<SemanticNode> nodes, List<string> tapped) =>
+    private static Screen ScreenOver(IReadOnlyList<EngineNode> nodes, List<string> tapped) =>
         new(
-            _ =>
-                Task.FromResult(
-                    new Observation { Route = "/", Roots = [.. (nodes).Select(n => EngineHandleAdapter.ToNode(n))] }
-                ),
+            _ => Task.FromResult(new Observation { Route = "/", Roots = [.. (nodes).Select(n => n)] }),
             (node, _, _) =>
             {
-                tapped.Add(node.Ref);
+                tapped.Add(node.Ref.Id);
                 return Task.CompletedTask;
             },
             () => CancellationToken.None,
@@ -111,20 +106,8 @@ public sealed class LocatorEngineVisibleQueriesTests
     {
         var screen = ScreenOver(
             [
-                new SemanticNode
-                {
-                    Ref = "a",
-                    Role = "button",
-                    Name = "Save",
-                    Text = "Save",
-                },
-                new SemanticNode
-                {
-                    Ref = "b",
-                    Role = "button",
-                    Name = "Save",
-                    Text = "Save",
-                },
+                new EngineNode(new NodeRef("a", ""), Role: "button", Name: "Save", Text: "Save"),
+                new EngineNode(new NodeRef("b", ""), Role: "button", Name: "Save", Text: "Save"),
             ],
             []
         );
@@ -141,20 +124,18 @@ public sealed class LocatorEngineVisibleQueriesTests
     public async Task NET_only_a_text_query_resolves_a_shown_label_over_the_zero_sized_control_inside_it()
     {
         // Upstream's web tree lists no box-less node; this one does, so the text query leaves it out of the innermost pick.
-        var control = new SemanticNode
-        {
-            Ref = "input",
-            Role = "textbox",
-            Name = "Click me",
-            Rect = new BoundingBox(68, 8, 0, 0),
-        };
-        var label = new SemanticNode
-        {
-            Ref = "label",
-            Text = "Click me",
-            Rect = new BoundingBox(8, 8, 60, 18),
-            Children = [control],
-        };
+        var control = new EngineNode(
+            new NodeRef("input", ""),
+            Role: "textbox",
+            Name: "Click me",
+            Rect: new BoundingBox(68, 8, 0, 0)
+        );
+        var label = new EngineNode(
+            new NodeRef("label", ""),
+            Text: "Click me",
+            Rect: new BoundingBox(8, 8, 60, 18),
+            Children: [control]
+        );
         var tapped = new List<string>();
         var screen = ScreenOver([label], tapped);
 
@@ -165,7 +146,7 @@ public sealed class LocatorEngineVisibleQueriesTests
 
     /// <summary>A locator engine over an engine that answers every locate with <paramref name="nodes"/>, and keeps the expressions it was asked.</summary>
     private static E2E.LocatorEngine EngineAnswering(
-        IReadOnlyList<SemanticNode> nodes,
+        IReadOnlyList<EngineNode> nodes,
         List<LocatorExpression> expressions
     ) =>
         new(
@@ -187,17 +168,7 @@ public sealed class LocatorEngineVisibleQueriesTests
     [Fact]
     public async Task Keeps_nodes_whose_engine_reports_no_visibility_at_all()
     {
-        var engine = EngineAnswering(
-            [
-                new SemanticNode
-                {
-                    Ref = "unknown",
-                    Role = "button",
-                    Name = "Save",
-                },
-            ],
-            []
-        );
+        var engine = EngineAnswering([new EngineNode(new NodeRef("unknown", ""), Role: "button", Name: "Save")], []);
         var query = ScreenOver([], []).GetByRole("button", new RoleOptions { Name = "Save", Visible = true }).Query;
 
         var node = await engine.ResolveExactlyOneAsync(
@@ -206,7 +177,7 @@ public sealed class LocatorEngineVisibleQueriesTests
             CancellationToken.None
         );
 
-        Assert.Equal("unknown", node.Ref);
+        Assert.Equal("unknown", node.Ref.Id);
     }
 
     [Fact]
