@@ -31,6 +31,13 @@ internal sealed class ServeOptions
     /// <summary>How many sessions may be open at once, from <c>--max-sessions</c>.</summary>
     public int MaxSessions { get; init; } = SessionHost.SessionBounds.Default;
 
+    /// <summary>
+    /// How a config file loads, where code declares what the file cannot hold: services (<see cref="E2EConfig.WithService"/>). .NET-only:
+    /// upstream's <c>e2e mcp</c> imports <c>e2e.config.ts</c>, which declares them; the port's CLI reads <c>e2e.config.json</c>, and a host
+    /// that owns a code config hands the server its own loader. Null reads the file.
+    /// </summary>
+    public Func<string, Task<E2EConfig>>? LoadConfig { get; init; }
+
     public required string Version { get; init; }
 
     public required Stream Stdin { get; init; }
@@ -78,6 +85,7 @@ internal static class Server
         using var host = new SessionHost(
             new SessionHostOptions
             {
+                LoadConfig = options.LoadConfig ?? (path => Task.Run(() => E2EConfig.Load(path))),
                 LocateConfig = configPath => Config.LocateProjectConfig(options.Cwd, configPath ?? options.ConfigPath),
                 LoadEngineConfig = session =>
                     Task.Run(() => Config.LoadEngineConfig(options.Cwd, options.ConfigPath, session)),
@@ -119,14 +127,17 @@ internal static class Server
         };
 
         // No logger factory: the SDK logs nothing, so nothing but the protocol reaches the protocol stream.
-        var transport = new StreamServerTransport(options.Stdin, options.Stdout, "e2e");
+        var stdin = new EndOfInputStream(options.Stdin);
+        var transport = new StreamServerTransport(stdin, options.Stdout, "e2e");
         server = McpServer.Create(transport, serverOptions);
         var running = server.RunAsync(cancellationToken);
         Log(server, options, LoggingLevel.Info, "e2e mcp " + options.Version + " serving " + options.Cwd);
         try
         {
             // A blocking read on stdin ignores the token, so a signal stops the wait rather than the read.
-            await running.WaitAsync(cancellationToken).ConfigureAwait(false);
+            // The protocol task also waits for the handlers in flight, and an open_session that is still starting services is one: the end of
+            // stdin closes the sessions, which is what cancels it.
+            await Task.WhenAny(running, stdin.Ended).WaitAsync(cancellationToken).ConfigureAwait(false);
             options.Log("[info] client disconnected; closing every session");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -156,6 +167,70 @@ internal static class Server
         }
 
         return 0;
+    }
+
+    /// <summary>A stream that says when its reader reached the end: the client closed its end of stdin. .NET-only: the SDK's protocol task ends only after the handlers in flight do.</summary>
+    private sealed class EndOfInputStream(Stream inner) : Stream
+    {
+        private readonly TaskCompletionSource _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Ended => _ended.Task;
+
+        public override bool CanRead => inner.CanRead;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => Seen(inner.Read(buffer, offset, count));
+
+        public override int Read(Span<byte> buffer) => Seen(inner.Read(buffer));
+
+        public override async Task<int> ReadAsync(
+            byte[] buffer,
+            int offset,
+            int count,
+            CancellationToken cancellationToken
+        ) => Seen(await inner.ReadAsync(buffer.AsMemory(offset, count), cancellationToken).ConfigureAwait(false));
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            Seen(await inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false));
+
+        public override void Flush() { }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                inner.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
+
+        private int Seen(int read)
+        {
+            if (read == 0)
+            {
+                _ended.TrySetResult();
+            }
+
+            return read;
+        }
     }
 
     private static async Task DisposeAsync(McpServer server, StreamServerTransport transport)

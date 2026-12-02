@@ -18,6 +18,9 @@ internal sealed class McpCommandOptions
 
     public bool Headed { get; init; }
 
+    /// <summary>How a config file loads, when code declares what the file cannot hold (see <see cref="ServeOptions.LoadConfig"/>).</summary>
+    public Func<string, Task<E2EConfig>>? LoadConfig { get; init; }
+
     public int MaxSessions { get; init; } = SessionHost.SessionBounds.Default;
 }
 
@@ -80,6 +83,7 @@ internal static class McpCommand
                         ConfigPath = options.Config,
                         Target = options.Target,
                         Headed = options.Headed,
+                        LoadConfig = options.LoadConfig,
                         MaxSessions = options.MaxSessions,
                         Version = ModelHttp.PackageVersion(),
                         Stdin = stdin,

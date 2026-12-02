@@ -183,6 +183,17 @@ internal static class RunApps
         }
     }
 
+    /// <summary>
+    /// Completes once every stop still running, and every abandoned start's cleanup, has finished in the pools of the commands and of the services
+    /// (upstream's <c>apps.drained()</c> and <c>services.drained()</c> in <c>SessionHost.closeAll</c>). A server that is shutting down waits here, so
+    /// an open the shutdown cancelled has stopped what it started before the process exits.
+    /// </summary>
+    public static async Task DrainedAsync()
+    {
+        await Pool.DrainedAsync().ConfigureAwait(false);
+        await ServicePool.DrainedAsync().ConfigureAwait(false);
+    }
+
     /// <summary>The values of the config's services while someone holds them, for a session opened under that hold; empty otherwise.</summary>
     public static ServiceValues ServicesOf(E2EConfig config)
     {
