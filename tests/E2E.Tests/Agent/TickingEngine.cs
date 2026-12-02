@@ -38,11 +38,20 @@ internal sealed class TickingEngine(IEngine inner) : IEngine
             return inner.OpenAsync(url, cancellationToken);
         }
 
-        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
+        public async Task<IReadOnlyList<EngineNode>> LocateAsync(
             LocatorExpression expression,
             TimeSpan timeout,
             CancellationToken cancellationToken
-        ) => E2E.LocatorResolver.Resolve(await ObserveAsync(cancellationToken), expression, expression.IncludeHidden);
+        ) =>
+            [
+                .. E2E
+                    .LocatorResolver.Resolve(
+                        await ObserveAsync(cancellationToken),
+                        expression,
+                        expression.IncludeHidden
+                    )
+                    .Select(EngineHandleAdapter.ToNode),
+            ];
 
         public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
             ObserveAsync(null, TimeSpan.Zero, cancellationToken);

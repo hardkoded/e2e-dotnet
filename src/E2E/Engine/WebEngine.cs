@@ -2165,7 +2165,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// shown matches. <paramref name="timeout"/> is the budget left for the wait: the read runs under it, or under the action timeout
         /// when that is shorter.
         /// </summary>
-        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
+        public async Task<IReadOnlyList<EngineNode>> LocateAsync(
             LocatorExpression expression,
             TimeSpan timeout,
             CancellationToken cancellationToken
@@ -2174,10 +2174,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             ArgumentNullException.ThrowIfNull(expression);
             try
             {
-                return await GuardAsync("locate", cancellationToken, () =>
+                var located = await GuardAsync("locate", cancellationToken, () =>
                         ReadingTabAsync(() => LocateNowAsync(expression, timeout, cancellationToken), cancellationToken)
                     )
                     .ConfigureAwait(false);
+                return [.. located.Select(EngineHandleAdapter.ToNode)];
             }
             catch (EngineException ex)
                 when (ex.Code == EngineErrorCodes.EngineFailure && ex.InnerException is PlaywrightException cause)

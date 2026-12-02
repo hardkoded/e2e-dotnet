@@ -113,6 +113,8 @@ internal sealed class PressHarness : IAsyncDisposable
     private async Task<SemanticNode> OneAsync(LocatorExpression expression)
     {
         var nodes = await _session.LocateAsync(expression, Timeout, None);
-        return nodes.Count > 0 ? nodes[0] : throw new InvalidOperationException($"no node for {expression.Kind}");
+        return nodes.Count > 0
+            ? SemanticNode.Of(nodes[0])
+            : throw new InvalidOperationException($"no node for {expression.Kind}");
     }
 }

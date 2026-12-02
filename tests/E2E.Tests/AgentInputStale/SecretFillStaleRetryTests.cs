@@ -227,7 +227,7 @@ public sealed class SecretFillStaleRetryTests
             public Task PressAsync(string key, CancellationToken cancellationToken) =>
                 session.PressAsync(key, cancellationToken);
 
-            public Task<IReadOnlyList<SemanticNode>> LocateAsync(
+            public Task<IReadOnlyList<EngineNode>> LocateAsync(
                 LocatorExpression expression,
                 TimeSpan timeout,
                 CancellationToken cancellationToken

@@ -73,8 +73,10 @@ public sealed class ViewportIntersectionOnTheWebEngineTests : IAsyncLifetime
                 Selector = frame,
                 Source = source,
             };
-        return Assert.Single(
-            await _session.LocateAsync(expression, TimeSpan.FromSeconds(5), Operation, CancellationToken.None)
+        return SemanticNode.Of(
+            Assert.Single(
+                await _session.LocateAsync(expression, TimeSpan.FromSeconds(5), Operation, CancellationToken.None)
+            )
         );
     }
 

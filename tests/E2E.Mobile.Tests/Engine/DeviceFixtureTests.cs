@@ -43,7 +43,8 @@ public sealed class DeviceFixtureTests
             () => { },
             TimeSpan.FromSeconds(5),
             TimeSpan.FromSeconds(5),
-            locate: session.LocateAsync
+            locate: async (expression, timeout, token) =>
+                (await session.LocateAsync(expression, timeout, token)).Select(SemanticNode.Of).ToArray()
         );
         ((IEngineFixtureHost)session).CreateFixtures(new EngineFixtureContext(screen));
 
@@ -1533,7 +1534,8 @@ public sealed class DeviceFixtureTests
             () => { },
             TimeSpan.FromSeconds(5),
             TimeSpan.FromSeconds(5),
-            locate: session.LocateAsync
+            locate: async (expression, timeout, token) =>
+                (await session.LocateAsync(expression, timeout, token)).Select(SemanticNode.Of).ToArray()
         )
         {
             Steps = new StepRecorder("attempt"),

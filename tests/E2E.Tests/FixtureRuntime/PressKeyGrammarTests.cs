@@ -137,14 +137,14 @@ public sealed class PressKeyGrammarTests
             public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
                 Task.FromResult(new Observation { Route = "/", Roots = [EngineHandleAdapter.ToNode(Field)] });
 
-            public Task<IReadOnlyList<SemanticNode>> LocateAsync(
+            public Task<IReadOnlyList<EngineNode>> LocateAsync(
                 LocatorExpression expression,
                 TimeSpan timeout,
                 CancellationToken cancellationToken
             )
             {
                 Interlocked.Increment(ref engine._locates);
-                return Task.FromResult<IReadOnlyList<SemanticNode>>([Field]);
+                return Task.FromResult<IReadOnlyList<EngineNode>>([EngineHandleAdapter.ToNode(Field)]);
             }
 
             public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)

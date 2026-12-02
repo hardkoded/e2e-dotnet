@@ -383,7 +383,7 @@ internal sealed partial class DesktopSurface
     }
 
     /// <summary>Upstream's <c>locate</c>.</summary>
-    public async Task<IReadOnlyList<SemanticNode>> LocateAsync(LocatorExpression expression, DesktopOperation context)
+    public async Task<IReadOnlyList<EngineNode>> LocateAsync(LocatorExpression expression, DesktopOperation context)
     {
         ArgumentNullException.ThrowIfNull(expression);
         // A field's placeholder names it when it has no label, so a placeholder query would read the same text twice; it is refused, as before.
@@ -446,7 +446,7 @@ internal sealed partial class DesktopSurface
         var matches = ExpressionResolution.ResolveExpression(expression, [screen.Root]);
         _pointWindow = PointIn(screen);
         Remember(matches.Select(match => screen.Bindings.GetValueOrDefault(match.Ref)).OfType<NodeBinding>());
-        return matches;
+        return [.. matches.Select(EngineHandleAdapter.ToNode)];
     }
 
     /// <summary>Every query kind an expression uses, in it and in the expressions it is built from. Upstream's <c>queryKinds</c>.</summary>

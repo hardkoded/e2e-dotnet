@@ -167,8 +167,13 @@ public sealed class SemanticNode
     internal static SemanticNode Of(EngineNode node)
     {
         ArgumentNullException.ThrowIfNull(node);
-        return Of(node, [.. (node.Children ?? []).Select(Of)]);
+        // One engine node is one semantic node for as long as it lives: a locate hands the node out as an EngineNode and the locator engine
+        // reads it back as a SemanticNode, and the session knows it by that instance.
+        return Converted.GetValue(node, found => Of(found, [.. (found.Children ?? []).Select(Of)]));
     }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<EngineNode, SemanticNode> Converted =
+        new();
 
     /// <summary>The same conversion with the children already converted, so a tree converts each node once.</summary>
     internal static SemanticNode Of(EngineNode node, IReadOnlyList<SemanticNode> children)

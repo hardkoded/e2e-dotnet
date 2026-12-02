@@ -321,7 +321,7 @@ public static class EngineHandleAdapter
                 .ConfigureAwait(false);
 
             var generation = NextGeneration();
-            return [.. matches.Select(node => ToNode(node, found => KeepLocated(generation, found)))];
+            return [.. matches.Select(node => ToNode(SemanticNode.Of(node), found => KeepLocated(generation, found)))];
         }
 
         internal Task PerformAsync(NodeRef reference, LocatorAction action, OperationContext operation)

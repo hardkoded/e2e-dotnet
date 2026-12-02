@@ -541,7 +541,7 @@ Upstream exports helpers that keep behavior consistent across engines. The port 
 | `rejectUnknownKeys`, `rejectUnknownOptions`, `obj` | Not in the port: typed options need no key check. |
 | `isProviderRecording`, `stopProviderRecording` | `ProviderRecordings.StopProviderRecordingAsync`, public. See [Provider recordings](#provider-recordings). |
 
-An engine resolves queries in `LocateAsync`. Over a semantic tree, `ExpressionResolution.ResolveExpression` applies the same rules the first-party engines use.
+An engine resolves queries in `LocateAsync` and returns `EngineNode`s, as upstream's `locate` returns its `SemanticNode`s. Over a semantic tree, `ExpressionResolution.ResolveExpression` applies the same rules the first-party engines use.
 
 ### State
 

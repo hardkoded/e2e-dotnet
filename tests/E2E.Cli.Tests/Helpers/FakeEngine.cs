@@ -241,23 +241,29 @@ internal sealed class FakeEngine : IEngine
             );
         }
 
-        public Task<IReadOnlyList<SemanticNode>> LocateAsync(
+        public Task<IReadOnlyList<EngineNode>> LocateAsync(
             LocatorExpression expression,
             TimeSpan timeout,
             CancellationToken cancellationToken
         ) =>
             engine.Locate is { } locate
-                ? Task.FromResult(locate(expression, timeout))
+                ? Task.FromResult<IReadOnlyList<EngineNode>>([
+                    .. locate(expression, timeout).Select(EngineHandleAdapter.ToNode),
+                ])
                 : LocateOverObservationAsync(expression, cancellationToken);
 
-        private async Task<IReadOnlyList<SemanticNode>> LocateOverObservationAsync(
+        private async Task<IReadOnlyList<EngineNode>> LocateOverObservationAsync(
             LocatorExpression expression,
             CancellationToken cancellationToken
         ) =>
-            ExpressionResolution.ResolveExpression(
-                expression,
-                [.. (await ObserveAsync(cancellationToken).ConfigureAwait(false)).Roots.Select(SemanticNode.Of)]
-            );
+            [
+                .. ExpressionResolution
+                    .ResolveExpression(
+                        expression,
+                        [.. (await ObserveAsync(cancellationToken).ConfigureAwait(false)).Roots.Select(SemanticNode.Of)]
+                    )
+                    .Select(EngineHandleAdapter.ToNode),
+            ];
 
         public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)
         {
