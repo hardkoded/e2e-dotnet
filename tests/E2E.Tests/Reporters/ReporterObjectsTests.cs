@@ -73,7 +73,12 @@ public sealed class ReporterObjectsTests : IDisposable
         var reading = new ReadingReporter(run =>
             redacted = run.Redact($"fill('{token}') then '{token.Substring(3, 12)}'")
         );
-        var config = new ResolvedConfig { ProjectRoot = _kit.ProjectRoot, Targets = [], AllSecrets = [("apiToken", token)] };
+        var config = new ResolvedConfig
+        {
+            ProjectRoot = _kit.ProjectRoot,
+            Targets = [],
+            AllSecrets = [("apiToken", token)],
+        };
 
         await _kit.RunAsync([reading], Runner.ReporterTimeout, config: config);
 
