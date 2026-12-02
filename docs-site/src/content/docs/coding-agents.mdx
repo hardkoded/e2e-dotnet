@@ -111,7 +111,7 @@ OpenCode reads the server from `mcp` in the project's `opencode.json`, not from 
 
 The agent writes each test to check one behavior: it arranges the starting state, acts toward one goal with `Agent.ActAsync`, then checks the outcome at the end. A locator the test uses twice is a local, so a renamed control is one edit. Server-side test data comes from a fixture or setup method that cleans up in `try`/`finally`. `ActAsync` is split into calls only when a later step needs a known screen state, a long flow risks `MaxSteps` or `MaxModelCalls`, or a middle failure needs its own step boundary. Never write a password or other secret in a test: declare credentials in the config.
 
-`test_lines` returns every line so far, in order, with guidance that matches the session. The server's instructions and every `open_session` result tell the agent to read the `writing-tests` guide (`e2e://guide/writing-tests`, or `e2e guide writing-tests` in a shell) before it writes or edits a test.
+[`test_lines`](/reference/mcp/#test_lines) returns every line so far, in order, with guidance that matches the session. The server's instructions and every `open_session` result tell the agent to read the `writing-tests` guide (`e2e://guide/writing-tests`, or `e2e guide writing-tests` in a shell) before it writes or edits a test.
 
 ### Open a session
 
@@ -127,6 +127,8 @@ The server has four fixed tools: `open_session`, `tools`, `call`, and `close_ses
 
 ### Run a failing test in a session
 
+See [Running a test](/reference/mcp/#running-a-test) in the reference.
+
 `open_session {test: "Shop.CheckoutTests.MemberChecksOut"}` runs one NUnit test of the config's `testAssembly` in the session and stops on the screen where it passed or failed. The opening text names the failing line with the code around it, the screen's nodes nearest a failed locator, and the last steps. The agent reads the failure, checks the screen, and fixes the test, instead of clicking through the flow again.
 
 - Name the test by its full name or as `file:line`, the line its attributes or signature is on. Several matches fail with `TEST_AMBIGUOUS`; a test that starts from a saved session (`[E2ESession]`) fails with `SESSION_TEST_UNSUPPORTED`.
@@ -139,7 +141,7 @@ The server has four fixed tools: `open_session`, `tools`, `call`, and `close_ses
 
 `e2e mcp` takes `--config <path>`, `--target <name>`, `--headed` (sessions are headless by default), and `--max-sessions <n>` (default 4, 1 through 16); a bad value exits 2. Stdout carries only the protocol; diagnostics go to stderr, with secret values replaced by `<secret:name>`.
 
-A session drives one target: the one `open_session` names with `target`, the one `--target` names, or the only one the config declares (several without a name is `TARGET_REQUIRED`). A session ends when it is closed, after 30 minutes without a call, or after 4 hours. Parallel agents share one server: each opens its own session and passes its session id to every `tools`, `call`, and `close_session`.
+A session drives one target: the one `open_session` names with `target`, the one `--target` names, or the only one the config declares (several without a name is `TARGET_REQUIRED`). A session ends when it is closed, after 30 minutes without a call, or after 4 hours. Parallel agents share one server ([Several sessions](/reference/mcp/#several-sessions)): each opens its own session and passes its session id to every `tools`, `call`, and `close_session`.
 
 With no config, `open_session {engine, app}` takes a web engine's `options.browser` as a factory call of a hosted browser, `{package: "@e2e-dev/kernel"}` (`KERNEL_API_KEY`) `{package: "@e2e-dev/testmu"}` (`LT_USERNAME`, `LT_ACCESS_KEY`), or `{package: "@e2e-dev/revyl/web", options: {app, url}}`, each with its `options`. A mobile engine's `options.device` takes `{package: "@e2e-dev/limrun"}` or `{package: "@e2e-dev/devflow"}` the same way. Any other package or export, or an option the provider does not take, is `INVALID_ARGUMENT`.
 
@@ -155,7 +157,7 @@ With no config, `open_session {engine, app}` takes a web engine's `options.brows
 | `TEST_AMBIGUOUS`, `SESSION_TEST_UNSUPPORTED` | `open_session {test}` named several tests, or a test that starts from a saved session |
 | `INVALID_ARGUMENT` | A wrong type or an argument the tool does not declare |
 
-See the [README](/guide/#coding-agents-mcp) and [COMPATIBILITY.md](/compatibility/#mcp-server).
+The [MCP server reference](/reference/mcp/) has every flag, tool, and error. See the [README](/guide/#coding-agents-mcp) and [COMPATIBILITY.md](/compatibility/#mcp-server).
 
 ## Generate a verification skill for your app
 

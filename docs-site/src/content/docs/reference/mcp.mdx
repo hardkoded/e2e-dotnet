@@ -1,0 +1,285 @@
+---
+title: MCP server (e2e mcp)
+description: "Reference for e2e mcp, the MCP server that lets coding agents like Claude Code and Cursor inspect your app, try locators, and read test lines."
+---
+
+`e2e mcp` lets coding agents such as Claude Code and Cursor inspect your app, try locators, read test lines, and take masked screenshots while they write tests. It runs over stdio and uses the project's configured engine. This page ports upstream's `docs/reference/mcp.mdx`. For setup and what to ask the agent, see [Let the agent use the app](/coding-agents/#let-the-agent-use-the-app).
+
+```json title=".mcp.json"
+{
+  "mcpServers": {
+    "e2e": { "command": "e2e", "args": ["mcp"] }
+  }
+}
+```
+
+`e2e` comes from the `E2E.Cli` tool: `dotnet tool install --global E2E.Cli`.
+
+The port has no `run_code` tool and no held-test attach (`open_session {attach}`), because it has no runner to hold a test. See [COMPATIBILITY.md](/compatibility/#mcp-server).
+
+## Reference
+
+### Flags
+
+```bash
+e2e mcp [--config <path>] [--target <name>] [--headed] [--max-sessions <n>]
+```
+
+| Flag | Default |
+| --- | --- |
+| [`--config <path>`](#config) | `e2e.config.json` in the working directory |
+| [`--target <name>`](#target) | the only target |
+| [`--headed`](#headed) | headless |
+| [`--max-sessions <n>`](#max-sessions) | `4` |
+
+#### `--config`
+
+The config every session loads unless `open_session` names one. Each session loads it afresh ([Several sessions](#several-sessions)) with the server's environment: the config reads the variables the MCP client started `e2e mcp` with, not the agent's shell.
+
+#### `--target`
+
+The target a session opens on when `open_session` names none.
+
+- Without it and without a name, the only target is used.
+- Several targets and no name is `TARGET_REQUIRED`.
+
+#### `--headed`
+
+Shows the browser or simulator, when the engine supports it, in every session whose `open_session` does not set `headed`.
+
+#### `--max-sessions`
+
+How many sessions may be open at once, 1 through 16. See [Several sessions](#several-sessions). A bad value exits 2.
+
+```bash
+e2e mcp --max-sessions 8 # default: 4
+```
+
+### Tools
+
+| Tool | Description |
+| --- | --- |
+| [`open_session`](#open_session) | Opens a session |
+| [`tools`](#tools-2) | Lists the catalog or one tool |
+| [`call`](#call) | Runs one catalog tool |
+| [`close_session`](#close_session) | Ends the session and its engine |
+
+`session` may be left out while exactly one session is open. See [Several sessions](#several-sessions).
+
+#### `open_session`
+
+Starts a new attempt using the config, engine, and app command for the target. The app opens at its URL, or starts fresh on a device from the pinned app. It installs no build, so a local device target needs `app.bundleId`. It returns the session id, the catalog, and one line that names the first screen: its revision, path, and node count. [`observe`](#observe) lists the nodes, and action results report changes against that screen. The summary tells the agent to read the `writing-tests` guide (`e2e://guide/writing-tests`) before it writes or edits a test.
+
+The summary names the app's URL, with the port a free-port `url` was assigned, and the app command: its executable, readiness URL, `env` and `inheritEnv` names, and log file. It prints no `args`, no `env` values, and no URL userinfo or query. e2e starts no other app process, so a database the app uses runs outside it.
+
+```txt
+open_session {target: "web", headed: true}
+```
+
+| Input | Type | Required | Does |
+| --- | --- | --- | --- |
+| `target` | string | no | The target to open. Falls back to `--target`, then the sole target. |
+| `config` | string (path) | no | The config for this session, absolute or relative to the server's working directory (`cwd` in the client's MCP config). Falls back to `--config`. |
+| `headed` | boolean | no | `true` shows this session's browser or simulator, `false` hides it. Without it the session follows `--headed`. |
+| `path` | string | no | Where on the app URL to open instead of its root, such as `/settings/members`. Refused with `test`, with no `app.url`, or with no `navigate`. |
+| `test` | string | no | One NUnit test to run first. The session stops where the test stopped. See [Running a test](#running-a-test). |
+| `engine` | string or object | no | The session's engine in a directory with no config file. See [Without a config](#without-a-config). |
+| `app` | object | no | The app under test for an `engine` session, written as a target's `app`. |
+
+#### `tools`
+
+Returns the catalog, one line per tool. `tools {tool: "locate"}` returns that tool's full description and argument schema.
+
+| Input | Type | Required | Does |
+| --- | --- | --- | --- |
+| `tool` | string | no | A catalog tool. |
+| `session` | string | while several are open | The session id. |
+
+#### `call`
+
+Runs one catalog tool: `call {tool: "tap", args: {target: "n42"}}`. It fails with `INVALID_ARGUMENT` for a wrong type or an argument the tool does not declare. `back` and `dismiss_keyboard` drop any they are given.
+
+| Input | Type | Required | Does |
+| --- | --- | --- | --- |
+| `tool` | string | yes | A catalog tool. An unknown one fails with `UNKNOWN_TOOL`, and the message lists the catalog. |
+| `args` | object | no | The tool's arguments. |
+| `session` | string | while several are open | The session id. |
+
+#### `close_session`
+
+Ends the session, runs the teardown a test started with `open_session {test}` left, and stops the engine. A recording still running is saved first. The result reports any `Cleanup:` line of a failed or late release.
+
+### The catalog
+
+What an engine lacks is missing from its catalog, and `tools` shows what this session has.
+
+#### `observe`
+
+One node per line as `#id role "name" ...`. Node ids are valid only for the newest observation, so `observe` again before using new ids.
+
+#### Actions
+
+An action takes the node id as its `target` and reports only what changed since the last screen (`added`, `changed`, `removed`). A failed action starts with the tool, the node, and the code (`tap n9999 failed: LOCATOR_NOT_FOUND: ...`) and still reports the screen changes.
+
+- On an engine that declares tap modifiers (web), `tap`, `double_tap`, and `right_click` take `modifiers` (`Shift`, `Control`, `Alt`, `Meta`, `ControlOrMeta`).
+- `type` takes the whole value; without a `target` (web) it types into whatever has focus, and `replace` clears first. `type_secret {target, name}` appears only when the config declares `credentials` or `secrets`, and the value never leaves the server.
+- `navigate` opens a path or an http or https URL; any other scheme is `POLICY_DENIED`.
+- `resize_viewport` (200 to 4096 per side), `switch_tab {tab}` and `close_tab` (numbered from 1; the last tab stays), and `dismiss_keyboard` print no test line.
+- `upload {target, files}` takes project-relative or `sample:<name>` files.
+
+#### `locate`
+
+`locate {role? name? text? label? placeholder? testId? exact?}` tries a locator and reports how many nodes match. One match: use the printed `Screen.GetByRole(...)` call. Zero or several: adjust before writing it, since the same failure would hit the test as `LOCATOR_NOT_FOUND` or `LOCATOR_AMBIGUOUS`. A role query's `name` matches the accessible name only, while `observe` shows a `status`, `alert`, or `listitem` by its text.
+
+#### `test_lines`
+
+Each action answers with `Test line: await Screen.GetByRole("button", "Sign in").TapAsync();` after the first line of its result. `test_lines` returns every line so far; a fresh session opens the draft with `await App.OpenAsync();`.
+
+- The locator comes from the node as the newest observation listed it: role and name, label, placeholder, text, test id, in that order; the first that matches the node alone wins. Twins are narrowed to the visible ones, then under a container, then by position (`.Nth(1)`, with a comment).
+- When nothing reaches the node alone, the result says `No test line:` and why, and the draft shows a `//` comment. A line that would fail is never printed; a failed action prints none.
+- A fill names `Credentials.User(name).Username`, `.Password`, or `Secrets.Get(name)`, never a value. A `navigate` on the app's origin is `App.OpenAsync("/settings")`; `back` is `App.BackAsync()`.
+- No line: `type` or `press` with no target, the point tools, a click with `modifiers`, a `drag` whose either end has no locator, `scroll`, `scroll_to` a text, and a `press` with `times` above 1.
+- With `open_session {test}`, the test's own steps print no line: the session's lines start with the agent's first action.
+
+#### `screenshot`
+
+`screenshot {path?}` masks secure fields. `path` must be a `.png` inside the project, not hidden.
+
+#### Point tools
+
+`tap_at`, `type_at`, and the other point tools act at a point in the pixels of the latest `screenshot`. They are a last resort for a canvas or a map, and print no test line.
+
+#### Recording
+
+When the engine records video, `start_recording {name?}` and `stop_recording` save `.e2e/videos/<session>/<n>[-<name>].<ext>`, and `close_session` saves a recording still running. Recordings are not masked, so a secret typed into a plain input shows in the video.
+
+#### Project tools
+
+Project tools (`agents.<name>.tools` in the config, or `E2EConfig.WithTools` in code) are listed and run with `call` beside the built-in ones, on the platforms they declare. Over MCP a tool's `ObserveAsync` answers the whole screen as text, while `ReadAsync` and `AttachScreenshotAsync` are refused with `POLICY_DENIED`.
+
+## Setup
+
+The server ships with `E2E.Cli`. Register it with the client:
+
+```bash
+claude mcp add e2e -- e2e mcp   # Claude Code
+```
+
+Or declare it in the client's project config: `.mcp.json` for Claude Code, `.cursor/mcp.json` for Cursor, `.vscode/mcp.json` for VS Code. Codex reads `[mcp_servers.e2e]` from `.codex/config.toml` in a trusted project; `e2e init --yes --skills none --mcp .codex/config.toml` adds it. OpenCode reads `{ "mcp": { "e2e": { "type": "local", "command": ["e2e", "mcp"] } } }` from `opencode.json`, which `e2e init` does not write. Start a new session after registering so the tools load.
+
+### Plugins and skill registries
+
+Upstream ships a Claude and a Codex plugin and lists the skill on skill registries. The port ships neither a plugin nor a registry entry: install the skill with `e2e init` or `npx skills add hardkoded/e2e-dotnet`, and register the server as above (see [Coding agents](/coding-agents/)).
+
+## Without a config
+
+In a project with no `e2e.config.json`, plain `open_session` fails with `CONFIG_NOT_FOUND`. Name the engine instead:
+
+```txt
+open_session {engine: "@e2e-dev/web", app: {url: "http://localhost:3000"}}
+open_session {engine: {package: "@e2e-dev/mobile", options: {platform: "ios"}}, app: {bundleId: "<app>"}}
+```
+
+The port has no package loader, so `engine` names a built-in engine: `@e2e-dev/web`, `@e2e-dev/mobile` (`options.platform` `ios` or `android`), or `@e2e-dev/desktop` (`options.platform` `windows` or `macos`). A mobile engine's `options.device` is `{package: "@e2e-dev/limrun"}` or `{package: "@e2e-dev/devflow"}`. A web engine's `options.browser` is `{package: "@e2e-dev/kernel"}` (`KERNEL_API_KEY`) or `{package: "@e2e-dev/testmu"}` (`LT_USERNAME`, `LT_ACCESS_KEY`). They take no options. Any other package, export, or option is `INVALID_ARGUMENT`. `app` takes any key of a config target's `app`.
+
+That session has no credentials, secrets, or project tools. `engine` excludes `target`, `config`, and `test`, and is refused where a config file exists. `dotnet test` and `open_session {test}` still need a config, so set the project up before writing tests.
+
+## Output
+
+- Operator output goes to stderr. Stdout carries only the protocol.
+- What your code writes to `Console.Out` or `Console.Error` (project tools, a test a session runs) goes to stderr with secret values redacted as `<secret:name>`.
+- Output printed while a config loads appears once it has loaded. If the load fails, that output is withheld, since the config's secrets are unknown.
+- A task a session's test leaves faulted fails that test when the runtime collects it during the test's turn. Otherwise, including a fault after the body ended, it is an `UNHANDLED_REJECTION` line in `close_session`'s result. Any other error nobody caught is logged redacted and ends the server with exit code 1.
+
+A child process that inherits the server's stdio writes past this.
+
+## Sessions
+
+A session is one attempt on one target. A `call` before any session is open fails with `NO_SESSION`.
+
+A session closes on `close_session`, after 30 idle minutes, after 4 hours, when the client disconnects (it closes the server's stdin or dies), and on SIGINT or SIGTERM. Then every session closes, the app commands the sessions started stop, and the server exits.
+
+Sessions enforce what tests enforce:
+
+- Node ids are resolved against the newest observation. A secret fill checks the node it found, as for any fill.
+- The single actions fill a secret only through `type_secret`.
+- Once the config has loaded, its secret values are redacted from every text a tool returns, failures and cleanup lines included, and from the server's own log lines.
+- Nothing a session does is recorded as a test result. Only a test the session runs reads or writes the replay cache. A session writes no trace page, and `e2e mcp` takes no `--trace`, `--video`, `--debug`, or `--ai-trace`.
+- A queued call cancelled by the client does not execute when its turn arrives.
+
+## Running a test
+
+`open_session {test}` runs one NUnit test of the config's `testAssembly` on the session's attempt, then hands the session over on the screen where the test stopped.
+
+```txt
+open_session {test: "Shop.CheckoutTests.MemberChecksOut"}
+```
+
+A failed test opens the session with its failure: the failing line with the code around it, the screen's nodes nearest a failed locator, and the last steps.
+
+- **Selection.** `test` is the test's full name, or `file:line` with the line its attributes or signature is on. It must select exactly one test on the session's target.
+- **What runs.** The test's setup, its body, and the same locators, `Expect`, and timeouts as in a `dotnet test` run. The session does not open the app URL or launch the pinned app first; the test opens the app itself.
+- **Where it stops.** At the first failure, or at the end of the body. Nothing is torn down. The opening text leads with the outcome, then the session summary, the catalog, and the line that names the screen.
+- **Test lines.** The test's own steps print no [test line](#test_lines). `test_lines` returns the lines after the test stopped.
+- **Teardown.** Tear-down hooks run at `close_session`, or when the session closes on its own. Their failures show as `Cleanup` lines.
+- **Rerun.** Build the test project, `close_session`, then `open_session {test}` again. The assembly loads again on every `open_session`, so a rebuilt test runs as it is now.
+- **Replay cache.** The test reads and writes the cache as a run's first attempt. A failure evicts the entries no check confirmed.
+- **Not part of it.** No test result, report, or trace page.
+- **Several sessions.** Test code in two sessions takes turns: a second `open_session {test}` waits for the one before it.
+
+| Throws | When |
+| --- | --- |
+| `NO_TESTS` | `test` selects no runnable test. |
+| `TEST_AMBIGUOUS` | `test` selects several tests. The message lists them. |
+| `SESSION_TEST_UNSUPPORTED` | The test starts from a saved session (`[E2ESession]`). |
+
+A failed `[OneTimeSetUp]` is the outcome, `HOOK_FAILED in beforeAll`, with no screen; a test that ran out of time is `TEST_TIMEOUT`. A test marked `[Property("E2E.Fail", "reason")]` reads `failed as expected` when its body fails and `UNEXPECTED_PASS` when it passes.
+
+## Running tests beside a session
+
+The server has no tool that runs tests. Run the suite or one test in your own shell with `dotnet test --filter`. A session can stay open meanwhile, so the agent can go to a failing screen afterward. On the web, whether the two can run at once depends on the target's `app`:
+
+| Target's `app` | `dotnet test` while a session is open |
+| --- | --- |
+| No `command` | Both share the server you started yourself. |
+| `url` on port `0` | Each starts its own server. Servers like `next dev` don't allow two instances in the same directory. |
+| `command` with `reuseExisting: true` | The run reuses the session's server. Closing the session stops that server. |
+| `command` on a fixed port without `reuseExisting` | Fails because the port is already in use. |
+
+In CI, e2e ignores `reuseExisting`, so a fixed port behaves like the last row. Close the session before a run that would collide with it on the port or on a mobile device.
+
+## Several sessions
+
+Several sessions can be open at once, up to `--max-sessions`, each on its own attempt and its own browser or device. Parallel agents, such as a coding agent's subagents, share one server this way: each opens a session and passes its id to every `tools`, `call`, and `close_session`.
+
+| Throws | When |
+| --- | --- |
+| `SESSION_REQUIRED` | A call without `session` while several are open. The message lists the open sessions. |
+| `NO_SESSION` | A `session` id that is not open. |
+| `SESSION_OPEN` | An `open_session` past the limit, or while the server shuts down. |
+| `CONFIG_IN_USE` | An `open_session` on another config while sessions are open. |
+| `ENGINE_IN_USE` | A second session on a device target while the first is open. |
+| `CANCELLED` | An `open_session` the client cancelled, once what it started has stopped. |
+
+- A session holds its slot from `open_session` until its attempt has closed, so sessions still booting or closing count toward the limit.
+- Sessions open at once share one config. Each session loads it afresh.
+- Sessions on one app command share its process: the first session starts it, and it stops when the last of them closes. A URL declared with port `0` gets its own port in each session, and so its own process.
+- On mobile, each session needs its own simulator or emulator: declare one target per device and open each session on its own target.
+
+## Resources
+
+| URI | Content |
+| --- | --- |
+| `e2e://guide` | The agent skill's overview, the text `e2e guide` prints. |
+| `e2e://guide/{topic}` | One topic, such as `setup`, `writing-tests`, `agent`, `running`, `explore`, `debugging`, `mcp`, `bug-bash`. An unknown topic fails with `UNKNOWN_TOPIC`. |
+
+## Exit codes
+
+| Code | When |
+| --- | --- |
+| `0` | The client disconnects, with or without a session open, or a signal ends it. |
+| `1` | An uncaught error shuts the server down. |
+| `2` | The command line is invalid. |
+| The error's [category code](/reference/cli/#exit-codes) | A startup failure. |
+
+Config and engine failures come back as tool errors with the same codes the CLI prints.

@@ -139,6 +139,8 @@ export default defineConfig({
                         { label: "Security rules", slug: "reference/security" },
                         { label: "Errors", slug: "reference/errors" },
                         { label: "Browser", slug: "reference/web" },
+                        { label: "macOS desktop", slug: "reference/desktop" },
+                        { label: "MCP server", slug: "reference/mcp" },
                         { label: "Engine contract", slug: "reference/engine" },
                         {
                             label: "API",

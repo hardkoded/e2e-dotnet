@@ -1,0 +1,229 @@
+---
+title: macOS desktop
+description: "Reference for DesktopEngine and the Desktop fixture: options, the app under test, doctor checks, windows, reading a window, and cleanup."
+---
+
+`DesktopEngine` drives a native macOS app through the accessibility tree. This page ports upstream's `docs/reference/desktop.mdx`. For setup, the key and input rules, and a first test, see [macOS](/get-started/macos/). Windows apps use `WinAppEngine`, which has its own [guide](/get-started/windows/).
+
+## Reference
+
+### Options
+
+`new DesktopEngine(new DesktopOptions { ... })` sets how the engine drives the app. A `DesktopTest` returns the options from `CreateDesktopOptions()`. The app itself is the target's `app`; see [The app under test](#the-app-under-test).
+
+| `DesktopOptions` | Type | Default |
+| --- | --- | --- |
+| `Snapshot` | `DesktopSnapshotMode` (`Full` or `Interactive`) | `Full` |
+| `PhysicalInput` | `bool` | `false` |
+| `Settle`, `SettleMilliseconds` | `bool`, `int` | `true`, `150` |
+| `MaxDepth` | `int`, 1 through 50 | `24` |
+
+- `Snapshot`: what an observation captures. `Full` includes static text, so judgments can read labels. `Interactive` keeps only the controls and the nodes that hold them. Locators read the whole window either way.
+- `PhysicalInput`: turns on the real pointer and keyboard. `App.OpenAsync()` brings the app forward, keys and typing go through the real keyboard, and the engine also offers `DoubleTapAsync`, `HoverAsync`, and taps at a point.
+- `Settle` and `SettleMilliseconds`: how long the engine waits after an action the agent took before the agent observes again. `Settle = false` skips the wait. A test's own steps never wait: `Expect` polls their outcome.
+- `MaxDepth`: how many levels of the accessibility tree a read walks. Raise it for an app nested deeper.
+
+A value out of range, such as a `MaxDepth` of 0 or 51, is `INVALID_CONFIG`.
+
+### The app under test
+
+The app is the target's `app`. See [the app under test](/reference/config/).
+
+- `app.appPath` names a built `.app` bundle, relative to the project root. `app.bundleId` names an installed app by its bundle id or name, such as `com.apple.calculator`. With both, the `appPath` build is launched, and its bundle id must be `bundleId`.
+- `app.launchArguments` go to every launch. An object entry becomes `-name value`, as on iOS, so `{ "AppleLanguages": ["fr"] }` opens the app in French.
+- Every launch also gets `-ApplePersistenceIgnoreState YES` first, so no window or document the app saved at its last quit comes back.
+- `App.OpenAsync()` quits the copy the engine launched before, then launches the app fresh. It leaves the app in the background unless the run is `--headed` or `PhysicalInput` is on.
+- A copy you opened yourself is left alone, and the engine never reads or drives it. An app that runs one copy at a time hands the launch to a copy that is already running, so `App.OpenAsync()` fails and names that copy: quit it first.
+- Every test ends with the app quit, and with it the processes the app started that still run, such as a helper tool. An app it opened through LaunchServices (`NSWorkspace`, `open`) is not one of them and keeps running.
+- `App.ClearStateAsync()` and `App.BackAsync()` are not supported yet.
+
+| Throws | When |
+| --- | --- |
+| `INVALID_CONFIG` | At config load: an `app.url`; neither `app.bundleId` nor `app.appPath`; an `app.appPath` that does not end in `.app`; or `app.permissions`. |
+| `UNSUPPORTED_CAPABILITY` | The run includes this target on any OS but macOS. It fails before any test starts. |
+| `ENGINE_FAILURE` | When the engine starts: the app that starts e2e has no Accessibility permission, the native driver could not be loaded, or the `appPath` bundle is not one the engine can launch (a bundle id that is not `bundleId`, or an executable that is missing or lost its execute permission). |
+| `ENGINE_FAILURE` | `App.OpenAsync()`: no app has the target's `bundleId` or is at its `appPath`, the app quit right after it launched, it listed no window within 10 s, the Mac's screen is locked, or its window cannot be read through accessibility. |
+
+#### Environment
+
+The launched app gets only a minimal environment, so your secrets, model keys, and CI tokens never leak into it: `HOME`, `USER`, `LOGNAME`, `SHELL`, `PATH`, `TMPDIR`, `LANG`, `LC_*`, and `__CF_USER_TEXT_ENCODING` of the run's environment, plus `E2E_DESKTOP_LAUNCH`, which the engine sets. macOS's own apps, Mac App Store apps, and builds signed with the `restrict` flag also get `-E2EDesktopLaunch=<token>` as their last launch argument.
+
+#### Setup and `e2e doctor`
+
+The app that starts e2e (your terminal, your IDE, or your CI agent) needs two permissions in **System Settings > Privacy & Security**: **Accessibility**, to read and drive the app, and **Screen Recording**, for screenshots. You don't need Rust or Xcode.
+
+`e2e doctor` reports these checks for a `macos` target:
+
+| Check | Fails or warns when |
+| --- | --- |
+| `desktop-driver` | Fails when the native driver cannot be loaded. |
+| `accessibility` | Fails without the Accessibility permission. |
+| `screen-recording` | Warns without the Screen Recording permission. |
+| `app-path` | Fails when `app.appPath` does not exist or is not a bundle the engine can launch. |
+
+#### Capabilities
+
+| Contract member | On a desktop target |
+| --- | --- |
+| `Observe` | The active window's accessibility tree, with sheets and open context or pop-up menus. See [Reading a window](#reading-a-window). |
+| `Perform` | `TapAsync`, `SecondaryTapAsync`, `FillAsync`, `ClearAsync`, `CheckAsync`, `UncheckAsync`, `FocusAsync`, scroll into view, `SelectOptionAsync`, swipe, and `PressAsync`. With `PhysicalInput`, also `DoubleTapAsync` and `HoverAsync`. Blur, long press, drag, `SetInputFilesAsync`, and tap modifiers are not declared. |
+| Perform at a point | With `PhysicalInput` only: tap, double tap, secondary tap, and hover at a point. |
+| `Keyboard` | `TypeAsync` and `PressAsync` into whatever has focus. |
+| Locate | Every `Screen` query except `GetByPlaceholder`. |
+| Session | Restart only. `App.OpenAsync()` is a fresh launch. |
+| Artifacts | Screenshots, with password fields painted black. No video: it is refused when tests are collected. |
+| State | Not declared. A saved-session test is refused when tests are collected. |
+| Workers | One worker per desktop target. |
+
+### The `Desktop` fixture
+
+`Desktop` is what a test asks of the desktop itself, not of a control on screen.
+
+```csharp
+[Test]
+public async Task Quits_and_reopens()
+{
+    await App.OpenAsync();
+    await Desktop.CloseAppAsync();
+    await App.OpenAsync();
+    await Expect.That(Screen.GetByRole("button", new() { Name = "Sign in" })).ToBeVisibleAsync();
+}
+```
+
+| Member | Returns |
+| --- | --- |
+| `Platform` | `"macos"` |
+| `WindowsAsync()` | `IReadOnlyList<DesktopWindow>` |
+| `WaitForWindowAsync(trigger, timeout)` | `DesktopWindow` |
+| `WindowAsync(matcher, timeout)` | `DesktopWindow` |
+| `Keyboard` | `DesktopKeyboard`: `PressAsync(key)` and `TypeAsync(text)` |
+| `CloseAppAsync()` | nothing |
+
+Every async member is a recorded step named `desktop.<method>`, bounded by the action timeout. `WaitForWindowAsync` and `WindowAsync` take a `timeout` that replaces it.
+
+| Throws | When |
+| --- | --- |
+| `ACTION_FAILED` | The member's budget expired. |
+| `ENGINE_FAILURE` | The native driver failed. Without the Accessibility permission, the message says which permission to grant. |
+
+#### `WindowsAsync`
+
+Lists the windows of the copy of the app the engine launched, and none while that app is not running. The same window is the same object for as long as it stays open.
+
+#### `WaitForWindowAsync`
+
+```csharp
+var settings = await Desktop.WaitForWindowAsync(() =>
+    Screen.GetByRole("button", new() { Name = "Settings…" }).TapAsync());
+```
+
+- It takes the first window that was not open before the trigger ran. A dialog macOS puts over the app does not count.
+- The window stays active, whichever window has focus, until it closes.
+- The wait includes the trigger's own time. A trigger that throws fails with its own error.
+
+| Throws | When |
+| --- | --- |
+| `INVALID_ARGUMENT` | `trigger` is null. |
+| `ACTION_FAILED` | No window opened in time. The message is `no window opened within <n>ms; the trigger resolved after <m>ms`. |
+
+#### `WindowAsync`
+
+```csharp
+var main = await Desktop.WindowAsync(new WindowMatcher { Title = "My App" });
+await main.ActivateAsync();
+```
+
+- A `WindowMatcher` takes an exact `Title` or a `TitlePattern` (a `Regex`). The first open window that matches wins.
+- The window does not become active: call `ActivateAsync()`.
+- Use it for a window the app opens by itself.
+
+`ACTION_FAILED` when no window matched in time. The message names the title and lists the titles of the open windows.
+
+#### `Keyboard`
+
+```csharp
+await Desktop.Keyboard.PressAsync("ControlOrMeta+2");
+await Desktop.Keyboard.TypeAsync("hello");
+```
+
+- A locator's `PressAsync` needs a control that takes keyboard focus. For an app with none, such as Calculator, use `Desktop.Keyboard.PressAsync()`.
+- `TypeAsync` adds to what the focused field holds; it does not clear it first.
+- The key rules are in [macOS](/get-started/macos/#what-differs-from-the-web).
+
+| Throws | When |
+| --- | --- |
+| `UNSUPPORTED_CAPABILITY` | `PressAsync`: the key is not in the press grammar, has no key on macOS (`Insert`, `+`, or a character such as `!` or `é`), or is a shortcut the engine refuses. |
+| `APP_NOT_OPEN` | `PressAsync` or `TypeAsync`: the app is not running. Open it with `App.OpenAsync()`. |
+| `ACTION_FAILED` | `PressAsync`: the app runs but has no window, or, without `PhysicalInput`, the active window is not the app's key window. Nothing was sent. |
+| `ACTION_FAILED` | `TypeAsync`: no field has keyboard focus, the focused control takes no text, or the text holds a NUL character. Nothing was sent. |
+
+#### `CloseAppAsync`
+
+Ends the app at once, with the processes it started, as the end of a test does. An app that the app opened through LaunchServices keeps running, and so does a process it started as another user, such as through `sudo`. When the engine cannot list the app's processes, `CloseAppAsync()` throws `ENGINE_FAILURE` before it ends any of them; call it again. The app's quit handlers do not run: it does not save state or ask about unsaved changes as it would on Quit. To test what the app does on Quit, trigger Quit from the app's own controls; the engine refuses `ControlOrMeta+q`.
+
+#### Windows and the active window
+
+`Screen`, `Expect`, and the agent act on one active window:
+
+1. The window a test made active, with `WaitForWindowAsync` or `ActivateAsync()`, until it closes or the app quits.
+2. Otherwise the app's focused window, so a dialog that takes focus is read without a step of its own. A window with a sheet open counts as focused.
+3. Otherwise the app's main window.
+4. Otherwise the first visible window.
+
+A `DesktopWindow` has `TitleAsync()`, `IsActiveAsync()`, `IsClosedAsync()`, `ActivateAsync()`, and `CloseAsync()`. Each is a recorded step named `window.<method>`, bounded by the action timeout.
+
+- `CloseAsync()` presses the window's close button, so it fails on a window that stays open to ask about unsaved changes. Closing a window that already closed does nothing.
+- When the active window closes, `Screen` reads the focused window again.
+- The Siri dialog macOS 27 can put over an app is read only when a test makes it active.
+- Windows on another macOS Space stay readable.
+- `ACTION_FAILED`: `TitleAsync` or `ActivateAsync` on a window that has closed, or `CloseAsync` on a window that has no close button or that stays open.
+
+## Reading a window
+
+A read is one snapshot of the active window. Sheets and open context or pop-up menus are included, so `GetByRole("menuitem", "Copy")` finds a menu's items. Window chrome (Close, Minimize, Zoom) is left out.
+
+- Only an app with no open windows reads as empty. A window that can't be read never reads as empty, so `ToBeHiddenAsync` can't pass on it.
+- Before `App.OpenAsync()`, or after `Desktop.CloseAppAsync()`, a locator fails at once with `APP_NOT_OPEN`, so a negative assertion can't pass on an app that is not running.
+- A read goes down `MaxDepth` levels and takes at most 8,000 elements. If the screen is locked, the window tree is deeper than `MaxDepth`, or the window holds more than 8,000 elements, locators keep retrying until their timeout instead of returning false negatives, and screenshots of that window are refused.
+- The app's menu bar isn't readable yet. Trigger a menu item with a key shortcut.
+- Browser windows, Electron apps, and web views aren't supported. Use `WebEngine` for web apps. The port has no Electron engine (see [COMPATIBILITY.md](/compatibility/)).
+
+### Roles and names
+
+Roles use the names the web uses: `textbox`, `checkbox`, `combobox`, `button`.
+
+| macOS element | Role |
+| --- | --- |
+| Static text | `text`, which is not a `GetByRole` role: find it with `GetByText` |
+| Text field | `textbox` |
+| Radio button | `radio` |
+| Disclosure control, menu button | `button` |
+| Sheet, popover | `dialog` |
+| Outline | `tree` |
+| Stepper (incrementor) | `spinbutton` |
+| Table column | `columnheader` |
+| Web area | `document` |
+
+- A control's name is the one macOS accessibility gives it: its title, or its accessibility label.
+- A button's title is its name and its text, so `GetByText("Sign in")` finds the button as well as any static text that reads the same. `GetByRole("button", "Sign in")` finds only the button.
+- `GetByPlaceholder` is not supported: the engine names a field with no label by its placeholder, so find that field with `GetByRole("textbox", "Username")` or `GetByLabel("Username")`.
+- `GetByTestId` finds the control's `AXIdentifier` (`accessibilityIdentifier` in AppKit, SwiftUI's `.accessibilityIdentifier`).
+- `GetByText` and `GetByTestId` find the node that carries the text or the identifier, so `GetByText("Item 40")` finds a row's label, not the row.
+
+### Visibility
+
+Minimized windows and rows scrolled out of their list read as hidden, so `GetByRole` skips them. `GetByText` and `GetByTestId` still match hidden nodes.
+
+### Not supported
+
+`GetByPlaceholder`, `ToBeInViewportAsync`, `ToBeEmptyAsync`, `BlurAsync`, `LongPressAsync`, `DragToAsync`, `SetInputFilesAsync`, tap modifiers, and `SelectOptionAsync` by index fail with a message that says so.
+
+## Security and cleanup
+
+- Password fields never expose their value and are painted black in screenshots.
+- If a screenshot can't cover a password field, or the window is deeper than `MaxDepth` or larger than a read takes, it fails with `POLICY_DENIED` instead of saving.
+- Temporary state is cleaned up when the attempt ends. If an app gets killed mid-run, the next desktop run cleans up the leftover app process automatically.
+
+## Types
+
+`DesktopEngine`, `DesktopOptions`, `DesktopSnapshotMode`, `Desktop`, `DesktopFixtures`, `DesktopWindow`, `DesktopKeyboard`, and `WindowMatcher` are in the `E2E.Desktop` namespace. See the [API reference](/api/e2e.desktop/).
