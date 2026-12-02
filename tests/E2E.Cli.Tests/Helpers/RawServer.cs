@@ -38,7 +38,11 @@ internal sealed class RawServer : IDisposable
     public int ExitCode => _process.ExitCode;
 
     /// <summary>Starts the server in <paramref name="workingDirectory"/>. With <paramref name="readStdout"/> false, nothing reads its stdout until <see cref="ReadAllAsync"/>.</summary>
-    public static RawServer Start(string workingDirectory, bool readStdout = true)
+    public static RawServer Start(string workingDirectory, bool readStdout = true) =>
+        Start(workingDirectory, [Path.Combine(AppContext.BaseDirectory, "E2E.Cli.dll"), "mcp"], readStdout);
+
+    /// <summary>Starts <c>dotnet</c> with <paramref name="arguments"/> in <paramref name="workingDirectory"/>: the built CLI, or a host that runs its server.</summary>
+    public static RawServer Start(string workingDirectory, string[] arguments, bool readStdout = true)
     {
         var info = new ProcessStartInfo("dotnet")
         {
@@ -48,8 +52,11 @@ internal sealed class RawServer : IDisposable
             RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8,
         };
-        info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "E2E.Cli.dll"));
-        info.ArgumentList.Add("mcp");
+        foreach (var argument in arguments)
+        {
+            info.ArgumentList.Add(argument);
+        }
+
         info.Environment["CI"] = "";
         var process = Process.Start(info)!;
         var server = new RawServer(process);

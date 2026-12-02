@@ -165,7 +165,7 @@ One class per feature, one behavior per test, arrange, act, assert
 using E2E;
 using E2E.XUnit.V3;
 
-public sealed class DaritenTests : E2ETest
+public sealed class LedgerTests : E2ETest
 {
     [Fact]
     public async Task The_dashboard_links_to_the_transaction_register()
@@ -199,7 +199,7 @@ of this class, run against a live demo.
 
 ```bash
 dotnet test
-dotnet test --filter "FullyQualifiedName~DaritenTests"            # one class
+dotnet test --filter "FullyQualifiedName~LedgerTests"            # one class
 dotnet test --filter "TestCategory!=RealModel"                    # skip model tests
 dotnet test --filter "TestCategory=RealModel"                     # only model tests
 ```
