@@ -62,6 +62,27 @@ public sealed class ServicesTests
         }
     }
 
+    // Upstream's it.each has four rows: a number, a string, and a Map are not expressible (an env function returns a dictionary of strings), so only the
+    // throwing row is ported.
+    [Fact]
+    public async Task Partial_Fails_the_run_before_spawning_when_an_env_function_returns_target_fake_app_command_env_threw_no_port_today()
+    {
+        var dir = Directory.CreateTempSubdirectory("e2e-services-").FullName;
+        var log = Path.Combine(dir, "events.log");
+        var config = CommandConfig(dir, ["serve-env", "{port}", log], new Dictionary<string, Service?>())
+            .WithCommandEnv("fake", (_, _) => throw new InvalidOperationException("no port today"));
+        var failure = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            E2E.RunApps.AcquireAsync(config, config.Target, null, CancellationToken.None)
+        );
+        Assert.Equal("INVALID_CONFIG", failure.Code);
+        Assert.Contains(
+            "target \"fake\" app.command.env threw: no port today",
+            failure.Message,
+            StringComparison.Ordinal
+        );
+        Assert.False(File.Exists(log));
+    }
+
     [Fact]
     public async Task Keeps_the_code_of_an_error_an_env_function_throws_with_one()
     {
