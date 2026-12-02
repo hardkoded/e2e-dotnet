@@ -73,7 +73,11 @@ switch (args[0])
         );
     case "mcp-services":
         // The e2e mcp server of the stdin-close tests of services.test.ts, over the code config that declares their services (see McpServicesHost).
-        return await McpServicesHost.RunAsync(args[1], int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture), args[3]);
+        return await McpServicesHost.RunAsync(
+            args[1],
+            int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture),
+            args[3]
+        );
     case "serve-hold":
         return await ServeHold(int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture));
     case "serve-receipt":

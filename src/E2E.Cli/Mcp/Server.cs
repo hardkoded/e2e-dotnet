@@ -195,7 +195,8 @@ internal static class Server
             set => throw new NotSupportedException();
         }
 
-        public override int Read(byte[] buffer, int offset, int count) => Seen(inner.Read(buffer, offset, count), count);
+        public override int Read(byte[] buffer, int offset, int count) =>
+            Seen(inner.Read(buffer, offset, count), count);
 
         public override int Read(Span<byte> buffer) => Seen(inner.Read(buffer), buffer.Length);
 
@@ -204,10 +205,13 @@ internal static class Server
             int offset,
             int count,
             CancellationToken cancellationToken
-        ) => Seen(await inner.ReadAsync(buffer.AsMemory(offset, count), cancellationToken).ConfigureAwait(false), count);
+        ) =>
+            Seen(await inner.ReadAsync(buffer.AsMemory(offset, count), cancellationToken).ConfigureAwait(false), count);
 
-        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
-            Seen(await inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false), buffer.Length);
+        public override async ValueTask<int> ReadAsync(
+            Memory<byte> buffer,
+            CancellationToken cancellationToken = default
+        ) => Seen(await inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false), buffer.Length);
 
         public override void Flush() { }
 

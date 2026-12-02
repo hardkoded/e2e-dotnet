@@ -290,7 +290,13 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
     }
 
     private string[] ServicesHost(int port, string mode) =>
-        [Path.Combine(AppContext.BaseDirectory, "E2E.Tests.App.dll"), "mcp-services", _dir, port.ToString(System.Globalization.CultureInfo.InvariantCulture), mode];
+        [
+            Path.Combine(AppContext.BaseDirectory, "E2E.Tests.App.dll"),
+            "mcp-services",
+            _dir,
+            port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            mode,
+        ];
 
     private static async Task OpenSessionAsync(RawServer server, int id)
     {

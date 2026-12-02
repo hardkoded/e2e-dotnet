@@ -22,13 +22,13 @@ internal static class McpServicesHost
         void Log(string line) => File.AppendAllText(events, line + "\n");
 
         var slow = mode == "slow";
-        var executable = Path.Combine(AppContext.BaseDirectory, "E2E.Tests.App" + (OperatingSystem.IsWindows() ? ".exe" : ""));
+        var executable = Path.Combine(
+            AppContext.BaseDirectory,
+            "E2E.Tests.App" + (OperatingSystem.IsWindows() ? ".exe" : "")
+        );
         return await McpCommand
             .RunAsync(
-                new McpCommandOptions
-                {
-                    LoadConfig = _ => Task.FromResult(Build(dir, port, slow, executable, Log)),
-                },
+                new McpCommandOptions { LoadConfig = _ => Task.FromResult(Build(dir, port, slow, executable, Log)) },
                 CancellationToken.None
             )
             .ConfigureAwait(false);
@@ -53,25 +53,21 @@ internal static class McpServicesHost
             .WithTarget("kiosk", new E2E.Cli.Tests.Helpers.FakeEngine())
             .WithService("alpha", slow ? Slow(log) : Logged("alpha", log))
             .WithService("beta", slow ? Never(log) : Logged("beta", log))
-            .WithCommandEnv(
-                "kiosk",
-                (services, _) =>
-                {
-                    log("env");
-                    return Task.FromResult<IReadOnlyDictionary<string, string?>>(
-                        new Dictionary<string, string?>
-                        {
-                            ["PORT"] = port.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                            ["ALPHA_URL"] = services.Get<Alpha>("alpha").Url,
-                        }
-                    );
-                }
-            );
+            .WithCommandEnv("kiosk", (services, _) =>
+            {
+                log("env");
+                return Task.FromResult<IReadOnlyDictionary<string, string?>>(
+                    new Dictionary<string, string?>
+                    {
+                        ["PORT"] = port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        ["ALPHA_URL"] = services.Get<Alpha>("alpha").Url,
+                    }
+                );
+            });
     }
 
     /// <summary>Upstream's <c>logged(name)</c>: logs its start and its stop.</summary>
-    private static Service Logged(string name, Action<string> log) =>
-        Define.DefineService(_ => RunLogged(name, log));
+    private static Service Logged(string name, Action<string> log) => Define.DefineService(_ => RunLogged(name, log));
 
     private static async IAsyncEnumerable<Alpha> RunLogged(string name, Action<string> log)
     {
@@ -82,8 +78,7 @@ internal static class McpServicesHost
     }
 
     /// <summary>Upstream's <c>alpha</c> of the slow test: yields at once, then takes 3 seconds (longer than the CLI waits for leftover work) to stop.</summary>
-    private static Service Slow(Action<string> log) =>
-        Define.DefineService(_ => RunSlow(log));
+    private static Service Slow(Action<string> log) => Define.DefineService(_ => RunSlow(log));
 
     private static async IAsyncEnumerable<Alpha> RunSlow(Action<string> log)
     {
