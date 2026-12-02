@@ -177,7 +177,7 @@ public static class EngineHandleAdapter
             node.Children.Select(child => ToNode(child, keep)).ToArray(),
             new EngineNodeStates(
                 Secure: states.Secure ? true : null,
-                Hidden: states.Hidden || states.EmptyBox ? true : null,
+                Hidden: states.Hidden ? true : null,
                 Checked: states.CheckedAbsent || !states.CheckedReported ? null : states.Checked,
                 Disabled: states.Disabled ? true : null,
                 Selected: states.Selected ? true : null,
