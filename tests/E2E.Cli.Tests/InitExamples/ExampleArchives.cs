@@ -93,7 +93,7 @@ internal static class ExampleArchives
                 ),
                 new ArchiveEntry(root + "/samples/E2E.Sample/e2e.config.json", "{}\n"),
                 new ArchiveEntry(root + "/samples/E2E.Sample/.gitignore", "bin/\n"),
-                new ArchiveEntry(root + "/samples/E2E.Sample/DaritenTests.cs", "// tests\n"),
+                new ArchiveEntry(root + "/samples/E2E.Sample/LedgerTests.cs", "// tests\n"),
                 new ArchiveEntry(root + "/samples/E2E.XUnit.V3.Sample/never.txt", "past the folder"),
             ])
         );

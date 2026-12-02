@@ -192,7 +192,7 @@ public sealed class AppCommands : E2ERunFixture;
 using E2E;
 using E2E.TUnit;
 
-public sealed class DaritenTests : E2ETest
+public sealed class LedgerTests : E2ETest
 {
     [Test]
     public async Task The_dashboard_links_to_the_transaction_register()

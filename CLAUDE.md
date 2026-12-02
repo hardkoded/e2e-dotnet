@@ -17,7 +17,7 @@ This repo is a .NET port of [tester-army/e2e](https://github.com/tester-army/e2e
   - The directory sits in the test project that runs the test, and the namespace follows it: `E2E.Tests.ProtectedAppOptions`.
 - In the test projects under `tests/`, every test ports an upstream `it`, except as the next rule allows. If an upstream `it` covers the behavior, even in part, port that `it` instead of writing your own test.
 - .NET-only code may keep tests that have no upstream `it`, when no upstream `it` covers that behavior. Examples: model providers, the SigV4 signer, launch timeouts, adapters. Name each such test in the PR report.
-- The sample tests under `samples/` (the TodoMvc and Dariten samples) have no upstream `it`. They are required. Do not remove them.
+- The sample tests under `samples/` (the TodoMvc and Ledger samples) have no upstream `it`. They are required. Do not remove them.
 - A ported test checks everything its upstream `it` checks. If a part needs a feature the port does not have, name it in the PR report. Do not keep an upstream name on a test that checks only part of it.
 - A port follows upstream's structure and names. Every new type, method, field, constant, or file in `src/` must map to an upstream function, class, or constant (in C# casing). It lives in the equivalent file, with the same owner, and keeps upstream's split of responsibilities.
   - Before you add a symbol, find its upstream counterpart. Read tester-army/e2e with `gh api`. Reuse its name and place.

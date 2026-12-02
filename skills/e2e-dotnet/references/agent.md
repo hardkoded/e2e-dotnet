@@ -495,6 +495,13 @@ same dictionary. A config file cannot declare one as code.
   `AttachScreenshotAsync`. A read-only tool can read a node's computed style
   with `context.ReadAsync(new ExecutorTarget(id), new ExecutorReadOptions { Style = ["color"] })`
   (the web engine; allow-listed properties in `ComputedStyles.ComputedStyleProperties`).
+- A JSON config declares command tools, which cannot read the screen. Code adds
+  tools built with the second constructor: `config.WithTools(tools, agent)` puts
+  them beside the declared ones (a tool of the same name replaces it). An MCP
+  session serves them with a context that can `ObserveAsync` (the whole screen)
+  and refuses `ReadAsync` and `AttachScreenshotAsync`. A custom platform is set
+  the same way: `config.WithTarget(name, engine)` takes the engine's platform,
+  and a tool's `platforms` may name it.
 - Not ported from upstream: building a tool from an AI SDK tool
   (`defineTool`, `toModelOutput`).
 

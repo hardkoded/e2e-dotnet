@@ -102,6 +102,7 @@ public sealed class AgentTool
 public sealed class AgentToolContext
 {
     private readonly StepExecutorContext? _context;
+    private readonly Func<ExecutorObserveOptions?, CancellationToken, Task<ExecutorObservation>>? _observe;
     private readonly bool _mutates;
 
     /// <param name="context">The context of the step the tool runs in.</param>
@@ -113,12 +114,28 @@ public sealed class AgentToolContext
         _mutates = mutates;
     }
 
+    /// <summary>
+    /// The context of a tool a live session serves over MCP (upstream's <c>createProjectTools(context, defined)</c> of the session catalog): it
+    /// can look at the screen through <paramref name="observe"/>, and it cannot read node properties or keep a screenshot.
+    /// </summary>
+    internal AgentToolContext(
+        Func<ExecutorObserveOptions?, CancellationToken, Task<ExecutorObservation>> observe,
+        bool mutates
+    )
+    {
+        ArgumentNullException.ThrowIfNull(observe);
+        _observe = observe;
+        _mutates = mutates;
+    }
+
     private AgentToolContext() { }
 
     /// <summary>The context of a tool run outside a step: every call fails.</summary>
     internal static AgentToolContext Unavailable { get; } = new();
 
-    /// <summary>Upstream's <c>observe</c>. A mutating tool is refused with <c>POLICY_DENIED</c>.</summary>
+    /// <summary>
+    /// Upstream's <c>observe</c>. A mutating tool is refused with <c>POLICY_DENIED</c>. Over MCP the options are ignored: the answer is the whole screen as <see cref="ExecutorObservation.Text"/>.
+    /// </summary>
     public Task<ExecutorObservation> ObserveAsync(
         ExecutorObserveOptions? options = null,
         CancellationToken cancellationToken = default
@@ -133,7 +150,9 @@ public sealed class AgentToolContext
             );
         }
 
-        return Context.ObserveAsync(options, cancellationToken);
+        return _observe is { } observe
+            ? observe(options, cancellationToken)
+            : Context.ObserveAsync(options, cancellationToken);
     }
 
     /// <summary>
@@ -153,6 +172,13 @@ public sealed class AgentToolContext
             );
         }
 
+        if (_observe is not null)
+        {
+            return Task.FromException<ExecutorReadResult>(
+                new AgentException("POLICY_DENIED", "this tool host cannot read node properties", blocked: true)
+            );
+        }
+
         return Context.ReadAsync(target, options, cancellationToken);
     }
 
@@ -161,7 +187,17 @@ public sealed class AgentToolContext
         ExecutorPixels pixels,
         string label,
         CancellationToken cancellationToken = default
-    ) => Context.AttachScreenshotAsync(pixels, label, cancellationToken);
+    )
+    {
+        if (_observe is not null)
+        {
+            return Task.FromException<string>(
+                new AgentException("POLICY_DENIED", "this tool host cannot attach screenshots", blocked: true)
+            );
+        }
+
+        return Context.AttachScreenshotAsync(pixels, label, cancellationToken);
+    }
 
     private StepExecutorContext Context =>
         _context

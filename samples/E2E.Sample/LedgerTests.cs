@@ -2,18 +2,17 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using E2E.XUnit.V3;
+using E2E.NUnit;
 
-namespace E2E.XUnit.V3.Sample;
+namespace E2E.Sample;
 
 /// <summary>
-/// The tests of <c>samples/E2E.Sample</c>, written for xUnit v3. They run against the live
-/// Dariten demo at https://dariten.vercel.app. Each browser keeps its own sample household,
-/// so the tests only read and check the app's structure, never specific balances or transactions.
+/// End-to-end tests of the Ledger demo in <c>site/server.cs</c>, which the config starts on http://localhost:5199.
+/// The app keeps its data in memory, so the tests only read and check its structure.
 /// </summary>
-public sealed class DaritenTests : E2ETest
+public sealed class LedgerTests : E2ETest
 {
-    [Fact]
+    [Test]
     public async Task The_dashboard_links_to_the_transaction_register()
     {
         await App.OpenAsync("/");
@@ -26,8 +25,8 @@ public sealed class DaritenTests : E2ETest
         await Expect.That(Screen.GetByRole("button", "Filter")).ToBeVisibleAsync();
     }
 
-    [Fact]
-    [Trait("TestCategory", "RealModel")]
+    [Test]
+    [Category("RealModel")]
     public async Task An_agent_filters_the_register_by_category()
     {
         await App.OpenAsync("/transactions");
