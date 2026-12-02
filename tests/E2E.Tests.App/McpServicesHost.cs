@@ -34,6 +34,7 @@ internal static class McpServicesHost
                 new McpCommandOptions
                 {
                     LoadConfig = _ => Task.FromResult(Build(dir, port, slow, held, ready, executable, Log)),
+                    MaxSessions = 2, // upstream spawns `e2e mcp --max-sessions 2`
                 },
                 CancellationToken.None
             )
