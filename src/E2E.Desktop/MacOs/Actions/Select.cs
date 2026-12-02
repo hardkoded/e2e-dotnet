@@ -377,6 +377,30 @@ internal static partial class Actions
         }
     }
 
+    /// <summary>
+    /// The tabs of a tab view: its <c>AXTabs</c>, else those of its children that read as tabs. A plain radio button among the
+    /// children is the page's, not a tab: AppKit's tab buttons carry the <c>AXTabButton</c> subrole, which reads as <c>tab</c>.
+    /// </summary>
+    private static List<Element> TabsOf(Element group)
+    {
+        var tabs = All(group, "AXTabs", "read the tabs");
+        if (tabs.Count > 0)
+        {
+            return tabs;
+        }
+
+        var found = new List<Element>();
+        foreach (var child in All(group, "AXChildren", "read the tabs"))
+        {
+            if (RoleOf(child, "read the tabs").Role == "tab")
+            {
+                found.Add(child);
+            }
+        }
+
+        return found;
+    }
+
     private static void Select(Entry entry, string label, Instant deadline)
     {
         var element = entry.Element;
@@ -480,10 +504,20 @@ internal static partial class Actions
 
         if (Roles.Collection(role))
         {
-            var rows = All(element, "AXRows", "read the list's rows");
-            if (rows.Count == 0)
+            // A tab view's children hold the active tab's content beside its tabs: only a tab is an option of it, or a radio
+            // button inside the content could be pressed by its label, and a text there could make a tab look ambiguous.
+            List<Element> rows;
+            if (axRole == "AXTabGroup")
             {
-                rows = All(element, "AXChildren", "read the list's rows");
+                rows = TabsOf(element);
+            }
+            else
+            {
+                rows = All(element, "AXRows", "read the list's rows");
+                if (rows.Count == 0)
+                {
+                    rows = All(element, "AXChildren", "read the list's rows");
+                }
             }
 
             // A row the app did not answer in time may be the option asked for: that is no proof it is missing. Two rows that show
