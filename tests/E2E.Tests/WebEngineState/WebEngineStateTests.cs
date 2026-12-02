@@ -24,11 +24,11 @@ public sealed class WebEngineStateTests
     private static async Task<string?> PlanAsync(IEngineSession session)
     {
         var observation = await session.ObserveAsync(CancellationToken.None);
-        return Flatten(observation.Roots.Select(SemanticNode.Of)).FirstOrDefault(node => node.Role == "button")?.Name;
+        return Flatten(observation.Roots).FirstOrDefault(node => node.Role == "button")?.Name;
     }
 
-    private static IEnumerable<SemanticNode> Flatten(IEnumerable<SemanticNode> nodes) =>
-        nodes.SelectMany(node => new[] { node }.Concat(Flatten(node.Children)));
+    private static IEnumerable<EngineNode> Flatten(IEnumerable<EngineNode> nodes) =>
+        nodes.SelectMany(node => new[] { node }.Concat(Flatten(node.Children ?? [])));
 
     [Fact]
     public async Task Captures_and_restores_IndexedDB_with_the_storage()

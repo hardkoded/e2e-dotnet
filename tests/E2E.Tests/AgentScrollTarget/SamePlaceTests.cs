@@ -23,33 +23,28 @@ public sealed class SamePlaceTests
             Viewport = new TraceViewport(402, 874),
             Roots =
             [
-                EngineHandleAdapter.ToNode(
-                    new SemanticNode
-                    {
-                        Ref = "root",
-                        Role = "application",
-                        Rect = new BoundingBox(0, 0, 402, 874),
-                        Children =
-                        [
-                            new SemanticNode
-                            {
-                                Ref = "n40",
-                                Role = "scroll-view",
-                                Name = "Rows 13 to 24",
-                                Rect = List,
-                                Children =
-                                [
-                                    new SemanticNode
-                                    {
-                                        Ref = "n41",
-                                        Role = "scroll-view",
-                                        Name = "Recommended",
-                                        Rect = Carousel,
-                                    },
-                                ],
-                            },
-                        ],
-                    }
+                new EngineNode(
+                    new NodeRef("root", ""),
+                    Role: "application",
+                    Rect: new BoundingBox(0, 0, 402, 874),
+                    Children:
+                    [
+                        new EngineNode(
+                            new NodeRef("n40", ""),
+                            Role: "scroll-view",
+                            Name: "Rows 13 to 24",
+                            Rect: List,
+                            Children:
+                            [
+                                new EngineNode(
+                                    new NodeRef("n41", ""),
+                                    Role: "scroll-view",
+                                    Name: "Recommended",
+                                    Rect: Carousel
+                                ),
+                            ]
+                        ),
+                    ]
                 ),
             ],
         },

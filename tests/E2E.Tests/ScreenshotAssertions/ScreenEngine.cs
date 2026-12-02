@@ -100,13 +100,11 @@ internal sealed class ScreenEngine : IEngine
             CancellationToken cancellationToken
         ) =>
             [
-                .. E2E
-                    .LocatorResolver.Resolve(
-                        await ObserveAsync(cancellationToken),
-                        expression,
-                        expression.IncludeHidden
-                    )
-                    .Select(EngineHandleAdapter.ToNode),
+                .. E2E.LocatorResolver.Resolve(
+                    await ObserveAsync(cancellationToken),
+                    expression,
+                    expression.IncludeHidden
+                ),
             ];
 
         public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
@@ -118,35 +116,27 @@ internal sealed class ScreenEngine : IEngine
             CancellationToken cancellationToken
         )
         {
-            List<SemanticNode> children =
+            List<EngineNode> children =
             [
-                new SemanticNode
-                {
-                    Ref = "button",
-                    Role = "button",
-                    Name = "Submit",
-                    Rect = Button,
-                },
-                new SemanticNode
-                {
-                    Ref = "clock",
-                    Role = "text",
-                    Name = "Clock",
-                    TestId = "clock",
-                    Rect = new BoundingBox(300, 10, 50, 10),
-                },
+                new EngineNode(new NodeRef("button", ""), Role: "button", Name: "Submit", Rect: Button),
+                new EngineNode(
+                    new NodeRef("clock", ""),
+                    Role: "text",
+                    Name: "Clock",
+                    TestId: "clock",
+                    Rect: new BoundingBox(300, 10, 50, 10)
+                ),
             ];
             if (engine.WithSecureField)
             {
                 children.Add(
-                    new SemanticNode
-                    {
-                        Ref = "password",
-                        Role = "textbox",
-                        Name = "Password",
-                        States = new NodeStates { Secure = true },
-                        Rect = new BoundingBox(500, 100, 60, 20),
-                    }
+                    new EngineNode(
+                        new NodeRef("password", ""),
+                        Role: "textbox",
+                        Name: "Password",
+                        States: new EngineNodeStates(Secure: true),
+                        Rect: new BoundingBox(500, 100, 60, 20)
+                    )
                 );
             }
 
@@ -183,21 +173,11 @@ internal sealed class ScreenEngine : IEngine
                 Route = "/",
                 Pixels = pixels,
                 MaskedRegionCount = maskedRegionCount,
-                Roots =
-                [
-                    EngineHandleAdapter.ToNode(
-                        new SemanticNode
-                        {
-                            Ref = "root",
-                            Role = "document",
-                            Children = children,
-                        }
-                    ),
-                ],
+                Roots = [new EngineNode(new NodeRef("root", ""), Role: "document", Children: children)],
             };
         }
 
-        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
+        public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
             Task.CompletedTask;
 
         public Task PressAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;

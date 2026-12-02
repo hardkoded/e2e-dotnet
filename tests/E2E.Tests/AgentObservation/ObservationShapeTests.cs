@@ -17,17 +17,7 @@ public sealed class ObservationShapeTests
             new Observation
             {
                 Route = "/",
-                Roots =
-                [
-                    EngineHandleAdapter.ToNode(
-                        new SemanticNode
-                        {
-                            Ref = "e1",
-                            Role = "document",
-                            Name = "Map",
-                        }
-                    ),
-                ],
+                Roots = [new EngineNode(new NodeRef("e1", ""), Role: "document", Name: "Map")],
                 Pixels = new EngineScreenshot(data, 1, 0),
             }
         );
@@ -39,17 +29,7 @@ public sealed class ObservationShapeTests
             new Observation
             {
                 Route = "/",
-                Roots =
-                [
-                    EngineHandleAdapter.ToNode(
-                        new SemanticNode
-                        {
-                            Ref = "e1",
-                            Role = "document",
-                            Name = "Map",
-                        }
-                    ),
-                ],
+                Roots = [new EngineNode(new NodeRef("e1", ""), Role: "document", Name: "Map")],
             }
         );
         Assert.Equal(ShapeOfPixels(1, 2, 3), ShapeOfPixels(1, 2, 3));

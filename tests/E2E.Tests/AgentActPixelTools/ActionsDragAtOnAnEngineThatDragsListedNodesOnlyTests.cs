@@ -21,28 +21,25 @@ public sealed class ActionsDragAtOnAnEngineThatDragsListedNodesOnlyTests
         var engine = new ListedNodesOnlyEngine(
             "dragTo",
             [
-                new SemanticNode
-                {
-                    Ref = "root",
-                    Rect = new BoundingBox(0, 0, 1280, 720),
-                    Children =
+                new EngineNode(
+                    new NodeRef("root", ""),
+                    Rect: new BoundingBox(0, 0, 1280, 720),
+                    Children:
                     [
-                        new SemanticNode
-                        {
-                            Ref = "card",
-                            Role = "button",
-                            Name = "Card",
-                            Rect = new BoundingBox(100, 100, 200, 100),
-                        },
-                        new SemanticNode
-                        {
-                            Ref = "done",
-                            Role = "button",
-                            Name = "Done",
-                            Rect = new BoundingBox(600, 100, 200, 100),
-                        },
-                    ],
-                },
+                        new EngineNode(
+                            new NodeRef("card", ""),
+                            Role: "button",
+                            Name: "Card",
+                            Rect: new BoundingBox(100, 100, 200, 100)
+                        ),
+                        new EngineNode(
+                            new NodeRef("done", ""),
+                            Role: "button",
+                            Name: "Done",
+                            Rect: new BoundingBox(600, 100, 200, 100)
+                        ),
+                    ]
+                ),
             ]
         );
         string? refused = null;

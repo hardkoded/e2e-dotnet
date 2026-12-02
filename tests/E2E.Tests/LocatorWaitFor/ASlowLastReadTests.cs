@@ -13,13 +13,12 @@ namespace E2E.Tests.LocatorWaitFor;
 /// </summary>
 public sealed class ASlowLastReadTests
 {
-    private static readonly SemanticNode Banner = new()
-    {
-        Ref = "banner",
-        Role = "alert",
-        Name = "Saved",
-        TestId = "banner",
-    };
+    private static readonly EngineNode Banner = new EngineNode(
+        new NodeRef("banner", ""),
+        Role: "alert",
+        Name: "Saved",
+        TestId: "banner"
+    );
 
     /// <summary>
     /// A screen whose every read takes 350 ms, bounded by its operation's budget, and whose banner shows up at 1050 ms. The reads move a

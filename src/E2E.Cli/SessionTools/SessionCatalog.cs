@@ -119,7 +119,7 @@ internal sealed class SessionCatalog
         var lines = new SessionTestLines(
             new TestLineOptions
             {
-                Newest = () => context.Session.Agent.Feed.Latest?.Tree.Select(SemanticNode.Of).ToList(),
+                Newest = () => context.Session.Agent.Feed.Latest?.Tree.ToList(),
                 Resolve = () => LineResolver(context.Session.Engine),
                 Redact = context.Session.Redactor.Redact,
                 AppBase = appBase,
@@ -630,7 +630,7 @@ internal sealed class SessionCatalog
     public static string DescribeLocate(
         LocateQuery query,
         int count,
-        IReadOnlyList<SemanticNode> nodes,
+        IReadOnlyList<EngineNode> nodes,
         Redactor redactor
     )
     {
@@ -1161,14 +1161,12 @@ internal sealed class SessionCatalog
     /// the action about to run; a plain observe would renew them, and a device would then refuse the agent's id as stale. Any other
     /// engine is looked at once, when the first locator is tried, and every locator is resolved on that look.
     /// </summary>
-    internal static Func<LocatorExpression, CancellationToken, Task<IReadOnlyList<SemanticNode>>> LineResolver(
+    internal static Func<LocatorExpression, CancellationToken, Task<IReadOnlyList<EngineNode>>> LineResolver(
         IEngineSession engine
     )
     {
         return async (expression, token) =>
-            (await engine.LocateAsync(expression, LineLocateBudget, token).ConfigureAwait(false))
-                .Select(SemanticNode.Of)
-                .ToArray();
+            (await engine.LocateAsync(expression, LineLocateBudget, token).ConfigureAwait(false)).ToArray();
     }
 
     private static string? Text(JsonElement args, string name) =>
@@ -1178,7 +1176,7 @@ internal sealed class SessionCatalog
     /// A located node by what names it, as the observation shows it: name, text, and value have passed the secret
     /// ledger, and a secure node carries no value.
     /// </summary>
-    private static string DescribeNode(SemanticNode node, Redactor redactor)
+    private static string DescribeNode(EngineNode node, Redactor redactor)
     {
         var parts = new List<string> { node.Role ?? "node" };
         var named = !string.IsNullOrEmpty(node.Name);
@@ -1203,32 +1201,32 @@ internal sealed class SessionCatalog
             parts.Add(
                 "text "
                     + Quote(
-                        TextRules.Normalize(AgentObservation.RedactText(node.Text, redactor, ObservationLimits.Text))
+                        TextRules.Normalize(AgentObservation.RedactText(node.Text!, redactor, ObservationLimits.Text))
                     )
             );
         }
 
-        if (!node.States.Secure && node.Value is not null)
+        if (node.States?.Secure is not true && node.Value is not null)
         {
             parts.Add("value " + Quote(AgentObservation.RedactText(node.Value, redactor, ObservationLimits.Text)));
         }
 
         var states = new List<string>();
-        void State(bool on, string label)
+        void State(bool? on, string label)
         {
-            if (on)
+            if (on is true)
             {
                 states.Add(label);
             }
         }
 
-        State(node.States.Checked, "checked");
-        State(node.States.Disabled, "disabled");
-        State(node.States.Expanded, "expanded");
-        State(node.States.Selected, "selected");
-        State(node.States.Pressed, "pressed");
-        State(node.States.Focused, "focused");
-        State(node.States.Readonly == true, "readonly");
+        State(node.States?.Checked, "checked");
+        State(node.States?.Disabled, "disabled");
+        State(node.States?.Expanded, "expanded");
+        State(node.States?.Selected, "selected");
+        State(node.States?.Pressed, "pressed");
+        State(node.States?.Focused, "focused");
+        State(node.States?.Readonly, "readonly");
         if (states.Count > 0)
         {
             parts.Add("[" + string.Join(", ", states) + "]");

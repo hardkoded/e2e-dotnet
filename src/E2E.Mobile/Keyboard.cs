@@ -83,7 +83,11 @@ internal static class Keyboard
         foreach (var entry in projected.Index)
         {
             var node = entry.Node;
-            if (node.Rect is not { } rect || node.States.Hidden || SnapshotProjection.ScreenKinds.Contains(entry.Kind))
+            if (
+                node.Rect is not { } rect
+                || node.States?.Hidden is true
+                || SnapshotProjection.ScreenKinds.Contains(entry.Kind)
+            )
             {
                 continue;
             }
@@ -95,7 +99,7 @@ internal static class Keyboard
             else if (
                 (node.Role is not null && ControlRoles.Contains(node.Role))
                 || (
-                    node.Children.Count == 0
+                    (node.Children ?? []).Count == 0
                     && !StaticRoles.Contains(node.Role ?? "")
                     && rect.Width * rect.Height <= merged
                 )

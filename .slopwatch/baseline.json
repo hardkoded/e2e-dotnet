@@ -410,24 +410,6 @@
       "baselinedAt": "2026-11-18T15:41:48.2140308+00:00"
     },
     {
-      "hash": "9e78dc10f5089c9a",
-      "ruleId": "SW003",
-      "filePath": "src/E2E/Engine/WebEngine.cs",
-      "lineNumber": 2723,
-      "codeSnippet": "catch (Exception ex)\n                        when (WebErrors.IsPlaywright(ex) && WebErrors.DispatchedInput(ex) && TabClosed(shown))\n                    {\n                        // The input went out and its own tab closed: closing was what it did.\n                    }",
-      "message": "Empty catch block swallows exceptions without handling",
-      "baselinedAt": "2026-11-18T15:41:48.2140358+00:00"
-    },
-    {
-      "hash": "fd2a4c74100e9411",
-      "ruleId": "SW003",
-      "filePath": "src/E2E/Engine/WebEngine.cs",
-      "lineNumber": 2534,
-      "codeSnippet": "catch (Exception releaseFailure) when (WebErrors.IsPlaywright(releaseFailure)) { }",
-      "message": "Empty catch block swallows exceptions without handling",
-      "baselinedAt": "2026-11-18T15:41:48.2140384+00:00"
-    },
-    {
       "hash": "66bd2e4bb809155e",
       "ruleId": "SW003",
       "filePath": "src/E2E/Engine/WebEngine.cs",
@@ -5178,6 +5160,24 @@
       "codeSnippet": "Task.Delay(TimeSpan.FromSeconds(seconds))",
       "message": "Test uses Task.Delay(TimeSpan.FromSeconds(seconds)) which may indicate a timing-dependent test",
       "baselinedAt": "2026-12-01T13:32:15.3968512+00:00"
+    },
+    {
+      "hash": "4603f10b8281e1bc",
+      "ruleId": "SW003",
+      "filePath": "src/E2E/Engine/WebEngine.cs",
+      "lineNumber": 2751,
+      "codeSnippet": "catch (Exception ex)\n                        when (WebErrors.IsPlaywright(ex) && WebErrors.DispatchedInput(ex) && TabClosed(shown))\n                    {\n                        // The input went out and its own tab closed: closing was what it did.\n                    }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-02T14:15:31.7626189+00:00"
+    },
+    {
+      "hash": "d1f47b28741226d2",
+      "ruleId": "SW003",
+      "filePath": "src/E2E/Engine/WebEngine.cs",
+      "lineNumber": 2893,
+      "codeSnippet": "catch (Exception releaseFailure) when (WebErrors.IsPlaywright(releaseFailure)) { }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-02T14:15:31.7626212+00:00"
     }
   ]
 }

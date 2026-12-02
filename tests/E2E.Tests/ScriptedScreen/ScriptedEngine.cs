@@ -47,20 +47,18 @@ internal sealed class ScriptedEngine(ScriptedScene scene) : IEngine
             CancellationToken cancellationToken
         ) =>
             [
-                .. E2E
-                    .LocatorResolver.Resolve(
-                        await ObserveAsync(cancellationToken),
-                        expression,
-                        expression.IncludeHidden
-                    )
-                    .Select(EngineHandleAdapter.ToNode),
+                .. E2E.LocatorResolver.Resolve(
+                    await ObserveAsync(cancellationToken),
+                    expression,
+                    expression.IncludeHidden
+                ),
             ];
 
         public Task<Observation> ObserveAsync(CancellationToken cancellationToken) => Task.FromResult(scene.Observe());
 
-        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)
+        public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken)
         {
-            scene.Perform(node.Ref, action);
+            scene.Perform(node.Ref.Id, action);
             return Task.CompletedTask;
         }
 

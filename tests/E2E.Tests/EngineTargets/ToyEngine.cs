@@ -139,13 +139,11 @@ internal sealed class ToyEngine(ToyPrepare prepare = ToyPrepare.Ok) : IPreparabl
             CancellationToken cancellationToken
         ) =>
             [
-                .. E2E
-                    .LocatorResolver.Resolve(
-                        await ObserveAsync(cancellationToken),
-                        expression,
-                        expression.IncludeHidden
-                    )
-                    .Select(EngineHandleAdapter.ToNode),
+                .. E2E.LocatorResolver.Resolve(
+                    await ObserveAsync(cancellationToken),
+                    expression,
+                    expression.IncludeHidden
+                ),
             ];
 
         public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
@@ -155,30 +153,20 @@ internal sealed class ToyEngine(ToyPrepare prepare = ToyPrepare.Ok) : IPreparabl
                     Route = "/",
                     Roots =
                     [
-                        EngineHandleAdapter.ToNode(
-                            new SemanticNode
-                            {
-                                Ref = "counter",
-                                Role = "status",
-                                Name = "count",
-                                Text = engine.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                            }
+                        new EngineNode(
+                            new NodeRef("counter", ""),
+                            Role: "status",
+                            Name: "count",
+                            Text: engine.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)
                         ),
-                        EngineHandleAdapter.ToNode(
-                            new SemanticNode
-                            {
-                                Ref = "increment",
-                                Role = "button",
-                                Name = "Increment",
-                            }
-                        ),
+                        new EngineNode(new NodeRef("increment", ""), Role: "button", Name: "Increment"),
                     ],
                 }
             );
 
-        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)
+        public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken)
         {
-            if (node.Ref != "increment" || action is not LocatorAction.Tap)
+            if (node.Ref.Id != "increment" || action is not LocatorAction.Tap)
             {
                 throw new EngineException("NOT_ACTIONABLE", "the toy only taps its button");
             }

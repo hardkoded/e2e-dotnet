@@ -268,8 +268,8 @@ screen.
    device bills until the session closes, so close it when done. With no
    config, `open_session {engine}` takes a web engine's `options.browser` as a
    factory call of a hosted browser, `{package: "@e2e-dev/kernel"}` or
-   `{package: "@e2e-dev/testmu"}`, with no options; anything else is
-   `INVALID_ARGUMENT`. Only one
+   `{package: "@e2e-dev/testmu"}`, or `{package: "@e2e-dev/revyl/web", options:
+   {app, url}}`, each with its `options`; anything else is `INVALID_ARGUMENT`. Only one
    session can drive a device target at a time. A `windows` target launches the
    executable `app.appPath` names (or attaches to the app `app.bundleId`
    names) before the first observation, on Windows only, and needs an

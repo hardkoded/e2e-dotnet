@@ -376,7 +376,7 @@ internal sealed partial class DesktopSurface
         {
             Route = location ?? "",
             Location = location,
-            Roots = [EngineHandleAdapter.ToNode(Bounded(screen.Root))],
+            Roots = [Bounded(screen.Root)],
             Viewport = new TraceViewport((int)Math.Round(screen.ViewportWidth), (int)Math.Round(screen.ViewportHeight)),
             Truncated = screen.Truncated,
         };
@@ -445,8 +445,8 @@ internal sealed partial class DesktopSurface
 
         var matches = ExpressionResolution.ResolveExpression(expression, [screen.Root]);
         _pointWindow = PointIn(screen);
-        Remember(matches.Select(match => screen.Bindings.GetValueOrDefault(match.Ref)).OfType<NodeBinding>());
-        return [.. matches.Select(EngineHandleAdapter.ToNode)];
+        Remember(matches.Select(match => screen.Bindings.GetValueOrDefault(match.Ref.Id)).OfType<NodeBinding>());
+        return [.. matches];
     }
 
     /// <summary>Every query kind an expression uses, in it and in the expressions it is built from. Upstream's <c>queryKinds</c>.</summary>
@@ -591,25 +591,16 @@ internal sealed partial class DesktopSurface
     /// cut (and redacts a secret it may end with), and one long label can no longer crowd the controls after it out of what the agent reads.
     /// <c>locate</c> matches on the whole tree, and single-node reads carry the whole value.
     /// </summary>
-    private static SemanticNode Bounded(SemanticNode node)
+    private static EngineNode Bounded(EngineNode node)
     {
         static string? Cut(string? text, int limit) => text is not null && text.Length > limit ? text[..limit] : text;
-        return new SemanticNode
+        return node with
         {
-            Ref = node.Ref,
-            Role = node.Role,
             Name = Cut(node.Name, ObservationLimits.Name),
             Text = Cut(node.Text, ObservationLimits.Text),
             Value = Cut(node.Value, ObservationLimits.Text),
             Selection = Cut(node.Selection, ObservationLimits.Text),
-            TestId = node.TestId,
-            Placeholder = node.Placeholder,
-            InputPurpose = node.InputPurpose,
-            Level = node.Level,
-            States = node.States,
-            Attributes = node.Attributes,
-            Rect = node.Rect,
-            Children = [.. node.Children.Select(Bounded)],
+            Children = node.Children is null ? null : [.. node.Children.Select(Bounded)],
         };
     }
 

@@ -733,7 +733,7 @@ public sealed class E2EMcpTests : IClassFixture<E2EMcpTests.Served>
             }
         );
         Assert.True(options.IsError);
-        Assert.Contains("device options are not supported", options.Text);
+        Assert.Contains("limrun options are not valid", options.Text);
 
         var web = await other.InvokeAsync(
             "open_session",
@@ -774,7 +774,10 @@ public sealed class E2EMcpTests : IClassFixture<E2EMcpTests.Served>
             new() { ["engine"] = Engine("@e2e-dev/web", null, Call("@e2e-dev/nowhere")), ["app"] = app }
         );
         Assert.True(unknown.IsError);
-        Assert.Contains("is not one of the port's browser providers: @e2e-dev/kernel, @e2e-dev/testmu", unknown.Text);
+        Assert.Contains(
+            "is not one of the port's browser providers: @e2e-dev/kernel, @e2e-dev/testmu, @e2e-dev/testmu/web, @e2e-dev/revyl/web",
+            unknown.Text
+        );
 
         var options = await other.InvokeAsync(
             "open_session",
@@ -783,13 +786,13 @@ public sealed class E2EMcpTests : IClassFixture<E2EMcpTests.Served>
                 ["engine"] = Engine(
                     "@e2e-dev/web",
                     null,
-                    Call("@e2e-dev/kernel", new Dictionary<string, object?> { ["apiKey"] = "x" })
+                    Call("@e2e-dev/kernel", new Dictionary<string, object?> { ["scope"] = "nowhere" })
                 ),
                 ["app"] = app,
             }
         );
         Assert.True(options.IsError);
-        Assert.Contains("browser options are not supported", options.Text);
+        Assert.Contains("kernel scope options are not valid", options.Text);
 
         var mobile = await other.InvokeAsync(
             "open_session",

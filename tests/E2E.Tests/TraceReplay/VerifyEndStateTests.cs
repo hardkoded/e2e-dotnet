@@ -15,13 +15,12 @@ namespace E2E.Tests.TraceReplay;
 /// </summary>
 public sealed class VerifyEndStateTests
 {
-    private static readonly SemanticNode Saved = new()
-    {
-        Ref = "m",
-        Role = "status",
-        Name = "Marker",
-        Text = "saved",
-    };
+    private static readonly EngineNode Saved = new EngineNode(
+        new NodeRef("m", ""),
+        Role: "status",
+        Name: "Marker",
+        Text: "saved"
+    );
     private static readonly RecordedTarget SavedAnchor = new()
     {
         Role = "status",
@@ -52,7 +51,7 @@ public sealed class VerifyEndStateTests
         return host;
     }
 
-    private static TestHost Fast(IReadOnlyList<SemanticNode>? nodes = null, int? remainingMs = null)
+    private static TestHost Fast(IReadOnlyList<EngineNode>? nodes = null, int? remainingMs = null)
     {
         var host = MakeHost(nodes);
         host.Time = new AutoAdvanceClock();
@@ -64,13 +63,7 @@ public sealed class VerifyEndStateTests
     [Fact]
     public async Task Holds_when_every_anchor_is_present_counting_an_ambiguous_match_as_presence()
     {
-        var twin = new SemanticNode
-        {
-            Ref = "m2",
-            Role = "status",
-            Name = "Marker",
-            Text = "saved",
-        };
+        var twin = new EngineNode(new NodeRef("m2", ""), Role: "status", Name: "Marker", Text: "saved");
         var host = Fast([Upgrade, Saved, twin]);
 
         Assert.True(await VerifyAnchors(host, [SavedAnchor, UpgradeAnchor]));

@@ -143,7 +143,7 @@ See [Running a test](/reference/mcp/#running-a-test) in the reference.
 
 A session drives one target: the one `open_session` names with `target`, the one `--target` names, or the only one the config declares (several without a name is `TARGET_REQUIRED`). A session ends when it is closed, after 30 minutes without a call, or after 4 hours. Parallel agents share one server ([Several sessions](/reference/mcp/#several-sessions)): each opens its own session and passes its session id to every `tools`, `call`, and `close_session`.
 
-With no config, `open_session {engine, app}` takes a web engine's `options.browser` as a factory call of a hosted browser, `{package: "@e2e-dev/kernel"}` (`KERNEL_API_KEY`) or `{package: "@e2e-dev/testmu"}` (`LT_USERNAME`, `LT_ACCESS_KEY`), with no options. Any other package, export, or option is `INVALID_ARGUMENT`.
+With no config, `open_session {engine, app}` takes a web engine's `options.browser` as a factory call of a hosted browser, `{package: "@e2e-dev/kernel"}` (`KERNEL_API_KEY`) `{package: "@e2e-dev/testmu"}` (`LT_USERNAME`, `LT_ACCESS_KEY`), or `{package: "@e2e-dev/revyl/web", options: {app, url}}`, each with its `options`. A mobile engine's `options.device` takes `{package: "@e2e-dev/limrun"}` or `{package: "@e2e-dev/devflow"}` the same way. Any other package or export, or an option the provider does not take, is `INVALID_ARGUMENT`.
 
 | Code | Meaning |
 | --- | --- |

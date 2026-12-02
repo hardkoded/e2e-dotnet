@@ -193,17 +193,16 @@ public sealed record ReadNode(
 )
 {
     /// <summary>The node as an observation carries it, for what reads an observation (the snapshot).</summary>
-    public SemanticNode ToSemanticNode() =>
-        new()
-        {
-            Ref = Ref,
-            Role = Role,
-            Name = Name,
-            Text = Text,
-            Value = Value,
-            TestId = TestId,
-            States = new NodeStates { Hidden = Hidden },
-            Attributes = Attributes,
-            Rect = Rect,
-        };
+    public EngineNode ToSemanticNode() =>
+        new EngineNode(
+            new NodeRef(Ref, ""),
+            Role: Role,
+            Name: Name,
+            Text: Text,
+            Value: Value,
+            TestId: TestId,
+            States: new EngineNodeStates(Hidden: Hidden),
+            Attributes: Attributes,
+            Rect: Rect
+        );
 }

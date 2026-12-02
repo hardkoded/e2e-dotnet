@@ -445,19 +445,17 @@ public sealed class TracesTests : IDisposable
             CancellationToken cancellationToken
         ) =>
             [
-                .. E2E
-                    .LocatorResolver.Resolve(
-                        await ObserveAsync(cancellationToken),
-                        expression,
-                        expression.IncludeHidden
-                    )
-                    .Select(EngineHandleAdapter.ToNode),
+                .. E2E.LocatorResolver.Resolve(
+                    await ObserveAsync(cancellationToken),
+                    expression,
+                    expression.IncludeHidden
+                ),
             ];
 
         public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
             Task.FromResult(Screen(_taps >= 2 ? ["Submit", "Undo"] : ["Submit"], "observe"));
 
-        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)
+        public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken)
         {
             _taps++;
             if (logs)
@@ -485,24 +483,20 @@ public sealed class TracesTests : IDisposable
                 Route = "/",
                 Roots =
                 [
-                    EngineHandleAdapter.ToNode(
-                        new SemanticNode
-                        {
-                            Ref = "root",
-                            Role = "document",
-                            Children =
-                            [
-                                .. names.Select(
-                                    (name, index) =>
-                                        new SemanticNode
-                                        {
-                                            Ref = $"{(name == "Submit" ? "submit" : mint + "-" + index)}",
-                                            Role = "button",
-                                            Name = name,
-                                        }
-                                ),
-                            ],
-                        }
+                    new EngineNode(
+                        new NodeRef("root", ""),
+                        Role: "document",
+                        Children:
+                        [
+                            .. names.Select(
+                                (name, index) =>
+                                    new EngineNode(
+                                        new NodeRef($"{(name == "Submit" ? "submit" : mint + "-" + index)}", ""),
+                                        Role: "button",
+                                        Name: name
+                                    )
+                            ),
+                        ]
                     ),
                 ],
             };

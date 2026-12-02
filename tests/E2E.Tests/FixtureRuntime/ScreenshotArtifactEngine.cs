@@ -39,13 +39,11 @@ internal sealed class ScreenshotArtifactEngine(string artifact) : IEngine
             CancellationToken cancellationToken
         ) =>
             [
-                .. E2E
-                    .LocatorResolver.Resolve(
-                        await ObserveAsync(cancellationToken),
-                        expression,
-                        expression.IncludeHidden
-                    )
-                    .Select(EngineHandleAdapter.ToNode),
+                .. E2E.LocatorResolver.Resolve(
+                    await ObserveAsync(cancellationToken),
+                    expression,
+                    expression.IncludeHidden
+                ),
             ];
 
         public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
@@ -55,27 +53,17 @@ internal sealed class ScreenshotArtifactEngine(string artifact) : IEngine
                     Route = "/",
                     Roots =
                     [
-                        EngineHandleAdapter.ToNode(
-                            new SemanticNode
-                            {
-                                Ref = "echo",
-                                Role = "status",
-                                Text = owner.Filled ?? "",
-                            }
-                        ),
-                        EngineHandleAdapter.ToNode(
-                            new SemanticNode
-                            {
-                                Ref = "password",
-                                Role = "textbox",
-                                States = new NodeStates { Secure = true },
-                            }
+                        new EngineNode(new NodeRef("echo", ""), Role: "status", Text: owner.Filled ?? ""),
+                        new EngineNode(
+                            new NodeRef("password", ""),
+                            Role: "textbox",
+                            States: new EngineNodeStates(Secure: true)
                         ),
                     ],
                 }
             );
 
-        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)
+        public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken)
         {
             if (action is LocatorAction.Fill fill)
             {

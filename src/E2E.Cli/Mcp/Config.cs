@@ -81,29 +81,47 @@ internal static class Config
 
     /// <summary>
     /// The hosted device provider an engine's <c>options.device</c> names, as a factory call written as data (upstream's nested factory
-    /// option, <c>device: {package: "@e2e-dev/limrun"}</c>): <c>limrun</c> or <c>devflow</c>, or null when the engine names none. The port has no
-    /// package loader, so only the providers it ships are known, and they take no options.
+    /// option, <c>device: {package: "@e2e-dev/limrun", options: {region: "..."}}</c>): <c>limrun</c> or <c>devflow</c> with the call's options, or
+    /// null when the engine names none. The port has no package loader, so only the providers it ships are known.
     /// </summary>
-    public static string? DeviceProviderOf(EngineRef engine) =>
+    internal static ProviderCall? DeviceProviderOf(EngineRef engine) =>
         FactoryProviderOf(
             engine,
             "device",
-            new Dictionary<string, string> { ["@e2e-dev/limrun"] = "limrun", ["@e2e-dev/devflow"] = "devflow" }
+            new Dictionary<string, string> { ["@e2e-dev/limrun"] = "limrun", ["@e2e-dev/devflow"] = "devflow" },
+            null
         );
 
     /// <summary>
     /// The hosted browser provider an engine's <c>options.browser</c> names (upstream's <c>browser: {package: "@e2e-dev/kernel"}</c>):
-    /// <c>kernel</c> or <c>testmu</c>, or null when the engine names none. The providers the port can build with no options are known;
-    /// Revyl needs an app and a URL, which an option-less call cannot give.
+    /// <c>kernel</c>, <c>testmu</c> or <c>revyl</c> (<c>@e2e-dev/revyl/web</c>, whose <c>app</c> and <c>url</c> options are required) with the call's
+    /// options, or null when the engine names none.
     /// </summary>
-    public static string? BrowserProviderOf(EngineRef engine) =>
+    internal static ProviderCall? BrowserProviderOf(EngineRef engine) =>
         FactoryProviderOf(
             engine,
             "browser",
-            new Dictionary<string, string> { ["@e2e-dev/kernel"] = "kernel", ["@e2e-dev/testmu"] = "testmu" }
+            new Dictionary<string, string>
+            {
+                ["@e2e-dev/kernel"] = "kernel",
+                ["@e2e-dev/testmu"] = "testmu",
+                ["@e2e-dev/testmu/web"] = "testmu",
+                ["@e2e-dev/revyl/web"] = "revyl",
+            },
+            new Dictionary<string, string>
+            {
+                ["kernel"] = "kernel",
+                ["testmu"] = "testmuBrowsers",
+                ["revyl"] = "revylBrowsers",
+            }
         );
 
-    private static string? FactoryProviderOf(EngineRef engine, string option, Dictionary<string, string> known)
+    private static ProviderCall? FactoryProviderOf(
+        EngineRef engine,
+        string option,
+        Dictionary<string, string> known,
+        Dictionary<string, string>? namedExports
+    )
     {
         ArgumentNullException.ThrowIfNull(engine);
         if (
@@ -123,6 +141,8 @@ internal static class Config
         }
 
         string? package = null;
+        string? export = null;
+        JsonElement? callOptions = null;
         foreach (var property in call.EnumerateObject())
         {
             switch (property.Name)
@@ -133,24 +153,10 @@ internal static class Config
                     package = property.Value.GetString();
                     break;
                 case "export" when property.Value.ValueKind == JsonValueKind.String:
-                    if (property.Value.GetString() is not "default")
-                    {
-                        throw new ConfigurationException(
-                            "INVALID_ARGUMENT",
-                            $"open_session: {option} export is not supported; the port runs the default export"
-                        );
-                    }
-
+                    export = property.Value.GetString();
                     break;
                 case "options" when property.Value.ValueKind == JsonValueKind.Object:
-                    if (property.Value.EnumerateObject().Any())
-                    {
-                        throw new ConfigurationException(
-                            "INVALID_ARGUMENT",
-                            $"open_session: {option} options are not supported; the port's {option} providers take none"
-                        );
-                    }
-
+                    callOptions = property.Value;
                     break;
                 default:
                     throw new ConfigurationException(
@@ -160,12 +166,26 @@ internal static class Config
             }
         }
 
-        return package is not null && known.TryGetValue(package, out var name)
-            ? name
-            : throw new ConfigurationException(
-                "INVALID_ARGUMENT",
-                $"open_session: {option} \"{package}\" is not one of the port's {option} providers: {string.Join(", ", known.Keys)}"
-            );
+        if (package is not null && known.TryGetValue(package, out var name))
+        {
+            if (
+                export is not (null or "default")
+                && !(namedExports?.TryGetValue(name, out var named) == true && export == named)
+            )
+            {
+                throw new ConfigurationException(
+                    "INVALID_ARGUMENT",
+                    $"open_session: {option} export \"{export}\" is not supported; the port runs the default export"
+                );
+            }
+
+            return new ProviderCall(name, callOptions);
+        }
+
+        throw new ConfigurationException(
+            "INVALID_ARGUMENT",
+            $"open_session: {option} \"{package}\" is not one of the port's {option} providers: {string.Join(", ", known.Keys)}"
+        );
     }
 
     private static string PlatformOf(EngineRef engine)

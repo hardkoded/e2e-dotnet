@@ -41,7 +41,7 @@ public sealed class DesktopSessionTests : SurfaceTestBase
         var observation = await session.ObserveAsync(CancellationToken.None);
         Assert.Equal("SpikeForm › Spike Form", observation.Route);
         Assert.Equal(observation.Route, session.Route);
-        var signIn = SemanticNode.Of(observation.Roots[0].Children!.First(node => node.TestId == "sign-in"));
+        var signIn = observation.Roots[0].Children!.First(node => node.TestId == "sign-in");
         await session.PerformAsync(signIn, new LocatorAction.Tap(), OperationContext.Test, CancellationToken.None);
         Assert.Equal(["click"], fake.Acted());
         var located = await session.LocateAsync(TestId("sign-in"), TimeSpan.FromSeconds(5), CancellationToken.None);
@@ -113,7 +113,7 @@ public sealed class DesktopSessionTests : SurfaceTestBase
 
         public Task<Observation> ObserveAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
 
-        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
+        public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public Task PressAsync(string key, CancellationToken cancellationToken) => throw new NotSupportedException();

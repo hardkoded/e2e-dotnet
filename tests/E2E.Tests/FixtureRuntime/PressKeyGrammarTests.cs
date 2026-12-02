@@ -14,12 +14,7 @@ namespace E2E.Tests.FixtureRuntime;
 /// </summary>
 public sealed class PressKeyGrammarTests
 {
-    private static readonly SemanticNode Field = new()
-    {
-        Ref = "field",
-        Role = "textbox",
-        Name = "Name",
-    };
+    private static readonly EngineNode Field = new EngineNode(new NodeRef("field", ""), Role: "textbox", Name: "Name");
 
     [Fact]
     public async Task Rejects_a_key_outside_the_grammar_in_the_locator_tier_before_the_locator_is_resolved()
@@ -135,7 +130,7 @@ public sealed class PressKeyGrammarTests
             public Task OpenAsync(string url, CancellationToken cancellationToken) => Task.CompletedTask;
 
             public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
-                Task.FromResult(new Observation { Route = "/", Roots = [EngineHandleAdapter.ToNode(Field)] });
+                Task.FromResult(new Observation { Route = "/", Roots = [Field] });
 
             public Task<IReadOnlyList<EngineNode>> LocateAsync(
                 LocatorExpression expression,
@@ -144,10 +139,10 @@ public sealed class PressKeyGrammarTests
             )
             {
                 Interlocked.Increment(ref engine._locates);
-                return Task.FromResult<IReadOnlyList<EngineNode>>([EngineHandleAdapter.ToNode(Field)]);
+                return Task.FromResult<IReadOnlyList<EngineNode>>([Field]);
             }
 
-            public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)
+            public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken)
             {
                 engine.Performed.Add(
                     action is LocatorAction.Press press ? "press:" + press.Key : EngineActionKinds.Of(action)

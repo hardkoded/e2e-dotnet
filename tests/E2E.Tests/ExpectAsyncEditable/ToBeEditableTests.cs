@@ -13,43 +13,36 @@ public sealed class ToBeEditableTests
     private static int s_nextId;
 
     private static readonly Screen Screen = ScreenFixture.Create(
-        Node("field", "textbox", "Name", new NodeStates { Readonly = false }),
-        Node("read-only", "textbox", "Id", new NodeStates { Readonly = true }),
+        Node("field", "textbox", "Name", new EngineNodeStates(Readonly: false)),
+        Node("read-only", "textbox", "Id", new EngineNodeStates(Readonly: true)),
         // A readonly attribute is the engine's to read: the matcher reads the state alone.
-        new SemanticNode
-        {
-            Ref = "node-attribute-only",
-            TestId = "attribute-only",
-            Role = "textbox",
-            Name = "Total",
-            Attributes = new Dictionary<string, string> { ["readonly"] = "", ["aria-readonly"] = "true" },
-        },
-        Node("disabled", "combobox", "Country", new NodeStates { Disabled = true, Readonly = false }),
-        Node("disabled-read-only", "textbox", "Code", new NodeStates { Disabled = true, Readonly = true }),
-        Node("checkbox", "checkbox", "Agree", new NodeStates { Readonly = false }),
-        Node("grid-cell", "gridcell", "Qty", new NodeStates { Readonly = true }),
-        Node("secret", "textbox", "Password", new NodeStates { Secure = true, Readonly = false }),
+        new EngineNode(
+            new NodeRef("node-attribute-only", ""),
+            TestId: "attribute-only",
+            Role: "textbox",
+            Name: "Total",
+            Attributes: new Dictionary<string, string> { ["readonly"] = "", ["aria-readonly"] = "true" }
+        ),
+        Node("disabled", "combobox", "Country", new EngineNodeStates(Disabled: true, Readonly: false)),
+        Node("disabled-read-only", "textbox", "Code", new EngineNodeStates(Disabled: true, Readonly: true)),
+        Node("checkbox", "checkbox", "Agree", new EngineNodeStates(Readonly: false)),
+        Node("grid-cell", "gridcell", "Qty", new EngineNodeStates(Readonly: true)),
+        Node("secret", "textbox", "Password", new EngineNodeStates(Secure: true, Readonly: false)),
         // A disabled button: still no read-only state, so not judged.
-        Node("button", "button", "Save", new NodeStates { Disabled = true }),
-        new SemanticNode
-        {
-            Ref = "node-unroled",
-            TestId = "unroled",
-            Text = "Plain",
-        },
-        Node("twin", "textbox", "One", new NodeStates { Readonly = false }),
-        Node("twin", "textbox", "Two", new NodeStates { Readonly = false })
+        Node("button", "button", "Save", new EngineNodeStates(Disabled: true)),
+        new EngineNode(new NodeRef("node-unroled", ""), TestId: "unroled", Text: "Plain"),
+        Node("twin", "textbox", "One", new EngineNodeStates(Readonly: false)),
+        Node("twin", "textbox", "Two", new EngineNodeStates(Readonly: false))
     );
 
-    private static SemanticNode Node(string testId, string role, string name, NodeStates states) =>
-        new()
-        {
-            Ref = "node-" + Interlocked.Increment(ref s_nextId),
-            TestId = testId,
-            Role = role,
-            Name = name,
-            States = states,
-        };
+    private static EngineNode Node(string testId, string role, string name, EngineNodeStates states) =>
+        new EngineNode(
+            new NodeRef("node-" + Interlocked.Increment(ref s_nextId), ""),
+            TestId: testId,
+            Role: role,
+            Name: name,
+            States: states
+        );
 
     private static LocatorExpect At(string testId) => Expect.That(Screen.GetByTestId(testId));
 

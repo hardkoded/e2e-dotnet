@@ -44,13 +44,11 @@ internal sealed class TickingEngine(IEngine inner) : IEngine
             CancellationToken cancellationToken
         ) =>
             [
-                .. E2E
-                    .LocatorResolver.Resolve(
-                        await ObserveAsync(cancellationToken),
-                        expression,
-                        expression.IncludeHidden
-                    )
-                    .Select(EngineHandleAdapter.ToNode),
+                .. E2E.LocatorResolver.Resolve(
+                    await ObserveAsync(cancellationToken),
+                    expression,
+                    expression.IncludeHidden
+                ),
             ];
 
         public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
@@ -80,7 +78,7 @@ internal sealed class TickingEngine(IEngine inner) : IEngine
             };
         }
 
-        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
+        public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
             inner.PerformAsync(node, action, cancellationToken);
 
         public Task PressAsync(string key, CancellationToken cancellationToken) =>

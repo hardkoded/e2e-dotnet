@@ -31,7 +31,7 @@ public enum ActionOrigin
 internal sealed record NodeBinding(
     string Id,
     string Ref,
-    SemanticNode Node,
+    EngineNode Node,
     string ControlRef,
     IReadOnlyDictionary<string, bool> States,
     long? RefsGeneration,
@@ -192,7 +192,7 @@ public sealed partial class DeviceSession
             }
         }
 
-        return [.. matches.Select(entry => EngineHandleAdapter.ToNode(entry.Node))];
+        return [.. matches.Select(entry => entry.Node)];
     }
 
     /// <summary>
@@ -239,7 +239,7 @@ public sealed partial class DeviceSession
                         raw.AppBundleId ?? raw.AppName ?? _appIdentity,
                         SnapshotProjection.ScreenTitle(projected)
                     ) ?? "",
-                    Roots = [EngineHandleAdapter.ToNode(SnapshotProjection.ScreenRoot(projected.Roots, viewport))],
+                    Roots = [SnapshotProjection.ScreenRoot(projected.Roots, viewport)],
                     Truncated = raw.Truncated || raw.Sparse,
                 }
             );
@@ -260,7 +260,7 @@ public sealed partial class DeviceSession
     /// the screen is refused rather than guessed at. Upstream's <c>viewportIntersection</c>.
     /// </summary>
     public async Task<ViewportIntersection> ViewportIntersectionAsync(
-        SemanticNode node,
+        EngineNode node,
         OperationContext context,
         CancellationToken cancellationToken
     )
@@ -270,7 +270,7 @@ public sealed partial class DeviceSession
         {
             throw new EngineException(
                 EngineErrorCodes.UnsupportedCapability,
-                $"whether node {node.Ref} is in the viewport is unknown: the {DeviceErrors.OriginUnknownBounds}",
+                $"whether node {node.Ref.Id} is in the viewport is unknown: the {DeviceErrors.OriginUnknownBounds}",
                 retryable: false
             );
         }
@@ -279,7 +279,7 @@ public sealed partial class DeviceSession
         {
             throw new EngineException(
                 EngineErrorCodes.UnsupportedCapability,
-                $"node {node.Ref} has no bounds on the screen, so whether it is in the viewport is unknown",
+                $"node {node.Ref.Id} has no bounds on the screen, so whether it is in the viewport is unknown",
                 retryable: false
             );
         }
@@ -296,19 +296,19 @@ public sealed partial class DeviceSession
     }
 
     /// <summary>The binding of a located node, or of a node of the newest observation, or <c>NODE_STALE</c>.</summary>
-    internal NodeBinding Resolve(SemanticNode node)
+    internal NodeBinding Resolve(EngineNode node)
     {
         ArgumentNullException.ThrowIfNull(node);
-        if (TryGetLocated(node.Ref, out var located))
+        if (TryGetLocated(node.Ref.Id, out var located))
         {
             return located;
         }
 
-        return _generation.TryGetValue(node.Ref, out var entry)
+        return _generation.TryGetValue(node.Ref.Id, out var entry)
             ? entry
             : throw new EngineException(
                 EngineErrorCodes.NodeStale,
-                $"node {node.Ref} is not part of the newest observation",
+                $"node {node.Ref.Id} is not part of the newest observation",
                 retryable: true
             );
     }
@@ -695,11 +695,11 @@ public sealed partial class DeviceSession
             );
     }
 
-    private static bool SecurityFactsChanged(SemanticNode was, SemanticNode now) =>
+    private static bool SecurityFactsChanged(EngineNode was, EngineNode now) =>
         was.InputPurpose != now.InputPurpose
-        || was.States.Disabled != now.States.Disabled
-        || was.States.Secure != now.States.Secure
-        || was.States.Hidden != now.States.Hidden;
+        || was.States?.Disabled != now.States?.Disabled
+        || was.States?.Secure != now.States?.Secure
+        || was.States?.Hidden != now.States?.Hidden;
 
     /// <summary>
     /// Runs one action's device command, abandoned when the caller's token fires. A ref agent-device refuses as stale
@@ -1277,7 +1277,7 @@ public sealed partial class DeviceSession
         var bounds = new List<BoundingBox>();
         foreach (var entry in projected.Index)
         {
-            if (!entry.Node.States.Secure)
+            if (entry.Node.States?.Secure is not true)
             {
                 continue;
             }

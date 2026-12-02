@@ -59,13 +59,11 @@ internal class ScreenshotEngine(DocumentWorld world, Func<int, byte[]>? shot = n
             CancellationToken cancellationToken
         ) =>
             [
-                .. E2E
-                    .LocatorResolver.Resolve(
-                        await ObserveAsync(cancellationToken),
-                        expression,
-                        expression.IncludeHidden
-                    )
-                    .Select(EngineHandleAdapter.ToNode),
+                .. E2E.LocatorResolver.Resolve(
+                    await ObserveAsync(cancellationToken),
+                    expression,
+                    expression.IncludeHidden
+                ),
             ];
 
         public async Task<Observation> ObserveAsync(CancellationToken cancellationToken)
@@ -87,7 +85,7 @@ internal class ScreenshotEngine(DocumentWorld world, Func<int, byte[]>? shot = n
                 : observation;
         }
 
-        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
+        public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
             inner.PerformAsync(node, action, cancellationToken);
 
         public Task PressAsync(string key, CancellationToken cancellationToken) =>

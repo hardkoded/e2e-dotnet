@@ -767,7 +767,7 @@ internal static class WireCodec
     /// <summary>
     /// A locator action as upstream's <c>LocatorAction</c>. File payload bytes cross as base64, through <see cref="Protocol.EncodeLocatorAction"/>.
     /// A <see cref="LocatorAction.DragTo"/> target is a node of the observation or resolution <paramref name="source"/> came from, whose
-    /// revision it carries: a <see cref="SemanticNode"/> holds no revision of its own.
+    /// revision it carries: a <see cref="EngineNode"/> holds no revision of its own.
     /// </summary>
     internal static JsonObject EncodeLocatorAction(LocatorAction action, NodeRef source)
     {
@@ -812,7 +812,7 @@ internal static class WireCodec
                 wire["paths"] = new JsonArray([.. paths.Select(path => JsonValue.Create(path))]);
                 break;
             case LocatorAction.DragTo(var target):
-                wire["target"] = Write(new NodeRef(target.Ref, source.Revision));
+                wire["target"] = Write(new NodeRef(target.Ref.Id, source.Revision));
                 break;
             case LocatorAction.Swipe(var direction, var momentum):
                 wire["direction"] = Camel(direction.ToString());
@@ -876,7 +876,7 @@ internal static class WireCodec
             case "scrollIntoView":
                 return new LocatorAction.ScrollIntoView();
             case "dragTo":
-                return new LocatorAction.DragTo(new SemanticNode { Ref = Read<NodeRef>(node!["target"]).Id });
+                return new LocatorAction.DragTo(new EngineNode(Read<NodeRef>(node!["target"])));
             case "swipe":
                 return new LocatorAction.Swipe(
                     ParseEnum<ScrollDirection>(node!["direction"], "scroll direction"),

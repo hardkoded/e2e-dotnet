@@ -22,21 +22,20 @@ public sealed class TraceRecorderBarePointDragsTests
 
     private static readonly TraceViewport Viewport = new(1280, 720);
 
-    private static readonly SemanticNode Board = new()
-    {
-        Ref = "b1",
-        Role = "img",
-        Name = "Board",
-        Rect = new BoundingBox(100, 200, 400, 200),
-    };
+    private static readonly EngineNode Board = new EngineNode(
+        new NodeRef("b1", ""),
+        Role: "img",
+        Name: "Board",
+        Rect: new BoundingBox(100, 200, 400, 200)
+    );
 
     [Fact]
     public void Records_both_points_with_the_viewport_and_where_each_sat_inside_the_node_that_contained_it()
     {
         var recorder = MakeRecorder();
         recorder.Record(
-            new PlacedPoint(new Point(200, 250), Board.ToEngine()),
-            new PlacedPoint(new Point(400, 350), Board.ToEngine()),
+            new PlacedPoint(new Point(200, 250), Board),
+            new PlacedPoint(new Point(400, 350), Board),
             Viewport
         );
 
@@ -79,8 +78,8 @@ public sealed class TraceRecorderBarePointDragsTests
     {
         var recorder = MakeRecorder();
         recorder.Record(
-            new PlacedPoint(new Point(200, 250), Board.ToEngine(), "Sprint 1", new TracePosition { Index = 0, Of = 2 }),
-            new PlacedPoint(new Point(400, 350), Board.ToEngine(), "Sprint 2"),
+            new PlacedPoint(new Point(200, 250), Board, "Sprint 1", new TracePosition { Index = 0, Of = 2 }),
+            new PlacedPoint(new Point(400, 350), Board, "Sprint 2"),
             Viewport
         );
 
@@ -102,11 +101,7 @@ public sealed class TraceRecorderBarePointDragsTests
     public void Records_an_end_on_nothing_listed_by_the_viewport_alone_and_reads_the_drag_back()
     {
         var recorder = MakeRecorder();
-        recorder.Record(
-            new PlacedPoint(new Point(200, 250), Board.ToEngine()),
-            new PlacedPoint(new Point(700, 600)),
-            Viewport
-        );
+        recorder.Record(new PlacedPoint(new Point(200, 250), Board), new PlacedPoint(new Point(700, 600)), Viewport);
         var entry = TraceRecorderTests.Finalize(recorder, "/canvas")!;
 
         var action = Assert.Single(entry.Actions);

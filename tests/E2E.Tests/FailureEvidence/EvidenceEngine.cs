@@ -69,13 +69,11 @@ internal sealed class EvidenceEngine(params string[] buttons) : IEngine
             CancellationToken cancellationToken
         ) =>
             [
-                .. E2E
-                    .LocatorResolver.Resolve(
-                        await ObserveAsync(cancellationToken),
-                        expression,
-                        expression.IncludeHidden
-                    )
-                    .Select(EngineHandleAdapter.ToNode),
+                .. E2E.LocatorResolver.Resolve(
+                    await ObserveAsync(cancellationToken),
+                    expression,
+                    expression.IncludeHidden
+                ),
             ];
 
         public async Task<Observation> ObserveAsync(CancellationToken cancellationToken)
@@ -91,30 +89,22 @@ internal sealed class EvidenceEngine(params string[] buttons) : IEngine
                 Route = Route,
                 Roots =
                 [
-                    EngineHandleAdapter.ToNode(
-                        new SemanticNode
-                        {
-                            Ref = "root",
-                            Role = "document",
-                            Children =
-                            [
-                                .. engine._buttons.Select(
-                                    (name, index) =>
-                                        new SemanticNode
-                                        {
-                                            Ref = "b" + index,
-                                            Role = "button",
-                                            Name = name,
-                                        }
-                                ),
-                            ],
-                        }
+                    new EngineNode(
+                        new NodeRef("root", ""),
+                        Role: "document",
+                        Children:
+                        [
+                            .. engine._buttons.Select(
+                                (name, index) =>
+                                    new EngineNode(new NodeRef("b" + index, ""), Role: "button", Name: name)
+                            ),
+                        ]
                     ),
                 ],
             };
         }
 
-        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
+        public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
             Task.CompletedTask;
 
         public Task PressAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;

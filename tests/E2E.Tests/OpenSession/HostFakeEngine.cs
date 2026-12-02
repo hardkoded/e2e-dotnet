@@ -120,13 +120,11 @@ internal sealed class HostFakeEngine : IEngine
             CancellationToken cancellationToken
         ) =>
             [
-                .. E2E
-                    .LocatorResolver.Resolve(
-                        await ObserveAsync(cancellationToken),
-                        expression,
-                        expression.IncludeHidden
-                    )
-                    .Select(EngineHandleAdapter.ToNode),
+                .. E2E.LocatorResolver.Resolve(
+                    await ObserveAsync(cancellationToken),
+                    expression,
+                    expression.IncludeHidden
+                ),
             ];
 
         public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
@@ -134,21 +132,11 @@ internal sealed class HostFakeEngine : IEngine
                 new Observation
                 {
                     Route = "/",
-                    Roots =
-                    [
-                        EngineHandleAdapter.ToNode(
-                            new SemanticNode
-                            {
-                                Ref = "submit",
-                                Role = "button",
-                                Name = "Submit",
-                            }
-                        ),
-                    ],
+                    Roots = [new EngineNode(new NodeRef("submit", ""), Role: "button", Name: "Submit")],
                 }
             );
 
-        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
+        public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
             owner.OnPerform?.Invoke(action, cancellationToken) ?? Task.CompletedTask;
 
         public Task StartVideoAsync(CancellationToken cancellationToken) => Task.CompletedTask;

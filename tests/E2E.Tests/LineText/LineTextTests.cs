@@ -23,7 +23,7 @@ public sealed class LineTextTests
             ["paragraph Read our privacy policy for details.", """link "privacy policy" privacy policy"""],
             Lines(nodes)
         );
-        Assert.Equal(["link"], nodes[0].Children.Select(child => child.Role));
+        Assert.Equal(["link"], nodes[0].Children!.Select(child => child.Role));
     }
 
     [Fact]
@@ -149,7 +149,7 @@ public sealed class LineTextTests
             """
         );
         Assert.Equal(["paragraph Status end", "shown"], Lines(nodes));
-        Assert.Equal("Status shown end", nodes[0].Attributes["data-inner-text"]);
+        Assert.Equal("Status shown end", nodes[0].Attributes!["data-inner-text"]);
     }
 
     [Fact]
@@ -167,18 +167,18 @@ public sealed class LineTextTests
     /// Every node of one observation of <paramref name="body"/> that paints, in document order. The port also lists
     /// hidden and zero-size nodes, flagged as such; upstream's tree leaves them out.
     /// </summary>
-    private static async Task<List<SemanticNode>> ObserveAsync(string body)
+    private static async Task<List<EngineNode>> ObserveAsync(string body)
     {
         using var site = await TinySite.StartAsync($"<!DOCTYPE html><html><body>{body}</body></html>");
         await using var engine = await WebSemanticsTests.OpenAsync(site.Url, new WebEngineOptions { Headless = true });
         return WebSemanticsTests
-            .Flatten((await engine.ObserveAsync(CancellationToken.None)).Roots.Select(SemanticNode.Of))
-            .Where(node => !node.States.Hidden && node.Rect is { Width: > 0, Height: > 0 })
+            .Flatten((await engine.ObserveAsync(CancellationToken.None)).Roots)
+            .Where(node => node.States?.Hidden != true && node.Rect is { Width: > 0, Height: > 0 })
             .ToList();
     }
 
     /// <summary>The nodes as <c>role "name" text</c>, the parts a model reads.</summary>
-    private static List<string> Lines(IEnumerable<SemanticNode> nodes) =>
+    private static List<string> Lines(IEnumerable<EngineNode> nodes) =>
         nodes
             .Select(node =>
                 string.Join(

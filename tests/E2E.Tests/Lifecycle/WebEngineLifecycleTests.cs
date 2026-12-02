@@ -185,14 +185,14 @@ public sealed class WebEngineLifecycleTests
         {
             await session.App.OpenAsync("/");
             var observed = WebSemanticsTests
-                .Flatten((await session.Screen.ObserveAsync(CancellationToken.None)).Roots.Select(SemanticNode.Of))
+                .Flatten((await session.Screen.ObserveAsync(CancellationToken.None)).Roots)
                 .ToList();
             var go = observed.Single(node => node.Name == "Go");
             var stop = observed.Single(node => node.Name == "Stop");
             Assert.Equal("go", go.TestId);
             Assert.Null(stop.TestId);
             // The tree carries the id as a field, not as an attribute.
-            Assert.False(go.Attributes.ContainsKey("data-qa"));
+            Assert.False(go.Attributes!.ContainsKey("data-qa"));
 
             Assert.Equal(
                 ["go"],
@@ -272,7 +272,7 @@ public sealed class WebEngineLifecycleTests
                         TimeSpan.FromSeconds(10),
                         CancellationToken.None
                     )
-                ).Roots.Select(SemanticNode.Of)
+                ).Roots
             )
             .ToList();
         var textbox = observed.First(node => node.Role == "textbox" && node.Name == "First");
@@ -390,11 +390,9 @@ public sealed class WebEngineLifecycleTests
 
         await using var second = await StartWithArtifactsAsync(engine, site.Url, dir.Path);
         await second.OpenAsync(site.Url + "login", CancellationToken.None);
-        var nodes = WebSemanticsTests
-            .Flatten((await second.ObserveAsync(CancellationToken.None)).Roots.Select(SemanticNode.Of))
-            .ToList();
+        var nodes = WebSemanticsTests.Flatten((await second.ObserveAsync(CancellationToken.None)).Roots).ToList();
         var user = nodes.First(node => node.Role == "textbox" && node.Name == "User");
-        var password = nodes.First(node => node.States.Secure);
+        var password = nodes.First(node => node.States?.Secure == true);
         Assert.NotNull(user.Rect);
         Assert.NotNull(password.Rect);
         await second.PerformAsync(password, new LocatorAction.Fill("hunter2", Sensitive: true), CancellationToken.None);
@@ -559,7 +557,7 @@ public sealed class WebEngineLifecycleTests
 
     private static async Task<string?> HeadingAsync(IEngineSession session) =>
         WebSemanticsTests
-            .Flatten((await session.ObserveAsync(CancellationToken.None)).Roots.Select(SemanticNode.Of))
+            .Flatten((await session.ObserveAsync(CancellationToken.None)).Roots)
             .First(node => node.Role == "heading")
             .Name;
 }

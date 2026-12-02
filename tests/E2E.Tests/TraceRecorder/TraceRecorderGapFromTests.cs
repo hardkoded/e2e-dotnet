@@ -14,27 +14,25 @@ namespace E2E.Tests.TraceRecorder;
 /// </summary>
 public sealed class TraceRecorderGapFromTests
 {
-    private static readonly SemanticNode DigitBox = new()
-    {
-        Ref = "n9",
-        Role = "textbox",
-        Name = "Digit 1",
-    };
+    private static readonly EngineNode DigitBox = new EngineNode(
+        new NodeRef("n9", ""),
+        Role: "textbox",
+        Name: "Digit 1"
+    );
 
-    private static readonly SemanticNode UpgradeButton = new()
-    {
-        Ref = "n42",
-        Role = "button",
-        Name = "Upgrade",
-        Text = "Upgrade",
-        TestId = "upgrade-cta",
-    };
+    private static readonly EngineNode UpgradeButton = new EngineNode(
+        new NodeRef("n42", ""),
+        Role: "button",
+        Name: "Upgrade",
+        Text: "Upgrade",
+        TestId: "upgrade-cta"
+    );
 
     private static void TypeDigits(Recorder recorder)
     {
         foreach (var digit in "482913")
         {
-            recorder.Record("fill", DigitBox.ToEngine(), digit.ToString());
+            recorder.Record("fill", DigitBox, digit.ToString());
         }
     }
 
@@ -65,7 +63,7 @@ public sealed class TraceRecorderGapFromTests
         var recorder = TraceRecorderTests.MakeRecorder();
         TypeDigits(recorder);
         recorder.GapFrom(0, DerivedReason.MintedToken);
-        recorder.Record("tap", UpgradeButton.ToEngine());
+        recorder.Record("tap", UpgradeButton);
 
         Assert.Equal(["tool", "tap"], TraceRecorderTests.Finalize(recorder)!.Actions.Select(action => action.Kind));
     }

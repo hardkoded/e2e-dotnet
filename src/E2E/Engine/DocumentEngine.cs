@@ -123,7 +123,7 @@ public sealed class DocumentEngine : IEngine
             var page = RequirePage();
             var next = 1;
             var refs = new Dictionary<string, DocumentElement>(StringComparer.Ordinal);
-            var roots = new List<SemanticNode>();
+            var roots = new List<EngineNode>();
             foreach (var element in page.Roots)
             {
                 roots.Add(ToNode(element, ref next, refs));
@@ -135,7 +135,7 @@ public sealed class DocumentEngine : IEngine
                 {
                     Route = Route,
                     Location = Route,
-                    Roots = [.. roots.Select(EngineHandleAdapter.ToNode)],
+                    Roots = roots,
                     Viewport = DocumentViewport,
                 }
             );
@@ -157,22 +157,17 @@ public sealed class DocumentEngine : IEngine
             ArgumentNullException.ThrowIfNull(expression);
             var observation = await ObserveAsync(cancellationToken).ConfigureAwait(false);
             TraceFeed.Show(_screen, observation);
-            return
-            [
-                .. LocatorResolver
-                    .Resolve(observation, expression, expression.IncludeHidden)
-                    .Select(EngineHandleAdapter.ToNode),
-            ];
+            return [.. LocatorResolver.Resolve(observation, expression, expression.IncludeHidden)];
         }
 
-        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)
+        public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             ArgumentNullException.ThrowIfNull(node);
             ArgumentNullException.ThrowIfNull(action);
-            if (!_refs.TryGetValue(node.Ref, out var element))
+            if (!_refs.TryGetValue(node.Ref.Id, out var element))
             {
-                throw new EngineException("NOT_FOUND", $"Node {node.Ref} is not in the latest observation.");
+                throw new EngineException("NOT_FOUND", $"Node {node.Ref.Id} is not in the latest observation.");
             }
 
             if (element.Disabled)
@@ -337,7 +332,7 @@ public sealed class DocumentEngine : IEngine
             return _page;
         }
 
-        private static SemanticNode ToNode(
+        private static EngineNode ToNode(
             DocumentElement element,
             ref int next,
             Dictionary<string, DocumentElement> refs
@@ -346,40 +341,43 @@ public sealed class DocumentEngine : IEngine
             var id = "e" + next.ToString(System.Globalization.CultureInfo.InvariantCulture);
             next++;
             refs[id] = element;
-            var children = new List<SemanticNode>();
+            var children = new List<EngineNode>();
             foreach (var child in element.Children)
             {
                 children.Add(ToNode(child, ref next, refs));
             }
 
             var secure = element.Secure || element.InputPurpose == "password";
-            return new SemanticNode
+            var attributes = AttributesOf(element, secure);
+            if (element.Placeholder is not null && !attributes.ContainsKey("placeholder"))
             {
-                Ref = id,
-                Role = element.Role,
-                Name = Cut(element.Name, ObservationLimits.Name),
-                Text = Cut(element.Text, ObservationLimits.Text),
-                Value = secure ? null : element.Value,
-                TestId = element.TestId,
-                Placeholder = element.Placeholder,
-                InputPurpose = element.InputPurpose,
-                Level = element.Level,
-                States = new NodeStates
-                {
-                    Checked = element.Checked,
-                    CheckedReported = element.Checked,
-                    Disabled = element.Disabled,
-                    Hidden = element.Hidden,
-                    Selected = element.Selected,
-                    Expanded = element.Expanded,
-                    Pressed = element.Pressed,
-                    Secure = secure,
-                    Focused = element.Focused,
-                },
-                Attributes = AttributesOf(element, secure),
-                Rect = element.Rect,
-                Children = children,
-            };
+                attributes["placeholder"] = element.Placeholder;
+            }
+
+            return new EngineNode(
+                new NodeRef(id, ""),
+                element.Role,
+                Cut(element.Name, ObservationLimits.Name),
+                children,
+                new EngineNodeStates(
+                    Secure: secure ? true : null,
+                    Hidden: element.Hidden ? true : null,
+                    Checked: element.Checked ? true : null,
+                    Disabled: element.Disabled ? true : null,
+                    Selected: element.Selected ? true : null,
+                    Expanded: element.Expanded,
+                    Pressed: element.Pressed,
+                    Focused: element.Focused ? true : null
+                ),
+                Cut(element.Text, ObservationLimits.Text),
+                secure ? null : element.Value,
+                null,
+                element.TestId,
+                element.InputPurpose,
+                element.Level,
+                attributes,
+                element.Rect
+            );
         }
 
         private static Dictionary<string, string> AttributesOf(DocumentElement element, bool secure)

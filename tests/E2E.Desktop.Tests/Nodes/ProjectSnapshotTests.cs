@@ -19,12 +19,12 @@ public sealed class ProjectSnapshotTests
         SnapshotWindow? window = null
     ) => DesktopNodes.ProjectSnapshot(Snapshot(tree, window: window), Minter(), options);
 
-    private static List<SemanticNode> All(SemanticNode node) => [node, .. node.Children.SelectMany(All)];
+    private static List<EngineNode> All(EngineNode node) => [node, .. node.Children!.SelectMany(All)];
 
-    private static SemanticNode? ByTestId(SemanticNode root, string testId) =>
+    private static EngineNode? ByTestId(EngineNode root, string testId) =>
         All(root).FirstOrDefault(node => node.TestId == testId);
 
-    private static SemanticNode? ByName(SemanticNode root, string name) =>
+    private static EngineNode? ByName(EngineNode root, string name) =>
         All(root).FirstOrDefault(node => node.Name == name);
 
     private static Rect R(double x, double y, double width, double height) => new(x, y, width, height);
@@ -34,29 +34,29 @@ public sealed class ProjectSnapshotTests
     {
         var screen = Project("macos/appkit-form");
         var root = screen.Root;
-        Assert.Equal("root", root.Ref);
+        Assert.Equal("root", root.Ref.Id);
         Assert.Equal("window", root.Role);
         Assert.Equal("Spike Form", root.Name);
         var username = ByTestId(root, "username")!;
         Assert.Equal("textbox", username.Role);
         Assert.Equal("Username", username.Name);
         Assert.Equal("bob", username.Value);
-        Assert.True(username.States.Focused);
+        Assert.True(username.States!.Focused);
         var remember = ByTestId(root, "remember")!;
         Assert.Equal("checkbox", remember.Role);
         Assert.Equal("Remember me", remember.Name);
-        Assert.True(remember.States.CheckedReported);
-        Assert.False(remember.States.Checked);
+        Assert.NotNull(remember.States!.Checked);
+        Assert.NotEqual(true, remember.States?.Checked);
         Assert.Null(remember.Value);
         var plan = ByTestId(root, "plan")!;
         Assert.Equal("combobox", plan.Role);
         Assert.Equal("Plan", plan.Name);
         Assert.Equal("Pro", plan.Value);
-        Assert.False(plan.States.Expanded);
+        Assert.NotEqual(true, plan.States?.Expanded);
         var signIn = ByTestId(root, "sign-in")!;
         Assert.Equal("button", signIn.Role);
         Assert.Equal("Sign in", signIn.Name);
-        var binding = screen.Bindings[signIn.Ref];
+        var binding = screen.Bindings[signIn.Ref.Id];
         Assert.Equal("@s1y1hxmo5pexrl:e5", binding.Ref);
         Assert.Equal(["Click", "SetFocus"], binding.Actions);
     }
@@ -80,7 +80,7 @@ public sealed class ProjectSnapshotTests
             [("Summary", 2), ("Notes", 3), ("Plain", null)],
             All(root).Where(node => node.Role == "heading").Select(node => (node.Name!, node.Level)).ToArray()
         );
-        IReadOnlyList<SemanticNode> Heading(int level) =>
+        IReadOnlyList<EngineNode> Heading(int level) =>
             ExpressionResolution.ResolveExpression(
                 LocatorExpression.ForRole("heading", "Summary", new RoleOptions { Level = level }),
                 [root]
@@ -97,7 +97,7 @@ public sealed class ProjectSnapshotTests
         Assert.Equal("textbox", password.Role);
         Assert.Equal("Password", password.Name);
         Assert.Equal("password", password.InputPurpose);
-        Assert.True(password.States.Secure);
+        Assert.True(password.States!.Secure);
         Assert.Null(password.Value);
     }
 
@@ -111,7 +111,7 @@ public sealed class ProjectSnapshotTests
         Assert.Equal("Username", username.Name);
         var password = ByTestId(root, "password")!;
         Assert.Equal("password", password.InputPurpose);
-        Assert.True(password.States.Secure);
+        Assert.True(password.States!.Secure);
     }
 
     [Fact]
@@ -207,7 +207,7 @@ public sealed class ProjectSnapshotTests
         var before = DesktopNodes.ProjectSnapshot(Snapshot(Node("window", "List", children: children), "s1"), mint);
         var after = DesktopNodes.ProjectSnapshot(Snapshot(Node("window", "List", children: children[1..]), "s1"), mint);
         string[] Ids(ProjectedScreen screen, string name) =>
-            [.. screen.Root.Children.Where(node => node.Name == name).Select(node => node.Ref)];
+            [.. screen.Root.Children!.Where(node => node.Name == name).Select(node => node.Ref.Id)];
         Assert.DoesNotContain(Ids(after, "Delete"), id => Ids(before, "Delete").Contains(id));
         Assert.Equal(Ids(before, "Done"), Ids(after, "Done"));
     }
@@ -219,7 +219,7 @@ public sealed class ProjectSnapshotTests
         RawSnapshot Field(string value) =>
             Snapshot(Node("window", "Form", children: [Node("textfield", refId: "@s:e1", value: value)]));
         var ids = new[] { "", "a", "ab" }
-            .Select(value => DesktopNodes.ProjectSnapshot(Field(value), mint).Root.Children[0].Ref)
+            .Select(value => DesktopNodes.ProjectSnapshot(Field(value), mint).Root.Children![0].Ref)
             .ToArray();
         Assert.Single(ids.Distinct());
     }
@@ -235,7 +235,7 @@ public sealed class ProjectSnapshotTests
                 children: [Node("textfield", "Notes", refId: "@s:e1", value: longValue), Node("image", "Logo")]
             )
         ).Root;
-        Assert.Equal(longValue, root.Children[0].Value);
+        Assert.Equal(longValue, root.Children![0].Value);
         Assert.Equal("image", root.Children[1].Role);
     }
 
@@ -243,10 +243,10 @@ public sealed class ProjectSnapshotTests
     public void Reports_the_read_only_state_toBeEditable_reads_of_a_text_field_always_of_a_combo_box_only_when_it_takes_text()
     {
         var form = Project("macos/sign-in-form").Root;
-        Assert.False(ByTestId(form, "username")?.States.Readonly);
-        Assert.False(ByTestId(form, "password")?.States.Readonly);
+        Assert.NotEqual(true, ByTestId(form, "username")?.States?.Readonly);
+        Assert.NotEqual(true, ByTestId(form, "password")?.States?.Readonly);
         // A pop-up menu takes no text, which is not read-only: no state, as on a device.
-        Assert.Null(ByTestId(form, "plan")?.States.Readonly);
+        Assert.Null(ByTestId(form, "plan")?.States!.Readonly);
         var root = Project(
             Node(
                 "window",
@@ -259,7 +259,7 @@ public sealed class ProjectSnapshotTests
                 ]
             )
         ).Root;
-        Assert.Equal([true, false, null], root.Children.Select(node => node.States.Readonly).ToArray());
+        Assert.Equal([true, false, null], root.Children!.Select(node => node.States!.Readonly).ToArray());
     }
 
     [Fact]
@@ -284,11 +284,11 @@ public sealed class ProjectSnapshotTests
                 ]
             )
         ).Root;
-        Assert.True(ByName(root, "Collapsed")?.States.Hidden);
-        Assert.False(ByName(root, "Shown")?.States.Hidden);
-        Assert.False(ByName(root, "Wrapper")?.States.Hidden);
-        Assert.False(ByName(root, "Deep")?.States.Hidden);
-        Assert.False(ByName(root, "Inside")?.States.Hidden);
+        Assert.True(ByName(root, "Collapsed")?.States!.Hidden);
+        Assert.NotEqual(true, ByName(root, "Shown")?.States?.Hidden);
+        Assert.NotEqual(true, ByName(root, "Wrapper")?.States?.Hidden);
+        Assert.NotEqual(true, ByName(root, "Deep")?.States?.Hidden);
+        Assert.NotEqual(true, ByName(root, "Inside")?.States?.Hidden);
     }
 
     [Fact]
@@ -321,12 +321,12 @@ public sealed class ProjectSnapshotTests
         );
         foreach (var name in new[] { "Drawer", "Drawer item", "Panel", "Panel item" })
         {
-            Assert.True(ByName(screen.Root, name)?.States.Hidden, name);
+            Assert.True(ByName(screen.Root, name)?.States!.Hidden, name);
         }
 
-        Assert.False(ByName(screen.Root, "Main")?.States.Hidden);
-        Assert.False(ByName(screen.Root, "Main item")?.States.Hidden);
-        Assert.Equal(ByName(screen.Root, "Main")?.Ref, screen.ScrollTargets?.Vertical);
+        Assert.NotEqual(true, ByName(screen.Root, "Main")?.States?.Hidden);
+        Assert.NotEqual(true, ByName(screen.Root, "Main item")?.States?.Hidden);
+        Assert.Equal(ByName(screen.Root, "Main")?.Ref.Id, screen.ScrollTargets?.Vertical);
     }
 
     [Fact]
@@ -341,7 +341,7 @@ public sealed class ProjectSnapshotTests
                 [root]
             )
         );
-        Assert.All(All(root), node => Assert.True(node.States.Hidden));
+        Assert.All(All(root), node => Assert.True(node.States!.Hidden));
     }
 
     [Fact]
@@ -369,7 +369,7 @@ public sealed class ProjectSnapshotTests
                 ]
             )
         );
-        var posts = screen.Root.Children[4].Ref;
+        var posts = screen.Root.Children![4].Ref.Id;
         Assert.Equal(new ScrollTargets(posts, posts), screen.ScrollTargets);
     }
 
@@ -387,9 +387,9 @@ public sealed class ProjectSnapshotTests
                 ]
             )
         );
-        var carousel = screen.Root.Children[0];
+        var carousel = screen.Root.Children![0];
         var list = screen.Root.Children[1];
-        Assert.Equal(new ScrollTargets(list.Ref, carousel.Ref), screen.ScrollTargets);
+        Assert.Equal(new ScrollTargets(list.Ref.Id, carousel.Ref.Id), screen.ScrollTargets);
     }
 
     [Fact]
@@ -415,7 +415,7 @@ public sealed class ProjectSnapshotTests
                 ]
             )
         ).Root;
-        var attributes = root.Children[0].Attributes;
+        var attributes = root.Children![0].Attributes!;
         Assert.Equal("Email address", attributes["placeholder"]);
         Assert.Equal("column 1 of 2", attributes["hint"]);
     }
@@ -426,7 +426,7 @@ public sealed class ProjectSnapshotTests
         var root = Project(
             Node("window", "W", children: [Node("button", "Delete", nativeId: "delete", refId: "@s:e1")])
         ).Root;
-        var attributes = root.Children[0].Attributes;
+        var attributes = root.Children![0].Attributes!;
         Assert.Equal("Delete", attributes["label"]);
         Assert.Equal("delete", attributes["identifier"]);
     }
@@ -448,7 +448,7 @@ public sealed class ProjectSnapshotTests
             )
         ).Root;
         // A short text gets none either: its name is its text, which textContent reads.
-        Assert.All(root.Children, child => Assert.False(child.Attributes.ContainsKey("label")));
+        Assert.All(root.Children ?? [], child => Assert.False(child.Attributes!.ContainsKey("label")));
     }
 
     [Fact]
@@ -459,7 +459,7 @@ public sealed class ProjectSnapshotTests
             Node("menuitem", name, nativeId: "menuItemSelected:", refId: $"@m:e{index}", actions: ["Click"]);
         var menu = Snapshot(Node("menu", children: [Item("Free", 1), Item("Pro", 2), Item("Team", 3)]), "m");
         string[] Ids(ProjectedScreen screen) =>
-            [.. All(screen.Root).Where(node => node.Role == "menuitem").Select(node => node.Ref)];
+            [.. All(screen.Root).Where(node => node.Role == "menuitem").Select(node => node.Ref.Id)];
         var first = Ids(DesktopNodes.ProjectSnapshot(menu, mint));
         var second = Ids(DesktopNodes.ProjectSnapshot(menu, mint));
         Assert.Equal(3, first.Distinct().Count());
@@ -473,8 +473,8 @@ public sealed class ProjectSnapshotTests
         RawSnapshot Status(string text) =>
             Snapshot(Node("window", "W", children: [Node("statictext", value: text, nativeId: "status")]));
         Assert.Equal(
-            DesktopNodes.ProjectSnapshot(Status("Not signed in"), mint).Root.Children[0].Ref,
-            DesktopNodes.ProjectSnapshot(Status("Signed in"), mint).Root.Children[0].Ref
+            DesktopNodes.ProjectSnapshot(Status("Not signed in"), mint).Root.Children![0].Ref,
+            DesktopNodes.ProjectSnapshot(Status("Signed in"), mint).Root.Children![0].Ref
         );
     }
 
@@ -493,7 +493,7 @@ public sealed class ProjectSnapshotTests
                 ]
             )
         );
-        var ids = DesktopNodes.ProjectSnapshot(raw, Minter()).Root.Children.Select(node => node.Ref).ToArray();
+        var ids = DesktopNodes.ProjectSnapshot(raw, Minter()).Root.Children!.Select(node => node.Ref.Id).ToArray();
         Assert.Equal(3, ids.Distinct().Count());
     }
 
@@ -536,7 +536,7 @@ public sealed class ProjectSnapshotTests
     }
 
     private static List<string> Find(
-        SemanticNode root,
+        EngineNode root,
         string kind,
         string value,
         bool exact = true,
@@ -567,7 +567,7 @@ public sealed class ProjectSnapshotTests
                 children: [Node("statictext", value: "Words"), Node("statictext", name: "Words", value: "5")]
             )
         ).Root;
-        Assert.Equal("text", root.Children[1].Role);
+        Assert.Equal("text", root.Children![1].Role);
         Assert.Equal("Words", root.Children[1].Name);
         Assert.Equal("5", root.Children[1].Text);
         Assert.Equal(["Words"], Find(root, "text", "Words", roles: false));

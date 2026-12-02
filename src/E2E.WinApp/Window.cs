@@ -100,7 +100,9 @@ public sealed class Window
     /// </summary>
     public async Task AlertAsync(AlertAction action, CancellationToken cancellationToken = default)
     {
-        var dialog = _session.Latest.LastOrDefault(entry => entry.Role == "dialog" && !entry.Node.States.Hidden)
+        var dialog = _session.Latest.LastOrDefault(entry =>
+            entry.Role == "dialog" && entry.Node.States?.Hidden is not true
+        )
             ?? throw WinAppSupport.InvalidState(
                 "no dialog is open; observe the screen first, and tap a listed button by id when the dialog has one"
             );
@@ -161,8 +163,8 @@ public sealed class Window
         return Contains(ancestor.Node, entry.Id);
     }
 
-    private static bool Contains(SemanticNode node, string id) =>
-        node.Children.Any(child => child.Ref == id || Contains(child, id));
+    private static bool Contains(EngineNode node, string id) =>
+        (node.Children ?? []).Any(child => child.Ref.Id == id || Contains(child, id));
 
     private async Task ShowAsync(string label, WindowState state, CancellationToken cancellationToken)
     {
