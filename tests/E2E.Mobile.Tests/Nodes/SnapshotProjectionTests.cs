@@ -427,6 +427,27 @@ public sealed class SnapshotProjectionTests
     }
 
     [Fact]
+    public void Reads_a_tab_bar_or_segmented_control_button_nested_in_an_Other_wrapper_as_a_tab()
+    {
+        var projected = Project(
+            N("e1", index: 0, depth: 0, type: "Application", label: "Rechka"),
+            N("e2", index: 1, parentIndex: 0, depth: 1, type: "TabBar", label: "Tab Bar"),
+            N("e3", index: 2, parentIndex: 1, depth: 2, type: "Other", label: "Recordings"),
+            N("e4", index: 3, parentIndex: 2, depth: 3, type: "Button", label: "Recordings", selected: true),
+            N("e5", index: 4, parentIndex: 2, depth: 3, type: "Button", label: "Search"),
+            N("e6", index: 5, parentIndex: 0, depth: 1, type: "SegmentedControl"),
+            N("e7", index: 6, parentIndex: 5, depth: 2, type: "Other"),
+            N("e8", index: 7, parentIndex: 6, depth: 3, type: "Button", label: "Weekly"),
+            N("e9", index: 8, parentIndex: 0, depth: 1, type: "Other"),
+            N("e10", index: 9, parentIndex: 8, depth: 2, type: "Button", label: "Save")
+        );
+        Assert.Equal(
+            ["application", "tablist", "other", "tab", "tab", "tablist", "other", "tab", "other", "button"],
+            Roles(projected)
+        );
+    }
+
+    [Fact]
     public void Maps_iOS_composite_widgets_onto_the_vocabulary_roles_a_browser_reports_for_them()
     {
         var projected = Project(

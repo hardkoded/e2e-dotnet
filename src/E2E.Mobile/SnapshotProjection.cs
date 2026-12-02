@@ -297,7 +297,7 @@ public static partial class SnapshotProjection
             var role = EditableRole(
                 spelled?.Role
                     ?? DescribedRole(source, echoedTexts.Contains(position))
-                    ?? RoleOf(kind, android, parent?.Kind),
+                    ?? RoleOf(kind, android, ContainerKind(parent)),
                 source.Editable
             );
             var editable = source.Editable == true || (role is not null && TextInputRoles.Contains(role));
@@ -792,6 +792,22 @@ public static partial class SnapshotProjection
     /// <summary>True when a raw type is a qualified Android class name.</summary>
     private static bool IsAndroidClass(string? type) =>
         type is not null && type.Contains('.', StringComparison.Ordinal);
+
+    /// <summary>
+    /// The kind of the nearest ancestor that is not an <c>Other</c> wrapper. XCTest can nest a tab bar's
+    /// buttons in one, as it does for the whole app after a document picker closes, and the tab bar still
+    /// says what they are.
+    /// </summary>
+    private static string? ContainerKind(ProjectedNode? parent)
+    {
+        var node = parent;
+        while (node?.Kind == "other")
+        {
+            node = node.Parent;
+        }
+
+        return node?.Kind;
+    }
 
     /// <summary>
     /// Contract role for one platform element type. XCTest reports the items of a tab bar or segmented
