@@ -72,8 +72,8 @@ internal sealed partial class ActTools(
         _verbs ??= ActContext.VerbsOf(
             _scope.EngineCapabilities,
             _scope.ActionKinds,
-            _scope.Session.PointerActionKinds,
-            _scope.Session.CanDismissKeyboard
+            _scope.Target.PointerActions,
+            _scope.Target.Verbs.Contains("dismissKeyboard")
         );
 
     // Whether the engine has a keyboard, which a fill with no node and a point on nothing listed reach focused fields through.
@@ -152,7 +152,10 @@ internal sealed partial class ActTools(
         }
 
         // dismiss_keyboard is a tool only where the engine can hide its keyboard.
-        if (call.Name == AgentTools.DismissKeyboardName && !(Keyboard && _scope.Session.CanDismissKeyboard))
+        if (
+            call.Name == AgentTools.DismissKeyboardName
+            && !(Keyboard && _scope.Target.Verbs.Contains("dismissKeyboard"))
+        )
         {
             return ToolOutcome.Fail("Unknown tool " + call.Name + ".");
         }
