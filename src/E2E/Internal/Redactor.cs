@@ -122,6 +122,15 @@ internal sealed class Redactor
     /// <summary>Whether no value is registered (upstream's <c>SecretLedger.isEmpty</c>): every text passes through as it is.</summary>
     public bool IsEmpty => _pattern is null;
 
+    /// <summary>Whether the redactor redacts anything at all: a value of its own, one from beside it, or a provider key. Upstream's <c>SecretLedger.redactsAnything</c>.</summary>
+    public bool RedactsAnything => _pattern is not null;
+
+    /// <summary>
+    /// Whether a value that is not a provider key is registered: an app secret, its own or one from a session beside it, which can reach
+    /// a download in any part. Upstream's <c>SecretLedger.hasAppSecrets</c>.
+    /// </summary>
+    public bool HasAppSecrets => _wholeOnly.Any(whole => !whole);
+
     /// <summary>A redactor with no values, which leaves every text as it is.</summary>
     public static Redactor None { get; } = new([]);
 

@@ -603,6 +603,41 @@ public sealed class AgentPresetsTests : PresetsTestBase
     }
 
     [Fact]
+    public async Task Lists_the_Codex_MCP_servers_once_for_every_session_of_one_executor()
+    {
+        var (executor, log) = CodexProject();
+        var codexBin = CodexStub(
+            Path.GetDirectoryName(log)!,
+            "echo x >> \"$0.calls\"\necho '[]'",
+            "echo x>> \"%~f0.calls\"\r\necho []"
+        );
+        var agent = new ScriptedAgent(executor, log);
+        await RunStepAsync(executor, agent);
+        await RunStepAsync(executor, agent);
+
+        Assert.Single(File.ReadAllText($"{codexBin}.calls").Trim().Split('\n'));
+    }
+
+    [Fact]
+    public async Task Lists_the_Codex_MCP_servers_again_after_a_failed_listing()
+    {
+        var (executor, log) = CodexProject();
+        // Fails the first listing only, as a Codex that cannot start yet would.
+        CodexStub(
+            Path.GetDirectoryName(log)!,
+            "[ -f \"$0.ran\" ] && echo '[]' && exit 0\ntouch \"$0.ran\"\nexit 1",
+            "if exist \"%~f0.ran\" (\r\necho []\r\nexit /b 0\r\n)\r\necho x>\"%~f0.ran\"\r\nexit /b 1"
+        );
+
+        Assert.Contains(
+            "could not list your Codex MCP servers",
+            await StepFailureAsync(executor, log),
+            StringComparison.Ordinal
+        );
+        Assert.Single(AuthRequests(await RunStepAsync(executor, new ScriptedAgent(executor, log))));
+    }
+
+    [Fact]
     public async Task Tells_a_Codex_user_who_is_not_signed_in_to_log_in_or_set_OPENAI_API_KEY()
     {
         CleanAuthEnv();

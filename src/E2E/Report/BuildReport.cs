@@ -36,6 +36,9 @@ internal sealed record BuildReportOptions
 
     public IReadOnlyList<ReportResult> Results { get; init; } = [];
 
+    /// <summary>The serial groups the run ran, whose members' attempts the results of their members point at (upstream's <c>serialGroups</c>).</summary>
+    public IReadOnlyList<ReportSerialGroup> SerialGroups { get; init; } = [];
+
     public IReadOnlyList<ReportError> RunErrors { get; init; } = [];
 
     /// <summary>What each target's engine declares, by target name. A target missing here reads as having no engine.</summary>
@@ -68,8 +71,8 @@ internal sealed record BuildReportOptions
 
 /// <summary>
 /// The run-level blocks of the report document (upstream's <c>report/build.ts</c>): the targets, the summary, the status, the usage, and
-/// the document that holds them. Not ported: serial groups, <c>carried</c> (a <c>--last-failed</c> rerun), and
-/// <c>failOnSkippedFailure</c>, since the port has no serial-suite feature, no rerun, and no runner to act on that config key.
+/// the document that holds them. Not ported: <c>carried</c> (a <c>--last-failed</c> rerun, built by <c>LastRun.CarryForward</c>) and
+/// <c>failOnSkippedFailure</c>, since the port has no runner to act on that config key.
 /// </summary>
 internal static class BuildReport
 {
@@ -150,7 +153,10 @@ internal static class BuildReport
     }
 
     /// <summary>The run's counts from its results; the status counts are over the selected ones (upstream's <c>computeSummary</c>).</summary>
-    public static ReportSummary ComputeSummary(IReadOnlyList<ReportResult> results)
+    public static ReportSummary ComputeSummary(
+        IReadOnlyList<ReportResult> results,
+        IReadOnlyList<ReportSerialGroup>? serialGroups = null
+    )
     {
         int selected = 0,
             executed = 0,
@@ -159,9 +165,21 @@ internal static class BuildReport
             interrupted = 0,
             flaky = 0,
             skipped = 0;
+        // A member that ran its body counts as executed though its attempts live on its group's.
+        var ranMembers = new HashSet<(string Group, string TestId)>(
+            (serialGroups ?? []).SelectMany(group =>
+                group
+                    .Attempts.SelectMany(attempt => attempt.Members)
+                    .Where(ReportRecords.MemberRan)
+                    .Select(member => (group.Id, member.TestId))
+            )
+        );
         foreach (var result in results)
         {
-            if (result.Attempts.Count > 0)
+            if (
+                result.Attempts.Count > 0
+                || (result.SerialGroupId is { } groupId && ranMembers.Contains((groupId, result.TestId)))
+            )
             {
                 executed++;
             }
@@ -204,12 +222,24 @@ internal static class BuildReport
     public static ReportRunStatus DeriveRunStatus(
         ReportRunStatus status,
         IReadOnlyList<ReportResult> results,
-        IReadOnlyList<ReportError> runErrors
+        IReadOnlyList<ReportError> runErrors,
+        IReadOnlyList<ReportSerialGroup>? serialGroups = null
     )
     {
         if (status is not (ReportRunStatus.Failed or ReportRunStatus.Error) || runErrors.Count > 0)
         {
             return status;
+        }
+
+        // Serial members carry no attempts of their own; their failing error lives on the group's last attempt (or its failing member).
+        var groupCode = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var group in serialGroups ?? [])
+        {
+            var attempt = group.Attempts.LastOrDefault();
+            var member = attempt?.Members.FirstOrDefault(candidate =>
+                candidate.Status is not (AttemptStatus.Passed or AttemptStatus.Skipped)
+            );
+            groupCode[group.Id] = member?.Error?.Code ?? attempt?.Error?.Code;
         }
 
         var sawFailure = false;
@@ -221,10 +251,10 @@ internal static class BuildReport
             }
 
             sawFailure = true;
-            if (
-                result.Attempts.LastOrDefault()?.Error?.Code is not { } code
-                || !StepExecutors.BlockableCodes.Contains(code)
-            )
+            var errorCode = result.SerialGroupId is null
+                ? result.Attempts.LastOrDefault()?.Error?.Code
+                : groupCode.GetValueOrDefault(result.SerialGroupId);
+            if (errorCode is not { } code || !StepExecutors.BlockableCodes.Contains(code))
             {
                 return status;
             }
@@ -234,7 +264,11 @@ internal static class BuildReport
     }
 
     /// <summary>Aggregates what the run used against its limits (upstream's <c>computeUsage</c>).</summary>
-    public static ReportUsage ComputeUsage(IReadOnlyList<ReportResult> results, int discovered)
+    public static ReportUsage ComputeUsage(
+        IReadOnlyList<ReportResult> results,
+        int discovered,
+        IReadOnlyList<ReportSerialGroup>? serialGroups = null
+    )
     {
         int maxContext = 0,
             maxLedger = 0,
@@ -249,9 +283,9 @@ internal static class BuildReport
         var cost = 0.0;
         var costSeen = false;
 
-        foreach (var attempt in results.SelectMany(result => result.Attempts))
+        void CountArtifacts(IEnumerable<ReportArtifact> artifacts)
         {
-            foreach (var artifact in attempt.Artifacts)
+            foreach (var artifact in artifacts)
             {
                 artifactBytes += artifact.Size ?? 0;
                 if (artifact.Kind == "download")
@@ -259,35 +293,53 @@ internal static class BuildReport
                     downloads++;
                 }
             }
+        }
 
+        void CountStep(StepRecord step)
+        {
+            events += step.Events.Count;
+            if (step.Metrics is { } metrics)
+            {
+                maxContext = Math.Max(maxContext, metrics.ContextBytes);
+                maxLedger = Math.Max(maxLedger, metrics.LedgerBytes);
+                maxObservation = Math.Max(maxObservation, metrics.ObservationBytes);
+                maxModelCalls = Math.Max(maxModelCalls, metrics.ModelCalls);
+                maxActionSteps = Math.Max(maxActionSteps, metrics.ActionSteps);
+            }
+
+            if (step.Model is not { } model)
+            {
+                return;
+            }
+
+            modelTokens = Math.Min(ModelUsage.MaxSafeInteger, modelTokens + model.InputTokens + model.OutputTokens);
+            if (model.CacheReadTokens is { } cacheRead)
+            {
+                cachedTokens = Math.Min(ModelUsage.MaxSafeInteger, (cachedTokens ?? 0) + cacheRead);
+            }
+
+            if (model.EstimatedCostUsd is { } estimated)
+            {
+                cost += estimated;
+                costSeen = true;
+            }
+        }
+
+        foreach (var attempt in results.SelectMany(result => result.Attempts))
+        {
+            CountArtifacts(attempt.Artifacts);
             foreach (var step in attempt.Steps)
             {
-                events += step.Events.Count;
-                if (step.Metrics is { } metrics)
-                {
-                    maxContext = Math.Max(maxContext, metrics.ContextBytes);
-                    maxLedger = Math.Max(maxLedger, metrics.LedgerBytes);
-                    maxObservation = Math.Max(maxObservation, metrics.ObservationBytes);
-                    maxModelCalls = Math.Max(maxModelCalls, metrics.ModelCalls);
-                    maxActionSteps = Math.Max(maxActionSteps, metrics.ActionSteps);
-                }
+                CountStep(step);
+            }
+        }
 
-                if (step.Model is not { } model)
-                {
-                    continue;
-                }
-
-                modelTokens = Math.Min(ModelUsage.MaxSafeInteger, modelTokens + model.InputTokens + model.OutputTokens);
-                if (model.CacheReadTokens is { } cacheRead)
-                {
-                    cachedTokens = Math.Min(ModelUsage.MaxSafeInteger, (cachedTokens ?? 0) + cacheRead);
-                }
-
-                if (model.EstimatedCostUsd is { } estimated)
-                {
-                    cost += estimated;
-                    costSeen = true;
-                }
+        foreach (var attempt in (serialGroups ?? []).SelectMany(group => group.Attempts))
+        {
+            CountArtifacts(attempt.Artifacts);
+            foreach (var step in attempt.Members.SelectMany(member => member.Steps))
+            {
+                CountStep(step);
             }
         }
 
@@ -373,13 +425,29 @@ internal static class BuildReport
                 }
             )
             .ToList();
-        var summary = ComputeSummary(options.Results);
+        // Report order is completion-time independent (upstream's compareSerialGroups).
+        var serialGroups = options
+            .SerialGroups.OrderBy(group => group.File, StringComparer.Ordinal)
+            .ThenBy(group => group.DeclarationIndex)
+            .ThenBy(group => targetIndex.GetValueOrDefault(group.TargetId))
+            .ThenBy(group => group.Id, StringComparer.Ordinal)
+            .Select(group =>
+                group.Platform.Length > 0
+                    ? group
+                    : group with
+                    {
+                        Platform = targets.FirstOrDefault(target => target.Id == group.TargetId)?.Platform ?? "unknown",
+                    }
+            )
+            .ToList();
+        var summary = ComputeSummary(options.Results, options.SerialGroups);
         var finishedAt = options.FinishedAt ?? DateTimeOffset.UtcNow;
         var durationMs = Math.Max(0, (long)(finishedAt - options.StartedAt).TotalMilliseconds - options.HeldMs);
         return new Report1Document(
             new ReportRun(options.RunId, ModelHttp.PackageVersion(), targets, results, options.Explore)
             {
-                Status = DeriveRunStatus(options.Status, options.Results, options.RunErrors),
+                SerialGroups = serialGroups,
+                Status = DeriveRunStatus(options.Status, options.Results, options.RunErrors, options.SerialGroups),
                 ExitCode = options.ExitCode,
                 StartedAt = options.StartedAt,
                 Project = options.Config is { ConfigDigest.Length: 64 } config
@@ -401,7 +469,7 @@ internal static class BuildReport
                 Errors = options.RunErrors,
                 Summary = summary,
                 Limits = options.Limits ?? ReportLimits.Default,
-                Usage = ComputeUsage(options.Results, summary.Discovered),
+                Usage = ComputeUsage(options.Results, summary.Discovered, options.SerialGroups),
                 Changes = options.Changes,
                 Filters = options.Filters,
             }

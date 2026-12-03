@@ -32,19 +32,22 @@ public sealed class SessionDownloadRedactionTests : IDisposable
     }
 
     [Fact]
-    public void Rewrites_downloads_whenever_the_ledger_redacts_a_value_its_own_or_one_of_a_session_open_beside_it()
+    public void Vouches_for_downloads_only_when_the_ledger_knows_an_app_secret_its_own_or_one_from_a_session_beside_it()
     {
         var host = SecretsSharedBySessionsInOneProcessTests.OpenHost();
+        const string key = "sk-test-session-download-53c5b339";
+        ProviderKeys.RegisterProviderKey("OPENAI_API_KEY", key);
         var unsecret = NewSession();
-        Assert.False(Secrecy.RedactsDownloads(unsecret.Redactor));
+        Assert.Equal("<secret:OPENAI_API_KEY>", unsecret.Redactor.Redact(key));
+        Assert.False(unsecret.Redactor.HasAppSecrets);
         var beside = NewSession(("password", "static-config-password-5521"));
-        Assert.True(Secrecy.RedactsDownloads(beside.Redactor));
+        Assert.True(beside.Redactor.HasAppSecrets);
         // The app may hand the session a file holding what the one beside it typed.
-        Assert.True(Secrecy.RedactsDownloads(unsecret.Redactor));
+        Assert.True(unsecret.Redactor.HasAppSecrets);
         beside.ReleaseSessionLedger();
-        Assert.False(Secrecy.RedactsDownloads(unsecret.Redactor));
+        Assert.False(unsecret.Redactor.HasAppSecrets);
         unsecret.Register("token", "provider-minted-token-8804");
-        Assert.True(Secrecy.RedactsDownloads(unsecret.Redactor));
+        Assert.True(unsecret.Redactor.HasAppSecrets);
         host();
     }
 }

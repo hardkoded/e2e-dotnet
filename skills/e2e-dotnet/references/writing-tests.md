@@ -808,7 +808,7 @@ another machine fails with `ENGINE_FAILURE`. A text download (`text/*` or
 `application/json`) is rewritten in place when the session holds a secret value
 (every form of it becomes `<secret:name>`); a binary file, a file that is not
 UTF-8 or contains NUL bytes, or a session with no secret leaves it as served and
-`incomplete`. `WaitForDownloadsAsync(trigger, count, timeout?)` calls the
+`incomplete`. A scan with an app secret (its own, or one from a session beside it) labels the download `complete`; with provider keys alone (a key that reaches the app through `inheritEnv`) it rewrites a key whole, scans files up to 16 MiB only, and keeps `incomplete`. `WaitForDownloadsAsync(trigger, count, timeout?)` calls the
 trigger once and returns `count` files in start order, each its own artifact; a
 `count` below one is `INVALID_ARGUMENT`.
 

@@ -41,13 +41,90 @@ internal static class ReportStatusBuilders
             ],
         };
 
+    private static readonly DateTimeOffset At = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+    /// <summary>
+    /// One attempt of serial group <c>g1</c> (upstream's <c>serialAttempt</c>): <c>first</c> passed, <c>second</c> failed with <paramref name="error"/>.
+    /// </summary>
+    public static ReportSerialAttempt SerialAttempt(ReportError error)
+    {
+        ReportSerialMember Member(int index, string testId) =>
+            new()
+            {
+                Id = Guid.CreateVersion7().ToString(),
+                Index = index,
+                TestId = testId,
+                StartedAt = At,
+                DurationMs = 5,
+            };
+
+        return new ReportSerialAttempt
+        {
+            Id = Guid.CreateVersion7().ToString(),
+            CutRetry = false,
+            Status = AttemptStatus.Failed,
+            StartedAt = At,
+            DurationMs = 10,
+            Members =
+            [
+                Member(0, "tests/case.e2e.ts::suite::first") with
+                {
+                    Status = AttemptStatus.Passed,
+                },
+                Member(1, "tests/case.e2e.ts::suite::second") with
+                {
+                    Status = AttemptStatus.Failed,
+                    Error = error,
+                },
+            ],
+        };
+    }
+
+    /// <summary>
+    /// The member results and the group record of serial group <c>g1</c>, which failed on its last attempt with the errors given, one per attempt
+    /// (upstream's <c>failedSerialGroup</c>).
+    /// </summary>
+    public static (
+        IReadOnlyList<ReportResult> Results,
+        IReadOnlyList<ReportSerialGroup> SerialGroups
+    ) FailedSerialGroup(params ReportError[] errors)
+    {
+        ReportResult Member(string title, int index, ResultStatus status) =>
+            FailedResult(ProductFailure, title) with
+            {
+                DeclarationIndex = index,
+                Status = status,
+                Attempts = [],
+                SerialGroupId = "g1",
+                TestId = "tests/case.e2e.ts::suite::" + title,
+            };
+
+        var group = new ReportSerialGroup
+        {
+            Id = "g1",
+            SerialId = "suite",
+            DeclarationIndex = 0,
+            File = "tests/case.e2e.ts",
+            TitlePath = ["suite"],
+            TargetId = "web",
+            Platform = "web",
+            Agent = "default",
+            Repeat = 0,
+            MemberTestIds = ["tests/case.e2e.ts::suite::first", "tests/case.e2e.ts::suite::second"],
+            Status = ResultStatus.Failed,
+            Attempts = [.. errors.Select(SerialAttempt)],
+        };
+        return ([Member("first", 0, ResultStatus.Passed), Member("second", 1, ResultStatus.Failed)], [group]);
+    }
+
     public static Report1Document Build(
         IReadOnlyList<ReportResult>? results = null,
         ReportRunStatus status = ReportRunStatus.Failed,
         int exitCode = 1,
         IReadOnlyList<ReportError>? runErrors = null,
         string? projectRoot = null,
-        ReportLimits? limits = null
+        ReportLimits? limits = null,
+        IReadOnlyList<ReportSerialGroup>? serialGroups = null
     ) =>
         Valid(
             BuildReport.Build(
@@ -58,6 +135,7 @@ internal static class ReportStatusBuilders
                     Status = status,
                     ExitCode = exitCode,
                     Results = results ?? [],
+                    SerialGroups = serialGroups ?? [],
                     RunErrors = runErrors ?? [],
                     ProjectRoot = projectRoot,
                     Limits = limits,

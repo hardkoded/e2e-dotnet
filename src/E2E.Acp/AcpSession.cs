@@ -79,8 +79,8 @@ internal sealed partial class AcpSession
     /// <summary>ACP's error code for a request the agent refuses until the user signs in.</summary>
     private const int AuthRequired = -32000;
 
-    /// <summary>The most stderr kept for a failure message.</summary>
-    private const int StderrLimit = 2_000;
+    /// <summary>The most stderr kept, raw and far longer than what is shown of it, so a key in pieces across two writes is whole again. Upstream's <c>STDERR_KEPT</c>.</summary>
+    private const int StderrLimit = 65_536;
 
     /// <summary>Tool kinds an agent uses for its own tools and subagents; never a call of ours without an adapter's mark.</summary>
     private static readonly HashSet<string> BuiltInKinds = new(
@@ -588,7 +588,7 @@ internal sealed partial class AcpSession
             start.ArgumentList.Add(argument);
         }
 
-        WithoutSecrets(start, _launch.Env);
+        AgentEnvironment(start, _launch.Env);
 
         // A key the agent gets from its own Env and not the runner's is one the run has not seen yet.
         ProviderKeys.RegisterProviderKeys(
@@ -623,9 +623,10 @@ internal sealed partial class AcpSession
 
     /// <summary>
     /// Sets <paramref name="env"/> on top of this process's environment for <paramref name="start"/>, without the variables e2e reads secrets from,
-    /// wherever they came from. Upstream's <c>withoutSecrets</c> (<c>session.ts</c>).
+    /// wherever they came from, and without <c>NODE_DEBUG</c>, which makes a Node agent print the environment of each process it starts in turn,
+    /// keys included, to its log or to the run's output. Upstream's <c>agentEnvironment</c> (<c>session.ts</c>).
     /// </summary>
-    internal static void WithoutSecrets(ProcessStartInfo start, IReadOnlyDictionary<string, string>? env)
+    internal static void AgentEnvironment(ProcessStartInfo start, IReadOnlyDictionary<string, string>? env)
     {
         if (env is not null)
         {
@@ -635,7 +636,13 @@ internal sealed partial class AcpSession
             }
         }
 
-        foreach (var name in start.Environment.Keys.Where(name => SecretVariable().IsMatch(name)).ToList())
+        foreach (
+            var name in start
+                .Environment.Keys.Where(name =>
+                    SecretVariable().IsMatch(name) || name.Equals("NODE_DEBUG", StringComparison.OrdinalIgnoreCase)
+                )
+                .ToList()
+        )
         {
             start.Environment.Remove(name);
         }

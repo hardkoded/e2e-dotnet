@@ -605,24 +605,139 @@ internal static partial class ReportWire
         result["secondaryErrors"] = new JsonArray([
             .. attempt.SecondaryErrors.Select(error => (JsonNode?)Error(error)),
         ]);
-        result["cleanup"] = attempt.Cleanup switch
+        result["cleanup"] = CleanupName(attempt.Cleanup);
+        Put(result, "environment", EnvironmentOf(attempt.Environment));
+
+        return result;
+    }
+
+    private static string CleanupName(AttemptCleanup cleanup) =>
+        cleanup switch
         {
             AttemptCleanup.Failed => "failed",
             AttemptCleanup.Forced => "forced",
             _ => "complete",
         };
-        if (attempt.Environment is { Count: > 0 } environment)
-        {
-            var wire = new JsonObject();
-            foreach (var (name, value) in environment.Where(pair => pair.Key.Length is > 0 and <= 40).Take(8))
-            {
-                wire[WellFormed(name)] = Clip(value, 200);
-            }
 
-            Put(result, "environment", wire.Count > 0 ? wire : null);
+    private static JsonObject? EnvironmentOf(IReadOnlyDictionary<string, string>? environment)
+    {
+        if (environment is not { Count: > 0 })
+        {
+            return null;
         }
 
+        var wire = new JsonObject();
+        foreach (var (name, value) in environment.Where(pair => pair.Key.Length is > 0 and <= 40).Take(8))
+        {
+            wire[WellFormed(name)] = Clip(value, 200);
+        }
+
+        return wire.Count > 0 ? wire : null;
+    }
+
+    /// <summary>Upstream's <c>serializeSerialMember</c>. A member skipped at selection has no steps; one that skipped itself keeps the steps that ran.</summary>
+    public static JsonObject SerialMember(ReportSerialMember member, int index)
+    {
+        var result = Compose(
+            ("id", UuidV7Pattern().IsMatch(member.Id) ? member.Id : Guid.CreateVersion7().ToString()),
+            ("index", index),
+            ("testId", member.TestId),
+            ("status", AttemptStatusName(member.Status)),
+            (
+                "startedAt",
+                Timestamp(member.StartedAt ?? member.Steps.FirstOrDefault()?.StartedAt ?? DateTimeOffset.UnixEpoch)
+            ),
+            ("durationMs", Math.Max(0, member.DurationMs))
+        );
+        result["steps"] = new JsonArray([.. member.Steps.Select(step => (JsonNode?)Step(step))]);
+        if (member.AppLog.Count > 0)
+        {
+            result["appLog"] = new JsonArray([.. member.AppLog.Take(300).Select(line => (JsonNode?)AppLog(line))]);
+        }
+
+        Put(result, "error", member.Error is null ? null : Error(member.Error));
+        Put(result, "failure", member.Failure is null ? null : Failure(member.Failure));
+        Put(result, "skip", member.Skip is null ? null : Skip(member.Skip));
+        result["secondaryErrors"] = new JsonArray([.. member.SecondaryErrors.Select(error => (JsonNode?)Error(error))]);
         return result;
+    }
+
+    /// <summary>Upstream's <c>serializeSerialAttempt</c>, with <c>serializeAttemptBase</c>.</summary>
+    public static JsonObject SerialAttempt(ReportSerialAttempt attempt, int index, string resultsRoot)
+    {
+        var steps = attempt.Members.SelectMany(member => member.Steps).ToList();
+        var stepOf = steps
+            .SelectMany(step => step.Artifacts.Select(artifact => (artifact, step.Id)))
+            .GroupBy(pair => pair.artifact)
+            .ToDictionary(group => group.Key, group => group.First().Id);
+        var result = Compose(
+            ("id", UuidV7Pattern().IsMatch(attempt.Id) ? attempt.Id : Guid.CreateVersion7().ToString()),
+            ("index", index),
+            ("status", AttemptStatusName(attempt.Status)),
+            (
+                "startedAt",
+                Timestamp(attempt.StartedAt ?? attempt.Members.FirstOrDefault()?.StartedAt ?? DateTimeOffset.UnixEpoch)
+            ),
+            ("durationMs", Math.Max(0, attempt.DurationMs))
+        );
+        result["artifacts"] = new JsonArray([
+            .. attempt.Artifacts.Select(artifact =>
+                (JsonNode?)Artifact(artifact, resultsRoot, stepOf.GetValueOrDefault(artifact.Id))
+            ),
+        ]);
+        Put(result, "error", attempt.Error is null ? null : Error(attempt.Error));
+        result["secondaryErrors"] = new JsonArray([
+            .. attempt.SecondaryErrors.Select(error => (JsonNode?)Error(error)),
+        ]);
+        result["cleanup"] = CleanupName(attempt.Cleanup);
+        Put(result, "environment", EnvironmentOf(attempt.Environment));
+        result["cutRetry"] = attempt.CutRetry;
+        result["members"] = new JsonArray([
+            .. attempt.Members.Select((member, position) => (JsonNode?)SerialMember(member, position)),
+        ]);
+        return result;
+    }
+
+    /// <summary>Upstream's <c>serializeSerialGroup</c>. The group's source is its file, at line 1, column 1.</summary>
+    public static JsonObject SerialGroup(ReportSerialGroup group, string resultsRoot)
+    {
+        var file = RelativePath(group.File);
+        var wire = Compose(
+            (
+                "id",
+                Sha256Pattern().IsMatch(group.Id)
+                    ? group.Id
+                    : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(group.Id)))
+            ),
+            ("serialId", group.SerialId),
+            ("declarationIndex", Math.Max(0, group.DeclarationIndex)),
+            ("file", file),
+            ("source", Source(new SourceLocation(file, 1, 1))),
+            (
+                "titlePath",
+                Strings(
+                    group.TitlePath.Count == 0
+                        ? ["(untitled)"]
+                        : group.TitlePath.Select(part => part.Length == 0 ? "(untitled)" : part),
+                    int.MaxValue
+                )
+            ),
+            ("targetId", group.TargetId),
+            ("platform", group.Platform),
+            ("agent", group.Agent),
+            ("repeat", Math.Max(0, group.Repeat)),
+            ("memberTestIds", Strings(group.MemberTestIds, int.MaxValue)),
+            ("status", ResultStatusName(group.Status))
+        );
+        if (group.Status == ResultStatus.Skipped)
+        {
+            wire["skip"] = Skip(group.Skip ?? new ReportSkip("explicit", "skipped"));
+        }
+
+        wire["attempts"] = new JsonArray([
+            .. group.Attempts.Select((attempt, index) => (JsonNode?)SerialAttempt(attempt, index, resultsRoot)),
+        ]);
+        return wire;
     }
 
     /// <summary>Upstream's <c>serializeResult</c>. <paramref name="platform"/> is the platform of the result's target when the result names none.</summary>
@@ -675,8 +790,11 @@ internal static partial class ReportWire
             wire["expectedFailure"] = Compose(("reason", Clip(mark.Reason, 8192)));
         }
 
+        Put(wire, "serialGroupId", result.SerialGroupId);
         wire["attempts"] = new JsonArray([
-            .. result.Attempts.Select((attempt, index) => (JsonNode?)Attempt(attempt, index, resultsRoot)),
+            .. (result.SerialGroupId is null ? result.Attempts : []).Select(
+                (attempt, index) => (JsonNode?)Attempt(attempt, index, resultsRoot)
+            ),
         ]);
         return wire;
     }
@@ -779,17 +897,19 @@ internal static partial class ReportWire
                 result => result.Id,
                 result => (JsonNode)Result(result, result.Platform.Length > 0 ? result.Platform : "web", resultsRoot),
                 StringComparer.Ordinal
-            )
+            ),
+            serialGroups: [.. document.Run.SerialGroups.Select(group => (JsonNode)SerialGroup(group, resultsRoot))]
         );
 
     /// <summary>
     /// The document as the schema spells it. <paramref name="results"/> holds the wire form of each result by id, already redacted, so a
-    /// run of many tests does not serialize every result again after each attempt.
+    /// run of many tests does not serialize every result again after each attempt. <paramref name="serialGroups"/> holds the wire form of each serial group, in report order.
     /// </summary>
     public static JsonObject Document(
         Report1Document document,
         IReadOnlyDictionary<string, JsonNode> results,
-        string? runnerName = null
+        string? runnerName = null,
+        IReadOnlyList<JsonNode>? serialGroups = null
     )
     {
         var run = document.Run;
@@ -841,10 +961,10 @@ internal static partial class ReportWire
             )
         );
         wire["targets"] = new JsonArray([.. run.Targets.Select(target => (JsonNode?)Target(target))]);
-        wire["serialGroups"] = new JsonArray();
+        wire["serialGroups"] = new JsonArray([.. (serialGroups ?? []).Select(group => group.DeepClone())]);
         wire["results"] = new JsonArray([.. run.Results.Select(result => results[result.Id].DeepClone())]);
         wire["errors"] = new JsonArray([.. run.Errors.Select(error => (JsonNode?)Error(error))]);
-        var summary = run.Summary ?? BuildReport.ComputeSummary(run.Results);
+        var summary = run.Summary ?? BuildReport.ComputeSummary(run.Results, run.SerialGroups);
         wire["summary"] = Compose(
             ("discovered", summary.Discovered),
             ("selected", summary.Selected),
@@ -863,7 +983,7 @@ internal static partial class ReportWire
             ("maxEventsPerStep", limits.MaxEventsPerStep),
             ("maxModelTokensPerCall", limits.MaxModelTokensPerCall)
         );
-        var usage = run.Usage ?? BuildReport.ComputeUsage(run.Results, summary.Discovered);
+        var usage = run.Usage ?? BuildReport.ComputeUsage(run.Results, summary.Discovered, run.SerialGroups);
         wire["usage"] = Compose(
             ("discoveredResults", usage.DiscoveredResults),
             ("maxAgentContextBytes", usage.MaxAgentContextBytes),

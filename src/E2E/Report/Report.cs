@@ -7,7 +7,7 @@ namespace E2E.Reports;
 /// <summary>
 /// The report-1 document, the shape <see cref="E2ESession.Report"/> returns and <c>report.json</c> holds (upstream's <c>Report</c>, an alias of
 /// <c>Report1Document</c>, <c>report/build.ts</c>). A report is a record of what happened. Changing it changes nothing, and a caller that
-/// wants the document as JSON reads <c>report.json</c>. The port has no serial groups, so the document has none (its <c>serialGroups</c> is always empty, and so is a carried block's).
+/// wants the document as JSON reads <c>report.json</c>.
 /// </summary>
 public sealed record Report
 {
@@ -49,6 +49,9 @@ public sealed record ReportRun
 
     public IReadOnlyList<ReportTarget> Targets { get; init; } = [];
 
+    /// <summary>The serial groups the run ran, with the attempts of their members (upstream's <c>run.serialGroups</c>), in report order.</summary>
+    public IReadOnlyList<ReportSerialGroup> SerialGroups { get; init; } = [];
+
     public IReadOnlyList<ReportResult> Results { get; init; } = [];
 
     /// <summary>The errors of the run itself, such as a report that could not be written.</summary>
@@ -75,13 +78,16 @@ public sealed record ReportRun
 
 /// <summary>
 /// What earlier runs left unresolved that a <c>--last-failed</c> rerun did not run again (upstream's <c>run.carried</c>): their results as
-/// they reported them, and the suite hook failures whose scope still holds one of them. The next <c>--last-failed</c> selects these tests too.
-/// Not part of the run's status, exit code, or summary. The port has no serial groups, so the block's <c>serialGroups</c> is always empty and not modelled.
+/// they reported them, the serial groups their members' attempts live on, and the suite hook failures whose scope still holds one of them. The next <c>--last-failed</c> selects these tests too.
+/// Not part of the run's status, exit code, or summary.
 /// </summary>
 public sealed record ReportCarried
 {
     /// <summary>The results as the run that last ran them reported them; at least one.</summary>
     public IReadOnlyList<ReportResult> Results { get; init; } = [];
+
+    /// <summary>The serial groups the carried results' member attempts live on.</summary>
+    public IReadOnlyList<ReportSerialGroup> SerialGroups { get; init; } = [];
 
     /// <summary>The suite hook failures whose scope still holds a carried result.</summary>
     public IReadOnlyList<ReportError> Errors { get; init; } = [];
@@ -318,7 +324,118 @@ public sealed record ReportResult
     /// <summary>Why the test was expected to fail, when its last attempt was marked <c>test.fail</c>; the attempt holds the failure. Null in older reports.</summary>
     public ExpectedFailureRecord? ExpectedFailure { get; init; }
 
+    /// <summary>The id of the serial group the test is a member of (<see cref="ReportSerialGroup.Id"/>); its attempts live on that group's attempts, and <see cref="Attempts"/> is empty. Null for any other test.</summary>
+    public string? SerialGroupId { get; init; }
+
     public IReadOnlyList<ReportAttempt> Attempts { get; init; } = [];
+}
+
+/// <summary>One member of a serial group in one attempt of the group (upstream's <c>ReportSerialMember</c>).</summary>
+public sealed record ReportSerialMember
+{
+    public string Id { get; init; } = "";
+
+    /// <summary>The order of the member in the group, from 0.</summary>
+    public int Index { get; init; }
+
+    /// <summary>The id of the member's test (<see cref="ReportResult.TestId"/>).</summary>
+    public string TestId { get; init; } = "";
+
+    public AttemptStatus Status { get; init; }
+
+    public DateTimeOffset StartedAt { get; init; }
+
+    public long DurationMs { get; init; }
+
+    /// <summary>The steps the member ran; a member skipped at selection has none.</summary>
+    public IReadOnlyList<ReportStep> Steps { get; init; } = [];
+
+    /// <summary>What the app logged during the member, as on an attempt. Null when it logged nothing.</summary>
+    public IReadOnlyList<AppLogRecord>? AppLog { get; init; }
+
+    public ReportError? Error { get; init; }
+
+    /// <summary>What the runner saw when the member's failure landed.</summary>
+    public FailureEvidence? Failure { get; init; }
+
+    public SkipInfo? Skip { get; init; }
+
+    public IReadOnlyList<ReportError> SecondaryErrors { get; init; } = [];
+
+    /// <summary>
+    /// Whether the member's record is a run of its body: every record but a skip the runner wrote for a member it never started. A member that
+    /// skipped itself started its body (upstream's <c>memberRan</c>).
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Ran => Status != AttemptStatus.Skipped || Skip?.Cause is SkipCause.Explicit or SkipCause.Fixme;
+}
+
+/// <summary>One attempt of a serial group, with the attempt of each member in it (upstream's <c>ReportSerialAttempt</c>).</summary>
+public sealed record ReportSerialAttempt
+{
+    /// <summary>A UUID version 7.</summary>
+    public string Id { get; init; } = "";
+
+    /// <summary>Zero-based.</summary>
+    public int Index { get; init; }
+
+    public AttemptStatus Status { get; init; }
+
+    /// <summary>The retry was interrupted, or it never reached its members, so the member records are not the verdict. False in older reports.</summary>
+    public bool CutRetry { get; init; }
+
+    public DateTimeOffset StartedAt { get; init; }
+
+    public long DurationMs { get; init; }
+
+    public IReadOnlyList<ReportSerialMember> Members { get; init; } = [];
+
+    public IReadOnlyList<ArtifactRecord> Artifacts { get; init; } = [];
+
+    public ReportError? Error { get; init; }
+
+    public IReadOnlyList<ReportError> SecondaryErrors { get; init; } = [];
+
+    public AttemptCleanup Cleanup { get; init; }
+
+    /// <summary>What the engine said the attempt ran on. Null when it said nothing.</summary>
+    public IReadOnlyDictionary<string, string>? Environment { get; init; }
+}
+
+/// <summary>A serial group over all its attempts (upstream's <c>ReportSerialGroup</c>).</summary>
+public sealed record ReportSerialGroup
+{
+    public string Id { get; init; } = "";
+
+    /// <summary>The id the group keeps over its targets, agents, and repeats.</summary>
+    public string SerialId { get; init; } = "";
+
+    public int DeclarationIndex { get; init; }
+
+    public string File { get; init; } = "";
+
+    public ReportSource Source { get; init; } = new();
+
+    public IReadOnlyList<string> TitlePath { get; init; } = [];
+
+    public string TargetId { get; init; } = "";
+
+    public string Platform { get; init; } = "";
+
+    /// <summary>The configured agent this variant of the group ran as. Null in older reports.</summary>
+    public string? Agent { get; init; }
+
+    /// <summary>Which run of the group this is under repeated runs: 0 for the first. Null in older reports.</summary>
+    public int? Repeat { get; init; }
+
+    public IReadOnlyList<string> MemberTestIds { get; init; } = [];
+
+    public ResultStatus Status { get; init; }
+
+    /// <summary>Why the whole group skipped; present only when <see cref="Status"/> is <see cref="ResultStatus.Skipped"/>.</summary>
+    public SkipInfo? Skip { get; init; }
+
+    public IReadOnlyList<ReportSerialAttempt> Attempts { get; init; } = [];
 }
 
 /// <summary>

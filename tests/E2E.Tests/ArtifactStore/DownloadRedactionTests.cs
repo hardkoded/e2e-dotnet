@@ -72,6 +72,90 @@ public sealed class DownloadRedactionTests : ArtifactStoreHarness
     }
 
     [Fact]
+    public async Task Rewrites_a_provider_key_in_a_download_whole_beside_a_secret_of_the_run_or_alone()
+    {
+        const string key = "sk-proj-artifact-4c9e1a7f2b6d8035";
+        IReadOnlyCollection<(string Name, string Value)> keys = [("OPENAI_API_KEY", key)];
+        var withSecret = Redactor.For([("api-key", Secret)], keys);
+        Assert.Equal("<secret:OPENAI_API_KEY>", withSecret.Redact(key));
+        var rewritten = ArtifactPaths.CreateAttemptArtifacts(
+            new AttemptArtifactsOptions
+            {
+                ArtifactsRoot = Root(),
+                Segments = ["web", "test-1", "attempt-0"],
+                AttemptId = "att-1",
+                Ledger = () => withSecret,
+            }
+        );
+        Directory.CreateDirectory(Path.Combine(rewritten.Dir, "downloads"));
+        File.WriteAllText(PathOf(rewritten, "export.txt"), $"secret {Secret}\nkey {key}\n");
+        rewritten.Sink.Register(ArtifactKind.Download, "downloads/export.txt");
+        await rewritten.SettleAsync();
+        Assert.Equal(ArtifactRedaction.Complete, rewritten.Records[0].Redaction);
+        Assert.Equal("secret <secret:api-key>\nkey <secret:OPENAI_API_KEY>\n", ReadText(rewritten, "export.txt"));
+
+        var store = Capturing();
+        var keyOnly = ArtifactPaths.CreateAttemptArtifacts(
+            new AttemptArtifactsOptions
+            {
+                ArtifactsRoot = Root(),
+                Segments = ["web", "test-2", "attempt-0"],
+                AttemptId = "att-2",
+                Ledger = () => Redactor.For([], keys),
+                Store = store,
+            }
+        );
+        Directory.CreateDirectory(Path.Combine(keyOnly.Dir, "downloads"));
+        File.WriteAllText(PathOf(keyOnly, "export.txt"), $"key {key}\n");
+        keyOnly.Sink.Register(ArtifactKind.Download, "downloads/export.txt");
+        await keyOnly.SettleAsync();
+        Assert.Equal("key <secret:OPENAI_API_KEY>\n", ReadText(keyOnly, "export.txt"));
+        Assert.Equal(ArtifactRedaction.Incomplete, keyOnly.Records[0].Redaction);
+        Assert.Equal(ArtifactRedaction.Incomplete, store.Puts[0].Redaction);
+        Assert.Equal("key <secret:OPENAI_API_KEY>\n", Encoding.UTF8.GetString(store.Puts[0].Bytes.Span));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Bounds_download_scans(bool withAppSecret, bool overLimit)
+    {
+        const string key = "sk-proj-large-download-5a31b9b578f0";
+        IReadOnlyCollection<(string Name, string Value)> keys = [("OPENAI_API_KEY", key)];
+        var ledger = Redactor.For(withAppSecret ? [("api-key", Secret)] : [], keys);
+        var artifacts = ArtifactPaths.CreateAttemptArtifacts(
+            new AttemptArtifactsOptions
+            {
+                ArtifactsRoot = Root(),
+                Segments = ["attempt"],
+                AttemptId = "att",
+                Ledger = () => ledger,
+            }
+        );
+        var file = Path.Combine(artifacts.Dir, "export.txt");
+        var body = $"key {key}\nsecret {Secret}\n";
+        var size = 16 * 1024 * 1024 + (overLimit ? 1 : 0);
+        // Upstream grows the file with truncate, which pads with NUL bytes. The port's scan rejects a text holding NUL (a BOM-less
+        // UTF-16 file would otherwise pass as UTF-8), so the file is padded with spaces to the same size.
+        File.WriteAllText(file, body + new string(' ', size - body.Length));
+
+        artifacts.Sink.Register(ArtifactKind.Download, "export.txt");
+        await artifacts.SettleAsync();
+        var text = File.ReadAllText(file, new UTF8Encoding(false));
+        var expected =
+            withAppSecret ? "key <secret:OPENAI_API_KEY>\nsecret <secret:api-key>\n"
+            : overLimit ? body
+            : $"key <secret:OPENAI_API_KEY>\nsecret {Secret}\n";
+        Assert.StartsWith(expected, text, StringComparison.Ordinal);
+        Assert.Equal(
+            withAppSecret ? ArtifactRedaction.Complete : ArtifactRedaction.Incomplete,
+            artifacts.Records[0].Redaction
+        );
+        Assert.Equal(size + expected.Length - body.Length, artifacts.Records[0].Size);
+    }
+
+    [Fact]
     public async Task Labels_a_rewritten_download_complete_and_stores_the_rewritten_bytes()
     {
         var store = Capturing();

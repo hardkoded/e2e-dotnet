@@ -422,7 +422,7 @@ internal static class Presets
             start.ArgumentList.Add(argument);
         }
 
-        AcpSession.WithoutSecrets(start, env);
+        AcpSession.AgentEnvironment(start, env);
         using var process = new Process { StartInfo = start };
         process.Start();
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
