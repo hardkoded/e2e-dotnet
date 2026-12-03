@@ -412,6 +412,16 @@ internal static class Runner
                     exitCodes.AddRange(
                         FailureCodes(await realms.LeaveFinishedAsync(following).ConfigureAwait(false), config)
                     );
+                    // An attempt that failed before its retry's beforeAll did still counts toward the limit.
+                    if (error is not null)
+                    {
+                        failed += 1;
+                        if (options.MaxFailures is { } skipLimit && failed >= skipLimit)
+                        {
+                            interrupt.Cancel();
+                        }
+                    }
+
                     continue;
                 }
 
