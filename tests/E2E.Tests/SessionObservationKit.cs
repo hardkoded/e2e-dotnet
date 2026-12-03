@@ -35,7 +35,8 @@ internal static class SessionObservationKit
             Root = new NodeRef("root", observation.Revision),
             Revision = observation.Revision,
             CapturedAt = "",
-            Location = observation.Location,
+            // A test that gives a route and no location reads as an engine whose location is its route, as the shipped engines report both.
+            Location = observation.Location ?? (observation.Route.Length == 0 ? null : observation.Route),
             Tabs = observation.Tabs,
             Viewport = new ViewportSize { Width = width, Height = height },
             Redaction = new ObservationRedaction(0, observation.MaskedRegionCount ?? 0),
