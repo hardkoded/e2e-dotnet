@@ -429,7 +429,7 @@ internal sealed class ObservationFeed(IEngineSession session, TimeProvider time)
     public AttemptScope? Scope { get; init; }
 
     /// <summary>The step's clock and budgets (upstream's <c>accounting</c>), which a failed capture is checked against. Null for a feed of no step.</summary>
-    public StepAccounting? Accounting { get; init; }
+    public StepAccounting? Accounting { get; set; }
 
     /// <summary>
     /// Upstream's executor-facing <c>observe</c>: the options checked before anything is captured, then one settled look,

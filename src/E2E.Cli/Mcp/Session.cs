@@ -5,6 +5,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using E2E.Cli.SessionTools;
 using E2E.Engine;
 using E2E.Internal;
@@ -605,6 +606,7 @@ internal sealed class SessionHost : IDisposable
             {
                 TestFailure = ran?.Failure,
                 CleanupTimeout = config.CleanupTimeout,
+                ScreenshotsDir = Path.Combine(OutputLayout.Of(config.Output).Results, "mcp", id),
             };
             live.Recorder = !engine.Capabilities.HasFlag(EngineCapabilities.Video)
                 ? null
@@ -1269,6 +1271,41 @@ internal sealed class SessionHost : IDisposable
         public bool SecretFilled { get; private set; }
 
         void ISessionContext.SecretFilled() => SecretFilled = true;
+
+        /// <summary>Where a project tool's kept screenshots go: <c>&lt;results&gt;/mcp/&lt;session&gt;</c>, as upstream's session keeps them.</summary>
+        public string? ScreenshotsDir { get; init; }
+
+        private int _screenshots = -1;
+
+        async Task<string> ISessionContext.AttachScreenshotAsync(
+            ExecutorPixels pixels,
+            string label,
+            CancellationToken token
+        )
+        {
+            var directory =
+                ScreenshotsDir
+                ?? throw new AgentException(
+                    "POLICY_DENIED",
+                    "this tool host cannot attach screenshots",
+                    blocked: true
+                );
+            var name = Regex.Replace(label, "[^A-Za-z0-9_-]+", "-", RegexOptions.None, TimeSpan.FromSeconds(1)) + ".png";
+            var file = Path.Combine(directory, name);
+            var temporary = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            Directory.CreateDirectory(directory);
+            try
+            {
+                await File.WriteAllBytesAsync(temporary, pixels.Data, token).ConfigureAwait(false);
+                File.Move(temporary, file, overwrite: true);
+            }
+            finally
+            {
+                File.Delete(temporary);
+            }
+
+            return Id + ":artifact:" + Interlocked.Increment(ref _screenshots).ToString(CultureInfo.InvariantCulture);
+        }
 
         /// <summary>How long saving a recording at close may take.</summary>
         public TimeSpan CleanupTimeout { get; init; } = E2EDefaults.CleanupTimeout;
