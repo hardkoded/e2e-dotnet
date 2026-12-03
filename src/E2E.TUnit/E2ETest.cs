@@ -79,10 +79,14 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
     /// </summary>
     public void SetTimeout(TimeSpan timeout)
     {
-        var attempt = Attempts.CurrentAttempt()
-            ?? throw new InvalidOperationException(
+        var attempt = Attempts.CurrentAttempt();
+        if (attempt is null && E2E.Internal.TestTimeout.CurrentSuiteHook() is null)
+        {
+            throw new InvalidOperationException(
                 "SetTimeout(timeout) must be called inside a test body or a set-up; to set a test's timeout ahead of time, set the timeout in the configuration"
             );
+        }
+
         E2E.Internal.TestTimeout.SetRunningTestTimeout(attempt, timeout, _bodyDone);
     }
 
@@ -95,10 +99,14 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
     /// </summary>
     public void Slow(bool condition = true, string? reason = null)
     {
-        var attempt = Attempts.CurrentAttempt()
-            ?? throw new InvalidOperationException(
+        var attempt = Attempts.CurrentAttempt();
+        if (attempt is null && E2E.Internal.TestTimeout.CurrentSuiteHook() is null)
+        {
+            throw new InvalidOperationException(
                 "Slow() triples the running test's timeout and must be called inside a test body or a set-up; to give every test in a group more time, call Slow() in a set-up, or set the timeout in the configuration"
             );
+        }
+
         E2E.Internal.TestTimeout.SlowRunningTest(attempt, condition, _bodyDone);
     }
 

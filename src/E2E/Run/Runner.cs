@@ -66,6 +66,8 @@ internal sealed class InMemorySuiteSession(E2ESession session, BuiltInReader bui
     public CancellationTokenSource Enter(CancellationToken interrupt) =>
         CancellationTokenSource.CreateLinkedTokenSource(interrupt, session.TimeoutSignal);
 
+    public void SetBudgetDeadline(Deadline? deadline) => session.SetBudgetDeadline(deadline);
+
     public void Own(string owner) => session.Scope.Steps.Owner = owner;
 
     public Exception? AbandonRunning() => session.Scope.Steps.AbandonRunning();
@@ -877,6 +879,8 @@ internal static class Runner
         {
             await StartSessionAsync(SuiteHooksTitle, 1, null, () => false, cancellationToken).ConfigureAwait(false);
             var session = TakeSession()!;
+            // The hook's own timeout bounds what runs in it, the short attempt's included, and moves with test.setTimeout.
+            _ = session.SetAttemptTimeout(Timeout.InfiniteTimeSpan);
             return new InMemorySuiteSession(session, AttemptBuiltIns(workerTarget, "a suite hook", session));
         }
 

@@ -20,6 +20,9 @@ internal interface ISuiteAttemptSession
     /// <summary>Gives the code the budget of a pass that follows <paramref name="interrupt"/> (upstream's <c>AttemptBudget.enter</c>); cancelling it stops the engine calls the code made.</summary>
     CancellationTokenSource Enter(CancellationToken interrupt);
 
+    /// <summary>Caps the engine calls the code makes at <paramref name="deadline"/>, the hook's, which <c>test.setTimeout</c> moves (upstream's <c>AttemptBudget.shiftDeadline</c>); null for no cap.</summary>
+    void SetBudgetDeadline(Deadline? deadline);
+
     /// <summary>Names who the steps the code starts belong to (upstream's <c>StepRecorder.owner</c>).</summary>
     void Own(string owner);
 
@@ -90,6 +93,8 @@ internal sealed class SuiteAttempt(SuiteAttemptContext context, ISuiteAttemptSes
                 label,
                 timeout,
                 plan.UsesEngine,
+                hook.Kind == "beforeAll" ? "a beforeAll hook" : "an afterAll hook",
+                hook.Kind == "beforeAll",
                 async (builtIns, owns, signal) =>
                 {
                     var bound = FixturePool.BindFixtures(new BindOptions(plan, builtIns, host.WorkerFixtures, signal));
@@ -115,12 +120,15 @@ internal sealed class SuiteAttempt(SuiteAttemptContext context, ISuiteAttemptSes
     /// <summary>
     /// Runs <paramref name="body"/> within <paramref name="timeout"/>, on an attempt when it <paramref name="usesEngine"/> and one can open. When none can, the code
     /// still runs, so an <c>afterAll</c> that needs no device and a worker fixture's teardown are not skipped; reading a built-in that needs an attempt then fails with
-    /// the reason. The steps <paramref name="body"/> starts are <paramref name="label"/>'s unless it says otherwise through <c>owns</c>.
+    /// the reason. The steps <paramref name="body"/> starts are <paramref name="label"/>'s unless it says otherwise through <c>owns</c>. <paramref name="hookName"/> names the
+    /// code to <c>SetTimeout</c>, which moves the timeout, the attempt's budget with it, only when it is <paramref name="settable"/> (upstream's <c>running</c>).
     /// </summary>
     public async Task WithinAsync(
         string label,
         TimeSpan timeout,
         bool usesEngine,
+        string hookName,
+        bool settable,
         Func<BuiltInReader, Action<string>, CancellationToken, Task> body,
         CancellationToken cancellationToken
     )
@@ -137,6 +145,21 @@ internal sealed class SuiteAttempt(SuiteAttemptContext context, ISuiteAttemptSes
         using var hookAbort = attempt?.Enter(host.InterruptSignal) ?? new CancellationTokenSource();
         // The caller's cancellation stops the code too: setup of the next fixture, and the hook.
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, hookAbort.Token);
+        // The hook's timeout, which test.setTimeout moves, for the engine calls the code makes as for the code (upstream's AttemptTimeout over the hook's budget).
+        using var timedOut = new CancellationTokenSource();
+        var attemptTimeout = new AttemptTimeout(timedOut, timeout, TimeProvider.System, (_, deadline) =>
+            attempt?.SetBudgetDeadline(deadline)
+        );
+        if (timeout > TimeSpan.Zero && timeout != System.Threading.Timeout.InfiniteTimeSpan)
+        {
+            timedOut.CancelAfter(timeout);
+            attempt?.SetBudgetDeadline(new Deadline(timeout, TimeProvider.System));
+        }
+
+        var running = new RunningSuiteHook(
+            hookName,
+            settable ? update => attemptTimeout.Set(update) ? TimeoutChange.Set : TimeoutChange.Ended : null
+        );
         var leave = host.WorkerFixtures.Enter(builtIns);
         Exception? failure = null;
         Exception? notAwaited = null;
@@ -146,14 +169,26 @@ internal sealed class SuiteAttempt(SuiteAttemptContext context, ISuiteAttemptSes
             Owns($"the {label}");
             try
             {
-                await RealmManager
-                    .RunHookAsync(label, () => body(builtIns, Owns, linked.Token), timeout, () => hookAbort.Cancel())
+                await TestTimeout
+                    .InSuiteHookAsync(running, () =>
+                        RealmManager.RunHookAsync(
+                            label,
+                            () => body(builtIns, Owns, linked.Token),
+                            timedOut.Token,
+                            () => hookAbort.Cancel()
+                        )
+                    )
                     .ConfigureAwait(false);
             }
             catch (Exception ex)
                 when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 failure = ex;
+            }
+            finally
+            {
+                // The race settled: code the hook left running cannot move its timeout any more.
+                attemptTimeout.End();
             }
 
             // A step the code started and did not await is failed at its call and cancelled, as after a test body: left alone it would fail once this
@@ -295,6 +330,8 @@ internal sealed class SuiteAttempt(SuiteAttemptContext context, ISuiteAttemptSes
                             $"fixture \"{teardown.Name}\" teardown",
                             context.CleanupTimeout,
                             teardown.UsesEngine,
+                            $"a worker fixture \"{teardown.Name}\" teardown",
+                            false,
                             (_, _, _) => teardown.Run(),
                             CancellationToken.None
                         )

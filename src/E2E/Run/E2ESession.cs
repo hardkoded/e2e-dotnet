@@ -1221,6 +1221,26 @@ public sealed class E2ESession : IAsyncDisposable
     }
 
     /// <summary>
+    /// Gives the session no test timeout of its own (<see cref="Timeout.InfiniteTimeSpan"/>), for an attempt whose code a timeout of its own bounds: a suite hook's
+    /// short attempt (upstream's <c>AttemptBudget</c> there is given the hook's deadline by <c>budget.enter</c>). False once the attempt ended.
+    /// </summary>
+    internal bool SetAttemptTimeout(TimeSpan timeout)
+    {
+        lock (_timeoutGate)
+        {
+            return _attemptTimeout?.Set(timeout) ?? false;
+        }
+    }
+
+    /// <summary>The deadline that caps the screen's and the browser's steps now (upstream's <c>AttemptBudget.shiftDeadline</c> and <c>enter</c>, which the port keeps on the session).</summary>
+    internal void SetBudgetDeadline(Deadline? deadline)
+    {
+        _budget.Deadline = deadline;
+        Screen.BudgetDeadline = deadline;
+        Browser.BudgetDeadline = deadline;
+    }
+
+    /// <summary>
     /// Enters the teardown's budget, as upstream's <c>enter('afterEach')</c> does before each teardown: the session's operations run under a
     /// signal that follows <paramref name="interrupt"/> (the run's cancel), not the test timeout, so a body its timeout cut short can still drive
     /// the session. The teardown's deadline is the cleanup timeout, which caps the screen and browser steps that wait on the phase.
