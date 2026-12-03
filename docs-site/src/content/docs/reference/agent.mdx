@@ -1,0 +1,73 @@
+---
+title: Agent behavior details
+description: "How agent instructions, point tools, OnAction and OnBeforeAction hooks, executors, and observation limits behave."
+---
+
+Details moved out of the agent skill. [Caching](/features/caching/) and [Observation limits](/features/agent-budgets/) cover the budgets and the replay cache.
+
+## Instructions and vision
+
+- Agent instructions: one behavior and one goal per test, the wording on
+  screen, real values in `Params`. An `ActAsync` instruction can give
+  several steps toward its goal: name the fields, options, and buttons the
+  test depends on, and the order when it matters. Do not
+  join two behaviors into one test (`"add a todo and mark it done"`). Judge meaning, not phrasing. A judgment reads the text snapshot and where the screen is (its
+  path on the app, or the whole address off it); the address is evidence only
+  for a claim about the URL or route. When the answer is only in
+  pixels (a chart, a canvas, an overlay), pass `Vision = VisionMode.On`, or
+  `VisionMode.Only` for the screenshot alone.
+  With a screenshot the model can aim at a point: `tap_at`, `hover_at`,
+  `drag_at`, `type_at`, `press_at`, and `select_at` take pixels of the latest
+  screenshot, for a target the tree does not list (a shape on a canvas, a pin on
+  a map). A listed control under the point is acted on by id. The agent
+  offers only the verbs the engine's declared action kinds unlock (a device
+  engine has no `select`), and the point tools follow the verb they act
+  through. On an engine
+  with a keyboard (the web engine), `type_at` and `press_at` on a point on
+  nothing listed tap it to focus it and go through the keyboard, and `fill`
+  with no target types into the focused field (`replace` clears it first);
+  `select_at` needs a listed control. On a device engine `dismiss_keyboard`
+  hides the on-screen keyboard when it covers a control. On the web engine
+  `resize_viewport {width, height}` sets the viewport (200 to 4096 CSS pixels per
+  side), so the agent can check a layout at desktop, tablet, and phone widths;
+  take a `screenshot` after it to see the layout. On the web engine a tab the app
+  opens stays in the background: the action's result says so, every screen header
+  names the tab (`tab 1 of 2`) while several are open, and `switch_tab {tab}` and
+  `close_tab {tab}` (numbered from 1 in the order the tabs opened) move between
+  them. Tell the agent to prefer ids . `press` takes `times` (1 to 20) to repeat a key in one call, and
+  five failed calls in a row leave the agent only `complete_step`. Once
+  the step shows pixels, an action that leaves the listing as it was but moves
+  the screenshot is reported as `listed nodes unchanged; the screenshot
+  changed` (a drawn effect, such as a canvas repaint), and the control is
+  blamed (`had no visible effect`) only when the image stood still too.
+
+## Hooks
+
+- `ActOptions.OnAction` runs after each action of an act, once the screen
+  settles, replayed actions included. Use it to observe (log, screenshot),
+  never to drive the app. It is awaited and counts toward `Timeout`. A throw
+  fails the step with `agent.act onAction failed: ...`, and a check inside it
+  never confirms the act. `TapAtActionEvent`, `HoverAtActionEvent`, and
+  `DragAtActionEvent` carry `Point`, or `From` and `To`, in the space of
+  `Screen.TapAtAsync`, replayed too; `ActionEvent.ActionName` is the action as
+  an enum. `ActionEvent.Summary` is the summary the trace
+  stores for the action, so the event, a trace and a replay hand-off notice
+  read the same prose.
+- `ActOptions.OnBeforeAction` runs before each action, replayed ones included,
+  with the same `Index` the action's `OnAction` event gets. Use it to capture
+  the screen an action started on (`App.ScreenshotAsync`). It does not wait
+  for the screen to settle. A throw fails the step before the action runs,
+  with `agent.act onBeforeAction failed: ...`.
+
+## Shaping the agent
+
+- Shape the agent for this app: `context` for the vocabulary the screens
+  use, `system` for how it works, named agents under `agents`. A screen over
+  the agent's `maxObservationBytes` (default 262144) is cut with an
+  `[observation truncated ...]` marker, and a request over `maxInputTokens`
+  (default 64000) fails before the model call of a built-in judgment; a custom `ToolLoop` sends its own requests and is not checked first. A custom `IAgentModel` returns its token counts in `ModelResponse.Usage` (`ModelCallUsage`); the step report marks a step `adapter-upper-bound` when a call returns none. A different brain
+  is an executor: your own tools in a `ToolLoop` (with the built-in actions from `AgentTools.CreateGrammarTools` if you want them), an `IStepExecutor`, or
+  `AcpExecutor.ClaudeCode()`, `AcpExecutor.Codex()`, or `AcpExecutor.Create(command, args)` from the `E2E.Acp` package, which run every agent step and `Explore` on a coding agent over the Agent Client Protocol (the presets need Node and the agent's npm adapter; topic
+  `agent`). Every built-in prompt of a test carries the test's title
+  (`Test: <name>`), judges included (a custom executor reads `context.Attempt.TitlePath`), so name a test for what it covers, not
+  for the verdict you expect.

@@ -1,0 +1,157 @@
+---
+title: Test behavior details
+description: "How locators, waits, scrolling, engine failures, URL patterns, screenshots, recordings, and expected-failure marks behave in a test."
+---
+
+Details moved out of the agent skill. [Assertions](/features/assertions/) and [Debugging a run](/features/debugging/) cover the everyday use.
+
+## Downloads
+
+Text downloads are redacted only when they are UTF-8 without NUL bytes; other files stay as served and `incomplete`; only a scan with an app secret labels a download `complete`, and a provider-key-only scan covers files up to 16 MiB and stays `incomplete`. `Browser.WaitForDownloadAsync` returns one file; `Browser.WaitForDownloadsAsync(trigger, count)` calls the trigger once and returns `count` files in start order, each its own artifact.
+
+## Locators, waits, and callbacks
+
+- Text matches are exact by default. A locator that matches two nodes
+  fails with `LOCATOR_AMBIGUOUS`; narrow it, or add `First()` to an `a.Or(b)`
+  whose branches both match. When a filtered locator
+  matches nothing or too many, the message lists the candidates each filter
+  step left, counted after the failure; the step where the count jumps or
+  drops to 0 is the one to change.
+- On the web, queries are Playwright's, run on the page: a plain query does
+  not enter an iframe (use `Browser.FrameLocator(css)`; the agent's tree leaves out a frame from another site, so reach it with that and pixels), `GetByRole("textbox")`
+  finds a `contenteditable` host only with `role="textbox"` on it (otherwise
+  use `GetByLabel` or `GetByTestId`), and a `Regex` is a JavaScript regular
+  expression tested against the raw text.
+- On the web the observation reads an empty painted rectangle (no children, no text, no role, a background, border, or
+  outline, at least 12 CSS pixels on each side: a canvas node, a drop zone, a swatch) as role `box`. It is for the agent and
+  for `GetByTestId`; `GetByRole` has no `box`.
+- Narrow a locator with `Filter(hasText:, hasNotText:, has:, hasNot:)`; any
+  of the four, at least one. `hasText` and `hasNotText` are case-insensitive
+  substrings (or a `Regex`) over the subtree text. `has` keeps, and `hasNot`
+  drops, a match whose subtree resolves the inner locator. `Filter()` with
+  none is `INVALID_LOCATOR`.
+- Actions wait for readiness and `Expect` retries. Reads such as
+  `TextContentAsync` wait for one match until the action timeout, then answer
+  the current value; `CountAsync` and `IsVisibleAsync` answer from the current
+  screen. Nothing waits for a value to change, so use a matcher when a value
+  has to settle.
+- A callback the test hands the app that no step awaits, a `Browser.RouteAsync`
+  handler or an `OnDialogAsync` handler, fails the next step with its error.
+  When no step follows, the test fails with it at its end, within the cleanup
+  timeout (`E2ESession.SettleAttemptAsync`, run by the `E2ETest` base classes
+  after the body and again after the teardown); a handler still running then
+  fails with `CLEANUP_TIMEOUT`. An engine reports such a failure from
+  `IEngineSession.SettleAttemptAsync`, once.
+
+## Scrolling and swipes
+
+- To reach a node below the fold, `Screen.ScrollUntilVisibleAsync(locator,
+  new ScrollUntilVisibleOptions { Direction, Momentum, Timeout })` scrolls the viewport
+  (`ScrollDirection.Down`, `Momentum.Slow` by default) until the locator resolves
+  visibly. On a device, a node whose centre the soft keyboard covers is hidden, so the
+  scroll goes on past it and `ToBeVisibleAsync` fails on it. The keyboard's own keys and dock, the focused field, and a container with a child still showing stay visible. A tap
+  agent-device refuses because the keyboard or an overlay covers the target fails
+  `ACTION_FAILED` with a message that names the cover. On a locator
+  (`list.ScrollUntilVisibleAsync(row)`) each step swipes that node,
+  so a feed or table that is its own scroll container pages. `Timeout` is its own
+  default of 30 s, not `actionTimeout`, and bounds the whole scroll, each swipe
+  included. `Momentum` is the stride of each step: a longer one must not carry the
+  target past the surface unseen, as a virtualized list does. It fails with
+  `LOCATOR_NOT_FOUND` when the deadline expires first (a swipe it cut short
+  included) and `INVALID_LOCATOR` for a target made by another screen .
+- To reach the end of a page or a list, `Screen.ScrollToAsync(ScrollEdge.Bottom)` scrolls it to an
+  edge (`Top`, `Bottom`, `Left`, `Right`) as far as it goes, and `Locator.ScrollToAsync(edge)` scrolls that node or
+  its nearest ancestor that scrolls along the axis. `ActionOptions.Timeout` bounds the whole scroll. On the web
+  the screen scrolls the page, else the pane under the viewport's center, with the page's own scroll API (no
+  wheel event, `scroll-behavior: smooth` skipped), and follows content that grows at the end. On a device it
+  drags from the middle of the node's box (the screen on `Screen`; locate the list, not a row), up to three drags
+  between reads, until a drag moves nothing; a spinner does not count as movement, and a list with
+  pull-to-refresh refreshes on `Top`. It fails `ACTION_FAILED` (`scrollTo('bottom') did not reach the edge within
+  30000ms (...)`) when the timeout comes first, `INVALID_ARGUMENT` for an unknown edge or a frame's screen
+  (call it on a locator inside the frame), and `UNSUPPORTED_CAPABILITY` on the Windows engine, which does not
+  declare the `scrollTo` action. To reach a row a feed loads, use `ScrollUntilVisibleAsync`.
+- On the web, a swipe is a wheel gesture, as a person scrolls: the viewport swipe wheels by a share of the
+  viewport, and a node swipe moves the pointer over the node and wheels by a share of its box. A node that
+  nothing scrollable holds scrolls nothing. `Expect.Soft(screen)` keeps a screenshot failure like `Expect.Soft(locator)`.
+
+## Engine failures and timeouts
+
+- A `Browser` call, an `App` call, and a device fixture call report an engine failure the same way, and a timeout names the call:
+  `operation timed out in browser.goto <url>`, `... in browser.waitForResponse "foo.css"`, or `... in app.open /orders`. A browser call on
+  an engine that has no browser, including `OnDialogAsync` and the download waits, is a `ConfigurationException`.
+- A locator reports an engine failure in the test's own codes, with the engine's
+  error as `InnerException`: `NOT_ACTIONABLE`, `ACTION_MAY_HAVE_COMMITTED`, and
+  `OPERATION_TIMEOUT` are `ACTION_FAILED` (the timeout reads `operation timed
+  out: <locator>`), a stale node or a missing frame is `LOCATOR_NOT_FOUND`, an ambiguous
+  frame is `LOCATOR_AMBIGUOUS`, and `INVALID_STATE` is `APP_NOT_OPEN`. Match on
+  `ACTION_FAILED`, and read `InnerException` for the engine code. `CANCELLED`
+  and `ENGINE_FAILURE` keep their codes, and `UNSUPPORTED_CAPABILITY` is a
+  `ConfigurationException`. A caller's cancel on a web session is an
+  `EngineException` `CANCELLED`; on a persistent session (`cdpEndpoint`) it stays
+  an `OperationCanceledException`, because it waits on a reconnect that the cancel
+  also ends. Catch both. A `locator.WaitForAsync` that runs out fails with
+  `LOCATOR_NOT_FOUND` (`locator did not become <state>: <locator>`), not `TIMEOUT`, and a pass verifies the
+  acts before it. A stale node found by an action is looked up again
+  within the action timeout before the action fails.
+- A read or navigation that times out fails with `OPERATION_TIMEOUT` and is not
+  retried, even when the call log mentions a detached element or a navigation
+  race. On a device, an input (tap, fill, key, swipe, `Back`) the device does not
+  answer within `actionTimeout` fails with `ACTION_MAY_HAVE_COMMITTED` and is
+  never repeated; one the timeout ran out before is not sent and fails with
+  `OPERATION_TIMEOUT`; a long press that holds at least as long as the time left
+  is refused with `NOT_ACTIONABLE`. A locate, an observation, or a screenshot
+  on a device (a locator, `Expect`, `ToHaveScreenshotAsync`, `Screen.TreeAsync`)
+  runs within the timeout of the call that takes it, and its snapshot and its
+  capture or viewport probe share that one operation budget (a call with no
+  timeout gets `actionTimeout`). A device that stops answering fails the step
+  with `ACTION_FAILED` (`InnerException` `OPERATION_TIMEOUT`) instead of holding
+  it until the test timeout. `WaitForAsync`, `Expect`, and `ToHaveScreenshotAsync` give their
+  last read extra time, up to their slowest read so far and within the test
+  timeout, so a screen that shows up during it still passes. An engine session
+  takes the screen's pixels with the tree through
+  `ObserveAsync(new ObserveOptions { Pixels = true, Comparable = ... }, timeout, ct)`
+  (`Observation.Pixels`, secure fields covered); the screenshot shares the
+  observation's budget, and a device that stops answering fails the call with
+  `OPERATION_TIMEOUT`. Any other failure of the screenshot leaves the
+  observation with the tree alone.
+
+## URL patterns, screenshots, and recordings
+
+- URL patterns (`Browser.WaitForURLAsync`, `RouteAsync`, `UnrouteAsync`, `WaitForResponseAsync`, `WaitForRequestAsync`) use
+  Playwright's URL glob grammar: `*` within one path segment, `**` across `/`, `{a,b}` for either, `\` to escape. `?` is a literal,
+  so a query string reads as written, and a string with no wildcard matches that URL exactly. A relative glob resolves against
+  `app.url`, and a glob matches a character the browser percent-encodes (non-ASCII text, a space, `"`, `<`, `>`, `` ` ``, `^`, `'`,
+  and an escaped `\{` or `\}`) written as itself. A nested or unbalanced `{` is `INVALID_ARGUMENT`. `Expect.That(Browser).ToHaveURLAsync`
+  compares a string exactly and reads no glob.
+- End every test that runs an agent goal with a verifying check: a locator
+  matcher (`Expect.That(locator)`, which reads at 0, 20, and 50 ms, then every
+  100 ms from its start), an engine matcher
+  (`Expect.That(Browser).ToHaveURLAsync`), or `Agent.AssertAsync`. A passing
+  one confirms every `ActAsync` before it, so they can be recorded and
+  replayed without model calls, and so do `locator.WaitForAsync`,
+  `Browser.WaitForURLAsync`, and `Agent.WaitForAsync`. Reads,
+  `Expect.Poll`, and plain-value checks confirm nothing (topic `agent`,
+  "The replay cache").
+- `App.ScreenshotAsync(label)` keeps a redacted evidence screenshot under the
+  attempt's `screenshots/` and returns the absolute path of the file it wrote.
+  It masks secure fields only, after a `Secret` fill too . The screenshots a model sees (`Vision`, the agent's looks,
+  `e2e mcp`, `e2e explore`) work the same way: a generic secret filled into a
+  plain input, or a value the app shows outside a secure field (a
+  show-password toggle, a toast), is in the image and reaches your model
+  provider, so use test credentials. With `Connect` and `ReconnectEndpoint` the engine registers
+  its selector engines in the browser's default context on every connect and
+  reconnect, so the mask also covers secure fields inside closed shadow roots.
+- Inert content: the agent doesn't see an element with the `inert` attribute and everything under it, nor everything outside a modal `<dialog>` opened with `showModal()` or a `show-modal` command (with several open, only the one shown last stays; when e2e can't tell which one that is, it leaves out nothing). Locators still find inert content, and `ToBeVisibleAsync` still passes.
+- The `e2e mcp` `screenshot` tool takes an optional `path`: a `.png` inside the
+  project, relative to its root. It saves the same masked capture there and
+  returns the absolute path. A path outside the project, a hidden file, or one
+  under a hidden directory is `POLICY_DENIED`. When the engine records video, `start_recording {name?}` and `stop_recording` record the app for a person to watch and save the files under `.e2e/videos/<session>/`.
+- `App.StartRecordingAsync(new RecordingOptions { Name })` and
+  `App.StopRecordingAsync()` record one span, such as a transition, and return
+  the videos (`RecordedVideoFile.Path` or `RecordedVideoLink.Url`). They fail
+  with `UNSUPPORTED_CAPABILITY` while the test's `video` records, so leave
+  `video` off for that test.
+
+## Expected failures, `Fixme`, `SetTimeout`, and `Step`
+
+your shell's. `open_session {test}` opens with how the test ended: `HOOK_FAILED in beforeAll` (no steps, no screen) when a `[OneTimeSetUp]` failed, `TEST_TIMEOUT` when it ran out of time, the error of a task it left faulted and unobserved (`UNHANDLED_REJECTION` at `close_session` when that task faults after the body), and `Also failed:` lines for later failures (the `mcp` topic has the detail). A test marked as expected to fail with NUnit's property `E2E.Fail` (`[Property("E2E.Fail", "reason")]`, or set in the body) reads `failed as expected` with `Expected to fail: <reason>` when its body fails, and `UNEXPECTED_PASS` when it passes; `dotnet test` follows the mark too: a covered failure passes the test and a pass fails it with `UNEXPECTED_PASS`, with `expectedFailure` in `report.json`. The property on a fixture class marks every test in it (`[DescribeFail]` is upstream's `describe.fail`, the property with a reason its `fail` option on `describe`; the innermost reason wins, and a `[Serial]` fixture cannot be marked: `COLLECTION_ERROR`). A test can also mark itself with `Fail(condition, reason)` on `E2ETest` (upstream's `test.fail(condition, reason)`) in its body or a `[SetUp]`: the body runs on, a false condition marks nothing, a blank reason becomes `expected to fail`, and a call from a `[TearDown]`, an `[E2ESetup]` test, or a `[Serial]` member fails with `INVALID_ARGUMENT`. `Fixme(condition, reason)` on `E2ETest` (upstream's `test.fixme(condition, reason)`) skips the running test from its body or a `[SetUp]`, ending the method like `Assert.Ignore`: the report's skip has the cause `fixme` and the reason `fixme`, or `fixme: <reason>` for a reason that is not blank; a false condition skips nothing; a failure (a throwing `[TearDown]`, say) outranks the skip, and the attempt keeps the skip beside the failed status (cause `fixme` for `Fixme`, `explicit` for `Assert.Ignore`, whose reason NUnit lists beside the failure); a call from an `[E2ESetup]` test throws `INVALID_ARGUMENT`, and one outside a test throws `InvalidOperationException` where upstream collects a `COLLECTION_ERROR`. The xUnit v3 and TUnit `E2ETest` have `Fixme(condition, reason)` too, ending the test with their own skip. `SetTimeout(TimeSpan)` on `E2ETest` (upstream's `test.setTimeout`) changes the running test's timeout from its body or a `[SetUp]`, counted from the start of the attempt like the configured `timeout`; see the framework's `writing-tests-*` reference. `Step(title, body)` on `E2ETest` (upstream's `test.step`) runs `body` as one named step and returns what it returns: reports nest the calls made inside it under the title (`report.json` has a step of kind `step` with the api `test.step`, and each step inside it carries its index as `parent`); see the same reference.

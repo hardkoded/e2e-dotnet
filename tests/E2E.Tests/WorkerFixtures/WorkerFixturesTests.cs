@@ -377,32 +377,46 @@ public sealed class WorkerFixturesTests
         var (engine, fixtures) = WorkerEngine();
         var keeper = Fixture(
             "keeper",
-            async (fixtureValues, use) =>
+            async (values, use) =>
             {
-                var gadget = fixtureValues["gadget"];
-                log.Add("setup:keeper:" + await Poke(gadget, "keeper-setup"));
+                log.Add($"setup:keeper:{await Poke(values["gadget"], "keeper-setup")}");
                 await use("kept");
-                log.Add("teardown:keeper:" + await Poke(gadget, "keeper-teardown"));
+                log.Add($"teardown:keeper:{await Poke(values["gadget"], "keeper-teardown")}");
             },
             new FixtureOptions(Scope: FixtureScope.Worker, Uses: ["gadget"])
         );
-        SuiteHook Hook(string kind, string[] names, Func<FixtureValues, Task<string>> line) =>
-            new()
-            {
-                Kind = kind,
-                Names = names,
-                Fixtures = [keeper],
-                Fn = async fixtureValues => log.Add(await line(fixtureValues)),
-            };
         var scope = new InMemoryScope(
             [
-                Hook("beforeAll", ["gadget", "app", "screen", "keeper"], async f =>
-                    $"beforeAll:{await Poke(f["gadget"], "beforeAll")}:{f["keeper"]}:{(f["app"] is null ? "undefined" : "function")}:{(f["screen"] is null ? "undefined" : "function")}"
-                ),
+                new SuiteHook
+                {
+                    Kind = "beforeAll",
+                    Names = ["gadget", "app", "screen", "keeper"],
+                    Fixtures = [keeper],
+                    Fn = async values =>
+                        log.Add(
+                            $"beforeAll:{await Poke(values["gadget"], "beforeAll")}:{values["keeper"]}:{(values["app"] is App ? "function" : "undefined")}:{(values["screen"] is Screen ? "function" : "undefined")}"
+                        ),
+                },
             ],
-            [Hook("afterAll", ["gadget"], async f => $"afterAll:{await Poke(f["gadget"], "afterAll")}")],
+            [
+                new SuiteHook
+                {
+                    Kind = "afterAll",
+                    Names = ["gadget"],
+                    Fixtures = [keeper],
+                    Fn = async values => log.Add($"afterAll:{await Poke(values["gadget"], "afterAll")}"),
+                },
+            ],
             "device suite"
         );
+        InMemoryTest Case(string title, string[] names, Func<FixtureValues, Task<string>> line) =>
+            new(title, _ => Task.CompletedTask)
+            {
+                Fixtures = [keeper],
+                Names = names,
+                Scopes = [scope],
+                FixtureBody = async (_, values) => log.Add(await line(values)),
+            };
         var project = RunProject.CreateProject();
         try
         {
@@ -414,19 +428,10 @@ public sealed class WorkerFixturesTests
                     EngineFixtures = fixtures,
                     Tests =
                     [
-                        new("one", async _ => log.Add("body:" + await Poke(engine.Gadget, "one")))
-                        {
-                            Scopes = [scope],
-                            WorkerFixtures = [keeper],
-                        },
-                        new("two", _ => Task.CompletedTask)
-                        {
-                            Scopes = [scope],
-                            WorkerFixtures = [keeper],
-                            Names = ["keeper"],
-                            FixtureBody = async (_, fixtureValues) =>
-                                log.Add("body:" + await Poke(engine.Gadget, "two") + ":" + fixtureValues["keeper"]),
-                        },
+                        Case("one", ["gadget"], async f => $"body:{await Poke(f["gadget"], "one")}"),
+                        Case("two", ["gadget", "keeper"], async f =>
+                            $"body:{await Poke(f["gadget"], "two")}:{f["keeper"]}"
+                        ),
                     ],
                 }
             );
@@ -447,7 +452,8 @@ public sealed class WorkerFixturesTests
                 ],
                 log.Lines
             );
-            // Each pass of suite hooks runs in a short attempt of its own, and the worker fixture's teardown in one more before the engine is disposed.
+            // Five attempts: the beforeAll pass, test one, test two, the afterAll pass, and the worker fixture's teardown (each hook pass and the teardown run in a short attempt of their own), before the engine is disposed.
+            // Upstream's serial group, which runs on the group's attempt, is not ported (#2512), so its attempt is not here.
             Assert.Equal(
                 [
                     "init",
