@@ -1210,6 +1210,9 @@ public sealed class E2ESession : IAsyncDisposable
         }
     }
 
+    /// <summary>The phase the attempt's verdict failed in, when a hook failed it (upstream's <c>failurePhase</c>): <c>afterEach</c>. Null leaves the error without a phase.</summary>
+    internal string? FailurePhase { get; set; }
+
     /// <summary>Records a hook that failed after the body (a failed <c>[TearDown]</c>), which the report tells as an <c>afterEach</c> secondary error beside the body's error.</summary>
     internal void RecordHookFailure(Exception failure) => _hookErrors.Add(failure);
 
@@ -1268,6 +1271,42 @@ public sealed class E2ESession : IAsyncDisposable
         _budget.Deadline = deadline;
         Screen.BudgetDeadline = deadline;
         Browser.BudgetDeadline = deadline;
+    }
+
+    /// <summary>Switches the operations the attempt runs from now on to a budget that follows <paramref name="interrupt"/> (upstream's <c>budget.enter(interrupt)</c>): a suite hook's pass.</summary>
+    internal CancellationTokenSource EnterBudget(CancellationToken interrupt) => _budget.Enter(interrupt);
+
+    /// <summary>
+    /// Enters the budget of one teardown hook (upstream's <c>budget.enter(interrupt, cleanupTimeout)</c> with an <c>AttemptTimeout(budget, cleanupTimeout, steps)</c>,
+    /// <c>run/execute.ts</c>): the steps the hook runs follow a signal of their own, which the cleanup timeout cancels, and are recorded as cut when it does. Disposing
+    /// the result ends the hook's timeout. <paramref name="timedOut"/> is the signal the hook is raced against.
+    /// </summary>
+    internal IDisposable EnterHookBudget(CancellationToken interrupt, out CancellationToken timedOut)
+    {
+        var abort = _budget.Enter(interrupt);
+        var cleanup = _scope.CleanupTimeout;
+        var deadline = Bounded(cleanup) ? new Deadline(cleanup, TimeProvider.System) : null;
+        _budget.Deadline = deadline;
+        Screen.BudgetDeadline = deadline;
+        Browser.BudgetDeadline = deadline;
+        var timeout = new AttemptTimeout(abort, cleanup, TimeProvider.System, (_, _) => { });
+        var timed = _scope.Steps.TimedBy(timeout);
+        if (Bounded(cleanup))
+        {
+            abort.CancelAfter(cleanup);
+        }
+
+        timedOut = abort.Token;
+        return new HookBudget(timeout, timed);
+    }
+
+    private sealed class HookBudget(AttemptTimeout timeout, IDisposable timed) : IDisposable
+    {
+        public void Dispose()
+        {
+            timeout.End();
+            timed.Dispose();
+        }
     }
 
     /// <summary>Whether this session is a hosted one, which runs no e2e test (see <see cref="Host"/>).</summary>
@@ -1932,7 +1971,8 @@ public sealed class E2ESession : IAsyncDisposable
                 _hookErrors,
                 Skip.RuntimeSkipCause(RuntimeSkip?.Cause),
                 RuntimeSkip?.Reason,
-                SecondaryErrorsSnapshot()
+                SecondaryErrorsSnapshot(),
+                FailurePhase
             );
             if (_hostedClose is not null)
             {

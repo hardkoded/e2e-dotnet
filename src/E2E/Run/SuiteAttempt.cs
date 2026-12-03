@@ -20,6 +20,9 @@ internal interface ISuiteAttemptSession
     /// <summary>Gives the code the budget of a pass that follows <paramref name="interrupt"/> (upstream's <c>AttemptBudget.enter</c>); cancelling it stops the engine calls the code made.</summary>
     CancellationTokenSource Enter(CancellationToken interrupt);
 
+    /// <summary>Names what times the hook out, so a step that fails as its deadline arrives is recorded as cut (upstream's <c>StepRecorder.timedBy</c>); disposing the result ends it.</summary>
+    IDisposable TimedBy(IPhaseTimeout timeout);
+
     /// <summary>Caps the engine calls the code makes at <paramref name="deadline"/>, the hook's, which <c>test.setTimeout</c> moves (upstream's <c>AttemptBudget.shiftDeadline</c>); null for no cap.</summary>
     void SetBudgetDeadline(Deadline? deadline);
 
@@ -28,6 +31,12 @@ internal interface ISuiteAttemptSession
 
     /// <summary>Fails the steps the code started and did not await, and returns that failure; null when none was left running (upstream's <c>abandonRunning</c>).</summary>
     Exception? AbandonRunning();
+
+    /// <summary>
+    /// .NET-only: waits for the steps the hook's timeout cut to end, which they do a moment after it fires (<c>StepRecorder.WaitForRunningAsync</c>), so
+    /// <see cref="AbandonRunning"/> does not record them as not awaited.
+    /// </summary>
+    Task WaitForCutAsync();
 
     /// <summary>Completes once what <see cref="AbandonRunning"/> cancelled has settled (upstream's <c>settleAbandoned</c>).</summary>
     Task SettleAbandonedAsync();
@@ -156,6 +165,7 @@ internal sealed class SuiteAttempt(SuiteAttemptContext context, ISuiteAttemptSes
             attempt?.SetBudgetDeadline(new Deadline(timeout, TimeProvider.System));
         }
 
+        using var timed = attempt?.TimedBy(attemptTimeout);
         var running = new RunningSuiteHook(
             hookName,
             settable ? update => attemptTimeout.Set(update) ? TimeoutChange.Set : TimeoutChange.Ended : null
@@ -193,6 +203,11 @@ internal sealed class SuiteAttempt(SuiteAttemptContext context, ISuiteAttemptSes
 
             // A step the code started and did not await is failed at its call and cancelled, as after a test body: left alone it would fail once this
             // attempt closed, as a stray rejection charged to whichever test ran then.
+            if (attempt is not null && timedOut.IsCancellationRequested)
+            {
+                await attempt.WaitForCutAsync().ConfigureAwait(false);
+            }
+
             notAwaited = attempt?.AbandonRunning();
             if (attempt is not null && notAwaited is not null)
             {
