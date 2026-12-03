@@ -123,6 +123,81 @@ public sealed class WorkerFixturesTests
         }
     }
 
+    [Fact]
+    public async Task Partial_Sets_a_worker_fixture_up_again_for_a_file_whose_extend_overrides_a_worker_fixture_it_names_in_either_file_order()
+    {
+        // Declared once, as upstream's support module is: both files import the same definitions.
+        var shared = new Log();
+        var account = Fixture(
+            "account",
+            async (_, use) => await use("customer"),
+            new FixtureOptions(Scope: FixtureScope.Worker)
+        );
+        var client = Fixture(
+            "client",
+            async (fixtures, use) =>
+            {
+                shared.Add("setup:client:" + fixtures["account"]);
+                await use(Obj(("account", fixtures["account"])));
+            },
+            new FixtureOptions(Scope: FixtureScope.Worker, Uses: ["account"])
+        );
+        var admin = Fixture(
+            "account",
+            async (_, use) => await use("admin"),
+            new FixtureOptions(Scope: FixtureScope.Worker, Layer: 1)
+        );
+        IReadOnlyList<FixtureDefinition> customerChain = [account, client];
+        IReadOnlyList<FixtureDefinition> adminChain = [account, client, admin];
+
+        InMemoryTest Case(string title, IReadOnlyList<FixtureDefinition> chain) =>
+            new(title, _ => Task.CompletedTask)
+            {
+                Fixtures = chain,
+                Names = ["account", "client"],
+                FixtureBody = (_, fixtures) =>
+                {
+                    var clientAccount = ((Dictionary<string, object?>)fixtures["client"]!)["account"];
+                    return !Equals(clientAccount, fixtures["account"])
+                        ? throw new InvalidOperationException(
+                            $"account {fixtures["account"]} but client is {clientAccount}"
+                        )
+                        : Task.CompletedTask;
+                },
+            };
+
+        foreach (var customerFirst in new[] { true, false })
+        {
+            shared = new Log();
+            InMemoryTest[] tests = customerFirst
+                ? [Case("customer client", customerChain), Case("admin client", adminChain)]
+                : [Case("admin client", adminChain), Case("customer client", customerChain)];
+            var project = RunProject.CreateProject();
+            try
+            {
+                var outcome = await RunProject.RunExistingAsync(
+                    project,
+                    new RunProjectOptions
+                    {
+                        Engine = new CoreFakeEngine(),
+                        Tests = tests,
+                        Config = """{ "retries": 0 }""",
+                    }
+                );
+                Assert.Equal(
+                    E2E.Reports.ResultStatus.Passed,
+                    RunProject.ResultByTitle(outcome, "customer client").Status
+                );
+                Assert.Equal(E2E.Reports.ResultStatus.Passed, RunProject.ResultByTitle(outcome, "admin client").Status);
+                Assert.Equal(["setup:client:admin", "setup:client:customer"], shared.Lines.Order().ToList());
+            }
+            finally
+            {
+                project.Cleanup();
+            }
+        }
+    }
+
     /// <summary>A fake engine whose state outlives an attempt and which contributes <c>gadget</c> (upstream's <c>createFakeEngine({ fixtures: true, isolation: 'worker' })</c>).</summary>
     private static (CoreFakeEngine Engine, InMemoryEngineFixtures Fixtures) WorkerEngine()
     {
