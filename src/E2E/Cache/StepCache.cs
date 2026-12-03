@@ -1117,7 +1117,22 @@ internal static partial class CacheKeys
     public const string PlaceholderPrefix = "{{param:";
 
     private static string Placeholder(string pointer, string? encoding) =>
-        PlaceholderPrefix + pointer + (encoding is null ? "" : "|" + encoding) + "}}";
+        PlaceholderPrefix + SpellPointer(pointer) + (encoding is null ? "" : "|" + encoding) + "}}";
+
+    /// <summary>
+    /// Upstream's <c>spellPointer</c>: JSON Pointer already escapes a literal tilde, leaving <c>~2</c> and <c>~3</c> free. A pipe is spelled
+    /// <c>~2</c>, and a brace that would begin the closing delimiter (one followed by a brace or the end) is spelled <c>~3</c>. A single
+    /// internal brace stays, so existing unambiguous recordings keep their keys.
+    /// </summary>
+    private static string SpellPointer(string pointer) =>
+        EscapableBracePattern().Replace(pointer.Replace("|", "~2", StringComparison.Ordinal), "~3");
+
+    /// <summary>Upstream's <c>readPointer</c>: decodes <see cref="SpellPointer"/> back to the JSON Pointer.</summary>
+    private static string ReadPointer(string spelled) =>
+        spelled.Replace("~2", "|", StringComparison.Ordinal).Replace("~3", "}", StringComparison.Ordinal);
+
+    [GeneratedRegex(@"\}(?=\}|\z)")]
+    private static partial Regex EscapableBracePattern();
 
     /// <summary>
     /// Upstream's <c>expandText</c>: fills every placeholder in one regex pass from <paramref name="values"/> (pointer to value), in the
@@ -1134,7 +1149,7 @@ internal static partial class CacheKeys
                 // Upstream's parsePlaceholder: the encoding follows the last bar; an unknown one makes the placeholder unusable.
                 var inner = match.Groups[1].Value;
                 var bar = inner.LastIndexOf('|');
-                var pointer = bar == -1 ? inner : inner[..bar];
+                var pointer = ReadPointer(bar == -1 ? inner : inner[..bar]);
                 Func<string, string?>? encode = null;
                 if (bar != -1)
                 {
@@ -1163,7 +1178,7 @@ internal static partial class CacheKeys
         return missing ? null : expanded;
     }
 
-    [GeneratedRegex(@"\{\{param:([^\n\r\u2028\u2029]*?)\}\}")]
+    [GeneratedRegex(@"\{\{param:(.*?)\}\}", RegexOptions.Singleline)]
     private static partial Regex PlaceholderPattern();
 
     /// <summary>

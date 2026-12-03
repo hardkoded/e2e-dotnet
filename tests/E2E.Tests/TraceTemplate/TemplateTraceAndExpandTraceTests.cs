@@ -461,4 +461,18 @@ public sealed class TemplateTraceAndExpandTraceTests
         Assert.Null(replay.Error);
         Assert.Equal(("missed", "invalid-entry"), (replay.Cache?.Mode, replay.Cache?.Reason));
     }
+
+    [Fact]
+    public void Round_trips_a_trace_when_both_x_and_x_pipe_slug_are_marked_and_x_appears_in_slug_form()
+    {
+        var entry = Recording("Beta Original");
+        entry.EndRoute = "/companies/alpha-original";
+        entry.Appeared = [new RecordedTarget { Role = "heading", Name = "Beta Original" }];
+        var recorded = CacheKeys.TemplateTrace(entry, [new("/x|slug", "Beta Original"), new("/x", "Alpha Original")])!;
+        Assert.Equal("/companies/{{param:/x|slug}}", recorded.EndRoute);
+        Assert.Equal("{{param:/x~2slug}}", recorded.Appeared![0].Name);
+        var expanded = CacheKeys.ExpandTrace(recorded, [new("/x|slug", "Gamma Updated"), new("/x", "Delta Updated")]);
+        Assert.Equal("/companies/delta-updated", expanded?.EndRoute);
+        Assert.Equal("Gamma Updated", expanded?.Appeared![0].Name);
+    }
 }
