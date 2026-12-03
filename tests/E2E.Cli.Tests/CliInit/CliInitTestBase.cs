@@ -29,7 +29,7 @@ public abstract class CliInitTestBase : IDisposable
     /// <summary>What init printed so far.</summary>
     protected string Output => _output.ToString();
 
-    public void Dispose()
+    public virtual void Dispose()
     {
         try
         {
