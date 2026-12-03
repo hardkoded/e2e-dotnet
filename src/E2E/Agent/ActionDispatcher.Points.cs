@@ -96,11 +96,10 @@ internal sealed partial class ActionDispatcher
                     async token =>
                     {
                         await _scope
-                            .Session.PerformAtAsync(
+                            .Target.PerformAtAsync(
                                 clamped,
                                 nodeVerb == "tap" ? new PointerAction.Tap() : new PointerAction.Hover(),
-                                _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
-                                token
+                                _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout, token)
                             )
                             .ConfigureAwait(false);
                         await CommitAsync(verb, placed, viewport).ConfigureAwait(false);
@@ -177,11 +176,10 @@ internal sealed partial class ActionDispatcher
                     async token =>
                     {
                         await _scope
-                            .Session.PerformAtAsync(
+                            .Target.PerformAtAsync(
                                 start,
                                 new PointerAction.DragTo(end),
-                                _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
-                                token
+                                _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout, token)
                             )
                             .ConfigureAwait(false);
                         await CommitAsync(placedFrom, placedTo, viewport).ConfigureAwait(false);
@@ -226,7 +224,7 @@ internal sealed partial class ActionDispatcher
             "hoverAt" => "hover",
             _ => "dragTo",
         };
-        return _scope.Session.PointerActionKinds.Contains(kind);
+        return _scope.Target.PointerActions.Contains(kind);
     }
 
     // Upstream's requireLatest: the newest observation, which an action addresses; before the first look there is nothing to address.

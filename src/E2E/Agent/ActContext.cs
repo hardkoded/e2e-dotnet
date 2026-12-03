@@ -107,8 +107,8 @@ internal sealed partial class ActContext : StepExecutorContext
             Verbs = VerbsOf(
                 scope.EngineCapabilities,
                 scope.ActionKinds,
-                scope.Session.PointerActionKinds,
-                scope.Session.CanDismissKeyboard
+                scope.Target.PointerActions,
+                scope.Target.Verbs.Contains("dismissKeyboard")
             ),
             TapModifiers = scope.EngineCapabilities.HasFlag(EngineCapabilities.TapModifiers),
         };

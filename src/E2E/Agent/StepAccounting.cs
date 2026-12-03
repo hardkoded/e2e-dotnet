@@ -101,9 +101,23 @@ internal sealed class StepAccounting(int maxActions, int maxModelCalls, string a
     internal OperationContext Operation(OperationContext context, TimeSpan actionTimeout) =>
         Stamped(Bounded(context, actionTimeout));
 
-    /// <summary>Upstream's <c>actionOperation()</c>: as <see cref="Operation"/>, with the targeted action capped at <see cref="MaxTargetedAction"/>.</summary>
+    /// <summary><see cref="Operation(OperationContext, TimeSpan)"/> carrying the caller's cancellation as upstream's <c>signal</c> (.NET-only: the token is a parameter, not a field of the step).</summary>
+    internal OperationContext Operation(OperationContext context, TimeSpan actionTimeout, CancellationToken signal) =>
+        Operation(context, actionTimeout) with
+        {
+            Signal = signal,
+        };
+
+    /// <summary>Upstream's <c>actionOperation()</c>: as <see cref="Operation(OperationContext, TimeSpan)"/>, with the targeted action capped at <see cref="MaxTargetedAction"/>.</summary>
     internal OperationContext ActionOperation(OperationContext context, TimeSpan actionTimeout) =>
         Stamped(Bounded(context, actionTimeout < MaxTargetedAction ? actionTimeout : MaxTargetedAction));
+
+    /// <summary><see cref="ActionOperation(OperationContext, TimeSpan)"/> carrying the caller's cancellation as upstream's <c>signal</c> (.NET-only).</summary>
+    internal OperationContext ActionOperation(
+        OperationContext context,
+        TimeSpan actionTimeout,
+        CancellationToken signal
+    ) => ActionOperation(context, actionTimeout) with { Signal = signal };
 
     /// <summary>True while a recorded trace replays: its actions are then the test's, not the model's (upstream's <c>replayingTrace</c>).</summary>
     internal bool ReplayingTrace => _replaying;

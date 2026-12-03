@@ -5,6 +5,7 @@
 using E2E.Cache;
 using E2E.Engine;
 using E2E.Internal;
+using E2E.Reports;
 using static E2E.Agent;
 
 namespace E2E;
@@ -170,11 +171,10 @@ public sealed partial class Agent
                         .AuthorizeSecretFillAsync(dispatcher.PolicyHost, scope, secret, found, cancellationToken)
                         .ConfigureAwait(false);
                     await scope
-                        .Session.PerformAsync(
-                            EngineHandleAdapter.Unkey(found),
+                        .Target.PerformAsync(
+                            found.Ref,
                             new LocatorAction.Fill(resolved.Value, true),
-                            budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout),
-                            cancellationToken
+                            budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout, cancellationToken)
                         )
                         .ConfigureAwait(false);
                 })
@@ -204,11 +204,10 @@ public sealed partial class Agent
         )
         {
             await scope
-                .Session.TypeTextAsync(
+                .Target.Keyboard.TypeAsync(
                     value,
                     options?.Replace == true,
-                    budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout),
-                    cancellationToken
+                    budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout, cancellationToken)
                 )
                 .ConfigureAwait(false);
             feed.ArmAfter(new RecordedAction { Kind = "typeText" });
@@ -219,10 +218,9 @@ public sealed partial class Agent
             // Upstream's `keyboard.press` session guard (engine/session.ts).
             Keys.RequireKey(key);
             await scope
-                .Session.PressAsync(
+                .Target.Keyboard.PressAsync(
                     key,
-                    budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout),
-                    cancellationToken
+                    budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout, cancellationToken)
                 )
                 .ConfigureAwait(false);
             feed.ArmAfter(new RecordedAction { Kind = "pressKey" });
@@ -231,9 +229,8 @@ public sealed partial class Agent
         public async Task DismissKeyboardAsync(CancellationToken cancellationToken = default)
         {
             await scope
-                .Session.DismissKeyboardAsync(
-                    budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout),
-                    cancellationToken
+                .Target.Keyboard.DismissAsync(
+                    budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout, cancellationToken)
                 )
                 .ConfigureAwait(false);
             feed.ArmAfter(new RecordedAction { Kind = "dismissKeyboard" });
@@ -296,22 +293,20 @@ public sealed partial class Agent
                 if (list is null)
                 {
                     await scope
-                        .Session.SwipeAsync(
+                        .Target.SwipeAsync(
                             direction,
                             null,
-                            budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout),
-                            cancellationToken
+                            budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout, cancellationToken)
                         )
                         .ConfigureAwait(false);
                 }
                 else
                 {
                     await scope
-                        .Session.PerformAsync(
-                            EngineHandleAdapter.Unkey(Resolve(list)),
+                        .Target.PerformAsync(
+                            Resolve(list).Ref,
                             new LocatorAction.Swipe(direction),
-                            budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout),
-                            cancellationToken
+                            budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout, cancellationToken)
                         )
                         .ConfigureAwait(false);
                 }
@@ -323,10 +318,9 @@ public sealed partial class Agent
         public async Task NavigateAsync(string url, CancellationToken cancellationToken = default)
         {
             await scope
-                .Session.OpenAsync(
+                .Target.App.OpenAsync(
                     Routes.Resolve(scope.BaseUrl, url),
-                    budget.Operation(OperationContext.Agent, scope.ActionTimeout),
-                    cancellationToken
+                    budget.Operation(OperationContext.Agent, scope.ActionTimeout, cancellationToken)
                 )
                 .ConfigureAwait(false);
             feed.ArmAfter(new RecordedAction { Kind = "navigate" });
@@ -335,7 +329,7 @@ public sealed partial class Agent
         public async Task BackAsync(CancellationToken cancellationToken = default)
         {
             await scope
-                .Session.BackAsync(budget.Operation(OperationContext.Agent, scope.ActionTimeout), cancellationToken)
+                .Target.App.BackAsync(budget.Operation(OperationContext.Agent, scope.ActionTimeout, cancellationToken))
                 .ConfigureAwait(false);
             feed.ArmAfter(new RecordedAction { Kind = "back" });
         }
@@ -344,10 +338,9 @@ public sealed partial class Agent
         {
             var viewport = Geometry.RequireViewportSize(size);
             await scope
-                .Session.ResizeAsync(
-                    viewport,
-                    budget.Operation(OperationContext.Agent, scope.ActionTimeout),
-                    cancellationToken
+                .Target.App.ResizeAsync(
+                    new ViewportSize { Width = viewport.Width, Height = viewport.Height },
+                    budget.Operation(OperationContext.Agent, scope.ActionTimeout, cancellationToken)
                 )
                 .ConfigureAwait(false);
             scope.Steps.AttachViewport(new StepViewport(viewport.Width, viewport.Height, 1));
@@ -357,10 +350,9 @@ public sealed partial class Agent
         public async Task SwitchTabAsync(int tab, CancellationToken cancellationToken = default)
         {
             await scope
-                .Session.SwitchTabAsync(
+                .Target.App.SwitchTabAsync(
                     tab - 1,
-                    budget.Operation(OperationContext.Agent, scope.ActionTimeout),
-                    cancellationToken
+                    budget.Operation(OperationContext.Agent, scope.ActionTimeout, cancellationToken)
                 )
                 .ConfigureAwait(false);
             feed.ArmAfter(new RecordedAction { Kind = "switchTab" });
@@ -369,10 +361,9 @@ public sealed partial class Agent
         public async Task CloseTabAsync(int tab, CancellationToken cancellationToken = default)
         {
             await scope
-                .Session.CloseTabAsync(
+                .Target.App.CloseTabAsync(
                     tab - 1,
-                    budget.Operation(OperationContext.Agent, scope.ActionTimeout),
-                    cancellationToken
+                    budget.Operation(OperationContext.Agent, scope.ActionTimeout, cancellationToken)
                 )
                 .ConfigureAwait(false);
             feed.ArmAfter(new RecordedAction { Kind = "closeTab" });
@@ -383,11 +374,10 @@ public sealed partial class Agent
         public async Task<PointTapResult> TapAtAsync(Point point, CancellationToken cancellationToken = default)
         {
             await scope
-                .Session.PerformAtAsync(
+                .Target.PerformAtAsync(
                     point,
                     new PointerAction.Tap(),
-                    budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout),
-                    cancellationToken
+                    budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout, cancellationToken)
                 )
                 .ConfigureAwait(false);
             _tapped = point;
@@ -398,11 +388,10 @@ public sealed partial class Agent
         public async Task<PointTapResult> HoverAtAsync(Point point, CancellationToken cancellationToken = default)
         {
             await scope
-                .Session.PerformAtAsync(
+                .Target.PerformAtAsync(
                     point,
                     new PointerAction.Hover(),
-                    budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout),
-                    cancellationToken
+                    budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout, cancellationToken)
                 )
                 .ConfigureAwait(false);
             _tapped = point;
@@ -417,11 +406,10 @@ public sealed partial class Agent
         )
         {
             await scope
-                .Session.PerformAtAsync(
+                .Target.PerformAtAsync(
                     from,
                     new PointerAction.DragTo(to),
-                    budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout),
-                    cancellationToken
+                    budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout, cancellationToken)
                 )
                 .ConfigureAwait(false);
             _dragged = (from, to);
@@ -451,11 +439,10 @@ public sealed partial class Agent
             }
 
             await scope
-                .Session.PerformAsync(
-                    EngineHandleAdapter.Unkey(Resolve(target)),
+                .Target.PerformAsync(
+                    Resolve(target).Ref,
                     action,
-                    budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout),
-                    cancellationToken
+                    budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout, cancellationToken)
                 )
                 .ConfigureAwait(false);
             feed.ArmAfter(new RecordedAction { Kind = kind, Value = value });
