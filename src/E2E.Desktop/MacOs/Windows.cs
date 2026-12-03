@@ -113,7 +113,13 @@ internal static unsafe class Windows
     {
         // Every window, however many a document app restored: one past a fixed cap would list but never read.
         var counted = app.Count("AXWindows");
-        var count = Math.Max(counted.IsOk ? counted.Value : 256, 1);
+        var count = counted.IsOk ? counted.Value : 256;
+        // An app that runs with no window left: asking for one element of an empty list fails, which is no stall.
+        if (count == 0)
+        {
+            return [];
+        }
+
         var read = app.Elements("AXWindows", count);
         if (read.IsOk)
         {

@@ -341,7 +341,7 @@ public sealed class DesktopSurfacePixelsTests : SurfaceTestBase
     }
 
     [Fact]
-    public async Task Refuses_a_screenshot_outside_an_attempt_and_of_an_app_with_no_window()
+    public async Task Refuses_a_screenshot_outside_an_attempt_and_of_an_app_that_runs_on_with_no_window_naming_no_quit()
     {
         var (surface, _, _) = await Launched(
             new Scenario
@@ -352,6 +352,10 @@ public sealed class DesktopSurfacePixelsTests : SurfaceTestBase
         );
         await Rejects(surface.ScreenshotAsync("outside", Operation()), "INVALID_STATE");
         StartAttempt(surface);
-        await Rejects(surface.ScreenshotAsync("none", Operation()), "INVALID_STATE", "no window");
+        await Rejects(
+            surface.ScreenshotAsync("none", Operation()),
+            "NOT_ACTIONABLE",
+            "runs but has no window to capture"
+        );
     }
 }

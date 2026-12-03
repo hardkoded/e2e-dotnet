@@ -33,10 +33,16 @@ public sealed class TranslateTests
         AssertTranslated(Failed("ACTION_NOT_SUPPORTED", "not_delivered"), "click", true, "UNSUPPORTED_CAPABILITY");
         AssertTranslated(Failed("POLICY_DENIED", "not_delivered"), "press", true, "UNSUPPORTED_CAPABILITY");
         var gone = Assert.IsType<EngineException>(
-            DesktopDriverCalls.Translate(Failed("WINDOW_NOT_FOUND", "not_delivered"), "snapshot", false)
+            DesktopDriverCalls.Translate(Failed("APP_NOT_FOUND", "not_delivered"), "snapshot", false)
         );
         Assert.Equal("INVALID_STATE", gone.Code);
         Assert.Contains("app.open()", gone.Message);
+        // The app runs on: a window that closed is no app to open again.
+        var closed = Assert.IsType<EngineException>(
+            DesktopDriverCalls.Translate(Failed("WINDOW_NOT_FOUND", "not_delivered"), "press", true)
+        );
+        Assert.Equal("NOT_ACTIONABLE", closed.Code);
+        Assert.DoesNotContain("app.open()", closed.Message);
         AssertTranslated(Failed("ACTION_FAILED", "not_delivered"), "click", true, "NOT_ACTIONABLE");
         AssertTranslated(Failed("TIMEOUT", "not_delivered"), "click", true, "NOT_ACTIONABLE");
         AssertTranslated(Failed("TIMEOUT", "not_delivered"), "snapshot", false, "OPERATION_TIMEOUT");
