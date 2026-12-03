@@ -409,7 +409,10 @@ internal static class Runner
                             TitlePath = [test.Title],
                             DeclarationIndex = index,
                             Status = ResultStatus.Skipped,
-                            Skip = new ReportSkip("hook-failed", Redactor.For(config.AllSecrets).Redact(hookSkip.Message)),
+                            Skip = new ReportSkip(
+                                "hook-failed",
+                                Redactor.For(config.AllSecrets).Redact(hookSkip.Message)
+                            ),
                         }
                     );
                     exitCodes.Add(ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(hookSkip).Category));
@@ -441,7 +444,9 @@ internal static class Runner
                                 {
                                     Attempts = attempts,
                                     Status = Enum.Parse<ResultStatus>(
-                                        Retry.RetryVerdict([.. attempts.Select(each => new RetryAttempt(each.Status))]).ToString()
+                                        Retry
+                                            .RetryVerdict([.. attempts.Select(each => new RetryAttempt(each.Status))])
+                                            .ToString()
                                     ),
                                 },
                             ],
@@ -450,20 +455,27 @@ internal static class Runner
                 }
 
                 first ??= report;
-                results.AddRange(report?.Run.Results.Select(each => each with { File = options.Tests.File, DeclarationIndex = index }) ?? []);
+                results.AddRange(
+                    report?.Run.Results.Select(each =>
+                        each with
+                        {
+                            File = options.Tests.File,
+                            DeclarationIndex = index,
+                        }
+                    ) ?? []
+                );
                 if (report is { Run.Results: [var kept] } && attemptNodes.Count > 0)
                 {
                     // The result's node is the last attempt's, with every attempt the test had and the verdict over them.
                     var node = (JsonObject)attemptNodes[^1].DeepClone();
-                    node["attempts"] = new JsonArray(
-                        [
-                            .. attemptNodes.SelectMany(each =>
-                                (each["attempts"] as JsonArray ?? []).Select(attempt => attempt?.DeepClone())
-                            ),
-                        ]
-                    );
+                    node["attempts"] = new JsonArray([
+                        .. attemptNodes.SelectMany(each =>
+                            (each["attempts"] as JsonArray ?? []).Select(attempt => attempt?.DeepClone())
+                        ),
+                    ]);
                     node["status"] = ReportWire.ResultStatusName(kept.Status);
-                    node["file"] = ReportWire.Result(kept with { File = options.Tests.File }, "web", resultsRoot)["file"]
+                    node["file"] = ReportWire
+                        .Result(kept with { File = options.Tests.File }, "web", resultsRoot)["file"]
                         ?.DeepClone();
                     nodes[kept.Id] = node;
                 }
@@ -525,7 +537,11 @@ internal static class Runner
             : E2E.ReportRunStatus.Failed;
         foreach (var result in results.Where(result => !nodes.ContainsKey(result.Id)))
         {
-            nodes[result.Id] = ReportWire.Result(result, result.Platform.Length > 0 ? result.Platform : "web", resultsRoot);
+            nodes[result.Id] = ReportWire.Result(
+                result,
+                result.Platform.Length > 0 ? result.Platform : "web",
+                resultsRoot
+            );
         }
 
         // The document of the whole run, built as the host's is from the results of the attempts (.NET-only: each attempt wrote its own).
@@ -897,7 +913,13 @@ internal static class Runner
         }
 
         /// <summary>Runs the test as attempt <paramref name="attempt"/> and closes its session. What the body throws is the test's error; the session's close failures are the cleanup's.</summary>
-        public async Task<(Report? Report, Report1Document? Document, JsonObject? Node, Exception? Error, IReadOnlyList<Exception> Cleanup)> RunAsync(
+        public async Task<(
+            Report? Report,
+            Report1Document? Document,
+            JsonObject? Node,
+            Exception? Error,
+            IReadOnlyList<Exception> Cleanup
+        )> RunAsync(
             InMemoryTest test,
             int attempt,
             WorkerFixturePool workers,
