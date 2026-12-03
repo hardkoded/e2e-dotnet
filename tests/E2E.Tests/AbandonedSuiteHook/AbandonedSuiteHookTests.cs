@@ -28,16 +28,15 @@ public sealed class AbandonedSuiteHookTests
         var hanging = AfterAll(async fixtures =>
         {
             await release.Task;
+            // Upstream's `.catch(() => undefined)` only keeps the hook from failing; the finished signal is sent either way.
             try
             {
                 await OpenAsync(fixtures["app"], "/late-hook");
             }
-            catch (Exception)
+            finally
             {
-                // Upstream's `.catch(() => undefined)`; what matters is what the engine saw.
+                finished.TrySetResult();
             }
-
-            finished.TrySetResult();
         });
         // A worker-isolation engine, as a device is: its fixtures reach suite hooks, and the next file runs on the same one.
         var engine = new CoreFakeEngine();
