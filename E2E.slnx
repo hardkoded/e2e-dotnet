@@ -5,6 +5,7 @@
     <Project Path="apps/WebBenchmark/WebBenchmark.csproj" />
     <Project Path="apps/WinAppBenchmark.E2ETests/WinAppBenchmark.E2ETests.csproj" />
     <Project Path="apps/DesktopTestbed.E2ETests/DesktopTestbed.E2ETests.csproj" />
+    <Project Path="apps/DesktopTestbed.SwiftUI.E2ETests/DesktopTestbed.SwiftUI.E2ETests.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/AcpSample/AcpSample.csproj" />

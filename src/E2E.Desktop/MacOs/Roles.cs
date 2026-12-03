@@ -72,6 +72,10 @@ internal static class Roles
                 return "treeitem";
             case "AXTableRow":
                 return "row";
+            // A toolbar search field too narrow to show collapses into a button that opens it: AXButton with the field's
+            // subrole, which takes a press and no text. Read as the field, it would be a text box no fill can reach.
+            case "AXSearchField" when axRole == "AXButton":
+                return "button";
             case "AXSecureTextField" or "AXSearchField":
                 return "textfield";
             case "AXCloseButton"

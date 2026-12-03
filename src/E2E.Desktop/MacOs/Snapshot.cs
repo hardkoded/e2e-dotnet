@@ -26,7 +26,7 @@ internal enum Placement
 /// One window's accessibility tree, read into the raw snapshot shape the node projection reads: a node per element, a ref for every
 /// control, and the tree cut where the depth limit, the node budget, or the deadline stops it. Rust's <c>snapshot.rs</c>.
 /// </summary>
-internal static class Snapshot
+internal static partial class Snapshot
 {
     /// <summary>The most nodes one snapshot reads; a window with more is read in part (<c>truncated</c>).</summary>
     private const int MaxNodes = 8_000;
@@ -423,21 +423,6 @@ internal static class Snapshot
     internal static string? ContentName(IEnumerable<string> texts) =>
         Label(string.Join(" ", texts.Select(text => text.Trim()).Where(text => text.Length > 0)));
 
-    /// <summary>The title-bar buttons a window names as its own; null when it names none, so the walk falls back to their subrole.</summary>
-    private static List<Element>? WindowChrome(Element window)
-    {
-        var buttons = new List<Element>();
-        foreach (var name in new[] { "AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXFullScreenButton" })
-        {
-            if (window.ElementAttribute(name) is { } button)
-            {
-                buttons.Add(button);
-            }
-        }
-
-        return buttons.Count == 0 ? null : buttons;
-    }
-
     /// <summary>Reads one window of a process.</summary>
     public static RawSnapshot Take(Request request)
     {
@@ -459,6 +444,7 @@ internal static class Snapshot
             ? new Rect(frame.X, frame.Y, frame.Width, frame.Height)
             : (Rect?)null;
         var title = window.Text("AXTitle");
+        var chrome = WindowChrome(window);
         var walk = new Walk
         {
             Pid = request.Pid,
@@ -469,7 +455,8 @@ internal static class Snapshot
             Deadline = request.Deadline,
             Focused = focused,
             FocusUnknown = focusUnknown,
-            Chrome = WindowChrome(window),
+            TitleBar = chrome is null ? null : TitleBarBand(chrome),
+            Chrome = chrome,
             Complete = !focusUnknown,
         };
 
@@ -544,6 +531,15 @@ internal static class Snapshot
 
         /// <summary>The window's own title-bar buttons, as it names them (<c>AXCloseButton</c>, ...); null when it names none.</summary>
         public List<Element>? Chrome { get; init; }
+
+        /// <summary>The band of the screen, top to bottom, the window's title-bar buttons sit in; null when it names none.</summary>
+        public (double Top, double Bottom)? TitleBar { get; init; }
+
+        /// <summary>
+        /// What macOS draws over the window's title bar as windows of the app's own (<see cref="Windows.DrawnOverTitleBar"/>), read
+        /// only when a menu button sits in the title-bar band: listing every window on screen is not free.
+        /// </summary>
+        private List<Rect>? _drawn;
 
         public bool Complete { get; set; }
 
@@ -791,6 +787,9 @@ internal static class Snapshot
             return (items.Take(MaxChildren).ToList(), items.Count);
         }
 
+        /// <summary>What macOS draws over the title bar, read the first time it is asked for in this snapshot.</summary>
+        private List<Rect> DrawnRects() => _drawn ??= Windows.DrawnOverTitleBar(Pid, Window);
+
         private static Read RootFallback() => new() { Role = "window", AxRole = "AXWindow" };
 
         /// <summary>
@@ -846,9 +845,9 @@ internal static class Snapshot
             // The window's own title-bar buttons are window chrome, never the app's controls: the window names them (`chrome`), so a
             // button of the app's content with the same subrole (a tab's close button) stays. A window that names none falls back to
             // the subrole.
-            var isChrome = Chrome is not null
-                ? Chrome.Contains(element)
-                : Roles.WindowControlName(read.Subrole) is not null;
+            var isChrome =
+                (Chrome is not null ? Chrome.Contains(element) : Roles.WindowControlName(read.Subrole) is not null)
+                || SystemTitleBarControl(level == 2, read.AxRole, read.Bounds, TitleBar, DrawnRects);
             if (!root && isChrome)
             {
                 return null;

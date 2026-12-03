@@ -103,7 +103,7 @@ internal sealed partial class DesktopSurface
         {
             throw new EngineException(
                 "NODE_STALE",
-                $"only a system dialog is over {_appName ?? "the app"}; reading again (activate() on its window from desktop.windows() reads the dialog itself)",
+                $"only a system dialog is over {_appProcess.AppName ?? "the app"}; reading again (activate() on its window from desktop.windows() reads the dialog itself)",
                 retryable: true,
                 Unreadable
             );
@@ -118,7 +118,7 @@ internal sealed partial class DesktopSurface
         UnlessLocked();
         throw new EngineException(
             "NODE_STALE",
-            $"no window of {_appName ?? "the app"} could be read through accessibility, or each closed while it was read",
+            $"no window of {_appProcess.AppName ?? "the app"} could be read through accessibility, or each closed while it was read",
             retryable: true,
             Unreadable
         );
@@ -135,7 +135,7 @@ internal sealed partial class DesktopSurface
         var windows = await OwnWindowsAsync(operation, strict: true).ConfigureAwait(false);
         var target = windowId ?? ActiveChoice(windows);
 
-        if (windows.Count == 0 && _pid is not null)
+        if (windows.Count == 0 && _appProcess.Pid is not null)
         {
             UnlessLocked();
         }
@@ -153,7 +153,7 @@ internal sealed partial class DesktopSurface
         var candidates = target is null ? ByPreference(windows) : [.. windows.Where(window => window.Id == target)];
         var read = new WindowsRead(windows, candidates.Count, []);
         var failures = new List<DriverFailure>();
-        var pid = _pid;
+        var pid = _appProcess.Pid;
         foreach (var window in candidates)
         {
             if (pid is null || window.Accessible == false)
@@ -228,7 +228,7 @@ internal sealed partial class DesktopSurface
 
         throw new EngineException(
             "NODE_STALE",
-            $"the Mac's screen is locked, so no window of {_appName ?? "the app"} can be read through accessibility; reading again",
+            $"the Mac's screen is locked, so no window of {_appProcess.AppName ?? "the app"} can be read through accessibility; reading again",
             retryable: true,
             Unreadable
         );
@@ -237,14 +237,14 @@ internal sealed partial class DesktopSurface
     /// <summary>Throws <c>INVALID_STATE</c> unless the process the engine launched still runs.</summary>
     private async Task RequireRunningAsync()
     {
-        if (_pid is not { } pid || await RunningAsync(pid).ConfigureAwait(false))
+        if (_appProcess.Pid is not { } pid || await _appProcess.RunningAsync(pid).ConfigureAwait(false))
         {
             return;
         }
 
         throw new EngineException(
             "INVALID_STATE",
-            $"{_appName ?? "the app"} quit (process {pid}); open it again with app.open()",
+            $"{_appProcess.AppName ?? "the app"} quit (process {pid}); open it again with app.open()",
             retryable: false,
             Quit
         );
@@ -256,13 +256,13 @@ internal sealed partial class DesktopSurface
     /// </summary>
     private async Task<IReadOnlyList<RawWindow>> OwnWindowsAsync(DesktopOperation operation, bool strict = false)
     {
-        if (_pid is not { } pid)
+        if (_appProcess.Pid is not { } pid)
         {
             return [];
         }
 
         // An id another process took over since the app quit names none of its windows.
-        if (!await RunningAsync(pid).ConfigureAwait(false))
+        if (!await _appProcess.RunningAsync(pid).ConfigureAwait(false))
         {
             if (strict)
             {
@@ -295,7 +295,7 @@ internal sealed partial class DesktopSurface
                 // The process still runs, so the list failed, not the app: no empty screen, which would let a negative assertion pass.
                 throw new EngineException(
                     "NODE_STALE",
-                    $"the windows of {_appName ?? "the app"} could not be listed while it runs; reading again",
+                    $"the windows of {_appProcess.AppName ?? "the app"} could not be listed while it runs; reading again",
                     retryable: true,
                     cause
                 );
@@ -367,7 +367,7 @@ internal sealed partial class DesktopSurface
 
     private Observation SnapshotOf(ProjectedScreen screen)
     {
-        var app = _appName;
+        var app = _appProcess.AppName;
         var location =
             app is null ? screen.Title
             : screen.Title is null ? app
@@ -396,7 +396,7 @@ internal sealed partial class DesktopSurface
 
         // An app the engine has not launched, or closed, has nothing to find, ever: say so rather than let a locator wait
         // out its timeout, or a negative assertion pass on an empty screen. An app that runs with no window still reads empty.
-        if (_pid is null)
+        if (_appProcess.Pid is null)
         {
             throw InvalidState("the app is not running; open it with app.open()");
         }

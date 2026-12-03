@@ -192,7 +192,7 @@ internal sealed partial class DesktopSurface
 
                 // With `physicalInput` the key goes through the real keyboard to the window in front: the control's window comes forward first, so a control in a
                 // window a test made active while another held the keyboard can take focus. The checks below still run before the key.
-                if (Options.PhysicalInput && _pid is { } pid)
+                if (Options.PhysicalInput && _appProcess.Pid is { } pid)
                 {
                     var focusId = RequireDriver().InputId();
                     try
@@ -430,7 +430,7 @@ internal sealed partial class DesktopSurface
         {
             throw NotActionable($"the list has no option \"{label}\"");
         }
-        catch (DriverFailure cause) when (!cause.NotDelivered && DetailIs(cause, "menu", "open"))
+        catch (DriverFailure cause) when (!cause.NotDelivered && AppProcess.DetailIs(cause, "menu", "open"))
         {
             throw new EngineException(
                 "ACTION_MAY_HAVE_COMMITTED",
@@ -598,7 +598,7 @@ internal sealed partial class DesktopSurface
             );
         }
 
-        var pid = _pid ?? throw InvalidState("the app is not running; open it with app.open()");
+        var pid = _appProcess.Pid ?? throw InvalidState("the app is not running; open it with app.open()");
         // Physical input lands on whatever is frontmost at the point: bring the window forward first. Finding the window can wait on the app: a call
         // given up on must not bring it forward later, over what the user or the next step is doing.
         var focusId = RequireDriver().InputId();
@@ -711,7 +711,7 @@ internal sealed partial class DesktopSurface
 
         var operation = context.WithDeadline();
         var screen = await CaptureAsync(operation).ConfigureAwait(false);
-        if (screen is null && _pid is null)
+        if (screen is null && _appProcess.Pid is null)
         {
             throw InvalidState("the app is not running; open it with app.open()");
         }
@@ -829,7 +829,7 @@ internal sealed partial class DesktopSurface
         var window = await OwnWindowAsync(operation).ConfigureAwait(false);
         if (window is null)
         {
-            if (_pid is not { } pid || !await RunningAsync(pid).ConfigureAwait(false))
+            if (_appProcess.Pid is not { } pid || !await _appProcess.RunningAsync(pid).ConfigureAwait(false))
             {
                 throw InvalidState("the app is not running; open it with app.open()");
             }
@@ -838,7 +838,7 @@ internal sealed partial class DesktopSurface
             // none of the windows it hides, so it is no proof of that.
             UnlessLocked();
             throw NotActionable(
-                $"{_appName ?? "the app"} runs but has no window, so no key can reach it; nothing was sent"
+                $"{_appProcess.AppName ?? "the app"} runs but has no window, so no key can reach it; nothing was sent"
             );
         }
 
@@ -861,7 +861,7 @@ internal sealed partial class DesktopSurface
         string? focusedRef
     )
     {
-        var pid = _pid ?? throw InvalidState("the app is not running; open it with app.open()");
+        var pid = _appProcess.Pid ?? throw InvalidState("the app is not running; open it with app.open()");
         var physical = Options.PhysicalInput;
         // As for `TryRefAsync`: a key still unsent once the call is given up is never sent.
         var inputId = RequireDriver().InputId();
@@ -893,7 +893,7 @@ internal sealed partial class DesktopSurface
                 .ConfigureAwait(false);
         }
         catch (DriverFailure cause)
-            when (cause.NotDelivered && DetailIs(cause, "cause", "exact_window_focus_unconfirmed"))
+            when (cause.NotDelivered && AppProcess.DetailIs(cause, "cause", "exact_window_focus_unconfirmed"))
         {
             throw NotActionable(
                 $"{label}: the window is not the app's key window, so a key sent to the app would land in another; nothing was sent"
@@ -915,9 +915,9 @@ internal sealed partial class DesktopSurface
         // `CaptureAsync` already refused an app that quit and a locked screen, so with a launched process, the app runs with no window.
         var screen = await CaptureAsync(operation).ConfigureAwait(false)
             ?? throw (
-                _pid is null
+                _appProcess.Pid is null
                     ? InvalidState("the app has no window to capture; open it with app.open()")
-                    : NotActionable($"{_appName ?? "the app"} runs but has no window to capture")
+                    : NotActionable($"{_appProcess.AppName ?? "the app"} runs but has no window to capture")
             );
         var (pixels, _) = await PixelsForAsync(screen, operation).ConfigureAwait(false);
         var relative = Path.Combine(
@@ -1025,7 +1025,9 @@ internal sealed partial class DesktopSurface
 
         // The capture lands unmasked on disk first: in the worker's private directory, removed below.
         var directory = Directory
-            .CreateDirectory(Path.Combine(_home ?? Path.GetTempPath(), "shot-" + Guid.NewGuid().ToString("N")))
+            .CreateDirectory(
+                Path.Combine(_appProcess.Home ?? Path.GetTempPath(), "shot-" + Guid.NewGuid().ToString("N"))
+            )
             .FullName;
         try
         {
@@ -1144,7 +1146,7 @@ internal sealed partial class DesktopSurface
                 "OPERATION_TIMEOUT",
                 $"{options.Label}: the operation's budget ran out before it was sent",
                 retryable: false,
-                NotSent
+                AppProcess.NotSent
             );
         }
 
