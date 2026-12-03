@@ -370,6 +370,191 @@ public sealed class WorkerFixturesTests
         }
     }
 
+    [Fact]
+    public async Task Partial_Hands_suite_hooks_and_worker_fixtures_the_engines_fixtures_when_its_state_outlives_an_attempt()
+    {
+        var log = new Log();
+        var (engine, fixtures) = WorkerEngine();
+        var keeper = Fixture(
+            "keeper",
+            async (fixtureValues, use) =>
+            {
+                var gadget = fixtureValues["gadget"];
+                log.Add("setup:keeper:" + await Poke(gadget, "keeper-setup"));
+                await use("kept");
+                log.Add("teardown:keeper:" + await Poke(gadget, "keeper-teardown"));
+            },
+            new FixtureOptions(Scope: FixtureScope.Worker, Uses: ["gadget"])
+        );
+        SuiteHook Hook(string kind, string[] names, Func<FixtureValues, Task<string>> line) =>
+            new()
+            {
+                Kind = kind,
+                Names = names,
+                Fixtures = [keeper],
+                Fn = async fixtureValues => log.Add(await line(fixtureValues)),
+            };
+        var scope = new InMemoryScope(
+            [
+                Hook("beforeAll", ["gadget", "app", "screen", "keeper"], async f =>
+                    $"beforeAll:{await Poke(f["gadget"], "beforeAll")}:{f["keeper"]}:{(f["app"] is null ? "undefined" : "function")}:{(f["screen"] is null ? "undefined" : "function")}"
+                ),
+            ],
+            [Hook("afterAll", ["gadget"], async f => $"afterAll:{await Poke(f["gadget"], "afterAll")}")],
+            "device suite"
+        );
+        var project = RunProject.CreateProject();
+        try
+        {
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    Engine = engine,
+                    EngineFixtures = fixtures,
+                    Tests =
+                    [
+                        new("one", async _ => log.Add("body:" + await Poke(engine.Gadget, "one")))
+                        {
+                            Scopes = [scope],
+                            WorkerFixtures = [keeper],
+                        },
+                        new("two", async _ => log.Add("body:" + await Poke(engine.Gadget, "two") + ":kept"))
+                        {
+                            Scopes = [scope],
+                            WorkerFixtures = [keeper],
+                        },
+                    ],
+                }
+            );
+            Assert.Empty(outcome.Report.Run.Errors);
+            foreach (var title in new[] { "one", "two" })
+            {
+                Assert.Equal(E2E.Reports.ResultStatus.Passed, RunProject.ResultByTitle(outcome, title).Status);
+            }
+
+            Assert.Equal(
+                [
+                    "setup:keeper:poked keeper-setup",
+                    "beforeAll:poked beforeAll:kept:function:function",
+                    "body:poked one",
+                    "body:poked two:kept",
+                    "afterAll:poked afterAll",
+                    "teardown:keeper:poked keeper-teardown",
+                ],
+                log.Lines
+            );
+            // Each pass of suite hooks runs in a short attempt of its own, and the worker fixture's teardown in one more before the engine is disposed.
+            Assert.Equal(
+                [
+                    "init",
+                    "startAttempt:0",
+                    "endAttempt:0",
+                    "startAttempt:1",
+                    "endAttempt:1",
+                    "startAttempt:2",
+                    "endAttempt:2",
+                    "startAttempt:3",
+                    "endAttempt:3",
+                    "startAttempt:4",
+                    "endAttempt:4",
+                    "dispose",
+                ],
+                engine.Events
+            );
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
+    [Fact]
+    public async Task Partial_Opens_no_attempt_for_afterAll_or_the_worker_teardown_after_an_interrupt()
+    {
+        var log = new Log();
+        var (engine, fixtures) = WorkerEngine();
+        var keeper = Fixture(
+            "keeper",
+            async (fixtureValues, use) =>
+            {
+                var gadget = fixtureValues["gadget"];
+                await use("kept");
+                log.Add("teardown:keeper");
+                try
+                {
+                    log.Add(await Poke(gadget, "teardown"));
+                }
+                catch (E2EException error)
+                {
+                    log.Add($"teardown:gadget:{error.Code}:{error.Message}");
+                }
+            },
+            new FixtureOptions(Scope: FixtureScope.Worker, Uses: ["gadget"])
+        );
+        var scope = new InMemoryScope(
+            [],
+            [
+                new SuiteHook
+                {
+                    Kind = "afterAll",
+                    Names = ["keeper"],
+                    Fixtures = [keeper],
+                    Fn = fixtureValues =>
+                    {
+                        log.Add($"afterAll:{fixtureValues["keeper"]}");
+                        return Task.CompletedTask;
+                    },
+                },
+            ],
+            "device suite"
+        );
+        var project = RunProject.CreateProject();
+        try
+        {
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    Engine = engine,
+                    EngineFixtures = fixtures,
+                    Config = """{ "retries": 0 }""",
+                    MaxFailures = 1,
+                    Tests = [new("fails", _ =>
+                        {
+                            log.Add("body:kept");
+                            throw new InvalidOperationException("boom");
+                        }) { Scopes = [scope], WorkerFixtures = [keeper] }, new("never runs", _ =>
+                        {
+                            log.Add("unreachable");
+                            return Task.CompletedTask;
+                        }) { Scopes = [scope], WorkerFixtures = [keeper] }],
+                }
+            );
+            Assert.Equal(E2E.Reports.ResultStatus.Failed, RunProject.ResultByTitle(outcome, "fails").Status);
+            Assert.Equal(
+                [
+                    "body:kept",
+                    "afterAll:kept",
+                    "teardown:keeper",
+                    "teardown:gadget:INTERRUPTED:\"gadget\" is not available to the fixture \"keeper\" teardown: the run was interrupted, so no attempt opens for it",
+                ],
+                log.Lines
+            );
+            // The failed test leaves its suite instance, so afterAll runs in a short attempt before the limit stops the run; the teardown, after the stop, opens none.
+            Assert.Equal(
+                ["init", "startAttempt:0", "endAttempt:0", "startAttempt:1", "endAttempt:1", "dispose"],
+                engine.Events
+            );
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
     private static async Task<string> Poke(object? gadget, string what) =>
-        await (Task<string>)((ForwardedBuiltIn)gadget!).Call(nameof(CoreGadget.PokeAsync), what)!;
+        gadget is ForwardedBuiltIn forwarded
+            ? await (Task<string>)forwarded.Call(nameof(CoreGadget.PokeAsync), what)!
+            : await ((CoreGadget)gadget!).PokeAsync(what);
 }

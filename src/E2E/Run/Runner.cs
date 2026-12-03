@@ -95,7 +95,7 @@ internal sealed record InMemoryTests(string File, IReadOnlyList<InMemoryTest> Te
 /// <summary>
 /// What <see cref="Runner.RunAsync"/> runs and how. Upstream's <c>RunOptions</c> (<c>run/runner.ts</c>), with the options the port's run has:
 /// it has no file collection, selection, or scheduling (a failed test runs again while the config's <c>retries</c> allow), so only <c>cwd</c>, <c>rawConfig</c>, <c>tests</c>, <c>env</c>, <c>noCache</c>,
-/// <c>cacheDir</c>, <c>strictCache</c>, and <c>output</c> exist, plus the engine and agents a config file cannot hold.
+/// <c>cacheDir</c>, <c>strictCache</c>, <c>maxFailures</c>, and <c>output</c> exist, plus the engine and agents a config file cannot hold.
 /// </summary>
 internal sealed record RunOptions
 {
@@ -119,6 +119,9 @@ internal sealed record RunOptions
 
     /// <summary>Turns <c>cache.strict</c> on (<c>--strict-cache</c>).</summary>
     public bool StrictCache { get; init; }
+
+    /// <summary>Stops the run once this many tests have failed (upstream's <c>maxFailures</c>): the tests not yet run are skipped with the cause <c>failure-limit</c>, and the worker's fixtures end with no attempt opened for them.</summary>
+    public int? MaxFailures { get; init; }
 
     /// <summary>The results directory for this run (<c>--output</c>), relative to the project root, over the config's <c>output</c>.</summary>
     public string? Output { get; init; }
@@ -232,6 +235,9 @@ internal static class Runner
         var exitCodes = new List<int>();
         var errors = new List<Exception>();
         var prepared = new PreparedEngines();
+        // Cancelled once the failure limit is reached (upstream's interrupt signal): no attempt opens after it, for a hook or a worker fixture's teardown.
+        using var interrupt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var failed = 0;
         var workerTarget = new BuiltInTarget(
             config.Targets.FirstOrDefault()?.Name ?? "default",
             options.Engine?.Platform ?? config.Targets.FirstOrDefault()?.Platform ?? "web",
@@ -274,7 +280,7 @@ internal static class Runner
                     }
                 );
                 exitCodes.Add(ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category));
-            }) { InterruptSignal = cancellationToken, Open = ct => new InMemoryFixture(config, options, options.Tests.File, prepared, SuiteHooks).OpenSuiteAttemptAsync(workerTarget, ct) },
+            }) { InterruptSignal = interrupt.Token, Open = ct => new InMemoryFixture(config, options, options.Tests.File, prepared, SuiteHooks).OpenSuiteAttemptAsync(workerTarget, ct) },
             config.CleanupTimeout
         );
         var realms = new RealmManager(
@@ -294,6 +300,26 @@ internal static class Runner
                 var test = options.Tests.Tests[index];
                 var following = options.Tests.Tests.Skip(index + 1).ToList();
                 cancellationToken.ThrowIfCancellationRequested();
+                if (interrupt.IsCancellationRequested)
+                {
+                    // The limit stopped the run: the test is left out, not run (upstream's `failure-limit` skip).
+                    results.Add(
+                        new E2E.Reports.ReportResult
+                        {
+                            Id = Guid.CreateVersion7().ToString(),
+                            File = options.Tests.File,
+                            TitlePath = [test.Title],
+                            Status = E2E.Reports.ResultStatus.Skipped,
+                            Skip = new E2E.Reports.SkipInfo
+                            {
+                                Cause = E2E.Reports.SkipCause.FailureLimit,
+                                Reason = $"stopped after {options.MaxFailures} failed tests",
+                            },
+                        }
+                    );
+                    continue;
+                }
+
                 // A test that fails is run again while the config allows retries; the last attempt's error is the test's, and every attempt's cleanup failure is the run's.
                 Report? report = null;
                 var attempts = new List<E2E.Reports.ReportAttempt>();
@@ -410,6 +436,11 @@ internal static class Runner
                 if (error is not null)
                 {
                     errors.Add(error);
+                    failed += 1;
+                    if (options.MaxFailures is { } limit && failed >= limit)
+                    {
+                        interrupt.Cancel();
+                    }
                 }
 
                 exitCodes.Add(
