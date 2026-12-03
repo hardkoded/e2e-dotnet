@@ -32,7 +32,7 @@ public static class EngineHandleAdapter
     /// <paramref name="engine"/>. The handle declares no <c>StartAttempt</c>, <c>SettleAttempt</c>, or <c>EndAttempt</c>: the caller owns the
     /// session's start and its disposal. .NET-only until #2341 makes the engines handles that start their own attempts.
     /// </summary>
-    public static EngineHandle ToHandle(IEngine engine, IEngineSession started)
+    internal static EngineHandle ToHandle(IEngine engine, IEngineSession started)
     {
         ArgumentNullException.ThrowIfNull(engine);
         ArgumentNullException.ThrowIfNull(started);
@@ -59,8 +59,9 @@ public static class EngineHandleAdapter
             EndAttempt = bound ? null : holder.EndAsync,
             Observe = holder.ObserveAsync,
             Locate = holder.LocateAsync,
-            Perform = holder.PerformAsync,
-            Actions = [.. engine.ActionKinds],
+            // An engine that lists no action kinds is observation-only: it declares neither perform nor actions.
+            Perform = engine.ActionKinds.Count == 0 ? null : holder.PerformAsync,
+            Actions = engine.ActionKinds.Count == 0 ? null : [.. engine.ActionKinds],
             TapModifiers = capabilities.HasFlag(EngineCapabilities.TapModifiers) ? true : null,
             ReadStyle = capabilities.HasFlag(EngineCapabilities.ComputedStyle) ? holder.ReadStyleAsync : null,
             ViewportIntersection = capabilities.HasFlag(EngineCapabilities.ViewportIntersection)
