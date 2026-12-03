@@ -138,7 +138,7 @@ internal sealed class SessionCatalog
             }
         );
         // The presenter also holds the latest screenshot the session showed its coding agent, which a point tool reads its coordinates against.
-        var screen = new ScreenPresenter();
+        var screen = Tools.SessionScreen();
         var tools = new List<KeyValuePair<string, CatalogTool>>();
         void Add(string name, CatalogTool tool) => tools.Add(new(name, lines.Wrap(name, tool)));
 
@@ -830,7 +830,7 @@ internal sealed class SessionCatalog
         return new CatalogTool
         {
             Description =
-                "Look at the whole current screen: every node with its id, role, name, and state. Action results report only what changed since the last screen; call this to list everything, or after waiting for something in progress.",
+                "Look at the whole current screen: each node with its id, role, name, and state. On a large screen, hidden nodes and long runs of like nodes are counted on one line each; read those with run_code. Action results report only what changed since the last screen; call this to see the whole screen again, or after waiting for something in progress.",
             InputSchema = Schema([]),
             Execute = async (_, token) =>
             {

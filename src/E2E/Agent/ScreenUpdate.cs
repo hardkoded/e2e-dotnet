@@ -27,6 +27,20 @@ internal sealed record ScreenUpdateOptions
     public bool KeyboardNote { get; init; } = true;
 }
 
+/// <summary>Says under a folded screen how to read what folding leaves out (upstream's <c>fold</c> option).</summary>
+/// <param name="More">The note under a folded screen.</param>
+internal sealed record ScreenFoldOptions(string More);
+
+/// <summary>How a presenter shows a whole screen (upstream's <c>ScreenPresenterOptions</c>).</summary>
+internal sealed record ScreenPresenterOptions
+{
+    /// <summary>
+    /// Fold every whole screen (<see cref="ScreenFold"/>), and say under a folded one how to read what it leaves out. Only for a reader
+    /// that has a way to read it, such as <c>run_code</c>.
+    /// </summary>
+    public ScreenFoldOptions? Fold { get; init; }
+}
+
 /// <summary>The screenshot the model holds newest, and the viewport it was taken of (upstream's <c>ShownScreenshot</c>).</summary>
 internal sealed record ShownScreenshot(ExecutorPixels Pixels, TraceViewport? Viewport);
 
@@ -64,8 +78,11 @@ internal enum PixelEvidence
 /// why pixels the step asked for were withheld. One per step: the built-in agent's opening prompt and its tools share it
 /// (<c>DefaultAgent.PresenterFor</c>, upstream's <c>presenterFor</c>).
 /// </summary>
-internal sealed partial class ScreenPresenter
+internal sealed partial class ScreenPresenter(ScreenPresenterOptions? options = null)
 {
+    // How a whole screen is shown: folded when the presenter was made with fold (upstream's `fold`).
+    private readonly ScreenFoldOptions? _fold = options?.Fold;
+
     /// <summary>A diff past this many lines goes out as the full screen instead.</summary>
     private const int MaxDiffLines = 60;
 
@@ -204,7 +221,7 @@ internal sealed partial class ScreenPresenter
     {
         ArgumentNullException.ThrowIfNull(observation);
         Hold(observation);
-        return RenderFull(observation, _shown);
+        return Full(observation, _shown);
     }
 
     /// <summary>
@@ -240,7 +257,7 @@ internal sealed partial class ScreenPresenter
             var notes = MovedSinceSeen(observation);
             _shown = next;
             _seen = (next.Tabs, next.Path ?? _seen?.Path);
-            return lead + notes + RenderFull(observation, next);
+            return lead + notes + Full(observation, next);
         }
 
         _shown = next;
@@ -252,7 +269,7 @@ internal sealed partial class ScreenPresenter
         // Another tab is another document: its ids say nothing about the tab the model held.
         if (tabs is { Moved: true })
         {
-            return lead + tabs.Note + " " + RenderFull(observation, next) + closed;
+            return lead + tabs.Note + " " + Full(observation, next) + closed;
         }
 
         var diff = Diff(previous, next);
@@ -281,7 +298,7 @@ internal sealed partial class ScreenPresenter
 
         if (changes >= MaxDiffLines || changes > MaxDiffShare * next.Order.Count)
         {
-            return lead + ChangedSubstantially + previous.Revision + ". " + RenderFull(observation, next) + closed;
+            return lead + ChangedSubstantially + previous.Revision + ". " + Full(observation, next) + closed;
         }
 
         var assurance = observation.Truncated
@@ -417,9 +434,34 @@ internal sealed partial class ScreenPresenter
         return joined.Length == 0 ? NothingListedChanged : joined;
     }
 
-    // One full screen, headed so a reader can find it later.
-    private static string RenderFull(ExecutorObservation observation, ShownScreen? shown) =>
-        CurrentScreen + DescribeScreen(observation, shown) + "):\n" + observation.Text;
+    // One whole screen, headed so a reader can find it later: every node, or folded when the presenter folds, with how many nodes it shows
+    // and how to read the rest. A screen whose folded listing and note would be no shorter (a hidden splitter on a small screen) goes out
+    // whole, unless it passes the limits the folded listing keeps to: such a screen never goes out whole (upstream's private `full`).
+    private string Full(ExecutorObservation observation, ShownScreen? shown)
+    {
+        var whole = CurrentScreen + DescribeScreen(observation, shown) + "):\n" + observation.Text;
+        if (_fold is null || observation.TreeUnavailable)
+        {
+            return whole;
+        }
+
+        var folded = ScreenFold.FoldListing(observation.Text);
+        if (folded.Shown == folded.Total)
+        {
+            return whole;
+        }
+
+        var text =
+            CurrentScreen
+            + DescribeScreen(observation, shown)
+            + ", "
+            + folded.Shown.ToString(CultureInfo.InvariantCulture)
+            + " shown):\n"
+            + folded.Text
+            + "\n"
+            + _fold.More;
+        return folded.OverLimit || text.Length < whole.Length ? text : whole;
+    }
 
     // A screen by its revision, where it is, and how much it lists.
     private static string DescribeScreen(ExecutorObservation observation, ShownScreen? shown)

@@ -117,6 +117,8 @@ What an engine lacks is missing from its catalog, and `tools` shows what this se
 
 One node per line as `#id role "name" ...`. Node ids are valid only for the newest observation, so `observe` again before using new ids.
 
+On a large screen, hidden nodes and long lists, such as table rows, fold into one line that counts them: `… 94 more rows like these`. Folded nodes keep their ids, [`locate`](#locate) finds them, and `run_code` reads them.
+
 #### Actions
 
 An action takes the node id as its `target` and reports only what changed since the last screen (`added`, `changed`, `removed`). A failed action starts with the tool, the node, and the code (`tap n9999 failed: LOCATOR_NOT_FOUND: ...`) and still reports the screen changes.

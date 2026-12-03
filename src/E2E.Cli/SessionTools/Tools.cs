@@ -85,6 +85,10 @@ internal static partial class Tools
     /// <summary>How much of a description the catalog shows per tool: its first sentence, bounded.</summary>
     private const int CatalogSentenceMax = 160;
 
+    // What a folded screen says under its listing about the nodes it leaves out.
+    private const string FoldedNodes =
+        "Lines that start with … stand for nodes not listed. They keep their ids, and action results report their changes; read them with run_code: a locator's AllTextContentsAsync() or CountAsync(), or Screen.TreeAsync().";
+
     /// <summary>JSON as <c>JSON.stringify(value, null, 2)</c> writes it.</summary>
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -128,6 +132,13 @@ internal static partial class Tools
         schema.Remove("$schema");
         return schema;
     }
+
+    /// <summary>
+    /// The presenter of a coding agent's session: whole screens folded, since <c>run_code</c> reads what folding leaves out, and a large
+    /// screen listed whole is resent with every later turn (upstream's <c>sessionScreen</c>).
+    /// </summary>
+    public static ScreenPresenter SessionScreen() =>
+        new(new ScreenPresenterOptions { Fold = new ScreenFoldOptions(FoldedNodes) });
 
     /// <summary>
     /// What a session's opening says of its first screen: which one it is, that later results are changes against it, and the tool that
