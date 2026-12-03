@@ -7,7 +7,7 @@ using E2E.Tests.Core;
 
 namespace E2E.Tests.AbandonedSuiteHook;
 
-/// <summary>Upstream: packages/e2e/tests/integration/abandoned-suite-hook.test.ts. Partial: the in-memory run has one virtual file, so the hooks' scope is left by the next test, not by the next file; and the late call is stopped before it reaches the engine, where upstream's reaches it with its signal aborted.</summary>
+/// <summary>Upstream: packages/e2e/tests/integration/abandoned-suite-hook.test.ts. Partial: the in-memory run has one virtual file, so the hooks' scope is left by the next test, not by the next file; and the late call is stopped before it reaches the engine, where upstream's reaches it with its signal aborted. The port refuses a step after a cut centrally (<c>StepRecorder.Refused</c>), where upstream's <c>refuseInAbortedRead</c> only refuses inside an aborted poll read and each call site decides for itself. Removing the central refusal makes this call reach the engine but breaks the <c>TestSlow</c>, Services and Mobile fixture tests, which need a late <c>app.open</c> of a timed-out test body refused. Tracked in #2753.</summary>
 public sealed class AbandonedSuiteHookTests
 {
     [Fact]
