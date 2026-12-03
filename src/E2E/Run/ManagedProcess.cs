@@ -44,8 +44,11 @@ internal sealed class ManagedProcessHooks
 /// <summary>What one started process, or everything a run or a session started, is released by (upstream's <c>AppProcesses</c>).</summary>
 internal interface IAppProcesses
 {
-    /// <summary>Stops what was started, in reverse. Every failure is reported through <paramref name="onFailure"/> and never skips the rest.</summary>
-    Task StopAsync(Action<Exception> onFailure);
+    /// <summary>
+    /// Stops what was started, in reverse. Every failure is reported through <paramref name="onFailure"/> and never skips the rest.
+    /// <paramref name="force"/> is the second Ctrl+C (upstream's <c>force</c> signal): a service's stop code is cut short and its signal aborted.
+    /// </summary>
+    Task StopAsync(Action<Exception> onFailure, CancellationToken force = default);
 
     /// <summary>False once what was started has ended, so a holder can start it again (a .NET-only member: the port's holder outlives its callers).</summary>
     bool Running { get; }

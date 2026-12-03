@@ -43,11 +43,8 @@ internal sealed class RunServices : IAppProcesses
     /// Stops all started services in reverse order. Any failure is passed to <paramref name="onFailure"/> without preventing the remaining
     /// services from stopping. Without a forced stop, the shutdown timeouts bound each wait.
     /// </summary>
-    public async Task StopAsync(Action<Exception> onFailure) =>
-        await StopAsync(onFailure, CancellationToken.None).ConfigureAwait(false);
-
-    /// <summary>Like <see cref="StopAsync(Action{Exception})"/>, with <paramref name="force"/> the second Ctrl+C: it cancels every service's signal.</summary>
-    public async Task StopAsync(Action<Exception> onFailure, CancellationToken force)
+    /// <remarks><paramref name="force"/> is the second Ctrl+C: it cancels every service's signal.</remarks>
+    public async Task StopAsync(Action<Exception> onFailure, CancellationToken force = default)
     {
         ArgumentNullException.ThrowIfNull(onFailure);
         StartedService[] stopping;
