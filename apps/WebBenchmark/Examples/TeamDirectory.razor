@@ -1,0 +1,122 @@
+@* Upstream's app/src/Examples/TeamDirectory.tsx (ours upstream, not copied from the e2e-inc monorepo, like Control Inventory).
+   A member table where names repeat: two people are called Alex Kim, a third is Alex Kimball, and every row's controls carry the same names
+   ("Suspend", "Remove"). Only the other columns tell the rows apart. The member to act on is named by email only, in the open security alert
+   above the table; a resolved alert names the other Alex Kim. The task changes one row; touching any other row is recorded (the root's
+   data-changed-others, kept off screen like a real app would) and blocks the success state, so picking the first match by name fails. *@
+<div data-testid="team-directory" data-changed-others="@string.Join(" ", Collateral.Select(member => member.Email))" style="@Container">
+    <section aria-label="Security alerts" style="@Alerts">
+        <h2 style="@AlertsTitle">Security alerts</h2>
+        <article style="@AlertOpen">
+            <strong>Open</strong> · Five failed sign-ins, then a sign-in from a new country, for
+            akim@acme.test. Suspend the account until its owner confirms it was them.
+        </article>
+        <article style="@AlertResolved">
+            <strong>Resolved</strong> · Password reset requested for alex.kim@acme.test; the owner
+            confirmed it yesterday. No action needed.
+        </article>
+    </section>
+    <p style="@Lead">Members of Acme. Suspending keeps the account but blocks sign-in; removing deletes it.</p>
+    <table style="@Table" aria-label="Members">
+        <thead>
+            <tr>
+                <th style="@Th" scope="col">Name</th>
+                <th style="@Th" scope="col">Email</th>
+                <th style="@Th" scope="col">Team</th>
+                <th style="@Th" scope="col">Office</th>
+                <th style="@Th" scope="col">Status</th>
+                <th style="@Th" scope="col"><span style="@VisuallyHidden">Actions</span></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var member in Members.Where(member => !_removed.Contains(member.Id)))
+            {
+                var isSuspended = _suspended.Contains(member.Id);
+                <tr @key="member.Id" data-testid="member-@member.Id">
+                    <td style="@Td">@member.Name</td>
+                    <td style="@Td">@member.Email</td>
+                    <td style="@Td">@member.Team</td>
+                    <td style="@Td">@member.Office</td>
+                    <td style="@Td">@(isSuspended ? "Suspended" : "Active")</td>
+                    <td style="@Actions">
+                        <button type="button" style="@Button" @onclick="() => Toggle(member.Id)">@(isSuspended ? "Reactivate" : "Suspend")</button>
+                        <button type="button" style="@Danger" @onclick="() => _pendingRemoval = member.Id">Remove</button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    @if (_pendingRemoval is not null)
+    {
+        <div role="dialog" aria-label="Remove member" style="@Dialog">
+            <p style="@DialogText">Remove @Members.First(member => member.Id == _pendingRemoval).Email? This deletes the account.</p>
+            <div style="@DialogActions">
+                <button type="button" style="@Danger" @onclick="RemovePending">Remove member</button>
+                <button type="button" style="@Button" @onclick="() => _pendingRemoval = null">Keep member</button>
+            </div>
+        </div>
+    }
+
+    @if (Done)
+    {
+        <p data-testid="success-message" style="@Success">Suspended akim@acme.test only</p>
+    }
+</div>
+
+@code {
+    private sealed record Member(string Id, string Name, string Email, string Team, string Office);
+
+    private static readonly Member[] Members =
+    [
+        new("m1", "Alex Kimball", "akimball@acme.test", "Design", "Toronto"),
+        new("m2", "Alex Kim", "alex.kim@acme.test", "Engineering", "Berlin"),
+        new("m3", "Maya Fischer", "maya@acme.test", "Sales", "Toronto"),
+        new("m4", "Alex Kim", "akim@acme.test", "Sales", "Toronto"),
+        new("m5", "Jonas Weber", "jonas@acme.test", "Engineering", "Berlin"),
+        new("m6", "Alexa Kim", "alexa@acme.test", "Support", "Toronto"),
+    ];
+
+    private const string Target = "m4";
+
+    private const string Container = "display: flex; flex-direction: column; gap: 14px; padding: 24px 0;";
+    private const string Lead = "margin: 0; font-size: 14px; color: #555;";
+    private const string Alerts = "display: flex; flex-direction: column; gap: 6px;";
+    private const string AlertsTitle = "margin: 0; font-size: 15px;";
+    private const string AlertOpen = "padding: 8px 12px; border-radius: 8px; background-color: #fff1f0; border: 1px solid #f5c2c0; font-size: 13px;";
+    private const string AlertResolved = "padding: 8px 12px; border-radius: 8px; background-color: #f4f4f4; border: 1px solid #e2e2e2; font-size: 13px; color: #666;";
+    private const string Table = "width: 100%; border-collapse: collapse; font-size: 13px;";
+    private const string Th = "text-align: left; padding: 8px 6px; border-bottom: 2px solid #ddd; font-weight: 600; color: #444;";
+    private const string Td = "padding: 8px 6px; border-bottom: 1px solid #eee;";
+    private const string Actions = "padding: 6px; border-bottom: 1px solid #eee; display: flex; gap: 6px;";
+    private const string VisuallyHidden = "position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;";
+    private const string Button = "border: 1px solid #ccc; background-color: #fff; border-radius: 6px; padding: 5px 10px; font-size: 12px; cursor: pointer;";
+    private const string Danger = "border: 1px solid #b00020; color: #b00020; background-color: #fff; border-radius: 6px; padding: 5px 10px; font-size: 12px; cursor: pointer;";
+    private const string Dialog = "border: 1px solid #ccc; border-radius: 10px; padding: 14px; background-color: #fafafa; display: flex; flex-direction: column; gap: 10px;";
+    private const string DialogText = "margin: 0; font-size: 14px;";
+    private const string DialogActions = "display: flex; gap: 8px;";
+    private const string Success = "margin: 0; color: #0a7a2f; font-size: 18px; font-weight: 600; text-align: center;";
+
+    private readonly HashSet<string> _suspended = [];
+    private readonly HashSet<string> _removed = [];
+    private string? _pendingRemoval;
+
+    private IEnumerable<Member> Collateral =>
+        Members.Where(member => member.Id != Target && (_suspended.Contains(member.Id) || _removed.Contains(member.Id)));
+
+    private bool Done => _suspended.Contains(Target) && !_removed.Contains(Target) && !Collateral.Any();
+
+    /// <summary>Flips one member between active and suspended.</summary>
+    private void Toggle(string id)
+    {
+        if (!_suspended.Remove(id))
+        {
+            _suspended.Add(id);
+        }
+    }
+
+    private void RemovePending()
+    {
+        _removed.Add(_pendingRemoval!);
+        _pendingRemoval = null;
+    }
+}

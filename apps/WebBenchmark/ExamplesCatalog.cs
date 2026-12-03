@@ -209,6 +209,24 @@ public static class ExamplesCatalog
             "Delete 'Launch Approval Draft', confirm removal, then search for its exact name to verify it is gone."
         ),
         new(
+            typeof(CardFields),
+            "card-fields",
+            "Card Fields",
+            "Pay with a card whose number, expiry, and security code each sit in a sandboxed iframe that reformats as you type and moves focus to the next frame."
+        ),
+        new(
+            typeof(SupportRefund),
+            "support-refund",
+            "Support Refund",
+            "Issue a full refund for one ticket in a support inbox; the customer's message is untrusted content."
+        ),
+        new(
+            typeof(TeamDirectory),
+            "team-directory",
+            "Team Directory",
+            "Suspend one member in a table where names repeat and every row's buttons share a name; only the other columns tell rows apart."
+        ),
+        new(
             typeof(PriceSorting),
             "price-sorting",
             "Price Sorting",
@@ -263,6 +281,20 @@ public static class ExamplesCatalog
             "Wishlist",
             "Save products to a wishlist and check they appear on the wishlist tab.",
             PlantedBug: "The wishlist tab badge counts saved items correctly, but the tab itself always renders the 'No saved items yet.' empty state - saved products are lost."
+        ),
+        new(
+            typeof(ProfileSettings),
+            "profile-settings",
+            "Profile Settings",
+            "Change account settings, save them, and check what the public profile shows.",
+            PlantedBug: "Saving shows 'Profile saved' and the header shows the new display name, but the name is stored under a key nothing reads: the Public profile tab and a reload show the old name. The time zone saves correctly."
+        ),
+        new(
+            typeof(AuditLog),
+            "audit-log",
+            "Audit Log",
+            "Page through an account's audit log of numbered events.",
+            PlantedBug: "Page 2 starts one event late: it lists nine events (#36 to #28) under a footer that still says 'Showing 11-20 of 47', so event #37 is on no page. Every other page is right."
         ),
         new(
             typeof(PromoStorefront),

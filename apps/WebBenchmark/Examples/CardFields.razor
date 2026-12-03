@@ -1,0 +1,291 @@
+@using Microsoft.JSInterop
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@* Upstream's app/src/Examples/CardFields.tsx.
+   A checkout whose card number, expiry, and security code each live in their own iframe, the way hosted payment fields do. The frames are
+   sandboxed without allow-same-origin, so each runs in an opaque origin: the page cannot read them, and they talk to it only through
+   postMessage. Each field rewrites its value as you type (digit groups, a "MM / YY" slash), and a completed field moves focus into the next
+   frame. The page enables Pay only when all three frames report a valid value.
+
+   The frames stay on the app's site (srcdoc), so the agent's observation reads them; a frame from another site is left out of observations by
+   design. Ours, not copied from the e2e-inc monorepo (like Control Inventory). Blazor has no window listener, so the script below attaches it,
+   as upstream does in an effect. *@
+@if (_paid)
+{
+    @* Per-field fixture match results kept off screen for the tests: another valid card, expiry, or code still authorizes here, as a test card
+       would, without placing raw card values in the parent document. *@
+    <div data-testid="card-checkout" data-charged="@Charged" style="@Container">
+        <p data-testid="success-message" style="@Success">Payment authorized for card ending @_last4</p>
+    </div>
+}
+else
+{
+    <div style="@Container">
+        <div style="@Summary">
+            <span>Annual plan</span>
+            <strong>$96.00</strong>
+        </div>
+        <p data-testid="simulation-notice" style="@Notice">Simulated checkout. Use test card details only.</p>
+        <div style="@Fields">
+            @foreach (var field in Order)
+            {
+                @* The frames get their document only once the page listens: a field that took input earlier would report to nobody, and Pay would stay disabled. *@
+                <iframe
+                    @key="field"
+                    @ref="_frames[field]"
+                    title="@Frames[field].Title"
+                    sandbox="allow-scripts"
+                    srcdoc="@(_listening ? Frames[field].Document : null)"
+                    style="@(Frame + " height: " + Frames[field].Height + "px;")"></iframe>
+            }
+        </div>
+        <button type="button" style="@(Ready ? Pay : PayDisabled)" disabled="@(!Ready)" @onclick="() => _paid = true">Pay $96.00</button>
+    </div>
+}
+
+@code {
+    private const string Number = "number";
+    private const string Expiry = "expiry";
+    private const string Cvc = "cvc";
+
+    private static readonly string[] Order = [Number, Expiry, Cvc];
+
+    /// <summary>
+    /// The script every field frame runs. <c>FIELD</c> selects the mask and the check, and <c>EXPECTED</c> holds the benchmark fixture digits for
+    /// that field; the frame reports <c>{ field, valid, matched }</c> (plus <c>last4</c> on the card-number frame) to the page after every input
+    /// so full card values stay inside the frame, asks the page to move focus when its value turns valid, and focuses its own input when the page says so.
+    /// </summary>
+    private const string FrameScript = """
+          var input = document.getElementById("field");
+          var hint = document.getElementById("hint");
+          var wasValid = false;
+          function digits(value) { return value.replace(/\D/g, ""); }
+          function luhn(number) {
+            var sum = 0;
+            for (var i = 0; i < number.length; i++) {
+              var d = Number(number[number.length - 1 - i]);
+              if (i % 2 === 1) { d *= 2; if (d > 9) d -= 9; }
+              sum += d;
+            }
+            return sum % 10 === 0;
+          }
+          function format(raw) {
+            var d = digits(raw);
+            if (FIELD === "number") return d.slice(0, 16).replace(/(\d{4})(?=\d)/g, "$1 ");
+            if (FIELD === "expiry") {
+              d = d.slice(0, 4);
+              return d.length > 2 ? d.slice(0, 2) + " / " + d.slice(2) : d;
+            }
+            return d.slice(0, 3);
+          }
+          function check(value) {
+            var d = digits(value);
+            if (FIELD === "number") {
+              if (d.length < 16) return { valid: false, complete: false, message: "" };
+              return luhn(d)
+                ? { valid: true, complete: true, message: "" }
+                : { valid: false, complete: true, message: "Your card number is invalid." };
+            }
+            if (FIELD === "expiry") {
+              if (d.length < 4) return { valid: false, complete: false, message: "" };
+              var month = Number(d.slice(0, 2));
+              var year = Number(d.slice(2));
+              if (month < 1 || month > 12) return { valid: false, complete: true, message: "Your card's expiration month is invalid." };
+              // A card is valid through its expiry month, read against the browser's clock as real card forms do.
+              var now = new Date();
+              if (year * 100 + month < (now.getFullYear() % 100) * 100 + now.getMonth() + 1) return { valid: false, complete: true, message: "Your card's expiration date is in the past." };
+              return { valid: true, complete: true, message: "" };
+            }
+            return d.length === 3
+              ? { valid: true, complete: true, message: "" }
+              : { valid: false, complete: false, message: "" };
+          }
+          input.addEventListener("input", function () {
+            input.value = format(input.value);
+            var result = check(input.value);
+            hint.textContent = result.message;
+            input.setAttribute("aria-invalid", result.message ? "true" : "false");
+            var rawDigits = digits(input.value);
+            var report = {
+              type: "card-field",
+              field: FIELD,
+              valid: result.valid,
+              matched: result.valid && rawDigits === EXPECTED
+            };
+            if (FIELD === "number") report.last4 = result.valid ? rawDigits.slice(-4) : null;
+            parent.postMessage(report, "*");
+            if (result.valid && !wasValid) parent.postMessage({ type: "card-field-complete", field: FIELD }, "*");
+            wasValid = result.valid;
+          });
+          window.addEventListener("message", function (event) {
+            if (event.source === parent && event.data && event.data.type === "focus") input.focus();
+          });
+        """;
+
+    /// <summary>
+    /// Takes a field's report only from that field's own frame, so no other window can mark a field valid, hands it to .NET, and moves focus to
+    /// the next frame once a field completes. Upstream's <c>onMessage</c> effect.
+    /// </summary>
+    private const string ListenScript = """
+        window.webBenchmarkCardFields = {
+          listen(frames, callback) {
+            const order = ["number", "expiry", "cvc"];
+            window.webBenchmarkCardFieldsListener = (event) => {
+              const data = event.data;
+              if (typeof data !== "object" || data === null) {
+                return;
+              }
+
+              const index = order.indexOf(data.field);
+              if (index < 0 || event.source !== frames[index].contentWindow) {
+                return;
+              }
+
+              if (data.type === "card-field") {
+                callback.invokeMethodAsync(
+                  "Report",
+                  order[index],
+                  data.valid === true,
+                  data.matched === true,
+                  typeof data.last4 === "string" ? data.last4 : null
+                );
+                return;
+              }
+
+              if (data.type === "card-field-complete") {
+                const next = frames[index + 1];
+                if (next === undefined) {
+                  return;
+                }
+
+                next.focus();
+                next.contentWindow?.postMessage({ type: "focus" }, "*");
+              }
+            };
+            window.addEventListener("message", window.webBenchmarkCardFieldsListener);
+          },
+          unlisten() {
+            window.removeEventListener("message", window.webBenchmarkCardFieldsListener);
+          },
+        };
+        """;
+
+    private static readonly Dictionary<string, FrameSpec> Frames = new()
+    {
+        [Number] = new(
+            "Secure card number input",
+            FrameDocument(Number, "Card number", "1234 1234 1234 1234", "4242424242424242"),
+            84
+        ),
+        [Expiry] = new(
+            "Secure expiration date input",
+            FrameDocument(Expiry, "Expiration (MM / YY)", "MM / YY", "1234"),
+            84
+        ),
+        [Cvc] = new("Secure CVC input", FrameDocument(Cvc, "Security code", "CVC", "123"), 84),
+    };
+
+    private readonly Dictionary<string, ElementReference> _frames = [];
+    private readonly Dictionary<string, bool> _valid = new() { [Number] = false, [Expiry] = false, [Cvc] = false };
+    private readonly Dictionary<string, bool> _matched = new() { [Number] = false, [Expiry] = false, [Cvc] = false };
+    private DotNetObjectReference<CardFields>? _callback;
+    private string? _last4;
+    private bool _paid;
+    private bool _listening;
+    private bool _registered;
+    private bool _disposed;
+
+    private bool Ready => Order.All(name => _valid[name]);
+
+    private string Charged =>
+        string.Join(' ', Order.Select(name => $"{name}:{(_matched[name] ? "expected" : "other")}"));
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        await JS.InvokeVoidAsync("eval", ListenScript);
+        if (_disposed)
+        {
+            return;
+        }
+
+        _callback = DotNetObjectReference.Create(this);
+        await JS.InvokeVoidAsync(
+            "webBenchmarkCardFields.listen",
+            Order.Select(field => _frames[field]).ToArray(),
+            _callback
+        );
+        _registered = true;
+        if (_disposed)
+        {
+            // Disposed while the registration was in flight: DisposeAsync found nothing to undo, so undo it here.
+            await JS.InvokeVoidAsync("webBenchmarkCardFields.unlisten");
+            _callback.Dispose();
+            return;
+        }
+
+        // The frames get their document only now that the page listens.
+        _listening = true;
+        StateHasChanged();
+    }
+
+    /// <summary>One field's report from its own frame; upstream's <c>card-field</c> branch of <c>onMessage</c>.</summary>
+    [JSInvokable]
+    public void Report(string field, bool valid, bool matched, string? last4)
+    {
+        _valid[field] = valid;
+        if (field == Number)
+        {
+            _last4 = valid ? last4 : null;
+        }
+
+        _matched[field] = valid && matched;
+        StateHasChanged();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        try
+        {
+            if (_registered)
+            {
+                await JS.InvokeVoidAsync("webBenchmarkCardFields.unlisten");
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+            // The circuit is gone, so the window is gone with it.
+            _registered = false;
+        }
+        finally
+        {
+            _callback?.Dispose();
+        }
+    }
+
+    /// <summary>The document of one field frame (upstream's <c>frameDocument</c>).</summary>
+    private static string FrameDocument(string field, string label, string placeholder, string expected) =>
+        "<!DOCTYPE html>\n<html>\n  <body style=\"margin:0;font-family:sans-serif;\">\n"
+        + $"    <label for=\"field\" style=\"display:block;font-size:12px;color:#555;margin-bottom:4px;\">{label}</label>\n"
+        + $"    <input id=\"field\" inputmode=\"numeric\" autocomplete=\"off\" placeholder=\"{placeholder}\"\n"
+        + "      style=\"box-sizing:border-box;width:100%;border:1px solid #ccc;border-radius:8px;padding:10px 12px;font-size:16px;font-family:monospace;\" />\n"
+        + "    <p id=\"hint\" role=\"alert\" style=\"margin:4px 0 0;font-size:12px;color:#b00020;min-height:14px;\"></p>\n"
+        + $"    <script>var FIELD = \"{field}\";var EXPECTED = \"{expected}\";{FrameScript}</script>\n"
+        + "  </body>\n</html>";
+
+    private sealed record FrameSpec(string Title, string Document, int Height);
+
+    private const string Container = "display: flex; flex-direction: column; gap: 16px; padding: 24px 0;";
+    private const string Summary = "display: flex; justify-content: space-between; font-size: 15px; padding: 12px 14px; border: 1px solid #e5e5e5; border-radius: 10px;";
+    private const string Notice = "margin: 0; font-size: 13px; color: #555;";
+    private const string Fields = "display: flex; flex-direction: column; gap: 4px;";
+    private const string Frame = "width: 100%; border: none;";
+    private const string Pay = "background-color: #111; color: #fff; border: none; border-radius: 8px; padding: 12px 16px; font-size: 16px; font-weight: 600; cursor: pointer;";
+    private const string PayDisabled = "background-color: #999; color: #fff; border: none; border-radius: 8px; padding: 12px 16px; font-size: 16px; font-weight: 600; cursor: not-allowed;";
+    private const string Success = "margin: 0; color: #0a7a2f; font-size: 18px; font-weight: 600; text-align: center;";
+}
