@@ -24,7 +24,7 @@ public static class EngineHandleAdapter
     public static EngineHandle ToHandle(IEngine engine, EngineAppInfo? app = null)
     {
         ArgumentNullException.ThrowIfNull(engine);
-        return ToHandle(engine, new AttemptHolder(engine, app, null), false);
+        return ToHandle(engine, new AttemptHolder(engine, app, null), false, null);
     }
 
     /// <summary>
@@ -36,13 +36,17 @@ public static class EngineHandleAdapter
     {
         ArgumentNullException.ThrowIfNull(engine);
         ArgumentNullException.ThrowIfNull(started);
-        return ToHandle(engine, new AttemptHolder(engine, null, started), true);
+        return ToHandle(engine, new AttemptHolder(engine, null, started), true, started);
     }
 
-    private static EngineHandle ToHandle(IEngine engine, AttemptHolder holder, bool bound)
+    private static EngineHandle ToHandle(IEngine engine, AttemptHolder holder, bool bound, IEngineSession? started)
     {
         var capabilities = engine.Capabilities;
-        var pointerActions = engine.PointerActionKinds.ToArray();
+        // A session bound to the handle declares its own pointer actions and keyboard dismissal (.NET-only: upstream's handle declares them once).
+        var pointerActions = engine.PointerActionKinds.Union(started?.PointerActionKinds ?? []).ToArray();
+        var canDismissKeyboard =
+            capabilities.HasFlag(EngineCapabilities.Keyboard)
+            && (engine.CanDismissKeyboard || started?.CanDismissKeyboard == true);
         var spec = new EngineSpec
         {
             Name = engine.Name,
@@ -72,9 +76,7 @@ public static class EngineHandleAdapter
             Keyboard = capabilities.HasFlag(EngineCapabilities.Keyboard)
                 ? new EngineKeyboardSpec
                 {
-                    Dismiss = engine.CanDismissKeyboard
-                        ? op => holder.Require().DismissKeyboardAsync(op, op.Signal)
-                        : null,
+                    Dismiss = canDismissKeyboard ? op => holder.Require().DismissKeyboardAsync(op, op.Signal) : null,
                     Type = (text, replace, op) => holder.Require().TypeTextAsync(text, replace, op, op.Signal),
                     Press = (key, op) => holder.Require().PressAsync(key, op, op.Signal),
                 }
@@ -179,8 +181,9 @@ public static class EngineHandleAdapter
 
     /// <summary>
     /// A node of a <see cref="SessionObservation"/> as the engine knows it: the revision the session stamped is taken off, in the node and its
-    /// children. A handle bound to a started session keeps the engine's own ids. .NET-only, until the agent dispatches its actions through
-    /// <see cref="ITargetSession"/> (#2339 step c) and the engine session no longer sees a node.
+    /// children. A handle bound to a started session keeps the engine's own ids. .NET-only: the agent acts through <see cref="ITargetSession"/>
+    /// on a <see cref="NodeRef"/>, and only the node a <see cref="LocatorAction.DragTo"/> carries as its target still travels as a node
+    /// (upstream's <c>dragTo.target</c> is a <c>NodeRef</c>).
     /// </summary>
     internal static SemanticNode Unkey(SemanticNode node) =>
         node with

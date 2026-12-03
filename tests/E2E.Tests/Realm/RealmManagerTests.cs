@@ -47,7 +47,7 @@ public sealed class RealmManagerTests
             Fn = _ => run(),
         };
 
-    private static RealmManager Realms(List<E2E.Reports.ReportError>? runErrors = null)
+    private static RealmManager Realms(List<ReportError>? runErrors = null)
     {
         var target = new BuiltInTarget("web", "web", new Dictionary<string, string>());
         return new RealmManager(
@@ -134,7 +134,7 @@ public sealed class RealmManagerTests
     public async Task Partial_Reports_a_failed_beforeAll_for_the_scope_skips_its_later_tests_and_still_runs_afterAll()
     {
         var log = new List<string>();
-        var runErrors = new List<E2E.Reports.ReportError>();
+        var runErrors = new List<ReportError>();
         var broken = new InMemoryScope(
             [
                 Hook("beforeAll", () => throw new InvalidOperationException("suite setup exploded")),
@@ -165,7 +165,7 @@ public sealed class RealmManagerTests
         Assert.Equal(["afterAll:broken"], log);
         var error = Assert.Single(runErrors);
         Assert.Equal("HOOK_FAILED", error.Code);
-        Assert.Equal(E2E.Reports.ErrorPhase.BeforeAll, error.Phase);
+        Assert.Equal("beforeAll", error.Phase);
         Assert.Equal("broken", error.ScopeId);
         Assert.Equal("tests/realm.e2e.ts", error.Scope?.File);
         Assert.Equal("web", error.Scope?.TargetId);
@@ -177,7 +177,7 @@ public sealed class RealmManagerTests
     public async Task Partial_Reports_the_first_afterAll_failure_after_still_running_every_remaining_teardown_hook()
     {
         var log = new List<string>();
-        var runErrors = new List<E2E.Reports.ReportError>();
+        var runErrors = new List<ReportError>();
         var file = new InMemoryScope([], [Hook("afterAll", () =>
                 {
                     log.Add("afterAll:file");
@@ -196,7 +196,7 @@ public sealed class RealmManagerTests
         Assert.Contains("teardown exploded", Assert.Single(failures).Message);
         var error = Assert.Single(runErrors);
         Assert.Equal("HOOK_FAILED", error.Code);
-        Assert.Equal(E2E.Reports.ErrorPhase.AfterAll, error.Phase);
+        Assert.Equal("afterAll", error.Phase);
         Assert.Equal("group", error.ScopeId);
         Assert.Equal("tests/realm.e2e.ts", error.Scope?.File);
         Assert.Equal("web", error.Scope?.TargetId);

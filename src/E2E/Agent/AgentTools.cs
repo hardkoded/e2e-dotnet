@@ -640,8 +640,8 @@ public static class AgentTools
                 host.Scope.EngineCapabilities,
                 offered,
                 host.Scope.ActionKinds,
-                host.Scope.Session.PointerActionKinds,
-                host.Scope.Session.CanDismissKeyboard,
+                host.Scope.Target.PointerActions,
+                host.Scope.Target.Verbs.Contains("dismissKeyboard"),
                 options?.Secrets ?? context.Step.Secrets,
                 options?.SecretsListedByCaller == true,
                 options?.SaveScreenshot is not null

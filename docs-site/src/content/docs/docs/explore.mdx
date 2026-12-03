@@ -17,6 +17,8 @@ e2e explore 'Explore the checkout flow like a first-time buyer and report anythi
 
 Add any limits right in the prompt (for example, "stop before placing the order"). Without a prompt, `e2e explore` defaults to `"Explore the app and find bugs"`. Individual failed steps don't abort the exploration.
 
+If you don't have an `e2e.config.json` yet, `explore` runs the `e2e init` wizard first in a terminal and starts exploring immediately when setup completes. In non-interactive environments like CI, it exits with a missing-config error instead.
+
 ## Read the results
 
 The terminal shows each finding and each finished step as they happen. An `issue` fails the run with exit code 1; a run that ends blocked exits 1, 2, or 3. A `warning` does not. The final report puts the most severe issues first. Each finding has the steps to reproduce it and, when possible, a screenshot. Compare each finding with its evidence before you act on it. For the other exit codes, the JSON report, and artifact paths, see the [explore reference](https://github.com/hardkoded/e2e-dotnet/blob/main/skills/e2e-dotnet/references/explore.md).

@@ -123,7 +123,8 @@ internal static partial class ExploreCommand
         bool interactive,
         Func<ExploreOptions, CancellationToken, Task<ExploreOutcome>> explore,
         CancellationToken cancellationToken,
-        string? cwd = null
+        string? cwd = null,
+        Func<string, IReadOnlyList<string>, CancellationToken, Task<InitRunOutcome>>? init = null
     )
     {
         ArgumentNullException.ThrowIfNull(args);
@@ -144,6 +145,25 @@ internal static partial class ExploreCommand
         {
             await stderr.WriteLineAsync("error: " + parsed.Error).ConfigureAwait(false);
             return 2;
+        }
+
+        if (parsed.Config is null && init is not null && interactive)
+        {
+            InitRunOutcome? initOutcome;
+            try
+            {
+                initOutcome = await InitBeforeExploreAsync(given, cwd, init, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+            {
+                await stderr.WriteLineAsync("error: " + Format.Bounded(ex.Message)).ConfigureAwait(false);
+                return 2;
+            }
+
+            if (initOutcome is { Ready: false })
+            {
+                return initOutcome.ExitCode;
+            }
         }
 
         var config = TryLoadConfig(parsed, cwd, out var configFailed);
@@ -301,6 +321,27 @@ internal static partial class ExploreCommand
     private static string Notice(string message) => "e2e explore: " + Format.Bounded(message);
 
     private static int Milliseconds(TimeSpan time) => (int)time.TotalMilliseconds;
+
+    /// <summary>
+    /// Upstream's <c>initBeforeExplore</c>: in a terminal, when discovery finds no config, runs <c>init</c> with the explore command to continue with.
+    /// Returns null when explore goes on at once (a config exists), else init's outcome; explore goes on when it is <c>Ready</c>.
+    /// </summary>
+    private static async Task<InitRunOutcome?> InitBeforeExploreAsync(
+        IReadOnlyList<string> given,
+        string? cwd,
+        Func<string, IReadOnlyList<string>, CancellationToken, Task<InitRunOutcome>> init,
+        CancellationToken cancellationToken
+    )
+    {
+        var root = Path.GetFullPath(cwd ?? Directory.GetCurrentDirectory());
+        if (E2EConfig.Find(root) is not null)
+        {
+            return null;
+        }
+
+        // The invocation as typed, goal and flags included, for the line that tells the user what to run next.
+        return await init(root, ["e2e", "explore", .. given], cancellationToken).ConfigureAwait(false);
+    }
 
     /// <summary>The config the exploration will load, for its target name and secrets. A config that does not load is the run's error to report.</summary>
     private static E2EConfig? TryLoadConfig(ExploreArgs args, string? workingDirectory, out bool failed)

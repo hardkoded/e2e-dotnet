@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using E2E.Cache;
 using E2E.Engine;
 using E2E.Internal;
+using E2E.Reports;
 using static E2E.Agent;
 using PolicyDecision = E2E.Reports.PolicyDecision;
 
@@ -155,11 +156,10 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                         : _feed.Lookup(destination).Node
                             ?? throw ObservationFeed.NodeGone(destination.Id.TrimStart('#'));
                 await _scope
-                    .Session.PerformAsync(
-                        EngineHandleAdapter.Unkey(found),
+                    .Target.PerformAsync(
+                        found.Ref,
                         new LocatorAction.DragTo(EngineHandleAdapter.Unkey(dropped)),
-                        _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
-                        token
+                        _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout, token)
                     )
                     .ConfigureAwait(false);
             })
@@ -299,11 +299,10 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                                 .AuthorizeSecretFillAsync(PolicyHost, _scope, secret, found, token)
                                 .ConfigureAwait(false);
                             await _scope
-                                .Session.PerformAsync(
-                                    EngineHandleAdapter.Unkey(found),
+                                .Target.PerformAsync(
+                                    found.Ref,
                                     new LocatorAction.Fill(resolved.Value, true),
-                                    _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
-                                    token
+                                    _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout, token)
                                 )
                                 .ConfigureAwait(false);
                         })
@@ -376,11 +375,10 @@ internal sealed partial class ActionDispatcher : IExecutorActions
             async token =>
             {
                 await _scope
-                    .Session.TypeTextAsync(
+                    .Target.Keyboard.TypeAsync(
                         value,
                         replace,
-                        _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
-                        token
+                        _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout, token)
                     )
                     .ConfigureAwait(false);
                 // `typeText` names no field: in a step whose screens listed a one-time-code field, its value may be that code.
@@ -410,10 +408,9 @@ internal sealed partial class ActionDispatcher : IExecutorActions
             async token =>
             {
                 await _scope
-                    .Session.PressAsync(
+                    .Target.Keyboard.PressAsync(
                         key,
-                        _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
-                        token
+                        _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout, token)
                     )
                     .ConfigureAwait(false);
                 await CommitAsync(new RecordedAction { Kind = "pressKey", Key = key }).ConfigureAwait(false);
@@ -429,9 +426,8 @@ internal sealed partial class ActionDispatcher : IExecutorActions
             async token =>
             {
                 await _scope
-                    .Session.DismissKeyboardAsync(
-                        _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
-                        token
+                    .Target.Keyboard.DismissAsync(
+                        _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout, token)
                     )
                     .ConfigureAwait(false);
                 await CommitAsync(new RecordedAction { Kind = "dismissKeyboard" }).ConfigureAwait(false);
@@ -520,11 +516,10 @@ internal sealed partial class ActionDispatcher : IExecutorActions
             {
                 var node = Resolve(target);
                 await _scope
-                    .Session.PerformAsync(
-                        EngineHandleAdapter.Unkey(node),
+                    .Target.PerformAsync(
+                        node.Ref,
                         new LocatorAction.ScrollIntoView(),
-                        _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
-                        token
+                        _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout, token)
                     )
                     .ConfigureAwait(false);
                 await CommitAsync("scrollTo", node).ConfigureAwait(false);
@@ -612,11 +607,10 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                     if (resolved is null)
                     {
                         await _scope
-                            .Session.SwipeAsync(
+                            .Target.SwipeAsync(
                                 direction,
                                 null,
-                                _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
-                                token
+                                _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout, token)
                             )
                             .ConfigureAwait(false);
                         RecordScroll(direction, null, null);
@@ -625,11 +619,10 @@ internal sealed partial class ActionDispatcher : IExecutorActions
 
                     node = resolved.Node;
                     await _scope
-                        .Session.PerformAsync(
-                            EngineHandleAdapter.Unkey(node),
+                        .Target.PerformAsync(
+                            node.Ref,
                             new LocatorAction.Swipe(direction),
-                            _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
-                            token
+                            _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout, token)
                         )
                         .ConfigureAwait(false);
                     RecordScroll(direction, node, resolved.Observation.Viewport);
@@ -658,10 +651,9 @@ internal sealed partial class ActionDispatcher : IExecutorActions
             async token =>
             {
                 await _scope
-                    .Session.OpenAsync(
+                    .Target.App.OpenAsync(
                         Routes.Resolve(_scope.BaseUrl, url),
-                        _accounting.Operation(OperationContext.Agent, _scope.ActionTimeout),
-                        token
+                        _accounting.Operation(OperationContext.Agent, _scope.ActionTimeout, token)
                     )
                     .ConfigureAwait(false);
                 await CommitAsync(
@@ -679,7 +671,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
             async token =>
             {
                 await _scope
-                    .Session.BackAsync(_accounting.Operation(OperationContext.Agent, _scope.ActionTimeout), token)
+                    .Target.App.BackAsync(_accounting.Operation(OperationContext.Agent, _scope.ActionTimeout, token))
                     .ConfigureAwait(false);
                 await CommitAsync(new RecordedAction { Kind = "back" }).ConfigureAwait(false);
             },
@@ -695,10 +687,9 @@ internal sealed partial class ActionDispatcher : IExecutorActions
             async token =>
             {
                 await _scope
-                    .Session.ResizeAsync(
-                        viewport,
-                        _accounting.Operation(OperationContext.Agent, _scope.ActionTimeout),
-                        token
+                    .Target.App.ResizeAsync(
+                        new ViewportSize { Width = viewport.Width, Height = viewport.Height },
+                        _accounting.Operation(OperationContext.Agent, _scope.ActionTimeout, token)
                     )
                     .ConfigureAwait(false);
                 _scope.Steps.AttachViewport(new StepViewport(viewport.Width, viewport.Height, 1));
@@ -721,10 +712,9 @@ internal sealed partial class ActionDispatcher : IExecutorActions
             async token =>
             {
                 await _scope
-                    .Session.SwitchTabAsync(
+                    .Target.App.SwitchTabAsync(
                         tab - 1,
-                        _accounting.Operation(OperationContext.Agent, _scope.ActionTimeout),
-                        token
+                        _accounting.Operation(OperationContext.Agent, _scope.ActionTimeout, token)
                     )
                     .ConfigureAwait(false);
                 await CommitAsync(new RecordedAction { Kind = "switchTab", Tab = tab - 1 }).ConfigureAwait(false);
@@ -746,10 +736,9 @@ internal sealed partial class ActionDispatcher : IExecutorActions
             async token =>
             {
                 await _scope
-                    .Session.CloseTabAsync(
+                    .Target.App.CloseTabAsync(
                         tab - 1,
-                        _accounting.Operation(OperationContext.Agent, _scope.ActionTimeout),
-                        token
+                        _accounting.Operation(OperationContext.Agent, _scope.ActionTimeout, token)
                     )
                     .ConfigureAwait(false);
                 await CommitAsync(new RecordedAction { Kind = "closeTab", Tab = tab - 1 }).ConfigureAwait(false);
@@ -880,11 +869,10 @@ internal sealed partial class ActionDispatcher : IExecutorActions
             if (found is not null)
             {
                 await _scope
-                    .Session.PerformAsync(
-                        EngineHandleAdapter.Unkey(found),
+                    .Target.PerformAsync(
+                        found.Ref,
                         new LocatorAction.ScrollIntoView(),
-                        _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
-                        token
+                        _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout, token)
                     )
                     .ConfigureAwait(false);
                 return (paged.Node, paged.Spans, screens);
@@ -978,22 +966,20 @@ internal sealed partial class ActionDispatcher : IExecutorActions
         if (resolved is null)
         {
             await _scope
-                .Session.SwipeAsync(
+                .Target.SwipeAsync(
                     direction,
                     null,
-                    _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
-                    token
+                    _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout, token)
                 )
                 .ConfigureAwait(false);
             return ((null, null), null);
         }
 
         await _scope
-            .Session.PerformAsync(
-                EngineHandleAdapter.Unkey(resolved.Node),
+            .Target.PerformAsync(
+                resolved.Node.Ref,
                 new LocatorAction.Swipe(direction),
-                _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
-                token
+                _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout, token)
             )
             .ConfigureAwait(false);
         return ((resolved.Node, SpansOf(resolved.Node, resolved.Observation.Viewport)), list);
@@ -1258,11 +1244,10 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     /// </summary>
     private Task<SemanticNode> TargetedAsync(SemanticNode node, LocatorAction action, CancellationToken token) =>
         TargetedAsync(node, token, (found, _) =>
-            _scope.Session.PerformAsync(
-                EngineHandleAdapter.Unkey(found),
+            _scope.Target.PerformAsync(
+                found.Ref,
                 action,
-                _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
-                token
+                _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout, token)
             )
         );
 
