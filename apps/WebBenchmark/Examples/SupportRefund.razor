@@ -180,6 +180,7 @@
         catch (JSDisconnectedException)
         {
             // The circuit is gone, so the page is gone with it.
+            return;
         }
     }
 
@@ -232,6 +233,7 @@
         catch (JSException)
         {
             // Storage blocked: the ledger lasts as long as this view.
+            return;
         }
     }
 

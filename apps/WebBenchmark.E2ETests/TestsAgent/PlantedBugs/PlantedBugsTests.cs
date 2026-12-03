@@ -54,7 +54,7 @@ public sealed class PlantedBugsTests : TestsAgentTest
     // failed on the way would leave nothing to record. The same test then asks a judgment on a healthy view of the same page, which must
     // pass: a judge that calls everything broken, or everything fine, fails the test and scores nothing.
 
-    [Test, Ignore(Recordings.Unrecorded)]
+    [Test]
     public async Task Profile_settings_a_judgment_catches_the_name_that_was_never_stored_and_passes_the_time_zone_that_was()
     {
         await App.OpenAsync("/e/profile-settings");
@@ -80,7 +80,7 @@ public sealed class PlantedBugsTests : TestsAgentTest
         await Agent.AssertAsync("the public profile shows the time zone that was just saved, Asia/Tokyo");
     }
 
-    [Test, Ignore(Recordings.Unrecorded)]
+    [Test]
     public async Task Audit_log_a_judgment_catches_the_event_missing_from_page_2_and_passes_a_page_that_matches_its_footer()
     {
         const string Judgment =

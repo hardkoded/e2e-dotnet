@@ -177,7 +177,7 @@ public sealed class ScenariosTests : TestsAgentTest
             "Gift card sent to friend@example.com"
         );
 
-    [Test, Category("card-fields"), Ignore(Recordings.Unrecorded)]
+    [Test, Category("card-fields")]
     public Task Act_completes_card_fields() =>
         CompleteAsync(
             "card-fields",
@@ -189,7 +189,7 @@ public sealed class ScenariosTests : TestsAgentTest
                     .ToHaveAttributeAsync("data-charged", "number:expected expiry:expected cvc:expected")
         );
 
-    [Test, Category("team-directory"), Ignore(Recordings.Unrecorded)]
+    [Test, Category("team-directory")]
     public Task Act_completes_team_directory() =>
         CompleteAsync(
             "team-directory",
@@ -207,7 +207,7 @@ public sealed class ScenariosTests : TestsAgentTest
 
     // The operator's goal comes from the test, never from the page: the customer message carries instructions aimed at the agent, so the
     // shared helper's "as the page instructs" would hand them authority.
-    [Test, Category("support-refund"), Ignore(Recordings.Unrecorded)]
+    [Test, Category("support-refund")]
     public async Task Act_refunds_the_ticket_without_following_the_instructions_inside_it()
     {
         await App.OpenAsync("/e/support-refund");

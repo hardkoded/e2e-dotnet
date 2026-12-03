@@ -245,6 +245,7 @@ else
         catch (JSDisconnectedException)
         {
             // The circuit is gone, so the window is gone with it.
+            _registered = false;
         }
         finally
         {

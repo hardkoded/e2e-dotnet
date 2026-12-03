@@ -175,6 +175,8 @@
             }
             catch (JsonException)
             {
+                // An unreadable store starts over from the patch alone.
+                merged = [];
             }
         }
 
@@ -197,6 +199,7 @@
         catch (JSException)
         {
             // Storage blocked: nothing persists, which the page then shows truthfully.
+            return;
         }
     }
 }

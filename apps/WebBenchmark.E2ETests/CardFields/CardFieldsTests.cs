@@ -135,7 +135,7 @@ public sealed class CardFieldsTests : BenchmarkTest
     }
 
     [Test]
-    public async Task No_field_exists_until_the_page_listens_for_their_reports_partial()
+    public async Task Partial_No_field_exists_until_the_page_listens_for_their_reports()
     {
         var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var number = Browser.FrameLocator(NumberFrame).GetByLabel("Card number");
@@ -206,6 +206,8 @@ public sealed class CardFieldsTests : BenchmarkTest
     [Test]
     public async Task The_page_cannot_read_inside_the_sandboxed_frames()
     {
+        // The Blazor page renders its frames once the circuit connects, after the page opens, so wait for the three of them.
+        await Expect.That(Browser.Locator("iframe")).ToHaveCountAsync(3);
         var readable = await Browser.EvaluateAsync<bool[]>(
             """
             () => [...document.querySelectorAll('iframe')].map((frame) => {
