@@ -351,7 +351,8 @@ public sealed class PrepareObservationTests
             new Observation { Route = "/reset?token=hunter2", Roots = [new SemanticNode(new NodeRef("root", ""))] },
             redactor
         );
-        Assert.Null(routed.Location);
+        // The session reads a route-only engine's route as its location.
+        Assert.Equal("/reset?token=<secret:token>", routed.Location);
         Assert.Equal("/reset?token=<secret:token>", routed.Path);
         var located = Prepare(
             new Observation

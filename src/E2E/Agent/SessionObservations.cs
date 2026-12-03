@@ -22,7 +22,9 @@ internal static class SessionObservations
 
     /// <summary>The capture's pixels as the port's agent handles them (<see cref="EngineScreenshot"/>), or null when there are none.</summary>
     public static EngineScreenshot? Screenshot(this SessionObservation observation) =>
-        observation.Pixels is { } pixels ? new EngineScreenshot(pixels.Data, pixels.Scale) : null;
+        observation.Pixels is { } pixels
+            ? new EngineScreenshot(pixels.Data, pixels.Scale, observation.Redaction.MaskedRegionCount)
+            : null;
 
     /// <summary>The viewport the capture was taken in.</summary>
     public static TraceViewport TraceViewport(this SessionObservation observation) =>

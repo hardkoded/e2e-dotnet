@@ -295,7 +295,17 @@ public sealed partial class Agent
             // The baseline a recording's delta is read from, the screen a replay starts on, and the built-in agent's first look:
             // a settled screen, as upstream's start capture is. An executor that brings its own eyes owes the cache nothing
             // when the screen cannot be read: it runs, and nothing is recorded.
-            var replayed = session is null ? null : await BeginAsync(session).ConfigureAwait(false);
+            StepVerdict? replayed;
+            try
+            {
+                replayed = session is null ? null : await BeginAsync(session).ConfigureAwait(false);
+            }
+            catch (E2EException ex)
+            {
+                // A screen the session cannot read (UNSUPPORTED_CAPABILITY) ends the step as the agent's own look at it does.
+                throw ToAgentException(ex, budget);
+            }
+
             var recorder = budget.Recorder;
             if (replayed is { } finished)
             {
@@ -313,7 +323,14 @@ public sealed partial class Agent
             var start = session?.Start;
             if (start is null && !custom)
             {
-                start = feed.PreparedOf(await feed.ObserveAsync(SettleMode.HeldStill, token).ConfigureAwait(false));
+                try
+                {
+                    start = feed.PreparedOf(await feed.ObserveAsync(SettleMode.HeldStill, token).ConfigureAwait(false));
+                }
+                catch (E2EException ex)
+                {
+                    throw ToAgentException(ex, budget);
+                }
             }
 
             // The screen the step began on is stale once a replay acted, so the executor takes a fresh look.

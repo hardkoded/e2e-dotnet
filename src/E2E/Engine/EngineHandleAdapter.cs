@@ -144,12 +144,17 @@ public static class EngineHandleAdapter
             new ViewportSize { Width = observation.Viewport?.Width ?? 0, Height = observation.Viewport?.Height ?? 0 }
         )
         {
-            Location = observation.Location,
+            // An engine that reports only a route (a screen title, a path) has that as its location: upstream's engines have one field.
+            Location = observation.Location ?? (observation.Route.Length == 0 ? null : observation.Route),
             KeyboardVisible = observation.KeyboardVisible,
             Tabs = observation.Tabs,
             Truncated = observation.Truncated,
             TreeUnavailable = observation.TreeUnavailable,
-            MaskedRegionCount = observation.MaskedRegionCount,
+            // The image comes with its own count when the engine took it; a count with no image is the engine's withholding, which the session
+            // reads against the secure nodes. An engine session that already withheld the pixels reports the count it judged them by.
+            MaskedRegionCount = observation.Pixels?.MaskedRegionCount
+                ?? observation.MaskedRegionCount
+                ?? (observation.PixelsWithheld is null ? null : 0),
             Pixels = observation.Pixels is { } pixels
                 ? new ObservationPixels(
                     pixels.Png,
