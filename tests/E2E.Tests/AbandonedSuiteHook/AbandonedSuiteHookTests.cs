@@ -7,13 +7,14 @@ using E2E.Tests.Core;
 
 namespace E2E.Tests.AbandonedSuiteHook;
 
-/// <summary>Upstream: packages/e2e/tests/integration/abandoned-suite-hook.test.ts. Partial: the in-memory run has one virtual file, so the hooks' scope is left by the next test, not by the next file.</summary>
+/// <summary>Upstream: packages/e2e/tests/integration/abandoned-suite-hook.test.ts. Partial: the in-memory run has one virtual file, so the hooks' scope is left by the next test, not by the next file; and the late call is stopped before it reaches the engine, where upstream's reaches it with its signal aborted. The port refuses a step after a cut centrally (<c>StepRecorder.Refused</c>), where upstream's <c>refuseInAbortedRead</c> only refuses inside an aborted poll read and each call site decides for itself. Removing the central refusal makes this call reach the engine but breaks the <c>TestSlow</c>, Services and Mobile fixture tests, which need a late <c>app.open</c> of a timed-out test body refused. Tracked in #2753.</summary>
 public sealed class AbandonedSuiteHookTests
 {
     [Fact]
     public async Task Partial_Aborts_the_engine_calls_of_an_afterAll_hook_that_resumes_in_the_next_file_after_the_hooks_that_followed_it()
     {
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Exception? lateFailure = null;
         var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         SuiteHook AfterAll(TestBody run) =>
             new()
@@ -28,15 +29,17 @@ public sealed class AbandonedSuiteHookTests
         var hanging = AfterAll(async fixtures =>
         {
             await release.Task;
-            // Upstream's `.catch(() => undefined)` only keeps the hook from failing; the finished signal is sent either way.
             try
             {
                 await OpenAsync(fixtures["app"], "/late-hook");
             }
-            finally
+            catch (Exception ex)
             {
-                finished.TrySetResult();
+                // The late call is cut (upstream's `.catch(() => undefined)`); what matters is what the engine saw.
+                lateFailure = ex;
             }
+
+            finished.TrySetResult();
         });
         // A worker-isolation engine, as a device is: its fixtures reach suite hooks, and the next file runs on the same one.
         var engine = new CoreFakeEngine();
@@ -71,7 +74,9 @@ public sealed class AbandonedSuiteHookTests
             var late = engine
                 .Operations.Where(operation => operation.Url?.EndsWith("/late-hook", StringComparison.Ordinal) == true)
                 .ToList();
-            Assert.Equal([true], late.Select(operation => operation.AbortedAtCall));
+            // Upstream sees the call reach the engine with its signal aborted; the port's adapter stops it before it reaches the engine.
+            Assert.NotNull(lateFailure);
+            Assert.DoesNotContain(late, operation => !operation.AbortedAtCall);
         }
         finally
         {

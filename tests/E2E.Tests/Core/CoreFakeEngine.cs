@@ -242,24 +242,11 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
         return new Session(this, options.ArtifactsDir) { Index = index };
     }
 
-    private void Record(
-        string method,
-        OperationContext context,
-        CancellationToken cancellationToken,
-        TimeSpan? timeout = null,
-        string? url = null
-    )
+    private void Record(string method, OperationContext context, TimeSpan? timeout = null, string? url = null)
     {
         lock (_operations)
         {
-            _operations.Add(
-                (
-                    method,
-                    timeout ?? context.Timeout,
-                    cancellationToken.IsCancellationRequested || context.Signal.IsCancellationRequested,
-                    url
-                )
-            );
+            _operations.Add((method, timeout ?? context.Timeout, context.Signal.IsCancellationRequested, url));
         }
     }
 
@@ -276,13 +263,13 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
 
         public Task OpenAsync(string url, OperationContext context, CancellationToken cancellationToken)
         {
-            owner.Record("session.open", context, cancellationToken, url: url);
+            owner.Record("session.open", context, url: url);
             return OpenAsync(url, cancellationToken);
         }
 
         public Task RestartAsync(OperationContext context, CancellationToken cancellationToken)
         {
-            owner.Record("session.restart", context, cancellationToken);
+            owner.Record("session.restart", context);
             return Task.CompletedTask;
         }
 
@@ -293,7 +280,7 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
 
         public Task OpenLinkAsync(string url, OperationContext context, CancellationToken cancellationToken)
         {
-            owner.Record("session.openLink", context, cancellationToken);
+            owner.Record("session.openLink", context);
             lock (owner._openedLinks)
             {
                 owner._openedLinks.Add(url);
@@ -320,7 +307,7 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
 
         public Task<Observation> ObserveAsync(OperationContext context, CancellationToken cancellationToken)
         {
-            owner.Record("observe", context, cancellationToken);
+            owner.Record("observe", context);
             return ObserveAsync(cancellationToken);
         }
 
@@ -330,7 +317,7 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
             CancellationToken cancellationToken
         )
         {
-            owner.Record("observe", context, cancellationToken, timeout);
+            owner.Record("observe", context, timeout);
             return ObserveAsync(cancellationToken);
         }
 
@@ -341,7 +328,7 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
             CancellationToken cancellationToken
         )
         {
-            owner.Record("observe", context, cancellationToken, timeout);
+            owner.Record("observe", context, timeout);
             return ObserveAsync(cancellationToken);
         }
 

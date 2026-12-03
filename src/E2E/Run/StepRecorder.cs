@@ -271,9 +271,11 @@ internal sealed class StepRecorder
     {
         options ??= new StepRunOptions();
 
-        // A step the body starts after its phase's signal cut still starts, so its engine call reaches the engine with the signal aborted.
-        // Upstream's refuseInAbortedRead refuses only inside an aborted expect.poll read or toPass block, which the port has no scope for.
-        RegisterProviderKeys();
+        // A step the body starts after its own timeout cut the signal is refused, and not recorded.
+        if (Refused<T>() is { } refused)
+        {
+            return refused;
+        }
 
         // The label is published, reported, and traced as is: a secret the test spelled into an instruction or a locator stops here, once.
         var label = RedactText(rawLabel);
@@ -292,7 +294,10 @@ internal sealed class StepRecorder
     public Task<T> GroupAsync<T>(string rawTitle, Func<Task<T>> body, StepGroupOptions? options = null)
     {
         options ??= new StepGroupOptions();
-        RegisterProviderKeys();
+        if (Refused<T>() is { } refused)
+        {
+            return refused;
+        }
 
         var stack = new StackTrace(1, fNeedFileInfo: true);
         var signal = _signal?.Invoke() ?? default;
@@ -331,8 +336,27 @@ internal sealed class StepRecorder
             options
         );
 
-    // Upstream's refuseInAbortedRead ends with registerProviderKeys(process.env) when the step may start.
-    private static void RegisterProviderKeys() => Secrecy.RegisterProviderKeys();
+    // The rejection of a step started after the running phase's signal cut, or null when the step may start: the attempt has ended by then, so the
+    // timeline keeps the steps that ran.
+    private Task<T>? Refused<T>()
+    {
+        if (_signal?.Invoke() is not { IsCancellationRequested: true } cut)
+        {
+            // Upstream's refuseInAbortedRead ends with registerProviderKeys(process.env) when the step may start.
+            Secrecy.RegisterProviderKeys();
+            return null;
+        }
+
+        // The close's abort carries its reason, as upstream's signal does; any other abort is a plain cancellation.
+        Exception? reason;
+        lock (_gate)
+        {
+            reason = _closeReason;
+        }
+
+        reason ??= _reason?.Invoke();
+        return reason is null ? Task.FromCanceled<T>(cut) : Task.FromException<T>(reason);
+    }
 
     private async Task<T> ExecuteGroupAsync<T>(
         ActiveGroup group,
@@ -844,25 +868,9 @@ internal sealed class StepRecorder
         Observe(work);
 
         // A close names the step and cuts it, though its work never looks at the cancellation.
-        if (closed is { Task.IsCompletedSuccessfully: true })
-        {
-            throw await closed.Task.ConfigureAwait(false);
-        }
-
-        // A step started after the close has no named cut: it fails with the close's own reason, as upstream's `signal.reason` is.
-        throw AbortError(record.Api);
-    }
-
-    /// <summary>What a call the signal cut fails with: the close's reason, else the abort's own (the timeout's), else a plain cancellation of <paramref name="api"/>. Upstream's <c>abortError(signal, fallback)</c>.</summary>
-    internal Exception AbortError(string api)
-    {
-        Exception? closeReason;
-        lock (_gate)
-        {
-            closeReason = _closeReason;
-        }
-
-        return closeReason ?? _reason?.Invoke() ?? new TestException(ErrorSerializer.Cancelled, api + " cancelled");
+        throw closed is { Task.IsCompletedSuccessfully: true }
+            ? await closed.Task.ConfigureAwait(false)
+            : _reason?.Invoke() ?? new TestException(ErrorSerializer.Cancelled, record.Api + " cancelled");
     }
 
     /// <summary>
