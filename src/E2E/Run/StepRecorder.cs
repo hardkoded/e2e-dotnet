@@ -855,9 +855,25 @@ internal sealed class StepRecorder
         Observe(work);
 
         // A close names the step and cuts it, though its work never looks at the cancellation.
-        throw closed is { Task.IsCompletedSuccessfully: true }
-            ? await closed.Task.ConfigureAwait(false)
-            : _reason?.Invoke() ?? new TestException(ErrorSerializer.Cancelled, record.Api + " cancelled");
+        if (closed is { Task.IsCompletedSuccessfully: true })
+        {
+            throw await closed.Task.ConfigureAwait(false);
+        }
+
+        // A step started after the close has no named cut: it fails with the close's own reason, as upstream's `signal.reason` is.
+        throw AbortError(record.Api);
+    }
+
+    /// <summary>What a call the signal cut fails with: the close's reason, else the abort's own (the timeout's), else a plain cancellation of <paramref name="api"/>. Upstream's <c>abortError(signal, fallback)</c>.</summary>
+    internal Exception AbortError(string api)
+    {
+        Exception? closeReason;
+        lock (_gate)
+        {
+            closeReason = _closeReason;
+        }
+
+        return closeReason ?? _reason?.Invoke() ?? new TestException(ErrorSerializer.Cancelled, api + " cancelled");
     }
 
     /// <summary>

@@ -119,7 +119,19 @@ public sealed class EngineFixtureContext
     /// declares through <c>fixture</c>), mapping the engine error the call throws onto the runner taxonomy. .NET-only: the port's fixtures call it themselves instead of declaring their operations.
     /// </summary>
     internal Task<T> RunOperationAsync<T>(StepKind kind, string api, string label, Func<Task<T>> body) =>
-        _screen.RunStepAsync(kind, api, label, () => FixtureRecording.Translated(api, label, body));
+        _screen.RunStepAsync(
+            kind,
+            api,
+            label,
+            // Upstream's `withAbort(() => translated(...), environment.budget.signal, ...)`: a call made after the budget's signal cut is refused before it reaches the engine.
+            () =>
+                Operation().Signal.IsCancellationRequested
+                    ? Task.FromException<T>(
+                        _screen.Steps?.AbortError(api)
+                            ?? new TestException(ErrorSerializer.Cancelled, api + " cancelled")
+                    )
+                    : FixtureRecording.Translated(api, label, body)
+        );
 
     /// <summary>Mints a public locator from a raw expression (a platform selector, say). Upstream's <c>locator</c>.</summary>
     public Locator Locator(LocatorExpression expression)
