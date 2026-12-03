@@ -114,6 +114,12 @@ internal sealed record ReportError(
     /// <summary>Whether the caller may observe again and repeat the operation.</summary>
     public bool Retryable { get; init; }
 
+    /// <summary>The scope a suite hook failure belongs to (upstream's <c>scopeId</c>); null for any other error.</summary>
+    public string? ScopeId { get; init; }
+
+    /// <summary>A suite hook failure's scope: the tests it leaves unverified, which <c>--last-failed</c> runs again (upstream's <c>scope</c>).</summary>
+    public E2E.Reports.HookScope? Scope { get; init; }
+
     /// <summary>The report's error for a serialized one.</summary>
     public static ReportError Of(SerializedError error, string? phase = null) =>
         new(error.Code, error.Message, phase, error.Source, error.Details)

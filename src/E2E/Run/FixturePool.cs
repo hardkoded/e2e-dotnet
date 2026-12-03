@@ -293,6 +293,11 @@ internal sealed class BoundFixtures
 
     /// <summary>The value each fixture handed over.</summary>
     private readonly Dictionary<FixtureDefinition, object?> _provided = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>The pool's instance of each worker fixture acquired, which keys the worker fixtures that name it (upstream's <c>workerInstances</c>).</summary>
+    private readonly Dictionary<FixtureDefinition, Task<object?>> _workerInstances = new(
+        ReferenceEqualityComparer.Instance
+    );
     private readonly List<FixtureTeardown> _active = [];
     private readonly CancellationTokenRegistration _registration;
     private volatile bool _abandoned;
@@ -387,10 +392,20 @@ internal sealed class BoundFixtures
         var (definition, scope, usesEngine, inputs) = planned;
         if (scope == FixtureScope.Worker)
         {
+            // A worker fixture names worker fixtures only, each set up before it. A built-in stays out of the key: the pool hands every acquisition its own forwarder.
+            var chained = new List<Task<object?>>();
+            foreach (var input in inputs.Values)
+            {
+                if (input is not null && _workerInstances.TryGetValue(input, out var known))
+                {
+                    chained.Add(known);
+                }
+            }
+
             // A worker fixture outlives this attempt, so a built-in reaches it through the pool, never as this attempt's object.
-            var value = await _pool
-                .AcquireAsync(definition, Receive(inputs, _pool.BuiltIn), usesEngine)
-                .ConfigureAwait(false);
+            var instance = _pool.AcquireAsync(definition, chained, Receive(inputs, _pool.BuiltIn), usesEngine);
+            _workerInstances[definition] = instance;
+            var value = await instance.ConfigureAwait(false);
             lock (_active)
             {
                 _provided[definition] = value;
@@ -419,14 +434,18 @@ internal sealed class BoundFixtures
     }
 }
 
+/// <summary>One instance of a worker fixture, and the instances of the chain fixtures it was set up with (upstream's <c>WorkerInstance</c>).</summary>
+internal sealed record WorkerInstance(IReadOnlyList<Task<object?>> Inputs, Task<object?> Instance);
+
 /// <summary>
-/// The worker-scoped <c>test.extend()</c> fixtures of one worker and target: one instance per fixture, set up the first time a test or suite hook of its chain needs it,
-/// and torn down when the worker ends. A module that is evaluated again defines its fixtures again, and they keep their instance: a fixture is known by its
-/// <c>identity</c>, and by the definition itself only where it has none (upstream's <c>WorkerFixturePool</c>, <c>run/fixture-pool.ts</c>).
+/// The worker-scoped <c>test.extend()</c> fixtures of one worker and target: one instance per fixture and the instances of the chain fixtures it names, set up the first
+/// time a test or suite hook of its chain needs it, and torn down when the worker ends. A chain that overrides a fixture it names, directly or through another fixture,
+/// hands it another instance, so it gets an instance of its own. A module that is evaluated again defines its fixtures again, and they keep their instance: a fixture is
+/// known by its <c>identity</c>, and by the definition itself only where it has none (upstream's <c>WorkerFixturePool</c>, <c>run/fixture-pool.ts</c>).
 /// </summary>
 internal sealed class WorkerFixturePool
 {
-    private readonly Dictionary<object, Task<object?>> _instances = [];
+    private readonly Dictionary<object, IReadOnlyList<WorkerInstance>> _instances = [];
     private readonly List<WorkerFixtureTeardown> _active = [];
     private readonly BuiltInFixtures _builtInFixtures;
     private readonly object _gate = new();
@@ -452,23 +471,36 @@ internal sealed class WorkerFixturePool
     }
 
     /// <summary>
-    /// The value of <paramref name="definition"/>, set up on first use with <paramref name="fixtures"/>, the worker fixtures it names. A setup that fails is forgotten, so the next test to
-    /// need the fixture tries again; one still running is shared by everyone who asks meanwhile. <paramref name="usesEngine"/> is the plan's word on whether the fixture reaches the engine,
-    /// kept for its teardown.
+    /// The value of <paramref name="definition"/>, set up on first use with <paramref name="fixtures"/>, the worker fixtures it names. <paramref name="inputs"/> are the instances of the
+    /// chain fixtures among them, as <see cref="AcquireAsync"/> returned them, in the order it names them: an instance is shared only with code that hands it the same ones. Instances
+    /// rather than definitions, so an override deeper in the chain reaches every fixture above it; rather than values, so an override that hands over the very object it extends still
+    /// gets instances of its own. A setup that fails is forgotten, so the next test to need the fixture tries again; one still running is shared by everyone who asks meanwhile.
+    /// <paramref name="usesEngine"/> is the plan's word on whether the fixture reaches the engine, kept for its teardown.
     /// </summary>
-    public Task<object?> AcquireAsync(FixtureDefinition definition, FixtureValues fixtures, bool usesEngine)
+    public Task<object?> AcquireAsync(
+        FixtureDefinition definition,
+        IReadOnlyList<Task<object?>> inputs,
+        FixtureValues fixtures,
+        bool usesEngine
+    )
     {
         object key = (object?)definition.Identity ?? definition;
         Task<object?> instance;
+        WorkerInstance entry;
         lock (_gate)
         {
-            if (_instances.TryGetValue(key, out var known))
+            var known = _instances.GetValueOrDefault(key) ?? [];
+            var same = known.FirstOrDefault(other =>
+                other.Inputs.Count == inputs.Count && other.Inputs.Zip(inputs, ReferenceEquals).All(equal => equal)
+            );
+            if (same is not null)
             {
-                return known;
+                return same.Instance;
             }
 
             instance = SetUpAsync();
-            _instances[key] = instance;
+            entry = new WorkerInstance(inputs, instance);
+            _instances[key] = [.. known, entry];
         }
 
         _ = instance.ContinueWith(
@@ -476,9 +508,19 @@ internal sealed class WorkerFixturePool
             {
                 lock (_gate)
                 {
-                    if (_instances.TryGetValue(key, out var current) && ReferenceEquals(current, instance))
+                    if (!_instances.TryGetValue(key, out var current))
+                    {
+                        return;
+                    }
+
+                    var left = current.Where(other => !ReferenceEquals(other, entry)).ToList();
+                    if (left.Count == 0)
                     {
                         _instances.Remove(key);
+                    }
+                    else
+                    {
+                        _instances[key] = left;
                     }
                 }
             },

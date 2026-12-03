@@ -158,6 +158,17 @@ internal static partial class ReportWire
                 ? error.Phase
                 : null
         );
+        Put(result, "scopeId", ClipOrNull(error.ScopeId, 1024));
+        if (error.Scope is { } scope)
+        {
+            result["scope"] = new JsonObject
+            {
+                ["file"] = RelativePath(scope.File),
+                ["targetId"] = scope.TargetId,
+                ["titlePath"] = new JsonArray([.. scope.TitlePath.Select(title => (JsonNode?)JsonValue.Create(title))]),
+            };
+        }
+
         Put(result, "source", error.Source is null ? null : Source(error.Source));
         if (error.Details is { } details)
         {

@@ -8,7 +8,9 @@ SKILL.md for where those pages live.
 goal instead of a test: see what it can do with an app before tests exist,
 hunt for regressions on a branch, or find what is worth turning into a test. It
 needs an `e2e.config.json` with a target and an agent that holds a model,
-nothing else. The command runs from the project directory; the library call
+nothing else. With no config, the command runs the `e2e init` wizard first in a
+terminal; without one (an agent's shell, CI) it fails with `CONFIG_NOT_FOUND`,
+so run `e2e init --yes` first. The command runs from the project directory; the library call
 runs from code.
 
 ```bash
