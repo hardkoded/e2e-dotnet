@@ -171,6 +171,9 @@ public enum RunStatus
 
     /// <summary>Credentials, the environment, test setup, or the agent's own budget stopped the run, rather than the app misbehaving.</summary>
     Blocked,
+
+    /// <summary>The run was cancelled (upstream's <c>interrupted</c>): the tests that had not run ended interrupted, and the exit code is 130.</summary>
+    Interrupted,
 }
 
 /// <summary>The run's exit code and status, derived from the error that ended it, as upstream's runner derives them.</summary>
@@ -560,7 +563,8 @@ internal static class Runner
         E2EConfig config,
         IReadOnlyList<DiscoveredTest> discovered,
         Func<DiscoveredTest, Task> body,
-        CancellationToken cancellationToken = default
+        CancellationToken cancellationToken = default,
+        CancellationToken forceToken = default
     )
     {
         ArgumentNullException.ThrowIfNull(config);
@@ -574,6 +578,10 @@ internal static class Runner
         var started = false;
         var cleanup = new List<Exception>();
         var startedAt = DateTimeOffset.UtcNow;
+        // Upstream's `interruptSignal` is `cancellationToken` and its `forceSignal` is `forceToken`; a forced interrupt is also an interrupt.
+        var abandoned = false;
+        bool Interrupted() =>
+            abandoned || cancellationToken.IsCancellationRequested || forceToken.IsCancellationRequested;
         try
         {
             var selection = await HostTestFilters
@@ -584,9 +592,17 @@ internal static class Runner
             if (discovered.Any(test => !selection.Excluded.ContainsKey(test.Key)))
             {
                 started = true;
-                await RunApps.StartServicesAsync(config, null, cancellationToken, cleanup.Add).ConfigureAwait(false);
+                await RunApps
+                    .StartServicesAsync(config, null, cancellationToken, cleanup.Add, forceToken)
+                    .ConfigureAwait(false);
                 foreach (var target in config.Targets)
                 {
+                    // Nothing spawns once the run was interrupted.
+                    if (Interrupted())
+                    {
+                        break;
+                    }
+
                     await RunApps
                         .StartAsync(config, target, null, cancellationToken, cleanup.Add)
                         .ConfigureAwait(false);
@@ -595,10 +611,11 @@ internal static class Runner
 
             foreach (var test in discovered)
             {
-                cancellationToken.ThrowIfCancellationRequested();
                 var skipped = selection.Excluded.TryGetValue(test.Key, out var reason);
+                // A test that had not started when the run was interrupted ends interrupted, without an attempt.
+                var cut = !skipped && Interrupted();
                 ReportError? failed = null;
-                if (!skipped)
+                if (!skipped && !cut)
                 {
                     try
                     {
@@ -621,25 +638,32 @@ internal static class Runner
                         Selected = !skipped,
                         Status =
                             skipped ? ResultStatus.Skipped
+                            : cut ? ResultStatus.Interrupted
                             : failed is null ? ResultStatus.Passed
                             : ResultStatus.Failed,
                         Skip = skipped ? new ReportSkip("filtered", reason!) : null,
-                        Attempts = skipped
-                            ? []
-                            :
-                            [
-                                new ReportAttempt
-                                {
-                                    Id = Guid.CreateVersion7().ToString(),
-                                    Status = failed is null
-                                        ? Internal.AttemptStatus.Passed
-                                        : Internal.AttemptStatus.Failed,
-                                    Error = failed,
-                                },
-                            ],
+                        Attempts =
+                            skipped || cut
+                                ? []
+                                :
+                                [
+                                    new ReportAttempt
+                                    {
+                                        Id = Guid.CreateVersion7().ToString(),
+                                        Status = failed is null
+                                            ? Internal.AttemptStatus.Passed
+                                            : Internal.AttemptStatus.Failed,
+                                        Error = failed,
+                                    },
+                                ],
                     }
                 );
             }
+        }
+        catch (OperationCanceledException) when (Interrupted())
+        {
+            // The interrupt cut the start or a test short: the run finishes interrupted, after its teardown.
+            abandoned = true;
         }
         catch (E2EException error)
         {
@@ -648,10 +672,10 @@ internal static class Runner
         }
         finally
         {
-            // The apps stop first, then the services the apps depended on (upstream's teardown in `runner.ts`).
+            // The apps stop first, then the services the apps depended on (upstream's teardown in `runner.ts`). A second Ctrl+C aborts the stop code's signals.
             if (started)
             {
-                await RunApps.StopAsync(config, cleanup.Add).ConfigureAwait(false);
+                await RunApps.StopAsync(config, cleanup.Add, forceToken).ConfigureAwait(false);
             }
         }
 
@@ -666,6 +690,26 @@ internal static class Runner
         else
         {
             errors.AddRange(cleanupErrors);
+        }
+
+        // A test the interruption cut before the loop reached it (the services were still starting) ends interrupted too.
+        if (Interrupted())
+        {
+            var recorded = results.Select(result => result.TestId).ToHashSet(StringComparer.Ordinal);
+            results.AddRange(
+                discovered
+                    .Where(test => !recorded.Contains(test.Key))
+                    .Select(test => new ReportResult
+                    {
+                        Id = Guid.CreateVersion7().ToString(),
+                        File = test.Namespace.Length == 0 ? test.TypeName : test.Namespace,
+                        TestId = test.Key,
+                        TitlePath = [.. test.TypeName.Split('+'), test.Title],
+                        Selected = true,
+                        Status = ResultStatus.Interrupted,
+                        Attempts = [],
+                    })
+            );
         }
 
         var exitCode = failure is null && failedAny ? 1 : ExitCodeOf(failure);
@@ -684,6 +728,13 @@ internal static class Runner
             }
         }
 
+        // The interrupt wins over a failure of a test, as upstream's exit code fold does; a run error keeps its own code.
+        if (Interrupted() && failure is null)
+        {
+            exitCode = 130;
+            status = RunStatus.Interrupted;
+        }
+
         var document = BuildReport.Build(
             new BuildReportOptions
             {
@@ -692,6 +743,7 @@ internal static class Runner
                 StartedAt = startedAt,
                 Status =
                     status == RunStatus.Passed ? E2E.ReportRunStatus.Passed
+                    : status == RunStatus.Interrupted ? E2E.ReportRunStatus.Interrupted
                     : status == RunStatus.Blocked ? E2E.ReportRunStatus.Blocked
                     : E2E.ReportRunStatus.Failed,
                 ExitCode = exitCode,

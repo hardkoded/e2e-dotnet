@@ -364,66 +364,77 @@ public sealed class ServicesTests
     }
 
     [Fact]
-    public async Task Partial_Aborts_the_signal_of_every_started_service_on_a_second_Ctrl_C_so_stop_code_can_wait_on_another_service()
+    public async Task Aborts_the_signal_of_every_started_service_on_a_second_Ctrl_C_so_stop_code_can_wait_on_another_service()
     {
+        using var interrupt = new CancellationTokenSource();
         using var force = new CancellationTokenSource();
         var firstAborted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var events = new List<string>();
-        var services = await RunServices.StartAsync(
-            [
-                ("first", Define.DefineService(context => AbortsWith(context.Signal, firstAborted, null, null))),
-                (
-                    "second",
-                    Define.DefineService(
-                        _ => ForcesThenWaits(force, firstAborted.Task, () => events.Add("stop second")),
-                        shutdownTimeout: TimeSpan.FromMilliseconds(1000)
-                    )
-                ),
-            ],
-            CancellationToken.None,
-            CancellationToken.None,
-            new ServiceHooks()
+        var config = InterruptingConfig(
+            interrupt,
+            ("first", Define.DefineService(context => AbortsWith(context.Signal, firstAborted, null, null))),
+            (
+                "second",
+                Define.DefineService(
+                    _ => ForcesThenWaits(force, firstAborted.Task, () => events.Add("stop second")),
+                    shutdownTimeout: TimeSpan.FromMilliseconds(1000)
+                )
+            )
         );
-        var failures = new List<Exception>();
-        await services.StopAsync(failures.Add, force.Token);
-        Assert.Empty(failures);
+        var outcome = await Runner.RunDiscoveredAsync(
+            config,
+            [Passes],
+            _ => Task.CompletedTask,
+            interrupt.Token,
+            force.Token
+        );
+        Assert.Empty(RunErrors(outcome));
         Assert.Equal(["stop second"], events);
     }
 
     [Fact]
-    public async Task Partial_Aborts_the_signal_of_the_stopping_service_and_of_the_ones_after_it_on_a_second_Ctrl_C()
+    public async Task Aborts_the_signal_of_the_stopping_service_and_of_the_ones_after_it_on_a_second_Ctrl_C()
     {
+        using var interrupt = new CancellationTokenSource();
         using var force = new CancellationTokenSource();
         var events = new List<string>();
-        var services = await RunServices.StartAsync(
-            [
-                ("first", Define.DefineService(context => AbortsWith(context.Signal, null, events, "stop first"))),
-                ("second", Define.DefineService(context => ForcesThenWaitsForSignal(force, context.Signal, events))),
-            ],
-            CancellationToken.None,
-            CancellationToken.None,
-            new ServiceHooks()
+        var config = InterruptingConfig(
+            interrupt,
+            ("first", Define.DefineService(context => AbortsWith(context.Signal, null, events, "stop first"))),
+            ("second", Define.DefineService(context => ForcesThenWaitsForSignal(force, context.Signal, events)))
         );
-        var failures = new List<Exception>();
         var stopped = System.Diagnostics.Stopwatch.StartNew();
-        await services.StopAsync(failures.Add, force.Token);
-        Assert.Empty(failures);
+        var outcome = await Runner.RunDiscoveredAsync(
+            config,
+            [Passes],
+            _ => Task.CompletedTask,
+            interrupt.Token,
+            force.Token
+        );
+        Assert.Equal(RunStatus.Interrupted, outcome.Status);
+        Assert.Empty(RunErrors(outcome));
         Assert.Equal(["stop second", "stop first, aborted: True"], events);
         Assert.True(stopped.Elapsed < TimeSpan.FromSeconds(5));
     }
 
     [Fact]
-    public async Task Partial_Stops_waiting_for_a_service_that_has_not_yielded_yet_on_a_second_Ctrl_C()
+    public async Task Stops_waiting_for_a_service_that_has_not_yielded_yet_on_a_second_Ctrl_C()
     {
         using var interrupt = new CancellationTokenSource();
         using var force = new CancellationTokenSource();
         var events = new List<string>();
         var late = Define.DefineService(context => LateYield(context.Signal, interrupt, force, events));
+        var config = InboxConfig(late, "late");
         var stopped = System.Diagnostics.Stopwatch.StartNew();
-        var services = await RunServices.StartAsync([("late", late)], interrupt.Token, force.Token, new ServiceHooks());
-        var failures = new List<Exception>();
-        await services.StopAsync(failures.Add, force.Token);
-        Assert.Empty(failures);
+        var outcome = await Runner.RunDiscoveredAsync(
+            config,
+            [Passes],
+            _ => Task.CompletedTask,
+            interrupt.Token,
+            force.Token
+        );
+        Assert.Equal(RunStatus.Interrupted, outcome.Status);
+        Assert.Empty(RunErrors(outcome));
         Assert.Empty(events);
         Assert.True(stopped.Elapsed < TimeSpan.FromSeconds(5));
     }
@@ -499,6 +510,32 @@ public sealed class ServicesTests
         Assert.Equal(ResolvedConfig.ComputeConfigDigest(plain), ResolvedConfig.ComputeConfigDigest(withService));
         Assert.Equal(ResolvedConfig.ComputeConfigDigest(plain), ResolvedConfig.ComputeConfigDigest(withEnv));
     }
+
+    private static readonly DiscoveredTest Passes = new(
+        "E2E.Tests.Services.a",
+        "E2E.Tests.Services",
+        "a",
+        "passes",
+        []
+    );
+
+    // Upstream's `commandTarget(() => { interrupt.abort(); return {}; })` over the given services: the first Ctrl+C lands while the app command starts.
+    private static E2EConfig InterruptingConfig(
+        CancellationTokenSource interrupt,
+        params (string Name, Service Service)[] services
+    ) =>
+        CommandConfig(
+                Directory.CreateTempSubdirectory("e2e-services-").FullName,
+                ["serve", "{port}"],
+                services.ToDictionary(entry => entry.Name, entry => (Service?)entry.Service)
+            )
+            .WithCommandEnv("fake", (_, _) =>
+            {
+                interrupt.Cancel();
+                return Task.FromResult<IReadOnlyDictionary<string, string?>>(
+                    new Dictionary<string, string?> { ["PORT"] = "{port}" }
+                );
+            });
 
     // Upstream's `runInProcess`: the run the config describes, one passing test, and the report it ends with. The port's run is
     // `Runner.RunDiscoveredAsync`, which starts the services and the app commands before the tests and stops them after.

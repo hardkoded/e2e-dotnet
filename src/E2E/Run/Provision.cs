@@ -89,13 +89,13 @@ internal static class Provision
 
         public void Add(IAppProcesses unit) => _held.Add(unit);
 
-        public async Task StopAsync(Action<Exception> onFailure)
+        public async Task StopAsync(Action<Exception> onFailure, CancellationToken force = default)
         {
             var units = _held.ToArray();
             _held.Clear();
             for (var index = units.Length - 1; index >= 0; index--)
             {
-                await units[index].StopAsync(onFailure).ConfigureAwait(false);
+                await units[index].StopAsync(onFailure, force).ConfigureAwait(false);
             }
         }
     }
@@ -104,7 +104,7 @@ internal static class Provision
     {
         public bool Running => process.Running;
 
-        public async Task StopAsync(Action<Exception> onFailure)
+        public async Task StopAsync(Action<Exception> onFailure, CancellationToken force = default)
         {
             try
             {

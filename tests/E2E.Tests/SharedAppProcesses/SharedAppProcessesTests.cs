@@ -422,7 +422,7 @@ public sealed class SharedAppProcessesTests : IAsyncLifetime
     {
         public bool Running => true;
 
-        public Task StopAsync(Action<Exception> onFailure) => stop(onFailure);
+        public Task StopAsync(Action<Exception> onFailure, CancellationToken force = default) => stop(onFailure);
     }
 
     private CommandConfig Command(TimeSpan? startupTimeout = null) =>
@@ -505,7 +505,7 @@ public sealed class SharedAppProcessesTests : IAsyncLifetime
 
         public bool Running => processes.Running;
 
-        public Task StopAsync(Action<Exception> onFailure)
+        public Task StopAsync(Action<Exception> onFailure, CancellationToken force = default)
         {
             lock (_gate)
             {

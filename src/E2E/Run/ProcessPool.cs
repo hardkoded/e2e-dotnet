@@ -182,7 +182,7 @@ internal sealed class SharedAppProcesses : IProcessPool
                     {
                         // The start can settle a tick before this attempt's cancel wins the race: nothing was abandoned then, so the
                         // attempt gives back its hold like any other, or nobody stops the process.
-                        release = ReleaseAsync(key, shared, shared.Started.Result, _ => { });
+                        release = ReleaseAsync(key, shared, shared.Started.Result, _ => { }, CancellationToken.None);
                         waitOn = release;
                     }
                     else
@@ -336,7 +336,13 @@ internal sealed class SharedAppProcesses : IProcessPool
 
     // Gives back one hold on entry; the last one stops the process and keeps the stop in the draining map until it is done. Callers hold the gate
     // for the part that decides, and the returned task is the stop.
-    private Task ReleaseAsync(string key, SharedEntry entry, IAppProcesses processes, Action<Exception> onFailure)
+    private Task ReleaseAsync(
+        string key,
+        SharedEntry entry,
+        IAppProcesses processes,
+        Action<Exception> onFailure,
+        CancellationToken force
+    )
     {
         TaskCompletionSource done;
         lock (_gate)
@@ -358,7 +364,7 @@ internal sealed class SharedAppProcesses : IProcessPool
         {
             try
             {
-                await processes.StopAsync(onFailure).ConfigureAwait(false);
+                await processes.StopAsync(onFailure, force).ConfigureAwait(false);
             }
             finally
             {
@@ -404,10 +410,10 @@ internal sealed class SharedAppProcesses : IProcessPool
 
         public bool Running => processes.Running;
 
-        public Task StopAsync(Action<Exception> onFailure) =>
+        public Task StopAsync(Action<Exception> onFailure, CancellationToken force = default) =>
             // One hold releases once, however often it is stopped.
             Interlocked.Exchange(ref _released, 1) != 0
                 ? Task.CompletedTask
-                : pool.ReleaseAsync(key, shared, processes, onFailure);
+                : pool.ReleaseAsync(key, shared, processes, onFailure, force);
     }
 }

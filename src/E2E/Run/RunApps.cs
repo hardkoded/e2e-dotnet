@@ -156,7 +156,8 @@ internal static class RunApps
         E2EConfig config,
         Action<string>? notice,
         CancellationToken cancellationToken,
-        Action<Exception>? stopFailed = null
+        Action<Exception>? stopFailed = null,
+        CancellationToken force = default
     )
     {
         ArgumentNullException.ThrowIfNull(config);
@@ -175,7 +176,7 @@ internal static class RunApps
                 return running;
             }
 
-            var (values, hold) = await AcquireServicesAsync(config, notice, cancellationToken, stopFailed)
+            var (values, hold) = await AcquireServicesAsync(config, notice, cancellationToken, stopFailed, force)
                 .ConfigureAwait(false);
             ServiceRunHolds[key] = hold;
             return values;
@@ -209,7 +210,8 @@ internal static class RunApps
         E2EConfig config,
         Action<string>? notice,
         CancellationToken cancellationToken,
-        Action<Exception>? stopFailed = null
+        Action<Exception>? stopFailed = null,
+        CancellationToken force = default
     )
     {
         if (config.ServiceEntries.Count == 0)
@@ -249,11 +251,11 @@ internal static class RunApps
                         },
                     };
                     var started = await RunServices
-                        .StartAsync(config.ServiceEntries, scope, CancellationToken.None, hooks, config.Secrets)
+                        .StartAsync(config.ServiceEntries, scope, force, hooks, config.Secrets)
                         .ConfigureAwait(false);
                     if (scope.IsCancellationRequested)
                     {
-                        await started.StopAsync(_ => { }).ConfigureAwait(false);
+                        await started.StopAsync(_ => { }, force).ConfigureAwait(false);
                         scope.ThrowIfCancellationRequested();
                     }
 
@@ -304,7 +306,7 @@ internal static class RunApps
     /// <c>runner.ts</c>: <c>processes.stop</c>, then <c>services.stop</c>). A failure to stop goes to <paramref name="onFailure"/>, which
     /// records it as a cleanup error of the run, instead of the standard error stream.
     /// </summary>
-    public static async Task StopAsync(E2EConfig config, Action<Exception> onFailure)
+    public static async Task StopAsync(E2EConfig config, Action<Exception> onFailure, CancellationToken force = default)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(onFailure);
@@ -314,13 +316,13 @@ internal static class RunApps
             if (RunHolds.TryRemove(key, out var held))
             {
                 Resolved.TryRemove(key, out _);
-                await held.StopAsync(onFailure).ConfigureAwait(false);
+                await held.StopAsync(onFailure, force).ConfigureAwait(false);
             }
         }
 
         if (ServiceRunHolds.TryRemove(ServicesKey(config), out var services))
         {
-            await services.StopAsync(onFailure).ConfigureAwait(false);
+            await services.StopAsync(onFailure, force).ConfigureAwait(false);
         }
     }
 
@@ -403,10 +405,10 @@ internal static class RunApps
     {
         public bool Running => services.Running;
 
-        public async Task StopAsync(Action<Exception> onFailure)
+        public async Task StopAsync(Action<Exception> onFailure, CancellationToken force = default)
         {
             ServiceValuesByKey.TryRemove(key, out _);
-            await services.StopAsync(onFailure).ConfigureAwait(false);
+            await services.StopAsync(onFailure, force).ConfigureAwait(false);
         }
     }
 
@@ -415,17 +417,17 @@ internal static class RunApps
     {
         public bool Running => app.Running;
 
-        public async Task StopAsync(Action<Exception> onFailure)
+        public async Task StopAsync(Action<Exception> onFailure, CancellationToken force = default)
         {
             try
             {
-                await app.StopAsync(onFailure).ConfigureAwait(false);
+                await app.StopAsync(onFailure, force).ConfigureAwait(false);
             }
             finally
             {
                 try
                 {
-                    await services.StopAsync(onFailure).ConfigureAwait(false);
+                    await services.StopAsync(onFailure, force).ConfigureAwait(false);
                 }
                 finally
                 {
