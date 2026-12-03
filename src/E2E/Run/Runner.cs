@@ -1014,7 +1014,7 @@ internal static class Runner
                         finally
                         {
                             // The steps its timeout cut end a moment later (.NET-only, as the body's): recorded as cut, not as not awaited.
-                            if (timedOut.IsCancellationRequested)
+                            if (timedOut.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
                             {
                                 await session
                                     .Scope.Steps.WaitForRunningAsync(TimeSpan.FromSeconds(5), named: false)
@@ -1025,6 +1025,9 @@ internal static class Runner
                     catch (Exception ex)
                         when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                     {
+                        // A caller cancel surfaces as cancellation, not as the hook's timeout.
+                        cancellationToken.ThrowIfCancellationRequested();
+
                         // A failing hook or teardown fails the test unless the body already did, in its phase.
                         if (error is null)
                         {

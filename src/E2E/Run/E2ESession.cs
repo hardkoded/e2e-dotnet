@@ -1297,15 +1297,24 @@ public sealed class E2ESession : IAsyncDisposable
         }
 
         timedOut = abort.Token;
-        return new HookBudget(timeout, timed);
+        return new HookBudget(timeout, timed, () =>
+        {
+            // The hook's budget may be spent: the rest of the teardown runs on a fresh one, with the teardown's deadline.
+            _budget.Enter(interrupt);
+            var teardown = Bounded(cleanup) ? new Deadline(cleanup, TimeProvider.System) : null;
+            _budget.Deadline = teardown;
+            Screen.BudgetDeadline = teardown;
+            Browser.BudgetDeadline = teardown;
+        });
     }
 
-    private sealed class HookBudget(AttemptTimeout timeout, IDisposable timed) : IDisposable
+    private sealed class HookBudget(AttemptTimeout timeout, IDisposable timed, Action restore) : IDisposable
     {
         public void Dispose()
         {
             timeout.End();
             timed.Dispose();
+            restore();
         }
     }
 
