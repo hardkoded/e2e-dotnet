@@ -1,0 +1,140 @@
+---
+title: Test emails with Resend
+description: "Read the emails your .NET app sends through Resend in an e2e test, using a unique resend.dev test address and the Resend API key kept out of reports."
+---
+
+This ports upstream's Resend guide (`docs/integrations/resend.mdx`, with `docs/examples/resend`). Upstream calls the `resend` npm SDK. The port calls the [Resend REST API](https://resend.com/docs/api-reference/introduction) with `HttpClient`. The calls are the ones the SDK makes.
+
+A test signs up with a unique [Resend test address](https://resend.com/docs/dashboard/emails/send-test-emails) and reads the email your app sends through [Resend](https://resend.com).
+
+## Connect your account
+
+Reading emails needs a full-access key. Create a full-access [Resend API key](https://resend.com/api-keys) and set it as the `RESEND_API_KEY` environment variable.
+
+## Configure e2e
+
+Register the key with `ProviderKeys.RegisterProviderKey` so e2e redacts it from reports and from what the run sends the model. Then pass it to your app with `inheritEnv` on `app.command`:
+
+```json title="e2e.config.json"
+{
+  "targets": [{
+    "name": "web",
+    "platform": "web",
+    "app": {
+      "url": "http://127.0.0.1:0",
+      "command": {
+        "executable": "node",
+        "args": ["app/server.mjs"],
+        "inheritEnv": ["RESEND_API_KEY"],
+        "env": { "PORT": "{port}" }
+      }
+    }
+  }]
+}
+```
+
+```csharp title="SignupTests.cs"
+using System.Net.Http.Json;
+using System.Text.Json;
+using E2E;
+using E2E.NUnit;
+using NUnit.Framework;
+
+[TestFixture]
+public sealed class SignupTests : E2ETest
+{
+    private static readonly HttpClient Resend = new() { BaseAddress = new Uri("https://api.resend.com/") };
+
+    [OneTimeSetUp]
+    public void RegisterKeys()
+    {
+        var key = Environment.GetEnvironmentVariable("RESEND_API_KEY");
+        ProviderKeys.RegisterProviderKey("resend", key);
+        Resend.DefaultRequestHeaders.Authorization = new("Bearer", key);
+    }
+}
+```
+
+## Read a sent email
+
+Sign up with a unique address like `delivered+<id>@resend.dev`. Your app still sends from its [verified domain](https://resend.com/docs/dashboard/domains/introduction), but the email doesn't reach a real inbox. Delivery takes a moment, so wait for the email in [`ToPassAsync`](/features/assertions/#retrying-a-block), then read it with `GET /emails/{id}`:
+
+```csharp title="SignupTests.cs"
+[Test]
+public async Task SigningUpSendsAWelcomeEmail()
+{
+    var address = $"delivered+{Guid.NewGuid()}@resend.dev";
+
+    await App.OpenAsync("/");
+    await Screen.GetByRole("textbox", "Email").FillAsync(address);
+    await Screen.GetByRole("button", "Sign up").ClickAsync();
+
+    var id = "";
+
+    await Expect
+        .That(async () =>
+        {
+            using var list = await Resend.GetFromJsonAsync<JsonDocument>("emails?limit=100");
+            var sent = list!
+                .RootElement.GetProperty("data")
+                .EnumerateArray()
+                .FirstOrDefault(e => e.GetProperty("to").EnumerateArray().Any(t => t.GetString() == address));
+
+            Expect.That(sent.ValueKind).ToBe(JsonValueKind.Object);
+            Expect.That(sent.GetProperty("last_event").GetString()).ToBe("delivered");
+            id = sent.GetProperty("id").GetString() ?? "";
+        })
+        .ToPassAsync();
+
+    using var email = await Resend.GetFromJsonAsync<JsonDocument>($"emails/{Uri.EscapeDataString(id)}");
+
+    Expect.That(email!.RootElement.GetProperty("subject").GetString()).ToMatch("(?i)welcome");
+    Expect.That(email.RootElement.GetProperty("html").GetString()).ToContain("Confirm your email");
+}
+```
+
+`GetFromJsonAsync` throws on an error status, where the SDK returns `{ data, error }`. Upstream checks `error` after each call, and here the throw fails the try.
+
+To test how your app handles a bounce or a spam report, sign up with `bounced+<id>@resend.dev` or `complained+<id>@resend.dev`. Then expect `last_event` to be `"bounced"` or `"complained"` instead of `"delivered"`.
+
+Before you verify a domain, your app can still send to these test addresses from `onboarding@resend.dev`.
+
+## Receive real email
+
+To test an email as a recipient sees it, send it to an address on your team's `<id>.resend.app` domain, or another domain that [receives email through Resend](https://resend.com/docs/dashboard/receiving/introduction). Your app must send from its verified domain here, since `onboarding@resend.dev` only sends to the test addresses. Wait for the email, then read it with the receiving endpoints (`emails.receiving` in the SDK):
+
+```csharp
+var address = $"{Guid.NewGuid()}@<id>.resend.app";
+
+// Sign up with the address, then:
+
+var id = "";
+
+await Expect
+    .That(async () =>
+    {
+        using var list = await Resend.GetFromJsonAsync<JsonDocument>($"emails/receiving?to={Uri.EscapeDataString(address)}");
+        var data = list!.RootElement.GetProperty("data");
+
+        Expect.That(data.GetArrayLength()).ToBe(1);
+        id = data[0].GetProperty("id").GetString() ?? "";
+    })
+    .ToPassAsync();
+
+using var email = await Resend.GetFromJsonAsync<JsonDocument>($"emails/receiving/{Uri.EscapeDataString(id)}");
+
+Expect.That(email!.RootElement.GetProperty("subject").GetString()).ToMatch("(?i)welcome");
+Expect.That(email.RootElement.GetProperty("html").GetString()).ToContain("Confirm your email");
+```
+
+## Limits
+
+- `emails` returns at most 100 emails per page and can't filter by recipient. Run the tests against a dedicated Resend team, so other emails don't push your test email off the first page.
+- All API keys on your team share Resend's [rate limit](https://resend.com/docs/api-reference/rate-limit), including the key your app uses. While a test waits, `ToPassAsync` checks about four times in the first second and then once a second, so your app can hit `429` when sending if many email tests run in parallel. Lower `NumberOfTestWorkers` or run fewer email tests.
+- Both test emails and received emails count toward your Resend quota.
+
+## Not ported
+
+- The `resend` npm SDK and its `{ data, error }` results. The page uses the REST endpoints behind it.
+- The package-manager install tabs (`npm`, `pnpm`, `bun`).
+- The `<CardGroup>` links under "Next". See [Retrying a block](/features/assertions/#retrying-a-block) and [the app command](/get-started/web/#let-the-runner-start-it).
