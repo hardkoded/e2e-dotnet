@@ -102,3 +102,104 @@ While you fix a failing test, run only that test (`dotnet test --filter "FullyQu
 Each secret reads `E2E_SECRET_<NAME>` first, then the config value. `null` means the variable is required. A test gets one with `Secrets.Get("stripe-key")`. A `credentials` entry (`{ "admin": { "username": "...", "password": "..." } }`) is an account whose password is the secret `admin.password`. `E2E_USER_ADMIN_USERNAME` and `E2E_USER_ADMIN_PASSWORD` win over the config, and a `secrets` entry cannot take the name `admin.password`. A provider, set in code with `E2EConfig.WithSecretProvider` or `WithCredential`, takes the place of a value and is asked on every fill. `Secrets.Get` reads `secrets` entries only; a name it does not know fails with `secret "name" is not configured; add it to config.secrets or set E2E_SECRET_NAME`, and for a credential or its `<name>.password` it adds `; credential "admin"'s password is credentials.user("admin").password`. The account is `Credentials.User("admin")`, and its `Password` is redacted like any secret. Secret values passed to an act never enter cache entries: a name or test id that shows one is stored as `<secret:name>`.
 
 A fixture overrides any value with the matching property, such as `BaseUrl`, `CacheMode`, or `ActionTimeout`, or replaces the whole config by overriding `Config`.
+
+## Replay details
+
+- Filter by class and method, not the project or the suite:
+  `--filter "FullyQualifiedName~<Class>.<Method>"`. A filter that matches no
+  test runs nothing, so check the name after you rename a class or method.
+- Set `"actionTimeout": 5000` in the config (or `ActionTimeout` on the
+  fixture) while you iterate: a locator that matches nothing fails in 5 s
+  instead of the default 30 s. It also bounds each action inside an agent
+  step, so keep it longer than the slowest screen takes to load. A call's own
+  timeout still wins. An `Expect` already gives up after 5 s by default
+  (`assertionTimeout`).
+- A call's `Timeout` of `TimeSpan.Zero` sets no deadline of its own: the call
+  waits until the test timeout instead of failing at once. It works on locator
+  actions, `WaitForAsync`, `Expect` matchers, `ToHaveScreenshotAsync`,
+  `Browser.GotoAsync`, `WaitForResponseAsync`, `WaitForRequestAsync`, `WaitForPopupAsync`, and `WaitForDownloadAsync`. A
+  negative `TimeSpan` fails with `INVALID_ARGUMENT` (`INVALID_CONFIG` from `Expect.Poll` and `ToPassAsync`, which also refuse a bad `Intervals` list, and a deprecated `Interval` that is zero or negative or set beside `Intervals`). `Expect.Poll` and
+  `Expect.That(block).ToPassAsync()` with a zero
+  `Timeout` retry until the cancellation token you pass ends. `Agent` calls take a positive
+  `Timeout` only: zero or less is `INVALID_ARGUMENT`.
+- Keep the replay cache on. A failed run keeps the recording of every goal
+  a later check or wait confirmed (the wait closing the arrange block, topic
+  `writing-tests`), and the next run replays those with no model call. New,
+  changed, and failed goals run live, and so does a replay the trace page
+  shows as handed off. A handed-off goal's first prompt lists the replayed
+  actions, says `Replay stopped (<reason>) after N of M recorded actions.`, and
+  tells the agent to continue from the current screen without redoing them;
+  an `end-mismatch` adds a warning to check the step took effect, and an
+  action that failed with an unknown commit state adds a warning to verify the
+  current state first. A replay that stops before it performs any action, for
+  whatever reason (`action-failed` and `action-uncertain` included), is a
+  miss, not a hand-off: outside `cache.strict` the goal runs live from the top
+  with no notice, and under `cache.strict` it fails with `REPLAY_STALE`
+  (except for `gap`). A `truncated` recording never replays, and no later run
+  ends that miss, so the list reporter ends the step's line with
+  `not replayed: truncated` on every run until the step changes; the `End`
+  progress (`StepProgress.Cache`, a `StepProgressCache` with `Mode` and
+  `Reason`) carries the cache's part for `OnStep` and custom reporters, and the message says how to re-record: a `read-write` run with
+  `cache.strict` set to false, then commit the changed entry under the cache directory. A `gap` is an action the cache can't repeat: a mutating
+  project tool, or a value the agent read off the screen, typed after it saw a
+  screenshot, or worked out from the date (the recording's `derived` field,
+  and `Cache.Derived` of a step whose replay stopped there, name the rule: `whole-node`, `minted-token` (also any value typed into an `autocomplete="one-time-code"` field, or into the focused field in a step that showed one, where only a whole value of two or more characters that the instruction or `params` spell out replays), `date`, or `pixels`). Values
+  from the instruction or `Params`, and values the agent composed itself,
+  replay, so put stable values in `Params`. Values typed in a row into several fields, with only taps or `Tab` between them, are also judged joined: a code the page showed, typed one digit per box or three and three, makes the recording a gap from its first piece, even when no field declares a purpose. `AssertAsync`, `WaitForAsync`,
+  and `ExtractAsync` always call the model. Leave `cache.mode` at `read-write` rather than
+  `off`: `off` sends every goal to the model again. To run once against the live
+  agent (a new model, or the one live run after a test passes), set
+  `E2E_NO_CACHE=1` for that run: it turns the cache `off` over the config, in CI
+  too, and records nothing. Each step still runs and calls the model instead of
+  replaying cached actions. `E2E_CACHE_DIR_OVERRIDE=<dir>` is upstream's `--cache-dir` for
+  that run (over `E2E_CACHE_DIR` and `cache.dir`). Only a `read-write` cache
+  records: the local default, but not with `CI` set and no cache mode in the
+  config, nor under `cache.strict`. A cache of your own is an `IStepCache` set with
+  `E2EConfig.WithCacheStore`: it has `Writable` (false when it never writes or deletes),
+  `Read`, `Delete`, and `Write`, which returns the bytes it wrote, or `null` when it
+  did not write (the step then reports `NotWritten`, not `Saved`). A stopped run (Ctrl-C, a command your
+  tool's timeout kills) saves nothing, so give the command a timeout longer
+  than the test. A replay's end check skips text that reads differently on
+  every run (an id, a duration, a date, an ISO 8601 instant, a clock time)
+  while a stable change exists on either side of the step's delta (something
+  appeared or disappeared), and reads it in an alert as one placeholder,
+  so `Saved at 2026-10-24T15:41:27.955Z` and `Saved at 2026-10-24T15:30:00Z`
+  are the same alert. A count that names what it counts (`3 records imported`, `42件`)
+  is dropped only from a side that has a stable change of its own, so it stays
+  even when the opposite side has one. A run summary would count the cache by step in a
+  `Cache  4 replayed · 1 handed off · 1 missed · 1 not saved` row (not saved: steps of
+  passing and flaky tests whose cache write is `Unconfirmed`, `NoChange`, or
+  `NotWritten` in the attempt that passed); the port's internal
+  `ListReporter` renders it, but only `e2e explore` prints a run summary (#799),
+  so a test run does not show it. Read `ActResult.Cache` for a step instead.
+  The same renderer quotes the app's first 3 errors in a failed test's block,
+  under its `app N errors logged` row; that is not shown today either. On a
+  terminal it also paints a live window (the running files and tests with a
+  ticking clock, each agent step's model turns and tool calls, and the
+  summary), and it prints a test's console output (`OutputEvent`) above it;
+  nothing shows these today, and nothing emits `OutputEvent`.
+  A `navigate` to a full URL on the app records as its path, query, and
+  fragment and replays on the origin the app runs on then, so a recording
+  follows the app to another port or host; re-record older entries to pick
+  this up.
+- Don't rename the test or its class, and don't reword a goal, change its
+  params, or change the agent's `context` once a goal passes. Each is part of
+  a recording's key, so every goal it touches records again live. Fixing a
+  locator or an expectation keeps the recordings.
+- `AssertAsync` and `WaitForAsync` take `Params` like `ActAsync`, so
+  `AssertAsync("the table shows company {name}", new AssertOptions { Params = ... })`
+  checks the value the act typed. The judge sees a `Secret` by name only: check
+  a secret's value on screen with a locator assertion.
+- A run-unique value in `Params` (a timestamped name, a fresh email) goes in as
+  `Values.Unique(...)`, so the recording does not change with the value. The
+  substitution also covers the value as a URL spells it (`Ada%20Lovelace` in
+  a path, `Ada+Lovelace` in a query), as the slug an app derives for a record
+  path (`ada-lovelace`), and a multi-line value as the screen shows it, on
+  one line. A short value is never matched inside the slot written for a longer one. A recording with a `{{param:...}}` placeholder the call cannot fill is a miss (`invalid-entry`), and a `Values.Unique` value cannot contain `{{param:`. The value may sit at any depth of `Params`, and the slot also stands for it in a target's name, in an upload path and in an end anchor (a status reading `Saved E2E-abc` is recorded as its slot and checked with this run's value). A step whose text spells `{{param:` is not recorded.
+- Take `[Retry]` off the test while you iterate (NUnit only; xUnit v3 has no
+  retry). The first attempt replays; outside `cache.strict`, each retry runs
+  every goal live and waits out the failure again.
+- Once the test passes, put `actionTimeout` back and run it one time with
+  `"cache": { "mode": "off" }`: every goal runs live at the config's
+  timeouts, which shows the agent still reaches it without its recordings.
+  Then set the mode back.

@@ -1,0 +1,88 @@
+---
+title: Config and app details
+description: "Details of e2e.config.json targets, the app command, services, secrets, credentials, engines set in code, reporters, and the artifact store."
+---
+
+Details moved out of the agent skill. [Setup](/get-started/) has the first steps; the [CLI](/reference/cli/) and [environment variables](/reference/environment/) pages list flags and variables.
+
+## Targets and the app
+
+Services are dependencies of the app (an email API, an OAuth provider, a database), defined in code:
+`config.WithService(name, Define.DefineService(ctx => Start(ctx)))`, where `Start` is an async iterator that starts the
+dependency, `yield return`s one object, and stops it after the yield (`finally`). They start in the order set, before the
+app commands, and stop in reverse after them; the same holds in `e2e explore`, `e2e mcp` and `E2EHost.OpenAsync`. A test
+reads the values with `Context.Services.Get<T>(name)`.
+`config.WithCommandEnv(target, (services, ct) => ...)` makes `app.command.env` a function of them: it runs once (also when several targets share the function), after the
+services start and before the app command, and `null` values drop. `SERVICE_START_FAILED`, `SERVICE_STOP_FAILED` and
+`INVALID_SERVICE_VALUE` are the failures. Details: docs page `services`.
+
+The first test (or `e2e explore`, or `e2e mcp` session) that needs the app
+spawns `app.command` and polls `app.readyUrl` (default `app.url`) for a 200 to
+499 status within `startupTimeout` (default 60 s); later ones find it running
+and share it. It stops when the last of them lets go: a test's hold lasts until
+the run fixture stops it (`E2ERunFixture`, topic `setup`; it also calls the
+`reporters` of `e2e.config.json`), or until the test
+process ends. Never ready is `APP_UNREACHABLE`, with
+the output of `log` quoted: its first and last lines when it is long. A `url` answering before the spawn is
+`APP_ALREADY_RUNNING` unless `reuseExisting` is `true` (CI ignores it). The
+process gets only `PATH`, `HOME`, the temp variables, `SystemRoot` and
+`COMSPEC`, `command.env`, and the host variables `inheritEnv` names. A `url` on port `0` (`http://127.0.0.1:0`, or
+`[::1]:0`) takes a free port, which `{port}` carries into `args`, `env`, and
+`readyUrl`; port `0` needs a `command`. `app.identity` and `app.environment`
+(`test`, `staging`, `production`) key the replay cache beside the target; a
+device target also takes `app.launchArguments` (a list of strings, or an object of argument name to string, number, boolean, or list of strings, set as `LaunchArgumentValues` in code; at most one of the two) and `app.permissions`, and `app.linkBase` (an absolute URL or a scheme such as `shopapp://`, no query or fragment), which `App.OpenAsync(path)` joins a path to and opens in the pinned app; an engine with no `EngineCapabilities.OpenLink` refuses it with `INVALID_CONFIG`; a web target takes `app.permissions` too (`grant` only, held by every page). `"permissions": "all"` (`AppConfig.AllPermissions`, upstream's `app.permissions: 'all'`) grants every permission the engine can, in place of the map: a web target grants each name its browser takes (an older Chrome's unknown name is left out), a device target makes one agent-device `all` grant before each fresh launch, and an engine whose `IEngine.GrantsAllPermissions` is false refuses it with `INVALID_CONFIG` at config load; the engine receives it as `EngineStartOptions.AllPermissions` and `EngineAppInfo.AllPermissions`. `WebEngine` refuses an undefined `BrowserName` and a `Viewport` or `Screencast.Size` side below 1 with `INVALID_CONFIG` when it is built. `IEngine.ValidateApp` (upstream's `validateApp`) checks a target's `app` at config load: `WebEngine` requires `app.url`, refuses device-app fields, and takes the permissions the browser grants; `MobileEngine` and `WinAppEngine` check their own app. Engines outside the assembly implement it with `EngineAppDeclaration` and `EngineAppCheckInfo`. The engine helpers (`KeyGrammar.ParseKey`, `ExpressionResolution.ResolveExpression`, `Urls.SameSite`, `Time.PollConditionAsync`, and the rest) are public for the same reason. Topic
+`setup` has the full rules.
+
+`targets` may list several entries, each with a unique `name` (default: its platform). A fixture names its target by overriding `E2EFixture.TargetName`, or a run names it with `E2E_TARGET=<name>` (upstream's `e2e run --target`, one name; `e2e init --ci` sets it in each pipeline job that runs one target); `E2EHost.OpenAsync` takes `Target`, `e2e mcp` takes `--target`, and `e2e explore` takes `--target` or the first target. A host or an MCP session with several targets and no name fails with `TARGET_REQUIRED`.
+
+`App.BaseUrl` is `app.url` with the run's port and no trailing slash, so
+`$"{App.BaseUrl}/api/users"` joins with one slash; it is `null` when the target
+declares no `app.url`. `App.OpenAsync("settings")` still resolves against the
+URL as declared: a base path that ends in `/` (`http://127.0.0.1:3000/app/`)
+is kept, and one without it (`.../app`) is replaced, as any URL resolution
+does. A `--config` path (`e2e explore`, `e2e mcp`, `open_session {config}`) is
+absolute or relative to the working directory of that process; a missing file
+is `CONFIG_NOT_FOUND`, naming the resolved path and, for a relative path, the
+working directory it resolved against.
+`open_session` ends with one line that names the first screen (revision, path, node count, "not listed") instead of listing it: `observe` lists the nodes, and action results report changes against that screen. It names the app URL, the port a free-port `url` was assigned, the
+services the config declares (every session on that config file shares them), and the
+app command (its executable, readiness URL, and `env` and `inheritEnv` names; no
+`args`, no `env` values). The config reads the MCP server's environment, not
+
+## Secrets and credentials
+
+- Secrets never appear in test code. Declare them under `secrets` in the
+  config and read them with `Secrets.Get(name)`; accounts come from
+  `Credentials.User(name)`. Hand the `Secret` only to `FillAsync` or
+  `ActOptions.Params`. The config also takes `credentials`
+  (`{ "admin": { "username": "...", "password": "..." } }`): the password is
+  the secret `admin.password`, `E2E_USER_ADMIN_USERNAME` and
+  `E2E_USER_ADMIN_PASSWORD` win over the config and may replace either field,
+  and the runner redacts it. While a test runs, `Credentials.User(name)`
+  returns the account the config declares (a name the config does not
+  declare reads the `E2E_USER_*` variables alone), and `e2e explore` carries
+  every configured account into its steps. A secret or a credential's
+  password may be a provider the code sets, `config.WithSecretProvider(name,
+  ct => ...)` or `config.WithCredential(name, username, ct => ...)` (a
+  `SecretProvider`, a `Task<string>`): the runner asks it on every fill, and a
+  value under 6 code points fails the fill with `SECRET_UNAVAILABLE` (a
+  credential's password: `AUTH_CREDENTIAL_UNAVAILABLE`). The `E2E_SECRET_*`
+  and `E2E_USER_*` variables still win over it.
+
+## Engines set in code
+
+- An engine built in code (upstream's `targets: [{ engine: ... }]`) is set with
+  `config.WithTarget(name, engine)` (an `IEngine`; the target keeps the app of
+  the target of that name, and its platform is the engine's) or
+  `TargetConfig.Engine`. An `EngineHandle` (`EngineManifest.DefineEngine(...)` or `ProtocolClient.ConnectEngine(...)`) is a target too: `config.WithTarget(name, handle)` or `TargetConfig.EngineHandle`. Config load serves an in-process handle through `ProtocolClient.ProtocolEngine` (a connected one stays as declared), checks the app against what it declares (`LaunchArgumentValues`, `GrantsAllPermissions`, `FileApps`, `Session.OpenLink`, `ValidateApp`), and the digest reads it. The runner does not drive a handle yet: `E2EFixture`, `E2EHost.OpenAsync`, explore, and mcp refuse it with `INVALID_CONFIG`. `E2EFixture`'s default `CreateEngine`, `E2EHost.OpenAsync`, `e2e explore`, and `e2e mcp` run an `IEngine` target; the `MobileAppTest` and `WinAppTest` fixtures build their own. A run
+  checks every secret the engine's options hold (`IEngine.Secrets`) against
+  `config.secrets` at load, naming the nearest secret for a typo and never
+  accepting a credential's password, and the engine's name, version, platform,
+  and capabilities enter the config digest.
+
+## Output, reporters, and the artifact store
+
+- `run.exitCode` in `report.json` is the worst exit code of the results. An attempt marked `cleanup: "failed"` adds its cleanup error's code, usually 3, even when the test passed. A test that failed or timed out and whose retry was interrupted keeps that verdict (`failed` or `timed-out`), and the run still reads `interrupted` with exit code 130: any attempt a user cancel ended sets the run's interrupt flag, as upstream's `interruptController.signal.aborted` does; the xUnit and NUnit adapters pass the cancellation of a cancelled test on, so the flag is set under them too.
+- `.e2e/` is output (`report.json`, `results/`, `cache/`); read it, never edit it. Commit `.e2e/cache/` to share replays. The cache key changed in the version that added the `trace-1` key: recordings from an older version no longer match and must be re-recorded once.
+- To show a run to people, a reporter (listed in `reporters` of `e2e.config.json`, topic `setup`) can turn `FinishedRun.Report` into one markdown page for a pull request comment or a job summary: `MarkdownReport.RenderMarkdownReport(run.Report, new MarkdownReportOptions { ArtifactsUrl = ..., SourceUrl = (file, line) => ..., Title = ... })` (`E2E.Reports`; upstream's `renderMarkdownReport`). It is a pure function of the report: it reads only the public `Report`, writes no file, and posts nothing. To post it as a pull request comment from GitHub Actions, add `E2E.GitHub` and list `"E2E.GitHub.GitHubReporter, E2E.GitHub"` in `reporters` of `e2e.config.json` (upstream's `github()` reporter): it writes the job summary and keeps one comment per project, workflow, and job, and `e2e explore` runs it too, with a comment of its own (the `e2e` tool ships `E2E.GitHub`), and needs `GITHUB_TOKEN` in the step's `env` and `permissions: pull-requests: write`; `options.key` of the entry, or `E2E_GITHUB_KEY`, tells matrix jobs apart.
+- To hand the artifacts an attempt registers (a download, a video file or link, a screenshot or log the test attaches) to your own store as it is produced, implement `IArtifactStore` and call `E2EConfig.WithArtifactStore` on the config (a fixture and `E2EHost.OpenAsync` read it), override `ArtifactStore` on the fixture, or set `E2ESessionOptions.ArtifactStore` (upstream's `artifacts.store`; code, not a config key). `PutAsync(StoredArtifact)` gets `Bytes`, `Sha256`, the report-relative `Path`, `Redaction` (`Complete` or `Incomplete`: a store that exports only what the runner vouches for keeps back an `Incomplete` artifact, a video or a download the runner did not rewrite) and the `RunId`, `TestId`, `AttemptId`, `StepId` it belongs to, and returns a reference the report records as `ref` beside the local path. `PutLinkAsync(StoredArtifactLink)` gets a provider-hosted video (a link, no bytes: `Url`, `MediaType`, the same identity fields, `Kind` always `Video` and `Redaction` always `Incomplete`); a passed attempt's link under `retain-on-failure` is never handed over. An artifact whose file never appeared or could not be read stays recorded without `path`, `size`, and `sha256` and carries `redaction: incomplete`; check for `path` before reading. Without a store files stay local only. The automatic failure screen text and failure screenshot are not handed to a store yet; they stay local. A failed or empty store call never fails the run; the artifact keeps its local path and has no `ref`.
