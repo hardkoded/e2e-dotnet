@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>E2E.Electron</RootNamespace>
+    <AssemblyName>E2E.Electron</AssemblyName>
+    <Description>Electron engine for the community .NET port of the e2e agentic testing framework: an Electron app's windows, read through Chromium's accessibility tree over the DevTools protocol. Not an official TesterArmy product.</Description>
+    <PackageId>E2E.Electron</PackageId>
+    <PackageTags>e2e;testing;agent;electron</PackageTags>
+    <!-- Not packed until the engine is complete (#2675). -->
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\E2E\E2E.csproj" />
+    <InternalsVisibleTo Include="E2E.Electron.Tests" />
+  </ItemGroup>
+</Project>
