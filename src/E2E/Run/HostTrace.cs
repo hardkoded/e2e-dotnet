@@ -46,7 +46,7 @@ internal static class HostTrace
         var page = FailureText.RenderTracePage(
             report,
             result,
-            Outcome.Of(result),
+            Outcome.Of(result, report),
             new TracePageOptions
             {
                 Standalone = true,

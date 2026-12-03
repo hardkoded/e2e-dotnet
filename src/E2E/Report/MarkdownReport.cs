@@ -987,7 +987,8 @@ public static class MarkdownReport
         // A result the selection left out (another suite's file, a tag filter) is report-only: the JSON keeps it, and the page counts or
         // lists it only when a test filter left it out, in the headline and the filters section.
         var selected = run.Results.Where(result => result.Selected).ToList();
-        var entries = selected.Select(result => new Entry(result, Outcome.Of(result))).ToList();
+        var serialGroups = Outcome.GroupsOf(run.SerialGroups);
+        var entries = selected.Select(result => new Entry(result, Outcome.Of(result, serialGroups))).ToList();
         var targets = RanTargets(run, selected);
         var manyTargets = targets.Count > 1;
         var leftOut = LeftOut.LeftOutTests(run.Results.Select(result => (result.TestId, result.Skip?.Filter)));
