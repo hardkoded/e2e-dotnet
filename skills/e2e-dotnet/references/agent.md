@@ -498,8 +498,11 @@ same dictionary. A config file cannot declare one as code.
 - A JSON config declares command tools, which cannot read the screen. Code adds
   tools built with the second constructor: `config.WithTools(tools, agent)` puts
   them beside the declared ones (a tool of the same name replaces it). An MCP
-  session serves them with a context that can `ObserveAsync` (the whole screen)
-  and refuses `ReadAsync` and `AttachScreenshotAsync`. A custom platform is set
+  session serves them with a context that can `ObserveAsync` (the whole screen,
+  with the tree and pixels it asks for), `ReadAsync` (a read-only tool, on an
+  engine that reads computed styles) and `AttachScreenshotAsync`, which saves
+  the PNG under `<output>/results/mcp/<session>/` and returns
+  `<session>:artifact:<n>`. A custom platform is set
   the same way: `config.WithTarget(name, engine)` takes the engine's platform,
   and a tool's `platforms` may name it.
 - Not ported from upstream: building a tool from an AI SDK tool

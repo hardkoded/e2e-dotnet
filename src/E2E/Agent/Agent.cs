@@ -1105,6 +1105,27 @@ public sealed partial class Agent
         );
     }
 
+    /// <summary>
+    /// A look at the screen for a project tool a session serves over MCP, with the tree and the pixels the tool asks for (upstream's catalog
+    /// <c>context.observe</c> is the step executor's own). The ids it lists are the ones <see cref="ReadNodeAsync"/> measures.
+    /// </summary>
+    internal Task<ExecutorObservation> ObserveForToolAsync(ExecutorObserveOptions? options, CancellationToken token) =>
+        _scope.Track(_feed.ObserveAsync(options, token));
+
+    /// <summary>
+    /// Reads allow-listed rendered properties of a node in the newest observation, for a project tool a session serves over MCP
+    /// (upstream's catalog <c>context.read</c>, which is the observation feed's <c>read</c>).
+    /// </summary>
+    internal Task<ExecutorReadResult> ReadNodeAsync(
+        ExecutorTarget target,
+        ExecutorReadOptions options,
+        CancellationToken token
+    )
+    {
+        _feed.Accounting ??= new StepAccounting(int.MaxValue, int.MaxValue);
+        return _scope.Track(_feed.ReadAsync(target, options, token));
+    }
+
     /// <summary>The screen a session is on, as its coding agent would see it, without presenting it (upstream's catalog <c>context.observe</c>).</summary>
     internal Task<ExecutorObservation> ObserveScreenAsync(CancellationToken token) =>
         _scope.Track(ObserveViewAsync(token));

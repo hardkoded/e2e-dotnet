@@ -830,6 +830,73 @@ public sealed class SessionHostTests : IAsyncLifetime
         Assert.DoesNotContain("Cleanup:", closed, StringComparison.Ordinal);
     }
 
+    /// <summary>.NET-only: no upstream <c>it</c> covers a project tool of an MCP session that reads a node or keeps a screenshot, which upstream's session context supports (<c>mcp-step-attachment.test.ts</c> covers only the attached path).</summary>
+    [Fact]
+    public async Task Serves_a_project_tool_that_reads_a_node_and_attaches_a_screenshot()
+    {
+        var empty = new JsonObject
+        {
+            ["type"] = "object",
+            ["properties"] = new JsonObject(),
+            ["additionalProperties"] = false,
+        };
+        var host = Host(
+            new FakeEngine(),
+            config: """{ "targets": [{ "name": "web", "app": { "url": "http://localhost" } }] }""",
+            configure: (config, _) =>
+                config.WithTools(
+                    new Dictionary<string, AgentTool>
+                    {
+                        ["read_color"] = new AgentTool(
+                            "Read the color of a node.",
+                            empty,
+                            mutates: false,
+                            async (_, context, cancellationToken) =>
+                            {
+                                var observation = await context.ObserveAsync(null, cancellationToken);
+                                var node = Regex.Match(
+                                    observation.Text,
+                                    @"#(\S+) button",
+                                    RegexOptions.None,
+                                    TimeSpan.FromSeconds(5)
+                                );
+                                await context.ReadAsync(
+                                    new ExecutorTarget(node.Groups[1].Value),
+                                    new ExecutorReadOptions { Style = ["color"] },
+                                    cancellationToken
+                                );
+                                return "read";
+                            }
+                        ),
+                        ["capture_evidence"] = new AgentTool(
+                            "Keep a screenshot as evidence.",
+                            empty,
+                            mutates: false,
+                            async (_, context, cancellationToken) =>
+                                await context.AttachScreenshotAsync(
+                                    new ExecutorPixels([0x89, 0x50, 0x4E, 0x47], "image/png", 1, 1, 1, 0),
+                                    "checkout evidence",
+                                    cancellationToken
+                                )
+                        ),
+                    }
+                )
+        );
+        var id = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions()));
+
+        // The read reaches the engine: the fake declares no computed-style capability, which is not the host refusing a read.
+        var read = await host.CallAsync(id, "read_color", Json("{}"), CancellationToken.None);
+        Assert.NotEqual("read", Text(read));
+        Assert.DoesNotContain("cannot read node properties", Text(read), StringComparison.Ordinal);
+
+        var attached = Text(await host.CallAsync(id, "capture_evidence", Json("{}"), CancellationToken.None));
+        Assert.Equal(id + ":artifact:0", attached);
+        var saved = Directory.GetFiles(_dir, "checkout-evidence.png", SearchOption.AllDirectories);
+        Assert.Single(saved);
+        Assert.Contains(Path.Combine("mcp", id), saved[0], StringComparison.Ordinal);
+        await host.CloseAsync("done", id);
+    }
+
     /// <summary>.NET-only: no upstream <c>it</c> covers the refusal of <c>open_session {path}</c> on a target that declares no <c>app.url</c>.</summary>
     [Fact]
     public async Task Refuses_an_open_session_path_on_a_target_that_declares_no_app_url()
