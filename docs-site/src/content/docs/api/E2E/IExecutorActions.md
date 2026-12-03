@@ -642,7 +642,7 @@ Task<PointTapResult> TapAtAsync(Point point, CancellationToken cancellationToken
 ```
 
 
-Taps one viewport point, in the CSS pixels of the newest observation ([Rect](/api/E2E.Engine/SemanticNode/#E2E_Engine_SemanticNode_Rect) space; a point read off
+Taps one viewport point, in the CSS pixels of the newest observation ([Rect](/api/E2E.Engine/EngineNode/#E2E_Engine_EngineNode_Rect) space; a point read off
 [ExecutorPixels](/api/E2E/ExecutorPixels/) is divided by its [Scale](/api/E2E/ExecutorPixels/#E2E_ExecutorPixels_Scale)). The engine gets the bare point when it takes the
 `tap` pointer kind ([TapAt](/api/E2E/ExecutorVerb/#E2E_ExecutorVerb_TapAt) in [Verbs](/api/E2E/ExecutorTargetInfo/#E2E_ExecutorTargetInfo_Verbs)), where the model aimed; an
 engine that taps listed nodes only gets the enabled control whose box contains the point, tapped by its id like

@@ -88,3 +88,18 @@ public bool NotDelivered { get; }
 Whether the driver says nothing reached the app, so another way may be tried.
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+<a id="E2E_Desktop_DriverFailure_RunningBefore_"></a>
+<a id="E2E_Desktop_DriverFailure_RunningBefore"></a>
+
+### RunningBefore
+
+
+```csharp
+public IReadOnlyList<int> RunningBefore { get; }
+```
+
+
+The copies of the app a failed launch says ran before it; none when it names none.
+
+**Value:** [IReadOnlyList&lt;int&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)

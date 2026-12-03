@@ -29,6 +29,24 @@ uppercased and every character other than A-Z and 0-9 becomes an underscore.
 
 ## Properties
 
+<a id="E2E_Secrets_Current_"></a>
+<a id="E2E_Secrets_Current"></a>
+
+### Current
+
+
+```csharp
+public static Secrets Current { get; }
+```
+
+
+The secrets of the config the running session or service holds (upstream's global `secrets`, so `secrets.get(name)` in a
+service reads `Secrets.Current.Get(name)`). .NET-only: upstream's `secrets.get` is a module function, and a .NET instance
+method cannot share its name with a static one. Throws `SECRET_UNAVAILABLE` outside a run (upstream returns a deferred handle at config
+evaluation, which the port does not have; `E2EConfig.Secrets` serves a config).
+
+**Value:** [Secrets](./)
+
 <a id="E2E_Secrets_Empty_"></a>
 <a id="E2E_Secrets_Empty"></a>
 
@@ -92,7 +110,7 @@ public Secret Get(string name)
 The configured secret (upstream's `secrets.get`, `secrets.ts`). A name the config does not declare throws `SECRET_UNAVAILABLE`,
 naming the `E2E_SECRET_<NAME>` variable and, when the name is a credential or its password handle, that the password is
 `Credentials.User(name).Password` (upstream's `credentialNamed` hint). The message holds names only, never a value.
-Differences: the port has no registry slot, so the credentials come with the [Secrets](./) the config built.
+The credentials come with the [Secrets](./) the config built.
 
 **Parameters**
 

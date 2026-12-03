@@ -37,9 +37,9 @@ Public types in the `E2E.Reports` namespace.
 | [OutputPair](/api/E2E.Reports/OutputPair/) | The test executing when output was written (upstream's inline pair of the output fact): its id, agent, and repeat. |
 | [PlanEvent](/api/E2E.Reports/PlanEvent/) | Upstream's plan fact: what the run will execute, emitted once collection, selection, and every target's setup are done. From here the run executes, so the list reporter's clock starts with it. Files is upstream's inline { file, target, tests } list, one tuple per test file on one target. |
 | [PrepareSetupStep](/api/E2E.Reports/PrepareSetupStep/) | Upstream's { kind: 'prepare' } step. |
-| [Report](/api/E2E.Reports/Report/) | The report-1 document, the shape Report() returns and report.json holds (upstream's Report, an alias of Report1Document, report/build.ts). A report is a record of what happened. Changing it changes nothing, and a caller that wants the document as JSON reads report.json. The port has no serial groups, so the document has none (its serialGroups is always empty, and so is a carried block's). |
+| [Report](/api/E2E.Reports/Report/) | The report-1 document, the shape Report() returns and report.json holds (upstream's Report, an alias of Report1Document, report/build.ts). A report is a record of what happened. Changing it changes nothing, and a caller that wants the document as JSON reads report.json. |
 | [ReportAttempt](/api/E2E.Reports/ReportAttempt/) | One attempt of a test (upstream's ReportAttempt). |
-| [ReportCarried](/api/E2E.Reports/ReportCarried/) | What earlier runs left unresolved that a --last-failed rerun did not run again (upstream's run.carried): their results as they reported them, and the suite hook failures whose scope still holds one of them. The next --last-failed selects these tests too. Not part of the run's status, exit code, or summary. The port has no serial groups, so the block's serialGroups is always empty and not modelled. |
+| [ReportCarried](/api/E2E.Reports/ReportCarried/) | What earlier runs left unresolved that a --last-failed rerun did not run again (upstream's run.carried): their results as they reported them, the serial groups their members' attempts live on, and the suite hook failures whose scope still holds one of them. The next --last-failed selects these tests too. Not part of the run's status, exit code, or summary. |
 | [ReportChanges](/api/E2E.Reports/ReportChanges/) | The change a run's test filters judged, by counts only, or why no filter ran (upstream's ReportChanges): Base and Files once git measured the change, Skipped alone when no filter ran before git was asked. |
 | [ReportEngine](/api/E2E.Reports/ReportEngine/) | The engine a target runs on (upstream's ReportTarget['engine']). |
 | [ReportEnvironment](/api/E2E.Reports/ReportEnvironment/) | What a run ran on (upstream's run.environment). |
@@ -53,6 +53,9 @@ Public types in the `E2E.Reports` namespace.
 | [ReportResult](/api/E2E.Reports/ReportResult/) | One test over all its attempts (upstream's ReportResult). |
 | [ReportRun](/api/E2E.Reports/ReportRun/) | The run of a report: its id, the targets it ran on, the results, and the counts (upstream's Report1Document['run']). |
 | [ReportRunner](/api/E2E.Reports/ReportRunner/) | The runner that made a report (upstream's run.runner). |
+| [ReportSerialAttempt](/api/E2E.Reports/ReportSerialAttempt/) | One attempt of a serial group, with the attempt of each member in it (upstream's ReportSerialAttempt). |
+| [ReportSerialGroup](/api/E2E.Reports/ReportSerialGroup/) | A serial group over all its attempts (upstream's ReportSerialGroup). |
+| [ReportSerialMember](/api/E2E.Reports/ReportSerialMember/) | One member of a serial group in one attempt of the group (upstream's ReportSerialMember). |
 | [ReportSource](/api/E2E.Reports/ReportSource/) | A line in a file of the project (upstream's ReportSource). |
 | [ReportStep](/api/E2E.Reports/ReportStep/) | One call of the test (upstream's ReportStep). |
 | [ReportSummary](/api/E2E.Reports/ReportSummary/) | The run's counts by result (upstream's ReportSummary). Passed, Failed (timed out included), Interrupted, Flaky, and Skipped count selected results only and add up to Selected. |

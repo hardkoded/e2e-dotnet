@@ -30,13 +30,13 @@ The process a launch started. Port of upstream's `Launched`.
 ## Constructors
 
 <a id="E2E_Desktop_Launched__ctor_"></a>
-<a id="E2E_Desktop_Launched__ctor_System_Int32_System_String_System_String_System_Nullable_System_Int64__"></a>
+<a id="E2E_Desktop_Launched__ctor_System_Int32_System_String_System_String_System_Nullable_System_Int64__System_Collections_Generic_IReadOnlyList_System_Int32__"></a>
 
-### Launched(int, string, string?, long?)
+### `Launched(int, string, string?, long?, IReadOnlyList<int>?)`
 
 
 ```csharp
-public Launched(int Pid, string App, string? BundleId = null, long? Started = null)
+public Launched(int Pid, string App, string? BundleId = null, long? Started = null, IReadOnlyList<int>? RunningBefore = null)
 ```
 
 
@@ -46,10 +46,11 @@ The process a launch started. Port of upstream's `Launched`.
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `Pid` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
-| `App` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
-| `BundleId` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
-| `Started` | [long?](https://learn.microsoft.com/dotnet/api/system.int64) |  |
+| `Pid` | [int](https://learn.microsoft.com/dotnet/api/system.int32) | The process the launch started. |
+| `App` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The app's name. |
+| `BundleId` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The app's bundle id. |
+| `Started` | [long?](https://learn.microsoft.com/dotnet/api/system.int64) | When the process started, as the driver claimed it. |
+| `RunningBefore` | [IReadOnlyList&lt;int&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1) | The copies of the app that ran before the launch, which the launch never claims; null from a driver that does not report them. |
 
 ## Properties
 
@@ -64,6 +65,8 @@ public string App { get; init; }
 ```
 
 
+The app's name.
+
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 <a id="E2E_Desktop_Launched_BundleId_"></a>
@@ -76,6 +79,8 @@ public string App { get; init; }
 public string? BundleId { get; init; }
 ```
 
+
+The app's bundle id.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
@@ -90,7 +95,24 @@ public int Pid { get; init; }
 ```
 
 
+The process the launch started.
+
 **Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)
+
+<a id="E2E_Desktop_Launched_RunningBefore_"></a>
+<a id="E2E_Desktop_Launched_RunningBefore"></a>
+
+### RunningBefore
+
+
+```csharp
+public IReadOnlyList<int>? RunningBefore { get; init; }
+```
+
+
+The copies of the app that ran before the launch, which the launch never claims; null from a driver that does not report them.
+
+**Value:** [IReadOnlyList&lt;int&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 
 <a id="E2E_Desktop_Launched_Started_"></a>
 <a id="E2E_Desktop_Launched_Started"></a>
@@ -102,5 +124,7 @@ public int Pid { get; init; }
 public long? Started { get; init; }
 ```
 
+
+When the process started, as the driver claimed it.
 
 **Value:** [long?](https://learn.microsoft.com/dotnet/api/system.int64)

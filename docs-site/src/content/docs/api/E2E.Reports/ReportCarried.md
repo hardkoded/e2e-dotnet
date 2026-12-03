@@ -1,6 +1,6 @@
 ---
 title: "ReportCarried"
-description: "What earlier runs left unresolved that a --last-failed rerun did not run again (upstream's run.carried): their results as they reported them, and the suite h..."
+description: "What earlier runs left unresolved that a --last-failed rerun did not run again (upstream's run.carried): their results as they reported them, the serial grou..."
 editUrl: false
 prev: false
 next: false
@@ -20,8 +20,8 @@ public sealed record ReportCarried : IEquatable<ReportCarried>
 
 
 What earlier runs left unresolved that a `--last-failed` rerun did not run again (upstream's `run.carried`): their results as
-they reported them, and the suite hook failures whose scope still holds one of them. The next `--last-failed` selects these tests too.
-Not part of the run's status, exit code, or summary. The port has no serial groups, so the block's `serialGroups` is always empty and not modelled.
+they reported them, the serial groups their members' attempts live on, and the suite hook failures whose scope still holds one of them. The next `--last-failed` selects these tests too.
+Not part of the run's status, exit code, or summary.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -60,3 +60,18 @@ public IReadOnlyList<ReportResult> Results { get; init; }
 The results as the run that last ran them reported them; at least one.
 
 **Value:** [IReadOnlyList&lt;ReportResult&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
+
+<a id="E2E_Reports_ReportCarried_SerialGroups_"></a>
+<a id="E2E_Reports_ReportCarried_SerialGroups"></a>
+
+### SerialGroups
+
+
+```csharp
+public IReadOnlyList<ReportSerialGroup> SerialGroups { get; init; }
+```
+
+
+The serial groups the carried results' member attempts live on.
+
+**Value:** [IReadOnlyList&lt;ReportSerialGroup&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)

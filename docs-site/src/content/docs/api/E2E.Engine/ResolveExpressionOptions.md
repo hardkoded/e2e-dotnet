@@ -36,11 +36,11 @@ Options for `ResolveExpression`: upstream's `ResolveExpressionOptions` (`engine/
 
 
 ```csharp
-public Func<string, IReadOnlyList<SemanticNode>, IReadOnlyList<SemanticNode>>? Selector { get; init; }
+public Func<string, IReadOnlyList<EngineNode>, IReadOnlyList<EngineNode>>? Selector { get; init; }
 ```
 
 
 Answers a `selector` expression: the nodes the platform-native selector addresses among the candidates, in document
 order. Without it a selector is `UNSUPPORTED_CAPABILITY`, since a semantic tree has no selector language of its own.
 
-**Value:** [Func&lt;string, IReadOnlyList&lt;SemanticNode&gt;, IReadOnlyList&lt;SemanticNode&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+**Value:** [Func&lt;string, IReadOnlyList&lt;EngineNode&gt;, IReadOnlyList&lt;EngineNode&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)

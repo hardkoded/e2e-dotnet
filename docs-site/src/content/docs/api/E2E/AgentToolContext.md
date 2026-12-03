@@ -82,7 +82,7 @@ public Task<ExecutorObservation> ObserveAsync(ExecutorObserveOptions? options = 
 ```
 
 
-Upstream's `observe`. A mutating tool is refused with `POLICY_DENIED`.
+Upstream's `observe`. A mutating tool is refused with `POLICY_DENIED`. Over MCP the options are ignored: the answer is the whole screen as [Text](/api/E2E/ExecutorObservation/#E2E_ExecutorObservation_Text).
 
 **Parameters**
 

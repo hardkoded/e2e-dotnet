@@ -1,6 +1,6 @@
 ---
 title: "EngineNode"
-description: "Upstream's SemanticNode (engine/contract.ts): one node of an engine's tree. Named EngineNode because the port's IEngine already has a SemanticNode, which car..."
+description: "Upstream's SemanticNode (engine/contract.ts): one node of an engine's tree, in an observation and in what Locate answers. Named EngineNode in the port (.NET-..."
 editUrl: false
 prev: false
 next: false
@@ -19,8 +19,8 @@ public sealed record EngineNode : IEquatable<EngineNode>
 ```
 
 
-Upstream's `SemanticNode` (`engine/contract.ts`): one node of an engine's tree. Named `EngineNode` because the port's IEngine
-already has a [SemanticNode](/api/E2E.Engine/SemanticNode/), which carries the port's own observation fields.
+Upstream's `SemanticNode` (`engine/contract.ts`): one node of an engine's tree, in an observation and in what `Locate`
+answers. Named `EngineNode` in the port (.NET-only name): the port's own `SemanticNode` class held the upstream name until #2581 removed it, and renaming this record to upstream's name is tracked in #2677.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -41,8 +41,8 @@ public EngineNode(NodeRef Ref, string? Role = null, string? Name = null, IReadOn
 ```
 
 
-Upstream's `SemanticNode` (`engine/contract.ts`): one node of an engine's tree. Named `EngineNode` because the port's IEngine
-already has a [SemanticNode](/api/E2E.Engine/SemanticNode/), which carries the port's own observation fields.
+Upstream's `SemanticNode` (`engine/contract.ts`): one node of an engine's tree, in an observation and in what `Locate`
+answers. Named `EngineNode` in the port (.NET-only name): the port's own `SemanticNode` class held the upstream name until #2581 removed it, and renaming this record to upstream's name is tracked in #2677.
 
 **Parameters**
 

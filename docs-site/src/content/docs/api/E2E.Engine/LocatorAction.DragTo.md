@@ -30,13 +30,13 @@ Drags the node onto `Target`, a node of the same observation.
 ## Constructors
 
 <a id="E2E_Engine_LocatorAction_DragTo__ctor_"></a>
-<a id="E2E_Engine_LocatorAction_DragTo__ctor_E2E_Engine_SemanticNode_"></a>
+<a id="E2E_Engine_LocatorAction_DragTo__ctor_E2E_Engine_EngineNode_"></a>
 
-### DragTo(SemanticNode)
+### DragTo(EngineNode)
 
 
 ```csharp
-public DragTo(SemanticNode Target)
+public DragTo(EngineNode Target)
 ```
 
 
@@ -46,7 +46,7 @@ Drags the node onto `Target`, a node of the same observation.
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `Target` | [SemanticNode](/api/E2E.Engine/SemanticNode/) |  |
+| `Target` | [EngineNode](/api/E2E.Engine/EngineNode/) |  |
 
 ## Properties
 
@@ -57,8 +57,8 @@ Drags the node onto `Target`, a node of the same observation.
 
 
 ```csharp
-public SemanticNode Target { get; init; }
+public EngineNode Target { get; init; }
 ```
 
 
-**Value:** [SemanticNode](/api/E2E.Engine/SemanticNode/)
+**Value:** [EngineNode](/api/E2E.Engine/EngineNode/)

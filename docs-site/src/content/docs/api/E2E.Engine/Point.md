@@ -19,7 +19,7 @@ public readonly record struct Point : IEquatable<Point>
 ```
 
 
-A point of the viewport, in the space [Rect](/api/E2E.Engine/SemanticNode/#E2E_Engine_SemanticNode_Rect) is in and `PerformAtAsync` dispatches in.
+A point of the viewport, in the space [Rect](/api/E2E.Engine/EngineNode/#E2E_Engine_EngineNode_Rect) is in and `PerformAtAsync` dispatches in.
 Upstream's `ViewportPoint`.
 
 **Implements:** [IEquatable&lt;Point&gt;](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
@@ -39,7 +39,7 @@ public Point(double X, double Y)
 ```
 
 
-A point of the viewport, in the space [Rect](/api/E2E.Engine/SemanticNode/#E2E_Engine_SemanticNode_Rect) is in and `PerformAtAsync` dispatches in.
+A point of the viewport, in the space [Rect](/api/E2E.Engine/EngineNode/#E2E_Engine_EngineNode_Rect) is in and `PerformAtAsync` dispatches in.
 Upstream's `ViewportPoint`.
 
 **Parameters**
