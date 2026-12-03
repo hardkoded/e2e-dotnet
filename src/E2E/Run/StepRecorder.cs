@@ -271,11 +271,9 @@ internal sealed class StepRecorder
     {
         options ??= new StepRunOptions();
 
-        // A step the body starts after its own timeout cut the signal is refused, and not recorded.
-        if (Refused<T>() is { } refused)
-        {
-            return refused;
-        }
+        // A step the body starts after its phase's signal cut still starts, so its engine call reaches the engine with the signal aborted.
+        // Upstream's refuseInAbortedRead refuses only inside an aborted expect.poll read or toPass block, which the port has no scope for.
+        RegisterProviderKeys();
 
         // The label is published, reported, and traced as is: a secret the test spelled into an instruction or a locator stops here, once.
         var label = RedactText(rawLabel);
@@ -294,10 +292,7 @@ internal sealed class StepRecorder
     public Task<T> GroupAsync<T>(string rawTitle, Func<Task<T>> body, StepGroupOptions? options = null)
     {
         options ??= new StepGroupOptions();
-        if (Refused<T>() is { } refused)
-        {
-            return refused;
-        }
+        RegisterProviderKeys();
 
         var stack = new StackTrace(1, fNeedFileInfo: true);
         var signal = _signal?.Invoke() ?? default;
@@ -336,14 +331,8 @@ internal sealed class StepRecorder
             options
         );
 
-    // Upstream's refuseInAbortedRead refuses only a step called in an aborted expect.poll read or toPass block, which the port has no scope for.
-    // A step the body starts after its phase's signal cut still starts, so its engine call reaches the engine with the signal aborted.
-    private static Task<T>? Refused<T>()
-    {
-        // Upstream's refuseInAbortedRead ends with registerProviderKeys(process.env) when the step may start.
-        Secrecy.RegisterProviderKeys();
-        return null;
-    }
+    // Upstream's refuseInAbortedRead ends with registerProviderKeys(process.env) when the step may start.
+    private static void RegisterProviderKeys() => Secrecy.RegisterProviderKeys();
 
     private async Task<T> ExecuteGroupAsync<T>(
         ActiveGroup group,
