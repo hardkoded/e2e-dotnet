@@ -1925,6 +1925,12 @@ internal sealed class AttemptScope : ISecretFillRuntime
 
     public required IEngineSession Session { get; init; }
 
+    /// <summary>
+    /// The attempt's <see cref="ITargetSession"/> over the started <see cref="Session"/> (upstream's <c>AttemptScope.target</c>, <c>engine/surface.ts</c>),
+    /// built by <c>EngineSessions.CreateEngineSession</c> and ended with the attempt. <see cref="Session"/> stays for fixtures. Null for a scope built without one.
+    /// </summary>
+    public ITargetSession? Target { get; init; }
+
     /// <summary>The attempt's phase timings under <c>E2E_DEBUG=1</c>; a disabled trace otherwise.</summary>
     public DebugTrace Debug { get; init; } = DebugTrace.Off;
 

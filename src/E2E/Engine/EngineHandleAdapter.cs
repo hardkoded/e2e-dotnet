@@ -24,7 +24,23 @@ public static class EngineHandleAdapter
     public static EngineHandle ToHandle(IEngine engine, EngineAppInfo? app = null)
     {
         ArgumentNullException.ThrowIfNull(engine);
-        var holder = new AttemptHolder(engine, app);
+        return ToHandle(engine, new AttemptHolder(engine, app, null), false);
+    }
+
+    /// <summary>
+    /// <see cref="ToHandle(IEngine, EngineAppInfo?)"/> bound to <paramref name="started"/>, the session the caller already started on
+    /// <paramref name="engine"/>. The handle declares no <c>StartAttempt</c>, <c>SettleAttempt</c>, or <c>EndAttempt</c>: the caller owns the
+    /// session's start and its disposal. .NET-only until #2341 makes the engines handles that start their own attempts.
+    /// </summary>
+    public static EngineHandle ToHandle(IEngine engine, IEngineSession started)
+    {
+        ArgumentNullException.ThrowIfNull(engine);
+        ArgumentNullException.ThrowIfNull(started);
+        return ToHandle(engine, new AttemptHolder(engine, null, started), true);
+    }
+
+    private static EngineHandle ToHandle(IEngine engine, AttemptHolder holder, bool bound)
+    {
         var capabilities = engine.Capabilities;
         var pointerActions = engine.PointerActionKinds.ToArray();
         var spec = new EngineSpec
@@ -38,9 +54,9 @@ public static class EngineHandleAdapter
             GrantsAllPermissions = engine.GrantsAllPermissions ? true : null,
             Secrets = engine.Secrets.Count == 0 ? null : engine.Secrets,
             ValidateApp = engine.ValidateApp,
-            StartAttempt = holder.StartAttemptAsync,
-            SettleAttempt = holder.SettleAsync,
-            EndAttempt = holder.EndAsync,
+            StartAttempt = bound ? null : holder.StartAttemptAsync,
+            SettleAttempt = bound ? null : holder.SettleAsync,
+            EndAttempt = bound ? null : holder.EndAsync,
             Observe = holder.ObserveAsync,
             Locate = holder.LocateAsync,
             Perform = holder.PerformAsync,
@@ -156,7 +172,7 @@ public static class EngineHandleAdapter
     }
 
     /// <summary>The one attempt a handle serves: its session and the nodes it has minted refs for.</summary>
-    private sealed class AttemptHolder(IEngine engine, EngineAppInfo? app)
+    private sealed class AttemptHolder(IEngine engine, EngineAppInfo? app, IEngineSession? started)
     {
         private readonly ConcurrentDictionary<string, EngineNode> _nodes = new(StringComparer.Ordinal);
         private readonly Queue<string> _locatedOrder = new();
@@ -164,7 +180,7 @@ public static class EngineHandleAdapter
         private int _generation;
         private int _observationGeneration;
 
-        internal IEngineSession? Session { get; private set; }
+        internal IEngineSession? Session { get; private set; } = started;
 
         internal async Task StartAttemptAsync(EngineAttemptContext context)
         {

@@ -606,6 +606,16 @@ public sealed class E2ESession : IAsyncDisposable
                 Mirror = options.Mirror,
                 ArtifactStore = options.ArtifactStore,
                 Session = engine,
+                Target = EngineSessions.CreateEngineSession(
+                    new EngineSessionOptions
+                    {
+                        Engine = EngineHandleAdapter.ToHandle(options.Engine, engine),
+                        TargetName = string.IsNullOrWhiteSpace(options.TargetName)
+                            ? options.Engine.Platform
+                            : options.TargetName,
+                        Traced = screens.Traced,
+                    }
+                ),
                 Screens = screens,
                 Environment = environment,
                 Debug = debug,
@@ -1555,6 +1565,12 @@ public sealed class E2ESession : IAsyncDisposable
                 {
                     try
                     {
+                        // The attempt's target session ends with it; the engine session below is the one it is bound to.
+                        if (_scope.Target is { } target)
+                        {
+                            await target.CloseAsync(OperationContext.Agent).ConfigureAwait(false);
+                        }
+
                         var cleanup = _engine.DisposeAsync().AsTask();
                         if (Bounded(_scope.CleanupTimeout))
                         {
