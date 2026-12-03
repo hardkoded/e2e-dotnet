@@ -12,9 +12,9 @@ public sealed class VolatileAnchorsAcrossBothSidesOfTheDeltaTests
 {
     private const string MintedA = "rf__node-3f9c2a1b-7d4e-4c1a-9b2e-0a1b2c3d4e5f";
 
-    private static readonly EngineNode Record = Node("row", "Example record");
+    private static readonly SemanticNode Record = Node("row", "Example record");
 
-    private static EngineNode Clock(string text) => Node(text: text);
+    private static SemanticNode Clock(string text) => Node(text: text);
 
     [Fact]
     public void Drops_a_clock_that_appeared_when_the_other_side_holds_a_stable_result()

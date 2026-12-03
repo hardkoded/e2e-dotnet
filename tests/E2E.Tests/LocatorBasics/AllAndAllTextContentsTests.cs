@@ -53,7 +53,7 @@ public sealed class AllAndAllTextContentsTests
     [Fact]
     public async Task Denies_allTextContents_when_a_match_is_a_secure_field_like_textContent()
     {
-        var screen = ScreenFixture.Create(Shown, Item("pw", "hunter2", new EngineNodeStates(Secure: true)));
+        var screen = ScreenFixture.Create(Shown, Item("pw", "hunter2", new SemanticNodeStates(Secure: true)));
         await FailsWith("POLICY_DENIED", () => screen.GetByRole("listitem").AllTextContentsAsync());
     }
 }

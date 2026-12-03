@@ -360,17 +360,17 @@ public sealed class WebSemanticsTests
             Truncated = true,
             Roots =
             [
-                new EngineNode(
+                new SemanticNode(
                     new NodeRef("e1", ""),
                     Role: "button",
                     Name: "Menu",
-                    States: new EngineNodeStates(Expanded: true, Pressed: true, Focused: true)
+                    States: new SemanticNodeStates(Expanded: true, Pressed: true, Focused: true)
                 ),
-                new EngineNode(
+                new SemanticNode(
                     new NodeRef("e2", ""),
                     Role: "tab",
                     Name: "General",
-                    States: new EngineNodeStates(Selected: true)
+                    States: new SemanticNodeStates(Selected: true)
                 ),
             ],
         };
@@ -381,7 +381,7 @@ public sealed class WebSemanticsTests
         Assert.Contains("the engine stopped listing nodes", text, StringComparison.Ordinal);
     }
 
-    internal static IEnumerable<EngineNode> Flatten(IEnumerable<EngineNode> nodes)
+    internal static IEnumerable<SemanticNode> Flatten(IEnumerable<SemanticNode> nodes)
     {
         foreach (var node in nodes)
         {

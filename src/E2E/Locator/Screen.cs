@@ -29,14 +29,14 @@ public class Screen
 
     internal Screen(
         Func<CancellationToken, Task<Observation>> observe,
-        Func<EngineNode, LocatorAction, CancellationToken, Task> perform,
+        Func<SemanticNode, LocatorAction, CancellationToken, Task> perform,
         Func<CancellationToken> cancellation,
         Action verified,
         TimeSpan actionTimeout,
         TimeSpan assertionTimeout,
         SoftFailures? softFailures = null,
         TimeProvider? clock = null,
-        Func<LocatorExpression, TimeSpan, CancellationToken, Task<IReadOnlyList<EngineNode>>>? locate = null,
+        Func<LocatorExpression, TimeSpan, CancellationToken, Task<IReadOnlyList<SemanticNode>>>? locate = null,
         Func<ScrollDirection, Momentum?, CancellationToken, Task>? swipe = null,
         Func<TimeSpan, CancellationToken, Task<Observation>>? observeWithin = null,
         Func<Point, PointerAction, CancellationToken, Task>? performAt = null,
@@ -548,7 +548,7 @@ public class Screen
                 while (true)
                 {
                     token.ThrowIfCancellationRequested();
-                    EngineNode? node;
+                    SemanticNode? node;
                     try
                     {
                         node = await target.ResolveSingleAsync(token, reads).ConfigureAwait(false);
@@ -1546,7 +1546,7 @@ public sealed class Locator
     /// resolves locators skips a hidden node unless <paramref name="includeHidden"/> asks for it. <paramref name="reads"/> bounds the retries and the budget
     /// of each read, and defaults to a window of the action timeout. <paramref name="missingFrame"/> says what a frame the engine reports missing means.
     /// </summary>
-    internal Task<IReadOnlyList<EngineNode>> ResolveAsync(
+    internal Task<IReadOnlyList<SemanticNode>> ResolveAsync(
         CancellationToken cancellationToken,
         bool includeHidden = false,
         ReadWindow? reads = null,
@@ -1758,7 +1758,7 @@ public sealed class Locator
     ) => _screen.ScrollUntilVisibleAsync(target, options, this, cancellationToken);
 
     /// <summary>
-    /// Performs one pointer action at an offset from the origin of exactly one match (<see cref="EngineNode.Origin"/>, else its box's top-left corner): the node is scrolled into view when the engine
+    /// Performs one pointer action at an offset from the origin of exactly one match (<see cref="SemanticNode.Origin"/>, else its box's top-left corner): the node is scrolled into view when the engine
     /// can, then its box is read and the pointer dispatched at the point, with no node behind the gesture. The node has to be visible with a
     /// box within the deadline; one that never is fails as <c>LOCATOR_NOT_FOUND</c>, as <c>WaitForAsync</c> does. Upstream's <c>performWithin</c>.
     /// </summary>
@@ -1778,11 +1778,11 @@ public sealed class Locator
     ) => _screen.Engine.PerformUntilAsync(Query, action, deadline, token, anyState);
 
     /// <summary>A secure field's text, value, and attributes are withheld, so reading them is denied rather than read as empty.</summary>
-    internal void DenySecureRead(IReadOnlyList<EngineNode> nodes) =>
+    internal void DenySecureRead(IReadOnlyList<SemanticNode> nodes) =>
         LocatorEngine.DenySecureRead(nodes, Query.Describe());
 
     /// <summary>Returns the one match for a text or value read. A secure match fails with <c>POLICY_DENIED</c>.</summary>
-    private async Task<EngineNode> ResolveReadableAsync(CancellationToken cancellationToken)
+    private async Task<SemanticNode> ResolveReadableAsync(CancellationToken cancellationToken)
     {
         var node = await _screen.Engine.ReadAsync(Query, _screen.Token(cancellationToken)).ConfigureAwait(false);
         DenySecureRead([node]);
@@ -1790,7 +1790,7 @@ public sealed class Locator
     }
 
     /// <summary>Returns the one match, or null when nothing matches. More than one match fails.</summary>
-    internal Task<EngineNode?> ResolveSingleAsync(
+    internal Task<SemanticNode?> ResolveSingleAsync(
         CancellationToken token,
         ReadWindow? reads = null,
         MissingFrame missingFrame = MissingFrame.Wait
@@ -1799,7 +1799,7 @@ public sealed class Locator
     /// <summary>
     /// Waits until <paramref name="deadline"/> for the one match. Upstream's <c>resolveExactlyOne</c>, which a drag uses for the node it drops on.
     /// </summary>
-    internal Task<EngineNode> ResolveExactlyOneAsync(Deadline deadline, CancellationToken token) =>
+    internal Task<SemanticNode> ResolveExactlyOneAsync(Deadline deadline, CancellationToken token) =>
         _screen.Engine.ResolveExactlyOneAsync(Query, deadline, token);
 
     private static string StateName(WaitForState state) =>
@@ -2269,7 +2269,7 @@ internal static class LocatorResolver
     /// asks for every attached node, so role queries match hidden nodes too.
     /// A <c>visible</c> query never matches a hidden node.
     /// </summary>
-    public static IReadOnlyList<EngineNode> Resolve(
+    public static IReadOnlyList<SemanticNode> Resolve(
         Observation observation,
         LocatorExpression query,
         bool includeHidden = false
@@ -2283,10 +2283,10 @@ internal static class LocatorResolver
     /// Resolves one expression over a bare tree, with <paramref name="selector"/> answering a <c>selector</c> query (upstream's
     /// <c>resolveExpression</c> with <c>options.selector</c>). Without it a selector is <c>UNSUPPORTED_CAPABILITY</c>.
     /// </summary>
-    internal static IReadOnlyList<EngineNode> ResolveExpression(
+    internal static IReadOnlyList<SemanticNode> ResolveExpression(
         LocatorExpression query,
-        IReadOnlyList<EngineNode> nodes,
-        Func<string, IReadOnlyList<EngineNode>, IReadOnlyList<EngineNode>>? selector
+        IReadOnlyList<SemanticNode> nodes,
+        Func<string, IReadOnlyList<SemanticNode>, IReadOnlyList<SemanticNode>>? selector
     )
     {
         var tree = new TreeIndex(nodes, selector);
@@ -2294,7 +2294,7 @@ internal static class LocatorResolver
     }
 
     /// <summary>Every node of the trees, each before its children, in document order.</summary>
-    public static IEnumerable<EngineNode> Walk(IEnumerable<EngineNode> roots)
+    public static IEnumerable<SemanticNode> Walk(IEnumerable<SemanticNode> roots)
     {
         foreach (var root in roots)
         {
@@ -2310,7 +2310,7 @@ internal static class LocatorResolver
     /// Resolves <paramref name="query"/> among the candidates <paramref name="within"/>. The candidates are always one contiguous span:
     /// the whole tree, or the descendants of one <c>filter</c> match (a subtree within a span is a span).
     /// </summary>
-    private static List<EngineNode> Resolve(LocatorExpression query, Span within, TreeIndex tree, bool includeHidden)
+    private static List<SemanticNode> Resolve(LocatorExpression query, Span within, TreeIndex tree, bool includeHidden)
     {
         switch (query.Kind)
         {
@@ -2323,7 +2323,7 @@ internal static class LocatorResolver
                     return [];
                 }
 
-                var matches = new HashSet<EngineNode>(ReferenceEqualityComparer.Instance);
+                var matches = new HashSet<SemanticNode>(ReferenceEqualityComparer.Instance);
                 matches.UnionWith(left);
                 matches.UnionWith(right);
                 return tree.Candidates(within).Where(matches.Contains).ToList();
@@ -2406,7 +2406,7 @@ internal static class LocatorResolver
                 var pool = query.Parent is null
                     ? [within]
                     : tree.DescendantSpans(Resolve(query.Parent, within, tree, includeHidden), within);
-                var matches = new List<EngineNode>();
+                var matches = new List<SemanticNode>();
                 var matchesQuery = CompileQueryMatcher(query, includeHidden);
                 foreach (var span in pool)
                 {
@@ -2433,9 +2433,9 @@ internal static class LocatorResolver
     /// The matches with a box when there are any (a node that reports no <c>Rect</c> counts as boxed). Upstream's web tree lists no node that has no box, so a zero-sized control inside a shown
     /// label never stands in for the label as its innermost match; this tree lists such a node, so it is left out here instead.
     /// </summary>
-    private static List<EngineNode> BoxedFirst(List<EngineNode> matches)
+    private static List<SemanticNode> BoxedFirst(List<SemanticNode> matches)
     {
-        static bool Boxed(EngineNode node) => node.Rect is not { Width: <= 0 } and not { Height: <= 0 };
+        static bool Boxed(SemanticNode node) => node.Rect is not { Width: <= 0 } and not { Height: <= 0 };
         return matches.Any(Boxed) ? matches.Where(Boxed).ToList() : matches;
     }
 
@@ -2454,13 +2454,13 @@ internal static class LocatorResolver
     /// Compiles one query to a test of one node, its text pattern compiled once per pass over the candidates rather than once per node.
     /// Upstream's <c>compileQueryMatcher</c>.
     /// </summary>
-    private static Func<EngineNode, bool> CompileQueryMatcher(LocatorExpression query, bool includeHidden)
+    private static Func<SemanticNode, bool> CompileQueryMatcher(LocatorExpression query, bool includeHidden)
     {
         var matches = CompileKindMatcher(query, includeHidden);
         return query.Visible ? node => LocatorEngine.IsNodeVisible(node) && matches(node) : matches;
     }
 
-    private static Func<EngineNode, bool> CompileKindMatcher(LocatorExpression query, bool includeHidden)
+    private static Func<SemanticNode, bool> CompileKindMatcher(LocatorExpression query, bool includeHidden)
     {
         var value = query.Value;
         var matcher = value is null ? null : value.Compile(query.Exact);
@@ -2486,7 +2486,7 @@ internal static class LocatorResolver
     }
 
     // An input whose type is checkbox or radio, as upstream's `input:not([type="checkbox" i]):not([type="radio" i])`.
-    internal static bool IsCheckable(EngineNode node) =>
+    internal static bool IsCheckable(SemanticNode node) =>
         node.Attributes?.TryGetValue("type", out var type) is true
         && type is not null
         && (
@@ -2495,7 +2495,7 @@ internal static class LocatorResolver
         );
 
     private static bool RoleMatches(
-        EngineNode node,
+        SemanticNode node,
         LocatorExpression query,
         Func<string?, bool>? name,
         bool includeHidden
@@ -2526,11 +2526,11 @@ internal static class LocatorResolver
 
     // A text query answers to the text a node shows (ExpressionResolution.ShownText): its name only when it shows nothing. The web engine
     // resolves its own text and label queries in Locate, as Playwright's text engine does.
-    private static bool TextQueryMatches(EngineNode node, Func<string?, bool> matches) =>
+    private static bool TextQueryMatches(SemanticNode node, Func<string?, bool> matches) =>
         matches(ExpressionResolution.ShownText(node));
 
     // A node answers to its accessible name or its text, so a hasText filter keeps a node a text query skips.
-    private static bool HasText(EngineNode node, Func<string?, bool> matches) =>
+    private static bool HasText(SemanticNode node, Func<string?, bool> matches) =>
         matches(node.Name) || matches(node.Text);
 
     /// <summary>A state with no value to match (mixed, or an attribute that is absent) matches neither true nor false, as Playwright's role selector reads it.</summary>
@@ -2541,14 +2541,14 @@ internal static class LocatorResolver
     /// Whether <paramref name="child"/> belongs to a nested document under <paramref name="parent"/>: its enclosing frame chain is longer
     /// (<c>FramePath</c>). A frame node's children are the nested document's nodes.
     /// </summary>
-    private static bool EntersFrame(EngineNode parent, EngineNode child) =>
+    private static bool EntersFrame(SemanticNode parent, SemanticNode child) =>
         (child.FramePath?.Count ?? 0) > (parent.FramePath?.Count ?? 0);
 
     /// <summary>
     /// Whether the node's own name, text, or value, or a descendant's, contains the text, ignoring case.
     /// <paramref name="includeValue"/> false leaves values out, as the text content of a display-value match has none.
     /// </summary>
-    private static bool SubtreeHasText(EngineNode node, Func<string?, bool> matches, bool includeValue)
+    private static bool SubtreeHasText(SemanticNode node, Func<string?, bool> matches, bool includeValue)
     {
         if (HasText(node, matches) || (includeValue && matches(node.Value)))
         {
@@ -2580,16 +2580,16 @@ internal static class LocatorResolver
     /// </summary>
     private sealed class TreeIndex
     {
-        private readonly List<EngineNode> _all = [];
+        private readonly List<SemanticNode> _all = [];
         private readonly List<int> _ends = [];
 
         // The index of each node's nearest frame ancestor, or -1.
         private readonly List<int> _frameOwners = [];
-        private readonly Dictionary<EngineNode, int> _enters = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<SemanticNode, int> _enters = new(ReferenceEqualityComparer.Instance);
 
         public TreeIndex(
-            IEnumerable<EngineNode> roots,
-            Func<string, IReadOnlyList<EngineNode>, IReadOnlyList<EngineNode>>? selector = null
+            IEnumerable<SemanticNode> roots,
+            Func<string, IReadOnlyList<SemanticNode>, IReadOnlyList<SemanticNode>>? selector = null
         )
         {
             Selector = selector;
@@ -2603,10 +2603,10 @@ internal static class LocatorResolver
         public Span Whole => new(0, _all.Count, int.MaxValue);
 
         /// <summary>Answers a <c>selector</c> query among the candidates, or null when the caller brought no selector language.</summary>
-        public Func<string, IReadOnlyList<EngineNode>, IReadOnlyList<EngineNode>>? Selector { get; }
+        public Func<string, IReadOnlyList<SemanticNode>, IReadOnlyList<SemanticNode>>? Selector { get; }
 
         /// <summary>The candidates of a span, in document order.</summary>
-        public IEnumerable<EngineNode> Candidates(Span span)
+        public IEnumerable<SemanticNode> Candidates(Span span)
         {
             for (var index = span.Start; index < span.End; index++)
             {
@@ -2621,7 +2621,7 @@ internal static class LocatorResolver
         /// The candidates in <paramref name="within"/> that are strict descendants of <paramref name="ancestor"/>. A node from outside the
         /// tree (a selector hook may answer one) has none.
         /// </summary>
-        public Span DescendantSpan(EngineNode ancestor, Span within)
+        public Span DescendantSpan(SemanticNode ancestor, Span within)
         {
             if (!_enters.TryGetValue(ancestor, out var enter))
             {
@@ -2636,7 +2636,7 @@ internal static class LocatorResolver
         /// The candidates in <paramref name="within"/> that are strict descendants of any of <paramref name="ancestors"/>, as disjoint spans
         /// in document order: nested and repeated ancestors merge, so each candidate is in one span at most.
         /// </summary>
-        public List<Span> DescendantSpans(IReadOnlyCollection<EngineNode> ancestors, Span within)
+        public List<Span> DescendantSpans(IReadOnlyCollection<SemanticNode> ancestors, Span within)
         {
             var spans = ancestors
                 .Select(ancestor => DescendantSpan(ancestor, within))
@@ -2682,9 +2682,9 @@ internal static class LocatorResolver
         /// Drops every match that contains another match. A container that repeats its child's text is not a second match. The matches
         /// are in document order with no repeats, so a match contains another when the first one in its subtree sits in the same document.
         /// </summary>
-        public List<EngineNode> InnermostOnly(List<EngineNode> matches)
+        public List<SemanticNode> InnermostOnly(List<SemanticNode> matches)
         {
-            var result = new List<EngineNode>();
+            var result = new List<SemanticNode>();
             for (var index = 0; index < matches.Count; index++)
             {
                 var node = matches[index];
@@ -2718,7 +2718,7 @@ internal static class LocatorResolver
             return result;
         }
 
-        private void Add(EngineNode node, int frameOwner)
+        private void Add(SemanticNode node, int frameOwner)
         {
             var enter = _all.Count;
             _all.Add(node);

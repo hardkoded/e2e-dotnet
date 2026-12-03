@@ -91,13 +91,13 @@ public sealed class Harness : IAsyncDisposable
     }
 
     /// <summary>The node of the latest observation with <paramref name="testId"/>, as the harness would hand it to the engine.</summary>
-    public static EngineNode ByTestId(Observation observation, string testId) =>
+    public static SemanticNode ByTestId(Observation observation, string testId) =>
         Walk(observation.Roots).First(node => node.TestId == testId);
 
-    public static EngineNode ByName(Observation observation, string name) =>
+    public static SemanticNode ByName(Observation observation, string name) =>
         Walk(observation.Roots).First(node => node.Name == name);
 
-    public static IEnumerable<EngineNode> Walk(IEnumerable<EngineNode> nodes)
+    public static IEnumerable<SemanticNode> Walk(IEnumerable<SemanticNode> nodes)
     {
         foreach (var node in nodes)
         {

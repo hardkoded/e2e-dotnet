@@ -10,20 +10,20 @@ namespace E2E.Tests.TraceAnchors;
 /// <summary><c>describeDelta</c>, a radio the pick replaces with its summary.</summary>
 public sealed class ARadioThePickReplacesWithItsSummaryTests
 {
-    private static readonly EngineNode[] Picker =
+    private static readonly SemanticNode[] Picker =
     [
         Node("radio", "Standard"),
         Node(text: "Standard"),
         Node("radio", "Express"),
         Node(text: "Express"),
     ];
-    private static readonly EngineNode[] Start = [Heading, .. Picker, DeliveryState("unset")];
-    private static readonly EngineNode[] Summary =
+    private static readonly SemanticNode[] Start = [Heading, .. Picker, DeliveryState("unset")];
+    private static readonly SemanticNode[] Summary =
     [
         Node(text: "Express delivery selected"),
         Node("button", "Change delivery"),
     ];
-    private static readonly EngineNode[] End = [Heading, .. Summary, DeliveryState("Express")];
+    private static readonly SemanticNode[] End = [Heading, .. Summary, DeliveryState("Express")];
     private static readonly (List<RecordedTarget> Appeared, List<RecordedTarget> Gone) Delta = Describe(Start, End);
     private static readonly CacheEntry Recorded = new() { Appeared = Delta.Appeared, Gone = Delta.Gone };
 
@@ -55,5 +55,5 @@ public sealed class ARadioThePickReplacesWithItsSummaryTests
         );
     }
 
-    private static EngineNode DeliveryState(string text) => Node("status", "Delivery state", text: text);
+    private static SemanticNode DeliveryState(string text) => Node("status", "Delivery state", text: text);
 }

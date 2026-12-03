@@ -5,7 +5,7 @@
 namespace E2E.Engine;
 
 /// <summary>
-/// A point of the viewport, in the space <see cref="EngineNode.Rect"/> is in and <see cref="IEngineSession.PerformAtAsync(Point, PointerAction, CancellationToken)"/> dispatches in.
+/// A point of the viewport, in the space <see cref="SemanticNode.Rect"/> is in and <see cref="IEngineSession.PerformAtAsync(Point, PointerAction, CancellationToken)"/> dispatches in.
 /// Upstream's <c>ViewportPoint</c>.
 /// </summary>
 public readonly record struct Point(double X, double Y);

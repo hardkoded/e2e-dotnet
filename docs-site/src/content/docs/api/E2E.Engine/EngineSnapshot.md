@@ -31,13 +31,13 @@ Upstream's `EngineSnapshot` (`engine/index.ts`): what an engine's `observe` retu
 ## Constructors
 
 <a id="E2E_Engine_EngineSnapshot__ctor_"></a>
-<a id="E2E_Engine_EngineSnapshot__ctor_E2E_Engine_EngineNode_E2E_Reports_ViewportSize_"></a>
+<a id="E2E_Engine_EngineSnapshot__ctor_E2E_Engine_SemanticNode_E2E_Reports_ViewportSize_"></a>
 
-### EngineSnapshot(EngineNode, ViewportSize)
+### EngineSnapshot(SemanticNode, ViewportSize)
 
 
 ```csharp
-public EngineSnapshot(EngineNode Root, ViewportSize Viewport)
+public EngineSnapshot(SemanticNode Root, ViewportSize Viewport)
 ```
 
 
@@ -48,7 +48,7 @@ Upstream's `EngineSnapshot` (`engine/index.ts`): what an engine's `observe` retu
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `Root` | [EngineNode](/api/E2E.Engine/EngineNode/) |  |
+| `Root` | [SemanticNode](/api/E2E.Engine/SemanticNode/) |  |
 | `Viewport` | [ViewportSize](/api/E2E.Reports/ViewportSize/) |  |
 
 ## Properties
@@ -123,11 +123,11 @@ The screen's pixels, when the engine took them.
 
 
 ```csharp
-public EngineNode Root { get; init; }
+public SemanticNode Root { get; init; }
 ```
 
 
-**Value:** [EngineNode](/api/E2E.Engine/EngineNode/)
+**Value:** [SemanticNode](/api/E2E.Engine/SemanticNode/)
 
 <a id="E2E_Engine_EngineSnapshot_Tabs_"></a>
 <a id="E2E_Engine_EngineSnapshot_Tabs"></a>

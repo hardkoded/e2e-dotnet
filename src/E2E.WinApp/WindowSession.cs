@@ -19,7 +19,7 @@ public sealed record NodeBinding(
     string Id,
     string Handle,
     long WindowHandle,
-    EngineNode Node,
+    SemanticNode Node,
     RawElement Raw,
     string? Role
 );
@@ -169,7 +169,7 @@ public sealed partial class WindowSession : IEngineSession
     /// </summary>
     public Task ClearStateAsync(CancellationToken cancellationToken) => RestartAsync(cancellationToken);
 
-    public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
+    public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
         _engine.Actions.PerformAsync(this, node, action, cancellationToken);
 
     public Task PressAsync(string key, CancellationToken cancellationToken) =>
@@ -264,7 +264,7 @@ public sealed partial class WindowSession : IEngineSession
             : Task.CompletedTask;
 
     /// <summary>The binding of a node this session reported, or <c>NODE_STALE</c> for a ref it never minted or has forgotten.</summary>
-    internal NodeBinding Resolve(EngineNode node)
+    internal NodeBinding Resolve(SemanticNode node)
     {
         ArgumentNullException.ThrowIfNull(node);
         lock (_bindingsLock)

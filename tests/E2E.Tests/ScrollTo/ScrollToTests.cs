@@ -15,9 +15,13 @@ namespace E2E.Tests.ScrollTo;
 /// </summary>
 public sealed class ScrollToTests
 {
-    private static readonly EngineNode Title = new EngineNode(new NodeRef("title", ""), Role: "heading", Name: "Inbox");
+    private static readonly SemanticNode Title = new SemanticNode(
+        new NodeRef("title", ""),
+        Role: "heading",
+        Name: "Inbox"
+    );
 
-    private static readonly EngineNode Feed = new EngineNode(
+    private static readonly SemanticNode Feed = new SemanticNode(
         new NodeRef("feed", ""),
         Role: "list",
         Name: "Feed",
@@ -30,7 +34,7 @@ public sealed class ScrollToTests
         public FeedScreen(
             IReadOnlyCollection<string>? actions = null,
             Func<LocatorAction, Task>? perform = null,
-            Func<Task<IReadOnlyList<EngineNode>>>? relocate = null,
+            Func<Task<IReadOnlyList<SemanticNode>>>? relocate = null,
             TimeSpan? timeout = null,
             TimeSpan? observeFor = null
         )
@@ -64,7 +68,7 @@ public sealed class ScrollToTests
                     : (_, _, _) =>
                     {
                         Locates++;
-                        return ++locates > 1 ? relocate() : Task.FromResult<IReadOnlyList<EngineNode>>([Feed]);
+                        return ++locates > 1 ? relocate() : Task.FromResult<IReadOnlyList<SemanticNode>>([Feed]);
                     },
                 scrollTo: async (edge, operation, _) =>
                 {

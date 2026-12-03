@@ -24,25 +24,25 @@ public sealed class ActionsTapAtOnAnEngineThatTapsListedNodesOnlyTests
         var engine = new ListedNodesOnlyEngine(
             "tap",
             [
-                new EngineNode(
+                new SemanticNode(
                     new NodeRef("root", ""),
                     Rect: Rect(0, 0, 1280, 720),
                     Children:
                     [
-                        new EngineNode(
+                        new SemanticNode(
                             new NodeRef("dismiss", ""),
                             Role: "button",
                             Name: "Dismiss popover",
                             Rect: Rect(0, 0, 1280, 720)
                         ),
-                        new EngineNode(
+                        new SemanticNode(
                             new NodeRef("dialog", ""),
                             Role: "dialog",
                             Name: "Calendar",
                             Rect: Rect(540, 260, 200, 200),
                             Children:
                             [
-                                new EngineNode(
+                                new SemanticNode(
                                     new NodeRef("day", ""),
                                     Role: "button",
                                     Name: "15",

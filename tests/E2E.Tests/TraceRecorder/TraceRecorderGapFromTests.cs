@@ -14,13 +14,13 @@ namespace E2E.Tests.TraceRecorder;
 /// </summary>
 public sealed class TraceRecorderGapFromTests
 {
-    private static readonly EngineNode DigitBox = new EngineNode(
+    private static readonly SemanticNode DigitBox = new SemanticNode(
         new NodeRef("n9", ""),
         Role: "textbox",
         Name: "Digit 1"
     );
 
-    private static readonly EngineNode UpgradeButton = new EngineNode(
+    private static readonly SemanticNode UpgradeButton = new SemanticNode(
         new NodeRef("n42", ""),
         Role: "button",
         Name: "Upgrade",

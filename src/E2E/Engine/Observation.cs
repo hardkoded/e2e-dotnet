@@ -72,8 +72,8 @@ public sealed class NodeStates
     /// <summary>The node has no pressed state. A role query for <c>Pressed</c> of either value skips it. Set for a node a protocol engine sends with no <c>pressed</c> flag (.NET-only; upstream reads the state as nullable).</summary>
     public bool PressedAbsent { get; init; }
 
-    /// <summary>The states of a node as the engine contract reports them (<see cref="EngineNodeStates"/>); an absent flag reads false and sets its <c>Absent</c> twin.</summary>
-    internal static NodeStates Of(EngineNodeStates? states) =>
+    /// <summary>The states of a node as the engine contract reports them (<see cref="SemanticNodeStates"/>); an absent flag reads false and sets its <c>Absent</c> twin.</summary>
+    internal static NodeStates Of(SemanticNodeStates? states) =>
         new()
         {
             Checked = states?.Checked ?? false,
@@ -117,7 +117,7 @@ public sealed class Observation
     /// </summary>
     public EngineTabs? Tabs { get; init; }
 
-    public required IReadOnlyList<EngineNode> Roots { get; init; }
+    public required IReadOnlyList<SemanticNode> Roots { get; init; }
 
     /// <summary>True when the engine left nodes out to stay within its node budget. Scrolling brings them in.</summary>
     public bool Truncated { get; init; }

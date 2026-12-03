@@ -70,7 +70,7 @@ public enum EngineCapabilities
     CloseTab = 16384,
 
     /// <summary>
-    /// <see cref="IEngineSession.ReadStyleAsync(EngineNode, IReadOnlyList{string}, OperationContext, CancellationToken)"/>: the engine reads allow-listed
+    /// <see cref="IEngineSession.ReadStyleAsync(SemanticNode, IReadOnlyList{string}, OperationContext, CancellationToken)"/>: the engine reads allow-listed
     /// rendered properties of an observed node. Upstream's <c>computed-style</c> capability (named <c>computed-style</c> in <c>requires</c>).
     /// </summary>
     ComputedStyle = 32768,
@@ -83,7 +83,7 @@ public enum EngineCapabilities
     OpenLink = 65536,
 
     /// <summary>
-    /// <see cref="IEngineSession.ViewportIntersectionAsync(EngineNode, OperationContext, CancellationToken)"/>: the engine measures how much of a
+    /// <see cref="IEngineSession.ViewportIntersectionAsync(SemanticNode, OperationContext, CancellationToken)"/>: the engine measures how much of a
     /// node is inside the viewport, which <c>ToBeInViewportAsync</c> needs. Upstream's <c>viewport-intersection</c> capability.
     /// </summary>
     ViewportIntersection = 131072,
@@ -357,7 +357,7 @@ public interface IEngineSession : IAsyncDisposable
     Task OpenAsync(string url, CancellationToken cancellationToken);
 
     /// <summary>
-    /// <see cref="OpenAsync(string, CancellationToken)"/> with <paramref name="context"/>: upstream's <c>session.open</c>. The default drops the context, as <see cref="PerformAsync(EngineNode, LocatorAction, OperationContext, CancellationToken)"/> does (.NET-only: it keeps the engines that ignore it compiling).
+    /// <see cref="OpenAsync(string, CancellationToken)"/> with <paramref name="context"/>: upstream's <c>session.open</c>. The default drops the context, as <see cref="PerformAsync(SemanticNode, LocatorAction, OperationContext, CancellationToken)"/> does (.NET-only: it keeps the engines that ignore it compiling).
     /// </summary>
     Task OpenAsync(string url, OperationContext context, CancellationToken cancellationToken) =>
         OpenAsync(url, cancellationToken);
@@ -412,23 +412,23 @@ public interface IEngineSession : IAsyncDisposable
         CancellationToken cancellationToken
     ) => ObserveAsync(options, timeout, cancellationToken);
 
-    Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken);
+    Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken);
 
     /// <summary>
-    /// <see cref="PerformAsync(EngineNode, LocatorAction, CancellationToken)"/> with <paramref name="context"/>, who acts: upstream's
+    /// <see cref="PerformAsync(SemanticNode, LocatorAction, CancellationToken)"/> with <paramref name="context"/>, who acts: upstream's
     /// <c>perform(ref, action, operation)</c>. An engine that acts differently for a test's step than for the agent (a device that settles
     /// only for the agent) overrides it. The default drops the context (.NET-only: it keeps the engines that ignore it compiling, as upstream's
     /// web and document engines do).
     /// </summary>
     Task PerformAsync(
-        EngineNode node,
+        SemanticNode node,
         LocatorAction action,
         OperationContext context,
         CancellationToken cancellationToken
     ) => PerformAsync(node, action, cancellationToken);
 
     /// <summary>
-    /// The locator action kinds the engine declared for <see cref="PerformAsync(EngineNode, LocatorAction, CancellationToken)"/>, by upstream's names (<see cref="EngineActionKinds.Locator"/>).
+    /// The locator action kinds the engine declared for <see cref="PerformAsync(SemanticNode, LocatorAction, CancellationToken)"/>, by upstream's names (<see cref="EngineActionKinds.Locator"/>).
     /// The harness refuses any other kind with <c>UNSUPPORTED_CAPABILITY</c> before it resolves the node. Upstream's <c>actions</c>. The
     /// default declares every kind, so an engine that does not narrow it keeps compiling.
     /// </summary>
@@ -449,7 +449,7 @@ public interface IEngineSession : IAsyncDisposable
 
     /// <summary>
     /// <see cref="PerformAtAsync(Point, PointerAction, CancellationToken)"/> with <paramref name="context"/>: upstream's
-    /// <c>performAt(point, action, operation)</c>. The default drops the context, as <see cref="PerformAsync(EngineNode, LocatorAction, OperationContext, CancellationToken)"/> does.
+    /// <c>performAt(point, action, operation)</c>. The default drops the context, as <see cref="PerformAsync(SemanticNode, LocatorAction, OperationContext, CancellationToken)"/> does.
     /// </summary>
     Task PerformAtAsync(
         Point point,
@@ -465,7 +465,7 @@ public interface IEngineSession : IAsyncDisposable
     /// implement it; the default refuses with <c>UNSUPPORTED_CAPABILITY</c>. Upstream's <c>readStyle(ref, properties, operation)</c>.
     /// </summary>
     Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(
-        EngineNode node,
+        SemanticNode node,
         IReadOnlyList<string> properties,
         OperationContext context,
         CancellationToken cancellationToken
@@ -487,7 +487,7 @@ public interface IEngineSession : IAsyncDisposable
     /// <c>UNSUPPORTED_CAPABILITY</c>. Upstream's <c>viewportIntersection(ref, operation)</c>.
     /// </summary>
     Task<ViewportIntersection> ViewportIntersectionAsync(
-        EngineNode node,
+        SemanticNode node,
         OperationContext context,
         CancellationToken cancellationToken
     ) =>
@@ -550,19 +550,19 @@ public interface IEngineSession : IAsyncDisposable
     /// <c>union</c> expression matches either branch in document order, without duplicate nodes. Engines that declare
     /// <see cref="EngineCapabilities.Location"/> implement it. Upstream's <c>locate</c>.
     /// </summary>
-    Task<IReadOnlyList<EngineNode>> LocateAsync(
+    Task<IReadOnlyList<SemanticNode>> LocateAsync(
         LocatorExpression expression,
         TimeSpan timeout,
         CancellationToken cancellationToken
     ) =>
-        Task.FromException<IReadOnlyList<EngineNode>>(
+        Task.FromException<IReadOnlyList<SemanticNode>>(
             new EngineException("UNSUPPORTED_CAPABILITY", "locators (screen) is not supported by this engine.")
         );
 
     /// <summary>
     /// <see cref="LocateAsync(LocatorExpression, TimeSpan, CancellationToken)"/> with <paramref name="context"/>: upstream's <c>locate(expression, operation)</c>. The default drops the context (.NET-only).
     /// </summary>
-    Task<IReadOnlyList<EngineNode>> LocateAsync(
+    Task<IReadOnlyList<SemanticNode>> LocateAsync(
         LocatorExpression expression,
         TimeSpan timeout,
         OperationContext context,
@@ -584,7 +584,7 @@ public interface IEngineSession : IAsyncDisposable
 
     /// <summary>
     /// <see cref="SwipeAsync(ScrollDirection, Momentum?, CancellationToken)"/> with <paramref name="context"/>: upstream swipes the screen root
-    /// through <c>perform(root, swipe, operation)</c>. The default drops the context, as <see cref="PerformAsync(EngineNode, LocatorAction, OperationContext, CancellationToken)"/> does.
+    /// through <c>perform(root, swipe, operation)</c>. The default drops the context, as <see cref="PerformAsync(SemanticNode, LocatorAction, OperationContext, CancellationToken)"/> does.
     /// </summary>
     Task SwipeAsync(
         ScrollDirection direction,
@@ -609,7 +609,7 @@ public interface IEngineSession : IAsyncDisposable
 
     /// <summary>
     /// <see cref="BackAsync(CancellationToken)"/> with <paramref name="context"/>: upstream's <c>back(operation)</c>. The default drops the
-    /// context, as <see cref="PerformAsync(EngineNode, LocatorAction, OperationContext, CancellationToken)"/> does.
+    /// context, as <see cref="PerformAsync(SemanticNode, LocatorAction, OperationContext, CancellationToken)"/> does.
     /// </summary>
     Task BackAsync(OperationContext context, CancellationToken cancellationToken) => BackAsync(cancellationToken);
 

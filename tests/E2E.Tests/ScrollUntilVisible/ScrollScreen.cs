@@ -12,7 +12,7 @@ internal sealed record Swipe(string Ref, ScrollDirection Direction, Momentum? Mo
 /// <summary>What a screen shows before any swipe, then after each; the last entry stays.</summary>
 internal sealed class ScrollScript
 {
-    public required IReadOnlyList<IReadOnlyList<EngineNode>> Screens { get; init; }
+    public required IReadOnlyList<IReadOnlyList<SemanticNode>> Screens { get; init; }
 
     /// <summary>Whether the engine takes a swipe; default true.</summary>
     public bool Swipeable { get; init; } = true;
@@ -34,24 +34,24 @@ internal sealed class ScrollScript
 /// </summary>
 internal sealed class ScrollScreen
 {
-    public static readonly EngineNode Target = new EngineNode(
+    public static readonly SemanticNode Target = new SemanticNode(
         new NodeRef("target", ""),
         Role: "button",
         Name: "Accept",
         Text: "Accept"
     );
 
-    public static readonly EngineNode HiddenTarget = new EngineNode(
+    public static readonly SemanticNode HiddenTarget = new SemanticNode(
         new NodeRef("target", ""),
         Role: "button",
         Name: "Accept",
         Text: "Accept",
-        States: new EngineNodeStates(Hidden: true)
+        States: new SemanticNodeStates(Hidden: true)
     );
 
     /// <summary>The scroll container every screen shows, with whatever it has scrolled to as its children.</summary>
-    public static EngineNode Feed(params EngineNode[] children) =>
-        new EngineNode(new NodeRef("feed", ""), Role: "list", Name: "Feed", Children: children);
+    public static SemanticNode Feed(params SemanticNode[] children) =>
+        new SemanticNode(new NodeRef("feed", ""), Role: "list", Name: "Feed", Children: children);
 
     private static readonly TimeSpan SwipeTime = TimeSpan.FromMilliseconds(16);
 
@@ -60,7 +60,7 @@ internal sealed class ScrollScreen
     public ScrollScreen(ScrollScript script)
     {
         Steps = new StepRecorder("attempt");
-        IReadOnlyList<EngineNode> Current()
+        IReadOnlyList<SemanticNode> Current()
         {
             lock (_swipes)
             {

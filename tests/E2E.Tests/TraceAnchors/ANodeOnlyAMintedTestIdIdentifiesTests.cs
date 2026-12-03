@@ -13,9 +13,9 @@ public sealed class ANodeOnlyAMintedTestIdIdentifiesTests
     private const string MintedA = "rf__node-3f9c2a1b-7d4e-4c1a-9b2e-0a1b2c3d4e5f";
     private const string MintedB = "rf__node-8e21d0c4-5b6a-4f3e-8d2c-1a0b9c8d7e6f";
 
-    private static readonly EngineNode Added = Node("status", "Node added");
+    private static readonly SemanticNode Added = Node("status", "Node added");
 
-    private static EngineNode CanvasNode(string testId) => Node("box", testId: testId);
+    private static SemanticNode CanvasNode(string testId) => Node("box", testId: testId);
 
     [Fact]
     public void Is_skipped_while_a_stable_anchor_remains_whatever_minted_the_id()

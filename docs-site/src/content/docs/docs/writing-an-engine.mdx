@@ -75,7 +75,7 @@ public sealed class HyperdriveSession(HyperdriveClient client, string bundleId) 
         };
     }
 
-    public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) => action switch
+    public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) => action switch
     {
         LocatorAction.Tap => client.TapAsync(node.Ref, cancellationToken),
         LocatorAction.Fill fill => client.TypeAsync(node.Ref, fill.Value, cancellationToken),
@@ -145,7 +145,7 @@ Use `EngineStartOptions.Env` for the processes you start. `EnginePrepareInfo.Log
 
 ## Nodes and refs
 
-`ObserveAsync` returns an `EngineNode` tree under `Observation.Roots`, and `LocateAsync` returns the matching `EngineNode`s. The engine resolves the locator itself and builds each node it returns. Give each node a `Ref` that stays unique for the UI's lifetime. The harness stamps `Observation.Revision` and checks staleness.
+`ObserveAsync` returns an `SemanticNode` tree under `Observation.Roots`, and `LocateAsync` returns the matching `SemanticNode`s. The engine resolves the locator itself and builds each node it returns. Give each node a `Ref` that stays unique for the UI's lifetime. The harness stamps `Observation.Revision` and checks staleness.
 
 - The viewport swipe is `SwipeAsync`, which needs no ref. The agent's `scroll` and `Screen.SwipeAsync(SwipeOptions)` call it. A swipe on a node is `LocatorAction.Swipe` through `PerformAsync` and scrolls inside that node.
 - When `PerformAsync` receives a node, look up its `Ref`. Throw `NODE_STALE` when the node no longer exists.

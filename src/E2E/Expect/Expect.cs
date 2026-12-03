@@ -638,7 +638,7 @@ public sealed class LocatorExpect
 
     private Task StateAsync(
         string matcher,
-        Func<EngineNode, bool> state,
+        Func<SemanticNode, bool> state,
         bool expected,
         string describeExpected,
         TimeSpan? timeout,
@@ -704,7 +704,7 @@ public sealed class LocatorExpect
                 return entry.WithIgnoreCase(ignoreCase);
             })
             .ToList();
-        bool Satisfies(EngineNode node, TextMatch pattern) =>
+        bool Satisfies(SemanticNode node, TextMatch pattern) =>
             field.Read(node) is { } actual && field.Compare(actual, pattern, ignoreCase);
         return PollAsync(
             field.Matcher,
@@ -774,7 +774,7 @@ public sealed class LocatorExpect
         string matcher,
         string describeExpected,
         TimeSpan? timeout,
-        Func<EngineNode, Verdict> check,
+        Func<SemanticNode, Verdict> check,
         CancellationToken cancellationToken
     )
     {
@@ -804,10 +804,10 @@ public sealed class LocatorExpect
         string describeExpected,
         TimeSpan? timeout,
         bool includeHidden,
-        Func<IReadOnlyList<EngineNode>, Verdict> evaluate,
+        Func<IReadOnlyList<SemanticNode>, Verdict> evaluate,
         CancellationToken cancellationToken,
         MissingFrame missingFrame = MissingFrame.Wait,
-        Func<ReadWindow, CancellationToken, Task<IReadOnlyList<EngineNode>>>? sample = null,
+        Func<ReadWindow, CancellationToken, Task<IReadOnlyList<SemanticNode>>>? sample = null,
         bool readsNode = false
     ) =>
         _locator.Screen.RunStepAsync(
@@ -834,17 +834,17 @@ public sealed class LocatorExpect
         string describeExpected,
         TimeSpan? timeout,
         bool includeHidden,
-        Func<IReadOnlyList<EngineNode>, Verdict> evaluate,
+        Func<IReadOnlyList<SemanticNode>, Verdict> evaluate,
         MissingFrame missingFrame,
         CancellationToken cancellationToken,
-        Func<ReadWindow, CancellationToken, Task<IReadOnlyList<EngineNode>>>? sample = null,
+        Func<ReadWindow, CancellationToken, Task<IReadOnlyList<SemanticNode>>>? sample = null,
         bool readsNode = false
     )
     {
         var token = _locator.Screen.Token(cancellationToken);
         var clock = _locator.Screen.Clock;
         Verdict last = default;
-        IReadOnlyList<EngineNode> lastMatches = [];
+        IReadOnlyList<SemanticNode> lastMatches = [];
         var samples = new SampleHistory("expect", _locator.Screen.Redact);
         try
         {
@@ -912,7 +912,7 @@ public sealed class LocatorExpect
         string matcher,
         string describeExpected,
         Verdict verdict,
-        IReadOnlyList<EngineNode> matches,
+        IReadOnlyList<SemanticNode> matches,
         Exception? cause = null
     )
     {
@@ -958,9 +958,9 @@ public sealed class LocatorExpect
     }
 
     private static bool MatchesPositionally(
-        IReadOnlyList<EngineNode> nodes,
+        IReadOnlyList<SemanticNode> nodes,
         List<TextMatch> patterns,
-        Func<EngineNode, TextMatch, bool> satisfies
+        Func<SemanticNode, TextMatch, bool> satisfies
     )
     {
         if (nodes.Count != patterns.Count)
@@ -981,9 +981,9 @@ public sealed class LocatorExpect
 
     /// <summary>Whether every pattern is satisfied by a distinct node, in order. Greedy, which finds a subsequence whenever one exists.</summary>
     private static bool MatchesSubsequence(
-        IReadOnlyList<EngineNode> nodes,
+        IReadOnlyList<SemanticNode> nodes,
         List<TextMatch> patterns,
-        Func<EngineNode, TextMatch, bool> satisfies
+        Func<SemanticNode, TextMatch, bool> satisfies
     )
     {
         var next = 0;
@@ -1007,7 +1007,7 @@ public sealed class LocatorExpect
     /// What <c>ToBeEditableAsync</c> reads: null for a node the engine reports no read-only state for, which the matcher cannot judge;
     /// else disabled first, as Playwright reads it, then read-only.
     /// </summary>
-    private static string? EditState(EngineNode node)
+    private static string? EditState(SemanticNode node)
     {
         if (node.States?.Readonly is not { } readOnly)
         {
@@ -1019,12 +1019,12 @@ public sealed class LocatorExpect
             : "editable";
     }
 
-    private static string ObservedNoReadOnlyState(EngineNode node) =>
+    private static string ObservedNoReadOnlyState(SemanticNode node) =>
         (node.Role is null ? "no role" : "role " + Quote(node.Role)) + ", no read-only state";
 
-    private static string ObservedStates(EngineNode node)
+    private static string ObservedStates(SemanticNode node)
     {
-        var states = node.States ?? new EngineNodeStates();
+        var states = node.States ?? new SemanticNodeStates();
         var active = new List<string>();
         void Add(bool? on, string name)
         {
@@ -1152,7 +1152,7 @@ public sealed class LocatorExpect
         /// a control whose role carries one, because an engine omits an empty value; any other node is not a form
         /// control and has no value (null).
         /// </summary>
-        public string? Read(EngineNode node)
+        public string? Read(SemanticNode node)
         {
             if (ReferenceEquals(this, Value))
             {

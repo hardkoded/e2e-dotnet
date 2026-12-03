@@ -105,18 +105,18 @@ public sealed class ProjectedNode
     /// <summary>
     /// The states the platform reported, by name. A state with no entry is unknown, which is not the same
     /// as false: an unchecked switch reports <c>checked: false</c>, a node with no such state reports none.
-    /// <see cref="EngineNode.States"/> cannot tell the two apart.
+    /// <see cref="SemanticNode.States"/> cannot tell the two apart.
     /// </summary>
     public IReadOnlyDictionary<string, bool> States { get; init; } = new Dictionary<string, bool>();
 
     /// <summary>The node as the contract reports it. Set once its children are projected.</summary>
-    public EngineNode Node { get; internal set; } = null!;
+    public SemanticNode Node { get; internal set; } = null!;
 }
 
 public sealed class ProjectedSnapshot
 {
     /// <summary>The device's top-level elements (windows, the application node); the surface wraps them in one root.</summary>
-    public required IReadOnlyList<EngineNode> Roots { get; init; }
+    public required IReadOnlyList<SemanticNode> Roots { get; init; }
 
     /// <summary>Every node in document order, parents before children.</summary>
     public required IReadOnlyList<ProjectedNode> Index { get; init; }

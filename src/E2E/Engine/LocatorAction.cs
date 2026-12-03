@@ -4,7 +4,7 @@
 
 namespace E2E.Engine;
 
-/// <summary>A deterministic action <see cref="IEngineSession.PerformAsync(EngineNode, LocatorAction, CancellationToken)"/> carries out on one node.</summary>
+/// <summary>A deterministic action <see cref="IEngineSession.PerformAsync(SemanticNode, LocatorAction, CancellationToken)"/> carries out on one node.</summary>
 public abstract record LocatorAction
 {
     private LocatorAction() { }
@@ -32,7 +32,7 @@ public abstract record LocatorAction
     public sealed record Hover : LocatorAction;
 
     /// <summary>Drags the node onto <paramref name="Target"/>, a node of the same observation.</summary>
-    public sealed record DragTo(EngineNode Target) : LocatorAction;
+    public sealed record DragTo(SemanticNode Target) : LocatorAction;
 
     public sealed record Fill(string Value, bool Sensitive = false) : LocatorAction;
 

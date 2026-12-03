@@ -123,7 +123,7 @@ public sealed class DocumentEngine : IEngine
             var page = RequirePage();
             var next = 1;
             var refs = new Dictionary<string, DocumentElement>(StringComparer.Ordinal);
-            var roots = new List<EngineNode>();
+            var roots = new List<SemanticNode>();
             foreach (var element in page.Roots)
             {
                 roots.Add(ToNode(element, ref next, refs));
@@ -148,7 +148,7 @@ public sealed class DocumentEngine : IEngine
         public IReadOnlyCollection<string> ActionKinds => DocumentEngine.DocumentActionKinds;
 
         /// <summary>Resolves a locator against the document as it is now, over the observation it takes. Upstream's <c>locate</c>. <paramref name="timeout"/> is not used: the document answers at once.</summary>
-        public async Task<IReadOnlyList<EngineNode>> LocateAsync(
+        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
             LocatorExpression expression,
             TimeSpan timeout,
             CancellationToken cancellationToken
@@ -160,7 +160,7 @@ public sealed class DocumentEngine : IEngine
             return [.. LocatorResolver.Resolve(observation, expression, expression.IncludeHidden)];
         }
 
-        public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken)
+        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             ArgumentNullException.ThrowIfNull(node);
@@ -332,7 +332,7 @@ public sealed class DocumentEngine : IEngine
             return _page;
         }
 
-        private static EngineNode ToNode(
+        private static SemanticNode ToNode(
             DocumentElement element,
             ref int next,
             Dictionary<string, DocumentElement> refs
@@ -341,7 +341,7 @@ public sealed class DocumentEngine : IEngine
             var id = "e" + next.ToString(System.Globalization.CultureInfo.InvariantCulture);
             next++;
             refs[id] = element;
-            var children = new List<EngineNode>();
+            var children = new List<SemanticNode>();
             foreach (var child in element.Children)
             {
                 children.Add(ToNode(child, ref next, refs));
@@ -354,12 +354,12 @@ public sealed class DocumentEngine : IEngine
                 attributes["placeholder"] = element.Placeholder;
             }
 
-            return new EngineNode(
+            return new SemanticNode(
                 new NodeRef(id, ""),
                 element.Role,
                 Cut(element.Name, ObservationLimits.Name),
                 children,
-                new EngineNodeStates(
+                new SemanticNodeStates(
                     Secure: secure ? true : null,
                     Hidden: element.Hidden ? true : null,
                     Checked: element.Checked ? true : null,

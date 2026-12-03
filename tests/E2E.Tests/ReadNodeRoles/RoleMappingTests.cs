@@ -518,17 +518,17 @@ public sealed class RoleMappingTests
 
     private static string Page(string body) => $"<!DOCTYPE html><html><body>{body}</body></html>";
 
-    private static async Task<List<EngineNode>> CaptureAsync(string url)
+    private static async Task<List<SemanticNode>> CaptureAsync(string url)
     {
         await using var engine = await WebSemanticsTests.OpenAsync(url, new WebEngineOptions { Headless = true });
         return WebSemanticsTests.Flatten((await engine.ObserveAsync(CancellationToken.None)).Roots).ToList();
     }
 
-    private static Dictionary<string, EngineNode> ByTestId(IEnumerable<EngineNode> tree) =>
+    private static Dictionary<string, SemanticNode> ByTestId(IEnumerable<SemanticNode> tree) =>
         tree.Where(node => node.TestId is not null).ToDictionary(node => node.TestId!);
 
     // As upstream's toEqual, an expected null role holds when the node is missing or has no role.
-    private static void AssertRoles(Dictionary<string, EngineNode> nodes, Dictionary<string, string?> expected)
+    private static void AssertRoles(Dictionary<string, SemanticNode> nodes, Dictionary<string, string?> expected)
     {
         Assert.Equal(
             expected.Where(entry => entry.Value is not null).OrderBy(entry => entry.Key, StringComparer.Ordinal),

@@ -80,11 +80,11 @@ tree cut only at its depth limit is cut the same way every time.
 
 
 ```csharp
-public required EngineNode Root { get; init; }
+public required SemanticNode Root { get; init; }
 ```
 
 
-**Value:** [EngineNode](/api/E2E.Engine/EngineNode/)
+**Value:** [SemanticNode](/api/E2E.Engine/SemanticNode/)
 
 <a id="E2E_Desktop_ProjectedScreen_RootUnread_"></a>
 <a id="E2E_Desktop_ProjectedScreen_RootUnread"></a>

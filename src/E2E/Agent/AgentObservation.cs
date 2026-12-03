@@ -114,13 +114,13 @@ internal sealed record PreparedObservation
     public TraceViewport? Viewport { get; init; }
 
     /// <summary>Every redacted node by ref. Empty for pixels alone.</summary>
-    public IReadOnlyDictionary<string, EngineNode> Nodes { get; init; } = new Dictionary<string, EngineNode>();
+    public IReadOnlyDictionary<string, SemanticNode> Nodes { get; init; } = new Dictionary<string, SemanticNode>();
 
     /// <summary>The ref of each node's parent. Empty for pixels alone.</summary>
     public IReadOnlyDictionary<string, string> Parents { get; init; } = new Dictionary<string, string>();
 
     /// <summary>The redacted roots (upstream has one <c>tree</c> root; the port's observation lists roots).</summary>
-    public IReadOnlyList<EngineNode> Tree { get; init; } = [];
+    public IReadOnlyList<SemanticNode> Tree { get; init; } = [];
 
     /// <summary>Whether the byte budget or the engine cut the listing.</summary>
     public bool Truncated { get; init; }
@@ -381,7 +381,7 @@ internal static partial class AgentObservation
         }
 
         var tree = observation.Roots.Select(root => RedactNode(root, options.Redactor)).ToList();
-        var nodes = new Dictionary<string, EngineNode>(StringComparer.Ordinal);
+        var nodes = new Dictionary<string, SemanticNode>(StringComparer.Ordinal);
         var parents = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var root in tree)
         {
@@ -442,8 +442,8 @@ internal static partial class AgentObservation
     private static partial Regex UrlScheme();
 
     private static void IndexNodes(
-        EngineNode node,
-        Dictionary<string, EngineNode> into,
+        SemanticNode node,
+        Dictionary<string, SemanticNode> into,
         Dictionary<string, string> parents
     )
     {
@@ -460,7 +460,7 @@ internal static partial class AgentObservation
     /// the executor's tree, cache descriptors and anchors, failure evidence (upstream's <c>redactNode</c>). A secure node keeps no
     /// value or selection, and a selection that may show part of a secret is dropped, as a secure field's is.
     /// </summary>
-    public static EngineNode RedactNode(EngineNode node, Redactor redactor)
+    public static SemanticNode RedactNode(SemanticNode node, Redactor redactor)
     {
         ArgumentNullException.ThrowIfNull(node);
         return RedactFields(
@@ -472,7 +472,7 @@ internal static partial class AgentObservation
 
     // The fields of one node, each redacted the way it is shown, linked to the given children. The ref and the closed-set fields are the
     // engine's own and pass as they are.
-    private static EngineNode RedactFields(EngineNode node, Redactor redactor, IReadOnlyList<EngineNode> children)
+    private static SemanticNode RedactFields(SemanticNode node, Redactor redactor, IReadOnlyList<SemanticNode> children)
     {
         string? Text(string? value, int? limit = null) => value is null ? null : RedactText(value, redactor, limit);
         var attributes = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -481,7 +481,7 @@ internal static partial class AgentObservation
             attributes[RedactText(key, redactor)] = RedactText(value, redactor);
         }
 
-        return new EngineNode(
+        return new SemanticNode(
             node.Ref,
             Text(node.Role),
             Text(node.Name, ObservationLimits.Name),
@@ -507,14 +507,14 @@ internal static partial class AgentObservation
     /// secret a provider resolved after the capture masks text the capture still shows, so the two captures read alike wherever the
     /// screen did not change (upstream's <c>redactNodesAgain</c>).
     /// </summary>
-    public static IReadOnlyDictionary<string, EngineNode> RedactNodesAgain(
-        IReadOnlyDictionary<string, EngineNode> nodes,
+    public static IReadOnlyDictionary<string, SemanticNode> RedactNodesAgain(
+        IReadOnlyDictionary<string, SemanticNode> nodes,
         Redactor redactor
     )
     {
         ArgumentNullException.ThrowIfNull(nodes);
-        var again = new Dictionary<string, EngineNode>(StringComparer.Ordinal);
-        EngineNode Redo(string reference)
+        var again = new Dictionary<string, SemanticNode>(StringComparer.Ordinal);
+        SemanticNode Redo(string reference)
         {
             if (again.TryGetValue(reference, out var done))
             {
@@ -544,7 +544,7 @@ internal static partial class AgentObservation
     /// the screen hides is left out and its children take its place, as the text leaves it out.
     /// </summary>
     public static IReadOnlyList<ExecutorNode> ProjectTree(
-        IReadOnlyList<EngineNode> nodes,
+        IReadOnlyList<SemanticNode> nodes,
         Redactor redactor,
         string? appOrigin
     )

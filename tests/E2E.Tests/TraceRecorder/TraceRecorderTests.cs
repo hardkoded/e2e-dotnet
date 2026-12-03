@@ -26,7 +26,7 @@ public sealed class TraceRecorderTests
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    private static readonly EngineNode UpgradeButton = new EngineNode(
+    private static readonly SemanticNode UpgradeButton = new SemanticNode(
         new NodeRef("n42", ""),
         Role: "button",
         Name: "Upgrade",
@@ -34,12 +34,12 @@ public sealed class TraceRecorderTests
         TestId: "upgrade-cta"
     );
 
-    private static readonly EngineNode PasswordField = new EngineNode(
+    private static readonly SemanticNode PasswordField = new SemanticNode(
         new NodeRef("n7", ""),
         Role: "textbox",
         Name: "Password",
         InputPurpose: "password",
-        States: new EngineNodeStates(Secure: true)
+        States: new SemanticNodeStates(Secure: true)
     );
 
     private static CacheEntry Step => new() { Test = "tests/billing::upgrade", Engine = "web" };
@@ -98,7 +98,7 @@ public sealed class TraceRecorderTests
         recorder.Record(new RecordedAction { Kind = "navigate", Url = "/billing" });
         recorder.Record(
             "tap",
-            new EngineNode(
+            new SemanticNode(
                 new NodeRef("n42", ""),
                 Role: "button",
                 Name: "Upgrade",
@@ -153,7 +153,7 @@ public sealed class TraceRecorderTests
         recorder.Record("fill", PasswordField, value: "<secret:member-password>");
         recorder.Record(
             "tap",
-            new EngineNode(new NodeRef("n42", ""), Role: "button", Name: "Greeting hunter2", TestId: "upgrade-cta")
+            new SemanticNode(new NodeRef("n42", ""), Role: "button", Name: "Greeting hunter2", TestId: "upgrade-cta")
         );
 
         var entry = recorder.Finalize(Step, "/settings", "/settings", [], [], recordedBy: "example/hunter2")!;
@@ -214,7 +214,7 @@ public sealed class TraceRecorderTests
     {
         var redactor = Redactor.None;
         var recorder = new Recorder(() => redactor);
-        var field = new EngineNode(
+        var field = new SemanticNode(
             new NodeRef("n7", ""),
             Role: "textbox",
             Name: "Code token-2718-value",
@@ -369,7 +369,7 @@ public sealed class TraceRecorderTests
     [Fact]
     public void Poisons_a_trace_whose_target_is_an_unnamed_twin_no_named_row_tells_apart_and_keeps_one_that_a_row_does()
     {
-        var icon = new EngineNode(new NodeRef("i", ""), Role: "button");
+        var icon = new SemanticNode(new NodeRef("i", ""), Role: "button");
         var orphan = MakeRecorder();
         orphan.Record("tap", icon, position: new TracePosition { Index = 1, Of = 2 });
         Assert.True(Finalize(orphan)?.Truncated);
@@ -495,7 +495,7 @@ public sealed class TraceRecorderTests
 
         var drag = Recorder.ActionOf("drag", Recorder.DescribeTarget(UpgradeButton, Redactor.None));
         drag.Destination = Recorder.DescribeTarget(
-            new EngineNode(new NodeRef("e9", ""), Role: "region", Name: "Done column"),
+            new SemanticNode(new NodeRef("e9", ""), Role: "region", Name: "Done column"),
             Redactor.None,
             "Board"
         );

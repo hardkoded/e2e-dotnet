@@ -112,7 +112,7 @@ public sealed class ObservationTests
         await session.ObserveAsync(CancellationToken.None);
         var error = await Assert.ThrowsAsync<EngineException>(() =>
             session.PerformAsync(
-                new EngineNode(new NodeRef("n999", "")),
+                new SemanticNode(new NodeRef("n999", "")),
                 new LocatorAction.Tap(),
                 CancellationToken.None
             )
@@ -193,11 +193,11 @@ public sealed class ObservationTests
     [Fact]
     public void Resolves_a_hidden_node_only_when_the_expression_asks_for_it()
     {
-        var hidden = new EngineNode(
+        var hidden = new SemanticNode(
             new NodeRef("n1", ""),
             Role: "button",
             Name: "Ghost",
-            States: new EngineNodeStates(Hidden: true)
+            States: new SemanticNodeStates(Hidden: true)
         );
         var expression = new LocatorExpression
         {

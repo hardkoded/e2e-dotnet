@@ -17,7 +17,7 @@ public sealed partial class WindowSession
     public Task<Observation> ObserveAsync(CancellationToken cancellationToken) => ObserveAsync(null, cancellationToken);
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<EngineNode>> LocateAsync(
+    public Task<IReadOnlyList<SemanticNode>> LocateAsync(
         LocatorExpression expression,
         TimeSpan timeout,
         CancellationToken cancellationToken
@@ -27,7 +27,7 @@ public sealed partial class WindowSession
     /// Resolves a locator against the window as it is now: the reference semantics (<see cref="ExpressionResolution.ResolveExpression"/>)
     /// over the tree the window reports, as upstream's engines over a semantic tree do.
     /// </summary>
-    public async Task<IReadOnlyList<EngineNode>> LocateAsync(
+    public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
         LocatorExpression expression,
         TimeSpan timeout,
         OperationContext context,
@@ -77,7 +77,7 @@ public sealed partial class WindowSession
             )
             .ConfigureAwait(false);
         var budget = new ProjectionBudget(ObservationLimits.Nodes);
-        var roots = new List<EngineNode>();
+        var roots = new List<SemanticNode>();
         var bindings = new List<NodeBinding>();
         var truncated = false;
         foreach (var window in windows.OrderBy(window => window.Handle == main.Handle ? 0 : 1))

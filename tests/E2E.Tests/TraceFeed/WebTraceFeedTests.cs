@@ -112,9 +112,9 @@ public sealed class WebTraceFeedTests
         }
     }
 
-    private static IEnumerable<EngineNode> Flatten(Observation observation)
+    private static IEnumerable<SemanticNode> Flatten(Observation observation)
     {
-        var pending = new Stack<EngineNode>(observation.Roots.Reverse());
+        var pending = new Stack<SemanticNode>(observation.Roots.Reverse());
         while (pending.TryPop(out var node))
         {
             yield return node;

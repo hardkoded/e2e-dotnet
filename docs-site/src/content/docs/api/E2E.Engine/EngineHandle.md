@@ -229,11 +229,11 @@ Whether the engine reads the object form of `app.launchArguments`; null when the
 
 
 ```csharp
-public Func<LocatorExpression, OperationContext, Task<IReadOnlyList<EngineNode>>>? Locate { get; }
+public Func<LocatorExpression, OperationContext, Task<IReadOnlyList<SemanticNode>>>? Locate { get; }
 ```
 
 
-**Value:** [Func&lt;LocatorExpression, OperationContext, Task&lt;IReadOnlyList&lt;EngineNode&gt;&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+**Value:** [Func&lt;LocatorExpression, OperationContext, Task&lt;IReadOnlyList&lt;SemanticNode&gt;&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
 
 <a id="E2E_Engine_EngineHandle_Name_"></a>
 <a id="E2E_Engine_EngineHandle_Name"></a>

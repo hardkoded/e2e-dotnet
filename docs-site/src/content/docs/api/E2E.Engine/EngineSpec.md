@@ -236,13 +236,13 @@ refuses an object at config load.
 
 
 ```csharp
-public Func<LocatorExpression, OperationContext, Task<IReadOnlyList<EngineNode>>>? Locate { get; init; }
+public Func<LocatorExpression, OperationContext, Task<IReadOnlyList<SemanticNode>>>? Locate { get; init; }
 ```
 
 
 Resolves a query against the surface, returning the nodes it matches.
 
-**Value:** [Func&lt;LocatorExpression, OperationContext, Task&lt;IReadOnlyList&lt;EngineNode&gt;&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+**Value:** [Func&lt;LocatorExpression, OperationContext, Task&lt;IReadOnlyList&lt;SemanticNode&gt;&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
 
 <a id="E2E_Engine_EngineSpec_Name_"></a>
 <a id="E2E_Engine_EngineSpec_Name"></a>

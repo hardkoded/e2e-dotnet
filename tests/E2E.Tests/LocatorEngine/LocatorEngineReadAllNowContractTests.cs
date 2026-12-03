@@ -14,7 +14,7 @@ namespace E2E.Tests.LocatorEngine;
 /// </summary>
 public sealed class LocatorEngineReadAllNowContractTests
 {
-    private static readonly EngineNode Other = new EngineNode(
+    private static readonly SemanticNode Other = new SemanticNode(
         new NodeRef("node-2", ""),
         Role: "button",
         Name: "Cancel"

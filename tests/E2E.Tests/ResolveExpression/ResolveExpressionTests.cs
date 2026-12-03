@@ -17,23 +17,23 @@ namespace E2E.Tests.ResolveExpression;
 /// </summary>
 public sealed class ResolveExpressionTests
 {
-    private static readonly EngineNode[] Settings =
+    private static readonly SemanticNode[] Settings =
     [
-        new EngineNode(
+        new SemanticNode(
             new NodeRef("app", ""),
             Role: "application",
             Name: "Settings",
             Text: "Settings",
             Children:
             [
-                new EngineNode(
+                new SemanticNode(
                     new NodeRef("bar", ""),
                     Role: "navigation",
                     Name: "General",
                     Text: "General",
                     Children:
                     [
-                        new EngineNode(
+                        new SemanticNode(
                             new NodeRef("back", ""),
                             Role: "button",
                             Name: "Back",
@@ -42,7 +42,7 @@ public sealed class ResolveExpressionTests
                         ),
                     ]
                 ),
-                new EngineNode(
+                new SemanticNode(
                     new NodeRef("about", ""),
                     Role: "listitem",
                     Name: "About",
@@ -50,39 +50,39 @@ public sealed class ResolveExpressionTests
                     TestId: "ABOUT",
                     Children:
                     [
-                        new EngineNode(new NodeRef("about-text", ""), Role: "text", Name: "About", Text: "About"),
+                        new SemanticNode(new NodeRef("about-text", ""), Role: "text", Name: "About", Text: "About"),
                     ]
                 ),
-                new EngineNode(
+                new SemanticNode(
                     new NodeRef("airplane", ""),
                     Role: "switch",
                     Name: "Airplane Mode",
                     Text: "Airplane Mode",
-                    States: new EngineNodeStates(Checked: false)
+                    States: new SemanticNodeStates(Checked: false)
                 ),
-                new EngineNode(
+                new SemanticNode(
                     new NodeRef("search", ""),
                     Role: "textbox",
                     Name: "Search",
                     Text: "Search",
                     Value: "wifi"
                 ),
-                new EngineNode(
+                new SemanticNode(
                     new NodeRef("password", ""),
                     Role: "textbox",
                     Name: "Password",
                     Text: "Password",
                     InputPurpose: "password",
-                    States: new EngineNodeStates(Secure: true)
+                    States: new SemanticNodeStates(Secure: true)
                 ),
-                new EngineNode(
+                new SemanticNode(
                     new NodeRef("hidden", ""),
                     Role: "button",
                     Name: "Hidden",
                     Text: "Hidden",
-                    States: new EngineNodeStates(Hidden: true, Disabled: true)
+                    States: new SemanticNodeStates(Hidden: true, Disabled: true)
                 ),
-                new EngineNode(new NodeRef("scroller", ""), Role: "listitem", Name: "Scroller", Text: "Scroller"),
+                new SemanticNode(new NodeRef("scroller", ""), Role: "listitem", Name: "Scroller", Text: "Scroller"),
             ]
         ),
     ];
@@ -104,9 +104,9 @@ public sealed class ResolveExpressionTests
     public async Task Requires_a_heading_level_exactly_so_a_tree_without_levels_answers_nothing()
     {
         var headings = ScreenFixture.Create(
-            new EngineNode(new NodeRef("h1", ""), Role: "heading", Level: 1),
-            new EngineNode(new NodeRef("h2", ""), Role: "heading", Level: 2),
-            new EngineNode(new NodeRef("h", ""), Role: "heading")
+            new SemanticNode(new NodeRef("h1", ""), Role: "heading", Level: 1),
+            new SemanticNode(new NodeRef("h2", ""), Role: "heading", Level: 2),
+            new SemanticNode(new NodeRef("h", ""), Role: "heading")
         );
         Assert.Equal(["h2"], await Ids(headings.GetByRole("heading", new RoleOptions { Level = 2 })));
         Assert.Equal(["h1", "h2", "h"], await Ids(headings.GetByRole("heading")));
@@ -116,13 +116,13 @@ public sealed class ResolveExpressionTests
     [Fact]
     public async Task Matches_a_text_query_against_what_a_node_shows_and_against_its_name_only_when_it_shows_nothing()
     {
-        EngineNode[] pair =
+        SemanticNode[] pair =
         [
-            new EngineNode(new NodeRef("label", ""), Role: "text", Name: "Words", Text: "Words"),
-            new EngineNode(new NodeRef("count", ""), Role: "text", Name: "Words", Text: "5"),
-            new EngineNode(new NodeRef("omitted", ""), Role: "button", Name: "Close"),
-            new EngineNode(new NodeRef("empty", ""), Role: "button", Name: "Close", Text: ""),
-            new EngineNode(new NodeRef("blank", ""), Role: "button", Name: "Close", Text: " \n\t"),
+            new SemanticNode(new NodeRef("label", ""), Role: "text", Name: "Words", Text: "Words"),
+            new SemanticNode(new NodeRef("count", ""), Role: "text", Name: "Words", Text: "5"),
+            new SemanticNode(new NodeRef("omitted", ""), Role: "button", Name: "Close"),
+            new SemanticNode(new NodeRef("empty", ""), Role: "button", Name: "Close", Text: ""),
+            new SemanticNode(new NodeRef("blank", ""), Role: "button", Name: "Close", Text: " \n\t"),
         ];
         var screen = ScreenFixture.Create(pair);
         Assert.Equal(["label"], await Ids(screen.GetByText("Words")));
@@ -159,7 +159,7 @@ public sealed class ResolveExpressionTests
         Assert.Empty(await Ids(Screen.GetByPlaceholder("anything")));
         // The port's node carries the placeholder as a field; upstream's carries it as an attribute.
         var field = ScreenFixture.Create(
-            new EngineNode(
+            new SemanticNode(
                 new NodeRef("email", ""),
                 Role: "textbox",
                 Attributes: new Dictionary<string, string> { ["placeholder"] = "you@example.test" }
@@ -186,9 +186,9 @@ public sealed class ResolveExpressionTests
     public async Task Reads_text_from_the_name_or_the_visible_text()
     {
         var nodes = ScreenFixture.Create(
-            new EngineNode(new NodeRef("named", ""), Role: "button", Name: "Save"),
-            new EngineNode(new NodeRef("texted", ""), Text: "Save"),
-            new EngineNode(new NodeRef("other", ""), Name: "Cancel")
+            new SemanticNode(new NodeRef("named", ""), Role: "button", Name: "Save"),
+            new SemanticNode(new NodeRef("texted", ""), Text: "Save"),
+            new SemanticNode(new NodeRef("other", ""), Name: "Cancel")
         );
         Assert.Equal(["named", "texted"], await Ids(nodes.GetByText("Save")));
         Assert.Equal(["named"], await Ids(nodes.GetByLabel("Save")));
@@ -210,17 +210,17 @@ public sealed class ResolveExpressionTests
     {
         Assert.Empty(await Ids(Screen.GetByRole("application").GetByRole("application")));
         var nested = ScreenFixture.Create(
-            new EngineNode(
+            new SemanticNode(
                 new NodeRef("outer", ""),
                 Role: "group",
                 Children:
                 [
-                    new EngineNode(
+                    new SemanticNode(
                         new NodeRef("inner", ""),
                         Role: "group",
-                        Children: [new EngineNode(new NodeRef("leaf", ""), Role: "button")]
+                        Children: [new SemanticNode(new NodeRef("leaf", ""), Role: "button")]
                     ),
-                    new EngineNode(new NodeRef("sibling", ""), Role: "button"),
+                    new SemanticNode(new NodeRef("sibling", ""), Role: "button"),
                 ]
             )
         );
@@ -232,17 +232,17 @@ public sealed class ResolveExpressionTests
     public async Task Resolves_has_inside_each_candidate_never_against_the_whole_screen()
     {
         var list = ScreenFixture.Create(
-            new EngineNode(
+            new SemanticNode(
                 new NodeRef("alpha", ""),
                 Role: "listitem",
                 Text: "Alpha",
-                Children: [new EngineNode(new NodeRef("remove", ""), Role: "button", Name: "Remove")]
+                Children: [new SemanticNode(new NodeRef("remove", ""), Role: "button", Name: "Remove")]
             ),
-            new EngineNode(
+            new SemanticNode(
                 new NodeRef("beta", ""),
                 Role: "listitem",
                 Text: "Beta",
-                Children: [new EngineNode(new NodeRef("note", ""), Role: "text", Text: "Read only")]
+                Children: [new SemanticNode(new NodeRef("note", ""), Role: "text", Text: "Read only")]
             )
         );
         var items = list.GetByRole("listitem");
@@ -257,13 +257,13 @@ public sealed class ResolveExpressionTests
     public async Task Matches_hasText_against_the_name_text_or_value_of_the_node_or_a_descendant()
     {
         var rows = ScreenFixture.Create(
-            new EngineNode(
+            new SemanticNode(
                 new NodeRef("by-value", ""),
                 Role: "row",
-                Children: [new EngineNode(new NodeRef("field", ""), Role: "textbox", Value: "draft")]
+                Children: [new SemanticNode(new NodeRef("field", ""), Role: "textbox", Value: "draft")]
             ),
-            new EngineNode(new NodeRef("by-name", ""), Role: "row", Name: "draft"),
-            new EngineNode(new NodeRef("other", ""), Role: "row", Text: "final")
+            new SemanticNode(new NodeRef("by-name", ""), Role: "row", Name: "draft"),
+            new SemanticNode(new NodeRef("other", ""), Role: "row", Text: "final")
         );
         Assert.Equal(["by-value", "by-name"], await Ids(rows.GetByRole("row").Filter("draft")));
         Assert.Equal(["other"], await Ids(rows.GetByRole("row").Filter(new Regex("FIN", RegexOptions.IgnoreCase))));
@@ -273,39 +273,39 @@ public sealed class ResolveExpressionTests
     public async Task Keeps_every_innermost_text_match_however_deep_or_far_apart_the_echoes_are()
     {
         var echoes = ScreenFixture.Create(
-            new EngineNode(
+            new SemanticNode(
                 new NodeRef("screen", ""),
                 Role: "application",
                 Name: "Save",
                 Children:
                 [
-                    new EngineNode(
+                    new SemanticNode(
                         new NodeRef("form", ""),
                         Name: "Save",
                         Children:
                         [
-                            new EngineNode(
+                            new SemanticNode(
                                 new NodeRef("row", ""),
                                 Name: "Save",
-                                Children: [new EngineNode(new NodeRef("label", ""), Text: "Save")]
+                                Children: [new SemanticNode(new NodeRef("label", ""), Text: "Save")]
                             ),
-                            new EngineNode(new NodeRef("note", ""), Text: "Draft"),
+                            new SemanticNode(new NodeRef("note", ""), Text: "Draft"),
                         ]
                     ),
-                    new EngineNode(
+                    new SemanticNode(
                         new NodeRef("footer", ""),
                         Children:
                         [
-                            new EngineNode(
+                            new SemanticNode(
                                 new NodeRef("button", ""),
                                 Name: "Save",
-                                Children: [new EngineNode(new NodeRef("icon", ""), Text: "Draft")]
+                                Children: [new SemanticNode(new NodeRef("icon", ""), Text: "Draft")]
                             ),
                         ]
                     ),
                 ]
             ),
-            new EngineNode(new NodeRef("toast", ""), Text: "Save")
+            new SemanticNode(new NodeRef("toast", ""), Text: "Save")
         );
         Assert.Equal(["label", "button", "toast"], await Ids(echoes.GetByText("Save")));
         // Inside a scope the scope's own echo is not a candidate, and its innermost match still wins.
@@ -317,36 +317,36 @@ public sealed class ResolveExpressionTests
     public async Task Resolves_a_nested_has_inside_the_subtree_of_each_enclosing_match()
     {
         var table = ScreenFixture.Create(
-            new EngineNode(
+            new SemanticNode(
                 new NodeRef("t1", ""),
                 Role: "table",
                 Children:
                 [
-                    new EngineNode(
+                    new SemanticNode(
                         new NodeRef("r1", ""),
                         Role: "row",
-                        Children: [new EngineNode(new NodeRef("c1", ""), Role: "cell", Text: "Paid")]
+                        Children: [new SemanticNode(new NodeRef("c1", ""), Role: "cell", Text: "Paid")]
                     ),
-                    new EngineNode(
+                    new SemanticNode(
                         new NodeRef("r2", ""),
                         Role: "row",
                         Children:
                         [
-                            new EngineNode(new NodeRef("c2", ""), Role: "cell", Text: "Due"),
-                            new EngineNode(new NodeRef("b2", ""), Role: "button", Name: "Pay"),
+                            new SemanticNode(new NodeRef("c2", ""), Role: "cell", Text: "Due"),
+                            new SemanticNode(new NodeRef("b2", ""), Role: "button", Name: "Pay"),
                         ]
                     ),
                 ]
             ),
-            new EngineNode(
+            new SemanticNode(
                 new NodeRef("t2", ""),
                 Role: "table",
                 Children:
                 [
-                    new EngineNode(
+                    new SemanticNode(
                         new NodeRef("r3", ""),
                         Role: "row",
-                        Children: [new EngineNode(new NodeRef("c3", ""), Role: "cell", Text: "Due")]
+                        Children: [new SemanticNode(new NodeRef("c3", ""), Role: "cell", Text: "Due")]
                     ),
                 ]
             )
@@ -367,10 +367,14 @@ public sealed class ResolveExpressionTests
     public void Hands_a_selector_inside_has_only_the_descendants_of_each_candidate()
     {
         var seen = new List<string[]>();
-        var items = new EngineNode[]
+        var items = new SemanticNode[]
         {
-            new EngineNode(new NodeRef("a", ""), Role: "listitem", Children: [new EngineNode(new NodeRef("a1", ""))]),
-            new EngineNode(new NodeRef("b", ""), Role: "listitem"),
+            new SemanticNode(
+                new NodeRef("a", ""),
+                Role: "listitem",
+                Children: [new SemanticNode(new NodeRef("a1", ""))]
+            ),
+            new SemanticNode(new NodeRef("b", ""), Role: "listitem"),
         };
         var expression = new LocatorExpression
         {

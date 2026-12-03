@@ -14,8 +14,8 @@ namespace E2E.Tests.RelocatePlaceholder;
 /// <summary>Ports <c>relocate-placeholder.test.ts</c>'s "relocation by placeholder": a field named only by its placeholder is recorded and relocated by it.</summary>
 public sealed class RelocationByPlaceholderTests
 {
-    private static EngineNode Textbox(string id, string placeholder, string? name = null) =>
-        new EngineNode(
+    private static SemanticNode Textbox(string id, string placeholder, string? name = null) =>
+        new SemanticNode(
             new NodeRef(id, ""),
             Role: "textbox",
             Name: name,
@@ -27,7 +27,7 @@ public sealed class RelocationByPlaceholderTests
             }
         );
 
-    private static RecordedTarget Describe(EngineNode node) => Recorder.DescribeTarget(node, Redactor.None);
+    private static RecordedTarget Describe(SemanticNode node) => Recorder.DescribeTarget(node, Redactor.None);
 
     [Fact]
     public void Records_the_placeholder_on_the_descriptor_beside_the_name_the_engine_derived_from_it()

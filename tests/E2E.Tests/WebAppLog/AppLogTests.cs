@@ -200,7 +200,8 @@ public sealed partial class AppLogTests
         }
     }
 
-    private static IEnumerable<EngineNode> Flatten(EngineNode node) => [node, .. node.Children!.SelectMany(Flatten)];
+    private static IEnumerable<SemanticNode> Flatten(SemanticNode node) =>
+        [node, .. node.Children!.SelectMany(Flatten)];
 
     [GeneratedRegex(@"^ready \(at ")]
     private static partial Regex ReadyLine();

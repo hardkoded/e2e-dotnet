@@ -15,7 +15,7 @@ namespace E2E.Tests.SelectOptionShape;
 /// </summary>
 public sealed class LocatorSelectOptionShapeTests
 {
-    private static readonly EngineNode Frequency = new EngineNode(
+    private static readonly SemanticNode Frequency = new SemanticNode(
         new NodeRef("frequency", ""),
         Role: "listbox",
         Name: "Frequency"

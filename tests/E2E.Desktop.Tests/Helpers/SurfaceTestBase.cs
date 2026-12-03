@@ -273,7 +273,7 @@ public abstract class SurfaceTestBase : IAsyncLifetime
         launch ??= new LaunchOptions();
         var (surface, fake) = await Initialized(fakeDriver, launch);
         await surface.RestartAsync(Operation(timeoutMs: launch.OpenTimeoutMs));
-        List<EngineNode> nodes = [];
+        List<SemanticNode> nodes = [];
         if (launch.Observe)
         {
             var observed = await surface.ObserveAsync(Operation(), null);

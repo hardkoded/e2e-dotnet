@@ -114,7 +114,7 @@ public sealed record EngineSpec
     public Func<NodeRef, OperationContext, Task<ViewportIntersection>>? ViewportIntersection { get; init; }
 
     /// <summary>Resolves a query against the surface, returning the nodes it matches.</summary>
-    public Func<LocatorExpression, OperationContext, Task<IReadOnlyList<EngineNode>>>? Locate { get; init; }
+    public Func<LocatorExpression, OperationContext, Task<IReadOnlyList<SemanticNode>>>? Locate { get; init; }
 
     /// <summary>Performs one locator action on a node of the observation or of a resolution.</summary>
     public Func<NodeRef, LocatorAction, OperationContext, Task>? Perform { get; init; }
@@ -281,7 +281,7 @@ public sealed class EngineHandle
     public Func<NodeRef, OperationContext, Task<ViewportIntersection>>? ViewportIntersection =>
         Spec.ViewportIntersection;
 
-    public Func<LocatorExpression, OperationContext, Task<IReadOnlyList<EngineNode>>>? Locate => Spec.Locate;
+    public Func<LocatorExpression, OperationContext, Task<IReadOnlyList<SemanticNode>>>? Locate => Spec.Locate;
 
     public Func<NodeRef, LocatorAction, OperationContext, Task>? Perform => Spec.Perform;
 

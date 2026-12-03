@@ -30,13 +30,13 @@ An engine snapshot on the wire: the snapshot with its pixels as base64. Upstream
 ## Constructors
 
 <a id="E2E_Engine_Protocol_WireSnapshot__ctor_"></a>
-<a id="E2E_Engine_Protocol_WireSnapshot__ctor_E2E_Engine_EngineNode_E2E_Reports_ViewportSize_"></a>
+<a id="E2E_Engine_Protocol_WireSnapshot__ctor_E2E_Engine_SemanticNode_E2E_Reports_ViewportSize_"></a>
 
-### WireSnapshot(EngineNode, ViewportSize)
+### WireSnapshot(SemanticNode, ViewportSize)
 
 
 ```csharp
-public WireSnapshot(EngineNode Root, ViewportSize Viewport)
+public WireSnapshot(SemanticNode Root, ViewportSize Viewport)
 ```
 
 
@@ -46,7 +46,7 @@ An engine snapshot on the wire: the snapshot with its pixels as base64. Upstream
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `Root` | [EngineNode](/api/E2E.Engine/EngineNode/) |  |
+| `Root` | [SemanticNode](/api/E2E.Engine/SemanticNode/) |  |
 | `Viewport` | [ViewportSize](/api/E2E.Reports/ViewportSize/) |  |
 
 ## Properties
@@ -110,11 +110,11 @@ public WirePixels? Pixels { get; init; }
 
 
 ```csharp
-public EngineNode Root { get; init; }
+public SemanticNode Root { get; init; }
 ```
 
 
-**Value:** [EngineNode](/api/E2E.Engine/EngineNode/)
+**Value:** [SemanticNode](/api/E2E.Engine/SemanticNode/)
 
 <a id="E2E_Engine_Protocol_WireSnapshot_Tabs_"></a>
 <a id="E2E_Engine_Protocol_WireSnapshot_Tabs"></a>

@@ -18,7 +18,7 @@ internal sealed class FallbackEngine : IEngine
     public Func<ObserveOptions?, TimeSpan, CancellationToken, Task<Observation>>? Observe { get; init; }
 
     /// <summary>Runs for a locator action on a node; a throw is the action's failure.</summary>
-    public Action<EngineNode, LocatorAction>? Perform { get; init; }
+    public Action<SemanticNode, LocatorAction>? Perform { get; init; }
 
     /// <summary>Runs for a pointer action at a point; a throw is the action's failure.</summary>
     public Action<Point, PointerAction>? PerformAt { get; init; }
@@ -33,10 +33,10 @@ internal sealed class FallbackEngine : IEngine
     public Action? StartAttempt { get; init; }
 
     /// <summary>Resolves a locator to the nodes it names, without a look (upstream's <c>locate</c>). Unset, the session resolves it in core.</summary>
-    public Func<LocatorExpression, IReadOnlyList<EngineNode>>? Locate { get; init; }
+    public Func<LocatorExpression, IReadOnlyList<SemanticNode>>? Locate { get; init; }
 
     /// <summary>How much of a node is inside the viewport (upstream's <c>viewportIntersection</c>). Unset, the engine cannot measure; a throw is the measure's failure.</summary>
-    public Func<EngineNode, E2E.Engine.ViewportIntersection>? ViewportIntersection { get; init; }
+    public Func<SemanticNode, E2E.Engine.ViewportIntersection>? ViewportIntersection { get; init; }
 
     /// <summary>The locator action kinds the engine declares (upstream's <c>actions</c>).</summary>
     public IReadOnlyCollection<string> LocatorKinds { get; init; } = EngineActionKinds.Locator;
@@ -100,7 +100,7 @@ internal sealed class FallbackEngine : IEngine
         public bool MeasuresViewport => engine.ViewportIntersection is not null;
 
         public Task<E2E.Engine.ViewportIntersection> ViewportIntersectionAsync(
-            EngineNode node,
+            SemanticNode node,
             OperationContext context,
             CancellationToken cancellationToken
         ) =>
@@ -108,7 +108,7 @@ internal sealed class FallbackEngine : IEngine
                 ? Task.FromResult(measure(node))
                 : Task.FromException<E2E.Engine.ViewportIntersection>(new InvalidOperationException("cannot measure"));
 
-        public async Task<IReadOnlyList<EngineNode>> LocateAsync(
+        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
             LocatorExpression expression,
             TimeSpan timeout,
             CancellationToken cancellationToken
@@ -125,7 +125,7 @@ internal sealed class FallbackEngine : IEngine
                 ),
             ];
 
-        public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken)
+        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)
         {
             engine.Perform?.Invoke(node, action);
             return Task.CompletedTask;
@@ -171,17 +171,17 @@ internal static class FallbackFixtures
     public static TraceViewport Viewport { get; } = new(2, 2);
 
     /// <summary>One button named Save, the node most screens here list.</summary>
-    public static EngineNode Save { get; } = new EngineNode(new NodeRef("save", ""), Role: "button", Name: "Save");
+    public static SemanticNode Save { get; } = new SemanticNode(new NodeRef("save", ""), Role: "button", Name: "Save");
 
     /// <summary>A tree look over the given nodes on the test viewport.</summary>
-    public static Observation TreeOf(params EngineNode[] nodes) => TreeAt("/", null, null, nodes);
+    public static Observation TreeOf(params SemanticNode[] nodes) => TreeAt("/", null, null, nodes);
 
     /// <summary>A look at a route, with the location the engine reports when it differs from the route, the pixels it takes (if any), and the nodes it lists.</summary>
     public static Observation TreeAt(
         string route,
         string? location,
         EngineScreenshot? pixels,
-        params EngineNode[] nodes
+        params SemanticNode[] nodes
     ) =>
         new()
         {

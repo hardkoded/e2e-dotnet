@@ -23,7 +23,7 @@ public sealed class TraceRecorderBarePointTapsTests
 
     private static readonly TraceViewport Viewport = new(1280, 720);
 
-    private static readonly EngineNode Map = new EngineNode(
+    private static readonly SemanticNode Map = new SemanticNode(
         new NodeRef("m1", ""),
         Role: "img",
         Name: "Map",
@@ -56,7 +56,7 @@ public sealed class TraceRecorderBarePointTapsTests
     public void Records_a_point_under_an_anonymous_container_by_the_viewport_alone_since_a_group_among_groups_cannot_be_re_found()
     {
         var recorder = MakeRecorder();
-        var merged = new EngineNode(new NodeRef("g1", ""), Role: "group", Rect: new BoundingBox(0, 0, 1280, 720));
+        var merged = new SemanticNode(new NodeRef("g1", ""), Role: "group", Rect: new BoundingBox(0, 0, 1280, 720));
         recorder.Record("tapAt", new PlacedPoint(new Point(400, 260), merged), Viewport);
 
         var entry = TraceRecorderTests.Finalize(recorder, "/canvas")!;

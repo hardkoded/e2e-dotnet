@@ -45,7 +45,7 @@ internal static class SnapshotText
     /// One node as <c>#id role "name" text="…" value="…" selection="…" [states]</c>, indented by its depth (upstream's <c>formatNode</c>,
     /// <c>agent/observation.ts</c>). A node with no role reads as <c>text</c>, as in the lines the model reads. Focus is listed.
     /// </summary>
-    internal static string FormatNode(EngineNode node, int depth, Redactor redactor, string? appOrigin) =>
+    internal static string FormatNode(SemanticNode node, int depth, Redactor redactor, string? appOrigin) =>
         new string(' ', Math.Min(depth, MaxIndentDepth))
         + "#"
         + node.Ref.Id
@@ -57,7 +57,7 @@ internal static class SnapshotText
     /// that hold. Upstream's <c>describeNode</c> (<c>agent/observation.ts</c>). The line is the node as a reader comparing two screens
     /// counts it: ids are minted per observation and focus moves with every action. <paramref name="focus"/> lists focus.
     /// </summary>
-    internal static string Describe(EngineNode node, Redactor redactor, string? appOrigin, bool focus = false)
+    internal static string Describe(SemanticNode node, Redactor redactor, string? appOrigin, bool focus = false)
     {
         var builder = new StringBuilder();
         // The role is page text too (a secret can be used as one), redacted like every other string field of the node.
@@ -257,7 +257,7 @@ internal static class SnapshotText
     /// field's value or text holds a secret, whole or cut short at its end; or one of them was cut at its limit and the
     /// selection lies in neither, so it may come from the cut-off rest, which the runner never sees.
     /// </summary>
-    internal static string? Selection(EngineNode node, Redactor redactor)
+    internal static string? Selection(SemanticNode node, Redactor redactor)
     {
         if (string.IsNullOrEmpty(node.Selection) || node.States?.Secure == true)
         {

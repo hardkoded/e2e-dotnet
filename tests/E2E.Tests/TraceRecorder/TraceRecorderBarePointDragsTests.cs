@@ -22,7 +22,7 @@ public sealed class TraceRecorderBarePointDragsTests
 
     private static readonly TraceViewport Viewport = new(1280, 720);
 
-    private static readonly EngineNode Board = new EngineNode(
+    private static readonly SemanticNode Board = new SemanticNode(
         new NodeRef("b1", ""),
         Role: "img",
         Name: "Board",

@@ -42,7 +42,7 @@ internal sealed class OriginRecordingEngine(IEngine inner) : IEngine
         public Task OpenAsync(string url, CancellationToken cancellationToken) =>
             inner.OpenAsync(url, cancellationToken);
 
-        public async Task<IReadOnlyList<EngineNode>> LocateAsync(
+        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
             LocatorExpression expression,
             TimeSpan timeout,
             CancellationToken cancellationToken
@@ -58,11 +58,11 @@ internal sealed class OriginRecordingEngine(IEngine inner) : IEngine
         public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
             inner.ObserveAsync(cancellationToken);
 
-        public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
+        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
             inner.PerformAsync(node, action, cancellationToken);
 
         public Task PerformAsync(
-            EngineNode node,
+            SemanticNode node,
             LocatorAction action,
             OperationContext context,
             CancellationToken cancellationToken

@@ -88,22 +88,25 @@ public sealed partial class DeviceSession
 
     /// <summary>A hold on a node. Without a duration it holds <see cref="DeviceActions.DefaultLongPress"/>.</summary>
     public Task LongPressAsync(
-        EngineNode node,
+        SemanticNode node,
         TimeSpan? duration = null,
         CancellationToken cancellationToken = default
     ) => DeviceActions.LongPressAsync(this, node, duration, cancellationToken);
 
     /// <summary>A pointer hover over a node.</summary>
-    public Task HoverAsync(EngineNode node, CancellationToken cancellationToken = default) =>
+    public Task HoverAsync(SemanticNode node, CancellationToken cancellationToken = default) =>
         DeviceActions.HoverAsync(this, node, cancellationToken);
 
     /// <summary>A drag from one node to another.</summary>
-    public Task DragToAsync(EngineNode node, EngineNode destination, CancellationToken cancellationToken = default) =>
-        DeviceActions.DragToAsync(this, node, destination, cancellationToken);
+    public Task DragToAsync(
+        SemanticNode node,
+        SemanticNode destination,
+        CancellationToken cancellationToken = default
+    ) => DeviceActions.DragToAsync(this, node, destination, cancellationToken);
 
     /// <summary>A swipe inside a node's bounds, as far as <paramref name="momentum"/> says. On the screen root it scrolls the whole viewport.</summary>
     public Task SwipeAsync(
-        EngineNode node,
+        SemanticNode node,
         ScrollDirection direction,
         Momentum? momentum = null,
         CancellationToken cancellationToken = default

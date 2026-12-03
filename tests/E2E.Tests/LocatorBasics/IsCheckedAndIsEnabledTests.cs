@@ -15,17 +15,17 @@ public sealed class IsCheckedAndIsEnabledTests
     {
         Assert.True(
             await ScreenFixture
-                .Create(Item("on", "On", new EngineNodeStates(Checked: true)))
+                .Create(Item("on", "On", new SemanticNodeStates(Checked: true)))
                 .GetByRole("listitem")
                 .IsCheckedAsync()
         );
         Assert.False(
             await ScreenFixture
-                .Create(Item("off", "Off", new EngineNodeStates(Checked: false)))
+                .Create(Item("off", "Off", new SemanticNodeStates(Checked: false)))
                 .GetByRole("listitem")
                 .IsCheckedAsync()
         );
-        var toggle = new EngineNode(new NodeRef("toggle", ""), Role: "switch", Name: "Wi-Fi");
+        var toggle = new SemanticNode(new NodeRef("toggle", ""), Role: "switch", Name: "Wi-Fi");
         Assert.False(await ScreenFixture.Create(toggle).GetByRole("switch").IsCheckedAsync());
     }
 
@@ -43,7 +43,7 @@ public sealed class IsCheckedAndIsEnabledTests
     {
         Assert.True(
             await ScreenFixture
-                .Create(Item("pw", "", new EngineNodeStates(Secure: true, Checked: true)))
+                .Create(Item("pw", "", new SemanticNodeStates(Secure: true, Checked: true)))
                 .GetByRole("listitem")
                 .IsCheckedAsync()
         );
@@ -55,13 +55,13 @@ public sealed class IsCheckedAndIsEnabledTests
         Assert.True(await ScreenFixture.Create(Shown).GetByRole("listitem").IsEnabledAsync());
         Assert.True(
             await ScreenFixture
-                .Create(Item("x", "x", new EngineNodeStates(Disabled: false)))
+                .Create(Item("x", "x", new SemanticNodeStates(Disabled: false)))
                 .GetByRole("listitem")
                 .IsEnabledAsync()
         );
         Assert.False(
             await ScreenFixture
-                .Create(Item("x", "x", new EngineNodeStates(Disabled: true)))
+                .Create(Item("x", "x", new SemanticNodeStates(Disabled: true)))
                 .GetByRole("listitem")
                 .IsEnabledAsync()
         );

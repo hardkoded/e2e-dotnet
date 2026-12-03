@@ -134,7 +134,7 @@ public sealed class AppSteeringHooksTests
             return Task.CompletedTask;
         }
 
-        public async Task<IReadOnlyList<EngineNode>> LocateAsync(
+        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
             LocatorExpression expression,
             TimeSpan timeout,
             CancellationToken cancellationToken
@@ -150,7 +150,7 @@ public sealed class AppSteeringHooksTests
         public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
             Task.FromResult(new Observation { Route = "/", Roots = [] });
 
-        public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
+        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
             Task.CompletedTask;
 
         public Task PressAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;

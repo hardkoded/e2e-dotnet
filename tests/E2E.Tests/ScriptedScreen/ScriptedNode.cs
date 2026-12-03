@@ -10,7 +10,7 @@ namespace E2E.Tests.ScriptedScreen;
 internal sealed record ScriptedOption(string Label, string Value);
 
 /// <summary>
-/// One node of the scripted tree: a mutable <see cref="EngineNode"/> addressed by id, plus the script's own
+/// One node of the scripted tree: a mutable <see cref="SemanticNode"/> addressed by id, plus the script's own
 /// knobs. Hooks and scheduled mutations edit these objects in place; the scene reads them live on every
 /// observation.
 /// </summary>

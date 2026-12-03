@@ -11,7 +11,7 @@ namespace E2E.Mobile.Tests.Engine;
 
 public sealed class DeviceFixtureTests
 {
-    private static Task Tap(DeviceSession session, EngineNode node) =>
+    private static Task Tap(DeviceSession session, SemanticNode node) =>
         session.PerformAsync(node, new LocatorAction.Tap(), OperationContext.Test, CancellationToken.None);
 
     /// <summary>One <c>tv_remote</c> call, as the agent makes it.</summary>

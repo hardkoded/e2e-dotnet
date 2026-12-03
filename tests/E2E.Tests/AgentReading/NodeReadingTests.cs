@@ -52,26 +52,26 @@ public sealed class NodeReadingTests
         Assert.Equal("r333", ReadIn(needle, rendered, jump, rendered)?.Ref.Id);
     }
 
-    private static EngineNode Node(
+    private static SemanticNode Node(
         string id,
         string? role = null,
         string? name = null,
         string? text = null,
         bool hidden = false,
-        IReadOnlyList<EngineNode>? children = null
+        IReadOnlyList<SemanticNode>? children = null
     ) =>
-        new EngineNode(
+        new SemanticNode(
             new NodeRef(id, ""),
             Role: role,
             Name: name,
             Text: text,
-            States: new EngineNodeStates(Hidden: hidden),
+            States: new SemanticNodeStates(Hidden: hidden),
             Children: children ?? []
         );
 
-    private static EngineNode? Read(string needle, params EngineNode[] roots) => ReadIn(needle, null, roots);
+    private static SemanticNode? Read(string needle, params SemanticNode[] roots) => ReadIn(needle, null, roots);
 
-    private static EngineNode? ReadIn(string needle, EngineNode? scope, params EngineNode[] roots) =>
+    private static SemanticNode? ReadIn(string needle, SemanticNode? scope, params SemanticNode[] roots) =>
         Reading.NodeReading(
             new Observation { Route = "/", Roots = [.. (roots).Select(n => n)] },
             needle,

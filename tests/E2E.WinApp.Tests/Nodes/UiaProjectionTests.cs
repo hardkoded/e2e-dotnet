@@ -32,7 +32,7 @@ public sealed class UiaProjectionTests
         );
     }
 
-    private static EngineNode Find(ProjectedWindow window, string handle) =>
+    private static SemanticNode Find(ProjectedWindow window, string handle) =>
         window.Index.First(entry => entry.Raw.Handle == handle).Node;
 
     [Theory]

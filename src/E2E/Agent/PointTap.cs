@@ -17,7 +17,7 @@ namespace E2E;
 internal static class PointTap
 {
     /// <summary>How a point result names a node: by the line the model holds for it (upstream's <c>PointProse</c>).</summary>
-    public delegate string NodeProse(EngineNode node);
+    public delegate string NodeProse(SemanticNode node);
 
     /// <summary>Upstream's <c>POINT_VERBS</c>: the node verb each point verb resolves onto on an engine without the bare-point kind, and how each reads back to the model.</summary>
     public static IReadOnlyDictionary<string, (string Node, string Did)> PointVerbs { get; } =
@@ -48,7 +48,7 @@ internal static class PointTap
     /// <summary>Upstream's <c>HitTest</c>: what the newest observation lists at a viewport point.</summary>
     /// <param name="Control">The innermost enabled control whose box contains the point, if any.</param>
     /// <param name="Under">The innermost listed node of any role whose box contains the point, if any.</param>
-    public readonly record struct Hit(EngineNode? Control, EngineNode? Under);
+    public readonly record struct Hit(SemanticNode? Control, SemanticNode? Under);
 
     /// <summary>
     /// Upstream's <c>hitTest</c>: finds what the newest observation lists at a viewport point. Only an enabled interactive role counts as the
@@ -74,13 +74,17 @@ internal static class PointTap
     // The innermost listed node whose box contains the point, among those accept admits: deepest in the tree, then the smallest box. Hidden
     // nodes and nodes without a box are skipped. Every box is in the top-level viewport's CSS pixels, nested documents included, so a node
     // inside an iframe is found like any other.
-    private static EngineNode? InnermostAt(PreparedObservation observation, Point point, Func<EngineNode, bool> accept)
+    private static SemanticNode? InnermostAt(
+        PreparedObservation observation,
+        Point point,
+        Func<SemanticNode, bool> accept
+    )
     {
-        EngineNode? best = null;
+        SemanticNode? best = null;
         var bestDepth = -1;
         var bestArea = 0.0;
 
-        void Visit(EngineNode node, int depth)
+        void Visit(SemanticNode node, int depth)
         {
             if (
                 node.Rect is { Width: > 0, Height: > 0 } rect
@@ -144,8 +148,8 @@ internal static class PointTap
     public static string DescribePointAction(
         string verb,
         Point point,
-        EngineNode? control,
-        EngineNode? under,
+        SemanticNode? control,
+        SemanticNode? under,
         bool byId,
         NodeProse prose
     )
@@ -175,10 +179,10 @@ internal static class PointTap
     public static string DescribePointDrag(
         Point from,
         Point to,
-        EngineNode? source,
-        EngineNode? destination,
-        EngineNode? fromUnder,
-        EngineNode? toUnder,
+        SemanticNode? source,
+        SemanticNode? destination,
+        SemanticNode? fromUnder,
+        SemanticNode? toUnder,
         bool byId,
         NodeProse prose
     )
@@ -197,7 +201,7 @@ internal static class PointTap
                 + ".";
         }
 
-        string End(Point point, EngineNode? control, EngineNode? under) =>
+        string End(Point point, SemanticNode? control, SemanticNode? under) =>
             control is not null
                 ? "the point " + At(point) + " inside " + prose(control)
                 : "the point " + At(point) + (under is null ? "" : " (under it: " + prose(under) + ")");
@@ -207,7 +211,7 @@ internal static class PointTap
     }
 
     /// <summary>Upstream's <c>describePointHit</c>: what one hit test found, for the model that named the point.</summary>
-    public static string DescribePointHit(Point point, EngineNode? control, EngineNode? under, NodeProse prose)
+    public static string DescribePointHit(Point point, SemanticNode? control, SemanticNode? under, NodeProse prose)
     {
         ArgumentNullException.ThrowIfNull(prose);
         var at = At(point);

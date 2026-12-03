@@ -180,7 +180,7 @@ public sealed class WebEngineTests
         }
     }
 
-    private static IEnumerable<EngineNode> Flatten(IEnumerable<EngineNode> nodes)
+    private static IEnumerable<SemanticNode> Flatten(IEnumerable<SemanticNode> nodes)
     {
         foreach (var node in nodes)
         {

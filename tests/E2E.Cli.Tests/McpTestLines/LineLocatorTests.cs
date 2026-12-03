@@ -27,7 +27,7 @@ public sealed class LineLocatorTests
             Locate = (expression, timeout) =>
             {
                 asked.Add((expression, timeout));
-                return [new EngineNode(new NodeRef("bound-1", ""), Role: "button", Name: "Save")];
+                return [new SemanticNode(new NodeRef("bound-1", ""), Role: "button", Name: "Save")];
             },
         };
         await using var context = await SessionContext.StartAsync(engine);

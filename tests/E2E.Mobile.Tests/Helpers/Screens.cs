@@ -26,19 +26,19 @@ internal static class Screens
     }
 
     /// <summary>A fresh observation of the screen, as the screen root.</summary>
-    public static async Task<EngineNode> RootOf(DeviceSession session) =>
+    public static async Task<SemanticNode> RootOf(DeviceSession session) =>
         (await session.ObserveAsync(CancellationToken.None)).Roots[0];
 
     /// <summary>The observed node with this name, from a fresh observation.</summary>
-    public static async Task<EngineNode> Observed(DeviceSession session, string name) =>
+    public static async Task<SemanticNode> Observed(DeviceSession session, string name) =>
         Named(await RootOf(session), name);
 
-    public static EngineNode Named(EngineNode root, string name) =>
+    public static SemanticNode Named(SemanticNode root, string name) =>
         Walk(root).FirstOrDefault(node => node.Name == name)
         ?? throw new InvalidOperationException($"no node named {name}");
 
     /// <summary>Every node under the root, the root excluded: the device's own tree.</summary>
-    public static IEnumerable<EngineNode> Walk(EngineNode root)
+    public static IEnumerable<SemanticNode> Walk(SemanticNode root)
     {
         foreach (var node in root.Children!)
         {

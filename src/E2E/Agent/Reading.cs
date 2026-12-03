@@ -29,11 +29,11 @@ internal static class Reading
     /// <paramref name="scope"/>, the list being paged, only its descendants count. The port keeps the raw nodes, so the
     /// <paramref name="redactor"/> is applied to each field as it is read (see <see cref="RedactField"/>).
     /// </summary>
-    public static EngineNode? NodeReading(
+    public static SemanticNode? NodeReading(
         Observation observation,
         string text,
         Redactor redactor,
-        EngineNode? scope = null
+        SemanticNode? scope = null
     ) => Innermost(scope is null ? [.. observation.Roots] : scope.Children ?? [], text, redactor);
 
     /// <summary>
@@ -164,7 +164,7 @@ internal static class Reading
             >= Math.Max(LandedMinNewLines, (int)Math.Ceiling(after.Lines.Count * LandedNewShare));
     }
 
-    private static EngineNode? Innermost(IReadOnlyList<EngineNode> nodes, string text, Redactor redactor)
+    private static SemanticNode? Innermost(IReadOnlyList<SemanticNode> nodes, string text, Redactor redactor)
     {
         foreach (var node in nodes)
         {

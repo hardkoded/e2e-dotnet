@@ -157,7 +157,7 @@ internal sealed class HostFakeEngine : IEngine, IPreparableEngine, IDisposableEn
             return Task.CompletedTask;
         }
 
-        public async Task<IReadOnlyList<EngineNode>> LocateAsync(
+        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
             LocatorExpression expression,
             TimeSpan timeout,
             CancellationToken cancellationToken
@@ -175,11 +175,11 @@ internal sealed class HostFakeEngine : IEngine, IPreparableEngine, IDisposableEn
                 new Observation
                 {
                     Route = "/",
-                    Roots = [new EngineNode(new NodeRef("submit", ""), Role: "button", Name: "Submit")],
+                    Roots = [new SemanticNode(new NodeRef("submit", ""), Role: "button", Name: "Submit")],
                 }
             );
 
-        public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
+        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
             owner.OnPerform?.Invoke(action, cancellationToken) ?? Task.CompletedTask;
 
         public Task StartVideoAsync(CancellationToken cancellationToken) => Task.CompletedTask;

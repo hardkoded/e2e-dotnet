@@ -327,7 +327,7 @@ Performs one pointer action at a viewport point, in CSS pixels, with no node beh
 
 
 ```csharp
-Task<EngineNode> ReadAsync(NodeRef reference, OperationContext operation)
+Task<SemanticNode> ReadAsync(NodeRef reference, OperationContext operation)
 ```
 
 
@@ -340,7 +340,7 @@ Reads one node from the resolution that minted its ref.
 | `reference` | [NodeRef](/api/E2E.Engine/NodeRef/) |  |
 | `operation` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
 
-**Returns:** [Task&lt;EngineNode&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+**Returns:** [Task&lt;SemanticNode&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_Engine_ITargetSession_ReadStyleAsync_"></a>
 <a id="E2E_Engine_ITargetSession_ReadStyleAsync_E2E_Engine_NodeRef_System_Collections_Generic_IReadOnlyList_System_String__E2E_Engine_OperationContext_"></a>

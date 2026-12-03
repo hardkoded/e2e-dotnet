@@ -1,49 +1,49 @@
 ---
-title: "EngineNodeStates"
+title: "SemanticNodeStates"
 description: "Upstream's SemanticNode.states: the boolean states the platform reports. A null flag is absent: the platform does not say. Readonly is present only on a node..."
 editUrl: false
 prev: false
 next: false
 sidebar:
-  label: "EngineNodeStates"
+  label: "SemanticNodeStates"
   hidden: true
 ---
 
-<a id="E2E_Engine_EngineNodeStates"></a>
+<a id="E2E_Engine_SemanticNodeStates"></a>
 
 Namespace: [E2E.Engine](/api/E2E.Engine/)
 
 
 ```csharp
-public sealed record EngineNodeStates : IEquatable<EngineNodeStates>
+public sealed record SemanticNodeStates : IEquatable<SemanticNodeStates>
 ```
 
 
 Upstream's `SemanticNode.states`: the boolean states the platform reports. A null flag is absent: the platform does not say.
-[Readonly](#E2E_Engine_EngineNodeStates_Readonly) is present only on a node that has a read-only state. [Empty](#E2E_Engine_EngineNodeStates_Empty) is whether the node holds nothing, reported on
+[Readonly](#E2E_Engine_SemanticNodeStates_Readonly) is present only on a node that has a read-only state. [Empty](#E2E_Engine_SemanticNodeStates_Empty) is whether the node holds nothing, reported on
 the nodes `Locate` returns, never in an observation, and never on a secure field.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
-**Implements:** [IEquatable&lt;EngineNodeStates&gt;](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+**Implements:** [IEquatable&lt;SemanticNodeStates&gt;](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/SpiContract.cs)
 
 ## Constructors
 
-<a id="E2E_Engine_EngineNodeStates__ctor_"></a>
-<a id="E2E_Engine_EngineNodeStates__ctor_System_Nullable_System_Boolean__System_Nullable_System_Boolean__System_Nullable_System_Boolean__System_Nullable_System_Boolean__System_Nullable_System_Boolean__System_Nullable_System_Boolean__System_Nullable_System_Boolean__System_Nullable_System_Boolean__System_Nullable_System_Boolean__System_Nullable_System_Boolean__"></a>
+<a id="E2E_Engine_SemanticNodeStates__ctor_"></a>
+<a id="E2E_Engine_SemanticNodeStates__ctor_System_Nullable_System_Boolean__System_Nullable_System_Boolean__System_Nullable_System_Boolean__System_Nullable_System_Boolean__System_Nullable_System_Boolean__System_Nullable_System_Boolean__System_Nullable_System_Boolean__System_Nullable_System_Boolean__System_Nullable_System_Boolean__System_Nullable_System_Boolean__"></a>
 
-### EngineNodeStates(bool?, bool?, bool?, bool?, bool?, bool?, bool?, bool?, bool?, bool?)
+### SemanticNodeStates(bool?, bool?, bool?, bool?, bool?, bool?, bool?, bool?, bool?, bool?)
 
 
 ```csharp
-public EngineNodeStates(bool? Secure = null, bool? Hidden = null, bool? Checked = null, bool? Disabled = null, bool? Selected = null, bool? Expanded = null, bool? Pressed = null, bool? Focused = null, bool? Readonly = null, bool? Empty = null)
+public SemanticNodeStates(bool? Secure = null, bool? Hidden = null, bool? Checked = null, bool? Disabled = null, bool? Selected = null, bool? Expanded = null, bool? Pressed = null, bool? Focused = null, bool? Readonly = null, bool? Empty = null)
 ```
 
 
 Upstream's `SemanticNode.states`: the boolean states the platform reports. A null flag is absent: the platform does not say.
-[Readonly](#E2E_Engine_EngineNodeStates_Readonly) is present only on a node that has a read-only state. [Empty](#E2E_Engine_EngineNodeStates_Empty) is whether the node holds nothing, reported on
+[Readonly](#E2E_Engine_SemanticNodeStates_Readonly) is present only on a node that has a read-only state. [Empty](#E2E_Engine_SemanticNodeStates_Empty) is whether the node holds nothing, reported on
 the nodes `Locate` returns, never in an observation, and never on a secure field.
 
 **Parameters**
@@ -63,8 +63,8 @@ the nodes `Locate` returns, never in an observation, and never on a secure field
 
 ## Properties
 
-<a id="E2E_Engine_EngineNodeStates_Checked_"></a>
-<a id="E2E_Engine_EngineNodeStates_Checked"></a>
+<a id="E2E_Engine_SemanticNodeStates_Checked_"></a>
+<a id="E2E_Engine_SemanticNodeStates_Checked"></a>
 
 ### Checked
 
@@ -76,8 +76,8 @@ public bool? Checked { get; init; }
 
 **Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
 
-<a id="E2E_Engine_EngineNodeStates_Disabled_"></a>
-<a id="E2E_Engine_EngineNodeStates_Disabled"></a>
+<a id="E2E_Engine_SemanticNodeStates_Disabled_"></a>
+<a id="E2E_Engine_SemanticNodeStates_Disabled"></a>
 
 ### Disabled
 
@@ -89,8 +89,8 @@ public bool? Disabled { get; init; }
 
 **Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
 
-<a id="E2E_Engine_EngineNodeStates_Empty_"></a>
-<a id="E2E_Engine_EngineNodeStates_Empty"></a>
+<a id="E2E_Engine_SemanticNodeStates_Empty_"></a>
+<a id="E2E_Engine_SemanticNodeStates_Empty"></a>
 
 ### Empty
 
@@ -102,8 +102,8 @@ public bool? Empty { get; init; }
 
 **Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
 
-<a id="E2E_Engine_EngineNodeStates_Expanded_"></a>
-<a id="E2E_Engine_EngineNodeStates_Expanded"></a>
+<a id="E2E_Engine_SemanticNodeStates_Expanded_"></a>
+<a id="E2E_Engine_SemanticNodeStates_Expanded"></a>
 
 ### Expanded
 
@@ -115,8 +115,8 @@ public bool? Expanded { get; init; }
 
 **Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
 
-<a id="E2E_Engine_EngineNodeStates_Focused_"></a>
-<a id="E2E_Engine_EngineNodeStates_Focused"></a>
+<a id="E2E_Engine_SemanticNodeStates_Focused_"></a>
+<a id="E2E_Engine_SemanticNodeStates_Focused"></a>
 
 ### Focused
 
@@ -128,8 +128,8 @@ public bool? Focused { get; init; }
 
 **Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
 
-<a id="E2E_Engine_EngineNodeStates_Hidden_"></a>
-<a id="E2E_Engine_EngineNodeStates_Hidden"></a>
+<a id="E2E_Engine_SemanticNodeStates_Hidden_"></a>
+<a id="E2E_Engine_SemanticNodeStates_Hidden"></a>
 
 ### Hidden
 
@@ -141,8 +141,8 @@ public bool? Hidden { get; init; }
 
 **Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
 
-<a id="E2E_Engine_EngineNodeStates_Pressed_"></a>
-<a id="E2E_Engine_EngineNodeStates_Pressed"></a>
+<a id="E2E_Engine_SemanticNodeStates_Pressed_"></a>
+<a id="E2E_Engine_SemanticNodeStates_Pressed"></a>
 
 ### Pressed
 
@@ -154,8 +154,8 @@ public bool? Pressed { get; init; }
 
 **Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
 
-<a id="E2E_Engine_EngineNodeStates_Readonly_"></a>
-<a id="E2E_Engine_EngineNodeStates_Readonly"></a>
+<a id="E2E_Engine_SemanticNodeStates_Readonly_"></a>
+<a id="E2E_Engine_SemanticNodeStates_Readonly"></a>
 
 ### Readonly
 
@@ -167,8 +167,8 @@ public bool? Readonly { get; init; }
 
 **Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
 
-<a id="E2E_Engine_EngineNodeStates_Secure_"></a>
-<a id="E2E_Engine_EngineNodeStates_Secure"></a>
+<a id="E2E_Engine_SemanticNodeStates_Secure_"></a>
+<a id="E2E_Engine_SemanticNodeStates_Secure"></a>
 
 ### Secure
 
@@ -180,8 +180,8 @@ public bool? Secure { get; init; }
 
 **Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
 
-<a id="E2E_Engine_EngineNodeStates_Selected_"></a>
-<a id="E2E_Engine_EngineNodeStates_Selected"></a>
+<a id="E2E_Engine_SemanticNodeStates_Selected_"></a>
+<a id="E2E_Engine_SemanticNodeStates_Selected"></a>
 
 ### Selected
 

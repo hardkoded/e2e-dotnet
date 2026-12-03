@@ -107,7 +107,7 @@ internal static class Relocate
     ];
 
     /// <summary>A node's descriptor projection alongside its node.</summary>
-    private sealed record DescribedNode(EngineNode Node, RecordedTarget Descriptor);
+    private sealed record DescribedNode(SemanticNode Node, RecordedTarget Descriptor);
 
     /// <summary>
     /// The projection of one observation under one redactor, shared by every lookup into it. Upstream's <c>projections</c> <c>WeakMap</c>.
@@ -116,16 +116,16 @@ internal static class Relocate
     private sealed class Projection(
         Redactor redactor,
         IReadOnlyList<DescribedNode> described,
-        IReadOnlyList<EngineNode> roots
+        IReadOnlyList<SemanticNode> roots
     )
     {
-        private IReadOnlyDictionary<EngineNode, EngineNode>? _parents;
+        private IReadOnlyDictionary<SemanticNode, SemanticNode>? _parents;
 
         public Redactor Redactor { get; } = redactor;
 
         public IReadOnlyList<DescribedNode> Described { get; } = described;
 
-        public IReadOnlyDictionary<EngineNode, EngineNode> Parents => _parents ??= AgentActions.ParentsOf(roots);
+        public IReadOnlyDictionary<SemanticNode, SemanticNode> Parents => _parents ??= AgentActions.ParentsOf(roots);
     }
 
     private static readonly ConditionalWeakTable<PreparedObservation, Projection> Projections = new();
@@ -283,9 +283,9 @@ internal static class Relocate
 
     /// <summary>
     /// The node of an observation a relocation named by its reference. No upstream counterpart: upstream's result names a key of the map of
-    /// nodes it was given (<c>nodes.get(id)</c>); the port names nodes by their <see cref="EngineNode.Ref"/>.
+    /// nodes it was given (<c>nodes.get(id)</c>); the port names nodes by their <see cref="SemanticNode.Ref"/>.
     /// </summary>
-    internal static EngineNode? NodeOf(PreparedObservation observation, string id)
+    internal static SemanticNode? NodeOf(PreparedObservation observation, string id)
     {
         ArgumentNullException.ThrowIfNull(observation);
         return observation.Nodes.GetValueOrDefault(id);
@@ -435,7 +435,7 @@ internal static class Relocate
     /// redactor its nodes are read through.
     /// </summary>
     public static TracePosition? DescribePosition(
-        EngineNode node,
+        SemanticNode node,
         string? within,
         PreparedObservation observation,
         Redactor redactor

@@ -39,6 +39,6 @@ public sealed class ConcurrentObserveTests
         Assert.Equal("yes", await page.EvaluateAsync<string>("() => document.body.dataset.clicked"));
     }
 
-    private static IEnumerable<EngineNode> Flatten(IEnumerable<EngineNode> nodes) =>
-        nodes.SelectMany(node => (IEnumerable<EngineNode>)[node, .. Flatten(node.Children ?? [])]);
+    private static IEnumerable<SemanticNode> Flatten(IEnumerable<SemanticNode> nodes) =>
+        nodes.SelectMany(node => (IEnumerable<SemanticNode>)[node, .. Flatten(node.Children ?? [])]);
 }

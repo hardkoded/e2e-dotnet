@@ -38,13 +38,13 @@ public sealed class CollapsedSecretCutTests
         var redactor = Redactor.For([Secret.Create("multi", lead + separator + tail)]);
         var collapsed = lead + " " + tail;
         string Cut(int limit) => new string('x', limit - kept - 1) + " " + collapsed[..kept];
-        var tree = new EngineNode(
+        var tree = new SemanticNode(
             new NodeRef("n1", ""),
             Role: "document",
             Children:
             [
-                new EngineNode(new NodeRef("n2", ""), Role: "heading", Name: Cut(ObservationLimits.Name)),
-                new EngineNode(new NodeRef("n3", ""), Text: Cut(ObservationLimits.Text)),
+                new SemanticNode(new NodeRef("n2", ""), Role: "heading", Name: Cut(ObservationLimits.Name)),
+                new SemanticNode(new NodeRef("n3", ""), Text: Cut(ObservationLimits.Text)),
             ]
         );
         Assert.Equal(ObservationLimits.Name, Cut(ObservationLimits.Name).Length);

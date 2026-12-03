@@ -12,8 +12,8 @@ public sealed class InputValueTests
     [Fact]
     public async Task Reads_the_value_and_a_value_role_with_none_reported_as_empty()
     {
-        var field = new EngineNode(new NodeRef("name", ""), Role: "textbox", Value: "Ada");
-        var empty = new EngineNode(new NodeRef("empty", ""), Role: "searchbox");
+        var field = new SemanticNode(new NodeRef("name", ""), Role: "textbox", Value: "Ada");
+        var empty = new SemanticNode(new NodeRef("empty", ""), Role: "searchbox");
         Assert.Equal("Ada", await ScreenFixture.Create(field).GetByRole("textbox").InputValueAsync());
         Assert.Equal("", await ScreenFixture.Create(empty).GetByRole("searchbox").InputValueAsync());
     }

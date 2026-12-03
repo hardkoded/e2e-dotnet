@@ -10,7 +10,7 @@ namespace E2E.Tests.AgentActPixelTools;
 /// The engine of upstream's "node-taps-only" and "node-drags-only" fixtures: a fixed screen of listed nodes, one declared action
 /// kind, and no pointer, so a point can only reach a node by its id. What the engine performed is read from <see cref="Performed"/>.
 /// </summary>
-internal sealed class ListedNodesOnlyEngine(string actionKind, EngineNode[] roots) : IEngine
+internal sealed class ListedNodesOnlyEngine(string actionKind, SemanticNode[] roots) : IEngine
 {
     public List<string> Performed { get; } = [];
 
@@ -23,7 +23,7 @@ internal sealed class ListedNodesOnlyEngine(string actionKind, EngineNode[] root
     public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
         Task.FromResult<IEngineSession>(new Session(this, actionKind, roots));
 
-    private sealed class Session(ListedNodesOnlyEngine engine, string actionKind, EngineNode[] roots) : IEngineSession
+    private sealed class Session(ListedNodesOnlyEngine engine, string actionKind, SemanticNode[] roots) : IEngineSession
     {
         public string Route => "/";
 
@@ -31,7 +31,7 @@ internal sealed class ListedNodesOnlyEngine(string actionKind, EngineNode[] root
 
         public Task OpenAsync(string url, CancellationToken cancellationToken) => Task.CompletedTask;
 
-        public async Task<IReadOnlyList<EngineNode>> LocateAsync(
+        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
             LocatorExpression expression,
             TimeSpan timeout,
             CancellationToken cancellationToken
@@ -54,7 +54,7 @@ internal sealed class ListedNodesOnlyEngine(string actionKind, EngineNode[] root
                 }
             );
 
-        public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken)
+        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)
         {
             engine.Performed.Add(
                 action is LocatorAction.DragTo drag ? $"{node.Ref.Id} onto {drag.Target.Ref.Id}" : node.Ref.Id

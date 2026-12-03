@@ -541,11 +541,11 @@ public sealed partial class DeviceSession : IEngineSession, IEngineFixtureHost
         };
     }
 
-    public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
+    public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
         PerformAsync(node, action, DefaultContext, cancellationToken);
 
     public Task PerformAsync(
-        EngineNode node,
+        SemanticNode node,
         LocatorAction action,
         OperationContext context,
         CancellationToken cancellationToken
@@ -571,7 +571,7 @@ public sealed partial class DeviceSession : IEngineSession, IEngineFixtureHost
     /// </summary>
     public Task ScrollToAsync(ScrollEdge edge, OperationContext context, CancellationToken cancellationToken) =>
         PerformAsync(
-            new EngineNode(new NodeRef(SnapshotProjection.RootId, "")),
+            new SemanticNode(new NodeRef(SnapshotProjection.RootId, "")),
             new LocatorAction.ScrollTo(edge),
             context,
             cancellationToken

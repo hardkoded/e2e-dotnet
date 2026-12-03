@@ -21,18 +21,18 @@ public sealed class ActionsDragAtOnAnEngineThatDragsListedNodesOnlyTests
         var engine = new ListedNodesOnlyEngine(
             "dragTo",
             [
-                new EngineNode(
+                new SemanticNode(
                     new NodeRef("root", ""),
                     Rect: new BoundingBox(0, 0, 1280, 720),
                     Children:
                     [
-                        new EngineNode(
+                        new SemanticNode(
                             new NodeRef("card", ""),
                             Role: "button",
                             Name: "Card",
                             Rect: new BoundingBox(100, 100, 200, 100)
                         ),
-                        new EngineNode(
+                        new SemanticNode(
                             new NodeRef("done", ""),
                             Role: "button",
                             Name: "Done",

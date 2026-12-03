@@ -16,7 +16,7 @@ public sealed class CreateEngineSessionPixelsOnlyObservationTests
     [Fact]
     public async Task Requires_explicit_fallback_permission_and_discards_stale_semantic_content()
     {
-        EngineSnapshot raw = new(new EngineNode(new NodeRef("root", "")), Snapshot.Viewport)
+        EngineSnapshot raw = new(new SemanticNode(new NodeRef("root", "")), Snapshot.Viewport)
         {
             TreeUnavailable = true,
             Pixels = Pixels(),
@@ -52,7 +52,7 @@ public sealed class CreateEngineSessionPixelsOnlyObservationTests
         Assert.Equal(captured.Revision, captured.Root.Revision);
 
         raw = new EngineSnapshot(
-            new EngineNode(new NodeRef("root", ""), Children: [Snapshot.Node("stale", "Old control")]),
+            new SemanticNode(new NodeRef("root", ""), Children: [Snapshot.Node("stale", "Old control")]),
             Snapshot.Viewport
         )
         {
@@ -64,7 +64,10 @@ public sealed class CreateEngineSessionPixelsOnlyObservationTests
         );
         Assert.Equal("INVALID_STATE", stale.Code);
 
-        raw = new EngineSnapshot(new EngineNode(new NodeRef("root", "")), Snapshot.Viewport) { TreeUnavailable = true };
+        raw = new EngineSnapshot(new SemanticNode(new NodeRef("root", "")), Snapshot.Viewport)
+        {
+            TreeUnavailable = true,
+        };
         var noPixels = await Assert.ThrowsAsync<TestException>(() =>
             session.ObserveAsync(Snapshot.Operation, new ObserveOptions { PixelFallback = true })
         );
@@ -104,13 +107,13 @@ public sealed class CreateEngineSessionPixelsOnlyObservationTests
     public async Task Keeps_pixels_only_when_the_masked_regions_cover_every_secure_node_and_marks_a_screenshot_it_cannot_keep_as_withheld()
     {
         var pixels = new ObservationPixels(new byte[8], "image/png", 4, 2, 1);
-        var pin = new EngineNode(
+        var pin = new SemanticNode(
             new NodeRef("pin", ""),
             Role: "textbox",
             Name: "PIN",
-            States: new EngineNodeStates(Secure: true)
+            States: new SemanticNodeStates(Secure: true)
         );
-        var label = new EngineNode(new NodeRef("label", ""), Role: "text", Name: "Sign in");
+        var label = new SemanticNode(new NodeRef("label", ""), Role: "text", Name: "Sign in");
         var raw = Snapshot.Of([pin, label]);
         var session = EngineSessions.CreateEngineSession(
             new EngineSessionOptions

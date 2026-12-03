@@ -9,22 +9,25 @@ namespace E2E.WinApp;
 public sealed partial class WindowSession
 {
     /// <summary>A pointer hover over a node.</summary>
-    public Task HoverAsync(EngineNode node, CancellationToken cancellationToken = default) =>
+    public Task HoverAsync(SemanticNode node, CancellationToken cancellationToken = default) =>
         WindowActions.HoverAsync(this, node, cancellationToken);
 
     /// <summary>A drag from one node to another.</summary>
-    public Task DragToAsync(EngineNode node, EngineNode destination, CancellationToken cancellationToken = default) =>
-        WindowActions.DragToAsync(this, node, destination, cancellationToken);
+    public Task DragToAsync(
+        SemanticNode node,
+        SemanticNode destination,
+        CancellationToken cancellationToken = default
+    ) => WindowActions.DragToAsync(this, node, destination, cancellationToken);
 
     /// <summary>A press held on a node. Without a duration it holds <see cref="WindowActions.DefaultLongPress"/>.</summary>
     public Task LongPressAsync(
-        EngineNode node,
+        SemanticNode node,
         TimeSpan? duration = null,
         CancellationToken cancellationToken = default
     ) => WindowActions.LongPressAsync(this, node, duration, cancellationToken);
 
     /// <summary>A right click on a node: what opens a context menu.</summary>
-    public Task SecondaryTapAsync(EngineNode node, CancellationToken cancellationToken = default) =>
+    public Task SecondaryTapAsync(SemanticNode node, CancellationToken cancellationToken = default) =>
         WindowActions.SecondaryTapAsync(this, node, cancellationToken);
 
     /// <summary>Types into whatever holds focus, as literal text. <paramref name="replace"/> selects the field's content first.</summary>

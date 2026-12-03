@@ -328,7 +328,7 @@ internal static class Replay
                         var onList = true;
                         for (var index = 0; index < (action.Times ?? 1); index++)
                         {
-                            EngineNode? scrolledList = null;
+                            SemanticNode? scrolledList = null;
                             if (onList)
                             {
                                 var list = await Relocate(host, action, index == 0 ? look : HeldStill)
@@ -803,7 +803,11 @@ internal static class Replay
             ? new Relocated(
                 null,
                 ReplayHandOffReason.TargetAmbiguous,
-                [.. (failed.Candidates ?? []).Select(id => RelocateRules.NodeOf(observation, id)).OfType<EngineNode>()],
+                [
+                    .. (failed.Candidates ?? [])
+                        .Select(id => RelocateRules.NodeOf(observation, id))
+                        .OfType<SemanticNode>(),
+                ],
                 observation
             )
             : new Relocated(null, ReplayHandOffReason.TargetNotFound, [], null);
@@ -819,9 +823,9 @@ internal static class Replay
 
     // A relocation that keeps the look-alikes it found with the screen they are on, for a replay that needs boxes.
     private readonly record struct Relocated(
-        EngineNode? Node,
+        SemanticNode? Node,
         ReplayHandOffReason Failure,
-        IReadOnlyList<EngineNode> Candidates,
+        IReadOnlyList<SemanticNode> Candidates,
         PreparedObservation? Screen
     );
 
@@ -892,11 +896,11 @@ internal static class Replay
     /// at the app. Waits like <c>Relocate</c> and gives up the same way: a missing node or a positioned twin is worth another look, an
     /// unpositioned ambiguity is not (<see cref="Retryable"/>).
     /// </summary>
-    private static async Task<(EngineNode? Source, EngineNode? Destination, ReplayHandOffReason Failure)> RelocatePair(
-        IReplayHost host,
-        RecordedAction action,
-        Look look
-    )
+    private static async Task<(
+        SemanticNode? Source,
+        SemanticNode? Destination,
+        ReplayHandOffReason Failure
+    )> RelocatePair(IReplayHost host, RecordedAction action, Look look)
     {
         if (action.Destination is not { } destination)
         {

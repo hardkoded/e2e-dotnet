@@ -13,19 +13,23 @@ namespace E2E.Tests.FilterHas;
 /// </summary>
 public sealed class LocatorFilterHasTests
 {
-    private static readonly EngineNode Remove = new EngineNode(
+    private static readonly SemanticNode Remove = new SemanticNode(
         new NodeRef("remove", ""),
         Role: "button",
         Name: "Remove"
     );
-    private static readonly EngineNode Note = new EngineNode(new NodeRef("note", ""), Role: "text", Text: "Read only");
-    private static readonly EngineNode Alpha = new EngineNode(
+    private static readonly SemanticNode Note = new SemanticNode(
+        new NodeRef("note", ""),
+        Role: "text",
+        Text: "Read only"
+    );
+    private static readonly SemanticNode Alpha = new SemanticNode(
         new NodeRef("alpha", ""),
         Role: "listitem",
         Text: "Alpha",
         Children: [Remove]
     );
-    private static readonly EngineNode Beta = new EngineNode(
+    private static readonly SemanticNode Beta = new SemanticNode(
         new NodeRef("beta", ""),
         Role: "listitem",
         Text: "Beta",

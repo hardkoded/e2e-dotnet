@@ -9,13 +9,13 @@ namespace E2E.Tests.ExpectAsyncValue;
 
 public sealed class ToHaveValueTests
 {
-    private static readonly EngineNode Textarea = new EngineNode(
+    private static readonly SemanticNode Textarea = new SemanticNode(
         new NodeRef("node-1", ""),
         Role: "textbox",
         Value: "line1\n\nline2  "
     );
 
-    private static readonly EngineNode Heading = new EngineNode(
+    private static readonly SemanticNode Heading = new SemanticNode(
         new NodeRef("node-1", ""),
         Role: "heading",
         Text: "Title"
@@ -52,7 +52,7 @@ public sealed class ToHaveValueTests
     public async Task Reads_a_control_the_platform_reports_without_a_value_as_the_empty_string(string role)
     {
         var locator = ScreenFixture
-            .Create(new EngineNode(new NodeRef("node-1", ""), Role: role, TestId: "field"))
+            .Create(new SemanticNode(new NodeRef("node-1", ""), Role: role, TestId: "field"))
             .GetByTestId("field");
         await Expect.That(locator).ToHaveValueAsync("");
         var error = await Fails("ASSERTION_FAILED", () => Expect.That(locator).ToHaveValueAsync("x"));
@@ -79,7 +79,7 @@ public sealed class ToHaveValueTests
     public async Task Refuses_a_link_whose_name_and_text_are_not_a_value()
     {
         var locator = ScreenFixture
-            .Create(new EngineNode(new NodeRef("node-1", ""), Role: "link", Name: "Docs", Text: "Docs"))
+            .Create(new SemanticNode(new NodeRef("node-1", ""), Role: "link", Name: "Docs", Text: "Docs"))
             .GetByRole("link");
         var error = await Fails("ASSERTION_FAILED", () => Expect.That(locator).ToHaveValueAsync("Docs"));
         Assert.True(
@@ -96,11 +96,11 @@ public sealed class ToHaveValueTests
     [Fact]
     public async Task Refuses_to_judge_a_secure_field_whose_value_is_withheld_negated_or_not()
     {
-        var secure = new EngineNode(
+        var secure = new SemanticNode(
             new NodeRef("node-1", ""),
             Role: "textbox",
             Name: "Password",
-            States: new EngineNodeStates(Secure: true)
+            States: new SemanticNodeStates(Secure: true)
         );
         var locator = ScreenFixture.Create(secure).GetByRole("textbox");
         await Denied(() => Expect.That(locator).ToHaveValueAsync(""));
@@ -114,11 +114,11 @@ public sealed class ToHaveValueTests
     [Fact]
     public async Task Denies_text_value_and_attribute_reads_of_a_secure_field_but_answers_state_reads()
     {
-        var secure = new EngineNode(
+        var secure = new SemanticNode(
             new NodeRef("node-1", ""),
             Role: "textbox",
             Name: "Password",
-            States: new EngineNodeStates(Secure: true)
+            States: new SemanticNodeStates(Secure: true)
         );
         var locator = ScreenFixture.Create(secure).GetByRole("textbox");
         await Denied(() => locator.TextContentAsync());
@@ -131,11 +131,11 @@ public sealed class ToHaveValueTests
     [Fact]
     public async Task Still_reads_a_secure_field_for_state_and_name_matchers()
     {
-        var secure = new EngineNode(
+        var secure = new SemanticNode(
             new NodeRef("node-1", ""),
             Role: "textbox",
             Name: "Password",
-            States: new EngineNodeStates(Secure: true, Focused: true)
+            States: new SemanticNodeStates(Secure: true, Focused: true)
         );
         var locator = ScreenFixture.Create(secure).GetByRole("textbox");
         await Expect.That(locator).ToBeFocusedAsync();
@@ -146,7 +146,7 @@ public sealed class ToHaveValueTests
     public async Task Leaves_toHaveAccessibleName_normalized_like_text()
     {
         var locator = ScreenFixture
-            .Create(new EngineNode(new NodeRef("node-1", ""), Role: "button", Name: " Save  now "))
+            .Create(new SemanticNode(new NodeRef("node-1", ""), Role: "button", Name: " Save  now "))
             .GetByRole("button");
         await Expect.That(locator).ToHaveAccessibleNameAsync("Save now");
         var error = await Assert.ThrowsAsync<TestException>(() =>

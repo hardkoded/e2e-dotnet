@@ -20,8 +20,8 @@ public sealed class DescribePositionForATargetOnlyAMintedTestIdIdentifiesTests
 
     internal const string C = "rf__node-0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e";
 
-    internal static EngineNode CanvasNode(string id, string testId, string role = "box", string? name = null) =>
-        new EngineNode(new NodeRef(id, ""), Role: role, TestId: testId, Name: name);
+    internal static SemanticNode CanvasNode(string id, string testId, string role = "box", string? name = null) =>
+        new SemanticNode(new NodeRef(id, ""), Role: role, TestId: testId, Name: name);
 
     [Fact]
     public void Counts_the_target_among_the_nodes_of_its_shape_even_alone()

@@ -61,7 +61,7 @@ public sealed record WireCleanup(WireSignal Signal, double TimeoutMs);
 public sealed record WirePixels(string Data, string MediaType, int Width, int Height, double Scale);
 
 /// <summary>An engine snapshot on the wire: the snapshot with its pixels as base64. Upstream's <c>WireSnapshot</c>.</summary>
-public sealed record WireSnapshot(EngineNode Root, ViewportSize Viewport)
+public sealed record WireSnapshot(SemanticNode Root, ViewportSize Viewport)
 {
     public string? Location { get; init; }
 

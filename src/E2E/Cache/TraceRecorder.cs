@@ -55,7 +55,7 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
     /// <summary>Records one committed grammar action on <paramref name="node"/>, described now. Returns the action as recorded.</summary>
     public RecordedAction Record(
         string kind,
-        EngineNode node,
+        SemanticNode node,
         string? value = null,
         string? key = null,
         string? within = null,
@@ -480,7 +480,7 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
     /// (upstream's <c>describePlaced</c>); the key is redacted again and bounded.
     /// </summary>
     public static RecordedTarget DescribeTarget(
-        EngineNode node,
+        SemanticNode node,
         Redactor redactor,
         string? within = null,
         TracePosition? position = null

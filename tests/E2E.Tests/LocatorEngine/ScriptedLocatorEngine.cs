@@ -7,7 +7,7 @@ using E2E.Engine;
 namespace E2E.Tests.LocatorEngine;
 
 /// <summary>One scripted answer of a fake locate: what it resolves, given the budget of that locate.</summary>
-internal delegate Task<IReadOnlyList<EngineNode>> ResolveStep(TimeSpan budget);
+internal delegate Task<IReadOnlyList<SemanticNode>> ResolveStep(TimeSpan budget);
 
 /// <summary>
 /// The <c>makeEngine</c> of upstream's <c>locator-engine.test.ts</c>: a <see cref="E2E.LocatorEngine"/> over a fake session whose locate and
@@ -17,7 +17,11 @@ internal delegate Task<IReadOnlyList<EngineNode>> ResolveStep(TimeSpan budget);
 internal sealed class ScriptedLocatorEngine
 {
     /// <summary>The one node a default locate answers, upstream's <c>NODE</c>.</summary>
-    public static readonly EngineNode Node = new EngineNode(new NodeRef("node-1", ""), Role: "button", Name: "Submit");
+    public static readonly SemanticNode Node = new SemanticNode(
+        new NodeRef("node-1", ""),
+        Role: "button",
+        Name: "Submit"
+    );
 
     /// <summary>The expression every test resolves, upstream's <c>EXPRESSION</c>: a role query for a button.</summary>
     public static readonly LocatorExpression Expression = new Screen(
@@ -38,7 +42,7 @@ internal sealed class ScriptedLocatorEngine
     private readonly List<LocatorAction> _performed = [];
     private readonly List<(Point Point, PointerAction Action)> _performedAt = [];
     private readonly object _gate = new();
-    private readonly List<Func<EngineNode, Task<EngineNode>>> _read;
+    private readonly List<Func<SemanticNode, Task<SemanticNode>>> _read;
     private int _reads;
     private int _resolves;
     private int _performs;
@@ -49,7 +53,7 @@ internal sealed class ScriptedLocatorEngine
         TimeSpan actionTimeout,
         TimeProvider? clock,
         bool measuresViewport,
-        List<Func<EngineNode, Task<EngineNode>>> read
+        List<Func<SemanticNode, Task<SemanticNode>>> read
     )
     {
         _resolve = resolve;
@@ -108,11 +112,11 @@ internal sealed class ScriptedLocatorEngine
         Locked(() => (IReadOnlyList<(Point Point, PointerAction Action)>)[.. _performedAt]);
 
     /// <summary>A resolve that answers <paramref name="nodes"/>, as a default locate does.</summary>
-    public static ResolveStep Nodes(params EngineNode[] nodes) =>
-        _ => Task.FromResult<IReadOnlyList<EngineNode>>(nodes);
+    public static ResolveStep Nodes(params SemanticNode[] nodes) =>
+        _ => Task.FromResult<IReadOnlyList<SemanticNode>>(nodes);
 
     /// <summary>A resolve that answers <paramref name="nodes"/> after <paramref name="after"/>, ended at its budget (upstream's <c>slowResolve</c>).</summary>
-    public static ResolveStep Slow(TimeSpan after, params EngineNode[] nodes) =>
+    public static ResolveStep Slow(TimeSpan after, params SemanticNode[] nodes) =>
         budget => SlowLocate.AnswerAsync(after, nodes, budget);
 
     /// <summary>A resolve that never answers on its own, ended at its budget.</summary>
@@ -161,7 +165,7 @@ internal sealed class ScriptedLocatorEngine
         TimeSpan? actionTimeout = null,
         TimeProvider? clock = null,
         bool measuresViewport = false,
-        IEnumerable<Func<EngineNode, Task<EngineNode>>>? read = null
+        IEnumerable<Func<SemanticNode, Task<SemanticNode>>>? read = null
     ) =>
         new(
             [.. resolve ?? []],
@@ -173,26 +177,30 @@ internal sealed class ScriptedLocatorEngine
         );
 
     /// <summary>A read that fails with a retryable <c>NODE_STALE</c>, as a ref superseded between the resolve and the read does.</summary>
-    public static Func<EngineNode, Task<EngineNode>> ReadStale { get; } =
-        _ => Task.FromException<EngineNode>(new EngineException(EngineErrorCodes.NodeStale, "stale", retryable: false));
+    public static Func<SemanticNode, Task<SemanticNode>> ReadStale { get; } =
+        _ =>
+            Task.FromException<SemanticNode>(
+                new EngineException(EngineErrorCodes.NodeStale, "stale", retryable: false)
+            );
 
     /// <summary>A read that fails with a retryable <c>NODE_STALE</c> (upstream's <c>'stale-retryable'</c>).</summary>
-    public static Func<EngineNode, Task<EngineNode>> ReadStaleRetryable { get; } =
-        _ => Task.FromException<EngineNode>(new EngineException(EngineErrorCodes.NodeStale, "stale", retryable: true));
+    public static Func<SemanticNode, Task<SemanticNode>> ReadStaleRetryable { get; } =
+        _ =>
+            Task.FromException<SemanticNode>(new EngineException(EngineErrorCodes.NodeStale, "stale", retryable: true));
 
     /// <summary>A read that fails with a non-retryable <c>ENGINE_FAILURE</c>.</summary>
-    public static Func<EngineNode, Task<EngineNode>> ReadFailure { get; } =
+    public static Func<SemanticNode, Task<SemanticNode>> ReadFailure { get; } =
         _ =>
-            Task.FromException<EngineNode>(
+            Task.FromException<SemanticNode>(
                 new EngineException(EngineErrorCodes.EngineFailure, "engine died", retryable: false)
             );
 
     /// <summary>A read that answers the node as located.</summary>
-    public static Func<EngineNode, Task<EngineNode>> ReadNode { get; } = Task.FromResult;
+    public static Func<SemanticNode, Task<SemanticNode>> ReadNode { get; } = Task.FromResult;
 
-    private Task<EngineNode> ReadAsync(EngineNode node)
+    private Task<SemanticNode> ReadAsync(SemanticNode node)
     {
-        Func<EngineNode, Task<EngineNode>> step;
+        Func<SemanticNode, Task<SemanticNode>> step;
         lock (_gate)
         {
             step = _reads < _read.Count ? _read[_reads] : ReadNode;
@@ -210,9 +218,9 @@ internal sealed class ScriptedLocatorEngine
         }
     }
 
-    private static ResolveStep Fail(Exception failure) => _ => Task.FromException<IReadOnlyList<EngineNode>>(failure);
+    private static ResolveStep Fail(Exception failure) => _ => Task.FromException<IReadOnlyList<SemanticNode>>(failure);
 
-    private Task<IReadOnlyList<EngineNode>> LocateAsync(TimeSpan budget)
+    private Task<IReadOnlyList<SemanticNode>> LocateAsync(TimeSpan budget)
     {
         ResolveStep? step;
         lock (_gate)

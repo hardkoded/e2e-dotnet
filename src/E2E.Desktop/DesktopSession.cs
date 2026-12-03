@@ -96,12 +96,12 @@ public sealed class DesktopSession : IEngineSession, IEngineFixtureHost
     }
 
     /// <inheritdoc />
-    public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
+    public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
         PerformAsync(node, action, OperationContext.Agent, cancellationToken);
 
     /// <inheritdoc />
     public Task PerformAsync(
-        EngineNode node,
+        SemanticNode node,
         LocatorAction action,
         OperationContext context,
         CancellationToken cancellationToken
@@ -144,14 +144,14 @@ public sealed class DesktopSession : IEngineSession, IEngineFixtureHost
     ) => _surface.TypeTextAsync(text, replace, Operation(context, cancellationToken));
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<EngineNode>> LocateAsync(
+    public Task<IReadOnlyList<SemanticNode>> LocateAsync(
         LocatorExpression expression,
         TimeSpan timeout,
         CancellationToken cancellationToken
     ) => LocateAsync(expression, timeout, OperationContext.Test, cancellationToken);
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<EngineNode>> LocateAsync(
+    public Task<IReadOnlyList<SemanticNode>> LocateAsync(
         LocatorExpression expression,
         TimeSpan timeout,
         OperationContext context,

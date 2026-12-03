@@ -31,7 +31,7 @@ public enum ActionOrigin
 internal sealed record NodeBinding(
     string Id,
     string Ref,
-    EngineNode Node,
+    SemanticNode Node,
     string ControlRef,
     IReadOnlyDictionary<string, bool> States,
     long? RefsGeneration,
@@ -162,7 +162,7 @@ public sealed partial class DeviceSession
     /// Resolves a locator against a fresh snapshot of the screen and binds only the matches, so the observation's ids stay valid.
     /// Upstream's <c>locate</c>.
     /// </summary>
-    public async Task<IReadOnlyList<EngineNode>> LocateAsync(
+    public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
         LocatorExpression expression,
         TimeSpan timeout,
         CancellationToken cancellationToken
@@ -260,7 +260,7 @@ public sealed partial class DeviceSession
     /// the screen is refused rather than guessed at. Upstream's <c>viewportIntersection</c>.
     /// </summary>
     public async Task<ViewportIntersection> ViewportIntersectionAsync(
-        EngineNode node,
+        SemanticNode node,
         OperationContext context,
         CancellationToken cancellationToken
     )
@@ -296,7 +296,7 @@ public sealed partial class DeviceSession
     }
 
     /// <summary>The binding of a located node, or of a node of the newest observation, or <c>NODE_STALE</c>.</summary>
-    internal NodeBinding Resolve(EngineNode node)
+    internal NodeBinding Resolve(SemanticNode node)
     {
         ArgumentNullException.ThrowIfNull(node);
         if (TryGetLocated(node.Ref.Id, out var located))
@@ -695,7 +695,7 @@ public sealed partial class DeviceSession
             );
     }
 
-    private static bool SecurityFactsChanged(EngineNode was, EngineNode now) =>
+    private static bool SecurityFactsChanged(SemanticNode was, SemanticNode now) =>
         was.InputPurpose != now.InputPurpose
         || was.States?.Disabled != now.States?.Disabled
         || was.States?.Secure != now.States?.Secure

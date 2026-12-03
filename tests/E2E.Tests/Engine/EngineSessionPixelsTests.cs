@@ -15,11 +15,11 @@ namespace E2E.Tests.Engine;
 /// </summary>
 public sealed class EngineSessionPixelsTests
 {
-    private static readonly EngineNode Password = new EngineNode(
+    private static readonly SemanticNode Password = new SemanticNode(
         new NodeRef("password", ""),
         Role: "textbox",
         Name: "Password",
-        States: new EngineNodeStates(Secure: true)
+        States: new SemanticNodeStates(Secure: true)
     );
 
     private static readonly ObserveOptions Asked = new() { Pixels = true };
@@ -58,10 +58,10 @@ public sealed class EngineSessionPixelsTests
         );
     }
 
-    private static Observation Screen(params EngineNode[] nodes) =>
+    private static Observation Screen(params SemanticNode[] nodes) =>
         new() { Route = "/", Roots = [.. (nodes).Select(n => n)] };
 
-    private static Observation WithPixels(int? masked, params EngineNode[] nodes) =>
+    private static Observation WithPixels(int? masked, params SemanticNode[] nodes) =>
         new()
         {
             Route = "/",

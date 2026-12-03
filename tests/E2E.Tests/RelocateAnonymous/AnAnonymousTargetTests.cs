@@ -19,8 +19,8 @@ namespace E2E.Tests.RelocateAnonymous;
 /// </summary>
 public sealed class AnAnonymousTargetTests
 {
-    private static EngineNode Textbox(string id, string? name = null) =>
-        new EngineNode(new NodeRef(id, ""), Role: "textbox", Name: name);
+    private static SemanticNode Textbox(string id, string? name = null) =>
+        new SemanticNode(new NodeRef(id, ""), Role: "textbox", Name: name);
 
     private static RecordedTarget Recorded(int index, int of) =>
         new()

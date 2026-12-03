@@ -16,19 +16,19 @@ public interface IDeviceActions
 {
     Task PerformAsync(
         DeviceSession session,
-        EngineNode node,
+        SemanticNode node,
         LocatorAction action,
         CancellationToken cancellationToken
     );
 
     /// <summary>
-    /// <see cref="PerformAsync(DeviceSession, EngineNode, LocatorAction, CancellationToken)"/> with <paramref name="context"/>, who acts
+    /// <see cref="PerformAsync(DeviceSession, SemanticNode, LocatorAction, CancellationToken)"/> with <paramref name="context"/>, who acts
     /// (upstream's <c>operation.origin</c>). The default drops the context (.NET-only), so an implementation that defines only the member
     /// without one keeps compiling.
     /// </summary>
     Task PerformAsync(
         DeviceSession session,
-        EngineNode node,
+        SemanticNode node,
         LocatorAction action,
         OperationContext context,
         CancellationToken cancellationToken
@@ -38,7 +38,7 @@ public interface IDeviceActions
 
     Task SwipeAsync(DeviceSession session, ScrollDirection direction, CancellationToken cancellationToken);
 
-    /// <summary><see cref="SwipeAsync(DeviceSession, ScrollDirection, CancellationToken)"/> with <paramref name="context"/>. The default drops it, as <see cref="PerformAsync(DeviceSession, EngineNode, LocatorAction, OperationContext, CancellationToken)"/> does.</summary>
+    /// <summary><see cref="SwipeAsync(DeviceSession, ScrollDirection, CancellationToken)"/> with <paramref name="context"/>. The default drops it, as <see cref="PerformAsync(DeviceSession, SemanticNode, LocatorAction, OperationContext, CancellationToken)"/> does.</summary>
     Task SwipeAsync(
         DeviceSession session,
         ScrollDirection direction,

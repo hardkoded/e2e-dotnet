@@ -427,7 +427,7 @@ public sealed partial class Agent
         public Task<PointHit> HitTestAsync(Point point, CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("A replay never hit-tests a point.");
 
-        private static EngineNode Resolve(ExecutorTarget target) =>
+        private static SemanticNode Resolve(ExecutorTarget target) =>
             target.Node ?? throw new InvalidOperationException("A replayed target holds the node it was found as.");
 
         private async Task PerformAsync(

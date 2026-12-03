@@ -30,7 +30,7 @@ public sealed class ReplayTraceBarePointTapsTests
             Fy = fy,
         };
 
-    private static EngineNode Box(
+    private static SemanticNode Box(
         string reference,
         string role,
         string? name,
@@ -40,12 +40,12 @@ public sealed class ReplayTraceBarePointTapsTests
         double height,
         bool hidden = false
     ) =>
-        new EngineNode(
+        new SemanticNode(
             new NodeRef(reference, ""),
             Role: role,
             Name: name,
             Rect: new BoundingBox(x, y, width, height),
-            States: new EngineNodeStates(Hidden: hidden)
+            States: new SemanticNodeStates(Hidden: hidden)
         );
 
     private static void CollectPoints(List<object?> points, string name, object? detail)
@@ -112,7 +112,7 @@ public sealed class ReplayTraceBarePointTapsTests
         Assert.Equal(0, outcome.Executed);
         Assert.Equal(ReplayHandOffReason.TargetNotFound, outcome.StopReason);
         Assert.Empty(host.Calls);
-        var flat = MakeHost([new EngineNode(new NodeRef("m", ""), Role: "img", Name: "Map")]);
+        var flat = MakeHost([new SemanticNode(new NodeRef("m", ""), Role: "img", Name: "Map")]);
         var boxless = await Replay.ReplayTrace(flat, [action]);
         Assert.False(boxless.Completed);
         Assert.Equal(ReplayHandOffReason.TargetNotFound, boxless.StopReason);
@@ -208,7 +208,7 @@ public sealed class ReplayTraceBarePointTapsTests
     [Fact]
     public async Task Hands_off_among_look_alikes_when_the_point_settles_nothing_or_the_viewport_changed()
     {
-        EngineNode[] maps = [Box("a", "img", "Map", 0, 0, 200, 200), Box("b", "img", "Map", 200, 0, 200, 200)];
+        SemanticNode[] maps = [Box("a", "img", "Map", 0, 0, 200, 200), Box("b", "img", "Map", 200, 0, 200, 200)];
         var off = Pin;
         off.Point = new Point(600, 60);
         off.Under = Within("img", "Map", 0.5, 0.5);
@@ -229,7 +229,7 @@ public sealed class ReplayTraceBarePointTapsTests
     public async Task Pages_to_a_text_on_the_viewport_on_the_re_found_list_on_the_viewport_for_a_lost_list_that_filled_the_screen_and_hands_off_for_a_lost_small_one()
     {
         var calls = new List<object?>();
-        var list = new EngineNode(
+        var list = new SemanticNode(
             new NodeRef("l", ""),
             Role: "list",
             Name: "Ledger",
@@ -390,7 +390,7 @@ public sealed class ReplayTraceBarePointTapsTests
     [Fact]
     public async Task Counts_the_repeats_of_a_folded_scroll_that_ran_before_a_later_one_lost_the_list()
     {
-        var list = new EngineNode(new NodeRef("g1", ""), Role: "group", Name: "Rows 1 to 12");
+        var list = new SemanticNode(new NodeRef("g1", ""), Role: "group", Name: "Rows 1 to 12");
         var host = MakeHost([list, Email]);
         host.Capture = () =>
         {

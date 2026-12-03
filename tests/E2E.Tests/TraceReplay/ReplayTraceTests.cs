@@ -124,7 +124,7 @@ public sealed class ReplayTraceTests
     [Fact]
     public async Task Takes_one_look_per_repeat_of_a_folded_scroll_on_a_list()
     {
-        var list = new EngineNode(new NodeRef("g1", ""), Role: "group", Name: "Rows 1 to 12");
+        var list = new SemanticNode(new NodeRef("g1", ""), Role: "group", Name: "Rows 1 to 12");
         var host = MakeHost([list, Email]);
 
         var outcome = await Replay.ReplayTrace(host, [Scroll("group", "Rows 1 to 12", "down", 3)]);
@@ -382,7 +382,7 @@ public sealed class ReplayTraceTests
     [Fact]
     public async Task Still_diverges_at_once_on_ambiguity_for_a_target_with_no_recorded_position()
     {
-        var twin = new EngineNode(new NodeRef("n9", ""), Role: "button", Name: "Upgrade");
+        var twin = new SemanticNode(new NodeRef("n9", ""), Role: "button", Name: "Upgrade");
         var host = MakeHost([Upgrade, twin, Email]);
 
         var outcome = await Replay.ReplayTrace(host, [TapUpgrade]);
@@ -397,10 +397,10 @@ public sealed class ReplayTraceTests
     [Fact]
     public async Task Keeps_looking_while_a_positioned_target_is_ambiguous_since_a_form_still_rendering_shows_fewer_twins()
     {
-        static EngineNode Unnamed(string id) => new EngineNode(new NodeRef(id, ""), Role: "textbox");
+        static SemanticNode Unnamed(string id) => new SemanticNode(new NodeRef(id, ""), Role: "textbox");
         // Unnamed twins are told apart by their place only inside a named container.
-        static EngineNode[] Row(params EngineNode[] fields) =>
-            [new EngineNode(new NodeRef("row", ""), Role: "listitem", Name: "Shipping", Children: fields)];
+        static SemanticNode[] Row(params SemanticNode[] fields) =>
+            [new SemanticNode(new NodeRef("row", ""), Role: "listitem", Name: "Shipping", Children: fields)];
         var host = MakeHost(Row(Unnamed("a")));
         // The form finishes rendering on the third look; the wait is generous so a loaded machine cannot run it out first.
         host.ReplayTimeout = TimeSpan.FromSeconds(30);
@@ -436,7 +436,7 @@ public sealed class ReplayTraceTests
     [Fact]
     public async Task Relocates_by_semantic_identity_when_a_recorded_test_id_churned()
     {
-        var churned = new EngineNode(
+        var churned = new SemanticNode(
             new NodeRef("n5", ""),
             Role: "button",
             Name: "Activate plan",

@@ -1197,7 +1197,7 @@ public sealed partial class Agent
     }
 
     // A name or test id is matched in its redacted form, the form the model reads and the cache records.
-    internal static List<EngineNode> Find(
+    internal static List<SemanticNode> Find(
         PreparedObservation observation,
         string? role,
         string? name,
@@ -1207,7 +1207,7 @@ public sealed partial class Agent
         string? within = null
     )
     {
-        var matches = new List<EngineNode>();
+        var matches = new List<SemanticNode>();
         // A recorded container key must hold: the same "Delete" in another row is a different control (upstream's matchingIds).
         var parents = within is null ? null : AgentActions.ParentsOf(observation.Tree);
         foreach (var node in LocatorResolver.Walk(observation.Tree))
@@ -1368,7 +1368,7 @@ public sealed partial class Agent
     }
 
     // The label as LabelOf reads it, redacted for the limit of the field it came from.
-    internal static string? RedactLabel(EngineNode node, Redactor redactor)
+    internal static string? RedactLabel(SemanticNode node, Redactor redactor)
     {
         return node.Name is not null
             ? RedactField(node.Name, ObservationLimits.Name, redactor)
@@ -1377,7 +1377,7 @@ public sealed partial class Agent
 
     // The name the snapshot shows: the accessible name, else the text of a node that has none.
     // The model names a target by it, and the cache records it.
-    internal static string? LabelOf(EngineNode node)
+    internal static string? LabelOf(SemanticNode node)
     {
         return node.Name ?? (string.IsNullOrEmpty(node.Text) ? null : node.Text);
     }

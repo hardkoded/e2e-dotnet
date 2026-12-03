@@ -20,7 +20,7 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
 {
     private static readonly LaunchApp FakeApp = new() { Url = "http://127.0.0.1:4500" };
 
-    private static readonly EngineNode[] ConfirmScene = [Button("confirm", "Confirm")];
+    private static readonly SemanticNode[] ConfirmScene = [Button("confirm", "Confirm")];
 
     private readonly List<StepProgressEvent> _events = [];
     private readonly List<CoreFakeEngine> _engines = [];
@@ -38,8 +38,8 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
     private Host? _visitingHost;
     private Session? _visiting;
 
-    private static EngineNode Button(string reference, string name) =>
-        new EngineNode(new NodeRef(reference, ""), Role: "button", Name: name);
+    private static SemanticNode Button(string reference, string name) =>
+        new SemanticNode(new NodeRef(reference, ""), Role: "button", Name: name);
 
     private CoreFakeEngine Second(
         IReadOnlyList<string>? videoLinks = null,

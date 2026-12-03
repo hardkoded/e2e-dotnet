@@ -23,8 +23,8 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
     private readonly string _attemptId;
     private readonly string _engineName;
     private readonly Lock _locatedLock = new();
-    private readonly OrderedDictionary<string, EngineNode> _located = new(StringComparer.Ordinal);
-    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<EngineNode, object> _minted = new();
+    private readonly OrderedDictionary<string, SemanticNode> _located = new(StringComparer.Ordinal);
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<SemanticNode, object> _minted = new();
 
     private EngineSession(IEngineSession engine, string runId, string attemptId, string engineName)
     {
@@ -175,7 +175,7 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
             : observation.WithPixels(null, PixelsWithheld.MaskingUnproven);
     }
 
-    public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
+    public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
         Guard("actions", cancellationToken, () =>
         {
             RequireKeyOf(action);
@@ -184,7 +184,7 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
         });
 
     public Task PerformAsync(
-        EngineNode node,
+        SemanticNode node,
         LocatorAction action,
         OperationContext context,
         CancellationToken cancellationToken
@@ -209,7 +209,7 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
         );
 
     public Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(
-        EngineNode node,
+        SemanticNode node,
         IReadOnlyList<string> properties,
         OperationContext context,
         CancellationToken cancellationToken
@@ -226,7 +226,7 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
     /// missing verdict, or a ratio that contradicts the verdict (<c>{ intersects: false, ratio: 1 }</c>).
     /// </summary>
     public async Task<ViewportIntersection> ViewportIntersectionAsync(
-        EngineNode node,
+        SemanticNode node,
         OperationContext context,
         CancellationToken cancellationToken
     ) =>
@@ -293,7 +293,7 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
             _engine.DismissKeyboardAsync(Stamp(context), cancellationToken)
         );
 
-    public Task<IReadOnlyList<EngineNode>> LocateAsync(
+    public Task<IReadOnlyList<SemanticNode>> LocateAsync(
         LocatorExpression expression,
         TimeSpan timeout,
         CancellationToken cancellationToken
@@ -307,7 +307,7 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
             )
         );
 
-    public Task<IReadOnlyList<EngineNode>> LocateAsync(
+    public Task<IReadOnlyList<SemanticNode>> LocateAsync(
         LocatorExpression expression,
         TimeSpan timeout,
         OperationContext context,
@@ -328,14 +328,16 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
     /// Upstream's top-level <c>visible</c> filter of <c>locate</c>: an engine answers <c>visible</c> inside scopes, filters, and indices, where
     /// only it can; a top-level query is held to the same predicate so a direct query never resolves to a node its own state calls hidden.
     /// </summary>
-    private static IReadOnlyList<EngineNode> Visible(LocatorExpression expression, IReadOnlyList<EngineNode> nodes) =>
-        expression.Visible ? nodes.Where(node => node.States?.Hidden != true).ToArray() : nodes;
+    private static IReadOnlyList<SemanticNode> Visible(
+        LocatorExpression expression,
+        IReadOnlyList<SemanticNode> nodes
+    ) => expression.Visible ? nodes.Where(node => node.States?.Hidden != true).ToArray() : nodes;
 
     /// <summary>
     /// Records the nodes one locate answered, newest last, as the resolution <see cref="ReadAsync"/> answers from (upstream's <c>located</c>
     /// map). A node's revision upstream is the instance here: a node of an older locate is no longer the one held under its id.
     /// </summary>
-    private IReadOnlyList<EngineNode> Mint(IReadOnlyList<EngineNode> located)
+    private IReadOnlyList<SemanticNode> Mint(IReadOnlyList<SemanticNode> located)
     {
         lock (_locatedLock)
         {
@@ -365,7 +367,7 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
     }
 
     /// <summary>Upstream's <c>rejectSupersededLocate</c>: a located node that a later locate replaced never reaches the engine.</summary>
-    private void RejectSuperseded(EngineNode node)
+    private void RejectSuperseded(SemanticNode node)
     {
         lock (_locatedLock)
         {
@@ -380,25 +382,29 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
         }
     }
 
-    private static EngineException Stale(EngineNode node) =>
+    private static EngineException Stale(SemanticNode node) =>
         new(EngineErrorCodes.NodeStale, $"node {node.Ref.Id} is stale; re-resolve", retryable: true);
 
     /// <summary>
     /// Reads one located node from the resolution that minted it (upstream's <c>session.read</c>), failing with <c>NODE_STALE</c> when a
     /// later locate superseded it, which the locator engine treats as retryable.
     /// </summary>
-    internal Task<EngineNode> ReadAsync(EngineNode node, OperationContext context, CancellationToken cancellationToken)
+    internal Task<SemanticNode> ReadAsync(
+        SemanticNode node,
+        OperationContext context,
+        CancellationToken cancellationToken
+    )
     {
         if (cancellationToken.IsCancellationRequested)
         {
-            return Task.FromCanceled<EngineNode>(cancellationToken);
+            return Task.FromCanceled<SemanticNode>(cancellationToken);
         }
 
         lock (_locatedLock)
         {
             return _located.TryGetValue(node.Ref.Id, out var known) && ReferenceEquals(known, node)
                 ? Task.FromResult(known)
-                : Task.FromException<EngineNode>(Stale(node));
+                : Task.FromException<SemanticNode>(Stale(node));
         }
     }
 

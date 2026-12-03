@@ -72,12 +72,12 @@ internal static class HungPageSupport
         return await Assert.ThrowsAsync<EngineException>(() => running);
     }
 
-    public static EngineNode Button(Observation observation, string name)
+    public static SemanticNode Button(Observation observation, string name)
     {
         return Flatten(observation.Roots).First(node => node.Role == "button" && node.Name == name);
     }
 
-    private static IEnumerable<EngineNode> Flatten(IEnumerable<EngineNode> nodes)
+    private static IEnumerable<SemanticNode> Flatten(IEnumerable<SemanticNode> nodes)
     {
         foreach (var node in nodes)
         {

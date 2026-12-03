@@ -188,13 +188,13 @@ The open tabs, when more than one is ([Tabs](/api/E2E.Engine/EngineSnapshot/#E2E
 
 
 ```csharp
-public EngineNode? Tree { get; init; }
+public SemanticNode? Tree { get; init; }
 ```
 
 
 The semantic tree, with every node's ref stamped with this revision; null for a pixel-only capture.
 
-**Value:** [EngineNode](/api/E2E.Engine/EngineNode/)
+**Value:** [SemanticNode](/api/E2E.Engine/SemanticNode/)
 
 <a id="E2E_Engine_SessionObservation_Truncated_"></a>
 <a id="E2E_Engine_SessionObservation_Truncated"></a>

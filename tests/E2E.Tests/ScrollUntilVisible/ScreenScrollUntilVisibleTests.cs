@@ -20,7 +20,7 @@ namespace E2E.Tests.ScrollUntilVisible;
 /// </summary>
 public sealed class ScreenScrollUntilVisibleTests
 {
-    private static readonly EngineNode Target = ScrollScreen.Target;
+    private static readonly SemanticNode Target = ScrollScreen.Target;
 
     private static ScrollUntilVisibleOptions Options(TimeSpan timeout) => new() { Timeout = timeout };
 

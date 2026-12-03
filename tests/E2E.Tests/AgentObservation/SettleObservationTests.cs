@@ -217,7 +217,12 @@ public sealed class SettleObservationTests
                 Route = "/",
                 Roots =
                 [
-                    new EngineNode(new NodeRef("e1", ""), Role: "screen", States: new EngineNodeStates(), Children: []),
+                    new SemanticNode(
+                        new NodeRef("e1", ""),
+                        Role: "screen",
+                        States: new SemanticNodeStates(),
+                        Children: []
+                    ),
                 ],
                 Pixels = new EngineScreenshot([data], 1, 0),
             };

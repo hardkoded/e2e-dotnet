@@ -135,11 +135,11 @@ screen it last read.
 
 
 ```csharp
-public required IReadOnlyList<EngineNode> Roots { get; init; }
+public required IReadOnlyList<SemanticNode> Roots { get; init; }
 ```
 
 
-**Value:** [IReadOnlyList&lt;EngineNode&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
+**Value:** [IReadOnlyList&lt;SemanticNode&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 
 <a id="E2E_Engine_Observation_Route_"></a>
 <a id="E2E_Engine_Observation_Route"></a>

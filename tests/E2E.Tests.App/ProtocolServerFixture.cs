@@ -56,11 +56,11 @@ internal static class ProtocolServerFixture
                         }
 
                         return new EngineSnapshot(
-                            new EngineNode(
+                            new SemanticNode(
                                 new NodeRef("root", ""),
                                 "root",
                                 null,
-                                [new EngineNode(new NodeRef("n1", ""), "button", "Save")]
+                                [new SemanticNode(new NodeRef("n1", ""), "button", "Save")]
                             ),
                             new ViewportSize { Width = 100, Height = 100 }
                         )

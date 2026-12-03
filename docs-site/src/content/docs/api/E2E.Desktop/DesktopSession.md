@@ -119,7 +119,7 @@ Ends this attempt: the app the attempt launched is quit, and the worker's privat
 
 
 ```csharp
-public Task<IReadOnlyList<EngineNode>> LocateAsync(LocatorExpression expression, TimeSpan timeout, OperationContext context, CancellationToken cancellationToken)
+public Task<IReadOnlyList<SemanticNode>> LocateAsync(LocatorExpression expression, TimeSpan timeout, OperationContext context, CancellationToken cancellationToken)
 ```
 
 
@@ -134,7 +134,7 @@ public Task<IReadOnlyList<EngineNode>> LocateAsync(LocatorExpression expression,
 | `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
-**Returns:** [Task&lt;IReadOnlyList&lt;EngineNode&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+**Returns:** [Task&lt;IReadOnlyList&lt;SemanticNode&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_Desktop_DesktopSession_LocateAsync_E2E_LocatorExpression_System_TimeSpan_System_Threading_CancellationToken_"></a>
 
@@ -142,7 +142,7 @@ public Task<IReadOnlyList<EngineNode>> LocateAsync(LocatorExpression expression,
 
 
 ```csharp
-public Task<IReadOnlyList<EngineNode>> LocateAsync(LocatorExpression expression, TimeSpan timeout, CancellationToken cancellationToken)
+public Task<IReadOnlyList<SemanticNode>> LocateAsync(LocatorExpression expression, TimeSpan timeout, CancellationToken cancellationToken)
 ```
 
 
@@ -162,7 +162,7 @@ An engine ends the resolve at this budget, with `OPERATION_TIMEOUT`, and does no
 | `timeout` | [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
-**Returns:** [Task&lt;IReadOnlyList&lt;EngineNode&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+**Returns:** [Task&lt;IReadOnlyList&lt;SemanticNode&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_Desktop_DesktopSession_ObserveAsync_"></a>
 <a id="E2E_Desktop_DesktopSession_ObserveAsync_E2E_Engine_ObserveOptions_System_TimeSpan_System_Threading_CancellationToken_"></a>
@@ -278,13 +278,13 @@ the port with `OpenAsync`.
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_Desktop_DesktopSession_PerformAsync_"></a>
-<a id="E2E_Desktop_DesktopSession_PerformAsync_E2E_Engine_EngineNode_E2E_Engine_LocatorAction_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
+<a id="E2E_Desktop_DesktopSession_PerformAsync_E2E_Engine_SemanticNode_E2E_Engine_LocatorAction_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
 
-### PerformAsync(EngineNode, LocatorAction, OperationContext, CancellationToken)
+### PerformAsync(SemanticNode, LocatorAction, OperationContext, CancellationToken)
 
 
 ```csharp
-public Task PerformAsync(EngineNode node, LocatorAction action, OperationContext context, CancellationToken cancellationToken)
+public Task PerformAsync(SemanticNode node, LocatorAction action, OperationContext context, CancellationToken cancellationToken)
 ```
 
 
@@ -297,20 +297,20 @@ web and document engines do).
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `node` | [EngineNode](/api/E2E.Engine/EngineNode/) |  |
+| `node` | [SemanticNode](/api/E2E.Engine/SemanticNode/) |  |
 | `action` | [LocatorAction](/api/E2E.Engine/LocatorAction/) |  |
 | `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
-<a id="E2E_Desktop_DesktopSession_PerformAsync_E2E_Engine_EngineNode_E2E_Engine_LocatorAction_System_Threading_CancellationToken_"></a>
+<a id="E2E_Desktop_DesktopSession_PerformAsync_E2E_Engine_SemanticNode_E2E_Engine_LocatorAction_System_Threading_CancellationToken_"></a>
 
-### PerformAsync(EngineNode, LocatorAction, CancellationToken)
+### PerformAsync(SemanticNode, LocatorAction, CancellationToken)
 
 
 ```csharp
-public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken)
+public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)
 ```
 
 
@@ -318,7 +318,7 @@ public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToke
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `node` | [EngineNode](/api/E2E.Engine/EngineNode/) |  |
+| `node` | [SemanticNode](/api/E2E.Engine/SemanticNode/) |  |
 | `action` | [LocatorAction](/api/E2E.Engine/LocatorAction/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 

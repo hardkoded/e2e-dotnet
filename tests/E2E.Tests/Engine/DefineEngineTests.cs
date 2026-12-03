@@ -87,7 +87,7 @@ public sealed class DefineEngineTests
             EngineManifest.DefineEngine(
                 Bare() with
                 {
-                    Locate = (_, _) => Task.FromResult<IReadOnlyList<EngineNode>>([]),
+                    Locate = (_, _) => Task.FromResult<IReadOnlyList<SemanticNode>>([]),
                 }
             )
         );
@@ -124,7 +124,7 @@ public sealed class DefineEngineTests
         var handle = EngineManifest.DefineEngine(
             Toy() with
             {
-                Locate = (_, _) => Task.FromResult<IReadOnlyList<EngineNode>>([]),
+                Locate = (_, _) => Task.FromResult<IReadOnlyList<SemanticNode>>([]),
                 ViewportIntersection = viewportIntersection,
             }
         );

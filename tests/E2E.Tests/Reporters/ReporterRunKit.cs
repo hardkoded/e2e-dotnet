@@ -122,7 +122,7 @@ internal sealed class ReporterRunKit : IDisposable
 
         public Task OpenAsync(string url, CancellationToken cancellationToken) => Task.CompletedTask;
 
-        public async Task<IReadOnlyList<EngineNode>> LocateAsync(
+        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
             LocatorExpression expression,
             TimeSpan timeout,
             CancellationToken cancellationToken
@@ -142,16 +142,16 @@ internal sealed class ReporterRunKit : IDisposable
                     Route = "/",
                     Roots =
                     [
-                        new EngineNode(
+                        new SemanticNode(
                             new NodeRef("root", ""),
                             Role: "document",
-                            Children: [new EngineNode(new NodeRef("submit", ""), Role: "button", Name: "Submit")]
+                            Children: [new SemanticNode(new NodeRef("submit", ""), Role: "button", Name: "Submit")]
                         ),
                     ],
                 }
             );
 
-        public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
+        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
             Task.CompletedTask;
 
         public Task PressAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;

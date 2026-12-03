@@ -16,7 +16,11 @@ public sealed class GenericSecretsTests
 {
     private static readonly string Root = Path.Combine(Path.GetTempPath(), "e2e-config-root");
 
-    private static readonly EngineNode Key = new EngineNode(new NodeRef("key", ""), Role: "textbox", Name: "API key");
+    private static readonly SemanticNode Key = new SemanticNode(
+        new NodeRef("key", ""),
+        Role: "textbox",
+        Name: "API key"
+    );
 
     /// <summary>A screen on the page at <paramref name="route"/> that records what each fill writes.</summary>
     private static Screen ScreenAt(string route, List<LocatorAction> performed)

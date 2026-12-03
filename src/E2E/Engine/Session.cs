@@ -73,7 +73,7 @@ public static class EngineSessions
     }
 
     /// <summary>Counts the secure nodes of a tree, as the redaction counts of an observation do.</summary>
-    internal static int CountSecure(EngineNode node)
+    internal static int CountSecure(SemanticNode node)
     {
         var count = node.States?.Secure == true ? 1 : 0;
         foreach (var child in node.Children ?? [])
@@ -85,7 +85,7 @@ public static class EngineSessions
     }
 
     /// <summary>Stamps the adapter's revision onto every ref of a tree, since the engine mints stable ids and the adapter owns revisions.</summary>
-    internal static EngineNode StampRevision(EngineNode node, string revision) =>
+    internal static SemanticNode StampRevision(SemanticNode node, string revision) =>
         node with
         {
             Ref = node.Ref with { Revision = revision },
@@ -191,7 +191,7 @@ public static class EngineSessions
         private readonly EngineHandle? _engine;
         private readonly string _targetName;
         private readonly TimeProvider _clock;
-        private readonly Dictionary<string, EngineNode> _located = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, SemanticNode> _located = new(StringComparer.Ordinal);
         private readonly List<string> _locatedOrder = [];
         private int _revision;
         private int _locateRevision;
@@ -405,7 +405,7 @@ public static class EngineSessions
             return refs;
         }
 
-        public Task<EngineNode> ReadAsync(NodeRef reference, OperationContext operation)
+        public Task<SemanticNode> ReadAsync(NodeRef reference, OperationContext operation)
         {
             if (_engine?.Locate is null)
             {

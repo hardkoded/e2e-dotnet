@@ -13,7 +13,7 @@ public sealed class AttributeNamesThatCollideWithObjectPrototypeTests
     public async Task An_absent_attribute_is_absent_whatever_its_name()
     {
         var screen = ScreenFixture.Create(
-            new EngineNode(
+            new SemanticNode(
                 new NodeRef("node-1", ""),
                 Role: "button",
                 Attributes: new Dictionary<string, string> { ["type"] = "submit" }
@@ -36,7 +36,7 @@ public sealed class AttributeNamesThatCollideWithObjectPrototypeTests
     public async Task A_present_attribute_answers_its_string_whatever_its_name()
     {
         var screen = ScreenFixture.Create(
-            new EngineNode(
+            new SemanticNode(
                 new NodeRef("node-1", ""),
                 Role: "button",
                 Attributes: new Dictionary<string, string>

@@ -458,7 +458,7 @@ public sealed class RunnerEngineContractTests : IDisposable
             public Task OpenAsync(string url, CancellationToken cancellationToken) =>
                 inner.OpenAsync(url, cancellationToken);
 
-            public async Task<IReadOnlyList<EngineNode>> LocateAsync(
+            public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
                 LocatorExpression expression,
                 TimeSpan timeout,
                 CancellationToken cancellationToken
@@ -474,7 +474,7 @@ public sealed class RunnerEngineContractTests : IDisposable
             public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
                 inner.ObserveAsync(cancellationToken);
 
-            public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
+            public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
                 inner.PerformAsync(node, action, cancellationToken);
 
             public Task PressAsync(string key, CancellationToken cancellationToken) =>
@@ -508,7 +508,7 @@ public sealed class RunnerEngineContractTests : IDisposable
             public Task OpenAsync(string url, CancellationToken cancellationToken) =>
                 inner.OpenAsync(url, cancellationToken);
 
-            public async Task<IReadOnlyList<EngineNode>> LocateAsync(
+            public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
                 LocatorExpression expression,
                 TimeSpan timeout,
                 CancellationToken cancellationToken
@@ -540,7 +540,7 @@ public sealed class RunnerEngineContractTests : IDisposable
                 throw new EngineException("ENGINE_FAILURE", "observation ran out of budget");
             }
 
-            public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
+            public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
                 inner.PerformAsync(node, action, cancellationToken);
 
             public Task PressAsync(string key, CancellationToken cancellationToken) =>

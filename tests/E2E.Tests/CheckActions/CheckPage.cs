@@ -52,7 +52,7 @@ internal static class CheckPage
         );
     }
 
-    public static async Task<EngineNode> FindAsync(IEngineSession session, string role, string name)
+    public static async Task<SemanticNode> FindAsync(IEngineSession session, string role, string name)
     {
         var observation = await session.ObserveAsync(CancellationToken.None);
         return Flatten(observation.Roots).First(node => node.Role == role && node.Name == name);
@@ -69,7 +69,7 @@ internal static class CheckPage
         return System.Text.Json.JsonSerializer.Deserialize<T>(result!.Value)!;
     }
 
-    public static IEnumerable<EngineNode> Flatten(IEnumerable<EngineNode> nodes)
+    public static IEnumerable<SemanticNode> Flatten(IEnumerable<SemanticNode> nodes)
     {
         foreach (var node in nodes)
         {
