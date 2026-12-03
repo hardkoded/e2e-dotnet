@@ -498,9 +498,8 @@ public sealed class DeviceProviderTests
     [Fact]
     public async Task Keeps_a_configuration_error_from_acquire_as_one_with_its_own_code()
     {
-        var unconfigured = new ScriptedProvider(
-            "unconfigured",
-            _ => throw new ConfigurationException("INVALID_CONFIG", "TOY_API_KEY is not set")
+        var unconfigured = new ScriptedProvider("unconfigured", _ =>
+            throw new ConfigurationException("INVALID_CONFIG", "TOY_API_KEY is not set")
         );
         var h = Over(unconfigured);
         var failure = await Assert.ThrowsAsync<ConfigurationException>(() =>
@@ -542,7 +541,11 @@ public sealed class DeviceProviderTests
         public Task<DeviceLease> AcquireAsync(DeviceRequest request, CancellationToken cancellationToken) =>
             _inner.AcquireAsync(request, cancellationToken);
 
-        public async Task ReleaseAsync(DeviceLease lease, DeviceReleaseContext context, CancellationToken cancellationToken)
+        public async Task ReleaseAsync(
+            DeviceLease lease,
+            DeviceReleaseContext context,
+            CancellationToken cancellationToken
+        )
         {
             await _inner.ReleaseAsync(lease, context, cancellationToken);
             throw error;
