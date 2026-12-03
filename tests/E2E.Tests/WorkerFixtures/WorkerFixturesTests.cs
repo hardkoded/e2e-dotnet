@@ -452,7 +452,7 @@ public sealed class WorkerFixturesTests
                 ],
                 log.Lines
             );
-            // Each pass of suite hooks runs in a short attempt of its own, and the worker fixture's teardown in one more before the engine is disposed.
+            // Five attempts: the beforeAll pass, test one, test two, the afterAll pass, and the worker fixture's teardown (each hook pass and the teardown run in a short attempt of their own), before the engine is disposed.
             // Upstream's serial group, which runs on the group's attempt, is not ported (#2512), so its attempt is not here.
             Assert.Equal(
                 [
