@@ -46,6 +46,25 @@ public sealed class DesktopSurfaceQuittingTests : SurfaceTestBase
     }
 
     [Fact]
+    public async Task Refuses_a_key_naming_no_quit_when_the_app_runs_on_with_no_window()
+    {
+        var (surface, fake, _) = await Launched(
+            new Scenario
+            {
+                ["listWindows"] = [Windows(_ => [new { id = "w-mine", is_focused = true }]), Ok(Array.Empty<object>())],
+            },
+            new LaunchOptions { Observe = false }
+        );
+        await Rejects(surface.PressKeyAsync("ControlOrMeta+n", Operation()), "NOT_ACTIONABLE", "has no window");
+        Assert.Empty(fake.Of("press"));
+        // A locked screen lists no window of the app either: that is no proof it has none, and the call reads again.
+        fake.Locked = true;
+        await Rejects(surface.PressKeyAsync("ControlOrMeta+n", Operation()), "NODE_STALE", "screen is locked", true);
+        StartAttempt(surface);
+        await Rejects(surface.ScreenshotAsync("locked", Operation()), "NODE_STALE", "screen is locked", true);
+    }
+
+    [Fact]
     public async Task Presses_a_key_into_the_apps_window_through_desktop_keyboard_press_for_an_app_with_no_control_that_takes_focus()
     {
         var (surface, fake, _) = await Launched();

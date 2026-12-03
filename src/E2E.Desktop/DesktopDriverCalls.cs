@@ -88,7 +88,8 @@ internal sealed record DriverCall
 /// <item><term><c>STALE_REF</c>, <c>ELEMENT_NOT_FOUND</c>, sent nothing</term><description>NODE_STALE (retryable)</description></item>
 /// <item><term><c>APP_UNRESPONSIVE</c> that <c>details.retryable</c> says is safe to retry</term><description>NODE_STALE (retryable)</description></item>
 /// <item><term><c>ACTION_NOT_SUPPORTED</c>, <c>POLICY_DENIED</c></term><description>UNSUPPORTED_CAPABILITY</description></item>
-/// <item><term><c>APP_NOT_FOUND</c>, <c>WINDOW_NOT_FOUND</c></term><description>INVALID_STATE</description></item>
+/// <item><term><c>APP_NOT_FOUND</c></term><description>INVALID_STATE</description></item>
+/// <item><term><c>WINDOW_NOT_FOUND</c>: the app runs, the window is gone</term><description>NOT_ACTIONABLE</description></item>
 /// <item><term><c>ACTION_FAILED</c>, <c>TIMEOUT</c>, sent nothing</term><description>NOT_ACTIONABLE</description></item>
 /// <item><term><c>TIMEOUT</c> of a read</term><description>OPERATION_TIMEOUT</description></item>
 /// <item><term>any failure of an input that may have been delivered</term><description>ACTION_MAY_HAVE_COMMITTED</description></item>
@@ -107,7 +108,7 @@ internal static class DesktopDriverCalls
 
     private static readonly HashSet<string> StaleCodes = ["STALE_REF", "ELEMENT_NOT_FOUND"];
     private static readonly HashSet<string> UnsupportedCodes = ["ACTION_NOT_SUPPORTED", "POLICY_DENIED"];
-    private static readonly HashSet<string> GoneCodes = ["APP_NOT_FOUND", "WINDOW_NOT_FOUND"];
+    private static readonly HashSet<string> GoneCodes = ["APP_NOT_FOUND"];
     private static readonly HashSet<string> RefusedCodes = ["ACTION_FAILED", "TIMEOUT"];
 
     /// <summary>
@@ -267,6 +268,12 @@ internal static class DesktopDriverCalls
                 retryable: false,
                 failure
             );
+        }
+
+        // The app still runs; only the window the command went to closed, or accessibility has no element for it.
+        if (failure.Code == "WINDOW_NOT_FOUND")
+        {
+            return new EngineException("NOT_ACTIONABLE", text, retryable: false, failure);
         }
 
         // A read that ran out of time is a timeout; only an input that could not be delivered in time is not actionable.

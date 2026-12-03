@@ -826,8 +826,20 @@ internal sealed partial class DesktopSurface
     {
         var operation = context.WithDeadline();
         var combo = DesktopKeys.ToCombo(key);
-        var window = await OwnWindowAsync(operation).ConfigureAwait(false)
-            ?? throw InvalidState("the app is not running; open it with app.open()");
+        var window = await OwnWindowAsync(operation).ConfigureAwait(false);
+        if (window is null)
+        {
+            if (_pid is not { } pid || !await RunningAsync(pid).ConfigureAwait(false))
+            {
+                throw InvalidState("the app is not running; open it with app.open()");
+            }
+
+            // Most apps run on with their last window closed: a key goes to a window, so none can be sent. A locked screen lists
+            // none of the windows it hides, so it is no proof of that.
+            UnlessLocked();
+            throw NotActionable($"{_appName ?? "the app"} runs but has no window, so no key can reach it; nothing was sent");
+        }
+
         await SendKeyAsync(combo, window.Id, $"press {key}", operation, null).ConfigureAwait(false);
         // As after every other agent action: the app reacts to the key before the agent reads the screen again.
         await SettleAsync(operation).ConfigureAwait(false);
@@ -898,8 +910,14 @@ internal sealed partial class DesktopSurface
     {
         var operation = context.WithDeadline();
         var attempt = _attempt ?? throw InvalidState("screenshot outside an attempt");
-        var screen = await CaptureAsync(operation).ConfigureAwait(false)
-            ?? throw InvalidState("the app has no window to capture; open it with app.open()");
+        // `CaptureAsync` already refused an app that quit and a locked screen, so with a launched process, the app runs with no window.
+        var screen =
+            await CaptureAsync(operation).ConfigureAwait(false)
+            ?? throw (
+                _pid is null
+                    ? InvalidState("the app has no window to capture; open it with app.open()")
+                    : NotActionable($"{_appName ?? "the app"} runs but has no window to capture")
+            );
         var (pixels, _) = await PixelsForAsync(screen, operation).ConfigureAwait(false);
         var relative = Path.Combine(
             "screenshots",
