@@ -332,7 +332,7 @@ public sealed class E2ESession : IAsyncDisposable
                 timedBrowser.BudgetDeadline = deadline;
             }
         };
-        AttemptTimeout NewAttemptTimeout() => new(timeout, options.TestTimeout, options.Clock, onMoved);
+        AttemptTimeout NewAttemptTimeout() => new(timeout, options.TestTimeout, options.Clock, onMoved, budget);
         var attemptTimeout = NewAttemptTimeout();
 
         // The attempt's timeout starts before the timer is armed, so it has elapsed whenever the timer has fired (a close reads it).
@@ -662,6 +662,8 @@ public sealed class E2ESession : IAsyncDisposable
             };
             created = scope;
             budget.Reason = reason;
+            // The attempt's steps ask its timeout whether a failure at the deadline lost to it (upstream's steps.timedBy, registered by the race).
+            _ = scope.Steps.TimedBy(attemptTimeout);
             // Seeded with the static values of the run's config, as upstream's sessionLedger is; what it carries into a saved state leaves them out.
             Secrecy.SessionLedger(scope, options.Config?.AllSecrets ?? []);
             Secrecy.AdoptSecrets(scope, ledger);
@@ -973,6 +975,7 @@ public sealed class E2ESession : IAsyncDisposable
                 var attemptTimeout = create();
                 _attemptTimeout?.End();
                 _attemptTimeout = attemptTimeout;
+                _ = _scope.Steps.TimedBy(attemptTimeout);
                 if (_testTimeout > TimeSpan.Zero && _testTimeout != Timeout.InfiniteTimeSpan)
                 {
                     attemptTimeout.Set(_testTimeout);
