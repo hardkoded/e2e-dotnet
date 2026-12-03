@@ -518,4 +518,85 @@ public sealed class DesktopSurfaceLaunchingTests : SurfaceTestBase
         );
         Assert.True(started.ElapsedMilliseconds < 3_000);
     }
+
+    [Fact]
+    public async Task Says_a_copy_that_was_already_running_took_the_launch_when_the_launched_process_quit_beside_one()
+    {
+        var running = StandIn();
+        var open = Launched(
+            new Scenario
+            {
+                ["launch"] = [SpawnApp(exits: true, runningBefore: [running])],
+                ["listWindows"] = [Ok(Array.Empty<object>())],
+            },
+            new LaunchOptions { Observe = false }
+        );
+        var error = await Assert.ThrowsAsync<EngineException>(() => open);
+        Assert.Equal("ENGINE_FAILURE", error.Code);
+        Assert.Equal(
+            $"SpikeForm quit right after it launched, before it showed a window: a copy of it was already running (process {running}), and an app that runs one copy at a time hands the launch to that copy and exits. If this app does, quit the running copy first: the engine drives only a copy it launched",
+            error.Message
+        );
+        // The copy the engine did not launch is left running.
+        Assert.True(LaunchOwnership.Alive(running));
+    }
+
+    [Fact]
+    public async Task Blames_no_copy_that_ran_before_the_launch_once_that_copy_is_gone()
+    {
+        var quit = StandIn(exits: true);
+        Assert.True(await Gone(quit));
+        await Rejects(
+            Launched(
+                new Scenario
+                {
+                    ["launch"] = [SpawnApp(exits: true, runningBefore: [quit])],
+                    ["listWindows"] = [Ok(Array.Empty<object>())],
+                },
+                new LaunchOptions { Observe = false }
+            ),
+            message: "before it showed a window$"
+        );
+    }
+
+    [Fact]
+    public async Task Reports_a_quit_without_a_hand_off_hint_when_the_launch_answer_names_no_earlier_copies()
+    {
+        // A checkout whose native addon was built before the driver reported them.
+        var stale = Scripted.From(
+            (fake, _) => Answer.Of(new { app = "SpikeForm", pid = fake.Spawn(null, exits: true) })
+        );
+        await Rejects(
+            Launched(
+                new Scenario { ["launch"] = [stale], ["listWindows"] = [Ok(Array.Empty<object>())] },
+                new LaunchOptions { Observe = false }
+            ),
+            message: "quit right after it launched, before it showed a window$"
+        );
+    }
+
+    [Fact]
+    public async Task Names_the_copy_that_was_already_running_when_no_new_process_could_be_claimed()
+    {
+        var running = StandIn();
+        var (surface, _) = await Initialized(
+            new Scenario
+            {
+                ["launch"] =
+                [
+                    Failure(
+                        "TIMEOUT",
+                        "delivered_unverified",
+                        "Form.app was opened, but no new process carries this launch's token",
+                        new Dictionary<string, object?> { ["kind"] = "unclaimed", ["running_before"] = new[] { running } }
+                    ),
+                ],
+            }
+        );
+        await Rejects(
+            surface.RestartAsync(Operation()),
+            "ACTION_MAY_HAVE_COMMITTED",
+            $@"looks for it again; a copy of it was already running \(process {running}\).*quit the running copy first: the engine drives only a copy it launched$"
+        );
+    }
 }

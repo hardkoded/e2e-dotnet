@@ -295,6 +295,8 @@ public sealed class WindowReadableTests
 
         public bool Foreground => false;
 
+        public IReadOnlyList<int> RunningBefore { get; } = [];
+
         public async Task<WindowsRead> ReadAsync(TimeSpan timeout)
         {
             var budgetMs = (int)timeout.TotalMilliseconds;

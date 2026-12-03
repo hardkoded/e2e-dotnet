@@ -46,6 +46,26 @@ internal static class LaunchReport
         return $"{subject} listed {listed.ToString(CultureInfo.InvariantCulture)} {(listed == 1 ? "window" : "windows")}, {unreadable.ToString(CultureInfo.InvariantCulture)} unreadable{rootless}{system}{(last is null ? "" : $"; {Failed(last, "the last read")}")}";
     }
 
+    /// <summary>
+    /// What a copy that ran before the launch may explain, and what to do about it, after <paramref name="lead"/>; empty when none of
+    /// <paramref name="before"/> still runs. Only the app knows whether it runs one copy at a time, so that stays a condition: the copy may be one
+    /// another run launched. Upstream's <c>handOffClause</c>.
+    /// </summary>
+    public static string HandOffClause(string lead, IReadOnlyList<int> before)
+    {
+        var copies = before.Where(LaunchOwnership.Alive).ToList();
+        if (copies.Count == 0)
+        {
+            return "";
+        }
+
+        var one = copies.Count == 1;
+        var running = one
+            ? $"a copy of it was already running (process {copies[0].ToString(CultureInfo.InvariantCulture)})"
+            : $"copies of it were already running (processes {string.Join(", ", copies.Select(pid => pid.ToString(CultureInfo.InvariantCulture)))})";
+        return $"{lead}{running}, and an app that runs one copy at a time hands the launch to {(one ? "that copy" : "a running copy")} and exits. If this app does, quit the running {(one ? "copy" : "copies")} first: the engine drives only a copy it launched";
+    }
+
     private static string Failed(DriverFailure failure, string by)
     {
         var message = failure.Message.EndsWith('.') ? failure.Message[..^1] : failure.Message;

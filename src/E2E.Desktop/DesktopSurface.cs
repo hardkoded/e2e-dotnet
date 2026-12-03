@@ -509,7 +509,7 @@ internal sealed partial class DesktopSurface
         await WriteRecordAsync(new LaunchRecord(token, launched.Pid, _started)).ConfigureAwait(false);
         Forget();
         await LaunchWait
-            .WindowReadableAsync(operation, new LaunchedSurface(this, operation, _appName ?? target.Label))
+            .WindowReadableAsync(operation, new LaunchedSurface(this, operation, _appName ?? target.Label, launched))
             .ConfigureAwait(false);
     }
 
@@ -558,7 +558,7 @@ internal sealed partial class DesktopSurface
         {
             return new EngineException(
                 "ACTION_MAY_HAVE_COMMITTED",
-                $"{unclaimed.Message}, so none can be shown to be its own; the end of the attempt looks for it again",
+                $"{unclaimed.Message}, so none can be shown to be its own; the end of the attempt looks for it again{LaunchReport.HandOffClause("; ", unclaimed.RunningBefore)}",
                 retryable: false,
                 cause
             );
@@ -601,11 +601,14 @@ internal sealed partial class DesktopSurface
     }
 
     /// <summary>What the launch wait asks of this surface. Upstream passes an object literal to <c>windowReadable</c>; .NET-only adapter for <see cref="ILaunchedApp"/>.</summary>
-    private sealed class LaunchedSurface(DesktopSurface surface, DesktopOperation operation, string app) : ILaunchedApp
+    private sealed class LaunchedSurface(DesktopSurface surface, DesktopOperation operation, string app, Launched launched) : ILaunchedApp
     {
         public string App { get; } = app;
 
         public bool Foreground => surface._foreground;
+
+        // A driver built before it reported them answers without the list.
+        public IReadOnlyList<int> RunningBefore { get; } = launched.RunningBefore ?? [];
 
         public Task<WindowsRead> ReadAsync(TimeSpan timeout) =>
             surface.ReadWindowsAsync(

@@ -363,7 +363,8 @@ internal sealed class FakeDriver : IDesktopDriver
         bool token = true,
         bool exits = false,
         int? sleepMs = null,
-        Answer? answer = null
+        Answer? answer = null,
+        IReadOnlyList<int>? runningBefore = null
     ) =>
         Scripted.From(
             (fake, args) =>
@@ -377,6 +378,7 @@ internal sealed class FakeDriver : IDesktopDriver
                             pid,
                             bundle_id = "dev.e2e.spike.form",
                             started = fake.ProcessStarted(pid),
+                            running_before = runningBefore ?? [],
                         }
                     );
                 return sleepMs is null ? reported : reported with { SleepMs = sleepMs };
