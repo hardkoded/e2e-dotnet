@@ -169,6 +169,9 @@ internal sealed class AttemptTimeout(
     private DateTimeOffset? _endsAt = IsTimed(timeout) ? clock.GetUtcNow() + timeout : null;
     private bool _ended;
 
+    /// <summary>What was left when the clock stopped (upstream's <c>stoppedMs</c>); null while it runs, infinite for a timeout that is not timed.</summary>
+    private TimeSpan? _stoppedLeft;
+
     /// <summary>Ends this attempt's timeout: a later <see cref="Set(TimeSpan)"/> changes nothing (upstream's <c>ended</c>), as a serial member's does once the next one starts.</summary>
     public void End()
     {
@@ -196,8 +199,13 @@ internal sealed class AttemptTimeout(
 
         lock (_gate)
         {
-            // An ended attempt and a timeout that is zero or infinite time nothing out.
-            if (_ended || _endsAt is not { } ends || ends - clock.GetUtcNow() > s_timerEarly)
+            // An ended attempt, a stopped clock, and a timeout that is zero or infinite time nothing out.
+            if (
+                _ended
+                || _stoppedLeft is not null
+                || _endsAt is not { } ends
+                || ends - clock.GetUtcNow() > s_timerEarly
+            )
             {
                 return false;
             }
@@ -231,8 +239,8 @@ internal sealed class AttemptTimeout(
         {
             lock (_gate)
             {
-                // A timeout that is zero or infinite never elapses, as the session's own timer is not armed for it.
-                return _endsAt is { } ends && clock.GetUtcNow() >= ends;
+                // A timeout that is zero or infinite never elapses, as the session's own timer is not armed for it, and a stopped clock times nothing out.
+                return _stoppedLeft is null && _endsAt is { } ends && clock.GetUtcNow() >= ends;
             }
         }
     }
@@ -261,6 +269,15 @@ internal sealed class AttemptTimeout(
             var wasTimed = IsTimed(_current);
             var delta = timeout - _current;
             _current = timeout;
+            if (_stoppedLeft is { } kept)
+            {
+                // While the clock is stopped, what it hands back moves instead (upstream's set).
+                _stoppedLeft = IsTimed(timeout)
+                    ? TimeSpan.FromTicks(Math.Max(0, (IsTimed(kept) ? kept + delta : timeout).Ticks))
+                    : System.Threading.Timeout.InfiniteTimeSpan;
+                return true;
+            }
+
             if (!IsTimed(timeout))
             {
                 // No timeout any more: nothing times the test out, and no deadline caps its steps.
@@ -284,14 +301,14 @@ internal sealed class AttemptTimeout(
             try
             {
                 // Armed under the gate, so the last change published is the last one armed.
-                var left = deadline.Remaining(clock.GetUtcNow());
-                if (left == TimeSpan.Zero)
+                var remaining = deadline.Remaining(clock.GetUtcNow());
+                if (remaining == TimeSpan.Zero)
                 {
                     cancelNow = true;
                 }
                 else
                 {
-                    test.CancelAfter(left);
+                    test.CancelAfter(remaining);
                 }
             }
             catch (ObjectDisposedException)
@@ -315,6 +332,82 @@ internal sealed class AttemptTimeout(
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Stops the clock and keeps what is left (upstream's <c>stop</c>), as <c>e2e run --step</c> does while a step is held. False when nothing is
+    /// left, as after code that blocked the thread: the test times out now instead, and the clock keeps running.
+    /// </summary>
+    public bool Stop()
+    {
+        lock (_gate)
+        {
+            if (_ended)
+            {
+                return false;
+            }
+
+            if (_stoppedLeft is not null)
+            {
+                return true;
+            }
+
+            if (_endsAt is not { } ends)
+            {
+                // Nothing times the test out, so there is nothing to keep.
+                _stoppedLeft = System.Threading.Timeout.InfiniteTimeSpan;
+                return true;
+            }
+
+            var left = new Deadline(ends).Remaining(clock.GetUtcNow());
+            if (left > TimeSpan.Zero)
+            {
+                _stoppedLeft = left;
+                TryCancelAfter(System.Threading.Timeout.InfiniteTimeSpan);
+                return true;
+            }
+        }
+
+        // Outside the gate: cancelling runs the signal's callbacks, which can read Timeout.
+        TryCancel();
+        return false;
+    }
+
+    /// <summary>Gives the running phase what was left when the clock stopped; the clock stays stopped (upstream's <c>refill</c>).</summary>
+    public void Refill()
+    {
+        lock (_gate)
+        {
+            if (_stoppedLeft is not { } left || !IsTimed(left))
+            {
+                return;
+            }
+
+            onMoved(_current, new Deadline(left, clock));
+        }
+    }
+
+    /// <summary>Runs the clock again from what was left when it stopped (upstream's <c>start</c>).</summary>
+    public void Start()
+    {
+        lock (_gate)
+        {
+            if (_stoppedLeft is not { } left)
+            {
+                return;
+            }
+
+            _stoppedLeft = null;
+            if (!IsTimed(left))
+            {
+                onMoved(_current, new Deadline(DateTimeOffset.MaxValue));
+                return;
+            }
+
+            _endsAt = clock.GetUtcNow() + left;
+            onMoved(_current, new Deadline(_endsAt.Value));
+            TryCancelAfter(left);
+        }
     }
 
     // False once the attempt ended and released its signal.
