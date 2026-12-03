@@ -31,6 +31,7 @@ public sealed class CreateEngineSessionPixelsOnlyObservationTests
                         Name = "toy",
                         Version = "1.0.0",
                         SpiVersion = 1,
+                        Platform = "toy",
                         Observe = (_, options) =>
                         {
                             received.Add(options);
@@ -87,6 +88,7 @@ public sealed class CreateEngineSessionPixelsOnlyObservationTests
                         Name = "vision",
                         Version = "1.0.0",
                         SpiVersion = 1,
+                        Platform = "toy",
                         Observe = (_, _) => Task.FromResult(Snapshot.Of([], pixels: pixels, maskedRegionCount: 0)),
                     }
                 ),
@@ -124,6 +126,7 @@ public sealed class CreateEngineSessionPixelsOnlyObservationTests
                         Name = "toy",
                         Version = "1.0.0",
                         SpiVersion = 1,
+                        Platform = "toy",
                         Observe = (_, _) => Task.FromResult(raw),
                     }
                 ),

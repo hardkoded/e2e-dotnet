@@ -33,7 +33,7 @@ public sealed class EngineManifestV1SchemaTests
     public void Rejects_the_duplicate_payload_action_specifically()
     {
         var manifest = JsonNode.Parse(
-            """{ "name": "web", "version": "0.1.0", "spiVersion": 1, "methods": ["engine/observe", "engine/perform"], "actions": ["setInputFiles", "setInputFilePayloads", "setInputFilePayloads"] }"""
+            """{ "name": "web", "version": "0.1.0", "spiVersion": 1, "platform": "web", "methods": ["engine/observe", "engine/perform"], "actions": ["setInputFiles", "setInputFilePayloads", "setInputFilePayloads"] }"""
         )!;
 
         Assert.False(Validate.IsValid(manifest));
@@ -42,12 +42,14 @@ public sealed class EngineManifestV1SchemaTests
     }
 
     [Fact]
-    public void Rejects_the_invalid_fixture_for_viewportIntersection_without_engine_observe_a_non_boolean_fileApps_and_an_unknown_action_kind()
+    public void Rejects_the_invalid_fixture_for_a_missing_platform_viewportIntersection_without_engine_observe_a_non_boolean_fileApps_and_an_unknown_action_kind()
     {
         var invalid = ReportSchema.ReadJson("fixtures", "engine-manifest-v1.invalid.json");
 
         Assert.False(Validate.IsValid(invalid));
         var errors = Validate.Errors(invalid);
+        Assert.Contains(("", "required"), errors);
+        Assert.Contains("platform", Validate.MissingProperties(invalid, ""));
         Assert.Contains(("/methods", "contains"), errors);
         Assert.Contains(("/fileApps", "type"), errors);
         Assert.Contains(("/actions/1", "enum"), errors);

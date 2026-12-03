@@ -225,6 +225,28 @@ public sealed class ResolveConfigTests
         Assert.Contains("\"browser\"", error.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Partial: <c>WithTarget</c> always names the target, so the name that defaults to the engine's platform is not checked here (see
+    /// <c>Defaults_a_web_target_name_to_its_platform</c>); the platform comes from the engine handle, which has no other source.
+    /// </summary>
+    [Fact]
+    public void Partial_Takes_the_platform_the_engine_declares_and_the_name_follows()
+    {
+        var ios = EngineManifest.DefineEngine(
+            new EngineSpec
+            {
+                Name = "fake-ios",
+                Version = "1.0.0",
+                SpiVersion = 1,
+                Platform = "ios",
+            }
+        );
+        var target = ResolvedConfig
+            .Resolve(E2EConfig.Parse("{}", Root, Env()).WithTarget("phone", ios))
+            .Targets.Single(item => item.Name == "phone");
+        Assert.Equal("ios", target.Platform);
+    }
+
     /// <summary>Partial: the port requires <c>targets</c> to be a non-empty array when it is present, and defaults the web target when it is absent.</summary>
     [Fact]
     public void Requires_targets_to_be_a_non_empty_array_and_defaults_the_web_target_without_them()

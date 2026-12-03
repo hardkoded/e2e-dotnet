@@ -79,6 +79,7 @@ app command (its executable, readiness URL, and `env` and `inheritEnv` names; no
   `config.secrets` at load, naming the nearest secret for a typo and never
   accepting a credential's password, and the engine's name, version, platform,
   and capabilities enter the config digest.
+- Every engine declares a `Platform` (`EngineSpec.Platform`, and the manifest's `platform`), and a target's platform comes from its engine. `EngineManifest.DefineEngine` refuses a spec without one, and `WithTarget(name, handle)` takes it as the target's. A JSON target keeps its `platform` key, which picks the engine the port builds for it (see [COMPATIBILITY.md](/compatibility/)); upstream's config holds the engine, so upstream has no such key.
 
 ## Output, reporters, and the artifact store
 

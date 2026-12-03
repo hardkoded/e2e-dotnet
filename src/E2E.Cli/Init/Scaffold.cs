@@ -97,30 +97,6 @@ internal static class Scaffold
             },
         };
 
-    /// <summary>The example of a config with no engine, which keeps the default web target: a request to the app, without a browser.</summary>
-    private static string NoEngineExample(FrameworkPreset framework, string rootNamespace) =>
-        $$"""
-            using {{framework.FrameworkUsing}};
-
-            namespace {{rootNamespace}};
-
-            public sealed class ExampleTests
-            {
-                [{{framework.TestAttribute}}]
-                public async Task App_responds()
-                {
-                    using var client = new HttpClient();
-                    using var response = await client.GetAsync(Environment.GetEnvironmentVariable("APP_URL") ?? "http://localhost:3000");
-                    {{string.Format(
-                System.Globalization.CultureInfo.InvariantCulture,
-                framework.TrueAssertion,
-                "response.IsSuccessStatusCode"
-            )}};
-                }
-            }
-
-            """;
-
     /// <summary>The example test of an engine: its test, and the commented agent example after it when a model is configured.</summary>
     private static string EngineExample(EnginePreset engine, FrameworkPreset framework, string rootNamespace, bool ai)
     {
@@ -141,7 +117,25 @@ internal static class Scaffold
     }
 
     /// <summary>
-    /// Composes the config from the selected engines (none for an engine-less config, which keeps the default web target)
+    /// The runner and the test framework's packages, which every project gets, whether init writes its config or the project keeps its own
+    /// (upstream's <c>runnerDependency</c>).
+    /// </summary>
+    public static IReadOnlyList<KeyValuePair<string, string>> RunnerDependencies(FrameworkPreset framework)
+    {
+        ArgumentNullException.ThrowIfNull(framework);
+        var range = Versions.DependencyRange(Versions.RunnerVersion);
+        return
+        [
+            .. framework.Dependencies,
+            .. new[] { "E2E", "E2E." + framework.AdapterSuffix }.Select(name => new KeyValuePair<string, string>(
+                name,
+                range
+            )),
+        ];
+    }
+
+    /// <summary>
+    /// Composes the config from the selected engine (every target needs one)
     /// and the model, the package references for <paramref name="framework"/>, and the example test in
     /// <paramref name="rootNamespace"/>.
     /// </summary>
@@ -156,18 +150,22 @@ internal static class Scaffold
         ArgumentNullException.ThrowIfNull(engineIds);
         framework ??= TestFrameworks.Get(TestFrameworks.DefaultFrameworkId);
         var engines = engineIds.Select(Engines.GetEnginePreset).ToList();
-        if (engines.Count > 1)
+        if (engines.Count != 1)
         {
-            throw new ArgumentException("the .NET port runs one target; choose one engine", nameof(engineIds));
-        }
-
-        var config = new JsonObject();
-        if (engines.Count == 1)
-        {
-            config["targets"] = new JsonArray(
-                engines[0].Id == "web" && app is not null ? AppTarget(app) : engines[0].Target()
+            throw new ArgumentException(
+                engines.Count == 0
+                    ? "a new config needs at least one engine"
+                    : "the .NET port runs one target; choose one engine",
+                nameof(engineIds)
             );
         }
+
+        var config = new JsonObject
+        {
+            ["targets"] = new JsonArray(
+                engines[0].Id == "web" && app is not null ? AppTarget(app) : engines[0].Target()
+            ),
+        };
 
         // Only the web target reads the detected app.
         var webApp = engines.Any(engine => engine.Id == "web") ? app : null;
@@ -179,25 +177,20 @@ internal static class Scaffold
 
         // The test framework's own packages first, as `dotnet new` lays them out, then the E2E packages at the version of this tool.
         var range = Versions.DependencyRange(Versions.RunnerVersion);
-        IReadOnlyList<string> packages =
-            engines.Count == 1 ? engines[0].Dependencies(framework) : ["E2E", "E2E." + framework.AdapterSuffix];
+        var packages = engines[0].Dependencies(framework);
         List<KeyValuePair<string, string>> dependencies =
         [
             .. framework.Dependencies,
             .. packages.Select(name => new KeyValuePair<string, string>(name, range)),
         ];
 
-        var content =
-            engines.Count == 1
-                ? EngineExample(engines[0], framework, rootNamespace, model is not null)
-                : NoEngineExample(framework, rootNamespace);
+        var content = EngineExample(engines[0], framework, rootNamespace, model is not null);
         return new ScaffoldResult(
             dependencies,
             config.ToJsonString(Indented) + "\n",
             [new ScaffoldTest("ExampleTests", content)],
-            // An engine-less config's example requests APP_URL too; a detected app's target has its own URL.
-            engines.Count == 0
-                || engines.Any(engine => engine.NeedsAppUrl && !(engine.Id == "web" && webApp is not null)),
+            // A detected app's target has its own URL.
+            engines.Any(engine => engine.NeedsAppUrl && !(engine.Id == "web" && webApp is not null)),
             webApp is not null
         );
     }

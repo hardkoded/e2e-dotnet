@@ -33,7 +33,7 @@ internal sealed class FakePrompts : IInitPrompts
     private readonly Queue<bool?> _confirms = new();
 
     /// <summary>What the engines question answers; null cancels.</summary>
-    public IReadOnlyList<string>? Engines { get; set; } = [];
+    public IReadOnlyList<string>? Engines { get; set; } = ["web"];
 
     /// <summary>What the skill question answers; null cancels.</summary>
     public IReadOnlyList<string>? Skills { get; set; } = [".agents/skills", ".claude/skills"];

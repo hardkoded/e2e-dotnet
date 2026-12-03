@@ -254,10 +254,7 @@ internal sealed record ResolvedConfig
                     }
 
                     declaration["spiVersion"] = handle.SpiVersion;
-                    if (!string.IsNullOrEmpty(handle.Platform))
-                    {
-                        declaration["platform"] = handle.Platform;
-                    }
+                    declaration["platform"] = handle.Platform;
 
                     declaration["capabilities"] = new JsonArray([
                         .. handle
@@ -268,7 +265,7 @@ internal sealed record ResolvedConfig
                 }
                 else if (target.Engine is { } engine)
                 {
-                    // Upstream leaves out a version or platform the engine does not declare.
+                    // Upstream leaves out a version the engine does not declare; the platform is required.
                     var declaration = new JsonObject { ["name"] = engine.Name };
                     if (!string.IsNullOrEmpty(engine.Version))
                     {
@@ -276,10 +273,7 @@ internal sealed record ResolvedConfig
                     }
 
                     declaration["spiVersion"] = BuildReport.EngineSpiVersion;
-                    if (!string.IsNullOrEmpty(engine.Platform))
-                    {
-                        declaration["platform"] = engine.Platform;
-                    }
+                    declaration["platform"] = engine.Platform;
 
                     declaration["capabilities"] = new JsonArray([
                         .. CapabilityNames(engine.Capabilities)

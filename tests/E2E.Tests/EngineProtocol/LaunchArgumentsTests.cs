@@ -123,6 +123,7 @@ public sealed class LaunchArgumentsTests
                 Name = "toy",
                 Version = "1.0.0",
                 SpiVersion = 1,
+                Platform = "toy",
                 LaunchArgumentValues = true,
                 Observe = (_, _) => Task.FromResult<EngineSnapshot>(null!),
             }
@@ -167,14 +168,14 @@ public sealed class LaunchArgumentsTests
         Assert.False(
             Validate.IsValid(
                 JsonNode.Parse(
-                    """{ "name": "x", "version": "1", "spiVersion": 1, "methods": ["engine/observe"], "launchArgumentValues": "yes" }"""
+                    """{ "name": "x", "version": "1", "spiVersion": 1, "platform": "x", "methods": ["engine/observe"], "launchArgumentValues": "yes" }"""
                 )!
             )
         );
         Assert.True(
             Validate.IsValid(
                 JsonNode.Parse(
-                    """{ "name": "x", "version": "1", "spiVersion": 1, "methods": ["engine/observe"], "launchArgumentValues": true }"""
+                    """{ "name": "x", "version": "1", "spiVersion": 1, "platform": "x", "methods": ["engine/observe"], "launchArgumentValues": true }"""
                 )!
             )
         );
