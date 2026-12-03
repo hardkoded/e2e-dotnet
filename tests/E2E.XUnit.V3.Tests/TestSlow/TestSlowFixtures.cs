@@ -169,3 +169,41 @@ public sealed class SlowedFromBeforeEachAndBodyFixture : TestSlowFixtureBase
         await SleepThenCallAsync(14);
     }
 }
+
+/// <summary><c>describe('from afterEach')</c>.</summary>
+public sealed class SlowFromAfterEachFixture : TestSlowFixtureBase
+{
+    public override async ValueTask DisposeAsync()
+    {
+        try
+        {
+            Slow();
+        }
+        finally
+        {
+            await base.DisposeAsync();
+        }
+    }
+
+    [Fact(Explicit = true)]
+    public void Slow_is_refused() { }
+}
+
+/// <summary><c>describe('from afterEach after the body slowed')</c>.</summary>
+public sealed class SlowFromAfterEachAfterBodyFixture : TestSlowFixtureBase
+{
+    public override async ValueTask DisposeAsync()
+    {
+        try
+        {
+            Slow();
+        }
+        finally
+        {
+            await base.DisposeAsync();
+        }
+    }
+
+    [Fact(Explicit = true)]
+    public void Slow_is_refused_too() => Slow();
+}

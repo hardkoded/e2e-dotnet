@@ -36,6 +36,7 @@ public sealed class LooksBeforeTeardownExecutor : ITestExecutor
         }
         catch (Exception ex)
         {
+            BodyDone(context);
             var outcome = Outcome(ex);
             // A soft failure outranks a skip, as in the other adapters. TUnit reports a body that threw a skip as skipped, whatever its
             // hooks throw after it, so the failure is thrown here in place of the skip. The session caches the close, so the after-test hook gets the same one.
@@ -73,6 +74,8 @@ public sealed class LooksBeforeTeardownExecutor : ITestExecutor
             throw;
         }
 
+        BodyDone(context);
+
         // A route or dialog handler that failed after the last step fails the attempt here, as a step would.
         Exception? late;
         try
@@ -102,6 +105,10 @@ public sealed class LooksBeforeTeardownExecutor : ITestExecutor
             await LookAsync(context, kept).ConfigureAwait(false);
         }
     }
+
+    // What runs after the test method (a derived [After(Test)] hook) is a teardown: Slow() and SetTimeout() are refused from there.
+    private static void BodyDone(TUnitContext context) =>
+        (context.Metadata.TestDetails.ClassInstance as E2ETest)?.BodyDone();
 
     private static async Task<Exception?> SettleLateAsync(TUnitContext context)
     {

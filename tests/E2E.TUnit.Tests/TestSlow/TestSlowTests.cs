@@ -11,8 +11,7 @@ namespace E2E.TUnit.Tests.TestSlow;
 /// <c>describe('test.slow')</c> of upstream's <c>tests/integration/test-slow.test.ts</c> (tester-army/e2e#2381). Upstream runs the CLI over a project; these
 /// run each fixture class in a test process of its own and read each result. The port's clock starts before the engine launches, so the timeouts are longer
 /// than upstream's (4 s for 300 ms) and the bodies sleep past them. The first <c>it</c> is <c>Partial_</c>: it leaves out the <c>beforeAll</c> and <c>afterAll</c>
-/// hooks (the port has no suite hooks that <c>E2E</c> times: #2567, #2586) and the <c>afterEach</c> refusals (TUnit's <c>[After(Test)]</c> hook cannot be told
-/// from the body, so <c>Slow()</c> is not refused there); the retries are read from the run's <c>report.json</c>, and each other timeout
+/// hooks (the port has no suite hooks that <c>E2E</c> times: #2567, #2586); the retries are read from the run's <c>report.json</c>, and each other timeout
 /// from the failure message. The <c>rejects %s at collection</c> <c>it</c> is <c>Partial_</c> as well: the port throws <see cref="InvalidOperationException"/>
 /// where upstream collects a <c>COLLECTION_ERROR</c>, and has no registration form.
 /// </summary>
@@ -22,7 +21,7 @@ public sealed class TestSlowTests
     public static void RemoveResults() => TestSlowResults.Clear();
 
     [Test]
-    public async Task Partial_Triples_the_running_attempts_timeout_from_a_body_or_beforeEach_hook()
+    public async Task Partial_Triples_the_running_attempts_timeout_from_a_body_or_beforeEach_hook_and_refuses_afterEach()
     {
         TestSlowResults.Prepare();
         var (results, _) = await NestedSessionRun.RunAsync(typeof(SlowFixture));
@@ -47,6 +46,13 @@ public sealed class TestSlowTests
 
         (results, _) = await NestedSessionRun.RunAsync(typeof(SlowedFromBeforeEachAndBodyFixture));
         await AssertTimedOutAfter(results, nameof(SlowedFromBeforeEachAndBodyFixture.Slow_is_slowed_once), 12000);
+
+        (results, _) = await NestedSessionRun.RunAsync(typeof(SlowFromAfterEachFixture));
+        await AssertRefused(results, nameof(SlowFromAfterEachFixture.Slow_is_refused));
+
+        // Once the body slowed the attempt, a call from a teardown is still refused.
+        (results, _) = await NestedSessionRun.RunAsync(typeof(SlowFromAfterEachAfterBodyFixture));
+        await AssertRefused(results, nameof(SlowFromAfterEachAfterBodyFixture.Slow_is_refused_too));
     }
 
     [Test]
@@ -92,6 +98,12 @@ public sealed class TestSlowTests
             .Single(found =>
                 ((string?)found!["titlePath"]!.AsArray().Last())!.EndsWith("." + test, StringComparison.Ordinal)
             )!["attempts"]!.AsArray();
+    }
+
+    private static async Task AssertRefused(IReadOnlyDictionary<string, NestedResult> results, string test)
+    {
+        await Assert.That(results[test].Result).IsEqualTo("Failed");
+        await Assert.That(results[test].Message).Contains("Slow() cannot change the timeout from an afterEach hook");
     }
 
     private static async Task AssertTimedOutAfter(

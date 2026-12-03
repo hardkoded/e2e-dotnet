@@ -1229,24 +1229,6 @@
       "baselinedAt": "2026-11-18T15:41:48.2142902+00:00"
     },
     {
-      "hash": "c57f4282e719a3f7",
-      "ruleId": "SW003",
-      "filePath": "src/E2E.TUnit/LooksBeforeTeardownExecutor.cs",
-      "lineNumber": 65,
-      "codeSnippet": "catch (OperationCanceledException)\n                {\n                    // Dropped behind the body's failure.\n                }",
-      "message": "Empty catch block swallows exceptions without handling",
-      "baselinedAt": "2026-11-18T15:41:48.2142953+00:00"
-    },
-    {
-      "hash": "0044c2b5d6840b48",
-      "ruleId": "SW003",
-      "filePath": "src/E2E.TUnit/LooksBeforeTeardownExecutor.cs",
-      "lineNumber": 139,
-      "codeSnippet": "catch (OperationCanceledException)\n        {\n            // The look is a courtesy: the test's own failure is the one to report.\n        }",
-      "message": "Empty catch block swallows exceptions without handling",
-      "baselinedAt": "2026-11-18T15:41:48.2142978+00:00"
-    },
-    {
       "hash": "bf7ff680aaf5c9da",
       "ruleId": "SW005",
       "filePath": "src/E2E.WinApp/E2E.WinApp.csproj",
@@ -5178,6 +5160,24 @@
       "codeSnippet": "catch (Exception releaseFailure) when (WebErrors.IsPlaywright(releaseFailure)) { }",
       "message": "Empty catch block swallows exceptions without handling",
       "baselinedAt": "2026-12-02T14:15:31.7626212+00:00"
+    },
+    {
+      "hash": "0044c2b5d6840b48",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.TUnit/LooksBeforeTeardownExecutor.cs",
+      "lineNumber": 139,
+      "codeSnippet": "catch (OperationCanceledException)\n        {\n            // The look is a courtesy: the test's own failure is the one to report.\n        }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-11-18T15:41:48.2142978+00:00"
+    },
+    {
+      "hash": "4b1e9cbebeb246c0",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.TUnit/LooksBeforeTeardownExecutor.cs",
+      "lineNumber": 66,
+      "codeSnippet": "catch (OperationCanceledException)\n                {\n                    // Dropped behind the body's failure.\n                }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-03T08:36:51.5031847+00:00"
     }
   ]
 }
