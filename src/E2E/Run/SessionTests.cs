@@ -26,12 +26,14 @@ internal interface ISessionTestRunner
     /// <summary>
     /// Runs the test named <paramref name="name"/> in <paramref name="tests"/>; null when no test has that name. <paramref name="host"/> is the
     /// config the host loaded: the test runs on its agent model and its replay cache, not on the fixture's own (see <see cref="SessionHandover.HostConfig"/>).
+    /// <paramref name="hostTarget"/> is the target as the host started its app: the test runs against that app and starts none of its own (see <see cref="SessionHandover.HostTarget"/>).
     /// </summary>
     Task<SessionTestOutcome?> RunAsync(
         Assembly tests,
         string name,
         CancellationToken cancellationToken,
-        E2EConfig? host = null
+        E2EConfig? host = null,
+        TargetConfig? hostTarget = null
     );
 }
 
@@ -383,10 +385,25 @@ internal static class SessionHandover
     }
 
     /// <summary>
+    /// The target as the host started its app command, with its URL on the port the app was served on, or null when no host asked. The test's
+    /// fixture runs against that app and starts none of its own (.NET-only: upstream runs the test in the host's process, on the app the host started).
+    /// </summary>
+    public static TargetConfig? HostTarget
+    {
+        get
+        {
+            lock (Gate)
+            {
+                return _current?.HostApp;
+            }
+        }
+    }
+
+    /// <summary>
     /// Asks for the session of the test named <paramref name="testName"/>. Dispose the request to withdraw it. Called within a turn
     /// (<see cref="TakeTurnAsync{T}"/>), so a second request while one is open is a bug, not a wait.
     /// </summary>
-    public static Request Begin(string testName, E2EConfig? host = null)
+    public static Request Begin(string testName, E2EConfig? host = null, TargetConfig? hostTarget = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(testName);
         StrayRejections.Install();
@@ -397,7 +414,7 @@ internal static class SessionHandover
                 throw new InvalidOperationException("another test is already being run for a session");
             }
 
-            return _current = new Request(testName, host);
+            return _current = new Request(testName, host, hostTarget);
         }
     }
 
@@ -431,12 +448,15 @@ internal static class SessionHandover
         }
     }
 
-    internal sealed class Request(string testName, E2EConfig? host) : IDisposable
+    internal sealed class Request(string testName, E2EConfig? host, TargetConfig? hostApp) : IDisposable
     {
         public string TestName { get; } = testName;
 
         /// <summary>The config the host loaded; see <see cref="SessionHandover.HostConfig"/>.</summary>
         public E2EConfig? Host { get; } = host;
+
+        /// <summary>The target as the host started its app; see <see cref="SessionHandover.HostTarget"/>.</summary>
+        public TargetConfig? HostApp { get; } = hostApp;
 
         public TaskCompletionSource<SessionTestOutcome> Taken { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);

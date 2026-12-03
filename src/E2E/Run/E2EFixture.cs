@@ -153,7 +153,7 @@ public abstract class E2EFixture
         SelectTarget.Select(Config.Targets, TargetName, "override E2EFixture.TargetName");
 
     /// <summary>The <c>app.url</c> of the target.</summary>
-    protected virtual string? BaseUrl => DeclaredTarget.App.Url;
+    protected virtual string? BaseUrl => SessionHandover.HostTarget?.App.Url ?? DeclaredTarget.App.Url;
 
     /// <summary>The <c>app.permissions</c> of the target: the browser permissions every page of a web attempt holds.</summary>
     protected virtual IReadOnlyDictionary<string, AppPermissionState>? Permissions => DeclaredTarget.App.Permissions;
@@ -303,8 +303,13 @@ public abstract class E2EFixture
         var services = SessionHandover.HostConfig is { } host
             ? RunApps.ServicesOf(host)
             : await RunApps.StartServicesAsync(Config, null, cancellationToken).ConfigureAwait(false);
-        if (declared.App.Command is not null && string.Equals(baseUrl, declared.App.Url, StringComparison.Ordinal))
+        if (
+            SessionHandover.HostTarget is null
+            && declared.App.Command is not null
+            && string.Equals(baseUrl, declared.App.Url, StringComparison.Ordinal)
+        )
         {
+            // A test a host runs uses the app the host started, so no command starts for it.
             // A fixture that points BaseUrl somewhere else does not use the declared app, so the command does not start for it.
             baseUrl = (await RunApps.StartAsync(Config, declared, null, cancellationToken).ConfigureAwait(false))
                 .App
