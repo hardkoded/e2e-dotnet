@@ -183,6 +183,12 @@ internal static class PollScopes
     /// </summary>
     public static bool OutlivesTest() => Owner.Value?.Outlives == true;
 
+    /// <summary>
+    /// Whether this async flow is work its phase left running: a body past its timeout, a task nobody awaited. A worker fixture's never is; it belongs
+    /// to no phase (upstream's <c>leftRunning</c>).
+    /// </summary>
+    public static bool LeftRunning() => CurrentPollScope()?.Over == true && !OutlivesTest();
+
     /// <summary>Runs <paramref name="run"/> with <paramref name="scope"/> owning every poll it starts, however long that work outlives the phase (upstream's <c>runInPollScope</c>).</summary>
     public static T RunInPollScope<T>(PollScope scope, Func<T> run)
     {
