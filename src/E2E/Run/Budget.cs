@@ -133,6 +133,20 @@ internal sealed class AttemptBudget : IDisposable
 }
 
 /// <summary>
+/// What times a phase out, as the steps running in it see it (upstream's <c>PhaseTimeout</c>, <c>run/budget.ts</c>). An engine call gets what is
+/// left of the phase as its budget, since that is how an engine that cannot be cancelled stops at the deadline, so a call still running then ends
+/// on a timer of its own, a moment before or after the phase's.
+/// </summary>
+internal interface IPhaseTimeout
+{
+    /// <summary>
+    /// Times the phase out now when its deadline has arrived, and says whether it did. A step that just failed calls it: one that failed at the
+    /// deadline lost to it, whichever timer fired first (upstream's <c>timeOutIfDue</c>).
+    /// </summary>
+    bool TimeOutIfDue();
+}
+
+/// <summary>
 /// The test timeout one attempt runs on, and what <c>test.setTimeout</c> does to it (upstream's <c>AttemptTimeout</c>, <c>run/budget.ts</c>).
 /// The port enforces the timeout with the test's cancellation source, which upstream's race does with a timer; <see cref="Set(TimeSpan)"/> moves both the
 /// source's timer and the deadline that caps the session's steps. Upstream's
@@ -142,9 +156,13 @@ internal sealed class AttemptTimeout(
     CancellationTokenSource test,
     TimeSpan timeout,
     TimeProvider clock,
-    Action<TimeSpan, Deadline> onMoved
-)
+    Action<TimeSpan, Deadline> onMoved,
+    AttemptBudget? budget = null
+) : IPhaseTimeout
 {
+    /// <summary>How long before its time a timer may fire: it counts whole milliseconds on another clock (upstream's <c>TIMER_EARLY_MS</c>).</summary>
+    private static readonly TimeSpan s_timerEarly = TimeSpan.FromMilliseconds(1);
+
     private readonly DateTimeOffset _startedAt = clock.GetUtcNow();
     private readonly Lock _gate = new();
     private TimeSpan _current = timeout;
@@ -158,6 +176,33 @@ internal sealed class AttemptTimeout(
         {
             _ended = true;
         }
+    }
+
+    /// <inheritdoc />
+    public bool TimeOutIfDue()
+    {
+        // Only while the test's own signal is the running phase's: a teardown's budget is not this timeout's.
+        if (budget is { TestSignalIsOwn: false })
+        {
+            return false;
+        }
+
+        lock (_gate)
+        {
+            // An ended attempt and a timeout that is zero or infinite time nothing out.
+            if (_ended || _endsAt is not { } ends || ends - clock.GetUtcNow() > s_timerEarly)
+            {
+                return false;
+            }
+        }
+
+        // Outside the gate: cancelling runs the signal's callbacks, which can read Timeout.
+        if (!test.IsCancellationRequested)
+        {
+            TryCancel();
+        }
+
+        return true;
     }
 
     /// <summary>The timeout in force: the one given, or what <see cref="Set(TimeSpan)"/> changed it to (upstream's <c>timeoutMs</c>).</summary>

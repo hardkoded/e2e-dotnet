@@ -34,6 +34,7 @@ internal sealed class StepRecorder
     private readonly Func<CancellationToken>? _signal;
     private readonly Func<Exception?>? _reason;
     private readonly bool _cancelsOnTestTimeout;
+    private IPhaseTimeout? _phaseTimeout;
     private readonly AiTraceScope? _aiTrace;
     private readonly bool _redactThrown;
     private readonly int? _retainSteps;
@@ -582,6 +583,15 @@ internal sealed class StepRecorder
         return null;
     }
 
+    /// <summary>Names what times the running phase out, until the returned registration is disposed. One at a time: a phase has one timeout (upstream's <c>timedBy</c>).</summary>
+    public IDisposable TimedBy(IPhaseTimeout timeout)
+    {
+        Volatile.Write(ref _phaseTimeout, timeout);
+        return new Untimed(this, timeout);
+    }
+
+    internal void Untime(IPhaseTimeout timeout) => Interlocked.CompareExchange(ref _phaseTimeout, null, timeout);
+
     // How a step that threw ended. A blocked verdict is a distinct outcome, not a product failure: the step's error names what stood in the way.
     // A call the test's own timeout cut ends cancelled with the code CANCELLED; the timeout is the test's verdict, not the call's (upstream aborts the
     // calls with a plain abort and rejects the test with TestTimeoutError).
@@ -740,6 +750,27 @@ internal sealed class StepRecorder
 
             // A blocked verdict is a distinct outcome, not a product failure: the step's error names what stood in the way, and the report says so.
             var recorded = Recorded(cause);
+
+            // A step that fails as its phase's deadline arrives lost to the deadline: it is cut, as the timeout cuts a step still running.
+            Exception? cut = null;
+            if (
+                !string.Equals(
+                    ErrorSerializer.Classify(recorded).Code,
+                    ErrorSerializer.Cancelled,
+                    StringComparison.Ordinal
+                )
+                && !(_reason?.Invoke() is { } already && ReferenceEquals(already, cause))
+                && Volatile.Read(ref _phaseTimeout)?.TimeOutIfDue() == true
+            )
+            {
+                // The timeout's own error, as a hosted session's calls end (see CancelsOnTestTimeout); else a cancellation over what the step failed with.
+                cut =
+                    !_cancelsOnTestTimeout && _reason?.Invoke() is { } timedOut
+                        ? timedOut
+                        : new TestException(ErrorSerializer.Cancelled, "operation cancelled", cause);
+                recorded = cut;
+            }
+
             record.Status = FailedStatus(recorded);
             record.Error = ErrorSerializer.Serialize(
                 recorded,
@@ -747,6 +778,12 @@ internal sealed class StepRecorder
                 _redact,
                 IsNamed(record, cause) ? record.Source : null
             );
+            if (cut is not null)
+            {
+                Rethrown(group, cut);
+                ExceptionDispatchInfo.Throw(cut);
+            }
+
             if (!ReferenceEquals(cause, thrown))
             {
                 Rethrown(group, cause);
@@ -1476,4 +1513,10 @@ internal sealed record StepGroupOptions
 
     /// <summary>Cuts the step when it aborts, as the engine cuts the calls inside it, beside what cuts any step.</summary>
     public CancellationToken Signal { get; init; }
+}
+
+/// <summary>The registration <see cref="StepRecorder.TimedBy"/> returns: disposing it names no timeout, unless another has been named since.</summary>
+internal sealed class Untimed(StepRecorder steps, IPhaseTimeout timeout) : IDisposable
+{
+    public void Dispose() => steps.Untime(timeout);
 }
