@@ -427,6 +427,16 @@ internal sealed class LeasedDevices(IDeviceProvider provider, MobilePlatform pla
 
         if (running.Find(task => task.IsFaulted || task.IsCanceled) is { } failed)
         {
+            // A provider's configuration error (a missing key, an unknown device) stays one, so the run exits with its code.
+            if (failed.Exception?.InnerExceptions[0] is ConfigurationException configuration)
+            {
+                throw new ConfigurationException(
+                    configuration.Code,
+                    $"{describe}: {DeviceErrors.Message(configuration)}",
+                    configuration
+                );
+            }
+
             var cause = failed.Exception?.GetBaseException() ?? new OperationCanceledException();
             throw new EngineException(
                 EngineErrorCodes.EngineFailure,

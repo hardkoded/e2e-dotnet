@@ -496,6 +496,63 @@ public sealed class DeviceProviderTests
     }
 
     [Fact]
+    public async Task Keeps_a_configuration_error_from_acquire_as_one_with_its_own_code()
+    {
+        var unconfigured = new ScriptedProvider("unconfigured", _ =>
+            throw new ConfigurationException("INVALID_CONFIG", "TOY_API_KEY is not set")
+        );
+        var h = Over(unconfigured);
+        var failure = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            h.Engine.PrepareAsync(h.PrepareInfo(1), CancellationToken.None)
+        );
+        Assert.Equal("INVALID_CONFIG", failure.Code);
+        Assert.Equal(
+            "device provider \"unconfigured\" could not lease a device: TOY_API_KEY is not set",
+            failure.Message
+        );
+    }
+
+    [Fact]
+    public async Task Keeps_a_configuration_error_from_release_as_one_once_every_lease_was_tried()
+    {
+        var cloud = new ReleaseThrows(new ConfigurationException("INVALID_CONFIG", "TOY_API_KEY was revoked"));
+        var h = Over(cloud);
+        await h.Engine.PrepareAsync(h.PrepareInfo(2), CancellationToken.None);
+        var failure = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            h.Engine.FinishAsync(Harness.FinishInfo(), CancellationToken.None)
+        );
+        Assert.Equal("INVALID_CONFIG", failure.Code);
+        Assert.Equal(
+            "device provider \"toy-cloud\" could not release a device: TOY_API_KEY was revoked",
+            failure.Message
+        );
+        Assert.Equal(["lease-0", "lease-1"], cloud.Released.Select(lease => lease.Id));
+    }
+
+    /// <summary>A toy cloud whose release throws after recording the lease.</summary>
+    private sealed class ReleaseThrows(Exception error) : IDeviceProvider
+    {
+        private readonly ToyCloud _inner = new();
+
+        public string Name => _inner.Name;
+
+        public List<DeviceLease> Released => _inner.Released;
+
+        public Task<DeviceLease> AcquireAsync(DeviceRequest request, CancellationToken cancellationToken) =>
+            _inner.AcquireAsync(request, cancellationToken);
+
+        public async Task ReleaseAsync(
+            DeviceLease lease,
+            DeviceReleaseContext context,
+            CancellationToken cancellationToken
+        )
+        {
+            await _inner.ReleaseAsync(lease, context, cancellationToken);
+            throw error;
+        }
+    }
+
+    [Fact]
     public async Task Reports_a_release_failure_once_every_lease_was_tried_and_a_slot_outside_the_leases_as_an_engine_defect()
     {
         var cloud = new ToyCloud(failRelease: true);
