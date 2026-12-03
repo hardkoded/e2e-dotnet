@@ -173,20 +173,16 @@ public static class EngineHandleAdapter
     }
 
     /// <summary>
-    /// A node of a <see cref="SessionObservation"/> as the engine knows it: the generation the adapter qualified its id with (<c>Qualify</c>, the
-    /// inverse of <see cref="Rekey"/>) and the revision the session stamped are taken off, in the node and its children. .NET-only, until the
-    /// agent dispatches its actions through <see cref="ITargetSession"/> (#2339 step c) and the engine session no longer sees a node.
+    /// A node of a <see cref="SessionObservation"/> as the engine knows it: the revision the session stamped is taken off, in the node and its
+    /// children. A handle bound to a started session keeps the engine's own ids. .NET-only, until the agent dispatches its actions through
+    /// <see cref="ITargetSession"/> (#2339 step c) and the engine session no longer sees a node.
     /// </summary>
-    internal static SemanticNode Unkey(SemanticNode node)
-    {
-        var id = node.Ref.Id;
-        var dot = id.IndexOf('.', StringComparison.Ordinal);
-        return node with
+    internal static SemanticNode Unkey(SemanticNode node) =>
+        node with
         {
-            Ref = new NodeRef(dot < 0 ? id : id[(dot + 1)..], ""),
+            Ref = node.Ref with { Revision = "" },
             Children = node.Children?.Select(Unkey).ToArray(),
         };
-    }
 
     /// <summary>The one attempt a handle serves: its session and the nodes it has minted refs for.</summary>
     private sealed class AttemptHolder(IEngine engine, EngineAppInfo? app, IEngineSession? started)
@@ -196,6 +192,8 @@ public static class EngineHandleAdapter
         private Task? _disposal;
         private int _generation;
         private int _observationGeneration;
+
+        private readonly bool _bound = started is not null;
 
         internal IEngineSession? Session { get; private set; } = started;
 
@@ -349,7 +347,8 @@ public static class EngineHandleAdapter
 
         private string Keep(int generation, SemanticNode node)
         {
-            var id = generation + "." + node.Ref.Id;
+            // A handle bound to a started session serves one agent that acts through the engine's own ids, as it did before the session existed.
+            var id = !_bound ? generation + "." + node.Ref.Id : node.Ref.Id;
             _nodes[id] = node;
             return id;
         }
@@ -373,7 +372,7 @@ public static class EngineHandleAdapter
         private void RetireObservation(int generation)
         {
             var previous = Interlocked.Exchange(ref _observationGeneration, generation);
-            if (previous == 0)
+            if (previous == 0 || _bound)
             {
                 return;
             }
