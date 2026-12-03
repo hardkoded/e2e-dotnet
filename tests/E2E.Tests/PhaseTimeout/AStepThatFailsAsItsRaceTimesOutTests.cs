@@ -54,14 +54,8 @@ public sealed class AStepThatFailsAsItsRaceTimesOutTests : IDisposable
         // Partial against upstream: the port has no race that settles, so a failure after the work settled the race is one after the attempt ended.
         var timeout = new AttemptTimeout(_test, TimeSpan.FromSeconds(60), _clock, (_, _) => { });
         using var timedBy = _steps.TimedBy(timeout);
-        try
-        {
-            await FailingAsync("caught");
-        }
-        catch (TestException)
-        {
-            // The work went on.
-        }
+        var caught = await Assert.ThrowsAsync<TestException>(() => FailingAsync("caught"));
+        Assert.Equal("ACTION_FAILED", caught.Code);
 
         var ended = new AttemptTimeout(_test, TimeSpan.FromMilliseconds(1), _clock, (_, _) => { });
         using var endedBy = _steps.TimedBy(ended);
