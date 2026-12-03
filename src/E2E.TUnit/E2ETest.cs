@@ -75,8 +75,7 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
     /// <c>timeout</c>, which it replaces for this attempt (upstream's <c>test.setTimeout(timeout)</c>). A timeout shorter than the time already
     /// spent times the test out at once. A timeout that is not a positive whole number of milliseconds, or above 2147483647, and a call from code
     /// the test left running after its attempt ended are test errors, <c>INVALID_ARGUMENT</c>. A call outside a test throws
-    /// <see cref="InvalidOperationException"/> where upstream has <c>COLLECTION_ERROR</c>. The port cannot tell a teardown from the body here:
-    /// a call from one is refused only once the session has completed.
+    /// <see cref="InvalidOperationException"/> where upstream has <c>COLLECTION_ERROR</c>. A call from a teardown (a derived <c>[After(Test)]</c> hook, after the test method returned) is refused too.
     /// </summary>
     public void SetTimeout(TimeSpan timeout)
     {
@@ -84,7 +83,7 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
             ?? throw new InvalidOperationException(
                 "SetTimeout(timeout) must be called inside a test body or a set-up; to set a test's timeout ahead of time, set the timeout in the configuration"
             );
-        E2E.Internal.TestTimeout.SetRunningTestTimeout(attempt, timeout);
+        E2E.Internal.TestTimeout.SetRunningTestTimeout(attempt, timeout, _bodyDone);
     }
 
     /// <summary>
@@ -100,7 +99,7 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
             ?? throw new InvalidOperationException(
                 "Slow() triples the running test's timeout and must be called inside a test body or a set-up; to give every test in a group more time, call Slow() in a set-up, or set the timeout in the configuration"
             );
-        E2E.Internal.TestTimeout.SlowRunningTest(attempt, condition);
+        E2E.Internal.TestTimeout.SlowRunningTest(attempt, condition, _bodyDone);
     }
 
     /// <summary>
@@ -114,10 +113,16 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
     /// <inheritdoc cref="Step{T}(string, Func{Task{T}})"/>
     public Task Step(string title, Func<Task> body) => E2E.Internal.TestStep.RunAsync(title, body);
 
+    /// <summary>Set once the test method returned: what runs after it (a derived <c>[After(Test)]</c> hook) comes after the verdict is reached.</summary>
+    internal void BodyDone() => _bodyDone = true;
+
+    private bool _bodyDone;
+
     [Before(HookType.Test)]
     public async Task StartE2ESessionAsync(TUnitContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
+        _bodyDone = false;
         SessionStartToken = cancellationToken;
         var details = context.Metadata.TestDetails;
         // TUnit reuses one context for every [Retry] attempt, so what an earlier attempt's body did must not read as this attempt's.

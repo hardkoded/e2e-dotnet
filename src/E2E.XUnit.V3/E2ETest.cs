@@ -126,13 +126,17 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
 
     private TestException? _refused;
 
+    /// <summary>Set once the test method returned: what runs after it (a derived <c>DisposeAsync</c>) comes after the verdict is reached.</summary>
+    internal void BodyDone() => _bodyDone = true;
+
+    private bool _bodyDone;
+
     /// <summary>
     /// Changes the running test's timeout from its body or a set-up, counted from the start of the attempt like the configured
     /// <c>timeout</c>, which it replaces for this attempt (upstream's <c>test.setTimeout(timeout)</c>). A timeout shorter than the time already
     /// spent times the test out at once. A timeout that is not a positive whole number of milliseconds, or above 2147483647, and a call from code
     /// the test left running after its attempt ended are test errors, <c>INVALID_ARGUMENT</c>. A call outside a test throws
-    /// <see cref="InvalidOperationException"/> where upstream has <c>COLLECTION_ERROR</c>. The port cannot tell a teardown from the body here:
-    /// a call from one is refused only once the session has completed.
+    /// <see cref="InvalidOperationException"/> where upstream has <c>COLLECTION_ERROR</c>. A call from a teardown (a derived <c>DisposeAsync</c>, after the test method returned) is refused too.
     /// </summary>
     public void SetTimeout(TimeSpan timeout)
     {
@@ -140,7 +144,7 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
             ?? throw new InvalidOperationException(
                 "SetTimeout(timeout) must be called inside a test body or a set-up; to set a test's timeout ahead of time, set the timeout in the configuration"
             );
-        E2E.Internal.TestTimeout.SetRunningTestTimeout(attempt, timeout);
+        E2E.Internal.TestTimeout.SetRunningTestTimeout(attempt, timeout, _bodyDone);
     }
 
     /// <summary>
@@ -156,7 +160,7 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
             ?? throw new InvalidOperationException(
                 "Slow() triples the running test's timeout and must be called inside a test body or a set-up; to give every test in a group more time, call Slow() in a set-up, or set the timeout in the configuration"
             );
-        E2E.Internal.TestTimeout.SlowRunningTest(attempt, condition);
+        E2E.Internal.TestTimeout.SlowRunningTest(attempt, condition, _bodyDone);
     }
 
     /// <summary>
@@ -306,6 +310,7 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
 
         // A route or dialog handler that failed after the last step fails the attempt here, as a step would. A body that failed first keeps
         // its own failure as the verdict, and the handler's is only collected so it does not reach the next test.
+        fixture.BodyDone();
         var late = fixture.SettleLate();
         if (Xunit.TestContext.Current.TestState is { Result: TestResult.Failed } state)
         {

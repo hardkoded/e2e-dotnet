@@ -153,6 +153,32 @@ public sealed class SlowedFromBeforeEachAndBodyFixture : TestSlowFixtureBase
     }
 }
 
+/// <summary><c>describe('from afterEach')</c>.</summary>
+[NotInParallel]
+public sealed class SlowFromAfterEachFixture : TestSlowFixtureBase
+{
+    [After(HookType.Test)]
+    public void SlowTheTest() => Slow();
+
+    [Test, Explicit]
+    public Task Slow_is_refused() => Task.CompletedTask;
+}
+
+/// <summary><c>describe('from afterEach after the body slowed')</c>.</summary>
+[NotInParallel]
+public sealed class SlowFromAfterEachAfterBodyFixture : TestSlowFixtureBase
+{
+    [After(HookType.Test)]
+    public void SlowTheTest() => Slow();
+
+    [Test, Explicit]
+    public Task Slow_is_refused_too()
+    {
+        Slow();
+        return Task.CompletedTask;
+    }
+}
+
 /// <summary>The retry tests of <c>test-slow.test.ts</c>. <c>[Retry(1)]</c> is TUnit's retry policy, standing for upstream's <c>retries: 1</c>.</summary>
 [NotInParallel]
 public sealed class SlowRetriesFixture : TestSlowFixtureBase
