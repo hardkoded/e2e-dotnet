@@ -479,6 +479,13 @@ internal static class Runner
                             (each["attempts"] as JsonArray ?? []).Select(attempt => attempt?.DeepClone())
                         ),
                     ]);
+                    // Each attempt of the test is numbered by its place among them, and the test by its place in the file.
+                    foreach (var (attempt, position) in ((JsonArray)node["attempts"]!).Select((each, at) => (each, at)))
+                    {
+                        attempt!["index"] = position;
+                    }
+
+                    node["declarationIndex"] = index;
                     node["status"] = ReportWire.ResultStatusName(kept.Status);
                     node["file"] = ReportWire
                         .Result(kept with { File = options.Tests.File }, "web", resultsRoot)["file"]
