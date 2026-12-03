@@ -494,7 +494,9 @@ internal sealed class SessionHost : IDisposable
 
                 // The host holds the config's services and the target's app command for the test, as for any session: the test's fixture
                 // takes them instead of starting its own.
-                (var hostTarget, testHold) = await RunApps.AcquireAsync(config, target, null, abort.Token).ConfigureAwait(false);
+                (var hostTarget, testHold) = await RunApps
+                    .AcquireAsync(config, target, null, abort.Token)
+                    .ConfigureAwait(false);
                 apps = testHold;
                 var started = Stopwatch.StartNew();
                 ran = await runner.RunAsync(tests, testName, abort.Token, config, hostTarget).ConfigureAwait(false)

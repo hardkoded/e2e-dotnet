@@ -96,20 +96,17 @@ public sealed class E2eMcpTests
             )
             .WithService("alpha", ServicesFixture.Logged("alpha"))
             .WithService("beta", ServicesFixture.Logged("beta"))
-            .WithCommandEnv(
-                "kiosk",
-                (services, _) =>
-                {
-                    File.AppendAllText(log, "env\n");
-                    return Task.FromResult<IReadOnlyDictionary<string, string?>>(
-                        new Dictionary<string, string?>
-                        {
-                            ["PORT"] = port.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                            ["ALPHA_URL"] = services.Get<Tuple<string, Func<string, Task<string>>>>("alpha").Item1,
-                        }
-                    );
-                }
-            );
+            .WithCommandEnv("kiosk", (services, _) =>
+            {
+                File.AppendAllText(log, "env\n");
+                return Task.FromResult<IReadOnlyDictionary<string, string?>>(
+                    new Dictionary<string, string?>
+                    {
+                        ["PORT"] = port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        ["ALPHA_URL"] = services.Get<Tuple<string, Func<string, Task<string>>>>("alpha").Item1,
+                    }
+                );
+            });
         return new SessionHost(
             new SessionHostOptions
             {
@@ -142,14 +139,11 @@ public sealed class ServicesFixture : E2ETest
     {
         File.AppendAllText(Log, "start " + name + "\n");
         await Task.Yield();
-        yield return Tuple.Create<string, Func<string, Task<string>>>(
-            "http://" + name + ".test",
-            what =>
-            {
-                File.AppendAllText(Log, name + " record " + what + "\n");
-                return Task.FromResult(13.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            }
-        );
+        yield return Tuple.Create<string, Func<string, Task<string>>>("http://" + name + ".test", what =>
+        {
+            File.AppendAllText(Log, name + " record " + what + "\n");
+            return Task.FromResult(13.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        });
         File.AppendAllText(Log, "stop " + name + "\n");
     }
 
