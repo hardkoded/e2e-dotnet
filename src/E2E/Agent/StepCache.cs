@@ -726,7 +726,7 @@ internal sealed class StepTraceSession
 
     // Upstream's ObservedScreen.path: where the screen is, as the cache compares it (CacheRoute.AppLocation).
     private string ScreenPath(PreparedObservation observation) =>
-        CacheRoute.AppLocation(observation.Route, _options.AppOrigin);
+        CacheRoute.AppLocation(observation.Location ?? observation.Route, _options.AppOrigin);
 
     // The span of the replay is the test's: its actions carry the test origin until it ends.
     private async Task<T> ReplayingAsync<T>(Func<Task<T>> replay)

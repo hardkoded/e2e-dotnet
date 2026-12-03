@@ -424,10 +424,11 @@ internal static partial class AgentObservation
             : ObservationPath(redactor.Redact(observation.Location));
 
     /// <summary>
-    /// Where the capture is, unredacted: its location as the engine reported it, which the cache reads the origin off (<c>CacheRoute.AppLocation</c>); empty for
-    /// a platform with none. .NET-only: upstream's engines have the one <c>location</c> field, where the port's observation also had a route.
+    /// Where the capture is without its origin, unredacted: <see cref="ObservationPath"/> of its location, empty for a platform with none. Upstream
+    /// derives the path from <c>location</c> the same way; the port's observation also had a route of its own, which the session now reads as the location.
     /// </summary>
-    internal static string RouteOf(SessionObservation observation) => observation.Location ?? "";
+    internal static string RouteOf(SessionObservation observation) =>
+        observation.Location is null ? "" : ObservationPath(observation.Location);
 
     /// <summary>
     /// Upstream's <c>observationPath</c>: the address without its origin, so trace and executor locations share the capture. What the
