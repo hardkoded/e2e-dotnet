@@ -73,7 +73,7 @@ internal static class TracePages
 
             var dir = result.Directory ?? ArtifactPaths.ResultSegment(result.Id, result.File, result.TitlePath);
             var file = Path.Combine(options.ResultsRoot, dir, TracePage);
-            var outcome = Outcome.Of(told.Run.Results[index]);
+            var outcome = Outcome.Of(told.Run.Results[index], told);
             if (report.Run.Explore is { } explore && IsExploreVerdict(outcome, explore))
             {
                 // A page an earlier run left for the same goal would pass as evidence of this one.

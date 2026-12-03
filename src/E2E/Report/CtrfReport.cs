@@ -71,9 +71,10 @@ public static partial class CtrfReport
             ? TextRules.SanitizeRecordedText
             : text => redact(TextRules.SanitizeRecordedText(redact(text)));
         List<JsonObject> tests = [];
+        var groups = Outcome.GroupsOf(run.SerialGroups);
         foreach (var result in run.Results.Where(Outcome.ListedInCi))
         {
-            tests.Add(RenderResult(result, options, clean));
+            tests.Add(RenderResult(result, groups, options, clean));
         }
 
         int Count(string status) => tests.Count(test => (string?)test["status"] == status);
@@ -163,9 +164,14 @@ public static partial class CtrfReport
     }
 
     /// <summary>A result as one CTRF test standing for its verdict attempt, with the attempts it ran before that as <c>retryAttempts</c>.</summary>
-    private static JsonObject RenderResult(ReportResult result, CtrfReportOptions options, Func<string, string> clean)
+    private static JsonObject RenderResult(
+        ReportResult result,
+        IReadOnlyDictionary<string, ReportSerialGroup> groups,
+        CtrfReportOptions options,
+        Func<string, string> clean
+    )
     {
-        var view = Outcome.Of(result);
+        var view = Outcome.Of(result, groups);
         var (before, represented, after) = RepresentedAttempts(view.Attempts, view.Verdict);
         var agent = result.Agent == "default" ? "" : " [" + result.Agent + "]";
         var status = ResultStatusOf(result.Status);
@@ -305,9 +311,9 @@ public static partial class CtrfReport
     /// The attempt the test object stands for, the test's own attempts before it, and how many of its own come after (retries the run cut). It stands
     /// for the outcome's verdict attempt, the last that reached the result's verdict. Upstream's <c>representedAttempts</c>.
     /// </summary>
-    private static (List<ReportAttempt> Before, ReportAttempt? Represented, int After) RepresentedAttempts(
-        IReadOnlyList<ReportAttempt> views,
-        ReportAttempt verdict
+    private static (List<AttemptView> Before, AttemptView? Represented, int After) RepresentedAttempts(
+        IReadOnlyList<AttemptView> views,
+        AttemptView verdict
     )
     {
         var at = -1;
@@ -325,7 +331,7 @@ public static partial class CtrfReport
 
     /// <summary>An attempt before the represented one as a <c>retryAttempts</c> entry; its error shows only when the attempt itself ended on it.</summary>
     private static JsonObject RenderRetryAttempt(
-        ReportAttempt view,
+        AttemptView view,
         int number,
         CtrfReportOptions options,
         Func<string, string> clean
@@ -396,7 +402,7 @@ public static partial class CtrfReport
     /// The attempt's artifacts as CTRF attachments. A download is left out: its bytes are what the app served, unredacted unless they were text.
     /// An artifact with nowhere a reader could open it is left out too.
     /// </summary>
-    private static List<JsonNode> Attachments(ReportAttempt view, CtrfReportOptions options, Func<string, string> clean)
+    private static List<JsonNode> Attachments(AttemptView view, CtrfReportOptions options, Func<string, string> clean)
     {
         List<JsonNode> files = [];
         foreach (var artifact in view.Artifacts)
@@ -456,18 +462,18 @@ public static partial class CtrfReport
     }
 
     /// <summary>The session the step that ended the attempt ran on, matched as <c>junit</c> matches it.</summary>
-    private static string? FailedStepActor(ReportAttempt view) => FailedStepOf(view)?.Step.Actor;
+    private static string? FailedStepActor(AttemptView view) => FailedStepOf(view)?.Step.Actor;
 
     /// <summary>An attempt status whose error is its own.</summary>
     private static bool EndedOnError(AttemptStatus status) =>
         status is AttemptStatus.Failed or AttemptStatus.TimedOut or AttemptStatus.Interrupted;
 
     /// <summary>The attempt's timing and identity fields, absent for a test that never ran.</summary>
-    private static void AttemptFields(JsonObject target, ReportAttempt view, Func<string, string> clean)
+    private static void AttemptFields(JsonObject target, AttemptView view, Func<string, string> clean)
     {
-        if (view.Id.Length > 0)
+        if (view.Id is { Length: > 0 } id)
         {
-            target["attemptId"] = clean(view.Id);
+            target["attemptId"] = clean(id);
         }
 
         if (Epoch(view.StartedAt) is { } start)

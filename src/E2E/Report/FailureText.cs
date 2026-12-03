@@ -186,7 +186,7 @@ internal static partial class FailureText
     /// The attempt whose story a page tells: a flaky test's last failure; otherwise the outcome's verdict attempt, so a retry the
     /// run interrupted tells nothing.
     /// </summary>
-    public static ReportAttempt ToldAttempt(ReportResult result, Outcome final)
+    internal static AttemptView ToldAttempt(ReportResult result, Outcome final)
     {
         if (result.Status == ResultStatus.Flaky)
         {
@@ -200,7 +200,7 @@ internal static partial class FailureText
     /// The step whose error ended the attempt, with its position: the step in the error's phase whose own error carries its code
     /// and line, else the last with its code, since a caught failure comes earlier, else the step a timeout or interrupt cut.
     /// </summary>
-    public static FailedStep? FailedStepOf(ReportAttempt attempt)
+    public static FailedStep? FailedStepOf(AttemptView attempt)
     {
         if (attempt.Error is not { } error)
         {
@@ -305,7 +305,7 @@ internal static partial class FailureText
     }
 
     /// <summary>The line to look at: the one the failure unwound through when the stack named it, else the failing step's own call, else the test's declaration.</summary>
-    public static ReportSource FailureSource(ReportResult result, ReportAttempt told)
+    public static ReportSource FailureSource(ReportResult result, AttemptView told)
     {
         if (told.Error?.Source is { } fromError)
         {
@@ -319,7 +319,7 @@ internal static partial class FailureText
     private const string UnknownSource = "unknown";
 
     /// <summary>Artifacts of the told attempt by id, the failure's own first, one per kind.</summary>
-    public static IReadOnlyList<ArtifactRecord> EvidenceOf(ReportAttempt told)
+    public static IReadOnlyList<ArtifactRecord> EvidenceOf(AttemptView told)
     {
         var byId = told
             .Artifacts.GroupBy(artifact => artifact.Id)
@@ -412,7 +412,7 @@ internal static partial class FailureText
     }
 
     /// <summary><c>Screen: /path</c> and <c>Closest to the locator: ...</c>, for the run page.</summary>
-    public static List<string> ScreenLines(ReportAttempt told)
+    public static List<string> ScreenLines(AttemptView told)
     {
         if (told.Failure is not { } failure)
         {
@@ -478,7 +478,7 @@ internal static partial class FailureText
         ]);
 
     /// <summary><c>App console error: `...`</c>, one line per error the run page quotes, then how many it left out.</summary>
-    public static List<string> AppErrorLines(ReportAttempt told)
+    public static List<string> AppErrorLines(AttemptView told)
     {
         var (_, shown, more) = AppErrorsOf(told.AppLog ?? []);
         return
@@ -737,7 +737,7 @@ internal static partial class FailureText
     private sealed record TimedVideo(ArtifactRecord Artifact, DateTimeOffset StartsAt, DateTimeOffset? EndsAt);
 
     /// <summary>The attempt's videos in the order they began, each with the span it covers (upstream's <c>timedVideos</c>).</summary>
-    private static List<TimedVideo> TimedVideos(ReportAttempt told)
+    private static List<TimedVideo> TimedVideos(AttemptView told)
     {
         var ends = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
         foreach (var step in told.Steps)
@@ -1118,7 +1118,7 @@ internal static partial class FailureText
 
     private static void AddScreenAtFailure(
         List<string> lines,
-        ReportAttempt told,
+        AttemptView told,
         FailureEvidence failure,
         TracePageOptions options,
         string? actor
