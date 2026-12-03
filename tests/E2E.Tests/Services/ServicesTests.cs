@@ -331,19 +331,23 @@ public sealed class ServicesTests
     }
 
     [Fact]
-    public async Task Partial_Starts_no_service_code_when_a_handler_of_the_starting_event_cancels_the_run()
+    public async Task Starts_no_service_code_when_a_handler_of_the_starting_event_cancels_the_run()
     {
         using var interrupt = new CancellationTokenSource();
         var entered = false;
-        var inbox = Define.DefineService(_ => Entered(() => entered = true));
-        var started = await RunServices.StartAsync(
-            [("inbox", inbox)],
-            interrupt.Token,
-            CancellationToken.None,
-            new ServiceHooks { Starting = _ => interrupt.Cancel() }
-        );
+        var config = InboxConfig(Define.DefineService(_ => Entered(() => entered = true)));
+        // Upstream's `onEvent` run option: a sink of the run's events that aborts the interrupt signal on a service's `started` setup.
+        using var subscription = E2E.RunEvents.Subscribe(new RunEventSubscriber("interrupt", runEvent =>
+            {
+                if (runEvent.Fact is SetupEvent { State: SetupState.Started, Step: ServiceSetupStep })
+                {
+                    interrupt.Cancel();
+                }
+            }));
+        var passes = new DiscoveredTest("E2E.Tests.Services.a", "E2E.Tests.Services", "a", "passes", []);
+        var outcome = await Runner.RunDiscoveredAsync(config, [passes], _ => Task.CompletedTask, interrupt.Token);
+        Assert.Equal(RunStatus.Interrupted, outcome.Status);
         Assert.False(entered);
-        Assert.Empty(started.Values);
     }
 
     [Fact]
