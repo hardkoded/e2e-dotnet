@@ -17,7 +17,11 @@ public sealed class DriverFailureRunningBeforeTests
     {
         Assert.Equal(
             [3, 5],
-            Failure("TIMEOUT", "unclaimed", new() { ["running_before"] = new object?[] { 3, "4", null, 5 } }).RunningBefore
+            Failure(
+                "TIMEOUT",
+                "unclaimed",
+                new() { ["running_before"] = new object?[] { 3, "4", null, 5 } }
+            ).RunningBefore
         );
         // As the driver's JSON answer carries them.
         Assert.Equal(

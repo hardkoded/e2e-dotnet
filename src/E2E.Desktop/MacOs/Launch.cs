@@ -315,6 +315,12 @@ internal static class Launch
         var app = ObjC.SendPid(ObjC.Class("NSRunningApplication"), "runningApplicationWithProcessIdentifier:", pid);
         var localized = app == 0 ? 0 : ObjC.Send(app, "localizedName");
         var name = localized == 0 ? null : Cf.ToManaged(localized);
-        return new Launched(pid, name ?? Path.GetFileNameWithoutExtension(bundle), bundleId, ProcessInfo.Started(pid), before);
+        return new Launched(
+            pid,
+            name ?? Path.GetFileNameWithoutExtension(bundle),
+            bundleId,
+            ProcessInfo.Started(pid),
+            before
+        );
     }
 }

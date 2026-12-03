@@ -35,7 +35,9 @@ public sealed class DriverFailure : Exception
             var before = Details.GetValueOrDefault("running_before");
             IEnumerable<object?> items = before switch
             {
-                JsonElement { ValueKind: JsonValueKind.Array } array => array.EnumerateArray().Select(item => (object?)item),
+                JsonElement { ValueKind: JsonValueKind.Array } array => array
+                    .EnumerateArray()
+                    .Select(item => (object?)item),
                 string => [],
                 IEnumerable<object?> list => list,
                 System.Collections.IEnumerable list => list.Cast<object?>(),
@@ -49,7 +51,8 @@ public sealed class DriverFailure : Exception
                         {
                             int pid => pid,
                             long pid when pid is >= int.MinValue and <= int.MaxValue => (int?)pid,
-                            JsonElement { ValueKind: JsonValueKind.Number } number when number.TryGetInt32(out var pid) => pid,
+                            JsonElement { ValueKind: JsonValueKind.Number } number
+                                when number.TryGetInt32(out var pid) => pid,
                             _ => null,
                         }
                     )

@@ -601,7 +601,12 @@ internal sealed partial class DesktopSurface
     }
 
     /// <summary>What the launch wait asks of this surface. Upstream passes an object literal to <c>windowReadable</c>; .NET-only adapter for <see cref="ILaunchedApp"/>.</summary>
-    private sealed class LaunchedSurface(DesktopSurface surface, DesktopOperation operation, string app, Launched launched) : ILaunchedApp
+    private sealed class LaunchedSurface(
+        DesktopSurface surface,
+        DesktopOperation operation,
+        string app,
+        Launched launched
+    ) : ILaunchedApp
     {
         public string App { get; } = app;
 

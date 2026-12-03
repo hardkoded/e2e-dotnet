@@ -588,7 +588,11 @@ public sealed class DesktopSurfaceLaunchingTests : SurfaceTestBase
                         "TIMEOUT",
                         "delivered_unverified",
                         "Form.app was opened, but no new process carries this launch's token",
-                        new Dictionary<string, object?> { ["kind"] = "unclaimed", ["running_before"] = new[] { running } }
+                        new Dictionary<string, object?>
+                        {
+                            ["kind"] = "unclaimed",
+                            ["running_before"] = new[] { running },
+                        }
                     ),
                 ],
             }
