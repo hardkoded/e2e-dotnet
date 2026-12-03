@@ -17,6 +17,9 @@ internal static partial class ArtifactPaths
     /// <summary>Characters of the test file's name a result's segment keeps.</summary>
     private const int MaxFileSlugChars = 40;
 
+    /// <summary>Cap on the extra scan enabled by provider keys alone. Upstream's <c>MAX_PROVIDER_KEY_DOWNLOAD_BYTES</c>.</summary>
+    private const int MaxProviderKeyDownloadBytes = 16 * 1024 * 1024;
+
     /// <summary>Characters of the title's first words a result's segment keeps.</summary>
     private const int MaxTitleSlugChars = 32;
 
@@ -292,7 +295,7 @@ internal static partial class ArtifactPaths
 
     /// <summary>
     /// Rewrites a text-like download through the session's ledger, and returns the redaction the record can claim: <c>Complete</c> once
-    /// every registered value is gone from it, changed or not, and <c>Incomplete</c> when the file contains NUL bytes, is not UTF-8 text,
+    /// every app secret is gone from it, changed or not (a ledger holding provider keys alone scans up to 16 MiB and never vouches), and <c>Incomplete</c> when the file contains NUL bytes, is not UTF-8 text,
     /// or cannot be read or written, in which case it is left as served. A leading byte order mark is kept as part of the text, so a
     /// rewritten file starts the way it was served. Upstream's <c>redactDownload</c>.
     /// </summary>
@@ -300,7 +303,38 @@ internal static partial class ArtifactPaths
     {
         try
         {
-            var bytes = File.ReadAllBytes(absolute);
+            // Read once: a session beside this one can register an app secret meanwhile, and the label must match the scan done.
+            var hasAppSecrets = ledger.HasAppSecrets;
+            byte[] bytes;
+            if (hasAppSecrets)
+            {
+                bytes = File.ReadAllBytes(absolute);
+            }
+            else
+            {
+                // Provider keys alone: a bounded scan. Read one byte past the cap to catch growth after the size check.
+                if (new FileInfo(absolute).Length > MaxProviderKeyDownloadBytes)
+                {
+                    return ArtifactRedaction.Incomplete;
+                }
+
+                using var stream = new FileStream(absolute, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                bytes = new byte[(int)Math.Min(new FileInfo(absolute).Length, MaxProviderKeyDownloadBytes) + 1];
+                var read = 0;
+                int count;
+                while (read < bytes.Length && (count = stream.Read(bytes, read, bytes.Length - read)) > 0)
+                {
+                    read += count;
+                }
+
+                if (read > MaxProviderKeyDownloadBytes)
+                {
+                    return ArtifactRedaction.Incomplete;
+                }
+
+                bytes = bytes[..read];
+            }
+
             // BOM-less UTF-16 can pass UTF-8 decoding while NULs keep its secrets from matching.
             if (bytes.AsSpan().Contains((byte)0))
             {
@@ -315,7 +349,8 @@ internal static partial class ArtifactPaths
                 AtomicWrite.WriteFileAtomic(absolute, redacted);
             }
 
-            return ArtifactRedaction.Complete;
+            // Only a scan that had an app secret to look for can vouch for the download.
+            return hasAppSecrets ? ArtifactRedaction.Complete : ArtifactRedaction.Incomplete;
         }
         catch (Exception ex)
             when (ex

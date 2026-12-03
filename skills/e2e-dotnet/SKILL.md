@@ -53,7 +53,7 @@ page, so each pointer stands on its own.
 
 Two sibling skills install with `npx skills add hardkoded/e2e-dotnet --skill <name>`. `create-verification-skill` writes a project-local `verify-<app>` skill. `migrate-to-e2e` moves an existing Playwright .NET, Selenium .NET, Appium, Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time, with the old suite running beside the new one and a `MIGRATION.md` progress file. It reads the migration guide for the source runner first: the docs site's Migrate section (`https://www.hardkoded.com/e2e-dotnet/migrate/`) has `playwright`, `selenium`, `cypress`, `appium`, `detox`, `maestro`, and `testerarmy`. Hosted Limrun devices are covered in topic `mobile`.
 
-Text downloads are redacted only when they are UTF-8 without NUL bytes; other files stay as served and `incomplete`. `Browser.WaitForDownloadAsync` returns one file; `Browser.WaitForDownloadsAsync(trigger, count)` calls the trigger once and returns `count` files in start order, each its own artifact. See `writing-tests` for download handling.
+Text downloads are redacted only when they are UTF-8 without NUL bytes; other files stay as served and `incomplete`; only a scan with an app secret labels a download `complete`, and a provider-key-only scan covers files up to 16 MiB and stays `incomplete`. `Browser.WaitForDownloadAsync` returns one file; `Browser.WaitForDownloadsAsync(trigger, count)` calls the trigger once and returns `count` files in start order, each its own artifact. See `writing-tests` for download handling.
 
 ## Scaffold with `e2e init`
 
