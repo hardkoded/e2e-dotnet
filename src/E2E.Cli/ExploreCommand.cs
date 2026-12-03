@@ -149,8 +149,17 @@ internal static partial class ExploreCommand
 
         if (parsed.Config is null && init is not null && interactive)
         {
-            // The invocation as typed, goal and flags included, for the line that tells the user what to run next.
-            var initOutcome = await InitBeforeExploreAsync(given, cwd, init, cancellationToken).ConfigureAwait(false);
+            InitRunOutcome? initOutcome;
+            try
+            {
+                initOutcome = await InitBeforeExploreAsync(given, cwd, init, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+            {
+                await stderr.WriteLineAsync("error: " + Format.Bounded(ex.Message)).ConfigureAwait(false);
+                return 2;
+            }
+
             if (initOutcome is { Ready: false })
             {
                 return initOutcome.ExitCode;
@@ -313,7 +322,6 @@ internal static partial class ExploreCommand
 
     private static int Milliseconds(TimeSpan time) => (int)time.TotalMilliseconds;
 
-    /// <summary>The config the exploration will load, for its target name and secrets. A config that does not load is the run's error to report.</summary>
     /// <summary>
     /// Upstream's <c>initBeforeExplore</c>: in a terminal, when discovery finds no config, runs <c>init</c> with the explore command to continue with.
     /// Returns null when explore goes on at once (a config exists), else init's outcome; explore goes on when it is <c>Ready</c>.
@@ -331,9 +339,11 @@ internal static partial class ExploreCommand
             return null;
         }
 
+        // The invocation as typed, goal and flags included, for the line that tells the user what to run next.
         return await init(root, ["e2e", "explore", .. given], cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>The config the exploration will load, for its target name and secrets. A config that does not load is the run's error to report.</summary>
     private static E2EConfig? TryLoadConfig(ExploreArgs args, string? workingDirectory, out bool failed)
     {
         failed = false;

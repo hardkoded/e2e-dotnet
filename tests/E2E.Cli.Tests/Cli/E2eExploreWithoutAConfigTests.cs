@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Cli.Tests.Helpers;
+using E2E.Reports;
 
 namespace E2E.Cli.Tests.Cli;
 
@@ -26,7 +27,31 @@ public sealed class E2eExploreWithoutAConfigTests : IDisposable
     private static InitRunOutcome Outcome(int exitCode, bool ready) =>
         new(exitCode, InitResult.Scaffolded, false, false, "web", "vercel", true, true, Ready: ready);
 
+    private static FakeExplore Fake() =>
+        new(
+            [],
+            new ExploreOutcome(
+                RunStatus.Passed,
+                0,
+                null,
+                new ReportExplore(
+                    "Explore the app and find bugs",
+                    new ExploreBudgets(4, TimeSpan.FromMinutes(5)),
+                    ReportExploreEnded.Finished,
+                    [],
+                    []
+                )
+            )
+        );
+
     private async Task<(int Code, string Stderr)> InvokeAsync(
+        bool terminal,
+        Func<string, IReadOnlyList<string>, CancellationToken, Task<InitRunOutcome>> init,
+        params string[] args
+    ) => await InvokeAsync(Explore.ExploreAsync, terminal, init, args);
+
+    private async Task<(int Code, string Stderr)> InvokeAsync(
+        Func<ExploreOptions, CancellationToken, Task<ExploreOutcome>> explore,
         bool terminal,
         Func<string, IReadOnlyList<string>, CancellationToken, Task<InitRunOutcome>> init,
         params string[] args
@@ -39,7 +64,7 @@ public sealed class E2eExploreWithoutAConfigTests : IDisposable
             stdout,
             stderr,
             terminal,
-            Explore.ExploreAsync,
+            explore,
             CancellationToken.None,
             _dir,
             init
@@ -83,7 +108,9 @@ public sealed class E2eExploreWithoutAConfigTests : IDisposable
     public async Task Goes_on_to_explore_once_init_is_ready()
     {
         var calls = 0;
-        var (_, stderr) = await InvokeAsync(
+        var fake = Fake();
+        var (code, stderr) = await InvokeAsync(
+            fake.RunAsync,
             true,
             (root, _, _) =>
             {
@@ -94,7 +121,8 @@ public sealed class E2eExploreWithoutAConfigTests : IDisposable
         );
 
         Assert.Equal(1, calls);
-        // The scaffolded config is loaded.
+        Assert.Equal(0, code);
+        Assert.NotNull(fake.Options);
         Assert.DoesNotContain("CONFIG_NOT_FOUND", stderr, StringComparison.Ordinal);
     }
 
@@ -111,6 +139,7 @@ public sealed class E2eExploreWithoutAConfigTests : IDisposable
         var (code, stderr) = await InvokeAsync(false, Init);
         Assert.Contains("CONFIG_NOT_FOUND", stderr, StringComparison.Ordinal);
         Assert.Equal(2, code);
+        Assert.Equal(0, calls);
 
         (_, stderr) = await InvokeAsync(true, Init, "--config", "missing.config.json");
         Assert.Contains("CONFIG_NOT_FOUND", stderr, StringComparison.Ordinal);
