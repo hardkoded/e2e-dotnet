@@ -477,13 +477,13 @@ public sealed class E2ESession : IAsyncDisposable
             WriteDebug(debug, options.DebugOutput);
 
             // Whatever the engine threw outside its contract is an infrastructure ENGINE_FAILURE (upstream's lifecycle, translateEngineError).
-            var translated = ErrorSerializer.TranslateEngineError(cause);
-            if (ReferenceEquals(translated, cause))
+            // An e2e error keeps its own code (the port's runner errors are EngineExceptions too).
+            if (cause is E2EException or OperationCanceledException)
             {
                 throw;
             }
 
-            throw translated;
+            throw ErrorSerializer.TranslateEngineError(cause);
         }
         finally
         {
