@@ -169,6 +169,21 @@ Whether the selection chose this test. A test left out is still reported, as ski
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
+<a id="E2E_Reports_ReportResult_SerialGroupId_"></a>
+<a id="E2E_Reports_ReportResult_SerialGroupId"></a>
+
+### SerialGroupId
+
+
+```csharp
+public string? SerialGroupId { get; init; }
+```
+
+
+The id of the serial group the test is a member of ([Id](/api/E2E.Reports/ReportSerialGroup/#E2E_Reports_ReportSerialGroup_Id)); its attempts live on that group's attempts, and [Attempts](#E2E_Reports_ReportResult_Attempts) is empty. Null for any other test.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 <a id="E2E_Reports_ReportResult_Skip_"></a>
 <a id="E2E_Reports_ReportResult_Skip"></a>
 

@@ -260,7 +260,7 @@ public string TestIdAttribute { get; init; }
 ```
 
 
-The attribute that carries an element's test id: what `GetByTestId` resolves and [TestId](/api/E2E.Engine/SemanticNode/#E2E_Engine_SemanticNode_TestId) reports.
+The attribute that carries an element's test id: what `GetByTestId` resolves and [TestId](/api/E2E.Engine/EngineNode/#E2E_Engine_EngineNode_TestId) reports.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

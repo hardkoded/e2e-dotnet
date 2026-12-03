@@ -53,6 +53,20 @@ A test or an agent step failed.
 
 **Value:** [RunStatus](./)
 
+<a id="E2E_RunStatus_Interrupted"></a>
+
+### Interrupted
+
+
+```csharp
+Interrupted = 3
+```
+
+
+The run was cancelled (upstream's `interrupted`): the tests that had not run ended interrupted, and the exit code is 130.
+
+**Value:** [RunStatus](./)
+
 <a id="E2E_RunStatus_Passed"></a>
 
 ### Passed

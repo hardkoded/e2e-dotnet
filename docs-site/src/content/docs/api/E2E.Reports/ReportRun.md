@@ -225,6 +225,21 @@ public ReportRunner Runner { get; init; }
 
 **Value:** [ReportRunner](/api/E2E.Reports/ReportRunner/)
 
+<a id="E2E_Reports_ReportRun_SerialGroups_"></a>
+<a id="E2E_Reports_ReportRun_SerialGroups"></a>
+
+### SerialGroups
+
+
+```csharp
+public IReadOnlyList<ReportSerialGroup> SerialGroups { get; init; }
+```
+
+
+The serial groups the run ran, with the attempts of their members (upstream's `run.serialGroups`), in report order.
+
+**Value:** [IReadOnlyList&lt;ReportSerialGroup&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
+
 <a id="E2E_Reports_ReportRun_SpecVersion_"></a>
 <a id="E2E_Reports_ReportRun_SpecVersion"></a>
 
