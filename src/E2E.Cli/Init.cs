@@ -91,6 +91,13 @@ internal sealed record InitOptions
     /// <summary>Test seam (.NET-only): the bundled skill, in place of <see cref="Skill.ReadFiles"/>.</summary>
     public Func<IReadOnlyList<SkillFile>>? ReadSkillFiles { get; init; }
 
+    /// <summary>
+    /// The e2e command the caller runs once init has scaffolded, as words, such as <c>["e2e", "explore", "Check the cart"]</c>.
+    /// The closing <c>Next:</c> line ends with it in place of the test command. When no other step stands before it
+    /// (dependencies restored, a model with its key or sign-in, an engine target on the user's app), init says it is starting it and returns <c>Ready</c>.
+    /// </summary>
+    public IReadOnlyList<string>? ContinueWith { get; init; }
+
     /// <summary>Test seam (.NET-only): the platform whose quoting <c>cd</c> uses, in place of this machine's.</summary>
     public bool? Windows { get; init; }
 
@@ -98,7 +105,7 @@ internal sealed record InitOptions
     public bool? Darwin { get; init; }
 }
 
-/// <summary>How init ended, with its exit code and what was chosen (upstream's <c>InitRunOutcome</c> without <c>ready</c>).</summary>
+/// <summary>How init ended, with its exit code and what was chosen (upstream's <c>InitRunOutcome</c>); <c>Ready</c> is whether the caller's <c>ContinueWith</c> command can run now.</summary>
 internal sealed record InitRunOutcome(
     int ExitCode,
     InitResult Result,
@@ -110,7 +117,8 @@ internal sealed record InitRunOutcome(
     bool Mcp,
     string? Example = null,
     bool Install = false,
-    string? Ci = null
+    string? Ci = null,
+    bool Ready = false
 );
 
 /// <summary>
@@ -145,6 +153,9 @@ internal static partial class Init
 
     /// <summary>The exit code <see cref="RestoreAsync"/> reports for a restore it killed after <see cref="RestoreTimeout"/> (the code of <c>timeout</c>).</summary>
     private const int RestoreTimedOut = 124;
+
+    /// <summary>The URL the example explores when <c>APP_URL</c> is unset (.NET-only constant for upstream's repeated literal).</summary>
+    private const string DefaultAppUrl = "http://localhost:3000";
 
     /// <summary>A file the run will write: a project, the config, or a test (upstream's <c>files</c> entries).</summary>
     private sealed record PlannedFile(string Relative, string Content, bool Existing);
@@ -194,7 +205,7 @@ internal static partial class Init
         var installFact = false;
         string? ciFact = null;
         ExampleCopy? exampleCopy = null;
-        InitRunOutcome Done(InitResult result, int exitCode)
+        InitRunOutcome Done(InitResult result, int exitCode, bool ready = false)
         {
             // An example copied before the prompts goes again when the run ends without writing its own files.
             if (result is not (InitResult.Scaffolded or InitResult.InstallFailed))
@@ -213,7 +224,8 @@ internal static partial class Init
                 mcpFact,
                 exampleFact,
                 installFact,
-                ciFact
+                ciFact,
+                ready
             );
         }
 
@@ -927,8 +939,67 @@ internal static partial class Init
             before.Add("e2e login " + subscription);
         }
 
+        if (options.ContinueWith is not null)
+        {
+            var windows = options.Windows ?? OperatingSystem.IsWindows();
+            var command = string.Join(" ", options.ContinueWith.Select(word => ShellArgument(word, windows)));
+            // .NET-only: the restore is a step the user can skip, so a declined one stands before the command.
+            var steps = new List<string>(before);
+            if (!restore.Value)
+            {
+                steps.Insert(options.Directory is null ? 0 : 1, "dotnet restore");
+            }
+
+            steps.AddRange(existingConfig ? [] : ContinueSteps(engines, model));
+            if (steps.Count == 0)
+            {
+                var target =
+                    app is not null ? " on " + app.App.Url
+                    : scaffold.NeedsAppUrl && !existingConfig
+                        ? $" on {Environment.GetEnvironmentVariable("APP_URL") ?? DefaultAppUrl} (set APP_URL for another URL)"
+                    : "";
+                log.Outro($"Starting {command}{target}");
+                return Done(InitResult.Scaffolded, 0, ready: true);
+            }
+
+            var appUrl =
+                scaffold.NeedsAppUrl && !existingConfig && Environment.GetEnvironmentVariable("APP_URL") is null
+                    ? $"APP_URL={DefaultAppUrl} "
+                    : "";
+            log.Outro("Next: " + string.Join(", then ", [.. steps, appUrl + command]));
+            return Done(InitResult.Scaffolded, 0);
+        }
+
         log.Outro("Next: " + string.Join(", then ", [.. before, framework.TestCommand]));
         return Done(InitResult.Scaffolded, 0);
+    }
+
+    /// <summary>
+    /// What a new config still needs before an agent command such as <c>e2e explore</c> can run on it (upstream's
+    /// <c>continueSteps</c>): a model, the gateway's key in the environment, and an engine target pointed at the user's app
+    /// rather than a placeholder.
+    /// </summary>
+    private static List<string> ContinueSteps(IReadOnlyList<string> engines, ScaffoldModel? model)
+    {
+        var keys = model is null ? [] : Gateways.GetGatewayPreset(model.Gateway).Keys ?? [];
+        List<string> steps = [];
+        if (model is null)
+        {
+            steps.Add($"add a model to agents in {E2EConfig.FileName}");
+        }
+
+        if (keys.Count > 0 && !keys.Any(key => Environment.GetEnvironmentVariable(key) is not null))
+        {
+            steps.Add("set " + keys[0]);
+        }
+
+        if (engines.Count == 0)
+        {
+            steps.Add($"add an engine target to {E2EConfig.FileName}");
+        }
+
+        steps.AddRange(engines.Select(id => Engines.GetEnginePreset(id).PointAtApp).OfType<string>());
+        return steps;
     }
 
     /// <summary>The line init prints for a detected app (upstream's <c>describeApp</c>): the framework, the command the target runs, and its URL.</summary>

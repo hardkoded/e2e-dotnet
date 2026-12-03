@@ -21,6 +21,7 @@ internal sealed record EngineExample(string Namespace, string BaseClass, string 
 /// <param name="Example">The example test for a test framework.</param>
 /// <param name="AiExample">The commented agent example that follows <paramref name="Example"/>, indented as a class member.</param>
 /// <param name="NeedsAppUrl">Whether the engine drives a URL.</param>
+/// <param name="PointAtApp">The step that swaps the target's placeholder for the user's app, when the engine has one.</param>
 /// <param name="Platform">The platform the target drives, which is also its name in the config, for the CI job that runs it.</param>
 /// <param name="Host">The only host OS the engine runs on, as <c>darwin</c>; any host when null.</param>
 internal sealed record EnginePreset(
@@ -32,6 +33,7 @@ internal sealed record EnginePreset(
     Func<FrameworkPreset, EngineExample> Example,
     Func<FrameworkPreset, string> AiExample,
     bool NeedsAppUrl,
+    string? PointAtApp,
     string Platform,
     string? Host = null
 );
@@ -85,6 +87,7 @@ internal static class Engines
                             // }
                         """,
                 true,
+                null,
                 "web"
             ),
             new EnginePreset(
@@ -136,6 +139,7 @@ internal static class Engines
                                 // }
                             """,
                 false,
+                "point the mobile target in e2e.config.json at your app",
                 ios ? "ios" : "android"
             ),
             new EnginePreset(
@@ -176,6 +180,7 @@ internal static class Engines
                             // }
                         """,
                 false,
+                "point the macos target in e2e.config.json at your app",
                 "macos",
                 "darwin"
             ),
