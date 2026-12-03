@@ -267,7 +267,10 @@ internal static class Runner
         var errors = new List<Exception>();
         var prepared = new PreparedEngines();
         // Cancelled once the failure limit is reached (upstream's interrupt signal): no attempt opens after it, for a hook or a worker fixture's teardown.
-        using var interrupt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, options.InterruptSignal);
+        using var interrupt = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken,
+            options.InterruptSignal
+        );
         // What the attempts run under: the caller's cancel, or the run's interrupt signal (not the failure limit, which lets the attempt in hand finish).
         using var stopped = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, options.InterruptSignal);
         var signal = stopped.Token;
@@ -371,63 +374,62 @@ internal static class Runner
                 Exception? hookSkip = null;
                 try
                 {
-                for (var attempt = 1; attempt <= (test.Retries ?? config.Retries) + 1; attempt++)
-                {
-                    var fixture = new InMemoryFixture(config, options, options.Tests.File, prepared, test);
-                    IReadOnlyList<Exception> cleanup;
-                    // A scope's beforeAll runs once per instance of it: before the first test that sits in it, and again for a test that follows a failure.
-                    var hookFailure = await realms
-                        .EnterScopesAsync(test.Scopes, signal)
-                        .ConfigureAwait(false);
-                    if (hookFailure is not null)
+                    for (var attempt = 1; attempt <= (test.Retries ?? config.Retries) + 1; attempt++)
                     {
-                        // The failure is a run error of its scope; the tests in the scope are left out with it, and no attempt ran (upstream's `hook-failed` skip).
-                        hookSkip = hookFailure;
-                        break;
-                    }
+                        var fixture = new InMemoryFixture(config, options, options.Tests.File, prepared, test);
+                        IReadOnlyList<Exception> cleanup;
+                        // A scope's beforeAll runs once per instance of it: before the first test that sits in it, and again for a test that follows a failure.
+                        var hookFailure = await realms.EnterScopesAsync(test.Scopes, signal).ConfigureAwait(false);
+                        if (hookFailure is not null)
+                        {
+                            // The failure is a run error of its scope; the tests in the scope are left out with it, and no attempt ran (upstream's `hook-failed` skip).
+                            hookSkip = hookFailure;
+                            break;
+                        }
 
-                    (report, error, cleanup) = await fixture
-                        .RunAsync(test, attempt, workers, workerTarget, signal)
-                        .ConfigureAwait(false);
+                        (report, error, cleanup) = await fixture
+                            .RunAsync(test, attempt, workers, workerTarget, signal)
+                            .ConfigureAwait(false);
 
-                    // A session's report holds its own attempt only; the test's result holds them all, as upstream's does.
-                    attempts.AddRange(report?.Run.Results.SelectMany(result => result.Attempts) ?? []);
+                        // A session's report holds its own attempt only; the test's result holds them all, as upstream's does.
+                        attempts.AddRange(report?.Run.Results.SelectMany(result => result.Attempts) ?? []);
 
-                    // A body that returned while the session failed (a soft failure, a teardown) still failed the attempt.
-                    if (
-                        error is null
-                        && report?.Run.Results.SelectMany(result => result.Attempts).LastOrDefault()
-                            is {
-                                Status: not (E2E.Reports.AttemptStatus.Passed or E2E.Reports.AttemptStatus.Skipped),
-                                Error: { } sessionError
-                            }
-                    )
-                    {
-                        error = new TestException(sessionError.Code, sessionError.Message);
-                    }
-
-                    // A failed test discards the suite instance: its afterAll runs now, and the next test enters a fresh one.
-                    exitCodes.AddRange(
-                        FailureCodes(
+                        // A body that returned while the session failed (a soft failure, a teardown) still failed the attempt.
+                        if (
                             error is null
-                                ? await realms.LeaveFinishedAsync(following).ConfigureAwait(false)
-                                : await realms.LeaveAsync().ConfigureAwait(false),
-                            config
+                            && report?.Run.Results.SelectMany(result => result.Attempts).LastOrDefault()
+                                is {
+                                    Status: not (E2E.Reports.AttemptStatus.Passed or E2E.Reports.AttemptStatus.Skipped),
+                                    Error: { } sessionError
+                                }
                         )
-                    );
+                        {
+                            error = new TestException(sessionError.Code, sessionError.Message);
+                        }
 
-                    exitCodes.AddRange(
-                        cleanup.Select(failure =>
-                            ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category)
-                        )
-                    );
-                    if (error is null)
-                    {
-                        break;
+                        // A failed test discards the suite instance: its afterAll runs now, and the next test enters a fresh one.
+                        exitCodes.AddRange(
+                            FailureCodes(
+                                error is null
+                                    ? await realms.LeaveFinishedAsync(following).ConfigureAwait(false)
+                                    : await realms.LeaveAsync().ConfigureAwait(false),
+                                config
+                            )
+                        );
+
+                        exitCodes.AddRange(
+                            cleanup.Select(failure =>
+                                ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category)
+                            )
+                        );
+                        if (error is null)
+                        {
+                            break;
+                        }
                     }
                 }
-                }
-                catch (OperationCanceledException) when (options.InterruptSignal.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+                catch (OperationCanceledException)
+                    when (options.InterruptSignal.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
                 {
                     // The interrupt cut the attempt short (a service had not started, a hook was waiting): the test ends interrupted, and the run finishes after its teardown.
                     interrupted = true;
@@ -524,7 +526,8 @@ internal static class Runner
             await RunApps
                 .StopAsync(
                     config,
-                    failure => exitCodes.Add(ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category)),
+                    failure =>
+                        exitCodes.Add(ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category)),
                     options.ForceSignal
                 )
                 .ConfigureAwait(false);

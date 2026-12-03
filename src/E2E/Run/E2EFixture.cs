@@ -305,7 +305,9 @@ public abstract class E2EFixture
         // A test a host runs (open_session {test}) takes the services the host holds, as upstream's test runs with the host's; it starts none of its own.
         var services = SessionHandover.HostConfig is { } host
             ? RunApps.ServicesOf(host)
-            : await RunApps.StartServicesAsync(Config, null, cancellationToken, null, ForceSignal).ConfigureAwait(false);
+            : await RunApps
+                .StartServicesAsync(Config, null, cancellationToken, null, ForceSignal)
+                .ConfigureAwait(false);
         if (
             SessionHandover.HostTarget is null
             && declared.App.Command is not null
