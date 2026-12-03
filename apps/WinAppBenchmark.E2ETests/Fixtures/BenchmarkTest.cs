@@ -68,7 +68,7 @@ public abstract class BenchmarkTest : WinAppTest
     }
 
     /// <summary>The node with this test id in a fresh observation, for the window session calls that take a node.</summary>
-    protected async Task<EngineNode> NodeAsync(string testId)
+    protected async Task<SemanticNode> NodeAsync(string testId)
     {
         // A screen that just changed shows its new controls a moment later.
         for (var attempt = 0; attempt < 20; attempt++)
@@ -86,6 +86,6 @@ public abstract class BenchmarkTest : WinAppTest
         throw new AssertionException($"no node with test id {testId} on the screen");
     }
 
-    private static IEnumerable<EngineNode> Flatten(IEnumerable<EngineNode> nodes) =>
+    private static IEnumerable<SemanticNode> Flatten(IEnumerable<SemanticNode> nodes) =>
         nodes.SelectMany(node => new[] { node }.Concat(Flatten(node.Children ?? [])));
 }

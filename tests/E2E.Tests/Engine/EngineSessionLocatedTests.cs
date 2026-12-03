@@ -16,11 +16,11 @@ public sealed class EngineSessionLocatedTests
 {
     private static readonly LocatorExpression Query = new() { Role = "button" };
 
-    private static EngineNode Node(string id, string name) =>
-        new EngineNode(new NodeRef(id, ""), Role: "button", Name: name);
+    private static SemanticNode Node(string id, string name) =>
+        new SemanticNode(new NodeRef(id, ""), Role: "button", Name: name);
 
     private static async Task<IEngineSession> SessionAsync(
-        Func<IReadOnlyList<EngineNode>> locate,
+        Func<IReadOnlyList<SemanticNode>> locate,
         List<string>? performed = null
     ) =>
         EngineSession.Create(
@@ -54,7 +54,7 @@ public sealed class EngineSessionLocatedTests
     [Fact]
     public async Task Reads_back_every_node_of_a_locate_with_more_matches_than_the_located_bound()
     {
-        IReadOnlyList<EngineNode> nodes = Enumerable.Range(0, 2100).Select(i => Node($"a{i}", $"Row {i}")).ToArray();
+        IReadOnlyList<SemanticNode> nodes = Enumerable.Range(0, 2100).Select(i => Node($"a{i}", $"Row {i}")).ToArray();
         var session = (EngineSession)await SessionAsync(() => nodes);
         var located = await session.LocateAsync(Query, TimeSpan.FromSeconds(1), OperationContext.Test, default);
         Assert.Equal(2100, located.Count);

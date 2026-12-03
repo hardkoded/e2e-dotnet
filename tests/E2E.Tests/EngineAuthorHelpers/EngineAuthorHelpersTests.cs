@@ -27,8 +27,8 @@ public sealed class EngineAuthorHelpersTests
     {
         var tree = new[]
         {
-            new EngineNode(new NodeRef("save", ""), Role: "button", Name: "Save"),
-            new EngineNode(new NodeRef("cancel", ""), Role: "button", Name: "Cancel"),
+            new SemanticNode(new NodeRef("save", ""), Role: "button", Name: "Save"),
+            new SemanticNode(new NodeRef("cancel", ""), Role: "button", Name: "Cancel"),
         };
 
         var matches = ExpressionResolution.ResolveExpression(
@@ -42,7 +42,7 @@ public sealed class EngineAuthorHelpersTests
     [Fact]
     public void Answers_a_selector_only_through_the_selector_it_is_given()
     {
-        var tree = new[] { new EngineNode(new NodeRef("a", ""), Role: "button", Name: "A") };
+        var tree = new[] { new SemanticNode(new NodeRef("a", ""), Role: "button", Name: "A") };
         var selector = new LocatorExpression { Kind = "selector", Selector = ".primary" };
 
         Assert.Throws<EngineException>(() => ExpressionResolution.ResolveExpression(selector, tree));

@@ -28,15 +28,15 @@ public sealed class RelocationByTestIdShapeTests
     private static void AssertNotFound(RelocationResult result) =>
         Assert.Equal(new RelocationResult.Failed(RelocationFailure.TargetNotFound), result);
 
-    private static RelocationResult Relocated(RecordedTarget descriptor, params EngineNode[] nodes) =>
+    private static RelocationResult Relocated(RecordedTarget descriptor, params SemanticNode[] nodes) =>
         Relocate.RelocateDescriptor(descriptor, Screen(nodes), Redactor.None);
 
     /// <summary>A named row holding one node: the container key (<c>within</c>) is its label.</summary>
-    private static EngineNode Row(string id, string label, EngineNode node) =>
-        new EngineNode(
+    private static SemanticNode Row(string id, string label, SemanticNode node) =>
+        new SemanticNode(
             new NodeRef(id, ""),
             Role: "row",
-            Children: [new EngineNode(new NodeRef(id + "-label", ""), Text: label), node]
+            Children: [new SemanticNode(new NodeRef(id + "-label", ""), Text: label), node]
         );
 
     [Fact]

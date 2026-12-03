@@ -84,7 +84,7 @@ public sealed class LocatorEngineReadRetryContractTests
     public async Task Polls_zero_matches_until_the_node_appears_then_reads_it()
     {
         var observations = 0;
-        var node = new EngineNode(new NodeRef("node-1", ""), Role: "status", Name: "Total", Text: "42");
+        var node = new SemanticNode(new NodeRef("node-1", ""), Role: "status", Name: "Total", Text: "42");
         var screen = ScreenOver(
             () => new Observation { Route = "/", Roots = observations >= 3 ? [node] : [] },
             () => observations++,
@@ -100,7 +100,7 @@ public sealed class LocatorEngineReadRetryContractTests
     {
         var clock = new SteppingTime();
         var budgets = new List<TimeSpan>();
-        var node = new EngineNode(new NodeRef("node-1", ""), Role: "status", Name: "Total");
+        var node = new SemanticNode(new NodeRef("node-1", ""), Role: "status", Name: "Total");
         var screen = new Screen(
             _ => Task.FromResult(new Observation { Route = "/", Roots = [] }),
             (_, _, _) => Task.CompletedTask,
@@ -112,7 +112,7 @@ public sealed class LocatorEngineReadRetryContractTests
             locate: (_, budget, _) =>
             {
                 budgets.Add(budget);
-                return Task.FromResult<IReadOnlyList<EngineNode>>(budgets.Count == 5 ? [node] : []);
+                return Task.FromResult<IReadOnlyList<SemanticNode>>(budgets.Count == 5 ? [node] : []);
             }
         );
 

@@ -683,7 +683,7 @@ public sealed class Trace1EntryTests
     [Fact]
     public void Records_a_long_node_text_bounded_to_the_descriptor_budget_so_the_reader_accepts_it()
     {
-        var node = new EngineNode(new NodeRef("n1", ""), Role: "button", Name: "Save", Text: new string('x', 350));
+        var node = new SemanticNode(new NodeRef("n1", ""), Role: "button", Name: "Save", Text: new string('x', 350));
         var target = Recorder.DescribeTarget(node, Redactor.None);
         var entry = Entry(
             new RecordedAction
@@ -707,7 +707,7 @@ public sealed class Trace1EntryTests
     [Fact]
     public void Bounds_a_nameless_nodes_label_and_an_anchor_text_and_keeps_the_input_purpose()
     {
-        var nameless = new EngineNode(
+        var nameless = new SemanticNode(
             new NodeRef("n2", ""),
             Role: "textbox",
             Text: new string('y', 350),
@@ -728,9 +728,9 @@ public sealed class Trace1EntryTests
         Assert.Equal("password", target.InputPurpose);
         Assert.NotNull(TraceRead.ReadTraceEntry(entry));
 
-        var nodes = new Dictionary<string, EngineNode>
+        var nodes = new Dictionary<string, SemanticNode>
         {
-            ["n3"] = new EngineNode(new NodeRef("n3", ""), Role: "status", Text: new string('z', 350)),
+            ["n3"] = new SemanticNode(new NodeRef("n3", ""), Role: "status", Text: new string('z', 350)),
         };
         var anchors = Anchors.Project(nodes, text => text, text => text);
         var status = new CacheEntry

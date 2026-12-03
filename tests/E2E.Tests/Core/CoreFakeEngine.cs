@@ -16,7 +16,7 @@ namespace E2E.Tests.Core;
 internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEngine
 {
     private readonly List<EngineState> _restored = [];
-    private readonly List<(EngineNode Node, LocatorAction Action)> _performed = [];
+    private readonly List<(SemanticNode Node, LocatorAction Action)> _performed = [];
     private readonly bool _fills;
     private readonly Dictionary<string, string> _filled = [];
     private int _starts;
@@ -28,7 +28,7 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
     private readonly List<(string Method, TimeSpan? Timeout, bool AbortedAtCall, string? Url)> _operations = [];
 
     public CoreFakeEngine(
-        IReadOnlyList<EngineNode>? scene = null,
+        IReadOnlyList<SemanticNode>? scene = null,
         bool state = false,
         bool device = false,
         bool links = false,
@@ -41,7 +41,7 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
         Platform = platform;
         _fills = fills;
         VideoLinks = videoLinks ?? [];
-        Scene = scene ?? [new EngineNode(new NodeRef("submit", ""), Role: "button", Name: "Submit")];
+        Scene = scene ?? [new SemanticNode(new NodeRef("submit", ""), Role: "button", Name: "Submit")];
         Capabilities =
             EngineCapabilities.Observation
             | EngineCapabilities.Actions
@@ -170,10 +170,10 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
     /// <summary>Throws when a session captures its state.</summary>
     public Func<Exception?>? OnCapture { get; init; }
 
-    public IReadOnlyList<EngineNode> Scene { get; }
+    public IReadOnlyList<SemanticNode> Scene { get; }
 
     // With <c>fills</c>, a field shows what was filled into it, as upstream's scripted scene does.
-    private IReadOnlyList<EngineNode> Observed()
+    private IReadOnlyList<SemanticNode> Observed()
     {
         lock (_performed)
         {
@@ -186,7 +186,7 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
             [
                 .. Scene.Select(node =>
                     _filled.TryGetValue(node.Ref.Id, out var value)
-                        ? new EngineNode(
+                        ? new SemanticNode(
                             new NodeRef(node.Ref.Id, ""),
                             Role: node.Role,
                             Name: node.Name,
@@ -205,7 +205,7 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
 
     public IReadOnlyList<EngineState> RestoredStates => _restored;
 
-    public IReadOnlyList<(EngineNode Node, LocatorAction Action)> Performed => _performed;
+    public IReadOnlyList<(SemanticNode Node, LocatorAction Action)> Performed => _performed;
 
     public string Name => "fake";
 
@@ -289,7 +289,7 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
             return Task.CompletedTask;
         }
 
-        public async Task<IReadOnlyList<EngineNode>> LocateAsync(
+        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
             LocatorExpression expression,
             TimeSpan timeout,
             CancellationToken cancellationToken
@@ -332,7 +332,7 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
             return ObserveAsync(cancellationToken);
         }
 
-        public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken)
+        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)
         {
             lock (owner._performed)
             {

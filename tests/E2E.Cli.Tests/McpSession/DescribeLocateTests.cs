@@ -12,20 +12,20 @@ namespace E2E.Cli.Tests.McpSession;
 /// <summary><c>locate</c> tells the agent which outcome a test using the locator would have, and shows no secret.</summary>
 public sealed class DescribeLocateTests
 {
-    private static EngineNode Node(
+    private static SemanticNode Node(
         string role,
         string name,
         string? value = null,
         string? text = null,
-        EngineNodeStates? states = null
+        SemanticNodeStates? states = null
     ) =>
-        new EngineNode(
+        new SemanticNode(
             new NodeRef("l1", ""),
             Role: role,
             Name: name,
             Value: value,
             Text: text,
-            States: states ?? new EngineNodeStates()
+            States: states ?? new SemanticNodeStates()
         );
 
     [Fact]
@@ -44,7 +44,7 @@ public sealed class DescribeLocateTests
         var ambiguous = SessionCatalog.DescribeLocate(
             query,
             12,
-            [Node("button", "Save", states: new EngineNodeStates(Disabled: true))],
+            [Node("button", "Save", states: new SemanticNodeStates(Disabled: true))],
             Redactor.None
         );
         Assert.Contains("12 nodes match", ambiguous, StringComparison.Ordinal);
@@ -145,7 +145,7 @@ public sealed class DescribeLocateTests
         var text = SessionCatalog.DescribeLocate(
             query,
             1,
-            [Node("textbox", "Password", value: "hunter2", states: new EngineNodeStates(Secure: true))],
+            [Node("textbox", "Password", value: "hunter2", states: new SemanticNodeStates(Secure: true))],
             Redactor.None
         );
         Assert.DoesNotContain("hunter2", text, StringComparison.Ordinal);

@@ -957,10 +957,10 @@ public sealed class CdpSessionRecoveryTests
         return value;
     }
 
-    private static EngineNode Find(Observation observation, Func<EngineNode, bool> predicate) =>
+    private static SemanticNode Find(Observation observation, Func<SemanticNode, bool> predicate) =>
         Flatten(observation.Roots).First(predicate);
 
-    private static IEnumerable<EngineNode> Flatten(IEnumerable<EngineNode> nodes)
+    private static IEnumerable<SemanticNode> Flatten(IEnumerable<SemanticNode> nodes)
     {
         foreach (var node in nodes)
         {

@@ -167,7 +167,7 @@ public sealed class LineTextTests
     /// Every node of one observation of <paramref name="body"/> that paints, in document order. The port also lists
     /// hidden and zero-size nodes, flagged as such; upstream's tree leaves them out.
     /// </summary>
-    private static async Task<List<EngineNode>> ObserveAsync(string body)
+    private static async Task<List<SemanticNode>> ObserveAsync(string body)
     {
         using var site = await TinySite.StartAsync($"<!DOCTYPE html><html><body>{body}</body></html>");
         await using var engine = await WebSemanticsTests.OpenAsync(site.Url, new WebEngineOptions { Headless = true });
@@ -178,7 +178,7 @@ public sealed class LineTextTests
     }
 
     /// <summary>The nodes as <c>role "name" text</c>, the parts a model reads.</summary>
-    private static List<string> Lines(IEnumerable<EngineNode> nodes) =>
+    private static List<string> Lines(IEnumerable<SemanticNode> nodes) =>
         nodes
             .Select(node =>
                 string.Join(

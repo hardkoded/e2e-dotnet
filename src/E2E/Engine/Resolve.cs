@@ -11,7 +11,7 @@ public sealed record ResolveExpressionOptions
     /// Answers a <c>selector</c> expression: the nodes the platform-native selector addresses among the candidates, in document
     /// order. Without it a selector is <c>UNSUPPORTED_CAPABILITY</c>, since a semantic tree has no selector language of its own.
     /// </summary>
-    public Func<string, IReadOnlyList<EngineNode>, IReadOnlyList<EngineNode>>? Selector { get; init; }
+    public Func<string, IReadOnlyList<SemanticNode>, IReadOnlyList<SemanticNode>>? Selector { get; init; }
 }
 
 /// <summary>
@@ -27,9 +27,9 @@ public static class ExpressionResolution
     /// (an observation root's children, or the root itself); every node under them is a candidate.
     /// <c>frame</c> is <c>FRAME_NOT_FOUND</c>: a semantic tree has no nested documents.
     /// </summary>
-    public static IReadOnlyList<EngineNode> ResolveExpression(
+    public static IReadOnlyList<SemanticNode> ResolveExpression(
         LocatorExpression expression,
-        IReadOnlyList<EngineNode> nodes,
+        IReadOnlyList<SemanticNode> nodes,
         ResolveExpressionOptions? options = null
     )
     {
@@ -43,7 +43,7 @@ public static class ExpressionResolution
     /// all whitespace). So a value named by the label beside it (a <c>5</c> named <c>Words</c>) is found by <c>5</c>, and an icon button by
     /// its name. Upstream's <c>shownText</c> (<c>engine/resolve.ts</c>).
     /// </summary>
-    public static string? ShownText(EngineNode node)
+    public static string? ShownText(SemanticNode node)
     {
         ArgumentNullException.ThrowIfNull(node);
         return node.Text is not null && node.Text.Any(static c => !char.IsWhiteSpace(c)) ? node.Text : node.Name;

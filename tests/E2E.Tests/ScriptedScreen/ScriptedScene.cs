@@ -87,8 +87,8 @@ internal sealed class ScriptedScene : IDisposable
         }
     }
 
-    private static EngineNode ToSemantic(ScriptedNode node) =>
-        new EngineNode(
+    private static SemanticNode ToSemantic(ScriptedNode node) =>
+        new SemanticNode(
             new NodeRef(node.Id, ""),
             Role: node.Role,
             Name: node.Name,
@@ -97,7 +97,7 @@ internal sealed class ScriptedScene : IDisposable
             TestId: node.TestId,
             InputPurpose: node.InputPurpose,
             Level: node.Level,
-            States: new EngineNodeStates(
+            States: new SemanticNodeStates(
                 Checked: node.Checked ? true : null,
                 Disabled: node.Disabled,
                 Expanded: node.Expanded,

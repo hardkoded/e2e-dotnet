@@ -743,7 +743,7 @@ internal sealed class StepTraceSession
     }
 
     // Anchors as the recording records them: every field has secrets redacted.
-    private List<AnchorNode> Project(IReadOnlyDictionary<string, EngineNode> nodes)
+    private List<AnchorNode> Project(IReadOnlyDictionary<string, SemanticNode> nodes)
     {
         var redactor = _host.Redact;
         return Anchors.Project(nodes, redactor.Redact, redactor.Redact);

@@ -17,13 +17,13 @@ public sealed class ContainerKeysTests
 {
     private static int _next;
 
-    private static EngineNode Node(
+    private static SemanticNode Node(
         string role,
         string? name = null,
         string? text = null,
-        params EngineNode[] children
+        params SemanticNode[] children
     ) =>
-        new EngineNode(
+        new SemanticNode(
             new NodeRef("n" + Interlocked.Increment(ref _next), ""),
             Role: role,
             Name: name,
@@ -31,15 +31,15 @@ public sealed class ContainerKeysTests
             Children: children
         );
 
-    private static PreparedObservation Screen(params EngineNode[] roots) =>
+    private static PreparedObservation Screen(params SemanticNode[] roots) =>
         global::E2E.Tests.TraceReplay.TestHost.Prepare(
             new Observation { Route = "/", Roots = [.. (roots).Select(n => n)] },
             Redactor.None
         );
 
-    private static string? KeyOf(EngineNode root, EngineNode node) => KeyOfEngine(root, node.Ref.Id);
+    private static string? KeyOf(SemanticNode root, SemanticNode node) => KeyOfEngine(root, node.Ref.Id);
 
-    private static string? KeyOfEngine(EngineNode root, string reference) =>
+    private static string? KeyOfEngine(SemanticNode root, string reference) =>
         AgentActions.ContainerKey(
             LocatorResolver.Walk([root]).Single(candidate => candidate.Ref.Id == reference),
             AgentActions.ParentsOf([root]),
@@ -47,7 +47,7 @@ public sealed class ContainerKeysTests
         );
 
     /// <summary>A two-row table: identical "Delete" buttons told apart only by their row.</summary>
-    private static (EngineNode Table, EngineNode Cell1, EngineNode Delete1, EngineNode Delete2) Table()
+    private static (SemanticNode Table, SemanticNode Cell1, SemanticNode Delete1, SemanticNode Delete2) Table()
     {
         var cell1 = Node("cell", text: "Budget draft");
         var delete1 = Node("button", "Delete");
@@ -99,9 +99,9 @@ public sealed class ContainerKeysTests
     public void Keys_an_icon_button_by_its_rows_own_label_when_the_row_has_no_other_text_and_finds_it_after_the_rows_reorder()
     {
         // <li>Alpha <button><svg/></button></li>: the list item is named from its content, the button by nothing.
-        static (EngineNode List, EngineNode Alpha) List(params string[] order)
+        static (SemanticNode List, SemanticNode Alpha) List(params string[] order)
         {
-            EngineNode? alpha = null;
+            SemanticNode? alpha = null;
             var items = order
                 .Select(label =>
                 {
@@ -142,15 +142,15 @@ public sealed class ContainerKeysTests
     public void Does_not_key_a_row_of_a_windowed_list_by_whichever_twin_row_is_rendered_first()
     {
         // An Android FlatList: an unnamed group of group rows, the rendered window moving with the scroll.
-        static (EngineNode List, Dictionary<int, (EngineNode Row, EngineNode Text)> Rows) List(int first)
+        static (SemanticNode List, Dictionary<int, (SemanticNode Row, SemanticNode Text)> Rows) List(int first)
         {
-            var rows = new Dictionary<int, (EngineNode, EngineNode)>();
+            var rows = new Dictionary<int, (SemanticNode, SemanticNode)>();
             for (var n = first; n < first + 14; n++)
             {
                 var label = "Row " + n.ToString("D4", System.Globalization.CultureInfo.InvariantCulture);
                 var text = Node("text", text: label);
                 rows[n] = (
-                    new EngineNode(
+                    new SemanticNode(
                         new NodeRef("row-" + n, ""),
                         Role: "group",
                         Name: label,

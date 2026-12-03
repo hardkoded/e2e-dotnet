@@ -11,14 +11,14 @@ public sealed class ToHaveRoleTests
     private static readonly TimeSpan Soon = TimeSpan.FromMilliseconds(100);
 
     private static readonly Screen Screen = ScreenFixture.Create(
-        new EngineNode(
+        new SemanticNode(
             new NodeRef("node-1", ""),
             TestId: "secret",
             Role: "textbox",
             Name: "Password",
-            States: new EngineNodeStates(Secure: true)
+            States: new SemanticNodeStates(Secure: true)
         ),
-        new EngineNode(
+        new SemanticNode(
             new NodeRef("node-2", ""),
             TestId: "heading",
             Role: "heading",
@@ -26,20 +26,20 @@ public sealed class ToHaveRoleTests
             Text: "Title",
             Level: 1
         ),
-        new EngineNode(
+        new SemanticNode(
             new NodeRef("node-3", ""),
             TestId: "switch",
             Role: "switch",
             Name: "Wi-Fi",
-            States: new EngineNodeStates(Checked: true)
+            States: new SemanticNodeStates(Checked: true)
         ),
-        new EngineNode(new NodeRef("node-4", ""), TestId: "logo", Role: "image", Name: "Logo"),
-        new EngineNode(new NodeRef("node-5", ""), TestId: "unroled", Text: "Plain"),
+        new SemanticNode(new NodeRef("node-4", ""), TestId: "logo", Role: "image", Name: "Logo"),
+        new SemanticNode(new NodeRef("node-5", ""), TestId: "unroled", Text: "Plain"),
         // A role outside the getByRole vocabulary, as a device engine reports some verbatim.
-        new EngineNode(new NodeRef("node-6", ""), TestId: "verbatim", Role: "text", Text: "Hi"),
-        new EngineNode(new NodeRef("node-7", ""), TestId: "twin", Role: "button", Name: "One"),
-        new EngineNode(new NodeRef("node-8", ""), TestId: "twin", Role: "button", Name: "Two"),
-        new EngineNode(new NodeRef("node-9", ""), TestId: "heading-text", Role: "heading", Text: "Title")
+        new SemanticNode(new NodeRef("node-6", ""), TestId: "verbatim", Role: "text", Text: "Hi"),
+        new SemanticNode(new NodeRef("node-7", ""), TestId: "twin", Role: "button", Name: "One"),
+        new SemanticNode(new NodeRef("node-8", ""), TestId: "twin", Role: "button", Name: "Two"),
+        new SemanticNode(new NodeRef("node-9", ""), TestId: "heading-text", Role: "heading", Text: "Title")
     );
 
     private static Locator At(string testId) => Screen.GetByTestId(testId);

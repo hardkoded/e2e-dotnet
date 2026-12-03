@@ -13,7 +13,7 @@ namespace E2E.Tests.LocatorWaitFor;
 /// </summary>
 public sealed class ASlowLastReadTests
 {
-    private static readonly EngineNode Banner = new EngineNode(
+    private static readonly SemanticNode Banner = new SemanticNode(
         new NodeRef("banner", ""),
         Role: "alert",
         Name: "Saved",

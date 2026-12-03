@@ -22,14 +22,14 @@ internal sealed record TestLineFills(
 internal sealed class TestLineOptions
 {
     /// <summary>The newest observation's tree: the screen the agent's node ids name. Null when nothing was observed yet.</summary>
-    public required Func<IReadOnlyList<EngineNode>?> Newest { get; init; }
+    public required Func<IReadOnlyList<SemanticNode>?> Newest { get; init; }
 
     /// <summary>
     /// Starts the resolving of the locators tried for one action, which share one look at the live screen when the engine does not
     /// locate. The function it returns lists every node a locator matches; tests count the tries through it.
     /// </summary>
     public required Func<
-        Func<LocatorExpression, CancellationToken, Task<IReadOnlyList<EngineNode>>>
+        Func<LocatorExpression, CancellationToken, Task<IReadOnlyList<SemanticNode>>>
     > Resolve { get; init; }
 
     /// <summary>The attempt's secret ledger, for what a node says before it goes into a line.</summary>
@@ -278,7 +278,7 @@ internal sealed class SessionTestLines(TestLineOptions options)
     /// and test id. Upstream's <c>nodeQueries</c>; its tree carries no test id, so it reads the id off the live node, where the
     /// port's tree has it.
     /// </summary>
-    internal static IReadOnlyList<LocateArgs> NodeQueries(EngineNode node, Func<string, string> redact)
+    internal static IReadOnlyList<LocateArgs> NodeQueries(SemanticNode node, Func<string, string> redact)
     {
         ArgumentNullException.ThrowIfNull(node);
         ArgumentNullException.ThrowIfNull(redact);
@@ -574,7 +574,7 @@ internal sealed class SessionTestLines(TestLineOptions options)
 
         var resolve = _options.Resolve();
         var tries = MaxTries;
-        async Task<Probe?> Attempt(LocatorExpression expression, IReadOnlyList<EngineNode>? within = null)
+        async Task<Probe?> Attempt(LocatorExpression expression, IReadOnlyList<SemanticNode>? within = null)
         {
             if (tries <= 0)
             {
@@ -702,10 +702,10 @@ internal sealed class SessionTestLines(TestLineOptions options)
     /// inner text element sits inside the button it names, and the place is not certain.
     /// </summary>
     private async Task<Probe> ProbeOf(
-        Func<LocatorExpression, CancellationToken, Task<IReadOnlyList<EngineNode>>> resolve,
+        Func<LocatorExpression, CancellationToken, Task<IReadOnlyList<SemanticNode>>> resolve,
         LocatorExpression expression,
         ListedNode listed,
-        IReadOnlyList<EngineNode> within,
+        IReadOnlyList<SemanticNode> within,
         CancellationToken token
     )
     {
@@ -746,9 +746,9 @@ internal sealed class SessionTestLines(TestLineOptions options)
             return null;
         }
 
-        var parents = new Dictionary<EngineNode, EngineNode?>(ReferenceEqualityComparer.Instance);
-        EngineNode? found = null;
-        void Walk(EngineNode node, EngineNode? parent)
+        var parents = new Dictionary<SemanticNode, SemanticNode?>(ReferenceEqualityComparer.Instance);
+        SemanticNode? found = null;
+        void Walk(SemanticNode node, SemanticNode? parent)
         {
             parents[node] = parent;
             if (string.Equals(node.Ref.Id, reference, StringComparison.Ordinal))
@@ -772,7 +772,7 @@ internal sealed class SessionTestLines(TestLineOptions options)
             return null;
         }
 
-        var ancestors = new List<EngineNode>();
+        var ancestors = new List<SemanticNode>();
         for (var parent = parents[found]; parent is not null; parent = parents[parent])
         {
             ancestors.Add(parent);
@@ -785,9 +785,9 @@ internal sealed class SessionTestLines(TestLineOptions options)
     /// The containers a locator can be scoped under to tell the target from its twins, nearest first: an ancestor with a role, by
     /// its name, or by the first text it holds outside the target, the way a test scopes the "Delete" button of one row.
     /// </summary>
-    private List<(Located Located, IReadOnlyList<EngineNode> Within)> ContainerScopes(ListedNode listed)
+    private List<(Located Located, IReadOnlyList<SemanticNode> Within)> ContainerScopes(ListedNode listed)
     {
-        var scopes = new List<(Located Located, IReadOnlyList<EngineNode> Within)>();
+        var scopes = new List<(Located Located, IReadOnlyList<SemanticNode> Within)>();
         var containers = 0;
         foreach (var ancestor in listed.Ancestors)
         {
@@ -836,7 +836,7 @@ internal sealed class SessionTestLines(TestLineOptions options)
     }
 
     /// <summary>The first text a container holds, depth first, outside the subtree of <paramref name="skip"/>.</summary>
-    private string? FirstText(EngineNode node, EngineNode skip)
+    private string? FirstText(SemanticNode node, SemanticNode skip)
     {
         foreach (var child in node.Children ?? [])
         {
@@ -890,7 +890,7 @@ internal sealed class SessionTestLines(TestLineOptions options)
     }
 
     /// <summary>Whether a live node sits with its center inside the target's box from the observation.</summary>
-    private static bool CenteredIn(EngineNode match, EngineNode target)
+    private static bool CenteredIn(SemanticNode match, SemanticNode target)
     {
         if (target.Rect is not { } box || match.Rect is not { } found)
         {
@@ -906,7 +906,7 @@ internal sealed class SessionTestLines(TestLineOptions options)
     }
 
     /// <summary>What a node reads as: its role, name, text, and placeholder, in the one-line form, through the ledger.</summary>
-    private static string Identity(EngineNode node, Func<string, string> redact)
+    private static string Identity(SemanticNode node, Func<string, string> redact)
     {
         string Field(string? value) => Clean(value, redact) ?? "";
         return string.Join(
@@ -919,15 +919,15 @@ internal sealed class SessionTestLines(TestLineOptions options)
     }
 
     /// <summary>The nodes under <paramref name="roots"/> that read like the target, in the observation's order, the target among them.</summary>
-    private static List<EngineNode> TwinsOf(
-        IEnumerable<EngineNode> roots,
-        EngineNode target,
+    private static List<SemanticNode> TwinsOf(
+        IEnumerable<SemanticNode> roots,
+        SemanticNode target,
         Func<string, string> redact
     )
     {
         var self = Identity(target, redact);
-        var twins = new List<EngineNode>();
-        void Walk(EngineNode node)
+        var twins = new List<SemanticNode>();
+        void Walk(SemanticNode node)
         {
             if (Identity(node, redact) == self)
             {
@@ -949,7 +949,7 @@ internal sealed class SessionTestLines(TestLineOptions options)
     }
 
     /// <summary>Whether each live twin, taken in turn, sits where its observed twin sat, every one moved by the same offset.</summary>
-    private static bool MovedTogether(IReadOnlyList<EngineNode> observed, IReadOnlyList<EngineNode> live)
+    private static bool MovedTogether(IReadOnlyList<SemanticNode> observed, IReadOnlyList<SemanticNode> live)
     {
         (double X, double Y)? shift = null;
         for (var index = 0; index < observed.Count; index++)
@@ -971,9 +971,9 @@ internal sealed class SessionTestLines(TestLineOptions options)
     }
 
     /// <summary>Whether every live twin is centered in the box of exactly one observed twin, each box taken once: the same twins, none moved.</summary>
-    private static bool StayedPut(IReadOnlyList<EngineNode> observed, IReadOnlyList<EngineNode> live)
+    private static bool StayedPut(IReadOnlyList<SemanticNode> observed, IReadOnlyList<SemanticNode> live)
     {
-        var taken = new HashSet<EngineNode>(ReferenceEqualityComparer.Instance);
+        var taken = new HashSet<SemanticNode>(ReferenceEqualityComparer.Instance);
         foreach (var match in live)
         {
             var boxes = observed.Where(twin => CenteredIn(match, twin)).ToList();
@@ -1054,9 +1054,9 @@ internal sealed class SessionTestLines(TestLineOptions options)
 
     /// <summary>A node the newest observation listed, with its ancestors, nearest first, and the screen's roots.</summary>
     private sealed record ListedNode(
-        EngineNode Node,
-        IReadOnlyList<EngineNode> Ancestors,
-        IReadOnlyList<EngineNode> Roots
+        SemanticNode Node,
+        IReadOnlyList<SemanticNode> Ancestors,
+        IReadOnlyList<SemanticNode> Roots
     );
 
     /// <summary>What one locator matched: how many nodes, which of them is the target (-1 when none is placed as it), and whether that place is certain.</summary>

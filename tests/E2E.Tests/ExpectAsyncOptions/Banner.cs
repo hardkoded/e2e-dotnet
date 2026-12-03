@@ -12,27 +12,27 @@ internal static class Banner
     public static readonly TimeSpan Soon = TimeSpan.FromMilliseconds(100);
 
     private static readonly Screen Screen = ScreenFixture.Create(
-        new EngineNode(
+        new SemanticNode(
             new NodeRef("node-1", ""),
             Role: "checkbox",
             Name: "Agree",
             TestId: "agree",
-            States: new EngineNodeStates(Checked: true)
+            States: new SemanticNodeStates(Checked: true)
         ),
-        new EngineNode(new NodeRef("node-2", ""), Role: "checkbox", TestId: "terms"),
-        new EngineNode(
+        new SemanticNode(new NodeRef("node-2", ""), Role: "checkbox", TestId: "terms"),
+        new SemanticNode(
             new NodeRef("node-3", ""),
             Role: "button",
             TestId: "locked",
-            States: new EngineNodeStates(Disabled: true)
+            States: new SemanticNodeStates(Disabled: true)
         ),
-        new EngineNode(
+        new SemanticNode(
             new NodeRef("node-4", ""),
             Role: "generic",
             TestId: "tucked",
-            States: new EngineNodeStates(Hidden: true)
+            States: new SemanticNodeStates(Hidden: true)
         ),
-        new EngineNode(
+        new SemanticNode(
             new NodeRef("node-5", ""),
             Role: "alert",
             Name: "Save Error",

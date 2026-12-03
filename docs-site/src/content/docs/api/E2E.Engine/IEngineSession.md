@@ -318,7 +318,7 @@ Upstream's `keyboard.dismiss`.
 
 
 ```csharp
-Task<IReadOnlyList<EngineNode>> LocateAsync(LocatorExpression expression, TimeSpan timeout, OperationContext context, CancellationToken cancellationToken)
+Task<IReadOnlyList<SemanticNode>> LocateAsync(LocatorExpression expression, TimeSpan timeout, OperationContext context, CancellationToken cancellationToken)
 ```
 
 
@@ -333,7 +333,7 @@ Task<IReadOnlyList<EngineNode>> LocateAsync(LocatorExpression expression, TimeSp
 | `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
-**Returns:** [Task&lt;IReadOnlyList&lt;EngineNode&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+**Returns:** [Task&lt;IReadOnlyList&lt;SemanticNode&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_Engine_IEngineSession_LocateAsync_E2E_LocatorExpression_System_TimeSpan_System_Threading_CancellationToken_"></a>
 
@@ -341,7 +341,7 @@ Task<IReadOnlyList<EngineNode>> LocateAsync(LocatorExpression expression, TimeSp
 
 
 ```csharp
-Task<IReadOnlyList<EngineNode>> LocateAsync(LocatorExpression expression, TimeSpan timeout, CancellationToken cancellationToken)
+Task<IReadOnlyList<SemanticNode>> LocateAsync(LocatorExpression expression, TimeSpan timeout, CancellationToken cancellationToken)
 ```
 
 
@@ -361,7 +361,7 @@ An engine ends the resolve at this budget, with `OPERATION_TIMEOUT`, and does no
 | `timeout` | [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
-**Returns:** [Task&lt;IReadOnlyList&lt;EngineNode&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+**Returns:** [Task&lt;IReadOnlyList&lt;SemanticNode&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_Engine_IEngineSession_ObserveAsync_"></a>
 <a id="E2E_Engine_IEngineSession_ObserveAsync_E2E_Engine_ObserveOptions_System_TimeSpan_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
@@ -565,13 +565,13 @@ implement it. Upstream's `session.openLink`.
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_Engine_IEngineSession_PerformAsync_"></a>
-<a id="E2E_Engine_IEngineSession_PerformAsync_E2E_Engine_EngineNode_E2E_Engine_LocatorAction_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
+<a id="E2E_Engine_IEngineSession_PerformAsync_E2E_Engine_SemanticNode_E2E_Engine_LocatorAction_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
 
-### PerformAsync(EngineNode, LocatorAction, OperationContext, CancellationToken)
+### PerformAsync(SemanticNode, LocatorAction, OperationContext, CancellationToken)
 
 
 ```csharp
-Task PerformAsync(EngineNode node, LocatorAction action, OperationContext context, CancellationToken cancellationToken)
+Task PerformAsync(SemanticNode node, LocatorAction action, OperationContext context, CancellationToken cancellationToken)
 ```
 
 
@@ -584,20 +584,20 @@ web and document engines do).
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `node` | [EngineNode](/api/E2E.Engine/EngineNode/) |  |
+| `node` | [SemanticNode](/api/E2E.Engine/SemanticNode/) |  |
 | `action` | [LocatorAction](/api/E2E.Engine/LocatorAction/) |  |
 | `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
-<a id="E2E_Engine_IEngineSession_PerformAsync_E2E_Engine_EngineNode_E2E_Engine_LocatorAction_System_Threading_CancellationToken_"></a>
+<a id="E2E_Engine_IEngineSession_PerformAsync_E2E_Engine_SemanticNode_E2E_Engine_LocatorAction_System_Threading_CancellationToken_"></a>
 
-### PerformAsync(EngineNode, LocatorAction, CancellationToken)
+### PerformAsync(SemanticNode, LocatorAction, CancellationToken)
 
 
 ```csharp
-Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken)
+Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)
 ```
 
 
@@ -605,7 +605,7 @@ Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cance
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `node` | [EngineNode](/api/E2E.Engine/EngineNode/) |  |
+| `node` | [SemanticNode](/api/E2E.Engine/SemanticNode/) |  |
 | `action` | [LocatorAction](/api/E2E.Engine/LocatorAction/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
@@ -704,13 +704,13 @@ Sends a key to whatever holds focus. The harness has already validated the key.
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_Engine_IEngineSession_ReadStyleAsync_"></a>
-<a id="E2E_Engine_IEngineSession_ReadStyleAsync_E2E_Engine_EngineNode_System_Collections_Generic_IReadOnlyList_System_String__E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
+<a id="E2E_Engine_IEngineSession_ReadStyleAsync_E2E_Engine_SemanticNode_System_Collections_Generic_IReadOnlyList_System_String__E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
 
-### `ReadStyleAsync(EngineNode, IReadOnlyList<string>, OperationContext, CancellationToken)`
+### `ReadStyleAsync(SemanticNode, IReadOnlyList<string>, OperationContext, CancellationToken)`
 
 
 ```csharp
-Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(EngineNode node, IReadOnlyList<string> properties, OperationContext context, CancellationToken cancellationToken)
+Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(SemanticNode node, IReadOnlyList<string> properties, OperationContext context, CancellationToken cancellationToken)
 ```
 
 
@@ -723,7 +723,7 @@ implement it; the default refuses with `UNSUPPORTED_CAPABILITY`. Upstream's `rea
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `node` | [EngineNode](/api/E2E.Engine/EngineNode/) |  |
+| `node` | [SemanticNode](/api/E2E.Engine/SemanticNode/) |  |
 | `properties` | [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1) |  |
 | `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
@@ -1330,13 +1330,13 @@ with `PressAsync` its `keyboard.press`.
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_Engine_IEngineSession_ViewportIntersectionAsync_"></a>
-<a id="E2E_Engine_IEngineSession_ViewportIntersectionAsync_E2E_Engine_EngineNode_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
+<a id="E2E_Engine_IEngineSession_ViewportIntersectionAsync_E2E_Engine_SemanticNode_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
 
-### ViewportIntersectionAsync(EngineNode, OperationContext, CancellationToken)
+### ViewportIntersectionAsync(SemanticNode, OperationContext, CancellationToken)
 
 
 ```csharp
-Task<ViewportIntersection> ViewportIntersectionAsync(EngineNode node, OperationContext context, CancellationToken cancellationToken)
+Task<ViewportIntersection> ViewportIntersectionAsync(SemanticNode node, OperationContext context, CancellationToken cancellationToken)
 ```
 
 
@@ -1349,7 +1349,7 @@ not report. Engines that declare [ViewportIntersection](/api/E2E.Engine/EngineCa
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `node` | [EngineNode](/api/E2E.Engine/EngineNode/) |  |
+| `node` | [SemanticNode](/api/E2E.Engine/SemanticNode/) |  |
 | `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 

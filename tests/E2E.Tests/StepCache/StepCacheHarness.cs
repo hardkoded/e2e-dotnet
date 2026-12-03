@@ -17,8 +17,8 @@ internal static class StepCacheHarness
 {
     public const string Key = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
-    public static EngineNode SavedMarker { get; } =
-        new EngineNode(new NodeRef("m1", ""), Role: "status", Name: "Marker", Text: "saved");
+    public static SemanticNode SavedMarker { get; } =
+        new SemanticNode(new NodeRef("m1", ""), Role: "status", Name: "Marker", Text: "saved");
 
     public static RecordedTarget SavedAnchor { get; } =
         new()
@@ -41,10 +41,10 @@ internal static class StepCacheHarness
             Agent = "default",
         };
 
-    public static StepHost MakeHost(string[] paths, params EngineNode[][] screens) => new(paths, screens);
+    public static StepHost MakeHost(string[] paths, params SemanticNode[][] screens) => new(paths, screens);
 
     /// <summary>A host on <paramref name="time"/>, which a test fakes as upstream fakes its timers.</summary>
-    public static StepHost MakeHost(TimeProvider time, string[] paths, params EngineNode[][] screens) =>
+    public static StepHost MakeHost(TimeProvider time, string[] paths, params SemanticNode[][] screens) =>
         new(paths, screens, time);
 
     public static StepTraceSession MakeSession(
@@ -124,8 +124,8 @@ internal static class StepCacheHarness
             Name = name,
         };
 
-    public static EngineNode Node(string reference, string role, string name, string? text = null) =>
-        new EngineNode(new NodeRef(reference, ""), Role: role, Name: name, Text: text);
+    public static SemanticNode Node(string reference, string role, string name, string? text = null) =>
+        new SemanticNode(new NodeRef(reference, ""), Role: role, Name: name, Text: text);
 
     /// <summary>What a kind of change leaves in the cache after the attempt settles: upstream's <c>settleStagedTraces</c>.</summary>
     public static IReadOnlyDictionary<int, CacheWrite> Settle(
@@ -223,14 +223,14 @@ internal sealed class StubCache(Func<CacheLookup> read) : IStepCache
 internal sealed class StepHost : IStepCacheHost
 {
     private readonly Queue<string> _paths;
-    private readonly Queue<EngineNode[]> _screens;
+    private readonly Queue<SemanticNode[]> _screens;
     private string _path = "/";
-    private EngineNode[] _nodes = [];
+    private SemanticNode[] _nodes = [];
 
-    public StepHost(string[] paths, EngineNode[][] screens, TimeProvider? time = null)
+    public StepHost(string[] paths, SemanticNode[][] screens, TimeProvider? time = null)
     {
         _paths = new Queue<string>(paths);
-        _screens = new Queue<EngineNode[]>(screens);
+        _screens = new Queue<SemanticNode[]>(screens);
         Time = time ?? TimeProvider.System;
         Recorder = new(() => Redactor.None, Time);
         Actions = new Grammar(this);

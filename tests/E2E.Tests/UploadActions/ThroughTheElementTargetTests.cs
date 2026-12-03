@@ -213,13 +213,13 @@ public sealed class ThroughTheElementTargetTests
         (await EvaluateAsync<string>(session, State)).Split('|')[0];
 
     /// <summary>The element inside a label: the observation lists it as a node of its own, where the label is not one.</summary>
-    private static async Task<EngineNode> FindByTestIdAsync(IEngineSession session, string testId)
+    private static async Task<SemanticNode> FindByTestIdAsync(IEngineSession session, string testId)
     {
         var observation = await session.ObserveAsync(CancellationToken.None);
         return Flatten(observation.Roots).First(node => node.TestId == testId);
     }
 
-    private static async Task<EngineNode> FindByNameAsync(IEngineSession session, string name)
+    private static async Task<SemanticNode> FindByNameAsync(IEngineSession session, string name)
     {
         var observation = await session.ObserveAsync(CancellationToken.None);
         return Flatten(observation.Roots).First(node => node.Name == name);

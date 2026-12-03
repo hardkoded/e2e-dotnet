@@ -43,7 +43,7 @@ public sealed class WindowActions : IWindowActions
 
     public async Task PerformAsync(
         WindowSession session,
-        EngineNode node,
+        SemanticNode node,
         LocatorAction action,
         CancellationToken cancellationToken
     )
@@ -255,7 +255,7 @@ public sealed class WindowActions : IWindowActions
     }
 
     /// <summary>A hover over the middle of a node.</summary>
-    public static async Task HoverAsync(WindowSession session, EngineNode node, CancellationToken cancellationToken)
+    public static async Task HoverAsync(WindowSession session, SemanticNode node, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(session);
         var entry = session.Resolve(node);
@@ -277,7 +277,7 @@ public sealed class WindowActions : IWindowActions
     /// <summary>A right click on the middle of a node.</summary>
     public static async Task SecondaryTapAsync(
         WindowSession session,
-        EngineNode node,
+        SemanticNode node,
         CancellationToken cancellationToken
     )
     {
@@ -301,7 +301,7 @@ public sealed class WindowActions : IWindowActions
     /// <summary>A press held on the middle of a node: a drag that goes nowhere, held for the duration.</summary>
     public static async Task LongPressAsync(
         WindowSession session,
-        EngineNode node,
+        SemanticNode node,
         TimeSpan? duration,
         CancellationToken cancellationToken
     )
@@ -327,8 +327,8 @@ public sealed class WindowActions : IWindowActions
     /// <summary>A drag from the middle of one node to the middle of another.</summary>
     public static async Task DragToAsync(
         WindowSession session,
-        EngineNode node,
-        EngineNode destination,
+        SemanticNode node,
+        SemanticNode destination,
         CancellationToken cancellationToken
     )
     {
@@ -654,7 +654,7 @@ public sealed class WindowActions : IWindowActions
         return names.Count == 0 ? "none" : string.Join(", ", names);
     }
 
-    private static bool Contains(EngineNode node, string id) =>
+    private static bool Contains(SemanticNode node, string id) =>
         (node.Children ?? []).Any(child => child.Ref.Id == id || Contains(child, id));
 
     /// <summary>The screen point a pointer action lands on: the middle of the element's box. An element without one, or off the screen, cannot take a pointer.</summary>

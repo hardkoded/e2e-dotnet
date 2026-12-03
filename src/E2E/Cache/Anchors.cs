@@ -119,7 +119,7 @@ internal static class Anchors
     /// strings were redacted as the engine cut them, so a secret the cut stopped partway through leaves no part to see. A secure field's value is never read.
     /// </summary>
     public static List<AnchorNode> Project(
-        IReadOnlyDictionary<string, EngineNode> nodes,
+        IReadOnlyDictionary<string, SemanticNode> nodes,
         Func<string, string> record,
         Func<string, string> redact
     )
@@ -466,7 +466,7 @@ internal static class Anchors
         return anchor.States is null ? "" : string.Join(',', anchor.States);
     }
 
-    private static bool StateOf(EngineNodeStates? states, string state)
+    private static bool StateOf(SemanticNodeStates? states, string state)
     {
         return state switch
         {

@@ -157,7 +157,7 @@ public sealed class LocatorActionOptionsTapCountTests
     [Fact]
     public async Task Still_taps_at_the_point_for_count_1_with_a_position_the_default_count()
     {
-        var box = new EngineNode(
+        var box = new SemanticNode(
             new NodeRef("agree", ""),
             Role: "checkbox",
             Name: "Agree",
@@ -178,7 +178,7 @@ public sealed class LocatorActionOptionsTapCountTests
                     Cancellation = () => CancellationToken.None,
                     ActionTimeout = TimeSpan.FromSeconds(1),
                     AssertionTimeout = TimeSpan.FromSeconds(1),
-                    Locate = (_, _, _) => Task.FromResult<IReadOnlyList<EngineNode>>([box]),
+                    Locate = (_, _, _) => Task.FromResult<IReadOnlyList<SemanticNode>>([box]),
                     PerformAt = (point, action, _, _) =>
                     {
                         at.Add($"{EngineActionKinds.Of(action)} @ {point.X},{point.Y}");

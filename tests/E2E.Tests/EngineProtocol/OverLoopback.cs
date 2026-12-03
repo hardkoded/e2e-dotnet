@@ -15,11 +15,11 @@ namespace E2E.Tests.EngineProtocol;
 internal static class OverLoopback
 {
     /// <summary>Upstream's <c>ROOT</c>: a root with a Save and a Cancel button.</summary>
-    public static EngineNode Root { get; } =
+    public static SemanticNode Root { get; } =
         new(new NodeRef("root", ""), "root", null, [Node("n1", "Save"), Node("n2", "Cancel")]);
 
     /// <summary>Upstream's <c>node</c>.</summary>
-    public static EngineNode Node(string id, string name, string role = "button") =>
+    public static SemanticNode Node(string id, string name, string role = "button") =>
         new(new NodeRef(id, ""), role, name);
 
     /// <summary>Upstream's <c>operation</c>.</summary>
@@ -148,7 +148,7 @@ internal static class OverLoopback
     }
 
     /// <summary>The ids of a tree, in order: a decoded tree is equal by value, not by reference.</summary>
-    public static IEnumerable<string> TreeIds(EngineNode node) =>
+    public static IEnumerable<string> TreeIds(SemanticNode node) =>
         [node.Ref.Id, .. (node.Children ?? []).SelectMany(TreeIds)];
 
     /// <summary>Completes when <paramref name="token"/> is canceled.</summary>

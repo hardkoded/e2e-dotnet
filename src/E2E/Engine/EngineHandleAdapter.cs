@@ -11,7 +11,7 @@ namespace E2E.Engine;
 /// .NET-only (#2410): expresses an in-tree <see cref="IEngine"/> as an <see cref="EngineHandle"/>, so
 /// <see cref="EngineSessions.CreateEngineSession(EngineSessionOptions)"/> has an input before #2341 defines the engines as handles. Upstream's engines
 /// are handles; this adapter is removed with <see cref="IEngine"/>. The handle serves one attempt at a time, as one worker does. The pointer actions and the keyboard dismissal an <see cref="IEngineSession"/> declares per session are declared on the <see cref="IEngine"/> up front (<see cref="IEngine.PointerActionKinds"/>, <see cref="IEngine.CanDismissKeyboard"/>), as a handle declares them. Each node an
-/// observation or a locate returns is minted a <see cref="NodeRef"/> whose id is the engine's own <see cref="EngineNode.Ref"/>, and the
+/// observation or a locate returns is minted a <see cref="NodeRef"/> whose id is the engine's own <see cref="SemanticNode.Ref"/>, and the
 /// adapter keeps the nodes by id so a <c>Perform</c> or <c>ReadStyle</c> on a ref reaches the engine with the node it minted. A locator an
 /// engine does not resolve itself is resolved over its observation, so every handle has <c>Locate</c>, as upstream's engines do.
 /// </summary>
@@ -115,13 +115,13 @@ public static class EngineHandleAdapter
     }
 
     /// <summary>Maps an observation to the snapshot an engine hands the session: the roots under one root node, every ref minted from the engine's.</summary>
-    internal static EngineSnapshot ToSnapshot(Observation observation, Func<EngineNode, string> keep)
+    internal static EngineSnapshot ToSnapshot(Observation observation, Func<SemanticNode, string> keep)
     {
         var children = observation.Roots.Select(root => Rekey(root, keep)).ToArray();
 
         var rootNode = observation.TreeUnavailable
-            ? new EngineNode(new NodeRef(RootId, ""), Children: children)
-            : new EngineNode(new NodeRef(RootId, ""), Role: "root", Children: children);
+            ? new SemanticNode(new NodeRef(RootId, ""), Children: children)
+            : new SemanticNode(new NodeRef(RootId, ""), Role: "root", Children: children);
         return new EngineSnapshot(
             rootNode,
             new ViewportSize { Width = observation.Viewport?.Width ?? 0, Height = observation.Viewport?.Height ?? 0 }
@@ -149,7 +149,7 @@ public static class EngineHandleAdapter
     /// Mints every ref of a tree from the engine's: the ref a caller holds is the one the adapter kept, and the node it kept is the engine's
     /// own, which is what the session is handed back for that ref.
     /// </summary>
-    internal static EngineNode Rekey(EngineNode node, Func<EngineNode, string> keep)
+    internal static SemanticNode Rekey(SemanticNode node, Func<SemanticNode, string> keep)
     {
         var children = node.Children?.Select(child => Rekey(child, keep)).ToArray();
         return node with { Ref = new NodeRef(keep(node), ""), Children = children };
@@ -158,7 +158,7 @@ public static class EngineHandleAdapter
     /// <summary>The one attempt a handle serves: its session and the nodes it has minted refs for.</summary>
     private sealed class AttemptHolder(IEngine engine, EngineAppInfo? app)
     {
-        private readonly ConcurrentDictionary<string, EngineNode> _nodes = new(StringComparer.Ordinal);
+        private readonly ConcurrentDictionary<string, SemanticNode> _nodes = new(StringComparer.Ordinal);
         private readonly Queue<string> _locatedOrder = new();
         private Task? _disposal;
         private int _generation;
@@ -250,7 +250,7 @@ public static class EngineHandleAdapter
             return ToSnapshot(observation, node => Keep(generation, node));
         }
 
-        internal async Task<IReadOnlyList<EngineNode>> LocateAsync(
+        internal async Task<IReadOnlyList<SemanticNode>> LocateAsync(
             LocatorExpression expression,
             OperationContext operation
         )
@@ -302,7 +302,7 @@ public static class EngineHandleAdapter
         internal Task<ViewportIntersection> ViewportIntersectionAsync(NodeRef reference, OperationContext operation) =>
             Require().ViewportIntersectionAsync(Node(reference), operation, operation.Signal);
 
-        private EngineNode Node(NodeRef reference) =>
+        private SemanticNode Node(NodeRef reference) =>
             _nodes.TryGetValue(reference.Id, out var node)
                 ? node
                 : throw new EngineException("NODE_STALE", $"node {reference.Id} is not in the current observation.");
@@ -312,9 +312,9 @@ public static class EngineHandleAdapter
         // fails as stale instead of selecting a node that took its number.
         private int NextGeneration() => Interlocked.Increment(ref _generation);
 
-        private static Func<EngineNode, string> Qualify(int generation) => node => generation + "." + node.Ref.Id;
+        private static Func<SemanticNode, string> Qualify(int generation) => node => generation + "." + node.Ref.Id;
 
-        private string Keep(int generation, EngineNode node)
+        private string Keep(int generation, SemanticNode node)
         {
             var id = generation + "." + node.Ref.Id;
             _nodes[id] = node;
@@ -322,7 +322,7 @@ public static class EngineHandleAdapter
         }
 
         // Located refs outlive an observation, as upstream's do, but only the newest MaxLocatedRefs stay, so a polling wait cannot grow the map.
-        private string KeepLocated(int generation, EngineNode node)
+        private string KeepLocated(int generation, SemanticNode node)
         {
             var id = Keep(generation, node);
             lock (_locatedOrder)

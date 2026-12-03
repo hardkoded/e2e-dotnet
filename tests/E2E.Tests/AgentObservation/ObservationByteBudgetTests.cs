@@ -16,7 +16,7 @@ public sealed class ObservationByteBudgetTests
         // The budget is what keeps a request under the per-call token ceiling, so overshooting it by the marker length can tip a large page over.
         var children = Enumerable
             .Range(0, 400)
-            .Select(index => new EngineNode(
+            .Select(index => new SemanticNode(
                 new NodeRef("c" + index, ""),
                 Role: "button",
                 Name: "Button number " + index
@@ -28,7 +28,7 @@ public sealed class ObservationByteBudgetTests
                 new Observation
                 {
                     Route = "/",
-                    Roots = [new EngineNode(new NodeRef("n1", ""), Role: "document", Children: children)],
+                    Roots = [new SemanticNode(new NodeRef("n1", ""), Role: "document", Children: children)],
                 },
                 new PrepareObservationOptions { Redactor = Redactor.None, MaxBytes = maxBytes }
             );

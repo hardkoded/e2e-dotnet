@@ -639,7 +639,7 @@ internal sealed class SessionCatalog
     public static string DescribeLocate(
         LocateQuery query,
         int count,
-        IReadOnlyList<EngineNode> nodes,
+        IReadOnlyList<SemanticNode> nodes,
         Redactor redactor
     )
     {
@@ -1184,7 +1184,7 @@ internal sealed class SessionCatalog
     /// the action about to run; a plain observe would renew them, and a device would then refuse the agent's id as stale. Any other
     /// engine is looked at once, when the first locator is tried, and every locator is resolved on that look.
     /// </summary>
-    internal static Func<LocatorExpression, CancellationToken, Task<IReadOnlyList<EngineNode>>> LineResolver(
+    internal static Func<LocatorExpression, CancellationToken, Task<IReadOnlyList<SemanticNode>>> LineResolver(
         IEngineSession engine
     )
     {
@@ -1199,7 +1199,7 @@ internal sealed class SessionCatalog
     /// A located node by what names it, as the observation shows it: name, text, and value have passed the secret
     /// ledger, and a secure node carries no value.
     /// </summary>
-    private static string DescribeNode(EngineNode node, Redactor redactor)
+    private static string DescribeNode(SemanticNode node, Redactor redactor)
     {
         var parts = new List<string> { node.Role ?? "node" };
         var named = !string.IsNullOrEmpty(node.Name);

@@ -162,7 +162,7 @@ public sealed class DismissKeyboardTests
 
             public Task OpenAsync(string url, CancellationToken cancellationToken) => Task.CompletedTask;
 
-            public async Task<IReadOnlyList<EngineNode>> LocateAsync(
+            public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
                 LocatorExpression expression,
                 TimeSpan timeout,
                 CancellationToken cancellationToken
@@ -177,9 +177,9 @@ public sealed class DismissKeyboardTests
 
             public Task<Observation> ObserveAsync(CancellationToken cancellationToken)
             {
-                var children = new List<EngineNode>
+                var children = new List<SemanticNode>
                 {
-                    new EngineNode(
+                    new SemanticNode(
                         new NodeRef("go", ""),
                         Role: "button",
                         Name: "Go",
@@ -189,7 +189,7 @@ public sealed class DismissKeyboardTests
                 if (device.Dismissed == 0)
                 {
                     children.Add(
-                        new EngineNode(
+                        new SemanticNode(
                             new NodeRef("kb", ""),
                             Role: "keyboard",
                             Name: "Keyboard",
@@ -205,7 +205,7 @@ public sealed class DismissKeyboardTests
                         Viewport = new TraceViewport(400, 800),
                         Roots =
                         [
-                            new EngineNode(
+                            new SemanticNode(
                                 new NodeRef("root", ""),
                                 Rect: new BoundingBox(0, 0, 400, 800),
                                 Children: children
@@ -215,7 +215,7 @@ public sealed class DismissKeyboardTests
                 );
             }
 
-            public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
+            public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
                 Task.CompletedTask;
 
             public Task PressAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;

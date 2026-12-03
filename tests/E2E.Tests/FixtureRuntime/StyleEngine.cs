@@ -13,12 +13,12 @@ namespace E2E.Tests.FixtureRuntime;
 internal sealed class StyleEngine : IEngine
 {
     /// <summary>The nodes the next observation lists, by its generation (1 for the first).</summary>
-    public Func<int, IReadOnlyList<EngineNode>> Nodes { get; init; } =
-        _ => [new EngineNode(new NodeRef("message", ""), Role: "status", Text: "Error")];
+    public Func<int, IReadOnlyList<SemanticNode>> Nodes { get; init; } =
+        _ => [new SemanticNode(new NodeRef("message", ""), Role: "status", Text: "Error")];
 
     /// <summary>Upstream's <c>readStyle</c>; null for an engine without the capability.</summary>
     public Func<
-        EngineNode,
+        SemanticNode,
         IReadOnlyList<string>,
         OperationContext,
         Task<IReadOnlyDictionary<string, string>>
@@ -43,7 +43,7 @@ internal sealed class StyleEngine : IEngine
 
         public Task OpenAsync(string url, CancellationToken cancellationToken) => Task.CompletedTask;
 
-        public async Task<IReadOnlyList<EngineNode>> LocateAsync(
+        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
             LocatorExpression expression,
             TimeSpan timeout,
             CancellationToken cancellationToken
@@ -66,7 +66,7 @@ internal sealed class StyleEngine : IEngine
             );
 
         public Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(
-            EngineNode node,
+            SemanticNode node,
             IReadOnlyList<string> properties,
             OperationContext context,
             CancellationToken cancellationToken
@@ -77,7 +77,7 @@ internal sealed class StyleEngine : IEngine
                     new EngineException("UNSUPPORTED_CAPABILITY", "computed styles is not supported by this engine.")
                 );
 
-        public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
+        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public Task PressAsync(string key, CancellationToken cancellationToken) => throw new NotSupportedException();

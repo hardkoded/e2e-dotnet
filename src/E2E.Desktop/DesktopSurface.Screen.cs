@@ -323,7 +323,7 @@ internal sealed partial class DesktopSurface
             return new Observation
             {
                 Route = "",
-                Roots = [new EngineNode(new NodeRef(DesktopNodes.RootId, ""), Role: "window")],
+                Roots = [new SemanticNode(new NodeRef(DesktopNodes.RootId, ""), Role: "window")],
                 Viewport = new TraceViewport(0, 0),
             };
         }
@@ -383,7 +383,7 @@ internal sealed partial class DesktopSurface
     }
 
     /// <summary>Upstream's <c>locate</c>.</summary>
-    public async Task<IReadOnlyList<EngineNode>> LocateAsync(LocatorExpression expression, DesktopOperation context)
+    public async Task<IReadOnlyList<SemanticNode>> LocateAsync(LocatorExpression expression, DesktopOperation context)
     {
         ArgumentNullException.ThrowIfNull(expression);
         // A field's placeholder names it when it has no label, so a placeholder query would read the same text twice; it is refused, as before.
@@ -591,7 +591,7 @@ internal sealed partial class DesktopSurface
     /// cut (and redacts a secret it may end with), and one long label can no longer crowd the controls after it out of what the agent reads.
     /// <c>locate</c> matches on the whole tree, and single-node reads carry the whole value.
     /// </summary>
-    private static EngineNode Bounded(EngineNode node)
+    private static SemanticNode Bounded(SemanticNode node)
     {
         static string? Cut(string? text, int limit) => text is not null && text.Length > limit ? text[..limit] : text;
         return node with

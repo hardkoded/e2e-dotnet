@@ -57,11 +57,11 @@ internal static class ScrollTarget
     }
 
     /// <summary>Upstream's <c>samePlace</c>: the listed node of the role whose box overlaps <paramref name="box"/> most, when it overlaps enough.</summary>
-    public static EngineNode? SamePlace(PreparedObservation observation, string? role, BoundingBox box)
+    public static SemanticNode? SamePlace(PreparedObservation observation, string? role, BoundingBox box)
     {
         ArgumentNullException.ThrowIfNull(observation);
         ArgumentNullException.ThrowIfNull(box);
-        EngineNode? best = null;
+        SemanticNode? best = null;
         var bestOverlap = 0.0;
         foreach (var node in LocatorResolver.Walk(observation.Tree))
         {

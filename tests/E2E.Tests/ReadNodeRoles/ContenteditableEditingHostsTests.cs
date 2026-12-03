@@ -250,13 +250,13 @@ public sealed class ContenteditableEditingHostsTests
     private static string Page(string body) => $"<!DOCTYPE html><html><body>{body}</body></html>";
 
     // One observation of the page, by test id: the nodes the agent and the locator reads see.
-    private static async Task<Dictionary<string, EngineNode>> NodesAsync(E2ESession session) =>
+    private static async Task<Dictionary<string, SemanticNode>> NodesAsync(E2ESession session) =>
         WebSemanticsTests
             .Flatten((await session.Engine.ObserveAsync(CancellationToken.None)).Roots)
             .Where(node => node.TestId is not null)
             .ToDictionary(node => node.TestId!);
 
-    private static void AssertTextbox(EngineNode node, string? name, string? value = null)
+    private static void AssertTextbox(SemanticNode node, string? name, string? value = null)
     {
         Assert.Equal("textbox", node.Role);
         Assert.Equal(name, node.Name);

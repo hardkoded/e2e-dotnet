@@ -20,14 +20,14 @@ public sealed class RowsThatDifferByAClockLikeValueAloneTests
             ])
         );
 
-    private static readonly EngineNode Header = Node(
+    private static readonly SemanticNode Header = Node(
         "h",
         role: "heading",
         name: "Pick a time",
         rect: new BoundingBox(0, 0, 300, 40)
     );
 
-    private static EngineNode Slot(string id, string text, int at) =>
+    private static SemanticNode Slot(string id, string text, int at) =>
         Node(id, role: "listitem", text: text, rect: new BoundingBox(0, 40 + at * 40, 300, 40));
 
     [Fact]

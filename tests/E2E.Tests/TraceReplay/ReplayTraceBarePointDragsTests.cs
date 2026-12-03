@@ -47,7 +47,7 @@ public sealed class ReplayTraceBarePointDragsTests
     [Fact]
     public async Task Places_each_end_of_a_bare_point_drag_inside_the_live_box_of_the_node_it_sat_in_and_hands_off_when_one_is_gone()
     {
-        var board = new EngineNode(
+        var board = new SemanticNode(
             new NodeRef("b", ""),
             Role: "img",
             Name: "Board",

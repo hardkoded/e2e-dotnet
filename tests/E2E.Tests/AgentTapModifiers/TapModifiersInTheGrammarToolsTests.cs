@@ -234,7 +234,7 @@ public sealed class TapModifiersInTheGrammarToolsTests
     public void Keeps_modifiers_through_the_trace_round_trip()
     {
         var recorder = new Recorder(() => Redactor.None);
-        var save = new EngineNode(new NodeRef("n1", ""), Role: "button", Name: "Save");
+        var save = new SemanticNode(new NodeRef("n1", ""), Role: "button", Name: "Save");
         recorder.Record(
             new RecordedAction
             {

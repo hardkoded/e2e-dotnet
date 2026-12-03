@@ -63,7 +63,7 @@ internal sealed class EvidenceEngine(params string[] buttons) : IEngine
 
         public Task OpenAsync(string url, CancellationToken cancellationToken) => Task.CompletedTask;
 
-        public async Task<IReadOnlyList<EngineNode>> LocateAsync(
+        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
             LocatorExpression expression,
             TimeSpan timeout,
             CancellationToken cancellationToken
@@ -89,14 +89,14 @@ internal sealed class EvidenceEngine(params string[] buttons) : IEngine
                 Route = Route,
                 Roots =
                 [
-                    new EngineNode(
+                    new SemanticNode(
                         new NodeRef("root", ""),
                         Role: "document",
                         Children:
                         [
                             .. engine._buttons.Select(
                                 (name, index) =>
-                                    new EngineNode(new NodeRef("b" + index, ""), Role: "button", Name: name)
+                                    new SemanticNode(new NodeRef("b" + index, ""), Role: "button", Name: name)
                             ),
                         ]
                     ),
@@ -104,7 +104,7 @@ internal sealed class EvidenceEngine(params string[] buttons) : IEngine
             };
         }
 
-        public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
+        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
             Task.CompletedTask;
 
         public Task PressAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;

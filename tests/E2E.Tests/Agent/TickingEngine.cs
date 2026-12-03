@@ -38,7 +38,7 @@ internal sealed class TickingEngine(IEngine inner) : IEngine
             return inner.OpenAsync(url, cancellationToken);
         }
 
-        public async Task<IReadOnlyList<EngineNode>> LocateAsync(
+        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
             LocatorExpression expression,
             TimeSpan timeout,
             CancellationToken cancellationToken
@@ -78,7 +78,7 @@ internal sealed class TickingEngine(IEngine inner) : IEngine
             };
         }
 
-        public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
+        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
             inner.PerformAsync(node, action, cancellationToken);
 
         public Task PressAsync(string key, CancellationToken cancellationToken) =>

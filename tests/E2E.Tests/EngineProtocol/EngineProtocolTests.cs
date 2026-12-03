@@ -874,19 +874,19 @@ public sealed class EngineProtocolTests
     [Fact]
     public async Task Answers_testId_text_and_placeholder_queries_on_the_client_from_the_nodes_fields()
     {
-        var tree = new EngineNode(
+        var tree = new SemanticNode(
             new NodeRef("root", ""),
             "root",
             null,
             [
-                new EngineNode(
+                new SemanticNode(
                     new NodeRef("n1", ""),
                     "textbox",
                     "Email",
                     TestId: "email",
                     Attributes: new Dictionary<string, string> { ["placeholder"] = "you@example.com" }
                 ),
-                new EngineNode(new NodeRef("n2", ""), "paragraph", null, Text: "Welcome back"),
+                new SemanticNode(new NodeRef("n2", ""), "paragraph", null, Text: "Welcome back"),
             ]
         );
         var (_, remote) = Of(

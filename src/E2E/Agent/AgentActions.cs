@@ -16,7 +16,7 @@ namespace E2E;
 /// </summary>
 internal sealed record PlacedPoint(
     Point Point,
-    EngineNode? Under = null,
+    SemanticNode? Under = null,
     string? Within = null,
     TracePosition? Position = null
 );
@@ -129,8 +129,8 @@ internal static class AgentActions
     /// text is read redacted, as the model reads it and the trace records it.
     /// </summary>
     public static string? ContainerKey(
-        EngineNode node,
-        IReadOnlyDictionary<EngineNode, EngineNode> parents,
+        SemanticNode node,
+        IReadOnlyDictionary<SemanticNode, SemanticNode> parents,
         Redactor redactor
     )
     {
@@ -156,9 +156,9 @@ internal static class AgentActions
     }
 
     /// <summary>Upstream's <c>parentsOf</c>: the parent of every non-root node of the tree.</summary>
-    public static Dictionary<EngineNode, EngineNode> ParentsOf(IEnumerable<EngineNode> roots)
+    public static Dictionary<SemanticNode, SemanticNode> ParentsOf(IEnumerable<SemanticNode> roots)
     {
-        var parents = new Dictionary<EngineNode, EngineNode>(ReferenceEqualityComparer.Instance);
+        var parents = new Dictionary<SemanticNode, SemanticNode>(ReferenceEqualityComparer.Instance);
         foreach (var node in LocatorResolver.Walk(roots))
         {
             foreach (var child in node.Children ?? [])
@@ -172,7 +172,7 @@ internal static class AgentActions
 
     // Whether the container's first text sits in a child that is a container of the same role as the branch, the child the keyed node
     // came up through, and not the branch itself: the container is then a list of such rows, named after whichever one comes first.
-    private static bool NamedAfterTwinOf(EngineNode container, EngineNode branch, Redactor redactor)
+    private static bool NamedAfterTwinOf(SemanticNode container, SemanticNode branch, Redactor redactor)
     {
         if (!ContainerRoles.Contains(branch.Role ?? ""))
         {
@@ -196,7 +196,7 @@ internal static class AgentActions
     }
 
     // The first leaf's own text under a container, depth-first.
-    private static string? FirstLeafText(EngineNode node, Redactor redactor)
+    private static string? FirstLeafText(SemanticNode node, Redactor redactor)
     {
         foreach (var child in node.Children ?? [])
         {
@@ -218,7 +218,7 @@ internal static class AgentActions
     }
 
     // A container's own name or text, when it has one.
-    private static string? OwnLabel(EngineNode node, Redactor redactor)
+    private static string? OwnLabel(SemanticNode node, Redactor redactor)
     {
         var label = (Read(node.Name ?? node.Text, redactor) ?? "").Trim();
         return label.Length == 0 ? null : label;

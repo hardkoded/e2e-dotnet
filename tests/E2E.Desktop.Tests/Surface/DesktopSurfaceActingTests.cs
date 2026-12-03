@@ -17,7 +17,7 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
         Options = new DesktopOptions { PhysicalInput = true },
     };
 
-    private static List<EngineNode> Every(EngineNode node) => [node, .. (node.Children ?? []).SelectMany(Every)];
+    private static List<SemanticNode> Every(SemanticNode node) => [node, .. (node.Children ?? []).SelectMany(Every)];
 
     private static object Box(int x, int y, int width, int height) =>
         new
@@ -51,7 +51,7 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
             }
         );
 
-    private static async Task<EngineNode> Observed(DesktopSurface surface, Func<EngineNode, bool> match) =>
+    private static async Task<SemanticNode> Observed(DesktopSurface surface, Func<SemanticNode, bool> match) =>
         Every((await surface.ObserveAsync(Operation(), null)).Roots[0]).First(match);
 
     private static string[] Actions(FakeDriver fake) =>

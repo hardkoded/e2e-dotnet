@@ -22,7 +22,7 @@ namespace E2E;
 /// not literal may have been read off the image and counts as derived.
 /// </param>
 /// <param name="InputPurpose">
-/// The purpose of the field the value went into: the one the engine reported for it (<c>EngineNode.InputPurpose</c>), or, for typing
+/// The purpose of the field the value went into: the one the engine reported for it (<c>SemanticNode.InputPurpose</c>), or, for typing
 /// into the focused field, which names none, <c>one-time-code</c> once a screen of the step listed such a field
 /// (<see cref="ObservationFeed.OneTimeCodeShown"/>).
 /// </param>

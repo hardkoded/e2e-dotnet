@@ -279,7 +279,7 @@ internal sealed partial class ActTools(
                     .ConfigureAwait(false);
         }
 
-        EngineNode node;
+        SemanticNode node;
         try
         {
             node = await ResolveAsync(arguments, token).ConfigureAwait(false);
@@ -1005,8 +1005,8 @@ internal sealed partial class ActTools(
             "",
             "drag " + ReferenceOf(arguments) + " to " + (to is null ? "target" : "#" + to.TrimStart('#'))
         );
-        EngineNode source;
-        EngineNode destination;
+        SemanticNode source;
+        SemanticNode destination;
         try
         {
             if (to is null)
@@ -1125,7 +1125,7 @@ internal sealed partial class ActTools(
 
         var listed = string.Join(", ", files.Select(UploadPaths.Quote));
         label = new ActionLabel("", "upload " + listed + " to " + reference);
-        EngineNode node;
+        SemanticNode node;
         try
         {
             node = await ResolveAsync(arguments, token).ConfigureAwait(false);
@@ -1220,13 +1220,13 @@ internal sealed partial class ActTools(
         return new ClickOptions { Modifiers = modifiers };
     }
 
-    private async Task<EngineNode> ResolveAsync(JsonElement arguments, CancellationToken token) =>
+    private async Task<SemanticNode> ResolveAsync(JsonElement arguments, CancellationToken token) =>
         ResolveIn(arguments, _feed.PreparedOf(await _feed.ObserveAsync(SettleMode.Raw, token).ConfigureAwait(false)));
 
-    private EngineNode ResolveIn(JsonElement arguments, PreparedObservation observation) =>
+    private SemanticNode ResolveIn(JsonElement arguments, PreparedObservation observation) =>
         ResolveIn(Args.String(arguments, "target"), observation);
 
-    private EngineNode ResolveIn(string? target, PreparedObservation observation)
+    private SemanticNode ResolveIn(string? target, PreparedObservation observation)
     {
         // The id the listing prefixes with `#`, which a model copies now and then (upstream's `lookup` trims it too).
         var id = target?.TrimStart('#');

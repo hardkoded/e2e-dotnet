@@ -17,10 +17,10 @@ public sealed class ObservationTests
             ["snapshotQuality"] = new JsonObject { ["state"] = "sparse" },
         };
 
-    private static EngineNode Named(EngineNode root, string name) => Walk(root).First(node => node.Name == name);
+    private static SemanticNode Named(SemanticNode root, string name) => Walk(root).First(node => node.Name == name);
 
     /// <summary>Every node under the root, the root excluded: the device's own tree.</summary>
-    private static IEnumerable<EngineNode> Walk(EngineNode root)
+    private static IEnumerable<SemanticNode> Walk(SemanticNode root)
     {
         foreach (var node in root.Children!)
         {

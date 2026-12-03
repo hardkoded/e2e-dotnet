@@ -201,7 +201,7 @@ public sealed class TheLoopGuardWaitsLongerOnTheBuiltInObserveOnlyTests
             .Concat(
                 Enumerable
                     .Range(0, 900)
-                    .Select(index => new EngineNode(
+                    .Select(index => new SemanticNode(
                         new NodeRef("row" + index, ""),
                         Role: "text",
                         Name: $"row {index} {new string('x', 40)}"

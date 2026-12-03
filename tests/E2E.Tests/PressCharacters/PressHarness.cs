@@ -110,7 +110,7 @@ internal sealed class PressHarness : IAsyncDisposable
     private static LocatorExpression By(string kind, string value) =>
         LocatorExpression.For(kind, value, new TextMatchOptions { Exact = true }, nameof(value));
 
-    private async Task<EngineNode> OneAsync(LocatorExpression expression)
+    private async Task<SemanticNode> OneAsync(LocatorExpression expression)
     {
         var nodes = await _session.LocateAsync(expression, Timeout, None);
         return nodes.Count > 0 ? nodes[0] : throw new InvalidOperationException($"no node for {expression.Kind}");

@@ -9,15 +9,15 @@ namespace E2E.Tests.AgentPointTap;
 /// <summary>The screen of upstream's <c>agent-point-tap.test.ts</c>: a toolbar, a paragraph, a framed button, and a field.</summary>
 internal static class PointTapScreen
 {
-    public static EngineNode Node(
+    public static SemanticNode Node(
         string id,
         string? role = null,
         string? name = null,
         string? text = null,
         BoundingBox? rect = null,
-        EngineNodeStates? states = null,
-        params EngineNode[] children
-    ) => new(new NodeRef(id, ""), role, name, children, states ?? new EngineNodeStates(), text, Rect: rect);
+        SemanticNodeStates? states = null,
+        params SemanticNode[] children
+    ) => new(new NodeRef(id, ""), role, name, children, states ?? new SemanticNodeStates(), text, Rect: rect);
 
     public static BoundingBox Rect(double x, double y, double width, double height) => new(x, y, width, height);
 
@@ -43,14 +43,14 @@ internal static class PointTapScreen
                                     "button",
                                     "Ghost",
                                     rect: Rect(200, 10, 100, 40),
-                                    states: new EngineNodeStates(Hidden: true)
+                                    states: new SemanticNodeStates(Hidden: true)
                                 ),
                                 Node(
                                     "n4",
                                     "button",
                                     "Off",
                                     rect: Rect(400, 10, 100, 40),
-                                    states: new EngineNodeStates(Disabled: true)
+                                    states: new SemanticNodeStates(Disabled: true)
                                 ),
                             ]
                         ),
@@ -63,7 +63,7 @@ internal static class PointTapScreen
             global::E2E.Internal.Redactor.None
         );
 
-    public static Observation Observe(EngineNode tree) =>
+    public static Observation Observe(SemanticNode tree) =>
         new()
         {
             Route = "/",
@@ -71,5 +71,6 @@ internal static class PointTapScreen
             Viewport = new TraceViewport(1280, 720),
         };
 
-    public static EngineNode Find(string id) => E2E.LocatorResolver.Walk(Screen.Tree).Single(node => node.Ref.Id == id);
+    public static SemanticNode Find(string id) =>
+        E2E.LocatorResolver.Walk(Screen.Tree).Single(node => node.Ref.Id == id);
 }

@@ -80,7 +80,7 @@ public sealed class SemanticFallbackHandoffTests
                 // The previous step's page changes on each of its first three captures, then holds still.
                 var name = captures <= 3 ? $"Loading {captures}" : "Save";
                 return Task.FromResult(
-                    FallbackFixtures.TreeOf(new EngineNode(new NodeRef("n", ""), Role: "button", Name: name))
+                    FallbackFixtures.TreeOf(new SemanticNode(new NodeRef("n", ""), Role: "button", Name: name))
                 );
             },
         };

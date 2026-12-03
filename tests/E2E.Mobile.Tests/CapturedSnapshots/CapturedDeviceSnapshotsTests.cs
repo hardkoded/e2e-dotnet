@@ -187,7 +187,7 @@ public sealed class CapturedDeviceSnapshotsTests
     }
 
     /// <summary>One line per node: role, name, text, value, states, test id, and attributes; geometry is left out as capture noise.</summary>
-    private static List<string> Render(EngineNode node, int depth, List<string> output)
+    private static List<string> Render(SemanticNode node, int depth, List<string> output)
     {
         var parts = new List<string> { node.Role ?? "(no role)" };
         if (!string.IsNullOrEmpty(node.Name))

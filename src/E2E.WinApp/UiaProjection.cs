@@ -21,13 +21,13 @@ public sealed class ProjectedElement
     public ProjectedElement? Parent { get; init; }
 
     /// <summary>The node as the contract reports it. Set once its children are projected.</summary>
-    public EngineNode Node { get; internal set; } = null!;
+    public SemanticNode Node { get; internal set; } = null!;
 }
 
 /// <summary>One window as the projection reports it.</summary>
 public sealed class ProjectedWindow
 {
-    public required EngineNode Node { get; init; }
+    public required SemanticNode Node { get; init; }
 
     /// <summary>Every element in document order, parents before children.</summary>
     public required IReadOnlyList<ProjectedElement> Index { get; init; }
@@ -59,7 +59,7 @@ public sealed class ProjectionBudget(int limit)
 }
 
 /// <summary>
-/// Projection of a UI Automation element tree onto the contract's <see cref="EngineNode"/> tree: maps control types onto the
+/// Projection of a UI Automation element tree onto the contract's <see cref="SemanticNode"/> tree: maps control types onto the
 /// closed role vocabulary <c>screen.GetByRole</c> and trace relocation speak, converts physical screen boxes to the window's
 /// device-independent pixels, and mints the ids the surface owns. The mobile engine's <c>SnapshotProjection</c>, for Windows.
 /// </summary>
@@ -163,7 +163,7 @@ public static class UiaProjection
         var index = new List<ProjectedElement>();
         var truncated = false;
 
-        EngineNode? Build(RawElement source, ProjectedElement? parent, bool isRoot)
+        SemanticNode? Build(RawElement source, ProjectedElement? parent, bool isRoot)
         {
             if (!budget.Take())
             {
@@ -181,7 +181,7 @@ public static class UiaProjection
                 Parent = parent,
             };
             index.Add(entry);
-            var children = new List<EngineNode>();
+            var children = new List<SemanticNode>();
             foreach (var child in source.Children)
             {
                 if (Build(child, entry, isRoot: false) is { } projected)
@@ -204,12 +204,12 @@ public static class UiaProjection
                 role is not null && TextRoles.Contains(role)
                     ? Cut(NonEmpty(source.Name), ObservationLimits.Text)
                     : null;
-            var node = new EngineNode(
+            var node = new SemanticNode(
                 new NodeRef(entry.Id, ""),
                 role,
                 name,
                 children,
-                new EngineNodeStates(
+                new SemanticNodeStates(
                     Secure: secure ? true : null,
                     Hidden: source.IsOffscreen ? true : null,
                     Checked: source.ToggleState is null && !(role == "radio" && source.IsSelected == true)
@@ -252,7 +252,7 @@ public static class UiaProjection
     /// The one root the contract wants over the app's windows. Its box is the main window's client area; it carries no name of
     /// its own, the app and the window title being reported as the observation's location.
     /// </summary>
-    public static EngineNode ScreenRoot(IReadOnlyList<EngineNode> roots, ViewportSize viewport) =>
+    public static SemanticNode ScreenRoot(IReadOnlyList<SemanticNode> roots, ViewportSize viewport) =>
         new(
             new NodeRef(RootId, ""),
             "screen",

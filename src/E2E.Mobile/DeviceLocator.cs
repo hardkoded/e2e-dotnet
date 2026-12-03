@@ -217,7 +217,7 @@ internal static partial class DeviceLocator
                     return false;
                 }
 
-                var states = node.States ?? new EngineNodeStates();
+                var states = node.States ?? new SemanticNodeStates();
                 if (
                     !StateIs(query.Checked, states.Checked ?? false)
                     || !StateIs(query.Disabled, states.Disabled ?? false)

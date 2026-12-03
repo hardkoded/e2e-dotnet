@@ -128,7 +128,7 @@ internal sealed class ObservationFeed(IEngineSession session, TimeProvider time)
     }
 
     // Upstream's echoesInput: a node whose name or text is what was put into it, not what the screen says.
-    private static bool EchoesInput(EngineNode node) => Roles.TakesText(node) || node.Value is not null;
+    private static bool EchoesInput(SemanticNode node) => Roles.TakesText(node) || node.Value is not null;
 
     /// <summary>The step's observation and pixel record for the report (upstream's <c>reportDetails</c>).</summary>
     public StepAgentDetails ReportDetails() =>
@@ -729,7 +729,7 @@ internal sealed class ObservationFeed(IEngineSession session, TimeProvider time)
         new("LOCATOR_NOT_FOUND", "node " + id + " is not on the current screen; it was removed or never existed");
 
     // The newest node matching the descriptor of what the id named in a recent observation, if exactly one (upstream's refound).
-    private EngineNode? Refound(string id, PreparedObservation latest)
+    private SemanticNode? Refound(string id, PreparedObservation latest)
     {
         if (Scope is not { } scope || LastSeen(id) is not { } earlier)
         {
@@ -768,7 +768,7 @@ internal sealed class ObservationFeed(IEngineSession session, TimeProvider time)
     /// own descriptor rules (<c>cache/relocate.ts</c>): role, name, text, test id, placeholder, and input purpose, with a changed test id
     /// forgiven when the rest still identifies it. Like upstream's <c>describeTarget</c> it carries no container key and no position.
     /// </summary>
-    public async Task<EngineNode?> Relocate(EngineNode stale, Redactor redactor, CancellationToken token)
+    public async Task<SemanticNode?> Relocate(SemanticNode stale, Redactor redactor, CancellationToken token)
     {
         if (!RelocateRules.NamesAnything(TraceRecorder.DescribeTarget(stale, redactor)))
         {
@@ -780,7 +780,7 @@ internal sealed class ObservationFeed(IEngineSession session, TimeProvider time)
     }
 
     // The one node of the observation that reads as the stale node did, by the recorder's descriptor rules, or null (upstream's relocateDescriptor on describeTarget).
-    private static EngineNode? RefindOne(PreparedObservation observation, EngineNode stale, Redactor redactor)
+    private static SemanticNode? RefindOne(PreparedObservation observation, SemanticNode stale, Redactor redactor)
     {
         var matches = FindLike(observation, stale, redactor);
         return matches.Count == 1 ? matches[0] : null;
@@ -792,7 +792,7 @@ internal sealed class ObservationFeed(IEngineSession session, TimeProvider time)
     /// wrong control. No upstream counterpart: upstream's callers read the <c>RelocationResult</c>; the port's <c>ResolveIn</c> also names the
     /// candidates of an ambiguity (.NET-only act tools).
     /// </summary>
-    public static List<EngineNode> FindLike(PreparedObservation observation, EngineNode node, Redactor redactor)
+    public static List<SemanticNode> FindLike(PreparedObservation observation, SemanticNode node, Redactor redactor)
     {
         var descriptor = TraceRecorder.DescribeTarget(node, redactor);
         if (!RelocateRules.NamesAnything(descriptor))
@@ -807,7 +807,7 @@ internal sealed class ObservationFeed(IEngineSession session, TimeProvider time)
                 : [],
             RelocationResult.Failed { Candidates: { } candidates } =>
             [
-                .. candidates.Select(id => RelocateRules.NodeOf(observation, id)).OfType<EngineNode>(),
+                .. candidates.Select(id => RelocateRules.NodeOf(observation, id)).OfType<SemanticNode>(),
             ],
             _ => [],
         };
@@ -815,10 +815,10 @@ internal sealed class ObservationFeed(IEngineSession session, TimeProvider time)
 }
 
 /// <summary>A target resolved to a node of the observation it was found in (upstream's <c>Resolved</c>).</summary>
-internal sealed record Resolved(EngineNode Node, PreparedObservation Observation);
+internal sealed record Resolved(SemanticNode Node, PreparedObservation Observation);
 
 /// <summary>What a target names on the newest screen: the id as the screen lists it, the node or nothing, and the screen looked at (upstream's <c>Lookup</c>).</summary>
-internal sealed record Lookup(string Id, EngineNode? Node, PreparedObservation Observation);
+internal sealed record Lookup(string Id, SemanticNode? Node, PreparedObservation Observation);
 
 /// <summary>What the step's observations are cut under (upstream's <c>ObservationFeedOptions</c>).</summary>
 /// <param name="MaxObservationBytes">The agent's observation byte ceiling, clamped per capture by the token limit.</param>

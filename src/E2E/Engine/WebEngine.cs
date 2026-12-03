@@ -203,7 +203,7 @@ public sealed class WebEngineOptions
     /// </summary>
     public WebViewport? Viewport { get; init; } = WebViewport.Default;
 
-    /// <summary>The attribute that carries an element's test id: what <c>GetByTestId</c> resolves and <see cref="EngineNode.TestId"/> reports.</summary>
+    /// <summary>The attribute that carries an element's test id: what <c>GetByTestId</c> resolves and <see cref="SemanticNode.TestId"/> reports.</summary>
     public string TestIdAttribute { get; init; } = "data-testid";
 
     /// <summary>
@@ -1857,7 +1857,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         // The locator that matched each located node alone, the way upstream keeps a single match on the strict Playwright locator.
         // Keyed by the node a locate returned, so a node the observation listed (same ref) is never strict.
-        private readonly System.Runtime.CompilerServices.ConditionalWeakTable<EngineNode, LocatorExpression> _strict =
+        private readonly System.Runtime.CompilerServices.ConditionalWeakTable<SemanticNode, LocatorExpression> _strict =
             new();
         private IBrowser _browser;
 
@@ -2163,7 +2163,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// shown matches. <paramref name="timeout"/> is the budget left for the wait: the read runs under it, or under the action timeout
         /// when that is shorter.
         /// </summary>
-        public async Task<IReadOnlyList<EngineNode>> LocateAsync(
+        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
             LocatorExpression expression,
             TimeSpan timeout,
             CancellationToken cancellationToken
@@ -2190,7 +2190,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         }
 
         /// <summary>The body of <see cref="LocateAsync"/>, inside its guard (upstream's <c>locateNow</c>).</summary>
-        private async Task<IReadOnlyList<EngineNode>> LocateNowAsync(
+        private async Task<IReadOnlyList<SemanticNode>> LocateNowAsync(
             LocatorExpression expression,
             TimeSpan timeout,
             CancellationToken cancellationToken
@@ -2284,7 +2284,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
                 // An exact label query matches any of the control's labels as the reader names them, so text a label marks aria-hidden (a
                 // required-field marker) never hides a field, and an aria-label override or a second label does not either.
-                Func<(EngineNode Node, int Index), bool>? predicate = projected switch
+                Func<(SemanticNode Node, int Index), bool>? predicate = projected switch
                 {
                     { DisplayValue: { } value } => candidate =>
                         value.Match.Matches(candidate.Node.Value ?? "", value.Exact),
@@ -2321,7 +2321,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     }
                 }
 
-                var located = new List<EngineNode>(matches.Count);
+                var located = new List<SemanticNode>(matches.Count);
                 foreach (var (node, index) in matches)
                 {
                     // A single match keeps the strict locator, so a ref that turns ambiguous between locate and perform is stale instead of
@@ -2500,7 +2500,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// <c>PlaywrightSurface.readStyle</c>). The properties are checked before any page access.
         /// </summary>
         public Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(
-            EngineNode node,
+            SemanticNode node,
             IReadOnlyList<string> properties,
             OperationContext context,
             CancellationToken cancellationToken
@@ -2581,7 +2581,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// <c>IntersectionObserver</c> changes what it reads. Upstream's <c>viewportIntersection</c>.
         /// </summary>
         public Task<ViewportIntersection> ViewportIntersectionAsync(
-            EngineNode node,
+            SemanticNode node,
             OperationContext context,
             CancellationToken cancellationToken
         )
@@ -2683,15 +2683,15 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 ));
         }
 
-        public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
+        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
             PerformAsync(node, action, OperationContext.Test, cancellationToken);
 
         /// <summary>
-        /// <see cref="PerformAsync(EngineNode, LocatorAction, CancellationToken)"/> within <paramref name="context"/>'s timeout, the Playwright
+        /// <see cref="PerformAsync(SemanticNode, LocatorAction, CancellationToken)"/> within <paramref name="context"/>'s timeout, the Playwright
         /// <c>timeout</c> of the action (upstream's <c>operation.timeoutMs</c> in <c>actions.ts</c>); the action timeout when it carries none.
         /// </summary>
         public Task PerformAsync(
-            EngineNode node,
+            SemanticNode node,
             LocatorAction action,
             OperationContext context,
             CancellationToken cancellationToken
@@ -2767,7 +2767,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// <c>dispatchLocatorAction</c> hands <c>scrollToEdge</c> the target. It bounds its own page calls, so its failure names why the budget ran
         /// out rather than that it did.
         /// </summary>
-        private async Task ScrollNodeToAsync(EngineNode node, LocatorAction.ScrollTo action, OperationBudget budget)
+        private async Task ScrollNodeToAsync(SemanticNode node, LocatorAction.ScrollTo action, OperationBudget budget)
         {
             var lookup = _refs.LookupPinnedAsync(node.Ref.Id);
             try
@@ -2791,7 +2791,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// resolved now (upstream's <c>dispatchLocatorAction</c> acts through it), and its handle is released with the pin.
         /// </summary>
         private async Task<(IElementHandle Element, IDisposable Pin)> FindElementAsync(
-            EngineNode node,
+            SemanticNode node,
             LocatorAction action,
             OperationBudget budget
         )
@@ -2852,7 +2852,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private async Task DragAsync(
             IElementHandle source,
             IElementHandle target,
-            EngineNode dropNode,
+            SemanticNode dropNode,
             OperationBudget budget
         )
         {
@@ -5011,7 +5011,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// it, the node is ambiguous: acting could hit the wrong element, so it is stale. A node the observation listed, or one of several
         /// matches, names its own element and is never ambiguous.
         /// </summary>
-        private async Task RequireNoNewTwinAsync(EngineNode node, OperationBudget budget)
+        private async Task RequireNoNewTwinAsync(SemanticNode node, OperationBudget budget)
         {
             if (!_strict.TryGetValue(node, out var expression))
             {
@@ -6529,7 +6529,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         // The engine's own projection of one read. A node of the observation lists the text it owns, so a container does not repeat its
         // children's; a node Locate returns keeps the whole text and the whole href, and reports the test-id attribute, which is what
         // getAttribute reads of it.
-        private static EngineNode ToNode(WebNode dto, string testIdAttribute, bool located)
+        private static SemanticNode ToNode(WebNode dto, string testIdAttribute, bool located)
         {
             var attributes = dto.Attributes ?? new Dictionary<string, string>(StringComparer.Ordinal);
             if (located && (dto.WholeHref is not null || dto.TestId is not null))
@@ -6554,12 +6554,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 };
             }
 
-            return new EngineNode(
+            return new SemanticNode(
                 new NodeRef(dto.Ref, ""),
                 dto.Role,
                 dto.Name,
                 dto.Children?.Select(child => ToNode(child, testIdAttribute, located)).ToArray() ?? [],
-                new EngineNodeStates(
+                new SemanticNodeStates(
                     Secure: dto.Secure ? true : null,
                     Hidden: dto.Hidden ? true : null,
                     Checked: dto.CheckedReported ? dto.Checked : null,

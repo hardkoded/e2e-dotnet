@@ -11,7 +11,8 @@ public sealed class SnapshotProjectionTests
 {
     private const string SystemUi = "com.android.systemui";
 
-    private static List<string?> ChildNames(EngineNode node) => [.. (node.Children ?? []).Select(child => child.Name)];
+    private static List<string?> ChildNames(SemanticNode node) =>
+        [.. (node.Children ?? []).Select(child => child.Name)];
 
     private static List<string?> Roles(ProjectedSnapshot projected) =>
         [.. projected.Index.Select(entry => entry.Node.Role)];

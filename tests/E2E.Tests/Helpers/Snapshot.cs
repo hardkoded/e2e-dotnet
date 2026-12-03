@@ -18,13 +18,14 @@ public static class Snapshot
 
     /// <summary>Builds a snapshot of <paramref name="nodes"/>.</summary>
     public static EngineSnapshot Of(
-        IReadOnlyList<EngineNode> nodes,
+        IReadOnlyList<SemanticNode> nodes,
         string? location = null,
         ObservationPixels? pixels = null,
         int? maskedRegionCount = null
     )
     {
-        var root = nodes.Count == 1 ? nodes[0] : new EngineNode(new NodeRef("root", ""), Role: "root", Children: nodes);
+        var root =
+            nodes.Count == 1 ? nodes[0] : new SemanticNode(new NodeRef("root", ""), Role: "root", Children: nodes);
         return new EngineSnapshot(root, Viewport)
         {
             Location = location,
@@ -34,7 +35,7 @@ public static class Snapshot
     }
 
     /// <summary>A button node with the given id and accessible name, not yet stamped with a revision.</summary>
-    public static EngineNode Node(string id, string name) => new(new NodeRef(id, ""), Role: "button", Name: name);
+    public static SemanticNode Node(string id, string name) => new(new NodeRef(id, ""), Role: "button", Name: name);
 
     /// <summary>The operation context the tests run every call with: a one-second budget, never cancelled.</summary>
     public static OperationContext Operation { get; } =

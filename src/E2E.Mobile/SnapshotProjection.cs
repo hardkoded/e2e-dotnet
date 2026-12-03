@@ -8,7 +8,7 @@ using E2E.Engine;
 namespace E2E.Mobile;
 
 /// <summary>
-/// Projection of an agent-device accessibility snapshot onto the contract's <see cref="EngineNode"/>
+/// Projection of an agent-device accessibility snapshot onto the contract's <see cref="SemanticNode"/>
 /// tree. agent-device hands back a flat list with tree coordinates (<c>index</c>, <c>parentIndex</c>,
 /// <c>depth</c>) and platform element types; this class rebuilds the tree, maps the types onto the closed
 /// role vocabulary <c>screen.GetByRole</c> and trace relocation speak, and mints the ids the surface owns.
@@ -278,7 +278,7 @@ public static partial class SnapshotProjection
             return !children.TryGetValue(position, out var below) || below.All(DisplayOnly);
         }
 
-        EngineNode Build(int position, ProjectedNode? parent, bool parentOnKeyboard)
+        SemanticNode Build(int position, ProjectedNode? parent, bool parentOnKeyboard)
         {
             var source = raw[position];
             var id = mintId();
@@ -397,7 +397,7 @@ public static partial class SnapshotProjection
                 secure || string.IsNullOrEmpty(value) || (android && !editable && value == source.Label)
             );
             var placeholder = folded?.Placeholder ?? NonEmpty(source.Placeholder);
-            var node = new EngineNode(
+            var node = new SemanticNode(
                 new NodeRef(id, ""),
                 role,
                 // A device label is the node's visible text and, unless the platform carries an accessible
@@ -407,7 +407,7 @@ public static partial class SnapshotProjection
                 // rendering elides `Text` whenever it equals `Name`.
                 name,
                 childNodes,
-                new EngineNodeStates(
+                new SemanticNodeStates(
                     Secure: secure ? true : null,
                     Hidden: reported.ContainsKey("hidden") ? true : null,
                     Checked: checkedState,
@@ -657,7 +657,7 @@ public static partial class SnapshotProjection
     /// viewport; it carries no name of its own, the foreground app being reported as the snapshot's
     /// location.
     /// </summary>
-    public static EngineNode ScreenRoot(IReadOnlyList<EngineNode> roots, ViewportSize viewport) =>
+    public static SemanticNode ScreenRoot(IReadOnlyList<SemanticNode> roots, ViewportSize viewport) =>
         new(
             new NodeRef(RootId, ""),
             "screen",
@@ -967,7 +967,7 @@ public static partial class SnapshotProjection
     /// an empty one over the placeholder it draws. A childless, valueless <c>other</c>, such as a React Native
     /// <c>Pressable</c>, and a container of controls stay refused.
     /// </summary>
-    public static bool MayTakeText(EngineNode node)
+    public static bool MayTakeText(SemanticNode node)
     {
         if (node.Role is null)
         {

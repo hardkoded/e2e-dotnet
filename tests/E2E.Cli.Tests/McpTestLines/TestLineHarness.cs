@@ -25,14 +25,14 @@ internal sealed record Fake(
     params Fake[] Children
 )
 {
-    public EngineNode ToNode() =>
-        new EngineNode(
+    public SemanticNode ToNode() =>
+        new SemanticNode(
             new NodeRef(Id, ""),
             Role: Role,
             Name: Name,
             Text: Text,
             TestId: TestId,
-            States: new EngineNodeStates(Hidden: Hidden),
+            States: new SemanticNodeStates(Hidden: Hidden),
             Rect: new BoundingBox(0, Y, 100, 20),
             Children: [.. Children.Select(child => child.ToNode())],
             Attributes: Placeholder is null ? null : new Dictionary<string, string> { ["placeholder"] = Placeholder }

@@ -19,12 +19,12 @@ public sealed class ProjectSnapshotTests
         SnapshotWindow? window = null
     ) => DesktopNodes.ProjectSnapshot(Snapshot(tree, window: window), Minter(), options);
 
-    private static List<EngineNode> All(EngineNode node) => [node, .. node.Children!.SelectMany(All)];
+    private static List<SemanticNode> All(SemanticNode node) => [node, .. node.Children!.SelectMany(All)];
 
-    private static EngineNode? ByTestId(EngineNode root, string testId) =>
+    private static SemanticNode? ByTestId(SemanticNode root, string testId) =>
         All(root).FirstOrDefault(node => node.TestId == testId);
 
-    private static EngineNode? ByName(EngineNode root, string name) =>
+    private static SemanticNode? ByName(SemanticNode root, string name) =>
         All(root).FirstOrDefault(node => node.Name == name);
 
     private static Rect R(double x, double y, double width, double height) => new(x, y, width, height);
@@ -80,7 +80,7 @@ public sealed class ProjectSnapshotTests
             [("Summary", 2), ("Notes", 3), ("Plain", null)],
             All(root).Where(node => node.Role == "heading").Select(node => (node.Name!, node.Level)).ToArray()
         );
-        IReadOnlyList<EngineNode> Heading(int level) =>
+        IReadOnlyList<SemanticNode> Heading(int level) =>
             ExpressionResolution.ResolveExpression(
                 LocatorExpression.ForRole("heading", "Summary", new RoleOptions { Level = level }),
                 [root]
@@ -536,7 +536,7 @@ public sealed class ProjectSnapshotTests
     }
 
     private static List<string> Find(
-        EngineNode root,
+        SemanticNode root,
         string kind,
         string value,
         bool exact = true,

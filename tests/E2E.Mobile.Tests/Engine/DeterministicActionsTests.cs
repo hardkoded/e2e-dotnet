@@ -16,14 +16,14 @@ public sealed class DeterministicActionsTests
     private static Harness WithTransition(int milliseconds) =>
         Harness.Create(options => options with { TransitionMilliseconds = milliseconds });
 
-    private static Task Tap(DeviceSession session, EngineNode node) =>
+    private static Task Tap(DeviceSession session, SemanticNode node) =>
         session.PerformAsync(node, new LocatorAction.Tap(), OperationContext.Test, CancellationToken.None);
 
     /// <summary>
     /// Taps with the clock stopped. A press that goes out without asking for a delay is one that neither settled nor
     /// waited out a transition budget. The delay is what stands for the wait, whatever the machine's speed.
     /// </summary>
-    private static async Task TapsAtOnce(Harness h, DeviceSession session, EngineNode node, string expected)
+    private static async Task TapsAtOnce(Harness h, DeviceSession session, SemanticNode node, string expected)
     {
         var delays = h.Delays.Count;
         await Tap(session, node);
@@ -518,7 +518,7 @@ public sealed class DeterministicActionsTests
         new LocatorAction.Swipe(direction);
 
     /// <summary>The screen root as a swipe names it, without a look: a swipe of the screen needs only its ref.</summary>
-    private static EngineNode ScreenRoot() => new EngineNode(new NodeRef(SnapshotProjection.RootId, ""));
+    private static SemanticNode ScreenRoot() => new SemanticNode(new NodeRef(SnapshotProjection.RootId, ""));
 
     private static int Scrolls(Harness h) => h.Fake.Calls.Count(call => call.Method == "interactions.scroll");
 
@@ -845,7 +845,7 @@ public sealed class DeterministicActionsTests
 
     private static async Task RefusesNodeSwipe(
         DeviceSession session,
-        EngineNode node,
+        SemanticNode node,
         OperationContext context,
         LocatorAction? action = null
     )
@@ -858,7 +858,7 @@ public sealed class DeterministicActionsTests
         Assert.Equal(OriginUnknownSwipe, refused.Message);
     }
 
-    private static void SwipedWithin(Harness h, EngineNode node, ScrollDirection direction)
+    private static void SwipedWithin(Harness h, SemanticNode node, ScrollDirection direction)
     {
         var (from, to) = DeviceSupport.SwipeWithin(
             new Rect(node.Rect!.X, node.Rect.Y, node.Rect.Width, node.Rect.Height),

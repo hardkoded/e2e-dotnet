@@ -171,7 +171,7 @@ internal static class StepScreens
 
         var lines = new List<ScreenLine>();
         var bytes = 0;
-        bool Walk(EngineNode node)
+        bool Walk(SemanticNode node)
         {
             var shown = node.States?.Hidden != true;
             if (shown)

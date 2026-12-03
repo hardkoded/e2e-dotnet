@@ -113,7 +113,7 @@ public sealed class DesktopSessionTests : SurfaceTestBase
 
         public Task<Observation> ObserveAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
 
-        public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
+        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public Task PressAsync(string key, CancellationToken cancellationToken) => throw new NotSupportedException();

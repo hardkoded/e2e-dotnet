@@ -14,7 +14,7 @@ public sealed class LocatorBlurTests
     [InlineData(false)]
     public async Task Honors_the_declared_capability(bool supported)
     {
-        var node = new EngineNode(new NodeRef("node-1", ""), Role: "button", Name: "Submit");
+        var node = new SemanticNode(new NodeRef("node-1", ""), Role: "button", Name: "Submit");
         var locates = 0;
         var performed = new List<LocatorAction>();
         var screen = new Screen(
@@ -33,7 +33,7 @@ public sealed class LocatorBlurTests
                     Locate = (_, _, _) =>
                     {
                         locates++;
-                        return Task.FromResult<IReadOnlyList<EngineNode>>([node]);
+                        return Task.FromResult<IReadOnlyList<SemanticNode>>([node]);
                     },
                 }
             ),

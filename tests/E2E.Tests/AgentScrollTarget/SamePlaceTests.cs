@@ -23,20 +23,20 @@ public sealed class SamePlaceTests
             Viewport = new TraceViewport(402, 874),
             Roots =
             [
-                new EngineNode(
+                new SemanticNode(
                     new NodeRef("root", ""),
                     Role: "application",
                     Rect: new BoundingBox(0, 0, 402, 874),
                     Children:
                     [
-                        new EngineNode(
+                        new SemanticNode(
                             new NodeRef("n40", ""),
                             Role: "scroll-view",
                             Name: "Rows 13 to 24",
                             Rect: List,
                             Children:
                             [
-                                new EngineNode(
+                                new SemanticNode(
                                     new NodeRef("n41", ""),
                                     Role: "scroll-view",
                                     Name: "Recommended",

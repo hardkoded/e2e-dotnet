@@ -14,9 +14,9 @@ namespace E2E.Tests.LocatorEngine;
 internal static class SlowLocate
 {
     /// <summary>A locate that answers <paramref name="nodes"/> after <paramref name="after"/>, ended at <paramref name="budget"/>.</summary>
-    public static async Task<IReadOnlyList<EngineNode>> AnswerAsync(
+    public static async Task<IReadOnlyList<SemanticNode>> AnswerAsync(
         TimeSpan after,
-        IReadOnlyList<EngineNode> nodes,
+        IReadOnlyList<SemanticNode> nodes,
         TimeSpan budget
     )
     {
@@ -33,20 +33,20 @@ internal static class SlowLocate
     }
 
     /// <summary>
-    /// <see cref="AnswerAsync(TimeSpan, IReadOnlyList{EngineNode}, TimeSpan)"/> on a fake clock: the call takes <paramref name="after"/> by moving
+    /// <see cref="AnswerAsync(TimeSpan, IReadOnlyList{SemanticNode}, TimeSpan)"/> on a fake clock: the call takes <paramref name="after"/> by moving
     /// <paramref name="clock"/> that far, or the budget's worth when it cannot finish, so the test waits for nothing.
     /// </summary>
-    public static Task<IReadOnlyList<EngineNode>> AnswerAsync(
+    public static Task<IReadOnlyList<SemanticNode>> AnswerAsync(
         FakeTimeProvider clock,
         TimeSpan after,
-        IReadOnlyList<EngineNode> nodes,
+        IReadOnlyList<SemanticNode> nodes,
         TimeSpan budget
     )
     {
         if (after > budget)
         {
             clock.Advance(budget);
-            return Task.FromException<IReadOnlyList<EngineNode>>(
+            return Task.FromException<IReadOnlyList<SemanticNode>>(
                 new EngineException(EngineErrorCodes.OperationTimeout, "operation timed out", retryable: false)
             );
         }
@@ -56,16 +56,16 @@ internal static class SlowLocate
     }
 
     /// <summary>A locate that never answers on its own, on a fake clock: it takes the whole <paramref name="budget"/> and ends with <c>OPERATION_TIMEOUT</c>.</summary>
-    public static Task<IReadOnlyList<EngineNode>> HangAsync(FakeTimeProvider clock, TimeSpan budget)
+    public static Task<IReadOnlyList<SemanticNode>> HangAsync(FakeTimeProvider clock, TimeSpan budget)
     {
         clock.Advance(budget);
-        return Task.FromException<IReadOnlyList<EngineNode>>(
+        return Task.FromException<IReadOnlyList<SemanticNode>>(
             new EngineException(EngineErrorCodes.OperationTimeout, "operation timed out", retryable: false)
         );
     }
 
     /// <summary>A locate that never answers on its own, ended at <paramref name="budget"/>.</summary>
-    public static async Task<IReadOnlyList<EngineNode>> HangAsync(TimeSpan budget)
+    public static async Task<IReadOnlyList<SemanticNode>> HangAsync(TimeSpan budget)
     {
         await AnswerAsync(Timeout.InfiniteTimeSpan, [], budget).ConfigureAwait(false);
         return [];

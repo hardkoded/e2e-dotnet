@@ -25,26 +25,26 @@ public sealed class AuthorizeSecretFillTests
     /// An Android password <c>EditText</c> as <c>E2E.Mobile</c> projects it: UIAutomator flags it <c>password</c> while the class stays the
     /// plain one, so the engine derives <c>secure</c> and the purpose from the flag and drops the value.
     /// </summary>
-    private static EngineNode AndroidPasswordField(
+    private static SemanticNode AndroidPasswordField(
         bool disabled = false,
         string role = "textbox",
         bool secure = true
     ) =>
-        new EngineNode(
+        new SemanticNode(
             new NodeRef("n3", ""),
             Role: role,
             Name: "Password",
             Text: "Password",
             InputPurpose: "password",
-            States: new EngineNodeStates(Secure: secure, Disabled: disabled),
+            States: new SemanticNodeStates(Secure: secure, Disabled: disabled),
             TestId: "com.example:id/password",
             Rect: new BoundingBox(0, 270, 390, 44),
             Selector: "id=com.example:id/password"
         );
 
     /// <summary>The same field as the engine projected it before it read the flag: an open textbox carrying the typed value.</summary>
-    private static EngineNode AsPlainTextbox() =>
-        new EngineNode(
+    private static SemanticNode AsPlainTextbox() =>
+        new SemanticNode(
             new NodeRef("n3", ""),
             Role: "textbox",
             Name: "Password",

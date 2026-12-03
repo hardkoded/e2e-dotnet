@@ -62,7 +62,7 @@ public sealed record ScrollTargets(string? Vertical, string? Horizontal);
 /// <summary>A snapshot as the engine keeps it: the tree the harness sees, and a binding for every node in it. Upstream's <c>ProjectedScreen</c>.</summary>
 public sealed record ProjectedScreen
 {
-    public required EngineNode Root { get; init; }
+    public required SemanticNode Root { get; init; }
 
     public required IReadOnlyDictionary<string, NodeBinding> Bindings { get; init; }
 
@@ -355,7 +355,7 @@ public static partial class DesktopNodes
         // state only. `Scrolled` when a scroll area is all that hides it, which a scroll into view of the node can undo, else `Other`.
         // `prior`: the id the node held before, which a cut gave it a fresh one in place of; look-alikes under it are reported against that id,
         // which their identities are kept under.
-        EngineNode Project(RawNode node, string id, bool stable, string likeness, Hiding hiddenAbove, string? prior)
+        SemanticNode Project(RawNode node, string id, bool stable, string likeness, Hiding hiddenAbove, string? prior)
         {
             var offscreen = HasState(node, "offscreen");
             var role =
@@ -600,7 +600,7 @@ public static partial class DesktopNodes
             // "Delete" buttons goes, the second must not take over its id, so each look-alike gets a new id every snapshot. A node whose children
             // the read cut off lists only some of them: one that looks unique may have a twin the read did not reach, so none takes an id.
             var cut = ChildrenCut(node) || wrapperCut;
-            var children = new List<EngineNode>();
+            var children = new List<SemanticNode>();
             foreach (var child in kept)
             {
                 var plainKey = IdentityOf(child);
@@ -646,12 +646,12 @@ public static partial class DesktopNodes
                 attributes["placeholder"] = placeholder;
             }
 
-            return new EngineNode(
+            return new SemanticNode(
                 new NodeRef(id, ""),
                 role,
                 name,
                 children,
-                new EngineNodeStates(
+                new SemanticNodeStates(
                     Secure: states.Secure ? true : null,
                     Hidden: states.Hidden ? true : null,
                     Checked: states.CheckedReported ? states.Checked : null,

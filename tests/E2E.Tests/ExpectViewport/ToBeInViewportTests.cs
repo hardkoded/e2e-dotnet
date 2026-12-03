@@ -17,7 +17,7 @@ public sealed class ToBeInViewportTests
 {
     private static readonly TimeSpan Soon = TimeSpan.FromMilliseconds(50);
 
-    private static readonly EngineNode Target = new EngineNode(
+    private static readonly SemanticNode Target = new SemanticNode(
         new NodeRef("target", ""),
         Role: "generic",
         TestId: "target"
@@ -25,9 +25,9 @@ public sealed class ToBeInViewportTests
 
     /// <summary>A screen whose <c>target</c> node is present while <paramref name="present"/> says so, measured by <paramref name="measure"/>.</summary>
     private static async Task<Screen> ScreenMeasuringAsync(
-        Func<EngineNode, E2E.Engine.ViewportIntersection> measure,
+        Func<SemanticNode, E2E.Engine.ViewportIntersection> measure,
         Func<bool>? present = null,
-        EngineNode? node = null
+        SemanticNode? node = null
     )
     {
         present ??= () => true;
@@ -145,7 +145,7 @@ public sealed class ToBeInViewportTests
         Assert.Equal("UNSUPPORTED_CAPABILITY", first.Code);
 
         // Refused before the resolve: a missing match must not let `.not` pass on an engine that cannot measure.
-        foreach (var nodes in new[] { new[] { Target }, Array.Empty<EngineNode>() })
+        foreach (var nodes in new[] { new[] { Target }, Array.Empty<SemanticNode>() })
         {
             var noCapability = ScreenFixture.Create(nodes).GetByTestId("target");
             var error = await FailureAsync(() => Expect.That(noCapability).Not.ToBeInViewportAsync());
@@ -185,12 +185,12 @@ public sealed class ToBeInViewportTests
     [Fact]
     public async Task Measures_a_secure_field_without_reading_or_printing_its_value()
     {
-        var secure = new EngineNode(
+        var secure = new SemanticNode(
             new NodeRef(Target.Ref.Id, ""),
             TestId: Target.TestId,
             Role: "textbox",
             Value: "hunter2",
-            States: new EngineNodeStates(Secure: true)
+            States: new SemanticNodeStates(Secure: true)
         );
         var locator = (
             await ScreenMeasuringAsync(_ => new E2E.Engine.ViewportIntersection(false, 0), () => true, secure)

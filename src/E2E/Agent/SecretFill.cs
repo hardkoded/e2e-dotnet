@@ -46,7 +46,7 @@ internal static class SecretFill
         ISecretFillHost host,
         ISecretFillRuntime runtime,
         Secret secret,
-        EngineNode node,
+        SemanticNode node,
         CancellationToken cancellationToken = default
     )
     {

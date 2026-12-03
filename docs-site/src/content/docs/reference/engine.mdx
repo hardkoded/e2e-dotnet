@@ -36,7 +36,7 @@ public sealed class KioskSession(KioskClient client) : IEngineSession
         return new Observation { Route = "", Roots = screen.Nodes, Viewport = new TraceViewport(screen.Width, screen.Height) };
     }
 
-    public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
+    public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
         client.TapAsync(node.Ref, cancellationToken);
 
     public Task PressAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;
@@ -369,8 +369,8 @@ void IEngine.ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info)
 | --- | --- | --- |
 | `Route` | `string` | Required. A path, query, and fragment without the origin; empty when the platform has no current location. .NET-only: upstream derives this path from `location`. |
 | `Location` | `string?` | `location`. Where the surface is: the page's address on the web. Null on a platform with none. The agent's `ExecutorObservation.Path` is the path, query, and fragment of its redacted value (a secret marker in the query is percent-encoded), as upstream's `observationPath`; without a `Location` it is the redacted `Route`. |
-| `Roots` | `IReadOnlyList<EngineNode>` | `root`. A list of roots where upstream has one root. |
-| `Viewport` | `TraceViewport?` | `viewport`. The viewport `EngineNode.Rect` and `Point` are measured in, in CSS pixels. Null when the engine did not measure it. |
+| `Roots` | `IReadOnlyList<SemanticNode>` | `root`. A list of roots where upstream has one root. |
+| `Viewport` | `TraceViewport?` | `viewport`. The viewport `SemanticNode.Rect` and `Point` are measured in, in CSS pixels. Null when the engine did not measure it. |
 | `Truncated` | `bool` | `truncated` |
 | `KeyboardVisible` | `bool?` | `keyboardVisible` |
 | `Tabs` | `EngineTabs?` | `tabs`. The tabs the surface has open when it has more than one: `Count`, and the zero-based place of the tab the observation reads, `Active`, in the order the tabs opened. The harness names the tab in every screen header and tells the model when a tab opened or the screen moved to another tab. Null with one tab. |
@@ -422,7 +422,7 @@ The grammar is closed. `Momentum` is `None`, `Slow`, or `Fast`: how far a swipe 
 #### Locator actions
 
 ```csharp
-public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) => action switch
+public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) => action switch
 {
     LocatorAction.Tap => client.TapAsync(node.Ref, cancellationToken),
     LocatorAction.Swipe swipe => client.ScrollAsync(node.Ref, swipe.Direction, cancellationToken),
@@ -541,7 +541,7 @@ Upstream exports helpers that keep behavior consistent across engines. The port 
 | `rejectUnknownKeys`, `rejectUnknownOptions`, `obj` | Not in the port: typed options need no key check. |
 | `isProviderRecording`, `stopProviderRecording` | `ProviderRecordings.StopProviderRecordingAsync`, public. See [Provider recordings](#provider-recordings). |
 
-An engine resolves queries in `LocateAsync` and returns `EngineNode`s, as upstream's `locate` returns its `SemanticNode`s. Over a semantic tree, `ExpressionResolution.ResolveExpression` applies the same rules the first-party engines use.
+An engine resolves queries in `LocateAsync` and returns `SemanticNode`s, as upstream's `locate` returns its `SemanticNode`s. Over a semantic tree, `ExpressionResolution.ResolveExpression` applies the same rules the first-party engines use.
 
 ### State
 
@@ -641,9 +641,9 @@ The engine types live in the `E2E.Engine` namespace, and the error and exception
 
 Upstream's `ENGINE_SPI_VERSION`, `LOCATOR_ACTION_KINDS` (`EngineActionKinds.Locator`), `KNOWN_LOCATOR_ACTION_KINDS` (`EngineActionKinds.KnownLocator`), `POINTER_ACTION_KINDS` (`EngineActionKinds.Pointer`), `ENGINE_ERROR_CODES`, `RETRYABLE_ENGINE_ERROR_CODES` (`EngineErrorCodes.IsRetryable`), `JsonValue`, `WithoutUndefined`, `FixtureOperation`, and the engine protocol's exports have no public port. `OBSERVED_NAME_LIMIT` and `OBSERVED_TEXT_LIMIT` are `ObservationLimits.Name` and `ObservationLimits.Text`.
 
-### EngineNode
+### SemanticNode
 
-Upstream's `SemanticNode`, named `EngineNode` in the port (.NET-only name: the port's own `SemanticNode` class held the upstream name until it was removed, and `EngineNodeStates` is the type of upstream's `states` field, which has no name upstream; renaming both to upstream's names is tracked in #2677): one node of an engine's tree, in an observation and in what `LocateAsync` answers. `Ref` is valid only for the observation or resolution it came from. It is a positional record: build it with named arguments, `new EngineNode(new NodeRef("e1", ""), Role: "button", Name: "Save")`.
+Upstream's `SemanticNode` (`SemanticNodeStates` is the type of its `states` field, which has no name upstream, so that name is .NET-only): one node of an engine's tree, in an observation and in what `LocateAsync` answers. `Ref` is valid only for the observation or resolution it came from. It is a positional record: build it with named arguments, `new SemanticNode(new NodeRef("e1", ""), Role: "button", Name: "Save")`.
 
 | Member | Meaning |
 | --- | --- |
@@ -651,7 +651,7 @@ Upstream's `SemanticNode`, named `EngineNode` in the port (.NET-only name: the p
 | `Role` | Semantic role. |
 | `Name` | Accessible name, by the accname rules Playwright follows. Cut at `ObservationLimits.Name`. |
 | `Children` | Child nodes. Null for none. |
-| `States` | `EngineNodeStates`: nullable `Secure`, `Hidden`, `Checked`, `Disabled`, `Selected`, `Expanded`, `Pressed`, `Focused`, `Readonly`, and `Empty`. A null flag is absent: the platform does not say. `Secure` marks a field whose value is never observed. `Readonly` is present only on a node that has a read-only state, as Playwright's `getReadonly` decides on the web (an input, textarea, or select by its `readonly` attribute, an element whose ARIA role takes `aria-readonly` by that attribute, any other editing host `false`), and only where the platform knows, as Android does. `Empty` is whether the node holds nothing; an engine reports it on the nodes `LocateAsync` returns, never in an observation, and never on a secure field. |
+| `States` | `SemanticNodeStates`: nullable `Secure`, `Hidden`, `Checked`, `Disabled`, `Selected`, `Expanded`, `Pressed`, `Focused`, `Readonly`, and `Empty`. A null flag is absent: the platform does not say. `Secure` marks a field whose value is never observed. `Readonly` is present only on a node that has a read-only state, as Playwright's `getReadonly` decides on the web (an input, textarea, or select by its `readonly` attribute, an element whose ARIA role takes `aria-readonly` by that attribute, any other editing host `false`), and only where the platform knows, as Android does. `Empty` is whether the node holds nothing; an engine reports it on the nodes `LocateAsync` returns, never in an observation, and never on a secure field. |
 | `Text` | Rendered text, which locator reads and text queries use. Cut at `ObservationLimits.Text`. |
 | `Value` | Current input value; never reported for a secure field. |
 | `Selection` | Text selected inside the focused field or editing host; null for a caret, an unfocused field, or a secure one. |
@@ -682,7 +682,7 @@ The harness does not cut for you: `ObservationLimits` are constants for engines 
 
 `LocatorExpression` carries a query: its `Kind` is `role`, `label`, `placeholder`, `text`, `displayValue`, `testid`, `filter`, `index`, `union`, `selector`, or `frame`. `selector` carries a platform-native selector string (`Selector`); `frame` scopes `Source` into the nested document `Selector` names. A `union` matches either branch in document order, each node once.
 
-A query with `Visible` set must match only nodes whose `States.Hidden` is false. Use the same predicate the engine reports on `EngineNode`, so `GetByText(..., Visible)` and `ToBeVisibleAsync()` never disagree. Apply it wherever the query sits in the expression, under a scope, filter, or index too.
+A query with `Visible` set must match only nodes whose `States.Hidden` is false. Use the same predicate the engine reports on `SemanticNode`, so `GetByText(..., Visible)` and `ToBeVisibleAsync()` never disagree. Apply it wherever the query sits in the expression, under a scope, filter, or index too.
 
 ## Not in the port
 

@@ -15,12 +15,12 @@ namespace E2E.Tests.FilterOptions;
 /// </summary>
 public sealed class LocatorFilterOptionsTests
 {
-    private static readonly EngineNode Paid = new EngineNode(
+    private static readonly SemanticNode Paid = new SemanticNode(
         new NodeRef("paid", ""),
         Role: "row",
         Text: "Invoice 41 Paid"
     );
-    private static readonly EngineNode Due = new EngineNode(
+    private static readonly SemanticNode Due = new SemanticNode(
         new NodeRef("due", ""),
         Role: "row",
         Text: "Invoice 42 Due"
@@ -56,16 +56,16 @@ public sealed class LocatorFilterOptionsTests
     [Fact]
     public async Task Drops_rows_whose_subtree_resolves_hasNot_alone_and_beside_hasText()
     {
-        static EngineNode Badge(string id, string text) =>
-            new EngineNode(new NodeRef(id, ""), Role: "status", Name: text, Text: text);
+        static SemanticNode Badge(string id, string text) =>
+            new SemanticNode(new NodeRef(id, ""), Role: "status", Name: text, Text: text);
         var screen = ScreenFixture.Create(
-            new EngineNode(
+            new SemanticNode(
                 new NodeRef("paid", ""),
                 Role: "row",
                 Text: "Invoice 41 Paid",
                 Children: [Badge("paid-badge", "Paid")]
             ),
-            new EngineNode(
+            new SemanticNode(
                 new NodeRef("due", ""),
                 Role: "row",
                 Text: "Invoice 42 Due",

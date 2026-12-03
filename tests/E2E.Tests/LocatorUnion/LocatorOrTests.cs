@@ -14,10 +14,10 @@ namespace E2E.Tests.LocatorUnion;
 /// </summary>
 public sealed class LocatorOrTests
 {
-    private static readonly EngineNode[] Tabs =
+    private static readonly SemanticNode[] Tabs =
     [
-        new EngineNode(new NodeRef("discover", ""), Role: "tab", Name: "Discover", Text: "Discover"),
-        new EngineNode(new NodeRef("odkrywaj", ""), Role: "tab", Name: "Odkrywaj", Text: "Odkrywaj"),
+        new SemanticNode(new NodeRef("discover", ""), Role: "tab", Name: "Discover", Text: "Discover"),
+        new SemanticNode(new NodeRef("odkrywaj", ""), Role: "tab", Name: "Odkrywaj", Text: "Odkrywaj"),
     ];
 
     /// <summary>A screen over the two tabs, logging every expression it is asked to locate.</summary>

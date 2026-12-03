@@ -18,15 +18,15 @@ public sealed class ComputedNodeStyleTests
     private static readonly OperationContext Agent = OperationContext.Agent with { Timeout = TimeSpan.FromSeconds(10) };
 
     // Finds a listed node by its accessible name.
-    private static EngineNode? Named(IEnumerable<EngineNode> nodes, string name) =>
+    private static SemanticNode? Named(IEnumerable<SemanticNode> nodes, string name) =>
         nodes
-            .SelectMany(node => (IEnumerable<EngineNode>)[node, .. Flatten(node.Children ?? [])])
+            .SelectMany(node => (IEnumerable<SemanticNode>)[node, .. Flatten(node.Children ?? [])])
             .FirstOrDefault(node => node.Name == name);
 
-    private static IEnumerable<EngineNode> Flatten(IEnumerable<EngineNode> nodes) =>
-        nodes.SelectMany(node => (IEnumerable<EngineNode>)[node, .. Flatten(node.Children ?? [])]);
+    private static IEnumerable<SemanticNode> Flatten(IEnumerable<SemanticNode> nodes) =>
+        nodes.SelectMany(node => (IEnumerable<SemanticNode>)[node, .. Flatten(node.Children ?? [])]);
 
-    private static async Task<EngineNode> ObserveNamedAsync(IEngineSession session, string name) =>
+    private static async Task<SemanticNode> ObserveNamedAsync(IEngineSession session, string name) =>
         Named((await session.ObserveAsync(Agent, CancellationToken.None)).Roots, name)!;
 
     private static async Task<(IEngineSession Session, IPage Page)> StartAsync()
@@ -119,7 +119,7 @@ public sealed class ComputedNodeStyleTests
         {
             var refused = await Assert.ThrowsAsync<TestException>(() =>
                 session.ReadStyleAsync(
-                    new EngineNode(new NodeRef("absent", "")),
+                    new SemanticNode(new NodeRef("absent", "")),
                     [style],
                     Agent,
                     CancellationToken.None

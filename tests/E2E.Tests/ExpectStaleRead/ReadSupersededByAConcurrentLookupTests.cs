@@ -26,7 +26,7 @@ public sealed class ReadSupersededByAConcurrentLookupTests
         var revision = 0;
         TaskCompletionSource? together = null;
         var gate = new object();
-        var banner = new EngineNode(new NodeRef(BannerRef, ""), Role: "alert", Name: "Saved", TestId: "banner");
+        var banner = new SemanticNode(new NodeRef(BannerRef, ""), Role: "alert", Name: "Saved", TestId: "banner");
         var engine = new E2E.LocatorEngine(
             new LocatorEngineOptions
             {
@@ -69,7 +69,7 @@ public sealed class ReadSupersededByAConcurrentLookupTests
 
                     return ExpressionResolution
                         .ResolveExpression(expression, [banner])
-                        .Select(node => new EngineNode(
+                        .Select(node => new SemanticNode(
                             new NodeRef($"{BannerRef}@{mine}", ""),
                             Role: node.Role,
                             Name: node.Name,
@@ -90,7 +90,7 @@ public sealed class ReadSupersededByAConcurrentLookupTests
                     }
 
                     return superseded
-                        ? Task.FromException<EngineNode>(
+                        ? Task.FromException<SemanticNode>(
                             new EngineException(EngineErrorCodes.NodeStale, "superseded", retryable: false)
                         )
                         : Task.FromResult(node);

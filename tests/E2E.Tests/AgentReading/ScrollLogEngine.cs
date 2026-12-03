@@ -36,7 +36,7 @@ internal sealed class ScrollLogEngine(DocumentWorld world) : IEngine
         public Task OpenAsync(string url, CancellationToken cancellationToken) =>
             inner.OpenAsync(url, cancellationToken);
 
-        public async Task<IReadOnlyList<EngineNode>> LocateAsync(
+        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
             LocatorExpression expression,
             TimeSpan timeout,
             CancellationToken cancellationToken
@@ -52,7 +52,7 @@ internal sealed class ScrollLogEngine(DocumentWorld world) : IEngine
         public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
             inner.ObserveAsync(cancellationToken);
 
-        public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken)
+        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)
         {
             switch (action)
             {

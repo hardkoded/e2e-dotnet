@@ -15,10 +15,10 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
 
     private static Dictionary<string, object?> Kind(string kind) => new() { ["kind"] = kind };
 
-    private static EngineNode? ByTestIdIn(Observation observed, string testId) =>
+    private static SemanticNode? ByTestIdIn(Observation observed, string testId) =>
         observed.Roots[0].Children!.FirstOrDefault(node => node.TestId == testId);
 
-    private static List<EngineNode> All(EngineNode node) => [node, .. (node.Children ?? []).SelectMany(All)];
+    private static List<SemanticNode> All(SemanticNode node) => [node, .. (node.Children ?? []).SelectMany(All)];
 
     private static string WindowOf(FakeCall call) => ((SnapshotRequest)call.Args[0]!).WindowId;
 
@@ -975,7 +975,7 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
         var first = await surface.ObserveAsync(Operation(), null);
         await surface.ObserveAsync(Operation(), null);
         var final = await surface.ObserveAsync(Operation(), null);
-        static EngineNode Only(Observation observed) => observed.Roots[0].Children![0].Children![0];
+        static SemanticNode Only(Observation observed) => observed.Roots[0].Children![0].Children![0];
         Assert.Equal("Delete", Only(final).Name);
         Assert.NotEqual(Only(first).Ref, Only(final).Ref);
     }
@@ -1041,7 +1041,7 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
             },
             new LaunchOptions { Observe = false }
         );
-        static string? IdOf(EngineNode root, string name) =>
+        static string? IdOf(SemanticNode root, string name) =>
             root.Children!.FirstOrDefault(node => node.Name == name)?.Ref.Id;
         var first = await surface.ObserveAsync(Operation(), null);
         await surface.ObserveAsync(Operation(), null);

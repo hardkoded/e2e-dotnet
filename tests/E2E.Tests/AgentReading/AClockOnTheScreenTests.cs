@@ -10,10 +10,10 @@ namespace E2E.Tests.AgentReading;
 /// <summary>Upstream's <c>describe('a clock on the screen')</c> (<c>agent-reading.test.ts</c>).</summary>
 public sealed class AClockOnTheScreenTests
 {
-    private static EngineNode Clock(string time) =>
+    private static SemanticNode Clock(string time) =>
         Node("clock", role: "status", name: "Clock", text: time, rect: new BoundingBox(0, 0, 100, 20));
 
-    private static EngineNode Row(string text) =>
+    private static SemanticNode Row(string text) =>
         Node("r", role: "listitem", text: text, rect: new BoundingBox(0, 40, 300, 40));
 
     [Theory]
@@ -30,7 +30,7 @@ public sealed class AClockOnTheScreenTests
     [Fact]
     public void Still_lets_a_page_that_moved_read_differently()
     {
-        static EngineNode[] Rows(params string[] texts) =>
+        static SemanticNode[] Rows(params string[] texts) =>
             [
                 .. texts.Select(
                     (text, at) =>

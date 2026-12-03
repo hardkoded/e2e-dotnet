@@ -75,7 +75,7 @@ public sealed record ViewportIntersection(bool Intersects, double? Ratio = null)
 /// <see cref="Readonly"/> is present only on a node that has a read-only state. <see cref="Empty"/> is whether the node holds nothing, reported on
 /// the nodes <c>Locate</c> returns, never in an observation, and never on a secure field.
 /// </summary>
-public sealed record EngineNodeStates(
+public sealed record SemanticNodeStates(
     bool? Secure = null,
     bool? Hidden = null,
     bool? Checked = null,
@@ -90,7 +90,7 @@ public sealed record EngineNodeStates(
 
 /// <summary>
 /// Upstream's <c>SemanticNode</c> (<c>engine/contract.ts</c>): one node of an engine's tree, in an observation and in what <c>Locate</c>
-/// answers. Named <c>EngineNode</c> in the port (.NET-only name): the port's own <c>SemanticNode</c> class held the upstream name until #2581 removed it, and renaming this record to upstream's name is tracked in #2677.
+/// answers.
 /// </summary>
 /// <param name="Ref">Node reference, valid against the observation it came from.</param>
 /// <param name="Role">Semantic role.</param>
@@ -108,12 +108,12 @@ public sealed record EngineNodeStates(
 /// <param name="Origin">The point an offset into the node is measured from, in <c>Rect</c>'s space, when it is not its top-left corner.</param>
 /// <param name="Selector">Platform selector that addresses this node within its own document, when the platform has one.</param>
 /// <param name="FramePath">Enclosing nested-document chain as selectors of each boundary node, outermost first.</param>
-public sealed record EngineNode(
+public sealed record SemanticNode(
     NodeRef Ref,
     string? Role = null,
     string? Name = null,
-    IReadOnlyList<EngineNode>? Children = null,
-    EngineNodeStates? States = null,
+    IReadOnlyList<SemanticNode>? Children = null,
+    SemanticNodeStates? States = null,
     string? Text = null,
     string? Value = null,
     string? Selection = null,
@@ -145,7 +145,7 @@ public sealed record EngineTabs(int Count, int Active)
 /// Upstream's <c>EngineSnapshot</c> (<c>engine/index.ts</c>): what an engine's <c>observe</c> returns. A snapshot with
 /// <see cref="TreeUnavailable"/> carries only the root reference and the pixels.
 /// </summary>
-public sealed record EngineSnapshot(EngineNode Root, ViewportSize Viewport)
+public sealed record EngineSnapshot(SemanticNode Root, ViewportSize Viewport)
 {
     /// <summary>Where the surface was when captured, when the platform has a location.</summary>
     public string? Location { get; init; }
@@ -209,7 +209,7 @@ public sealed record SessionObservation
     public required ObservationRedaction Redaction { get; init; }
 
     /// <summary>The semantic tree, with every node's ref stamped with this revision; null for a pixel-only capture.</summary>
-    public EngineNode? Tree { get; init; }
+    public SemanticNode? Tree { get; init; }
 
     /// <summary>True when the tree was cut short to stay within the engine's budget.</summary>
     public bool Truncated { get; init; }

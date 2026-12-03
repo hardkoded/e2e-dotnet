@@ -35,12 +35,12 @@ public sealed class CoordinateInputTests
         TimeSpan? timeout = null
     )
     {
-        var node = new EngineNode(
+        var node = new SemanticNode(
             new NodeRef("pad", ""),
             Role: "img",
             Name: "Pad",
             Rect: rect ? new BoundingBox(100, 200, 50, 20) : null,
-            States: new EngineNodeStates(Hidden: hidden)
+            States: new SemanticNodeStates(Hidden: hidden)
         );
         var performed = new List<string>();
         var performedAt = new List<string>();
@@ -74,7 +74,7 @@ public sealed class CoordinateInputTests
                     Locate = (_, _, _) =>
                     {
                         locates.Add(1);
-                        return Task.FromResult<IReadOnlyList<EngineNode>>([node]);
+                        return Task.FromResult<IReadOnlyList<SemanticNode>>([node]);
                     },
                     PerformAt = (point, action, operation, _) =>
                     {

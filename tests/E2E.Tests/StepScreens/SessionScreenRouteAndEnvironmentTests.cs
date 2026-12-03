@@ -18,10 +18,10 @@ public sealed class SessionScreenRouteAndEnvironmentTests
             Route = "com.example.app",
             Roots =
             [
-                new EngineNode(
+                new SemanticNode(
                     new NodeRef("root", ""),
                     Role: "document",
-                    Children: [new EngineNode(new NodeRef("n1", ""), Role: "button", Name: name)]
+                    Children: [new SemanticNode(new NodeRef("n1", ""), Role: "button", Name: name)]
                 ),
             ],
         };

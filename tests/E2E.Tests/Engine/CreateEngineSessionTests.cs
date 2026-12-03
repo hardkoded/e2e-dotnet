@@ -256,7 +256,7 @@ public sealed class CreateEngineSessionTests
                     observes++;
                     return Task.FromResult(
                         new EngineSnapshot(
-                            new EngineNode(
+                            new SemanticNode(
                                 new NodeRef("screen", ""),
                                 Role: "root",
                                 Children: [Snapshot.Node("n1", "Save")]
@@ -307,7 +307,7 @@ public sealed class CreateEngineSessionTests
                             clock.Advance(observe);
                             return Task.FromResult(
                                 new EngineSnapshot(
-                                    new EngineNode(new NodeRef("screen", ""), Role: "root", Children: []),
+                                    new SemanticNode(new NodeRef("screen", ""), Role: "root", Children: []),
                                     Snapshot.Viewport
                                 )
                             );
@@ -492,7 +492,7 @@ public sealed class CreateEngineSessionTests
         var session = Session(
             Toy() with
             {
-                Locate = (_, _) => Task.FromResult<IReadOnlyList<EngineNode>>([Snapshot.Node("n1", "Save")]),
+                Locate = (_, _) => Task.FromResult<IReadOnlyList<SemanticNode>>([Snapshot.Node("n1", "Save")]),
                 Actions = ["tap"],
                 Perform = (reference, _, _) =>
                 {

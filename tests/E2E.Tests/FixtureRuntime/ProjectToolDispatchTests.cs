@@ -154,10 +154,14 @@ public sealed class ProjectToolDispatchTests
 
         public int Calls => Volatile.Read(ref _calls);
 
-        public (EngineNode Node, IReadOnlyList<string> Properties, OperationContext Context)? Last { get; private set; }
+        public (SemanticNode Node, IReadOnlyList<string> Properties, OperationContext Context)? Last
+        {
+            get;
+            private set;
+        }
 
         public Task<IReadOnlyDictionary<string, string>> Read(
-            EngineNode node,
+            SemanticNode node,
             IReadOnlyList<string> properties,
             OperationContext context
         )
@@ -294,7 +298,7 @@ public sealed class ProjectToolDispatchTests
         var engine = new StyleEngine
         {
             Nodes = generation =>
-                [new EngineNode(new NodeRef("message-" + generation, ""), Role: "status", Text: "Error")],
+                [new SemanticNode(new NodeRef("message-" + generation, ""), Role: "status", Text: "Error")],
             ReadStyle = reads.Read,
         };
         var executor = new TestExecutor("test", async (context, _) =>
@@ -378,7 +382,7 @@ public sealed class ProjectToolDispatchTests
         ExecutorReadResult? value = null;
         var engine = new StyleEngine
         {
-            Nodes = _ => [new EngineNode(new NodeRef("message", ""), Role: "status")],
+            Nodes = _ => [new SemanticNode(new NodeRef("message", ""), Role: "status")],
             ReadStyle = async (node, properties, context) =>
             {
                 if (expires == "after")
@@ -453,7 +457,7 @@ public sealed class ProjectToolDispatchTests
         Exception? failure = null;
         var engine = new StyleEngine
         {
-            Nodes = _ => [new EngineNode(new NodeRef("message", ""), Role: "status")],
+            Nodes = _ => [new SemanticNode(new NodeRef("message", ""), Role: "status")],
             ReadStyle = async (_, _, _) =>
             {
                 var wait = rejectsAt - DateTimeOffset.UtcNow;
@@ -681,7 +685,7 @@ public sealed class ProjectToolDispatchTests
             public Task OpenAsync(string url, CancellationToken cancellationToken) =>
                 session.OpenAsync(url, cancellationToken);
 
-            public async Task<IReadOnlyList<EngineNode>> LocateAsync(
+            public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
                 LocatorExpression expression,
                 TimeSpan timeout,
                 CancellationToken cancellationToken
@@ -706,7 +710,7 @@ public sealed class ProjectToolDispatchTests
                 };
             }
 
-            public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
+            public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
                 session.PerformAsync(node, action, cancellationToken);
 
             public Task PressAsync(string key, CancellationToken cancellationToken) =>

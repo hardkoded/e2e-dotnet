@@ -14,10 +14,10 @@ namespace E2E.Tests.RelocatePosition;
 /// </summary>
 public sealed class DescribePositionTests
 {
-    internal static EngineNode Button(string id, string name = "Set up") =>
-        new EngineNode(new NodeRef(id, ""), Role: "button", Name: name);
+    internal static SemanticNode Button(string id, string name = "Set up") =>
+        new SemanticNode(new NodeRef(id, ""), Role: "button", Name: name);
 
-    internal static PreparedObservation Screen(params EngineNode[] roots) =>
+    internal static PreparedObservation Screen(params SemanticNode[] roots) =>
         global::E2E.Tests.TraceReplay.TestHost.Prepare(
             new Observation { Route = "/", Roots = [.. (roots).Select(n => n)] },
             Redactor.None
@@ -48,15 +48,15 @@ public sealed class DescribePositionTests
     {
         var d2 = Button("d2", "Delete");
         var rows = Screen(
-            new EngineNode(
+            new SemanticNode(
                 new NodeRef("r1", ""),
                 Role: "row",
-                Children: [new EngineNode(new NodeRef("t1", ""), Text: "Alpha"), Button("d1", "Delete")]
+                Children: [new SemanticNode(new NodeRef("t1", ""), Text: "Alpha"), Button("d1", "Delete")]
             ),
-            new EngineNode(
+            new SemanticNode(
                 new NodeRef("r2", ""),
                 Role: "row",
-                Children: [new EngineNode(new NodeRef("t2", ""), Text: "Beta"), d2]
+                Children: [new SemanticNode(new NodeRef("t2", ""), Text: "Beta"), d2]
             )
         );
 

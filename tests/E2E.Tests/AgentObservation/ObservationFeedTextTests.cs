@@ -34,7 +34,7 @@ public sealed class ObservationFeedTextTests
         var look = new Observation
         {
             Route = "/",
-            Roots = [new EngineNode(new NodeRef("n1", ""), Role: "button", Name: "Pay with " + Value)],
+            Roots = [new SemanticNode(new NodeRef("n1", ""), Role: "button", Name: "Pay with " + Value)],
         };
 
         Assert.Contains(Value, feed.Text(look), StringComparison.Ordinal);
@@ -59,9 +59,9 @@ public sealed class ObservationFeedTextTests
                 Route = "/",
                 Roots =
                 [
-                    new EngineNode(new NodeRef("n1", ""), Role: "button", Name: "Pay with " + Value),
-                    new EngineNode(new NodeRef("n2", ""), Role: "textbox", Name: "typed-by-the-model"),
-                    new EngineNode(new NodeRef("n3", ""), Role: "text", Text: "Ready", Value: "echo"),
+                    new SemanticNode(new NodeRef("n1", ""), Role: "button", Name: "Pay with " + Value),
+                    new SemanticNode(new NodeRef("n2", ""), Role: "textbox", Name: "typed-by-the-model"),
+                    new SemanticNode(new NodeRef("n3", ""), Role: "text", Text: "Ready", Value: "echo"),
                 ],
             }
         );
@@ -78,7 +78,7 @@ public sealed class ObservationFeedTextTests
         {
             Route = "/pay?card=" + Value,
             Location = "https://shop.test/pay?card=" + Value,
-            Roots = [new EngineNode(new NodeRef("n1", ""), Role: "button", Name: "Pay with " + Value)],
+            Roots = [new SemanticNode(new NodeRef("n1", ""), Role: "button", Name: "Pay with " + Value)],
         };
         _ = feed.View(feed.PreparedOf(look), scope, new ExecutorObserveOptions { Tree = true });
 
@@ -115,7 +115,7 @@ public sealed class ObservationFeedTextTests
         var look = new Observation
         {
             Route = "/",
-            Roots = [new EngineNode(new NodeRef("n1", ""), Role: "button", Name: "Pay")],
+            Roots = [new SemanticNode(new NodeRef("n1", ""), Role: "button", Name: "Pay")],
         };
 
         Assert.Same(feed.Text(look), feed.Text(look));

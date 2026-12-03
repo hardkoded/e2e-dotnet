@@ -1190,9 +1190,9 @@ internal sealed partial class DesktopSurface
         binding.Actions.Contains("Click") && !SelectedByClick.Contains(binding.Role ?? "");
 
     /// <summary>The ids of the nodes above the node <paramref name="id"/> in a tree, from the root down; none when the tree does not hold it.</summary>
-    private static List<string> Ancestors(EngineNode root, string id)
+    private static List<string> Ancestors(SemanticNode root, string id)
     {
-        static List<string>? Above(EngineNode node, string id)
+        static List<string>? Above(SemanticNode node, string id)
         {
             if (node.Ref.Id == id)
             {

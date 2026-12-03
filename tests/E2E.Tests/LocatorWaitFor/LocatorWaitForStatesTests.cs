@@ -11,22 +11,22 @@ public sealed class LocatorWaitForStatesTests
 {
     private static readonly TimeSpan ChangeAfter = TimeSpan.FromMilliseconds(1200);
 
-    private static readonly EngineNode Banner = new EngineNode(
+    private static readonly SemanticNode Banner = new SemanticNode(
         new NodeRef("banner", ""),
         Role: "alert",
         Name: "Saved",
         TestId: "banner"
     );
 
-    private static readonly EngineNode HiddenBanner = new EngineNode(
+    private static readonly SemanticNode HiddenBanner = new SemanticNode(
         new NodeRef("banner", ""),
         Role: "alert",
         Name: "Saved",
         TestId: "banner",
-        States: new EngineNodeStates(Hidden: true)
+        States: new SemanticNodeStates(Hidden: true)
     );
 
-    private static readonly EngineNode Twin = new EngineNode(
+    private static readonly SemanticNode Twin = new SemanticNode(
         new NodeRef("twin", ""),
         Role: "alert",
         Name: "Saved",
@@ -142,7 +142,7 @@ public sealed class LocatorWaitForStatesTests
         Assert.Equal(1, verified);
     }
 
-    private static EngineNode[] Nodes(string kind) =>
+    private static SemanticNode[] Nodes(string kind) =>
         kind switch
         {
             "shown" => [Banner],
@@ -151,7 +151,7 @@ public sealed class LocatorWaitForStatesTests
         };
 
     /// <summary>A banner locator over a screen whose nodes are <paramref name="initial"/>, then <paramref name="later"/> after 1200 ms.</summary>
-    private static Locator Changing(EngineNode[] initial, EngineNode[] later, Action? verified = null)
+    private static Locator Changing(SemanticNode[] initial, SemanticNode[] later, Action? verified = null)
     {
         var clock = Stopwatch.StartNew();
         var screen = new Screen(

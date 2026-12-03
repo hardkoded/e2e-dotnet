@@ -94,7 +94,7 @@ internal sealed class ScreenEngine : IEngine
 
         public Task OpenAsync(string url, CancellationToken cancellationToken) => Task.CompletedTask;
 
-        public async Task<IReadOnlyList<EngineNode>> LocateAsync(
+        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
             LocatorExpression expression,
             TimeSpan timeout,
             CancellationToken cancellationToken
@@ -116,10 +116,10 @@ internal sealed class ScreenEngine : IEngine
             CancellationToken cancellationToken
         )
         {
-            List<EngineNode> children =
+            List<SemanticNode> children =
             [
-                new EngineNode(new NodeRef("button", ""), Role: "button", Name: "Submit", Rect: Button),
-                new EngineNode(
+                new SemanticNode(new NodeRef("button", ""), Role: "button", Name: "Submit", Rect: Button),
+                new SemanticNode(
                     new NodeRef("clock", ""),
                     Role: "text",
                     Name: "Clock",
@@ -130,11 +130,11 @@ internal sealed class ScreenEngine : IEngine
             if (engine.WithSecureField)
             {
                 children.Add(
-                    new EngineNode(
+                    new SemanticNode(
                         new NodeRef("password", ""),
                         Role: "textbox",
                         Name: "Password",
-                        States: new EngineNodeStates(Secure: true),
+                        States: new SemanticNodeStates(Secure: true),
                         Rect: new BoundingBox(500, 100, 60, 20)
                     )
                 );
@@ -173,11 +173,11 @@ internal sealed class ScreenEngine : IEngine
                 Route = "/",
                 Pixels = pixels,
                 MaskedRegionCount = maskedRegionCount,
-                Roots = [new EngineNode(new NodeRef("root", ""), Role: "document", Children: children)],
+                Roots = [new SemanticNode(new NodeRef("root", ""), Role: "document", Children: children)],
             };
         }
 
-        public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken) =>
+        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
             Task.CompletedTask;
 
         public Task PressAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;

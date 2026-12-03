@@ -95,7 +95,7 @@ public sealed class EngineErrorTests
             );
             Assert.Equal("NOT_ACTIONABLE", blocked.Code);
 
-            var missing = new EngineNode(new NodeRef("e9999", ""), Role: "button");
+            var missing = new SemanticNode(new NodeRef("e9999", ""), Role: "button");
             var stale = await Assert.ThrowsAsync<EngineException>(() =>
                 session.PerformAsync(missing, new LocatorAction.Tap(), CancellationToken.None)
             );
@@ -108,7 +108,7 @@ public sealed class EngineErrorTests
         }
     }
 
-    private static IEnumerable<EngineNode> Flatten(IEnumerable<EngineNode> nodes)
+    private static IEnumerable<SemanticNode> Flatten(IEnumerable<SemanticNode> nodes)
     {
         foreach (var node in nodes)
         {

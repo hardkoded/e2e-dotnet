@@ -28,14 +28,14 @@ public sealed class IsHiddenAndIsDisabledTests
     {
         Assert.True(
             await ScreenFixture
-                .Create(Item("x", "x", new EngineNodeStates(Disabled: true)))
+                .Create(Item("x", "x", new SemanticNodeStates(Disabled: true)))
                 .GetByRole("listitem")
                 .IsDisabledAsync()
         );
         Assert.False(await ScreenFixture.Create(Shown).GetByRole("listitem").IsDisabledAsync());
         Assert.True(
             await ScreenFixture
-                .Create(Item("pw", "", new EngineNodeStates(Secure: true, Disabled: true)))
+                .Create(Item("pw", "", new SemanticNodeStates(Secure: true, Disabled: true)))
                 .GetByRole("listitem")
                 .IsDisabledAsync()
         );

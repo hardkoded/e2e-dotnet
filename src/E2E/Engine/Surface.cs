@@ -33,7 +33,7 @@ public interface ITargetSession
     Task<IReadOnlyList<NodeRef>> LocateAsync(LocatorExpression expression, OperationContext operation);
 
     /// <summary>Reads one node from the resolution that minted its ref.</summary>
-    Task<EngineNode> ReadAsync(NodeRef reference, OperationContext operation);
+    Task<SemanticNode> ReadAsync(NodeRef reference, OperationContext operation);
 
     /// <summary>Reads the requested, allow-listed rendered properties of a node without changing app state (upstream's <c>readStyle</c>); <c>UNSUPPORTED_CAPABILITY</c> without the computed-style capability.</summary>
     Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(

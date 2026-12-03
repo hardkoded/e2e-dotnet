@@ -41,7 +41,7 @@ internal sealed class ScriptedEngine(ScriptedScene scene) : IEngine
             return Task.CompletedTask;
         }
 
-        public async Task<IReadOnlyList<EngineNode>> LocateAsync(
+        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
             LocatorExpression expression,
             TimeSpan timeout,
             CancellationToken cancellationToken
@@ -56,7 +56,7 @@ internal sealed class ScriptedEngine(ScriptedScene scene) : IEngine
 
         public Task<Observation> ObserveAsync(CancellationToken cancellationToken) => Task.FromResult(scene.Observe());
 
-        public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken)
+        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)
         {
             scene.Perform(node.Ref.Id, action);
             return Task.CompletedTask;

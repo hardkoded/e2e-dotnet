@@ -239,7 +239,7 @@ internal sealed partial record FailureEvidence
         var markerBytes = Encoding.UTF8.GetByteCount(TruncationMarker) + 1;
         var budget = Math.Max(0, maxObservationBytes - markerBytes);
 
-        void Emit(EngineNode node, int depth)
+        void Emit(SemanticNode node, int depth)
         {
             if (cut)
             {
@@ -311,7 +311,7 @@ internal sealed partial record FailureEvidence
             return [];
         }
 
-        var scored = new List<(int Score, EngineNode Node)>();
+        var scored = new List<(int Score, SemanticNode Node)>();
         foreach (var node in LocatorResolver.Walk(observation.Roots))
         {
             var nodeTestId = node.TestId is null ? null : redactor.Redact(node.TestId);

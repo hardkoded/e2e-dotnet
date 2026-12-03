@@ -133,7 +133,7 @@ internal sealed class ToyEngine(ToyPrepare prepare = ToyPrepare.Ok) : IPreparabl
 
         public Task OpenAsync(string url, CancellationToken cancellationToken) => Task.CompletedTask;
 
-        public async Task<IReadOnlyList<EngineNode>> LocateAsync(
+        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
             LocatorExpression expression,
             TimeSpan timeout,
             CancellationToken cancellationToken
@@ -153,18 +153,18 @@ internal sealed class ToyEngine(ToyPrepare prepare = ToyPrepare.Ok) : IPreparabl
                     Route = "/",
                     Roots =
                     [
-                        new EngineNode(
+                        new SemanticNode(
                             new NodeRef("counter", ""),
                             Role: "status",
                             Name: "count",
                             Text: engine.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)
                         ),
-                        new EngineNode(new NodeRef("increment", ""), Role: "button", Name: "Increment"),
+                        new SemanticNode(new NodeRef("increment", ""), Role: "button", Name: "Increment"),
                     ],
                 }
             );
 
-        public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken)
+        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)
         {
             if (node.Ref.Id != "increment" || action is not LocatorAction.Tap)
             {

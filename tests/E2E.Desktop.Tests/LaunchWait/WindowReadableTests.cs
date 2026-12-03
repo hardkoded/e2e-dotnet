@@ -216,7 +216,7 @@ public sealed class WindowReadableTests
     private static ProjectedScreen Screen() =>
         new()
         {
-            Root = new EngineNode(new NodeRef("root", ""), Role: "window"),
+            Root = new SemanticNode(new NodeRef("root", ""), Role: "window"),
             Bindings = new Dictionary<string, NodeBinding>(),
             BindingOrder = [],
             Window = new Rect(0, 0, 800, 600),

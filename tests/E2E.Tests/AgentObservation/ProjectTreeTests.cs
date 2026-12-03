@@ -14,22 +14,22 @@ public sealed class ProjectTreeTests
     {
         var redactor = Redactor.For([Secret.Create("password", "hunter2")]);
         var rect = new BoundingBox(1, 2, 3, 4);
-        var tree = new EngineNode(
+        var tree = new SemanticNode(
             new NodeRef("root", ""),
             Role: "document",
             Children:
             [
-                new EngineNode(
+                new SemanticNode(
                     new NodeRef("n1", ""),
                     Role: "textbox",
                     Name: "Password",
                     Value: "hunter2",
                     Selection: "hunter2",
                     Selector: "input[name=password]",
-                    States: new EngineNodeStates(Secure: true, Focused: true)
+                    States: new SemanticNodeStates(Secure: true, Focused: true)
                 ),
-                new EngineNode(new NodeRef("n3", ""), Role: "textbox", Value: "hunter2 stays", Selection: "hunter2"),
-                new EngineNode(
+                new SemanticNode(new NodeRef("n3", ""), Role: "textbox", Value: "hunter2 stays", Selection: "hunter2"),
+                new SemanticNode(
                     new NodeRef("n2", ""),
                     Role: "link",
                     Name: "hunter2 profile",

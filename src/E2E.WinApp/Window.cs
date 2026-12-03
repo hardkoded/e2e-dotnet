@@ -163,7 +163,7 @@ public sealed class Window
         return Contains(ancestor.Node, entry.Id);
     }
 
-    private static bool Contains(EngineNode node, string id) =>
+    private static bool Contains(SemanticNode node, string id) =>
         (node.Children ?? []).Any(child => child.Ref.Id == id || Contains(child, id));
 
     private async Task ShowAsync(string label, WindowState state, CancellationToken cancellationToken)

@@ -13,25 +13,25 @@ internal sealed class ScreenTreeFixture
 
     public ScreenTreeFixture()
     {
-        var list = new EngineNode(
+        var list = new SemanticNode(
             new NodeRef("list", ""),
             Role: "list",
             Name: "Todos",
             Children:
             [
-                new EngineNode(
+                new SemanticNode(
                     new NodeRef("milk", ""),
                     Role: "checkbox",
                     Name: "Milk",
-                    States: new EngineNodeStates(Checked: true)
+                    States: new SemanticNodeStates(Checked: true)
                 ),
             ]
         );
-        var add = new EngineNode(new NodeRef("add", ""), Role: "button", Name: "Add");
+        var add = new SemanticNode(new NodeRef("add", ""), Role: "button", Name: "Add");
         var observation = new Observation
         {
             Route = "/",
-            Roots = [new EngineNode(new NodeRef("root", ""), Role: "root", Children: [list, add])],
+            Roots = [new SemanticNode(new NodeRef("root", ""), Role: "root", Children: [list, add])],
         };
         Steps = new StepRecorder("attempt");
         Screen = new Screen(

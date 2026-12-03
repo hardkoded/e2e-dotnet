@@ -257,7 +257,7 @@ public sealed class DispatchLocatorActionTests
         );
     }
 
-    private static async Task<EngineNode> FindByNameAsync(IEngineSession session, string name)
+    private static async Task<SemanticNode> FindByNameAsync(IEngineSession session, string name)
     {
         var observation = await session.ObserveAsync(CancellationToken.None);
         return Flatten(observation.Roots).First(node => node.Name == name);

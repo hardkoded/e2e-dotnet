@@ -27,7 +27,7 @@ public sealed class WebEngineStateTests
         return Flatten(observation.Roots).FirstOrDefault(node => node.Role == "button")?.Name;
     }
 
-    private static IEnumerable<EngineNode> Flatten(IEnumerable<EngineNode> nodes) =>
+    private static IEnumerable<SemanticNode> Flatten(IEnumerable<SemanticNode> nodes) =>
         nodes.SelectMany(node => new[] { node }.Concat(Flatten(node.Children ?? [])));
 
     [Fact]

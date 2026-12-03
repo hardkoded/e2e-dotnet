@@ -24,12 +24,12 @@ internal static class VisibilitySupport
     }
 
     /// <summary>Every node of one observation of <paramref name="html"/>, in document order.</summary>
-    public static Task<IReadOnlyList<EngineNode>> ObserveAsync(string html) =>
+    public static Task<IReadOnlyList<SemanticNode>> ObserveAsync(string html) =>
         WithSessionAsync(html, async session =>
-            Flatten((await session.ObserveAsync(CancellationToken.None)).Roots).ToList() as IReadOnlyList<EngineNode>
+            Flatten((await session.ObserveAsync(CancellationToken.None)).Roots).ToList() as IReadOnlyList<SemanticNode>
         );
 
-    public static IEnumerable<EngineNode> Flatten(IEnumerable<EngineNode> nodes)
+    public static IEnumerable<SemanticNode> Flatten(IEnumerable<SemanticNode> nodes)
     {
         foreach (var node in nodes)
         {

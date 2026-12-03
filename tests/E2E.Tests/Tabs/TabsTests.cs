@@ -151,7 +151,8 @@ public sealed class TabsTests : IAsyncLifetime
         await body(session, browser);
     }
 
-    private static IEnumerable<EngineNode> Flatten(EngineNode node) => [node, .. node.Children!.SelectMany(Flatten)];
+    private static IEnumerable<SemanticNode> Flatten(SemanticNode node) =>
+        [node, .. node.Children!.SelectMany(Flatten)];
 
     /// <summary>Taps the node the current screen names <paramref name="name"/>.</summary>
     private static async Task TapAsync(IEngineSession session, string name)

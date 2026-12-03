@@ -10,8 +10,8 @@ namespace E2E.Tests.LocatorBasics;
 public sealed class GetByRoleWithANameTests
 {
     private readonly Screen _screen = ScreenFixture.Create(
-        new EngineNode(new NodeRef("save", ""), Role: "button", Name: "Save draft"),
-        new EngineNode(new NodeRef("cancel", ""), Role: "button", Name: "Cancel")
+        new SemanticNode(new NodeRef("save", ""), Role: "button", Name: "Save draft"),
+        new SemanticNode(new NodeRef("cancel", ""), Role: "button", Name: "Cancel")
     );
 
     [Fact]

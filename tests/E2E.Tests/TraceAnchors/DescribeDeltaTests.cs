@@ -40,8 +40,8 @@ public sealed class DescribeDeltaTests
     [Fact]
     public void Records_the_states_a_step_set_on_a_control_it_left_on_screen()
     {
-        var off = Node("switch", "Email notifications", states: new EngineNodeStates(Checked: false, Focused: false));
-        var on = Node("switch", "Email notifications", states: new EngineNodeStates(Checked: true, Focused: true));
+        var off = Node("switch", "Email notifications", states: new SemanticNodeStates(Checked: false, Focused: false));
+        var on = Node("switch", "Email notifications", states: new SemanticNodeStates(Checked: true, Focused: true));
 
         // Focus is where the pointer went, not what the step did.
         var (appeared, gone) = Describe([Heading, off], [Heading, on]);
@@ -103,7 +103,7 @@ public sealed class DescribeDeltaTests
     public void Never_carries_a_secure_value_or_secret_plaintext()
     {
         static string Redact(string value) => value.Replace("hunter2", "<secret:password>", StringComparison.Ordinal);
-        var password = Node("textbox", "Password", value: "hunter2", states: new EngineNodeStates(Secure: true));
+        var password = Node("textbox", "Password", value: "hunter2", states: new SemanticNodeStates(Secure: true));
         var echo = Node(text: "you typed hunter2");
 
         var (appeared, _) = Anchors.Describe(Project([], Redact), Project([password, echo], Redact), false);
@@ -150,7 +150,7 @@ public sealed class DescribeDeltaTests
     [Fact]
     public void Skips_text_that_cannot_read_the_same_twice_while_a_stable_anchor_remains()
     {
-        EngineNode[] end =
+        SemanticNode[] end =
         [
             Heading,
             Node(text: "sk_b1bccf4e03c5_..."),
@@ -178,7 +178,7 @@ public sealed class DescribeDeltaTests
     [Fact]
     public void Reads_an_alert_whose_countdown_ticked_during_the_step_as_the_alert_that_stayed()
     {
-        static EngineNode Banner(int minutes) => Node("alert", text: "Session expires in " + minutes + " minutes");
+        static SemanticNode Banner(int minutes) => Node("alert", text: "Session expires in " + minutes + " minutes");
 
         var (appeared, gone) = Describe([Heading, Banner(5)], [Heading, Banner(4), Toast]);
 
@@ -221,7 +221,7 @@ public sealed class DescribeDeltaTests
     [Fact]
     public void Keeps_a_count_the_step_made_appear_which_is_its_result_and_skips_one_that_only_moved_or_that_came_with_another_route_which_is_the_data()
     {
-        EngineNode[] imported =
+        SemanticNode[] imported =
         [
             Heading,
             Node("status", text: "3 records imported"),

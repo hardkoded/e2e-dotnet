@@ -15,7 +15,7 @@ public sealed class LocatorFailureCandidateCountsTests
 {
     private const string Heading = "candidates left after each filter step, counted after the failure";
 
-    private static readonly EngineNode Ref = new EngineNode(
+    private static readonly SemanticNode Ref = new SemanticNode(
         new NodeRef("node-1", ""),
         Role: "listitem",
         Name: "Order 1042"
@@ -151,7 +151,7 @@ public sealed class LocatorFailureCandidateCountsTests
                 resolved.Add(expression.Describe());
                 timeouts.Add(budget);
                 clock.Advance(TimeSpan.FromMilliseconds(300));
-                return Task.FromResult<IReadOnlyList<EngineNode>>([]);
+                return Task.FromResult<IReadOnlyList<SemanticNode>>([]);
             },
             () => CancellationToken.None,
             clock
@@ -185,7 +185,7 @@ public sealed class LocatorFailureCandidateCountsTests
                     throw new InvalidOperationException("boom");
                 }
 
-                return Task.FromResult<IReadOnlyList<EngineNode>>([]);
+                return Task.FromResult<IReadOnlyList<SemanticNode>>([]);
             },
             () => cancellation.Token,
             TimeProvider.System
@@ -216,13 +216,13 @@ public sealed class LocatorFailureCandidateCountsTests
         Assert.Equal([_base.Describe(), _texted.Describe()], counting.Resolved.Where(key => key != _chain.Describe()));
     }
 
-    private static IReadOnlyList<EngineNode> Nodes(int count) => [.. Enumerable.Repeat(Ref, count)];
+    private static IReadOnlyList<SemanticNode> Nodes(int count) => [.. Enumerable.Repeat(Ref, count)];
 
     private static Dictionary<string, object> Answers(params (LocatorExpression Expression, object Answer)[] entries) =>
         entries.ToDictionary(entry => entry.Expression.Describe(), entry => entry.Answer);
 
     private static E2E.LocatorEngine Engine(
-        Func<LocatorExpression, TimeSpan, CancellationToken, Task<IReadOnlyList<EngineNode>>> locate,
+        Func<LocatorExpression, TimeSpan, CancellationToken, Task<IReadOnlyList<SemanticNode>>> locate,
         Func<CancellationToken> cancellation,
         TimeProvider clock
     ) =>
@@ -252,8 +252,8 @@ public sealed class LocatorFailureCandidateCountsTests
                 timeouts.Add(budget);
                 return answers.TryGetValue(key, out var answer)
                     ? answer is Exception failure
-                        ? Task.FromException<IReadOnlyList<EngineNode>>(failure)
-                        : Task.FromResult((IReadOnlyList<EngineNode>)answer)
+                        ? Task.FromException<IReadOnlyList<SemanticNode>>(failure)
+                        : Task.FromResult((IReadOnlyList<SemanticNode>)answer)
                     : throw new InvalidOperationException("unexpected locate: " + key);
             },
             () => CancellationToken.None,

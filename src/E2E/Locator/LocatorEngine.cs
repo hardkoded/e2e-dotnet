@@ -39,28 +39,28 @@ internal sealed class LocatorEngineOptions
         LocatorExpression,
         TimeSpan,
         CancellationToken,
-        Task<IReadOnlyList<EngineNode>>
+        Task<IReadOnlyList<SemanticNode>>
     > Locate { get; init; }
 
     /// <summary>
     /// Reads one located node from the resolution that minted it (upstream's <c>session.read</c>), failing with <c>NODE_STALE</c> when the
     /// node was superseded since. Null when the engine's locate answers the nodes themselves, so there is nothing to go stale.
     /// </summary>
-    public Func<EngineNode, OperationContext, CancellationToken, Task<EngineNode>>? Read { get; init; }
+    public Func<SemanticNode, OperationContext, CancellationToken, Task<SemanticNode>>? Read { get; init; }
 
     /// <summary>
     /// How much of a node is inside the viewport (upstream's <c>session.viewportIntersection</c>); null when the engine cannot measure
     /// (upstream's <c>session.measuresViewport</c> false).
     /// </summary>
     public Func<
-        EngineNode,
+        SemanticNode,
         OperationContext,
         CancellationToken,
         Task<ViewportIntersection>
     >? ViewportIntersection { get; init; }
 
     /// <summary>One action on a node (upstream's <c>session.perform</c>), with the context that says who acts.</summary>
-    public required Func<EngineNode, LocatorAction, OperationContext, CancellationToken, Task> Perform { get; init; }
+    public required Func<SemanticNode, LocatorAction, OperationContext, CancellationToken, Task> Perform { get; init; }
 
     /// <summary>
     /// <see cref="LocatorAction.ScrollTo"/> on the screen: upstream's <c>session.perform(root, scrollTo)</c>, which the port's engines take as one call, after
@@ -155,14 +155,14 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
     internal Func<string, string> Redact { get; set; } = static text => text;
 
     /// <summary>Canonical visibility predicate over a semantic node snapshot (upstream's <c>isNodeVisible</c>).</summary>
-    internal static bool IsNodeVisible(EngineNode? node) =>
+    internal static bool IsNodeVisible(SemanticNode? node) =>
         node is not null && node.States?.Hidden is not true && node.States?.Empty is not true;
 
     /// <summary>
     /// Denies reading a value, text, or attribute when any node is a secure field: the engine withholds them there, so what reads as
     /// missing is redacted, not empty or absent (upstream's <c>denySecureRead</c>).
     /// </summary>
-    internal static void DenySecureRead(IReadOnlyList<EngineNode> nodes, string label)
+    internal static void DenySecureRead(IReadOnlyList<SemanticNode> nodes, string label)
     {
         if (nodes.Any(node => node.States?.Secure is true))
         {
@@ -287,7 +287,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
     }
 
     /// <summary>One immediate engine resolve: the nodes the query matches now, within <paramref name="timeout"/> of the engine's own work. Upstream's <c>session.locate</c>.</summary>
-    private async Task<IReadOnlyList<EngineNode>> SessionLocateAsync(
+    private async Task<IReadOnlyList<SemanticNode>> SessionLocateAsync(
         LocatorExpression expression,
         TimeSpan timeout,
         CancellationToken cancellationToken
@@ -316,7 +316,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
 
     /// <summary>Carries out one action on a node within <paramref name="deadline"/> (upstream's <c>session.perform(ref, action, this.operationWithin(deadline))</c>).</summary>
     internal async Task SessionPerformAsync(
-        EngineNode node,
+        SemanticNode node,
         LocatorAction action,
         Deadline deadline,
         CancellationToken cancellationToken
@@ -415,7 +415,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
     /// to a window of the action timeout. With <see cref="MissingFrame.Empty"/> a retryable <c>FRAME_NOT_FOUND</c> is zero matches instead:
     /// nothing under a frame that is not in the document matches, and a read that promised not to wait must not wait for it.
     /// </summary>
-    internal async Task<IReadOnlyList<EngineNode>> ResolveOnceAsync(
+    internal async Task<IReadOnlyList<SemanticNode>> ResolveOnceAsync(
         LocatorExpression expression,
         CancellationToken token,
         bool includeHidden = false,
@@ -479,7 +479,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
     /// Resolves every current match at once, without waiting for one. A frame the engine reports missing is zero matches, since nothing
     /// under it is in the document. A stale resolve is still retried within the deadline, as every resolve does.
     /// </summary>
-    internal Task<IReadOnlyList<EngineNode>> ResolveNowAsync(
+    internal Task<IReadOnlyList<SemanticNode>> ResolveNowAsync(
         LocatorExpression expression,
         CancellationToken token,
         ReadWindow? reads = null
@@ -489,14 +489,14 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
     /// Reads every current match at once, in document order: a missing frame reads as no matches. A locate answers the nodes themselves,
     /// so there is no separate read to go stale between a resolve and a read (upstream's <c>session.read</c>).
     /// </summary>
-    internal Task<IReadOnlyList<EngineNode>> ReadAllNowAsync(
+    internal Task<IReadOnlyList<SemanticNode>> ReadAllNowAsync(
         LocatorExpression expression,
         CancellationToken token,
         ReadWindow? reads = null
     ) => ResolveNowAsync(expression, token, reads);
 
     /// <summary>One sample of <see cref="ReadViewportAsync"/>: the one match, how many there were, and what was measured of it.</summary>
-    internal sealed record ViewportRead(EngineNode? Node, int Count, bool Stale, ViewportIntersection? Intersection);
+    internal sealed record ViewportRead(SemanticNode? Node, int Count, bool Stale, ViewportIntersection? Intersection);
 
     /// <summary>The context of an engine read on <paramref name="budget"/>, marked with the test origin (upstream's <c>readOperation</c>).</summary>
     internal static OperationContext ReadOperation(TimeSpan budget) =>
@@ -564,7 +564,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
     /// Reads the one current match at once, for <c>isVisible</c> and <c>isHidden</c>: null for zero matches, a missing frame, or a node that
     /// went stale; two matches are <c>LOCATOR_AMBIGUOUS</c>.
     /// </summary>
-    internal async Task<EngineNode?> ReadNowAsync(LocatorExpression expression, CancellationToken token)
+    internal async Task<SemanticNode?> ReadNowAsync(LocatorExpression expression, CancellationToken token)
     {
         var (node, _, _) = await TryReadAsync(expression, token, null, MissingFrame.Empty).ConfigureAwait(false);
         return node;
@@ -576,7 +576,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
     /// superseded between the resolve and the read is one match with no node and <c>stale</c> set: a poll samples again, and
     /// <see cref="ReadNowAsync"/> reads it as gone. Upstream's <c>tryRead</c> (and its private <c>readOne</c>).
     /// </summary>
-    internal async Task<(EngineNode? Node, int Count, bool Stale)> TryReadAsync(
+    internal async Task<(SemanticNode? Node, int Count, bool Stale)> TryReadAsync(
         LocatorExpression expression,
         CancellationToken token,
         ReadWindow? reads = null,
@@ -598,8 +598,8 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
     /// since is <c>stale</c>, which says nothing about the node. Zero or several matches are answered as they are, as is any match of an engine
     /// whose locate answers the nodes themselves.
     /// </summary>
-    internal async Task<(IReadOnlyList<EngineNode> Matches, bool Stale)> ReadMatchesAsync(
-        IReadOnlyList<EngineNode> matches,
+    internal async Task<(IReadOnlyList<SemanticNode> Matches, bool Stale)> ReadMatchesAsync(
+        IReadOnlyList<SemanticNode> matches,
         CancellationToken token,
         ReadWindow reads
     )
@@ -613,8 +613,8 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
         return (stale || node is null ? matches : [node], stale);
     }
 
-    private async Task<(EngineNode? Node, bool Stale)> ReadLocatedAsync(
-        EngineNode located,
+    private async Task<(SemanticNode? Node, bool Stale)> ReadLocatedAsync(
+        SemanticNode located,
         CancellationToken token,
         ReadWindow? reads,
         bool throwStale = false
@@ -647,7 +647,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
     /// Resolves the one current match; null while zero matches. More than one match is <c>LOCATOR_AMBIGUOUS</c>. A poll that waits for
     /// absence passes <see cref="MissingFrame.Empty"/>.
     /// </summary>
-    internal async Task<EngineNode?> ResolveSingleAsync(
+    internal async Task<SemanticNode?> ResolveSingleAsync(
         LocatorExpression expression,
         CancellationToken token,
         ReadWindow? reads = null,
@@ -665,7 +665,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
     /// Waits up to the action timeout for the one match of a read. Zero matches poll until the action timeout, as an action's resolve
     /// does, so a read of a node the app is still rendering answers once it is there. More than one match fails at once. Upstream's <c>read</c>.
     /// </summary>
-    internal async Task<EngineNode> ReadAsync(LocatorExpression expression, CancellationToken token)
+    internal async Task<SemanticNode> ReadAsync(LocatorExpression expression, CancellationToken token)
     {
         var started = Clock.GetUtcNow();
         var deadline = started + ActionTimeout;
@@ -721,7 +721,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
     /// Waits until <paramref name="deadline"/> for the one match. Zero matches poll until the deadline; more than one match fails at once.
     /// Upstream's <c>resolveExactlyOne</c>, which a drag uses for the node it drops on.
     /// </summary>
-    internal async Task<EngineNode> ResolveExactlyOneAsync(
+    internal async Task<SemanticNode> ResolveExactlyOneAsync(
         LocatorExpression expression,
         Deadline deadline,
         CancellationToken token
@@ -754,7 +754,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
     /// <see cref="ResolveSingleAsync"/> for a wait: a resolve the deadline cut off, after one that matched nothing, is the wait running out
     /// (upstream's <c>resolveCounted</c>), reported as not found rather than as the timeout of the read.
     /// </summary>
-    private async Task<EngineNode?> ResolveCountedAsync(
+    private async Task<SemanticNode?> ResolveCountedAsync(
         LocatorExpression expression,
         CancellationToken token,
         ReadWindow reads,
@@ -1210,7 +1210,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
         );
 
     /// <summary>
-    /// Performs one pointer action at an offset from the origin of exactly one match (<see cref="EngineNode.Origin"/>, else its box's top-left corner): the node is scrolled into view when the engine
+    /// Performs one pointer action at an offset from the origin of exactly one match (<see cref="SemanticNode.Origin"/>, else its box's top-left corner): the node is scrolled into view when the engine
     /// can, then its box is read and the pointer dispatched at the point, with no node behind the gesture. The node has to be visible with a
     /// box within the deadline; one that never is fails as <c>LOCATOR_NOT_FOUND</c>, as <c>WaitForAsync</c> does. Upstream's <c>performWithin</c>.
     /// </summary>
@@ -1334,7 +1334,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
     /// the resolve read it, how long the node took to appear, and how many times it went stale under the action.
     /// </summary>
     private void RecordAction(
-        EngineNode node,
+        SemanticNode node,
         LocatorAction action,
         DateTimeOffset startedAt,
         long started,

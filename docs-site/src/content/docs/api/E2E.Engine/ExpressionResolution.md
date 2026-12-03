@@ -31,13 +31,13 @@ with the runner. .NET-only holder name: C# has no free functions.
 ## Methods
 
 <a id="E2E_Engine_ExpressionResolution_ResolveExpression_"></a>
-<a id="E2E_Engine_ExpressionResolution_ResolveExpression_E2E_LocatorExpression_System_Collections_Generic_IReadOnlyList_E2E_Engine_EngineNode__E2E_Engine_ResolveExpressionOptions_"></a>
+<a id="E2E_Engine_ExpressionResolution_ResolveExpression_E2E_LocatorExpression_System_Collections_Generic_IReadOnlyList_E2E_Engine_SemanticNode__E2E_Engine_ResolveExpressionOptions_"></a>
 
-### `ResolveExpression(LocatorExpression, IReadOnlyList<EngineNode>, ResolveExpressionOptions?)`
+### `ResolveExpression(LocatorExpression, IReadOnlyList<SemanticNode>, ResolveExpressionOptions?)`
 
 
 ```csharp
-public static IReadOnlyList<EngineNode> ResolveExpression(LocatorExpression expression, IReadOnlyList<EngineNode> nodes, ResolveExpressionOptions? options = null)
+public static IReadOnlyList<SemanticNode> ResolveExpression(LocatorExpression expression, IReadOnlyList<SemanticNode> nodes, ResolveExpressionOptions? options = null)
 ```
 
 
@@ -50,19 +50,19 @@ Resolves one expression to the nodes it currently matches, in document order. `n
 | Name | Type | Description |
 | --- | --- | --- |
 | `expression` | [LocatorExpression](/api/E2E/LocatorExpression/) |  |
-| `nodes` | [IReadOnlyList&lt;EngineNode&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1) |  |
+| `nodes` | [IReadOnlyList&lt;SemanticNode&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1) |  |
 | `options` | [ResolveExpressionOptions](/api/E2E.Engine/ResolveExpressionOptions/) |  |
 
-**Returns:** [IReadOnlyList&lt;EngineNode&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
+**Returns:** [IReadOnlyList&lt;SemanticNode&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 
 <a id="E2E_Engine_ExpressionResolution_ShownText_"></a>
-<a id="E2E_Engine_ExpressionResolution_ShownText_E2E_Engine_EngineNode_"></a>
+<a id="E2E_Engine_ExpressionResolution_ShownText_E2E_Engine_SemanticNode_"></a>
 
-### ShownText(EngineNode)
+### ShownText(SemanticNode)
 
 
 ```csharp
-public static string? ShownText(EngineNode node)
+public static string? ShownText(SemanticNode node)
 ```
 
 
@@ -74,6 +74,6 @@ its name. Upstream's `shownText` (`engine/resolve.ts`).
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `node` | [EngineNode](/api/E2E.Engine/EngineNode/) |  |
+| `node` | [SemanticNode](/api/E2E.Engine/SemanticNode/) |  |
 
 **Returns:** [string](https://learn.microsoft.com/dotnet/api/system.string)

@@ -33,7 +33,7 @@ internal sealed class ScreenshotArtifactEngine(string artifact) : IEngine
 
         public Task OpenAsync(string url, CancellationToken cancellationToken) => Task.CompletedTask;
 
-        public async Task<IReadOnlyList<EngineNode>> LocateAsync(
+        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
             LocatorExpression expression,
             TimeSpan timeout,
             CancellationToken cancellationToken
@@ -53,17 +53,17 @@ internal sealed class ScreenshotArtifactEngine(string artifact) : IEngine
                     Route = "/",
                     Roots =
                     [
-                        new EngineNode(new NodeRef("echo", ""), Role: "status", Text: owner.Filled ?? ""),
-                        new EngineNode(
+                        new SemanticNode(new NodeRef("echo", ""), Role: "status", Text: owner.Filled ?? ""),
+                        new SemanticNode(
                             new NodeRef("password", ""),
                             Role: "textbox",
-                            States: new EngineNodeStates(Secure: true)
+                            States: new SemanticNodeStates(Secure: true)
                         ),
                     ],
                 }
             );
 
-        public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken)
+        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)
         {
             if (action is LocatorAction.Fill fill)
             {

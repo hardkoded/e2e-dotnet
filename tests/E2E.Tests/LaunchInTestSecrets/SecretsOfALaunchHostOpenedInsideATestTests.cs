@@ -38,13 +38,13 @@ public sealed class SecretsOfALaunchHostOpenedInsideATestTests : IAsyncLifetime
     // Upstream's run config holds `CODE: () => value`; the config JSON holds no function, so the test's own handle resolves through this provider.
     private static readonly SecretProvider CodeProvider = _ => Task.FromResult(CodeValue);
 
-    private static EngineNode Node(
+    private static SemanticNode Node(
         string reference,
         string role,
         string name,
         string text = "",
         string? value = null
-    ) => new EngineNode(new NodeRef(reference, ""), Role: role, Name: name, Text: text, Value: value);
+    ) => new SemanticNode(new NodeRef(reference, ""), Role: role, Name: name, Text: text, Value: value);
 
     // The engine of the second session: the run's value is echoed, the code arrives by SMS, and a field takes what is filled into it.
     private static CoreFakeEngine Second() =>

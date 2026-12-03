@@ -52,13 +52,15 @@ public sealed class DeltaMismatchTests
     {
         var on = Anchor("switch", "Email notifications", states: ["checked"]);
 
-        Assert.True(Holds([on], [Node("switch", "Email notifications", states: new EngineNodeStates(Checked: true))]));
+        Assert.True(
+            Holds([on], [Node("switch", "Email notifications", states: new SemanticNodeStates(Checked: true))])
+        );
         Assert.False(Holds([on], [Node("switch", "Email notifications")]));
         // An anchor recorded without a state does not match the control with one either.
         Assert.False(
             Holds(
                 [Anchor("switch", "Email notifications")],
-                [Node("switch", "Email notifications", states: new EngineNodeStates(Checked: true))]
+                [Node("switch", "Email notifications", states: new SemanticNodeStates(Checked: true))]
             )
         );
     }
@@ -77,7 +79,7 @@ public sealed class DeltaMismatchTests
     [Fact]
     public void Reads_the_volatile_parts_of_an_alert_as_placeholders_both_for_the_recorded_one_and_for_one_already_there()
     {
-        static EngineNode Expiring(string at) => Node("alert", text: "Session expires at " + at);
+        static SemanticNode Expiring(string at) => Node("alert", text: "Session expires at " + at);
 
         Assert.True(Holds([Anchor("alert", text: "Session expires at 17:42")], [Expiring("17:45")]));
         Assert.True(
@@ -91,7 +93,7 @@ public sealed class DeltaMismatchTests
     [Fact]
     public void Reads_an_ISO_8601_instant_in_an_alert_as_one_placeholder_whatever_precision_or_offset_it_has()
     {
-        static EngineNode Saved(string at) => Node("alert", text: $"Saved at {at}");
+        static SemanticNode Saved(string at) => Node("alert", text: $"Saved at {at}");
         List<RecordedTarget> recorded = [Anchor("alert", text: "Saved at 2026-10-24T15:41:27.955Z")];
 
         Assert.True(Holds(recorded, [Saved("2026-10-24T15:45:03.120Z")]));
@@ -106,7 +108,7 @@ public sealed class DeltaMismatchTests
     [Fact]
     public void Reads_a_date_with_an_ordinal_suffix_in_an_alert_as_a_placeholder_in_either_order()
     {
-        static EngineNode Due(string text) => Node("alert", text: text);
+        static SemanticNode Due(string text) => Node("alert", text: text);
 
         Assert.True(Holds([Anchor("alert", text: "Due October 26th")], [Due("Due October 3rd")]));
         Assert.True(Holds([Anchor("alert", text: "Due October 3rd, 2026")], [Due("Due October 4th, 2027")]));
@@ -119,7 +121,7 @@ public sealed class DeltaMismatchTests
     {
         foreach (var time in new[] { "5:42pm", "5:42PM", "5:42:07am", "5:42p.m.", "5:42 PM" })
         {
-            EngineNode[] after = [Heading, Node("status", text: "Profile saved"), Node(text: "Last saved " + time)];
+            SemanticNode[] after = [Heading, Node("status", text: "Profile saved"), Node(text: "Last saved " + time)];
 
             var delta = Describe([Heading], after);
 
@@ -127,7 +129,7 @@ public sealed class DeltaMismatchTests
             Assert.Empty(delta.Gone);
         }
 
-        static EngineNode Expiring(string at) => Node("alert", text: "Session expires at " + at);
+        static SemanticNode Expiring(string at) => Node("alert", text: "Session expires at " + at);
 
         Assert.True(Holds([Anchor("alert", text: "Session expires at 5:42pm")], [Expiring("5:45pm")]));
         Assert.False(
@@ -135,7 +137,7 @@ public sealed class DeltaMismatchTests
         );
         foreach (var text in new[] { "Ratio 16:10amp", "Build 5:42pmx" })
         {
-            EngineNode[] after = [Heading, Node("status", text: "Profile saved"), Node(text: text)];
+            SemanticNode[] after = [Heading, Node("status", text: "Profile saved"), Node(text: text)];
 
             Assert.Equal(2, Describe([Heading], after).Appeared.Count);
         }
@@ -144,7 +146,7 @@ public sealed class DeltaMismatchTests
     [Fact]
     public void Skips_a_date_with_an_ordinal_suffix_as_volatile_when_the_step_has_a_stable_result()
     {
-        EngineNode[] after = [Heading, Node("status", text: "Task created"), Node(text: "Due October 26th")];
+        SemanticNode[] after = [Heading, Node("status", text: "Task created"), Node(text: "Due October 26th")];
 
         Assert.Equal(["status|~Task created"], Shapes(Describe([Heading], after).Appeared));
     }

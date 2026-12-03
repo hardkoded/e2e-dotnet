@@ -240,7 +240,7 @@ public static partial class ProtocolClient
                     : null,
                 Locate = Has("engine/locate")
                     ? async (expression, operation) =>
-                        WireCodec.Read<EngineNode[]>(
+                        WireCodec.Read<SemanticNode[]>(
                             await OperateAsync("engine/locate", link => new JsonObject
                                 {
                                     ["expression"] = WireCodec.EncodeExpression(expression),
@@ -299,9 +299,9 @@ public static partial class ProtocolClient
             return spec;
         }
 
-        private static IReadOnlyList<EngineNode> ResolveOnTheClient(
+        private static IReadOnlyList<SemanticNode> ResolveOnTheClient(
             LocatorExpression expression,
-            IReadOnlyList<EngineNode> children
+            IReadOnlyList<SemanticNode> children
         )
         {
             return [.. ExpressionResolution.ResolveExpression(expression, children)];

@@ -15,7 +15,7 @@ namespace E2E.Tests.LocatorEngine;
 /// </summary>
 public sealed class LocatorEngineReadsThatDoNotWaitTests
 {
-    private static readonly EngineNode Node = ScriptedLocatorEngine.Node;
+    private static readonly SemanticNode Node = ScriptedLocatorEngine.Node;
 
     private static readonly LocatorExpression Expression = ScriptedLocatorEngine.Expression;
 
@@ -110,7 +110,7 @@ public sealed class LocatorEngineReadsThatDoNotWaitTests
         var twins = ScriptedLocatorEngine.Make([
             ScriptedLocatorEngine.Nodes(
                 Node,
-                new EngineNode(new NodeRef("node-2", ""), Role: "button", Name: "Submit")
+                new SemanticNode(new NodeRef("node-2", ""), Role: "button", Name: "Submit")
             ),
         ]);
 

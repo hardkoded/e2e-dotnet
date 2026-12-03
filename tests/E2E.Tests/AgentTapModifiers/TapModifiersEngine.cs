@@ -31,7 +31,7 @@ internal sealed class TapModifiersEngine(IEngine inner) : IEngine
         public Task OpenAsync(string url, CancellationToken cancellationToken) =>
             session.OpenAsync(url, cancellationToken);
 
-        public async Task<IReadOnlyList<EngineNode>> LocateAsync(
+        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
             LocatorExpression expression,
             TimeSpan timeout,
             CancellationToken cancellationToken
@@ -47,7 +47,7 @@ internal sealed class TapModifiersEngine(IEngine inner) : IEngine
         public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
             session.ObserveAsync(cancellationToken);
 
-        public Task PerformAsync(EngineNode node, LocatorAction action, CancellationToken cancellationToken)
+        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)
         {
             if (action is LocatorAction.Tap or LocatorAction.DoubleTap or LocatorAction.SecondaryTap)
             {

@@ -67,7 +67,7 @@ public sealed class ANodeInsideAHiddenFrameTests : IAsyncLifetime
                     Source = inner,
                 });
 
-    private Task<IReadOnlyList<EngineNode>> LocateAsync(string[] frames, LocatorExpression source) =>
+    private Task<IReadOnlyList<SemanticNode>> LocateAsync(string[] frames, LocatorExpression source) =>
         _session.LocateAsync(WithinFrames(frames, source), Timeout, CancellationToken.None);
 
     [Fact]

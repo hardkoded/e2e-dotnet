@@ -21,7 +21,7 @@ public sealed class LocatorEnginePerformContractTests
                     new Observation
                     {
                         Route = "/",
-                        Roots = [new EngineNode(new NodeRef("node-1", ""), Role: "button", Name: "Submit")],
+                        Roots = [new SemanticNode(new NodeRef("node-1", ""), Role: "button", Name: "Submit")],
                     }
                 ),
             (_, _, _) =>
@@ -48,7 +48,7 @@ public sealed class LocatorEnginePerformContractTests
                     new Observation
                     {
                         Route = "/",
-                        Roots = [new EngineNode(new NodeRef("node-1", ""), Role: "button", Name: "Submit")],
+                        Roots = [new SemanticNode(new NodeRef("node-1", ""), Role: "button", Name: "Submit")],
                     }
                 );
             },
@@ -127,10 +127,10 @@ public sealed class LocatorEnginePerformContractTests
                         Route = "/",
                         Roots =
                         [
-                            new EngineNode(
+                            new SemanticNode(
                                 new NodeRef("node-1", ""),
                                 Text: "Hello",
-                                States: new EngineNodeStates(Hidden: true)
+                                States: new SemanticNodeStates(Hidden: true)
                             ),
                         ],
                     }
@@ -158,7 +158,7 @@ public sealed class LocatorEnginePerformContractTests
         var clock = new SteppingTime();
         var resolves = 0;
         var performs = 0;
-        var target = new EngineNode(new NodeRef("node-1", ""), Role: "button", Name: "Submit");
+        var target = new SemanticNode(new NodeRef("node-1", ""), Role: "button", Name: "Submit");
         var screen = new Screen(
             _ => Task.FromResult(new Observation { Route = "/", Roots = [] }),
             (_, _, _) =>
@@ -196,7 +196,7 @@ public sealed class LocatorEnginePerformContractTests
     {
         // The slow resolves move a fake clock, so the deadline passes without any waiting.
         var clock = new SteppingTime();
-        var visible = new EngineNode(
+        var visible = new SemanticNode(
             new NodeRef("node-1", ""),
             Role: "button",
             Name: "Submit",
@@ -220,7 +220,7 @@ public sealed class LocatorEnginePerformContractTests
             locate: (_, budget, _) =>
                 ++resolves switch
                 {
-                    1 => Task.FromResult<IReadOnlyList<EngineNode>>([visible]),
+                    1 => Task.FromResult<IReadOnlyList<SemanticNode>>([visible]),
                     2 => SlowLocate.AnswerAsync(clock, TimeSpan.FromMilliseconds(200), [], budget),
                     _ => SlowLocate.AnswerAsync(clock, TimeSpan.FromMilliseconds(200), [visible], budget),
                 },
@@ -247,18 +247,18 @@ public sealed class LocatorEnginePerformContractTests
     [Fact]
     public async Task Polls_a_positioned_tap_until_its_node_is_visible_with_a_box()
     {
-        var boxed = new EngineNode(
+        var boxed = new SemanticNode(
             new NodeRef("node-1", ""),
             Role: "button",
             Name: "Submit",
             Rect: new BoundingBox(10, 20, 100, 40)
         );
-        var hidden = new EngineNode(
+        var hidden = new SemanticNode(
             new NodeRef("node-1", ""),
             Role: "button",
             Name: "Submit",
             Rect: new BoundingBox(10, 20, 100, 40),
-            States: new EngineNodeStates(Hidden: true)
+            States: new SemanticNodeStates(Hidden: true)
         );
         // The first resolve is the scroll into view, then the reads: no box, hidden, boxed.
         var scripted = ScriptedLocatorEngine.Make([
@@ -313,7 +313,7 @@ public sealed class LocatorEnginePerformContractTests
     [Fact]
     public async Task Fails_a_positioned_tap_with_LOCATOR_NOT_FOUND_not_ACTION_FAILED_when_its_box_would_appear_during_a_read_started_at_the_deadline()
     {
-        var boxed = new EngineNode(
+        var boxed = new SemanticNode(
             new NodeRef("node-1", ""),
             Role: "button",
             Name: "Submit",
@@ -351,13 +351,13 @@ public sealed class LocatorEnginePerformContractTests
     [Fact]
     public async Task Offsets_a_positioned_tap_from_the_node_origin_when_it_reports_one_else_its_box_corner()
     {
-        var boxed = new EngineNode(
+        var boxed = new SemanticNode(
             new NodeRef("node-1", ""),
             Role: "button",
             Name: "Submit",
             Rect: new BoundingBox(10, 20, 100, 40)
         );
-        var bordered = new EngineNode(
+        var bordered = new SemanticNode(
             new NodeRef("node-1", ""),
             Role: "button",
             Name: "Submit",
@@ -373,7 +373,7 @@ public sealed class LocatorEnginePerformContractTests
             () => { },
             TimeSpan.FromMilliseconds(1000),
             TimeSpan.FromMilliseconds(1000),
-            locate: (_, _, _) => Task.FromResult<IReadOnlyList<EngineNode>>([node]),
+            locate: (_, _, _) => Task.FromResult<IReadOnlyList<SemanticNode>>([node]),
             performAt: (point, _, _) =>
             {
                 points.Add(point);
