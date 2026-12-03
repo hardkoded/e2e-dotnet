@@ -155,3 +155,351 @@ Text downloads are redacted only when they are UTF-8 without NUL bytes; other fi
 ## Expected failures, `Fixme`, `SetTimeout`, and `Step`
 
 your shell's. `open_session {test}` opens with how the test ended: `HOOK_FAILED in beforeAll` (no steps, no screen) when a `[OneTimeSetUp]` failed, `TEST_TIMEOUT` when it ran out of time, the error of a task it left faulted and unobserved (`UNHANDLED_REJECTION` at `close_session` when that task faults after the body), and `Also failed:` lines for later failures (the `mcp` topic has the detail). A test marked as expected to fail with NUnit's property `E2E.Fail` (`[Property("E2E.Fail", "reason")]`, or set in the body) reads `failed as expected` with `Expected to fail: <reason>` when its body fails, and `UNEXPECTED_PASS` when it passes; `dotnet test` follows the mark too: a covered failure passes the test and a pass fails it with `UNEXPECTED_PASS`, with `expectedFailure` in `report.json`. The property on a fixture class marks every test in it (`[DescribeFail]` is upstream's `describe.fail`, the property with a reason its `fail` option on `describe`; the innermost reason wins, and a `[Serial]` fixture cannot be marked: `COLLECTION_ERROR`). A test can also mark itself with `Fail(condition, reason)` on `E2ETest` (upstream's `test.fail(condition, reason)`) in its body or a `[SetUp]`: the body runs on, a false condition marks nothing, a blank reason becomes `expected to fail`, and a call from a `[TearDown]`, an `[E2ESetup]` test, or a `[Serial]` member fails with `INVALID_ARGUMENT`. `Fixme(condition, reason)` on `E2ETest` (upstream's `test.fixme(condition, reason)`) skips the running test from its body or a `[SetUp]`, ending the method like `Assert.Ignore`: the report's skip has the cause `fixme` and the reason `fixme`, or `fixme: <reason>` for a reason that is not blank; a false condition skips nothing; a failure (a throwing `[TearDown]`, say) outranks the skip, and the attempt keeps the skip beside the failed status (cause `fixme` for `Fixme`, `explicit` for `Assert.Ignore`, whose reason NUnit lists beside the failure); a call from an `[E2ESetup]` test throws `INVALID_ARGUMENT`, and one outside a test throws `InvalidOperationException` where upstream collects a `COLLECTION_ERROR`. The xUnit v3 and TUnit `E2ETest` have `Fixme(condition, reason)` too, ending the test with their own skip. `SetTimeout(TimeSpan)` on `E2ETest` (upstream's `test.setTimeout`) changes the running test's timeout from its body or a `[SetUp]`, counted from the start of the attempt like the configured `timeout`; see the framework's `writing-tests-*` reference. `Step(title, body)` on `E2ETest` (upstream's `test.step`) runs `body` as one named step and returns what it returns: reports nest the calls made inside it under the title (`report.json` has a step of kind `step` with the api `test.step`, and each step inside it carries its index as `parent`); see the same reference.
+
+## Actions details
+
+- `PressAsync(key)` takes zero or more modifiers (`Shift`, `Control`, `Alt`,
+  `Meta`, `ControlOrMeta`) and one key joined by `+`: `"Enter"`,
+  `"Control+a"`, `"Shift+Tab"`. Any other key, such as `"Ctrl+a"`, `"ab"`, or
+  `""`, fails with `INVALID_ARGUMENT` before the locator is resolved. On the
+  web, a character that is not on a US keyboard (`"é"`) is pressed in Chromium
+  only; Firefox and WebKit fail with `UNSUPPORTED_CAPABILITY`, so use
+  `FillAsync` or `PressSequentiallyAsync` there.
+- `FillAsync` sets the value with no key events. When the app reacts to
+  keystrokes (autocomplete, a masked input), use `PressSequentiallyAsync(text)`;
+  a `Secret` has no overload: pass it to `FillAsync`.
+- `ClickAsync` and `DblClickAsync` run the same action as `TapAsync` and
+  `DoubleTapAsync` but record their own step (`locator.click`,
+  `locator.dblclick`).
+- `Modifiers` on `ClickOptions` work on the web engine only; any other engine
+  fails with `UNSUPPORTED_CAPABILITY`. `TapOptions.Count` above 2 needs an
+  engine that declares `multiTap`. `TapOptions.Position` taps a point of the
+  node's box, and `Screen.TapAtAsync` and `Screen.SwipeAsync` take viewport
+  points (pixels, or `ScreenPoint` percentages). Prefer a locator: a point
+  moves with the layout. The agent has no `long_press`, `right_click`,
+  `hover`, `drag`, or `upload` tool yet. Each engine declares the action kinds
+  it takes, and the screen refuses another with `UNSUPPORTED_CAPABILITY`
+  before it resolves the node.
+- `SetInputFilesAsync(path | paths | FilePayload)` sets the files of exactly
+  one file input, or of a control that opens a file chooser (target the button
+  or label over a hidden input, not the input). Paths resolve from the project
+  root; a path that does not exist is `INVALID_ARGUMENT` before anything is
+  clicked, and an empty list clears the input. A file input takes the files
+  directly with no click; anything else is clicked with the chooser already
+  awaited, and a control that opens no chooser fails with `ACTION_FAILED`
+  (`opened no file chooser`). Only the web engine has it.
+
+## Reads details
+
+- `TextContentAsync` is `null` for a node with no text and never falls back to
+  the node's name. `InputValueAsync` returns `""` for a field with no value,
+  never `null`; a node that holds no value at all (a heading) throws
+  `ACTION_FAILED`, as does `IsCheckedAsync` on a node that cannot be checked,
+  so query checkable controls by role. `InputValueAsync` on a checkbox or radio
+  reads its value attribute, not its state.
+- Text reads (`ToHaveTextAsync`, `ToContainTextAsync`, `TextContentAsync`,
+  `AllTextContentsAsync`) read the node's rendered text, whitespace
+  collapsed: on the web what `innerText` reads, not the label. An icon-only
+  button reads `""`. Check a label with `ToHaveAccessibleNameAsync`.
+- `ToHaveRoleAsync(role)` compares the role `Screen.TreeAsync()` shows, so a
+  `switch` is not a `checkbox`.
+- `Screen.TreeAsync()` returns the whole screen as the agent reads it (secrets
+  redacted) and `Screen.DebugAsync()` prints it to the test's output. Use them
+  to write a locator. A locator does not have them.
+- `Screen.ScrollUntilVisibleAsync(locator, ...)` scrolls the viewport until
+  the locator resolves visibly, else `LOCATOR_NOT_FOUND`; its `Timeout` is its
+  own default of 30 seconds. `Screen.ScrollToAsync(ScrollEdge.Bottom)` scrolls
+  the page or a list to an edge; `UNSUPPORTED_CAPABILITY` on the Windows
+  engine. Both exist on a locator too, to scroll that node.
+
+## Expect details
+
+- `ToBeInViewportAsync(ratio)` waits for part of the one match, or that share
+  of its box (0 to 1), to be inside the viewport, without scrolling. `.Not`
+  accepts zero matches. On a device `ratio > 0` fails with
+  `UNSUPPORTED_CAPABILITY` once the node is on screen, as does an engine
+  without `ViewportIntersectionAsync`.
+- `ToBeEditableAsync()` waits for an enabled control that is not read-only;
+  `ToBeEditableAsync(false)` waits for a disabled or read-only one. A node with
+  no read-only state, such as a button, fails the matcher, negated too. On a
+  device only Android reports it.
+- `Expect.That(Screen).ToHaveScreenshotAsync("home.png")` compares the whole
+  screen, and `Expect.That(locator).ToHaveScreenshotAsync()` one element's box,
+  against `<test file>-snapshots/<name>-<target>-<os>.png` (web only). The first
+  run writes the file and fails: look at it, commit it, rerun. In CI nothing is
+  written into the project; the file is attached under `.e2e/results/`.
+  `E2E_UPDATE_SNAPSHOTS=1` writes missing and different files after an intended
+  UI change. Files are per target and OS, so write CI's from a CI job with the
+  update variable. The image masks secure fields only, so a secret the app shows
+  anywhere else is in it; when the engine cannot prove every secure field was
+  masked, the call fails with `POLICY_DENIED` and keeps no screenshot.
+- `Expect.That(Browser).ToHaveURLAsync("/about")` (a string, or a `Regex`) and
+  `ToHaveTitleAsync` poll the URL and the title. `ToHaveClassAsync(locator, "card active")`
+  waits for the locator's `class` attribute: a string is the whole normalized
+  class list, a `Regex` is tested against it.
+- `Expect.That(locator, message)`, `Expect.That(screen, message)`, and their
+  `Expect.Soft` forms open each assertion failure with the message.
+- `Expect.Soft(locator)` and `Expect.Soft(screen)` record a failure and let the
+  test go on; the test fails at its end with every failure listed.
+- An `Expect.Poll` the test body did not await is cancelled when the body
+  returns, and the test fails with `STEP_NOT_AWAITED` at the line of the call,
+  whether or not it would have passed. `await` every matcher.
+- `Expect.Poll(read)` retries any value: `ToBeAsync`, `ToSatisfyAsync`, and,
+  in `E2E.NUnit`, `ToMatchAsync` with any NUnit constraint. A read that throws
+  is one failing sample, not the end of the poll.
+- `await Expect.That(block, message?).ToPassAsync(new PassOptions { Timeout, Intervals })`
+  retries a block until it stops throwing, for several assertions that must
+  pass in the same try. Use hard `Expect` calls with a short timeout inside it.
+  With no `Timeout` the call needs a cancellation token that can end
+  (`INVALID_CONFIG` otherwise). At the deadline it throws `ASSERTION_FAILED`
+  with the last error as the inner exception.
+- A `Timeout` of `TimeSpan.Zero` on a locator action, wait, matcher, or
+  `Browser` wait sets no deadline of its own: the test timeout still bounds it.
+  A negative `Timeout` is `INVALID_ARGUMENT` (`INVALID_CONFIG` from
+  `Expect.Poll` and `ToPassAsync`). `Agent` calls take a positive `Timeout` only.
+- For plain values, `Expect.That(value, "what it checks")` runs the value
+  matchers at once, with no retry (`ToBe`, `ToEqual`, `ToMatchObject`,
+  `ToContain`, `ToHaveLength`, `ToBeGreaterThan`, and more, each with `.Not`).
+  The message opens every failure. `Expect.Any(typeof(int))`, `ObjectContaining`,
+  and the other asymmetric matchers stand in for a value inside `ToEqual` and
+  `ToMatchObject`. `Expect.Undefined` stands for `undefined` (`null` is only
+  `null`). The framework's asserts (`Assert.That`) still work.
+- There is no Standard Schema in .NET, so `ToMatchSchema` takes a
+  `StandardSchemaV1<TOutput>` delegate returning
+  `StandardSchemaV1Result<TOutput>.Success(output)` or `.Failure(issues)`;
+  adapt your schema library in a lambda. It is synchronous.
+  `Expect.Soft(screen, value).ToMatchSchema(schema)` returns `default` after a
+  failure, where upstream returns `undefined`.
+
+Every matcher and option: Full reference: docs/api/E2E/Expect.md, docs/api/E2E/LocatorExpect.md, docs/features/assertions.md.
+
+## Sign-in details
+
+```csharp
+var admin = Credentials.User("admin");
+await App.OpenAsync("/login");
+await Screen.GetByLabel("Email").FillAsync(admin.Username);
+await Screen.GetByLabel("Password").FillAsync(admin.Password);
+await Screen.GetByRole("button", "Sign in").ClickAsync();
+```
+
+A password field's value never reaches the model, unless a page script hides
+the field from e2e (see "Redaction" in the security reference). A text, value,
+or attribute expectation on a secure field fails with `POLICY_DENIED`: assert
+the outcome, not the value.
+
+A secret from `Secrets.Get(name)` is a generic one: the agent fills it into
+any editable field, a rich-text editor included. A `Credentials.User` password
+is a password secret and needs a password field. A registered value passed as a
+plain string is not a handle, so pass the `Secret`. Redaction replaces a secret
+with `<secret:name>` in a failed matcher's quoted text (even when the page
+echoed it upper-cased), in `Expect.That(Browser)` and `ToHaveScreenshotAsync`
+failures, in `WaitForAsync` timeouts, and in the soft-failure aggregate. An
+`Expect.Poll` failure redacts the secrets of every live session in the process.
+
+Screenshots, the model's and the artifacts', mask secure fields only, after a
+secret fill too. A generic secret in a plain input, or a value the app shows
+anywhere else (a show-password toggle, a toast), is in the image and reaches
+the model provider: use test credentials. `new WebBasicAuth(username, secret)`
+in `WebEngineOptions.BasicAuth` redacts the password and the `Authorization`
+credential as text only; a plain string password is not redacted.
+
+## Start near the screen under test details
+
+- Sign in outside the flow. Save the sign-in once as a session (`[E2ESetup]`
+  and `[E2ESession]`, topics `writing-tests-nunit` and `writing-tests-xunit`).
+  Otherwise, or to seed data, do it in the framework's per-test setup (NUnit
+  `[SetUp]`, which runs after the base class's own, so `Browser` is ready;
+  xUnit v3 `InitializeAsync`, which calls `await base.InitializeAsync()` first):
+  request the app's sign-in API with an `HttpClient`, then pass its cookies to
+  `Browser.SetCookiesAsync`. To call the API as a user the test signed in
+  through the UI, send `Browser.CookiesAsync(url)` in the `Cookie` header: it
+  returns only the cookies the browser would send to that URL. Click through
+  the form only in the test that covers it ("Sign-in").
+- Open the screen by its path, `App.OpenAsync("/projects/42/settings")`, not
+  the home page and three taps. `navigate` over MCP takes the same path.
+- Create the data the screen needs through the app's API in that setup, under a
+  run-unique name (`Guid.NewGuid()`). Check the response in the setup: a failed
+  seed then fails there, not at the action timeout on a locator. Delete the
+  data in the teardown (NUnit `[TearDown]`, xUnit v3 `DisposeAsync`, which
+  cleans up before it calls the base), which runs after a failure too. A
+  `Secret` from `Credentials.User` cannot go into a request body: read the
+  account for the API from your own variables.
+
+```csharp
+private sealed record Project(string Id); // the shape of the API response
+
+private HttpClient? _api;
+private string _projectId = "";
+
+[SetUp]
+public async Task CreateProject()
+{
+    // A Secret cannot go into a request body, so a setup that calls the API
+    // reads its own test account, such as these variables.
+    var email = Environment.GetEnvironmentVariable("APP_ADMIN_EMAIL");
+    var password = Environment.GetEnvironmentVariable("APP_ADMIN_PASSWORD");
+    var jar = new CookieContainer();
+    _api = new HttpClient(new HttpClientHandler { CookieContainer = jar }) { BaseAddress = new Uri(App.BaseUrl!) };
+    (await _api.PostAsJsonAsync("/api/sign-in", new { email, password })).EnsureSuccessStatusCode();
+    await Browser.SetCookiesAsync(jar.GetAllCookies().Select(c => new BrowserCookie { Name = c.Name, Value = c.Value, Url = App.BaseUrl }).ToList());
+    var created = await _api.PostAsJsonAsync("/api/projects", new { name = $"Project {Guid.NewGuid()}" });
+    created.EnsureSuccessStatusCode(); // a failed seed fails here
+    _projectId = (await created.Content.ReadFromJsonAsync<Project>())!.Id;
+}
+
+[TearDown]
+public async Task DeleteProject()
+{
+    // Runs after a failure too, and after a SetUp that failed partway.
+    if (_api is not null && _projectId.Length > 0)
+    {
+        var deleted = await _api.DeleteAsync($"/api/projects/{_projectId}");
+        if (!deleted.IsSuccessStatusCode && deleted.StatusCode != System.Net.HttpStatusCode.NotFound)
+        {
+            deleted.EnsureSuccessStatusCode();
+        }
+    }
+
+    _api?.Dispose();
+}
+
+[Test]
+public async Task Renames_a_project()
+{
+    await App.OpenAsync($"/projects/{_projectId}/settings"); // straight to the screen under test
+
+    await Agent.ActAsync("rename the project to {name} and save", new ActOptions
+    {
+        Params = new Dictionary<string, object?> { ["name"] = "Atlas" },
+    });
+    await Screen.GetByRole("status").Filter(hasText: new Regex(@"^Saved$")).WaitForAsync();
+    await App.OpenAsync($"/projects/{_projectId}/settings"); // reopened: the promise is that it is saved
+
+    await Expect.That(Screen.GetByLabel("Name")).ToHaveValueAsync("Atlas");
+}
+```
+
+On a device there are no cookies and `App.OpenAsync()` takes no path, unless the
+target declares `app.linkBase` (`"linkBase": "myapp://"` makes
+`App.OpenAsync("/projects/42")` open `myapp://projects/42`):
+`Device.OpenLinkAsync("myapp://projects/42")` opens a route, or a sign-in
+link, in the app.
+
+Grow a test that spans several screens one screen at a time when you have
+not checked its steps live: write up to the next screen you have not seen
+pass, end it with a temporary check of that screen, run it, then replace
+the check with the next part. The finished test keeps only its outcome
+checks, in the assert block. An `ActAsync` that a later check confirmed
+replays from the cache with no model call, and the cache keeps those entries
+when a later line fails, so each run pays model calls only for its new part.
+That holds for a first attempt with a read-write cache: a retry never replays,
+and in CI the cache is read-only by default, so grow the test outside CI and
+without an NUnit `[Retry]` (cache modes: topic `running`). Keep the title and
+the goals already written as they are while the test grows: a cache entry
+belongs to the test's file and title path and the goal's instruction and
+params. A setup's run-unique value in a goal's `Params` goes in as
+`Values.Unique(...)` (topic `agent`), or every run misses.
+
+## The browser fixture details
+
+- **Navigation:** `GotoAsync(url, new GotoOptions { WaitUntil, Timeout })`,
+  `ReloadAsync`, `BackAsync`, `ForwardAsync`, `UrlAsync`, `TitleAsync`,
+  `WaitForURLAsync`, `SetViewportAsync`. `EvaluateAsync<T>` returns plain JSON
+  only: a class instance (a `DOMRect`, an element) is `INVALID_ARGUMENT`, so
+  return `rect.toJSON()` or the fields you need. It fails with `EVALUATE_FAILED`
+  when the code threw.
+- **`Locator("css or xpath")`:** a locator from a raw selector, for a control no
+  role, label, or test-id query names. Not portable: a last resort.
+  `Keyboard.*` and `Mouse.*` are unfocused input: prefer `PressAsync` and
+  `FillAsync` on a locator.
+- **`FrameLocator("#payment")`:** a `Screen` scoped to one iframe
+  (`Browser.FrameLocator("#payment").GetByLabel("Card number")`); only a frame
+  locator reaches its content. The agent's tree shows a frame from another site
+  (a hosted card field) as an `iframe` node with none of its content, so script
+  steps there with `Browser.FrameLocator` and judge its content with `Vision`;
+  an `Agent.ActAsync` whose only change is in that frame records no replay.
+  `Expect.That(frame).ToHaveScreenshotAsync` and `TreeAsync` refuse a frame with
+  `INVALID_ARGUMENT`: call them on `Screen`, or on a locator inside it.
+- **Shadow DOM and inert content:** `Screen` queries reach open shadow roots
+  and closed roots attached with `attachShadow`, not declarative closed roots.
+  The agent doesn't see content that takes no input (an `inert` subtree,
+  everything outside a modal `<dialog>` opened with `showModal()`), so it never
+  aims at it; locators still find it.
+- **Network:** `WaitForResponseAsync(pattern | predicate, timeout?)` returns a
+  `PageResponse` (`Url`, `Status`, `Headers`, `BodyAsync()`, `TextAsync()`,
+  `JsonAsync<T>()`); `WaitForRequestAsync` resolves when the page sends the
+  request. Start either wait before the triggering action, and await it after.
+  Nothing matching in time is `ACTION_FAILED`, and a relative pattern with no
+  base URL is `APP_URL_REQUIRED`.
+  `RouteAsync(pattern, handler)` and `UnrouteAsync(pattern)` intercept requests,
+  newest route first. The handler calls exactly one of `FulfillAsync`,
+  `ContinueAsync`, `FallbackAsync`, or `AbortAsync` (none or two fails the next
+  step with `ACTION_FAILED`). `UnrouteAllAsync()` removes every route. A pattern
+  is a glob string (`*` within one path segment, `**` across `/`) or a `Regex`
+  matched against the full URL, or a `RouteMatcher { Method, Url | UrlRegex }`
+  for one HTTP method.
+- **State:** `CookiesAsync(urls?)`, `SetCookiesAsync([...])` (refuses a
+  non-http(s) URL with `POLICY_DENIED`), `ClearCookiesAsync(new CookieFilter { ... })`
+  (a `Regex` runs as JavaScript, so write `$` not `\z`; no options removes every
+  cookie, local and session storage stay), and
+  `EmulateMediaAsync(new WebMedia { ColorScheme, ReducedMotion })` (call it
+  before `App.OpenAsync`; for every test, set it on the engine).
+- **Time and tabs:** `Clock` (Playwright's `Page.Clock`): install and pause
+  before `App.OpenAsync`, then `RunForAsync` to fire the page's timers; only
+  the page's time moves, the test's timeouts and `Expect` polling keep real
+  time. A tab the app opens (`target="_blank"`) opens in the background:
+  `WaitForPopupAsync(() => trigger)` makes it active and returns it, and
+  `Tabs()` and `NewTabAsync()` list and open others.
+- **`Name` and `Version`:** `BrowserName.Chromium`, `Firefox`, or `Webkit`
+  (always `Chromium` over CDP). Skip on a browser in the body with
+  `Assert.Ignore(reason)`.
+- **Init scripts:** `AddInitScriptAsync(source | WebInitScript)` runs before the
+  page's own scripts, in every tab and frame; call it before `App.OpenAsync`.
+  For every test, set `InitScripts` on the engine.
+
+```csharp
+await Browser.AddInitScriptAsync(WebInitScript.FromFunction("(value) => { Math.random = () => value; }"), 0.5);
+await App.OpenAsync("/raffle");
+```
+
+A function cannot close over test variables; pass a JSON `arg` instead. A
+script added after the page opened runs from the next navigation or reload.
+
+### Handle a dialog
+
+An unhandled `alert`, `confirm`, `prompt`, or `beforeunload` dialog fails the
+next step, and is dismissed. Register a handler first. It covers every tab for
+the rest of the test, and the newest one answers. The call returns a function
+that removes it:
+
+```csharp
+var off = await Browser.OnDialogAsync(DialogHandler.Accept);
+await Screen.GetByRole("button", "Delete").TapAsync();
+await off();
+```
+
+A function handler gets the `Dialog` (`Type`, `Message`) and must call
+`AcceptAsync(text?)` or `DismissAsync()` before it returns; one that does not,
+or that throws, fails the next step (`INVALID_STATE`).
+
+### Download a file
+
+```csharp
+var file = await Browser.WaitForDownloadAsync(() =>
+    Screen.GetByRole("link", "Export CSV").TapAsync());
+var csv = await File.ReadAllTextAsync(file.AbsolutePath);
+```
+
+The file is a `download` artifact of the step. Read it through `AbsolutePath`,
+which works with a hosted browser whose provider serves `Downloads` too; `Path`
+is relative to the attempt's artifact directory, not to the project. A trigger
+that returns and starts no download within the timeout fails with
+`ACTION_FAILED`. Without `Downloads` on the provider, a download on a browser on
+another machine fails with `ENGINE_FAILURE`. A text download (`text/*` or
+`application/json`) is rewritten in place when the session holds a secret value
+(every form of it becomes `<secret:name>`); a binary file, a file that is not
+UTF-8 or contains NUL bytes, or a session with no secret leaves it as served and
+`incomplete`. A scan with an app secret (its own, or one from a session beside it) labels the download `complete`; with provider keys alone (a key that reaches the app through `inheritEnv`) it rewrites a key whole, scans files up to 16 MiB only, and keeps `incomplete`. `WaitForDownloadsAsync(trigger, count, timeout?)` calls the
+trigger once and returns `count` files in start order, each its own artifact; a
+`count` below one is `INVALID_ARGUMENT`.

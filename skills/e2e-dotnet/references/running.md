@@ -57,39 +57,13 @@ Full reference: docs/reference/cli.mdx.
 
 ## The replay cache
 
-Entries live under `cache.dir` (`.e2e/cache/` by default), one file per key,
-relative to the config file. `E2E_CACHE_DIR` replaces `cache.dir`, so
-worktrees can share one directory. `E2E_NO_CACHE=1` (upstream's `--no-cache`)
-runs with the cache `off` whatever the config says, in CI too: each step calls
-the model, and nothing is recorded or evicted. Use it to evaluate a new model,
-or for the one live run after a test passes. `E2E_CACHE_DIR_OVERRIDE` is
-upstream's `--cache-dir` for one run (.NET-only name; the flag itself is
-`e2e cache --cache-dir`). `e2e cache ls` lists entries, `stats` sums them,
-`clear` deletes them (files the runner never wrote stay). The modes are
-`read-write`, `read-only`, and `off`. Topic `agent` explains what is recorded.
+Entries live under `cache.dir` (`.e2e/cache/`). `e2e cache ls`, `stats`, and
+`clear` manage them; `E2E_NO_CACHE=1` runs with the cache off. Topic `agent`
+explains what is recorded.
 
-- `cache.strict` fails a step whose committed recording no longer replays
-  (`REPLAY_STALE`) instead of handing it to the agent. A step never recorded (a
-  new or edited instruction or params) and a retry still run live. To re-record,
-  run `read-write` with `cache.strict` off, commit the changed entry, and delete
-  the old file once nothing replays it. A custom `IStepCache` is not checked
-  this way.
-- Secret values never enter cache entries: a secret an act received in
-  `Params` that shows in a control's name, text, value, placeholder, or test id
-  is stored as `<secret:name>`.
-- An entry's file name is the SHA-256 of a key that holds the cache format, the
-  replay policy version, the test, the target, the engine's name and contract
-  version, the app's identity, the normalized instruction, its params, which
-  repeat of the call it is, and the agent (its name and a hash of its redacted
-  `context`). The engine's package version is not in the key. The app identity (`app.identity`, resolved
-  from the URL, bundle id, or app path) and `app.environment` are in the key; this
-  port has no `projectId`, so that part is a constant.
-  An entry also records the parts of the key outside the step (`keyedBy`),
-  which `cache.strict` reads to say what changed.
-- Upgrading from a version before this key invalidates every recording.
-  Re-record in a `read-write` run without `cache.strict`, commit the new
-  entries, and delete the old files. Under `cache.strict`, a step whose only
-  recording is an old one runs live; it does not fail as `REPLAY_STALE`.
+`cache.strict` fails a step whose committed recording no longer replays
+(`REPLAY_STALE`). Secret values never enter entries. The key, upgrades, and
+re-recording: docs/features/caching.md, "Cache keys and strict mode".
 
 Full reference: docs/features/caching.md, docs/reference/environment.mdx.
 
@@ -115,24 +89,8 @@ Full reference: docs/features/caching.md, docs/features/video.md.
 
 ## Microsoft.Testing.Platform
 
-MTP is the runner TUnit uses; NUnit and xUnit v3 can run on it too. The VSTest
-`--logger` and `--filter` options do not exist on MTP: use
-`--report-trx --report-trx-filename e2e.trx`, `--output Detailed`, and to pick a
-test NUnit's `--filter`, xUnit v3's `--filter-class "*.Class"`, or TUnit's
-`--treenode-filter`.
-
-- Turn it on (.NET 10 SDK or later) with `{ "test": { "runner":
-  "Microsoft.Testing.Platform" } }` in a `global.json` next to the solution. It
-  is all or nothing: a VSTest project under it fails with
-  `All projects must use that test runner`.
-- NUnit needs `<OutputType>Exe</OutputType>`,
-  `<EnableNUnitRunner>true</EnableNUnitRunner>`, and `NUnit3TestAdapter` 5.0 or
-  later; xUnit v3 needs `xunit.v3` in place of `xunit.v3.mtp-off`.
-- NUnit and xUnit v3 need `Microsoft.Testing.Extensions.TrxReport` for
-  `--report-trx`, at or above the `Microsoft.Testing.Platform` version the
-  runner brings, or the run fails with a `TypeLoadException`.
-
-Full reference: docs/testing-frameworks/index.mdx.
+NUnit and xUnit v3 run on VSTest; TUnit runs on Microsoft.Testing.Platform. The
+`--filter`, logger, and TRX options differ: docs/testing-frameworks/index.mdx.
 
 ## Exit codes
 
@@ -152,19 +110,9 @@ failed test:
 The highest code present wins. Exit 2 is deterministic: never retry it. Only
 exit 3 is worth a job-level retry.
 
-- A test that failed and whose retry was interrupted keeps its `failed`
-  verdict, and the run still exits 130. Under the NUnit and xUnit adapters, a
-  cancellation (`OperationCanceledException` or `TaskCanceledException`) while
-  the runner's token is cancelled is an interrupt; one while the token is not
-  cancelled (an HTTP timeout) is a failure.
-- An attempt marked `cleanup: "failed"` adds its cleanup error's code, usually
-  3, even when the test passed.
-- The `e2e` tool exits 0 on success and 1 on an error or an unknown command.
-  `e2e guide` exits 2 on an unknown topic; `e2e mcp` and `e2e explore` exit 2 on
-  a bad flag. `e2e explore` exits 0 when it reported no issue, 1 when it
-  reported one, 3 for an engine or model provider failure, and 130 when
-  interrupted. `e2e doctor` exits 0 when no check failed (`warn`, `skip`, and
-  `unknown` never fail), 2 when one did, and 130 when interrupted.
+- A failed test whose retry was interrupted keeps `failed`; the run exits 130.
+  A failed cleanup adds its code (usually 3). The `e2e` commands' own exit
+  codes: docs/reference/cli.mdx.
 
 Full reference: docs/reference/errors.mdx, docs/reference/cli.mdx, docs/docs/doctor.mdx.
 
@@ -190,21 +138,8 @@ Full reference: docs/integrations/github.mdx, docs/integrations/gitlab.mdx, docs
 
 ## Test filters
 
-- `E2E_LAST_FAILED=1` (or `true`), or `protected virtual bool LastFailed` on the
-  run fixture, reruns only the tests the last run did not pass; the rest skip
-  with `did not fail in the last run`. No previous `report.json` is
-  `NO_LAST_RUN`.
-- Filters leave out the tests a pull request cannot affect: override `Filters`
-  (and optionally `ChangedSince`, else `E2E_CHANGED_SINCE`) on the run fixture,
-  `E2ERunFixture`. NUnit: a `[SetUpFixture]` outside any namespace. xUnit v3:
-  derive it (not sealed) and register it with
-  `[assembly: AssemblyFixture(typeof(...))]`. TUnit: a public derived class with
-  a public parameterless constructor, nothing to register. With no base ref no
-  filter runs.
-- `Filter.DecisionFilter(new DecisionFilterOptions { Model = ... })` from
-  `E2E.Decision` needs a decision model that answers `boolean` questions;
-  `ModelId` (a string) is refused at config load as `INVALID_CONFIG`.
-- A test's `File` is a guess from the layout (`<TypeName>.cs` in folders that
-  follow the namespace): wrong when a class lives in a file of another name.
+`E2E_LAST_FAILED=1` reruns what the last run did not pass. Overriding `Filters`
+and `ChangedSince` on the run fixture skips tests a pull request cannot affect.
+Details: docs/docs/test-filters.mdx.
 
 Full reference: docs/docs/test-filters.mdx, docs/docs/decision-models.mdx.

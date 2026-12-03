@@ -101,7 +101,7 @@ internal sealed class RealmManager(
             {
                 _entered.Remove(scope);
                 _failed.Remove(scope);
-                foreach (var hook in scope.AfterAll)
+                foreach (var hook in Enumerable.Reverse(scope.AfterAll))
                 {
                     try
                     {

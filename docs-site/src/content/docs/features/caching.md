@@ -205,3 +205,28 @@ A fixture overrides any value with the matching property, such as `BaseUrl`, `Ca
   `"cache": { "mode": "off" }`: every goal runs live at the config's
   timeouts, which shows the agent still reaches it without its recordings.
   Then set the mode back.
+
+## Cache keys and strict mode
+
+- `cache.strict` fails a step whose committed recording no longer replays
+  (`REPLAY_STALE`) instead of handing it to the agent. A step never recorded (a
+  new or edited instruction or params) and a retry still run live. To re-record,
+  run `read-write` with `cache.strict` off, commit the changed entry, and delete
+  the old file once nothing replays it. A custom `IStepCache` is not checked
+  this way.
+- Secret values never enter cache entries: a secret an act received in
+  `Params` that shows in a control's name, text, value, placeholder, or test id
+  is stored as `<secret:name>`.
+- An entry's file name is the SHA-256 of a key that holds the cache format, the
+  replay policy version, the test, the target, the engine's name and contract
+  version, the app's identity, the normalized instruction, its params, which
+  repeat of the call it is, and the agent (its name and a hash of its redacted
+  `context`). The engine's package version is not in the key. The app identity (`app.identity`, resolved
+  from the URL, bundle id, or app path) and `app.environment` are in the key; this
+  port has no `projectId`, so that part is a constant.
+  An entry also records the parts of the key outside the step (`keyedBy`),
+  which `cache.strict` reads to say what changed.
+- Upgrading from a version before this key invalidates every recording.
+  Re-record in a `read-write` run without `cache.strict`, commit the new
+  entries, and delete the old files. Under `cache.strict`, a step whose only
+  recording is an old one runs live; it does not fail as `REPLAY_STALE`.

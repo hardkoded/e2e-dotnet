@@ -224,3 +224,28 @@ The agent doesn't see inert content, so it never aims at a control that takes no
 - Everything outside a modal `<dialog>`, opened with `showModal()` or a `show-modal` command. With several open, only the one shown last stays. When e2e can't tell which one that is, it leaves out nothing.
 
 Locators still find inert content, and `ToBeVisibleAsync` still passes, as in Playwright.
+
+## WebEngine options
+
+- `BrowserName` (`Chromium` default, `Firefox`, `Webkit`) picks the browser.
+  Two browsers on one app are two targets, each with its own `WebEngine`.
+  Upstream's single `browser` option is a name or a provider; the port splits
+  it into `BrowserName` and `Browser`. `Connect` and `Browser` attach over
+  CDP, so they need Chromium.
+- `Headless` is on unless `E2E_HEADLESS` is `0` or `false`. `Viewport` is 1280
+  by 720 by default; `null` follows the browser window.
+- `Headers` go only to requests that start at the app's origin or one in
+  `CredentialOrigins`, and turn the browser HTTP cache off. `BasicAuth` answers
+  a `401` from the same origins. `Locale` and an `accept-language` header
+  together are `INVALID_CONFIG`.
+- `Connect` with `ReconnectEndpoint` rides one persistent context and does not
+  take `Headers`, `BasicAuth`, `UserAgent`, `Locale`, or `TimezoneId`
+  (`INVALID_CONFIG`), or `App.ClearStateAsync`. After a reconnect, observe
+  again before acting on an observed node: a stale ref is a retryable
+  `NODE_STALE`.
+- `Browser` takes an `IBrowserProvider` that leases a hosted Chromium and
+  releases it when its scope ends; it excludes `Connect`. Read a provider's
+  token from `request.Env`, not the process environment. A test fixture needs
+  no runner: an engine that was never `Init`ed leases for its one attempt.
+- To test without a browser or model, override `CreateEngine()` to return a
+  `DocumentEngine`, and `CreateModel()` to return a scripted `IAgentModel`.
