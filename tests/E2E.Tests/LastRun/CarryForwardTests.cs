@@ -264,18 +264,52 @@ public sealed class CarryForwardTests : IDisposable
         Assert.Equal([IdOf("owed")], Last.LastFailedIds(await Last.ReadLastRunAsync(file)));
     }
 
-    /// <summary>Partial: the port has no serial groups, so the group's video and its hosted link are not in the report.</summary>
     [Fact]
-    public void Partial_Names_every_artifact_file_a_report_points_at_its_carried_ones_included()
+    public void Carries_a_serial_members_group_where_its_attempts_live()
     {
-        var hosted = Result(("url", "https://hosted.example/v.mp4"));
-        var linked = With(Failed("linked"), ("attempts", new JsonArray(Result(("artifacts", new JsonArray(hosted))))));
-        var carried = Result(("results", new JsonArray(Failed("old"), linked)));
+        var group = Result(
+            ("id", "group"),
+            (
+                "attempts",
+                new JsonArray(Result(("artifacts", new JsonArray(Result(("path", "web/group/attempt-0/video.webm"))))))
+            )
+        );
+        var before = DocumentOf(
+            [Failed("member", ("serialGroupId", "group"), ("attempts", new JsonArray())), Failed("other")],
+            [],
+            Result(("serialGroups", new JsonArray(group)))
+        );
+        var carried = Carry(before, DocumentOf([LeftOut("member"), Passed("other")]));
+        Assert.Equal(["member"], CarriedIds(carried));
+        Assert.Same(before.Report.Run.SerialGroups[0], Assert.Single(carried!.SerialGroups));
+    }
+
+    [Fact]
+    public void Names_every_artifact_file_a_report_points_at_its_carried_ones_included()
+    {
+        var group = Result(
+            ("id", "group"),
+            (
+                "attempts",
+                new JsonArray(
+                    Result(
+                        (
+                            "artifacts",
+                            new JsonArray(
+                                Result(("path", "web/group/attempt-0/video.webm")),
+                                Result(("url", "https://hosted.example/v.mp4"))
+                            )
+                        )
+                    )
+                )
+            )
+        );
+        var carried = Result(("results", new JsonArray(Failed("old"))), ("serialGroups", new JsonArray(group)));
         var paths = Last.ReportArtifactPaths(
             DocumentOf([Failed("new"), Passed("fine")], [], Result(("carried", carried))).Report
         );
         Assert.Equal(
-            ["web/new/attempt-0/failure.png", "web/old/attempt-0/failure.png"],
+            ["web/group/attempt-0/video.webm", "web/new/attempt-0/failure.png", "web/old/attempt-0/failure.png"],
             paths.Order(StringComparer.Ordinal)
         );
     }

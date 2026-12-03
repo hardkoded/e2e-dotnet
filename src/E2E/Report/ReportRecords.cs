@@ -31,6 +31,9 @@ internal sealed record ReportRun(
     ReportExplore? Explore = null
 )
 {
+    /// <summary>The serial groups whose members' attempts live here (upstream's <c>run.serialGroups</c>), in report order.</summary>
+    public IReadOnlyList<ReportSerialGroup> SerialGroups { get; init; } = [];
+
     /// <summary>How the run ended, once <see cref="BuildReport.DeriveRunStatus"/> has read its results. Null on a run that only a page reads.</summary>
     public ReportRunStatus? Status { get; init; }
 
@@ -276,6 +279,9 @@ internal sealed record ReportResult
 
     public IReadOnlyList<ReportAttempt> Attempts { get; init; } = [];
 
+    /// <summary>The id of the serial group the test is a member of (upstream's <c>serialGroupId</c>); the wire form then lists no attempts, since the group's attempts hold the member's. Null for any other test.</summary>
+    public string? SerialGroupId { get; init; }
+
     /// <summary>
     /// The id the test keeps over its targets, agents, and repeats (upstream's <c>testId</c>). Unset, it names the file and the title path. A .NET
     /// test is named by its class and method (<see cref="Ids.TestId"/>), so every row of a parameterized test is one test, and the host
@@ -294,9 +300,116 @@ internal sealed record ReportResult
     public string? Directory { get; init; }
 }
 
+/// <summary>One member of a serial group in one attempt of the group (upstream's <c>SerialMemberRecord</c>, <c>run/records.ts</c>).</summary>
+internal sealed record ReportSerialMember
+{
+    public string Id { get; init; } = "";
+
+    /// <summary>The order of the member in the group, from 0.</summary>
+    public int Index { get; init; }
+
+    /// <summary>The id of the member's test (<see cref="ReportResult.TestId"/>).</summary>
+    public string TestId { get; init; } = "";
+
+    public AttemptStatus Status { get; init; } = AttemptStatus.Passed;
+
+    public DateTimeOffset? StartedAt { get; init; }
+
+    public long DurationMs { get; init; }
+
+    public IReadOnlyList<StepRecord> Steps { get; init; } = [];
+
+    /// <summary>What the app logged during the member, each line with its step.</summary>
+    public IReadOnlyList<AppLogRecord> AppLog { get; init; } = [];
+
+    public ReportError? Error { get; init; }
+
+    /// <summary>What the runner saw when the member's failure landed.</summary>
+    public FailureEvidence? Failure { get; init; }
+
+    /// <summary>Why the member was skipped: its own skip, or the runner's (a failed predecessor or hook, an interrupt).</summary>
+    public ReportSkip? Skip { get; init; }
+
+    public IReadOnlyList<ReportError> SecondaryErrors { get; init; } = [];
+}
+
+/// <summary>One attempt of a serial group, with the attempt of each member in it (upstream's <c>SerialAttemptRecord</c>).</summary>
+internal sealed record ReportSerialAttempt
+{
+    public string Id { get; init; } = "";
+
+    /// <summary>The retry was interrupted, or it never reached its members, so the member records are not the verdict.</summary>
+    public bool CutRetry { get; init; }
+
+    public AttemptStatus Status { get; init; } = AttemptStatus.Passed;
+
+    public DateTimeOffset? StartedAt { get; init; }
+
+    public long DurationMs { get; init; }
+
+    public IReadOnlyList<ReportSerialMember> Members { get; init; } = [];
+
+    public IReadOnlyList<ReportArtifact> Artifacts { get; init; } = [];
+
+    public ReportError? Error { get; init; }
+
+    public IReadOnlyList<ReportError> SecondaryErrors { get; init; } = [];
+
+    /// <summary>What the engine said the attempt ran on.</summary>
+    public IReadOnlyDictionary<string, string>? Environment { get; init; }
+
+    public AttemptCleanup Cleanup { get; init; } = AttemptCleanup.Complete;
+}
+
+/// <summary>A serial group over all its attempts (upstream's <c>SerialGroupRecord</c>).</summary>
+internal sealed record ReportSerialGroup
+{
+    public required string Id { get; init; }
+
+    /// <summary>The id the group keeps over its targets, agents, and repeats.</summary>
+    public required string SerialId { get; init; }
+
+    /// <summary>The order the group is declared in within its file.</summary>
+    public int DeclarationIndex { get; init; }
+
+    public required string File { get; init; }
+
+    public IReadOnlyList<string> TitlePath { get; init; } = [];
+
+    public string TargetId { get; init; } = "web";
+
+    public string Platform { get; init; } = "";
+
+    /// <summary>The configured agent this variant of the group ran as.</summary>
+    public string Agent { get; init; } = "default";
+
+    /// <summary>Which run of the group this is under <c>--repeat-each</c>, 0 for the first.</summary>
+    public int Repeat { get; init; }
+
+    public IReadOnlyList<string> MemberTestIds { get; init; } = [];
+
+    public ResultStatus Status { get; init; } = ResultStatus.Passed;
+
+    /// <summary>Why the whole group skipped; written only when <see cref="Status"/> is skipped.</summary>
+    public ReportSkip? Skip { get; init; }
+
+    public IReadOnlyList<ReportSerialAttempt> Attempts { get; init; } = [];
+}
+
 /// <summary>Helpers over the records of a run (upstream's <c>run/records.ts</c>).</summary>
 internal static class ReportRecords
 {
+    /// <summary>
+    /// Whether a serial member's record is a run of its body: every record but a skip the runner wrote for a member it never started. A member
+    /// that skipped itself started its body (upstream's <c>memberRan</c>, whose self skip causes are <c>explicit</c>, <c>fixme</c>, and <c>todo</c>).
+    /// </summary>
+    public static bool MemberRan(ReportSerialMember member) =>
+        MemberRan(member.Status == AttemptStatus.Skipped, member.Skip?.Cause);
+
+    /// <summary>Whether a member that was <paramref name="skipped"/> with <paramref name="skipCause"/> ran its body (upstream's <c>memberRan</c>).</summary>
+    public static bool MemberRan(bool skipped, string? skipCause) =>
+        !skipped || skipCause is "explicit" or "fixme" or "todo";
+
     /// <summary>The <c>test.fail</c> mark of a result's last attempt, or null (upstream's <c>expectedFailureOf</c>).</summary>
     public static ExpectedFailureInfo? ExpectedFailureOf(IEnumerable<ReportAttempt> attempts) =>
         attempts.LastOrDefault()?.ExpectedFailure;

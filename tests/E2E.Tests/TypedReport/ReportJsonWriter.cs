@@ -15,7 +15,7 @@ internal static class ReportJsonWriter
 {
     private static readonly JsonSerializerOptions Options = Create();
 
-    /// <summary>The document of <paramref name="report"/>, or any part of it, as JSON text. It has no <c>serialGroups</c> member, which the schema requires.</summary>
+    /// <summary>The document of <paramref name="report"/>, or any part of it, as JSON text.</summary>
     public static string Write<T>(T report) => JsonSerializer.Serialize(report, Options);
 
     private static JsonSerializerOptions Create()

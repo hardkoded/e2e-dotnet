@@ -42,7 +42,17 @@ internal sealed record PreviousRun(Report Report, JsonObject Document)
                     )
                 ),
             ]),
-            ["serialGroups"] = new JsonArray(),
+            ["serialGroups"] = new JsonArray([
+                .. carried.SerialGroups.Select(group =>
+                    Locate(
+                        group,
+                        Report.Run.SerialGroups,
+                        run["serialGroups"]!.AsArray(),
+                        Report.Run.Carried?.SerialGroups,
+                        before?["serialGroups"]?.AsArray()
+                    )
+                ),
+            ]),
             ["errors"] = new JsonArray([
                 .. carried.Errors.Select(error =>
                     Locate(
@@ -88,8 +98,8 @@ internal sealed record PreviousRun(Report Report, JsonObject Document)
 }
 
 /// <summary>
-/// What <c>--last-failed</c> reads back from the previous run's report (upstream's <c>run/last-run.ts</c>). The port has no serial groups, so a
-/// carried block's <c>serialGroups</c> is always empty, so <see cref="ReportArtifactPaths"/> reads no serial group's attempts.
+/// What <c>--last-failed</c> reads back from the previous run's report (upstream's <c>run/last-run.ts</c>). A
+/// carried block's <c>serialGroups</c> are the groups its carried results' attempts live on, and <see cref="ReportArtifactPaths"/> reads their attempts too.
 /// Not ported: <c>previousFileDurations</c> and <c>fileDurationKey</c> (they order the files of a parallel run, and the test framework owns that order here).
 /// </summary>
 internal static class LastRun
@@ -231,10 +241,13 @@ internal static class LastRun
     {
         ArgumentNullException.ThrowIfNull(document);
         var results = document.Run.Results.Concat(document.Run.Carried?.Results ?? []);
+        var groups = document.Run.SerialGroups.Concat(document.Run.Carried?.SerialGroups ?? []);
         return new HashSet<string>(
             results
                 .SelectMany(result => result.Attempts)
-                .SelectMany(attempt => attempt.Artifacts)
+                .Select(attempt => attempt.Artifacts)
+                .Concat(groups.SelectMany(group => group.Attempts).Select(attempt => attempt.Artifacts))
+                .SelectMany(artifacts => artifacts)
                 .Select(artifact => artifact.Path)
                 .OfType<string>(),
             StringComparer.Ordinal
@@ -307,7 +320,24 @@ internal static class LastRun
         var errors = unresolved
             .Where(error => !ReportedAgain(error) && results.Exists(result => InHookScope(result, error)))
             .ToList();
-        return new ReportCarried { Results = results, Errors = errors };
+        var groupIds = new HashSet<string>(
+            results.Select(result => result.SerialGroupId).OfType<string>(),
+            StringComparer.Ordinal
+        );
+        var currentGroupIds = new HashSet<string>(
+            current.Run.SerialGroups.Select(group => group.Id),
+            StringComparer.Ordinal
+        );
+        var serialGroups = lastRun
+            .Run.SerialGroups.Concat(lastRun.Run.Carried?.SerialGroups ?? [])
+            .Where(group => groupIds.Contains(group.Id) && !currentGroupIds.Contains(group.Id))
+            .ToList();
+        return new ReportCarried
+        {
+            Results = results,
+            SerialGroups = serialGroups,
+            Errors = errors,
+        };
     }
 
     /// <summary>
