@@ -16,6 +16,15 @@ using System.Text.Json.Nodes;
 // takes images in a prompt and logs their types; with ACP_AUTH_REQUIRED=1 it refuses session/new as not signed in, and with
 // ACP_PROMPT_AUTH_REQUIRED=1 every prompt. It also logs which Codex sign-in variables it got, never their values. The agent speaks
 // raw newline-delimited JSON-RPC and, as a client of the MCP server it is given, raw streamable HTTP, as the real agents do.
+
+// A child of the agent that only holds its stdout open for a while, so a start that fails shows the client the exit, with its stderr, before
+// the connection closes.
+if (args is ["--hold"])
+{
+    await Task.Delay(5000);
+    return 0;
+}
+
 var script = JsonNode.Parse(Environment.GetEnvironmentVariable("ACP_SCRIPT") ?? "[]")!;
 var logFile = Environment.GetEnvironmentVariable("ACP_LOG");
 var logGate = new object();
@@ -33,6 +42,29 @@ void Log(JsonNode entry)
 }
 
 Log(new JsonObject { ["pid"] = Environment.ProcessId });
+
+// With ACP_STARTUP_STDERR set, the agent writes it to stderr and exits 3 before it answers anything: a start that fails quoting a value.
+// ACP_STDERR_BYTES=1 reads the text as Latin-1, so a fixture can supply individual bytes, including half of a UTF-8 character.
+if (Environment.GetEnvironmentVariable("ACP_STARTUP_STDERR") is { } startupStderr)
+{
+    using var holder = System.Diagnostics.Process.Start(
+        new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!, ["--hold"]) { UseShellExecute = false }
+    );
+    var encoding =
+        Environment.GetEnvironmentVariable("ACP_STDERR_BYTES") == "1" ? Encoding.Latin1 : new UTF8Encoding(false);
+    using var stderr = Console.OpenStandardError();
+    stderr.Write(encoding.GetBytes(startupStderr));
+    stderr.Flush();
+    if (Environment.GetEnvironmentVariable("ACP_STARTUP_STDERR_REST") is { } rest)
+    {
+        await Task.Delay(50);
+        stderr.Write(encoding.GetBytes(rest));
+        stderr.Flush();
+    }
+
+    Environment.Exit(3);
+}
+
 Log(
     new JsonObject
     {
@@ -48,6 +80,8 @@ Log(
         ["codexConfig"] = Environment.GetEnvironmentVariable("CODEX_CONFIG"),
         ["defaultAuthRequest"] = AuthRequest(Environment.GetEnvironmentVariable("DEFAULT_AUTH_REQUEST")),
         ["authEnv"] = AuthEnv(),
+        // Whether the agent started with NODE_DEBUG, which makes Node print each child's environment: never its value.
+        ["nodeDebug"] = Environment.GetEnvironmentVariable("NODE_DEBUG") is null ? "unset" : "set",
     }
 );
 

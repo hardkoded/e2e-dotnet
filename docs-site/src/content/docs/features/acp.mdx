@@ -96,7 +96,7 @@ The run redacts the login Codex saved in `auth.json` under `CODEX_HOME` (else `~
 
 A secret param reaches the agent by name only. The agent calls `type_secret` and the runner types the value, as for the built-in agent.
 
-The agent's process gets your environment without the `E2E_SECRET_*` and `E2E_USER_*` variables, in any casing. That holds for this process's environment and for `AcpAgentOptions.Env`.
+The agent's process gets your environment without the `E2E_SECRET_*` and `E2E_USER_*` variables, in any casing, and without `NODE_DEBUG`, which makes a Node agent print the environment of each process it starts, keys included. That holds for this process's environment and for `AcpAgentOptions.Env`.
 
 :::caution
 A secret in any other variable reaches the agent. An example is a password you read from `API_KEY` and pass as a secret, or the variable an `E2E_SECRET_*` value was copied from. Keep secrets in `E2E_SECRET_*` and `E2E_USER_*` only.
