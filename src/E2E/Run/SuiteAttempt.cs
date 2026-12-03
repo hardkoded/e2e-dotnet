@@ -23,6 +23,9 @@ internal interface ISuiteAttemptSession
     /// <summary>Caps the engine calls the code makes at <paramref name="deadline"/>, the hook's, which <c>test.setTimeout</c> moves (upstream's <c>AttemptBudget.shiftDeadline</c>); null for no cap.</summary>
     void SetBudgetDeadline(Deadline? deadline);
 
+    /// <summary>Names what times the attempt's running phase out, so a step failing at the hook's deadline reports the hook's timeout (the <c>steps</c> upstream's <c>AttemptTimeout</c> is given).</summary>
+    IDisposable TimedBy(IPhaseTimeout timeout);
+
     /// <summary>Names who the steps the code starts belong to (upstream's <c>StepRecorder.owner</c>).</summary>
     void Own(string owner);
 
@@ -156,6 +159,8 @@ internal sealed class SuiteAttempt(SuiteAttemptContext context, ISuiteAttemptSes
             attempt?.SetBudgetDeadline(new Deadline(timeout, TimeProvider.System));
         }
 
+        // The attempt's steps ask the hook's timeout whether a failure at its deadline lost to it (upstream passes steps to the hook's AttemptTimeout).
+        using var timed = attempt?.TimedBy(attemptTimeout);
         var running = new RunningSuiteHook(
             hookName,
             settable ? update => attemptTimeout.Set(update) ? TimeoutChange.Set : TimeoutChange.Ended : null

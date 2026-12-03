@@ -167,6 +167,9 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
     /// <summary>A navigation that returns its own task: one that never completes is a call a close has to cut.</summary>
     public Func<string, Task?>? OnNavigateTask { get; init; }
 
+    /// <summary>Upstream's fake engine <c>locate</c> option: answers a locate in place of the scene, given the budget the call got; one that waits on the token ends when it is cancelled.</summary>
+    public Func<TimeSpan, CancellationToken, Task>? OnLocate { get; init; }
+
     /// <summary>Throws when a session captures its state.</summary>
     public Func<Exception?>? OnCapture { get; init; }
 
@@ -292,15 +295,36 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
         public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
             LocatorExpression expression,
             TimeSpan timeout,
+            OperationContext context,
+            CancellationToken cancellationToken
+        )
+        {
+            owner.Record("locate", context, timeout);
+            return await LocateAsync(expression, timeout, cancellationToken);
+        }
+
+        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
+            LocatorExpression expression,
+            TimeSpan timeout,
             CancellationToken cancellationToken
         ) =>
             [
                 .. E2E.LocatorResolver.Resolve(
-                    await ObserveAsync(cancellationToken),
+                    await Answer(timeout, cancellationToken),
                     expression,
                     expression.IncludeHidden
                 ),
             ];
+
+        private async Task<Observation> Answer(TimeSpan timeout, CancellationToken cancellationToken)
+        {
+            if (owner.OnLocate is { } locate)
+            {
+                await locate(timeout, cancellationToken);
+            }
+
+            return await ObserveAsync(cancellationToken);
+        }
 
         public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
             Task.FromResult(new Observation { Route = "/", Roots = [.. (owner.Observed()).Select(n => n)] });

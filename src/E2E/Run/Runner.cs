@@ -68,6 +68,8 @@ internal sealed class InMemorySuiteSession(E2ESession session, BuiltInReader bui
 
     public void SetBudgetDeadline(Deadline? deadline) => session.SetBudgetDeadline(deadline);
 
+    public IDisposable TimedBy(IPhaseTimeout timeout) => session.Scope.Steps.TimedBy(timeout);
+
     public void Own(string owner) => session.Scope.Steps.Owner = owner;
 
     public Exception? AbandonRunning() => session.Scope.Steps.AbandonRunning();
@@ -995,9 +997,13 @@ internal static class Runner
                 }
 
                 // Upstream's enter('afterEach'): the hooks run under a budget of their own, so a body its timeout cut short can still drive the session.
-                session.EnterTeardownBudget(cancellationToken);
+                // The steps the hooks record are the afterEach's (upstream's enter('afterEach') moves steps.phase).
+                session.Phase = StepPhase.AfterEach;
                 foreach (var step in attemptFixtures.Cleanup())
                 {
+                    // Each teardown gets a budget of its own, so a hook that overruns has its own operations cancelled, not the next hook's.
+                    var hookAbort = session.EnterTeardownBudget(cancellationToken);
+                    Task? running = null;
                     try
                     {
                         // Each step gets the cleanup timeout: a hook that never returns must not hold the run.
@@ -1007,14 +1013,24 @@ internal static class Runner
                             budget.CancelAfter(Config.CleanupTimeout);
                         }
 
+                        // The step's own timeout is the cleanup timeout: a step failing at its deadline reports it (upstream's AttemptTimeout over the hook's budget, given steps).
+                        var cleanupTimeout = new AttemptTimeout(
+                            budget,
+                            Config.CleanupTimeout,
+                            TimeProvider.System,
+                            static (_, _) => { }
+                        );
+                        using var timed = session.Scope.Steps.TimedBy(cleanupTimeout);
+                        running = step.Run();
                         await CutAsync(
-                                step.Run(),
+                                running,
                                 budget.Token,
                                 () =>
-                                    new TestException(
-                                        "TEST_TIMEOUT",
-                                        $"the {step.Label} did not finish within the cleanup timeout"
-                                    ),
+                                {
+                                    // Upstream's onTimeout: the hook's own operations are cancelled.
+                                    hookAbort.Cancel();
+                                    return new TestException("TEST_TIMEOUT", $"{step.Label} timed out");
+                                },
                                 cancellationToken
                             )
                             .ConfigureAwait(false);
@@ -1022,8 +1038,19 @@ internal static class Runner
                     catch (Exception ex)
                         when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                     {
-                        // A failing hook or teardown fails the test unless the body already did.
-                        error ??= ex;
+                        // A failing hook or teardown fails the test unless the body already did, and names the phase it landed in.
+                        if (error is null)
+                        {
+                            error = ex;
+                            session.FailurePhase = "afterEach";
+                        }
+
+                        // A hook the cleanup timeout cut: its operations stop, and its steps end cancelled before the attempt reads what was left running.
+                        if (running is { IsCompleted: false })
+                        {
+                            await hookAbort.CancelAsync().ConfigureAwait(false);
+                            _ = await Task.WhenAny(running, Task.Delay(Config.CleanupTimeout)).ConfigureAwait(false);
+                        }
                     }
                 }
 

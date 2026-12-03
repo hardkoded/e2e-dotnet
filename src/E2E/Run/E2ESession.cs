@@ -155,6 +155,9 @@ public sealed class E2ESession : IAsyncDisposable
         }
     }
 
+    /// <summary>The phase the attempt's first failure landed in, as its error names it (upstream's <c>failurePhase</c>, <c>run/execute.ts</c>); null for the body (the report names only the hook phases a failure landed in).</summary>
+    internal string? FailurePhase { get; set; }
+
     /// <summary>What the app logged this attempt, each line under the step it happened in.</summary>
     internal IReadOnlyList<AppLogRecord> AppLog => _scope.Steps.AppLog();
 
@@ -1255,7 +1258,7 @@ public sealed class E2ESession : IAsyncDisposable
     /// signal that follows <paramref name="interrupt"/> (the run's cancel), not the test timeout, so a body its timeout cut short can still drive
     /// the session. The teardown's deadline is the cleanup timeout, which caps the screen and browser steps that wait on the phase.
     /// </summary>
-    internal void EnterTeardownBudget(CancellationToken interrupt)
+    internal CancellationTokenSource EnterTeardownBudget(CancellationToken interrupt)
     {
         // With the gate a timeout change holds, so a change either lands before the cleanup deadlines or is refused.
         lock (_timeoutGate)
@@ -1263,11 +1266,12 @@ public sealed class E2ESession : IAsyncDisposable
             Volatile.Write(ref _teardown, 1);
         }
 
-        _budget.Enter(interrupt);
+        var entered = _budget.Enter(interrupt);
         var deadline = Bounded(_scope.CleanupTimeout) ? new Deadline(_scope.CleanupTimeout, TimeProvider.System) : null;
         _budget.Deadline = deadline;
         Screen.BudgetDeadline = deadline;
         Browser.BudgetDeadline = deadline;
+        return entered;
     }
 
     /// <summary>Whether this session is a hosted one, which runs no e2e test (see <see cref="Host"/>).</summary>
@@ -1932,7 +1936,8 @@ public sealed class E2ESession : IAsyncDisposable
                 _hookErrors,
                 Skip.RuntimeSkipCause(RuntimeSkip?.Cause),
                 RuntimeSkip?.Reason,
-                SecondaryErrorsSnapshot()
+                SecondaryErrorsSnapshot(),
+                FailurePhase
             );
             if (_hostedClose is not null)
             {
