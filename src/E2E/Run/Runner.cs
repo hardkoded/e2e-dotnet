@@ -140,6 +140,15 @@ internal sealed record RunOptions
     /// </summary>
     public IReadOnlyDictionary<string, AgentOptions>? Agents { get; init; }
 
+    /// <summary>Services given in code, by name, started before the tests (.NET-only: upstream's config file is code and holds <c>services</c>, while <c>e2e.config.json</c> cannot hold a service definition).</summary>
+    public IReadOnlyDictionary<string, Service>? Services { get; init; }
+
+    /// <summary>Upstream's <c>interruptSignal</c> (the first Ctrl+C): once it fires, no test or service starts, the tests that had not run end <c>interrupted</c>, and the run finishes <see cref="RunStatus.Interrupted"/> with exit code 130.</summary>
+    public CancellationToken InterruptSignal { get; init; }
+
+    /// <summary>Upstream's <c>forceSignal</c> (the second Ctrl+C): aborts the stop signal of every started service, so stop code that waits on another service does not hold the run.</summary>
+    public CancellationToken ForceSignal { get; init; }
+
     /// <summary>The fixtures and isolation <see cref="Engine"/> declares (.NET-only: upstream's engine declares <c>fixtures</c> and <c>isolation</c> itself, and an <see cref="IEngine"/> holds neither). Null for an engine with none, whose attempts are isolated.</summary>
     public InMemoryEngineFixtures? EngineFixtures { get; init; }
 }
@@ -244,6 +253,11 @@ internal static class Runner
                 CacheStrict = options.StrictCache,
             }
         );
+        foreach (var (name, service) in options.Services ?? new Dictionary<string, Service>())
+        {
+            config = config.WithService(name, service);
+        }
+
         // The run's static values are shared with the hosts a test launches for as long as the run lasts (upstream's registerStaticSecrets keeps them for
         // the worker's life; a .NET process runs other tests side by side, so the share is withdrawn when the run ends).
         var sharing = Secrecy.Share(config.AllSecrets.Select(secret => (secret.Name, secret.Value)));
@@ -253,7 +267,11 @@ internal static class Runner
         var errors = new List<Exception>();
         var prepared = new PreparedEngines();
         // Cancelled once the failure limit is reached (upstream's interrupt signal): no attempt opens after it, for a hook or a worker fixture's teardown.
-        using var interrupt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using var interrupt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, options.InterruptSignal);
+        // What the attempts run under: the caller's cancel, or the run's interrupt signal (not the failure limit, which lets the attempt in hand finish).
+        using var stopped = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, options.InterruptSignal);
+        var signal = stopped.Token;
+        var interrupted = false;
         var failed = 0;
         var workerTarget = new BuiltInTarget(
             config.Targets.FirstOrDefault()?.Name ?? "default",
@@ -317,6 +335,14 @@ internal static class Runner
                 var test = options.Tests.Tests[index];
                 var following = options.Tests.Tests.Skip(index + 1).ToList();
                 cancellationToken.ThrowIfCancellationRequested();
+                if (options.InterruptSignal.IsCancellationRequested)
+                {
+                    // The run was interrupted before the test started: it ends interrupted, with no attempt.
+                    interrupted = true;
+                    results.Add(InterruptedResult(options.Tests.File, test.Title));
+                    continue;
+                }
+
                 if (interrupt.IsCancellationRequested)
                 {
                     // The limit stopped the run: the test is left out, not run (upstream's `failure-limit` skip).
@@ -343,13 +369,15 @@ internal static class Runner
                 var attempts = new List<E2E.Reports.ReportAttempt>();
                 Exception? error = null;
                 Exception? hookSkip = null;
+                try
+                {
                 for (var attempt = 1; attempt <= (test.Retries ?? config.Retries) + 1; attempt++)
                 {
                     var fixture = new InMemoryFixture(config, options, options.Tests.File, prepared, test);
                     IReadOnlyList<Exception> cleanup;
                     // A scope's beforeAll runs once per instance of it: before the first test that sits in it, and again for a test that follows a failure.
                     var hookFailure = await realms
-                        .EnterScopesAsync(test.Scopes, cancellationToken)
+                        .EnterScopesAsync(test.Scopes, signal)
                         .ConfigureAwait(false);
                     if (hookFailure is not null)
                     {
@@ -359,7 +387,7 @@ internal static class Runner
                     }
 
                     (report, error, cleanup) = await fixture
-                        .RunAsync(test, attempt, workers, workerTarget, cancellationToken)
+                        .RunAsync(test, attempt, workers, workerTarget, signal)
                         .ConfigureAwait(false);
 
                     // A session's report holds its own attempt only; the test's result holds them all, as upstream's does.
@@ -397,6 +425,14 @@ internal static class Runner
                     {
                         break;
                     }
+                }
+                }
+                catch (OperationCanceledException) when (options.InterruptSignal.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+                {
+                    // The interrupt cut the attempt short (a service had not started, a hook was waiting): the test ends interrupted, and the run finishes after its teardown.
+                    interrupted = true;
+                    results.Add(InterruptedResult(options.Tests.File, test.Title));
+                    continue;
                 }
 
                 if (hookSkip is not null)
@@ -484,6 +520,14 @@ internal static class Runner
             exitCodes.AddRange(FailureCodes(await realms.LeaveAsync().ConfigureAwait(false), config));
             // The worker's fixtures end with the worker, after the last test and before what the run prepared: a failure is a cleanup failure of the run.
             await SuiteAttempt.TearDownWorkerFixturesAsync(suiteAttempts).ConfigureAwait(false);
+            // The services the run started stop with it, a second interrupt aborting their stop signals (upstream's teardown in `runner.ts`).
+            await RunApps
+                .StopAsync(
+                    config,
+                    failure => exitCodes.Add(ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category)),
+                    options.ForceSignal
+                )
+                .ConfigureAwait(false);
             sharing.Withdraw();
             // The engines the run prepared are finished on every exit path, as upstream's run does: a failure is a cleanup failure of the run.
             await prepared
@@ -504,9 +548,16 @@ internal static class Runner
                 .ConfigureAwait(false);
         }
 
-        var cleanupFailed = exitCodes.Any(code => code != 0) && errors.Count == 0;
+        // The interrupt wins over a failure of a test, as upstream's exit code fold does (130 comes first in the precedence).
+        if (interrupted)
+        {
+            exitCodes.Add(130);
+        }
+
+        var cleanupFailed = exitCodes.Any(code => code is not (0 or 130)) && errors.Count == 0;
         var status =
-            cleanupFailed ? RunStatus.Failed
+            interrupted ? RunStatus.Interrupted
+            : cleanupFailed ? RunStatus.Failed
             : errors.Count == 0 ? RunStatus.Passed
             : errors.All(error => error is E2EException known && StatusOf(known) == RunStatus.Blocked)
                 ? RunStatus.Blocked
@@ -521,7 +572,8 @@ internal static class Runner
                     Results = results,
                     Errors = [.. realms.RunErrors],
                     Status =
-                        status == RunStatus.Blocked ? E2E.ReportRunStatus.Blocked
+                        status == RunStatus.Interrupted ? E2E.ReportRunStatus.Interrupted
+                        : status == RunStatus.Blocked ? E2E.ReportRunStatus.Blocked
                         : status == RunStatus.Passed ? E2E.ReportRunStatus.Passed
                         : E2E.ReportRunStatus.Failed,
                 },
@@ -534,13 +586,24 @@ internal static class Runner
                     ExitCode = exitCode,
                     Errors = [.. first.Run.Errors, .. realms.RunErrors],
                     Status =
-                        status == RunStatus.Passed ? E2E.ReportRunStatus.Passed
+                        status == RunStatus.Interrupted ? E2E.ReportRunStatus.Interrupted
+                        : status == RunStatus.Passed ? E2E.ReportRunStatus.Passed
                         : status == RunStatus.Blocked ? E2E.ReportRunStatus.Blocked
                         : E2E.ReportRunStatus.Failed,
                 },
             };
         return new RunOutcome(exitCode, status, merged);
     }
+
+    /// <summary>A test the run's interrupt signal cut before or during its attempt: <c>interrupted</c>, with no attempt recorded.</summary>
+    private static E2E.Reports.ReportResult InterruptedResult(string file, string title) =>
+        new()
+        {
+            Id = Guid.CreateVersion7().ToString(),
+            File = file,
+            TitlePath = [title],
+            Status = E2E.Reports.ResultStatus.Interrupted,
+        };
 
     /// <summary>Runs <paramref name="restore"/> when disposed.</summary>
     private sealed class Leaving(Action restore) : IDisposable
@@ -774,6 +837,8 @@ internal static class Runner
     ) : E2EFixture
     {
         protected override E2EConfig Config => config;
+
+        protected override CancellationToken ForceSignal => options.ForceSignal;
 
         // The test's own options win over the config's, as upstream's per-test options do.
         protected override TimeSpan TestTimeout => registered.Timeout ?? config.Timeout;
