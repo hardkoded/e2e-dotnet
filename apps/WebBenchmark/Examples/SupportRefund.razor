@@ -187,7 +187,15 @@
     private async Task<Ledger> EnsureLedgerAsync()
     {
         _loading ??= LoadAsync();
-        await _loading;
+        try
+        {
+            await _loading;
+        }
+        catch
+        {
+            _loading = null;
+            throw;
+        }
         return _ledger!;
     }
 
@@ -305,7 +313,10 @@
         }
 
         var digits = new string(typed.Where(c => c is not ('$' or ',') && !char.IsWhiteSpace(c)).ToArray());
-        return decimal.Parse(digits, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture);
+        // JavaScript's Number() takes any number of digits; a value past decimal's range is just a very large amount.
+        return decimal.TryParse(digits, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount)
+            ? amount
+            : decimal.MaxValue;
     }
 
     private const string Container = "display: flex; flex-direction: column; gap: 16px; padding: 24px 0;";
