@@ -37,7 +37,8 @@ internal sealed record TraceOutput(
         : RerunDir + "/" + Path.GetFileName(AttemptDir);
 
     /// <summary>The results directory.</summary>
-    public string ResultsRoot => Path.GetDirectoryName(TestDir)!;
+    public string ResultsRoot =>
+        Hosted ? Path.GetDirectoryName(Path.GetDirectoryName(TestDir)!)! : Path.GetDirectoryName(TestDir)!;
 }
 
 /// <summary>

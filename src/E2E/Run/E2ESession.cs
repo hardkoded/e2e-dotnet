@@ -2034,7 +2034,8 @@ public sealed class E2ESession : IAsyncDisposable
                     Attempt = single,
                     ProjectRoot = ReportFile.ProjectRootOf(_scope.ProjectRoot, trace.ResultsRoot),
                     ResultsDir = trace.ResultsRoot,
-                    Segments = [Path.GetFileName(trace.TestDir)],
+                    Segments = Path.GetRelativePath(trace.ResultsRoot, trace.TestDir)
+                        .Split(Path.DirectorySeparatorChar),
                     TracePath = TracePath,
                     Redact = _scope.Redactor.Redact,
                 }
