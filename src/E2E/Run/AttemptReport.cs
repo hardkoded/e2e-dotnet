@@ -27,14 +27,14 @@ internal sealed record TraceOutput(
     /// <summary>The test's directory under the results directory, where the page goes beside the attempts.</summary>
     public string TestDir =>
         Hosted ? Path.TrimEndingDirectorySeparator(AttemptDir)
-        : RerunDir is null
-            ? Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(AttemptDir))!
-            : Path.GetDirectoryName(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(AttemptDir))!)!;
+        : RerunDir is null ? Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(AttemptDir))!
+        : Path.GetDirectoryName(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(AttemptDir))!)!;
 
     /// <summary>The attempt's directory below the test's, as a report path: <c>attempt-&lt;n&gt;</c>, with the rerun's directory before it in a rerun.</summary>
     public string AttemptPath =>
         Hosted ? ""
-        : RerunDir is null ? Path.GetFileName(AttemptDir) : RerunDir + "/" + Path.GetFileName(AttemptDir);
+        : RerunDir is null ? Path.GetFileName(AttemptDir)
+        : RerunDir + "/" + Path.GetFileName(AttemptDir);
 
     /// <summary>The results directory.</summary>
     public string ResultsRoot => Path.GetDirectoryName(TestDir)!;
