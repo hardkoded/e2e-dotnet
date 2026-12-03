@@ -109,16 +109,12 @@ public sealed class E2eExploreWithoutAConfigTests : IDisposable
     {
         var calls = 0;
         var fake = Fake();
-        var (code, stderr) = await InvokeAsync(
-            fake.RunAsync,
-            true,
-            (root, _, _) =>
-            {
-                calls++;
-                File.WriteAllText(Path.Combine(root, E2EConfig.FileName), "{}");
-                return Task.FromResult(Outcome(0, ready: true));
-            }
-        );
+        var (code, stderr) = await InvokeAsync(fake.RunAsync, true, (root, _, _) =>
+        {
+            calls++;
+            File.WriteAllText(Path.Combine(root, E2EConfig.FileName), "{}");
+            return Task.FromResult(Outcome(0, ready: true));
+        });
 
         Assert.Equal(1, calls);
         Assert.Equal(0, code);
@@ -151,14 +147,11 @@ public sealed class E2eExploreWithoutAConfigTests : IDisposable
     {
         File.WriteAllText(Path.Combine(_dir, E2EConfig.FileName), "{}");
         var calls = 0;
-        await InvokeAsync(
-            true,
-            (_, _, _) =>
-            {
-                calls++;
-                return Task.FromResult(Outcome(0, ready: false));
-            }
-        );
+        await InvokeAsync(true, (_, _, _) =>
+        {
+            calls++;
+            return Task.FromResult(Outcome(0, ready: false));
+        });
 
         Assert.Equal(0, calls);
     }
