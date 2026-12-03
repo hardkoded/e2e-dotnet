@@ -157,7 +157,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                 await _scope
                     .Session.PerformAsync(
                         EngineHandleAdapter.Unkey(found),
-                        new LocatorAction.DragTo(dropped),
+                        new LocatorAction.DragTo(EngineHandleAdapter.Unkey(dropped)),
                         _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
                         token
                     )

@@ -300,7 +300,7 @@ public sealed partial class Agent
             {
                 replayed = session is null ? null : await BeginAsync(session).ConfigureAwait(false);
             }
-            catch (E2EException ex)
+            catch (E2EException ex) when (ex.Code == "UNSUPPORTED_CAPABILITY")
             {
                 // A screen the session cannot read (UNSUPPORTED_CAPABILITY) ends the step as the agent's own look at it does.
                 throw ToAgentException(ex, budget);
@@ -327,7 +327,7 @@ public sealed partial class Agent
                 {
                     start = feed.PreparedOf(await feed.ObserveAsync(SettleMode.HeldStill, token).ConfigureAwait(false));
                 }
-                catch (E2EException ex)
+                catch (E2EException ex) when (ex.Code == "UNSUPPORTED_CAPABILITY")
                 {
                     throw ToAgentException(ex, budget);
                 }
