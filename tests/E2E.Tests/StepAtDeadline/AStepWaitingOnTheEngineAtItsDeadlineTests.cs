@@ -76,6 +76,7 @@ public sealed class AStepWaitingOnTheEngineAtItsDeadlineTests
                 }
             );
 
+            Assert.NotEmpty(LocateBudgets(engine));
             Assert.All(LocateBudgets(engine), budget => Assert.True(budget <= TimeSpan.FromMilliseconds(300)));
             var error = Assert.Single(outcome.Report.Run.Errors);
             Assert.Equal(
@@ -112,6 +113,7 @@ public sealed class AStepWaitingOnTheEngineAtItsDeadlineTests
                 }
             );
 
+            Assert.NotEmpty(LocateBudgets(engine));
             Assert.All(LocateBudgets(engine), budget => Assert.True(budget <= TimeSpan.FromMilliseconds(300)));
             var attempt = RunProject.ResultByTitle(outcome, "passes, then waits in afterEach").Attempts[0];
             Assert.Equal("TEST_TIMEOUT", attempt.Error?.Code);

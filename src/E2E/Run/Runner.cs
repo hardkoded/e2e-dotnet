@@ -997,6 +997,8 @@ internal static class Runner
                 }
 
                 // Upstream's enter('afterEach'): the hooks run under a budget of their own, so a body its timeout cut short can still drive the session.
+                // Entered even with nothing to clean up: the settles below run under the teardown's budget.
+                session.EnterTeardownBudget(cancellationToken);
                 // The steps the hooks record are the afterEach's (upstream's enter('afterEach') moves steps.phase).
                 session.Phase = StepPhase.AfterEach;
                 foreach (var step in attemptFixtures.Cleanup())
@@ -1042,14 +1044,21 @@ internal static class Runner
                         if (error is null)
                         {
                             error = ex;
-                            session.FailurePhase = "afterEach";
+                            session.FailurePhase = step.Label.StartsWith("fixture", StringComparison.Ordinal)
+                                ? null
+                                : "afterEach";
                         }
 
                         // A hook the cleanup timeout cut: its operations stop, and its steps end cancelled before the attempt reads what was left running.
                         if (running is { IsCompleted: false })
                         {
                             await hookAbort.CancelAsync().ConfigureAwait(false);
-                            _ = await Task.WhenAny(running, Task.Delay(Config.CleanupTimeout)).ConfigureAwait(false);
+                            // A short grace: the hook was cut already, and one that ignores its cancellation is left behind.
+                            using var grace = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                            var wait = Task.Delay(CutGrace, grace.Token);
+                            _ = await Task.WhenAny(running, wait).ConfigureAwait(false);
+                            await grace.CancelAsync().ConfigureAwait(false);
+                            cancellationToken.ThrowIfCancellationRequested();
                         }
                     }
                 }
@@ -1110,6 +1119,9 @@ internal static class Runner
         caller.ThrowIfCancellationRequested();
         throw cutBy();
     }
+
+    /// <summary>How long a hook the cleanup timeout cut is given to end its steps (.NET-only: upstream's rejection and its abort settle in the same turn).</summary>
+    private static readonly TimeSpan CutGrace = TimeSpan.FromSeconds(2);
 
     private static int AgentCodeExit(string code) =>
         ErrorSerializer.ExitCodeForCategory(AgentError.CategoryByCode.GetValueOrDefault(code, "test"));
