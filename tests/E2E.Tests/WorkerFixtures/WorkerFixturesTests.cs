@@ -419,10 +419,13 @@ public sealed class WorkerFixturesTests
                             Scopes = [scope],
                             WorkerFixtures = [keeper],
                         },
-                        new("two", async _ => log.Add("body:" + await Poke(engine.Gadget, "two") + ":kept"))
+                        new("two", _ => Task.CompletedTask)
                         {
                             Scopes = [scope],
                             WorkerFixtures = [keeper],
+                            Names = ["keeper"],
+                            FixtureBody = async (_, fixtureValues) =>
+                                log.Add("body:" + await Poke(engine.Gadget, "two") + ":" + fixtureValues["keeper"]),
                         },
                     ],
                 }

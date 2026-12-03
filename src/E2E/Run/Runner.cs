@@ -211,6 +211,15 @@ internal static class Runner
     public static async Task<RunOutcome> RunAsync(RunOptions options, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
+        // The SDK path is bounded like the flag: a count below one is a configuration error, not a run that stops at once (upstream's `positiveInt(options.maxFailures, 'maxFailures')`).
+        if (options.MaxFailures is < 1)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                $"maxFailures must be a positive safe integer, got {options.MaxFailures}"
+            );
+        }
+
         var root = Path.GetFullPath(options.Cwd ?? Directory.GetCurrentDirectory());
         var env = options.Env;
 
@@ -313,7 +322,8 @@ internal static class Runner
                             Skip = new E2E.Reports.SkipInfo
                             {
                                 Cause = E2E.Reports.SkipCause.FailureLimit,
-                                Reason = $"stopped after {options.MaxFailures} failed tests",
+                                Reason =
+                                    $"run stopped after {options.MaxFailures} failures (--max-failures {options.MaxFailures})",
                             },
                         }
                     );
