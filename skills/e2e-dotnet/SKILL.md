@@ -47,8 +47,9 @@ when you need an option, matcher, or flag the reference does not show. Details
 the references leave out live in the docs pages `reference/config` (targets,
 the app command, secrets, reporters, the artifact store), `reference/test-behavior`
 (waits, scrolling, engine failures, URL patterns, expected failures),
-`reference/agent` (instructions, point tools, hooks), `reference/engine`, and
-`features/caching`.
+`reference/agent` (instructions, point tools, hooks, custom models, action tools,
+judgments), `features/project-tools`, `features/custom-executors`,
+`reference/engine`, and `features/caching`.
 
 Two sibling skills install with `npx skills add hardkoded/e2e-dotnet --skill <name>`.
 `create-verification-skill` writes a project-local `verify-<app>` skill.

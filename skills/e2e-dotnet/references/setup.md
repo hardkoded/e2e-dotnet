@@ -270,28 +270,11 @@ protected override IEngine CreateEngine() => new WebEngine(new WebEngineOptions
 });
 ```
 
-- `BrowserName` (`Chromium` default, `Firefox`, `Webkit`) picks the browser.
-  Two browsers on one app are two targets, each with its own `WebEngine`.
-  Upstream's single `browser` option is a name or a provider; the port splits
-  it into `BrowserName` and `Browser`. `Connect` and `Browser` attach over
-  CDP, so they need Chromium.
-- `Headless` is on unless `E2E_HEADLESS` is `0` or `false`. `Viewport` is 1280
-  by 720 by default; `null` follows the browser window.
-- `Headers` go only to requests that start at the app's origin or one in
-  `CredentialOrigins`, and turn the browser HTTP cache off. `BasicAuth` answers
-  a `401` from the same origins. `Locale` and an `accept-language` header
-  together are `INVALID_CONFIG`.
-- `Connect` with `ReconnectEndpoint` rides one persistent context and does not
-  take `Headers`, `BasicAuth`, `UserAgent`, `Locale`, or `TimezoneId`
-  (`INVALID_CONFIG`), or `App.ClearStateAsync`. After a reconnect, observe
-  again before acting on an observed node: a stale ref is a retryable
-  `NODE_STALE`.
-- `Browser` takes an `IBrowserProvider` that leases a hosted Chromium and
-  releases it when its scope ends; it excludes `Connect`. Read a provider's
-  token from `request.Env`, not the process environment. A test fixture needs
-  no runner: an engine that was never `Init`ed leases for its one attempt.
-- To test without a browser or model, override `CreateEngine()` to return a
-  `DocumentEngine`, and `CreateModel()` to return a scripted `IAgentModel`.
+`BrowserName` picks the browser, `Headless` follows `E2E_HEADLESS`, and
+`Headers`, `BasicAuth`, `Connect`, and `Browser` have their own rules
+(docs/reference/web.mdx, "WebEngine options"). To test without a browser or
+model, override `CreateEngine()` to return a `DocumentEngine` and `CreateModel()`
+to return a scripted `IAgentModel`.
 
 Hosted browsers the port ships: Kernel (`E2E.Kernel`, `new KernelProvider()`,
 `KERNEL_API_KEY`), TestMu AI (`E2E.TestMu`, `new TestMuBrowsers()`,
@@ -303,22 +286,10 @@ Full reference: docs/api/E2E.Engine/WebEngineOptions.md, docs/reference/web.mdx,
 
 ### Reporters
 
-`reporters` in `e2e.config.json` lists `E2E.Reports.Reporter` types (public
-constructor with no parameters), run in config order:
-`"reporters": ["MyApp.Tests.UploadReporter, MyApp.Tests"]`. An entry is a type
-name or `{ "type": "...", "options": { ... } }`; `options` reach the reporter
-only if it implements `IConfigurableReporter`. A type that cannot be resolved
-is one stderr line naming it; the other reporters still run and the outcome
-is unchanged. The file is committed: put no token in `options`. A reporter
-built in code is added with `E2EConfig.WithReporter(reporter)`.
-
-Reporters run only with the run fixture above (`E2ERunFixture`), after the
-last test. `ctrf` is the built-in `CtrfReporter` (`ctrf.json` beside
-`report.json`). To post a pull request comment from GitHub Actions, add the
-`E2E.GitHub` package and list `"E2E.GitHub.GitHubReporter, E2E.GitHub"`; the
-step needs `GITHUB_TOKEN` in its `env` and the job needs `permissions:
-pull-requests: write`. `E2E_GITHUB_KEY` (.NET-only) or `"options": { "key":
-"chromium" }` tells matrix jobs apart.
+`reporters` in `e2e.config.json` lists `E2E.Reports.Reporter` types; they run
+after the last test with the run fixture (`E2ERunFixture`). `ctrf` is built in;
+`E2E.GitHub.GitHubReporter` posts a pull request comment. Details:
+docs/reference/runner.mdx, "Reporters".
 
 Full reference: docs/docs/index.mdx, docs/integrations/github.mdx, docs/api/E2E.Reports/Reporter.md.
 
@@ -338,38 +309,16 @@ Full reference: docs/reference/environment.mdx.
 
 ## App identity and environment
 
-`app.identity` is the stable name that keys the replay cache. Unset, it is, for an
-HTTP(S) `url`, its origin and base path as declared (a port-`0` URL keeps the
-`:0`, so the port changing every run never misses the cache); for a `file:`
-`url`, the file's URL; with no `url`, `app.bundleId`, else `app.appPath`.
-Declare it when the origin changes per deploy (a PR preview), so the preview
-shares the entries of the app it deploys; different apps need different
-identities. `app.environment` is `test`, `staging`, or `production` and always
-joins the cache key. Declaring an identity or environment for an app that had
-none misses the entries recorded before: the next run records them again.
-
-```json
-{ "targets": [{ "platform": "web", "app": { "url": "https://pr-12.preview.example.dev", "identity": "shop", "environment": "staging" } }] }
-```
+`app.identity` is the stable name that keys the replay cache; `app.environment`
+is `test`, `staging`, or `production`. Defaults and when to declare them:
+docs/reference/config.mdx, "App identity and environment".
 
 Full reference: docs/api/E2E/AppConfig.md.
 
 ## Browser permissions
 
-Headless Chromium refuses a permission the target does not grant, so
-`navigator.clipboard.writeText` fails even after a click. A web target's
-`app.permissions` grants it to every page of every attempt:
-
-```json
-{ "targets": [{ "platform": "web", "app": { "url": "http://localhost:3000", "permissions": { "clipboard-read": "grant", "clipboard-write": "grant" } } }] }
-```
-
-A web target takes `grant` only; `deny` and `reset` are `INVALID_CONFIG`
-(leave the permission out instead). The names are Playwright's, and each
-browser grants its own set; an unknown one is `INVALID_CONFIG`. A browser
-provider or `Connect` takes Chromium's names. A fixture overrides
-`Permissions` to change them in code. `WebEngine.ValidateApp(app,
-targetName)` is an explicit check: config loading does not run it.
+A web target's `app.permissions` grants browser permissions (`grant` only) to
+every page, such as `clipboard-read` and `clipboard-write`.
 
 Full reference: docs/get-started/web.mdx ("Granting browser permissions", with the name lists).
 

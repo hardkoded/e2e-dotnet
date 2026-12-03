@@ -302,3 +302,50 @@ public class SettingsTests
     }
 }
 ```
+
+## Cache commands and overrides
+
+Entries live under `cache.dir` (`.e2e/cache/` by default), one file per key,
+relative to the config file. `E2E_CACHE_DIR` replaces `cache.dir`, so
+worktrees can share one directory. `E2E_NO_CACHE=1` (upstream's `--no-cache`)
+runs with the cache `off` whatever the config says, in CI too: each step calls
+the model, and nothing is recorded or evicted. Use it to evaluate a new model,
+or for the one live run after a test passes. `E2E_CACHE_DIR_OVERRIDE` is
+upstream's `--cache-dir` for one run (.NET-only name; the flag itself is
+`e2e cache --cache-dir`). `e2e cache ls` lists entries, `stats` sums them,
+`clear` deletes them (files the runner never wrote stay). The modes are `read-write`, `read-only`, and `off`.
+
+## Exit code details
+
+- A test that failed and whose retry was interrupted keeps its `failed`
+  verdict, and the run still exits 130. Under the NUnit and xUnit adapters, a
+  cancellation (`OperationCanceledException` or `TaskCanceledException`) while
+  the runner's token is cancelled is an interrupt; one while the token is not
+  cancelled (an HTTP timeout) is a failure.
+- An attempt marked `cleanup: "failed"` adds its cleanup error's code, usually
+  3, even when the test passed.
+- The `e2e` tool exits 0 on success and 1 on an error or an unknown command.
+  `e2e guide` exits 2 on an unknown topic; `e2e mcp` and `e2e explore` exit 2 on
+  a bad flag. `e2e explore` exits 0 when it reported no issue, 1 when it
+  reported one, 3 for an engine or model provider failure, and 130 when
+  interrupted. `e2e doctor` exits 0 when no check failed (`warn`, `skip`, and
+  `unknown` never fail), 2 when one did, and 130 when interrupted.
+
+## Reporters
+
+`reporters` in `e2e.config.json` lists `E2E.Reports.Reporter` types (public
+constructor with no parameters), run in config order:
+`"reporters": ["MyApp.Tests.UploadReporter, MyApp.Tests"]`. An entry is a type
+name or `{ "type": "...", "options": { ... } }`; `options` reach the reporter
+only if it implements `IConfigurableReporter`. A type that cannot be resolved
+is one stderr line naming it; the other reporters still run and the outcome
+is unchanged. The file is committed: put no token in `options`. A reporter
+built in code is added with `E2EConfig.WithReporter(reporter)`.
+
+Reporters run only with the run fixture above (`E2ERunFixture`), after the
+last test. `ctrf` is the built-in `CtrfReporter` (`ctrf.json` beside
+`report.json`). To post a pull request comment from GitHub Actions, add the
+`E2E.GitHub` package and list `"E2E.GitHub.GitHubReporter, E2E.GitHub"`; the
+step needs `GITHUB_TOKEN` in its `env` and the job needs `permissions:
+pull-requests: write`. `E2E_GITHUB_KEY` (.NET-only) or `"options": { "key":
+"chromium" }` tells matrix jobs apart.
