@@ -10,7 +10,7 @@ namespace E2E.Cli.Tests.CliInit;
 /// the port names only after <c>continueWith</c>, since <c>dotnet test</c> restores by itself.
 /// </summary>
 [Collection("init continueWith environment")]
-public sealed class WithContinueWithTests : CliInitTestBase
+public sealed class WithContinueWithTests : CliInitTestBase, IAsyncLifetime
 {
     private static readonly string[] Explore = ["e2e", "explore", "Check the cart's totals", "--max-steps", "4"];
 
@@ -37,14 +37,16 @@ public sealed class WithContinueWithTests : CliInitTestBase
         }
     }
 
-    public override void Dispose()
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public Task DisposeAsync()
     {
         foreach (var (name, value) in _saved)
         {
             Environment.SetEnvironmentVariable(name, value);
         }
 
-        base.Dispose();
+        return Task.CompletedTask;
     }
 
     [Fact]
