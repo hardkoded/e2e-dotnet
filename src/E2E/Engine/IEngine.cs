@@ -123,13 +123,10 @@ public sealed class EngineFixtureContext
             kind,
             api,
             label,
-            // Upstream's `withAbort(() => translated(...), environment.budget.signal, ...)`: a call made after the budget's signal cut is refused before it reaches the engine.
+            // Upstream's `withAbort(() => translated(...), environment.budget.signal, ...)`: a call made after the budget's signal cut is refused before it reaches the engine. A bare fixture, with no timeline, has no budget to read and keeps its own cancellation.
             () =>
-                Operation().Signal.IsCancellationRequested
-                    ? Task.FromException<T>(
-                        _screen.Steps?.AbortError(api)
-                            ?? new TestException(ErrorSerializer.Cancelled, api + " cancelled")
-                    )
+                _screen.Steps is { } steps && Operation().Signal.IsCancellationRequested
+                    ? Task.FromException<T>(steps.AbortError(api))
                     : FixtureRecording.Translated(api, label, body)
         );
 
