@@ -12,7 +12,8 @@ public sealed class ScreenPresenterWithFoldTests
 {
     private const string More = "Read the rest in code.";
 
-    private static readonly string[] Big = [
+    private static readonly string[] Big =
+    [
         "#w1 window \"Files\"",
         " #l1 list",
         .. FoldListingTests.Rows(20),
@@ -58,7 +59,9 @@ public sealed class ScreenPresenterWithFoldTests
     {
         var presenter = Folding();
         presenter.Initial(ScreenPresenterTests.Screen("b1", Big));
-        var changed = Big.Select(line => line.Replace("#c10 cell \"10\"", "#c10 cell \"ten\"", StringComparison.Ordinal));
+        var changed = Big.Select(line =>
+            line.Replace("#c10 cell \"10\"", "#c10 cell \"ten\"", StringComparison.Ordinal)
+        );
         Assert.Contains(
             "changed #c10 cell \"ten\" (was: #c10 cell \"10\")",
             presenter.Update(ScreenPresenterTests.Screen("b2", changed)),

@@ -63,8 +63,27 @@ internal static partial class ScreenFold
     // The roles of controls, which fold only in far longer runs. `key` is a key of the iOS soft keyboard, as the mobile engine lists it.
     private static readonly HashSet<string> Controls = new(StringComparer.Ordinal)
     {
-        "button", "checkbox", "radio", "switch", "textbox", "searchbox", "combobox", "listbox", "slider", "spinbutton", "link",
-        "menuitem", "menuitemcheckbox", "menuitemradio", "tab", "option", "disclosure", "menubutton", "colorwell", "incrementor", "key",
+        "button",
+        "checkbox",
+        "radio",
+        "switch",
+        "textbox",
+        "searchbox",
+        "combobox",
+        "listbox",
+        "slider",
+        "spinbutton",
+        "link",
+        "menuitem",
+        "menuitemcheckbox",
+        "menuitemradio",
+        "tab",
+        "option",
+        "disclosure",
+        "menubutton",
+        "colorwell",
+        "incrementor",
+        "key",
     };
 
     // States that keep a node of a folded run listed: where typing goes, and what the app has chosen.
@@ -169,7 +188,12 @@ internal static partial class ScreenFold
             var hidden = siblings.Where(sibling => sibling.Hidden).Sum(SubtreeSize);
             if (hidden > 0)
             {
-                output.Add(new Entry(new string(' ', depth) + "… " + Plural(hidden, "hidden node") + " (scrolled out or collapsed)", false));
+                output.Add(
+                    new Entry(
+                        new string(' ', depth) + "… " + Plural(hidden, "hidden node") + " (scrolled out or collapsed)",
+                        false
+                    )
+                );
             }
         }
 
@@ -301,7 +325,10 @@ internal static partial class ScreenFold
             Count(root);
         }
 
-        return counts.Where(entry => entry.Value <= MaxMarked).Select(entry => entry.Key).ToHashSet(StringComparer.Ordinal);
+        return counts
+            .Where(entry => entry.Value <= MaxMarked)
+            .Select(entry => entry.Key)
+            .ToHashSet(StringComparer.Ordinal);
     }
 
     private static string Plural(int count, string word) =>

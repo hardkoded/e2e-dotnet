@@ -68,7 +68,7 @@ public sealed class FoldListingTests
                     .Replace("#c14 cell \"14\"", "#c14 cell \"14\" [focused]", StringComparison.Ordinal)
             )
             .ToArray();
-        var listing = Lines([ "#w1 window \"Files\"", " #l1 list", .. marked ]);
+        var listing = Lines(["#w1 window \"Files\"", " #l1 list", .. marked]);
         Assert.Equal(
             string.Join(
                 '\n',
@@ -92,10 +92,18 @@ public sealed class FoldListingTests
     public void Keeps_nothing_listed_for_a_state_so_many_nodes_carry_that_it_marks_none_of_them()
     {
         var everywhere = Rows(20)
-            .Select(line => Regex.Replace(line, "(#c\\d+ cell \"\\d+\")$", "$1 [focused]", RegexOptions.None, TimeSpan.FromSeconds(1)))
+            .Select(line =>
+                Regex.Replace(
+                    line,
+                    "(#c\\d+ cell \"\\d+\")$",
+                    "$1 [focused]",
+                    RegexOptions.None,
+                    TimeSpan.FromSeconds(1)
+                )
+            )
             .ToArray();
         var folded = ScreenFold
-            .FoldListing(string.Join('\n', Lines([ "#w1 window \"Files\"", " #l1 list", .. everywhere ])))
+            .FoldListing(string.Join('\n', Lines(["#w1 window \"Files\"", " #l1 list", .. everywhere])))
             .Text.Split('\n');
         Assert.Contains("  … 12 more rows like these (24 lines folded)", folded);
     }
@@ -103,13 +111,13 @@ public sealed class FoldListingTests
     [Fact]
     public void Keeps_a_run_of_controls_such_as_a_keypad_or_a_soft_keyboard_whole_up_to_60_and_folds_a_longer_one()
     {
-        var keypad = string.Join('\n', Lines([ "#w1 window \"Calc\"", .. Keys(60) ]));
+        var keypad = string.Join('\n', Lines(["#w1 window \"Calc\"", .. Keys(60)]));
         var whole = ScreenFold.FoldListing(keypad);
         Assert.Equal(keypad, whole.Text);
         Assert.Equal(61, whole.Shown);
         Assert.Equal(61, whole.Total);
         Assert.False(whole.OverLimit);
-        var long_ = ScreenFold.FoldListing(string.Join('\n', Lines([ "#w1 window \"Calc\"", .. Keys(61) ])));
+        var long_ = ScreenFold.FoldListing(string.Join('\n', Lines(["#w1 window \"Calc\"", .. Keys(61)])));
         Assert.Contains(" … 53 more buttons like these (53 lines folded)", long_.Text.Split('\n'));
         Assert.Equal(9, long_.Shown);
         var keyboard = string.Join(
@@ -117,9 +125,7 @@ public sealed class FoldListingTests
             Lines([
                 "#w1 window \"Sign up\"",
                 " #k1 keyboard",
-                .. Enumerable
-                    .Range(0, 32)
-                    .Select(index => $"  #y{N(index)} key \"{(char)(97 + (index % 26))}\""),
+                .. Enumerable.Range(0, 32).Select(index => $"  #y{N(index)} key \"{(char)(97 + (index % 26))}\""),
             ])
         );
         Assert.Equal(keyboard, ScreenFold.FoldListing(keyboard).Text);
@@ -148,7 +154,9 @@ public sealed class FoldListingTests
     public void Folds_a_run_of_role_less_text_holders_as_nodes()
     {
         var texts = Enumerable.Range(0, 13).Select(index => $"  #t{N(index)} text=\"line {N(index)}\"");
-        var folded = ScreenFold.FoldListing(string.Join('\n', Lines([ "#d1 document \"Doc\"", " #p1 paragraph", .. texts ])));
+        var folded = ScreenFold.FoldListing(
+            string.Join('\n', Lines(["#d1 document \"Doc\"", " #p1 paragraph", .. texts]))
+        );
         Assert.Contains("  … 5 more nodes like these (5 lines folded)", folded.Text.Split('\n'));
     }
 
@@ -183,7 +191,7 @@ public sealed class FoldListingTests
             .Select(index =>
                 $" #g{N(index)} {(index % 2 == 0 ? "group" : "region")} \"{N(index)}\"\n  #x{N(index)} button \"x\""
             );
-        var listing = Lines([ "#w1 window \"Big\"", .. body, marker ]);
+        var listing = Lines(["#w1 window \"Big\"", .. body, marker]);
         var folded = ScreenFold.FoldListing(string.Join('\n', listing));
         var lines = folded.Text.Split('\n');
         Assert.Equal(250, lines.Length);
@@ -191,7 +199,10 @@ public sealed class FoldListingTests
         Assert.Equal(marker, lines[249]);
         Assert.Equal(248, folded.Shown);
         Assert.Equal(601, folded.Total);
-        Assert.Equal(250, ScreenFold.FoldListing(string.Join('\n', listing.Take(listing.Length - 1))).Text.Split('\n').Length);
+        Assert.Equal(
+            250,
+            ScreenFold.FoldListing(string.Join('\n', listing.Take(listing.Length - 1))).Text.Split('\n').Length
+        );
     }
 
     [Fact]
@@ -203,14 +214,22 @@ public sealed class FoldListingTests
             .Select(index =>
                 $" #g{N(index)} {(index % 2 == 0 ? "group" : "region")} \"{N(index)}\"\n  #t{N(index)} text=\"{wide}\""
             );
-        var listing = Lines([ "#w1 window \"Long\"", .. body ]);
+        var listing = Lines(["#w1 window \"Long\"", .. body]);
         foreach (var width in (int[])[0, 1, 50, 94, 200])
         {
             var folded = ScreenFold.FoldListing(
-                string.Join('\n', listing.Select(line => line.Replace("\"Long\"", $"\"{new string('L', width)}\"", StringComparison.Ordinal)))
+                string.Join(
+                    '\n',
+                    listing.Select(line =>
+                        line.Replace("\"Long\"", $"\"{new string('L', width)}\"", StringComparison.Ordinal)
+                    )
+                )
             );
             Assert.True(folded.Text.Length <= 24_000);
-            Assert.Matches(new Regex("^… \\d+ more lines not shown\\.\\z", RegexOptions.None, TimeSpan.FromSeconds(1)), folded.Text.Split('\n').Last());
+            Assert.Matches(
+                new Regex("^… \\d+ more lines not shown\\.\\z", RegexOptions.None, TimeSpan.FromSeconds(1)),
+                folded.Text.Split('\n').Last()
+            );
         }
     }
 }
