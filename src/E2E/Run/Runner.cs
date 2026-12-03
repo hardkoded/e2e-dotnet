@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json.Nodes;
 using E2E.Engine;
 using E2E.Internal;
 using E2E.Reports;
@@ -245,6 +246,14 @@ internal static class Runner
         // the worker's life; a .NET process runs other tests side by side, so the share is withdrawn when the run ends).
         var sharing = Secrecy.Share(config.AllSecrets.Select(secret => (secret.Name, secret.Value)));
         var results = new List<ReportResult>();
+        var nodes = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
+        var resultsRoot = OutputLayout.Of(config.ResolveOutput(options.Output)).Results;
+        void AddSkipped(ReportResult skipped)
+        {
+            results.Add(skipped);
+            nodes[skipped.Id] = ReportWire.Result(skipped, "web", resultsRoot);
+        }
+
         Report1Document? first = null;
         var exitCodes = new List<int>();
         var errors = new List<Exception>();
@@ -307,12 +316,13 @@ internal static class Runner
                 if (interrupt.IsCancellationRequested)
                 {
                     // The limit stopped the run: the test is left out, not run (upstream's `failure-limit` skip).
-                    results.Add(
+                    AddSkipped(
                         new ReportResult
                         {
                             Id = Guid.CreateVersion7().ToString(),
                             File = options.Tests.File,
                             TitlePath = [test.Title],
+                            DeclarationIndex = index,
                             Status = ResultStatus.Skipped,
                             Skip = new ReportSkip(
                                 "failure-limit",
@@ -326,6 +336,7 @@ internal static class Runner
                 // A test that fails is run again while the config allows retries; the last attempt's error is the test's, and every attempt's cleanup failure is the run's.
                 Report1Document? report = null;
                 var attempts = new List<ReportAttempt>();
+                var attemptNodes = new List<JsonObject>();
                 Exception? error = null;
                 Exception? hookSkip = null;
                 for (var attempt = 1; attempt <= (test.Retries ?? config.Retries) + 1; attempt++)
@@ -343,12 +354,16 @@ internal static class Runner
                         break;
                     }
 
-                    (_, report, error, cleanup) = await fixture
+                    (_, report, var attemptNode, error, cleanup) = await fixture
                         .RunAsync(test, attempt, workers, workerTarget, cancellationToken)
                         .ConfigureAwait(false);
 
                     // A session's report holds its own attempt only; the test's result holds them all, as upstream's does.
                     attempts.AddRange(report?.Run.Results.SelectMany(result => result.Attempts) ?? []);
+                    if (attemptNode is not null)
+                    {
+                        attemptNodes.Add(attemptNode);
+                    }
 
                     // A body that returned while the session failed (a soft failure, a teardown) still failed the attempt.
                     if (
@@ -386,12 +401,13 @@ internal static class Runner
 
                 if (hookSkip is not null)
                 {
-                    results.Add(
+                    AddSkipped(
                         new ReportResult
                         {
                             Id = Guid.CreateVersion7().ToString(),
                             File = options.Tests.File,
                             TitlePath = [test.Title],
+                            DeclarationIndex = index,
                             Status = ResultStatus.Skipped,
                             Skip = new ReportSkip("hook-failed", Redactor.For(config.AllSecrets).Redact(hookSkip.Message)),
                         }
@@ -434,7 +450,24 @@ internal static class Runner
                 }
 
                 first ??= report;
-                results.AddRange(report?.Run.Results ?? []);
+                results.AddRange(report?.Run.Results.Select(each => each with { File = options.Tests.File, DeclarationIndex = index }) ?? []);
+                if (report is { Run.Results: [var kept] } && attemptNodes.Count > 0)
+                {
+                    // The result's node is the last attempt's, with every attempt the test had and the verdict over them.
+                    var node = (JsonObject)attemptNodes[^1].DeepClone();
+                    node["attempts"] = new JsonArray(
+                        [
+                            .. attemptNodes.SelectMany(each =>
+                                (each["attempts"] as JsonArray ?? []).Select(attempt => attempt?.DeepClone())
+                            ),
+                        ]
+                    );
+                    node["status"] = ReportWire.ResultStatusName(kept.Status);
+                    node["file"] = ReportWire.Result(kept with { File = options.Tests.File }, "web", resultsRoot)["file"]
+                        ?.DeepClone();
+                    nodes[kept.Id] = node;
+                }
+
                 if (error is not null)
                 {
                     errors.Add(error);
@@ -490,6 +523,11 @@ internal static class Runner
             status == RunStatus.Blocked ? E2E.ReportRunStatus.Blocked
             : status == RunStatus.Passed ? E2E.ReportRunStatus.Passed
             : E2E.ReportRunStatus.Failed;
+        foreach (var result in results.Where(result => !nodes.ContainsKey(result.Id)))
+        {
+            nodes[result.Id] = ReportWire.Result(result, result.Platform.Length > 0 ? result.Platform : "web", resultsRoot);
+        }
+
         // The document of the whole run, built as the host's is from the results of the attempts (.NET-only: each attempt wrote its own).
         var wire = ReportWire.Document(
             BuildReport.Build(
@@ -507,7 +545,7 @@ internal static class Runner
                     Ci = config.Ci,
                 }
             ),
-            "results"
+            nodes
         );
         var merged = ReportSerializer.Read(wire);
         return new RunOutcome(exitCode, status, merged) { Document = wire };
@@ -859,7 +897,7 @@ internal static class Runner
         }
 
         /// <summary>Runs the test as attempt <paramref name="attempt"/> and closes its session. What the body throws is the test's error; the session's close failures are the cleanup's.</summary>
-        public async Task<(Report? Report, Report1Document? Document, Exception? Error, IReadOnlyList<Exception> Cleanup)> RunAsync(
+        public async Task<(Report? Report, Report1Document? Document, JsonObject? Node, Exception? Error, IReadOnlyList<Exception> Cleanup)> RunAsync(
             InMemoryTest test,
             int attempt,
             WorkerFixturePool workers,
@@ -922,7 +960,7 @@ internal static class Runner
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 // A session that cannot start is the test's failure, with the exit code of its class, not an exception out of the run.
-                return (null, null, ex, []);
+                return (null, null, null, ex, []);
             }
 
             var session = current!;
@@ -1025,7 +1063,7 @@ internal static class Runner
                 cleanup = await session.CloseAsync().ConfigureAwait(false);
             }
 
-            return (session.Report(), session.AttemptDocument(), error, cleanup);
+            return (session.Report(), session.AttemptDocument(), session.AttemptNode(), error, cleanup);
         }
     }
 
