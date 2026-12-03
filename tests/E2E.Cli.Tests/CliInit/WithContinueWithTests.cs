@@ -6,7 +6,7 @@ namespace E2E.Cli.Tests.CliInit;
 
 /// <summary>
 /// Upstream's <c>describe('with continueWith')</c> of <c>tests/unit/cli-init.test.ts</c>. The port has no Electron engine, so
-/// the "Electron and macOS targets are placeholders" case is not ported. The install step is <c>dotnet restore</c>, which
+/// the "Electron and macOS targets are placeholders" case is not ported, so the macOS case runs alone and the each-test is partial. The install step is <c>dotnet restore</c>, which
 /// the port names only after <c>continueWith</c>, since <c>dotnet test</c> restores by itself.
 /// </summary>
 [Collection("init continueWith environment")]
@@ -124,7 +124,7 @@ public sealed class WithContinueWithTests : CliInitTestBase, IAsyncLifetime
         true,
         $"Next: point the macos target in e2e.config.json at your app, then {Quoted}"
     )]
-    public async Task Ends_the_Next_line_with_the_command_and_is_not_ready_when(
+    public async Task Partial_Ends_the_Next_line_with_the_command_and_is_not_ready_when(
         string reason,
         string engine,
         string gateway,
