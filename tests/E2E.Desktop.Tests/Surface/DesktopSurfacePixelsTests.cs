@@ -352,6 +352,10 @@ public sealed class DesktopSurfacePixelsTests : SurfaceTestBase
         );
         await Rejects(surface.ScreenshotAsync("outside", Operation()), "INVALID_STATE");
         StartAttempt(surface);
-        await Rejects(surface.ScreenshotAsync("none", Operation()), "NOT_ACTIONABLE", "runs but has no window to capture");
+        await Rejects(
+            surface.ScreenshotAsync("none", Operation()),
+            "NOT_ACTIONABLE",
+            "runs but has no window to capture"
+        );
     }
 }

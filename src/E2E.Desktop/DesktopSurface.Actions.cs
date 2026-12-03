@@ -837,7 +837,9 @@ internal sealed partial class DesktopSurface
             // Most apps run on with their last window closed: a key goes to a window, so none can be sent. A locked screen lists
             // none of the windows it hides, so it is no proof of that.
             UnlessLocked();
-            throw NotActionable($"{_appName ?? "the app"} runs but has no window, so no key can reach it; nothing was sent");
+            throw NotActionable(
+                $"{_appName ?? "the app"} runs but has no window, so no key can reach it; nothing was sent"
+            );
         }
 
         await SendKeyAsync(combo, window.Id, $"press {key}", operation, null).ConfigureAwait(false);
@@ -911,8 +913,7 @@ internal sealed partial class DesktopSurface
         var operation = context.WithDeadline();
         var attempt = _attempt ?? throw InvalidState("screenshot outside an attempt");
         // `CaptureAsync` already refused an app that quit and a locked screen, so with a launched process, the app runs with no window.
-        var screen =
-            await CaptureAsync(operation).ConfigureAwait(false)
+        var screen = await CaptureAsync(operation).ConfigureAwait(false)
             ?? throw (
                 _pid is null
                     ? InvalidState("the app has no window to capture; open it with app.open()")
