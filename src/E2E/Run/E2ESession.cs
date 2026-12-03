@@ -226,6 +226,8 @@ public sealed class E2ESession : IAsyncDisposable
     internal Report1Document? AttemptDocument() => Volatile.Read(ref _attemptDocument);
 
     /// <summary>The wire form of the attempt's result, as <c>report.json</c> holds it (paths relative to the results directory, redacted); null for a hosted attempt.</summary>
+    internal ResolvedConfig? ResolvedConfig() => _config;
+
     internal JsonObject? AttemptNode() => Volatile.Read(ref _attemptNode);
 
     public int Replayed => _scope.Replayed;
@@ -2006,7 +2008,7 @@ public sealed class E2ESession : IAsyncDisposable
                 .ConfigureAwait(false);
             Volatile.Write(ref _report, new Lazy<Report>(() => ReportSerializer.Read(document)));
             Volatile.Write(ref _attemptDocument, single);
-            Volatile.Write(ref _attemptNode, document["results"]?[0] as JsonObject);
+            Volatile.Write(ref _attemptNode, document["run"]?["results"]?[0] as JsonObject);
 
             if (!traced && _scope.Attempt == 1)
             {

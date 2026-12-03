@@ -246,14 +246,19 @@ internal static class Runner
         // the worker's life; a .NET process runs other tests side by side, so the share is withdrawn when the run ends).
         var sharing = Secrecy.Share(config.AllSecrets.Select(secret => (secret.Name, secret.Value)));
         var results = new List<ReportResult>();
+        var runPlatform = options.Engine?.Platform ?? config.Targets.FirstOrDefault()?.Platform ?? "web";
         var nodes = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
         var resultsRoot = OutputLayout.Of(config.ResolveOutput(options.Output)).Results;
         void AddSkipped(ReportResult skipped)
         {
             results.Add(skipped);
-            nodes[skipped.Id] = ReportWire.Result(skipped, "web", resultsRoot);
+            var node = ReportWire.Result(skipped, runPlatform, resultsRoot);
+            ReportWire.Redact(node, Redactor.For(config.AllSecrets).Redact);
+            nodes[skipped.Id] = node;
         }
 
+        ResolvedConfig? resolvedConfig = null;
+        var startedAt = DateTimeOffset.UtcNow;
         Report1Document? first = null;
         var exitCodes = new List<int>();
         var errors = new List<Exception>();
@@ -354,12 +359,13 @@ internal static class Runner
                         break;
                     }
 
-                    (_, report, var attemptNode, error, cleanup) = await fixture
+                    (_, report, var attemptNode, var resolved, error, cleanup) = await fixture
                         .RunAsync(test, attempt, workers, workerTarget, cancellationToken)
                         .ConfigureAwait(false);
 
                     // A session's report holds its own attempt only; the test's result holds them all, as upstream's does.
                     attempts.AddRange(report?.Run.Results.SelectMany(result => result.Attempts) ?? []);
+                    resolvedConfig ??= resolved;
                     if (attemptNode is not null)
                     {
                         attemptNodes.Add(attemptNode);
@@ -551,7 +557,8 @@ internal static class Runner
                 {
                     RunId = first?.Run.Id ?? Guid.CreateVersion7().ToString(),
                     ProjectRoot = config.ProjectRoot,
-                    StartedAt = first?.Run.StartedAt ?? DateTimeOffset.UtcNow,
+                    StartedAt = first?.Run.StartedAt ?? startedAt,
+                    Config = resolvedConfig,
                     Status = runStatus,
                     ExitCode = exitCode,
                     Results = results,
@@ -917,6 +924,7 @@ internal static class Runner
             Report? Report,
             Report1Document? Document,
             JsonObject? Node,
+            ResolvedConfig? Resolved,
             Exception? Error,
             IReadOnlyList<Exception> Cleanup
         )> RunAsync(
@@ -982,7 +990,7 @@ internal static class Runner
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 // A session that cannot start is the test's failure, with the exit code of its class, not an exception out of the run.
-                return (null, null, null, ex, []);
+                return (null, null, null, null, ex, []);
             }
 
             var session = current!;
@@ -1085,7 +1093,14 @@ internal static class Runner
                 cleanup = await session.CloseAsync().ConfigureAwait(false);
             }
 
-            return (session.Report(), session.AttemptDocument(), session.AttemptNode(), error, cleanup);
+            return (
+                session.Report(),
+                session.AttemptDocument(),
+                session.AttemptNode(),
+                session.ResolvedConfig(),
+                error,
+                cleanup
+            );
         }
     }
 
