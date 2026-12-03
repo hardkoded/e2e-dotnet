@@ -63,14 +63,17 @@ internal sealed class InMemorySuiteSession(E2ESession session, BuiltInReader bui
 {
     public BuiltInReader BuiltIns => builtIns;
 
-    public CancellationTokenSource Enter(CancellationToken interrupt) =>
-        CancellationTokenSource.CreateLinkedTokenSource(interrupt, session.TimeoutSignal);
+    public CancellationTokenSource Enter(CancellationToken interrupt) => session.EnterBudget(interrupt);
+
+    public IDisposable TimedBy(IPhaseTimeout timeout) => session.Scope.Steps.TimedBy(timeout);
 
     public void SetBudgetDeadline(Deadline? deadline) => session.SetBudgetDeadline(deadline);
 
     public void Own(string owner) => session.Scope.Steps.Owner = owner;
 
     public Exception? AbandonRunning() => session.Scope.Steps.AbandonRunning();
+
+    public Task WaitForCutAsync() => session.Scope.Steps.WaitForRunningAsync(TimeSpan.FromSeconds(5), named: false);
 
     public Task SettleAbandonedAsync() => session.Scope.Steps.SettleAbandonedAsync();
 
@@ -996,34 +999,41 @@ internal static class Runner
 
                 // Upstream's enter('afterEach'): the hooks run under a budget of their own, so a body its timeout cut short can still drive the session.
                 session.EnterTeardownBudget(cancellationToken);
+                session.Phase = StepPhase.AfterEach;
                 foreach (var step in attemptFixtures.Cleanup())
                 {
                     try
                     {
-                        // Each step gets the cleanup timeout: a hook that never returns must not hold the run.
-                        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                        if (Config.CleanupTimeout > TimeSpan.Zero && Config.CleanupTimeout != Timeout.InfiniteTimeSpan)
+                        // Each hook and teardown gets the cleanup timeout, and its steps a signal of their own: a hook that never returns must not hold the run, and
+                        // a hook that overruns has its own operations cancelled, not the next hook's (upstream's `runHook` with an `AttemptTimeout`).
+                        using var hookBudget = session.EnterHookBudget(cancellationToken, out var timedOut);
+                        try
                         {
-                            budget.CancelAfter(Config.CleanupTimeout);
+                            await RealmManager.RunHookAsync(step.Label, step.Run, timedOut).ConfigureAwait(false);
                         }
-
-                        await CutAsync(
-                                step.Run(),
-                                budget.Token,
-                                () =>
-                                    new TestException(
-                                        "TEST_TIMEOUT",
-                                        $"the {step.Label} did not finish within the cleanup timeout"
-                                    ),
-                                cancellationToken
-                            )
-                            .ConfigureAwait(false);
+                        finally
+                        {
+                            // The steps its timeout cut end a moment later (.NET-only, as the body's): recorded as cut, not as not awaited.
+                            if (timedOut.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+                            {
+                                await session
+                                    .Scope.Steps.WaitForRunningAsync(TimeSpan.FromSeconds(5), named: false)
+                                    .ConfigureAwait(false);
+                            }
+                        }
                     }
                     catch (Exception ex)
                         when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                     {
-                        // A failing hook or teardown fails the test unless the body already did.
-                        error ??= ex;
+                        // A caller cancel surfaces as cancellation, not as the hook's timeout.
+                        cancellationToken.ThrowIfCancellationRequested();
+
+                        // A failing hook or teardown fails the test unless the body already did, in its phase.
+                        if (error is null)
+                        {
+                            error = ex;
+                            session.FailurePhase = "afterEach";
+                        }
                     }
                 }
 
@@ -1036,6 +1046,14 @@ internal static class Runner
                     when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                 {
                     error ??= ex;
+                }
+
+                // A step the test's own timeout cut ends a moment after the timeout fires (.NET-only, as `StepRecorder.WaitForRunningAsync` says): it is recorded as cut, not as not awaited.
+                if (session.TimeoutSignal.IsCancellationRequested)
+                {
+                    await session
+                        .Scope.Steps.WaitForRunningAsync(TimeSpan.FromSeconds(5), named: false)
+                        .ConfigureAwait(false);
                 }
 
                 // A step the beforeEach hooks, the fixtures, or the body left running fails the test at its call, named by the code that started it, and is cancelled when the session closes.

@@ -35,6 +35,7 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
         bool video = false,
         IReadOnlyList<string>? videoLinks = null,
         bool fills = false,
+        bool locate = false,
         string platform = "fake"
     )
     {
@@ -45,6 +46,7 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
         Capabilities =
             EngineCapabilities.Observation
             | EngineCapabilities.Actions
+            | (locate ? EngineCapabilities.Location : 0)
             | (state ? EngineCapabilities.State : 0)
             | (device ? EngineCapabilities.PinnedApp : 0)
             | (links ? EngineCapabilities.OpenLink : 0)
@@ -167,6 +169,12 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
     /// <summary>A navigation that returns its own task: one that never completes is a call a close has to cut.</summary>
     public Func<string, Task?>? OnNavigateTask { get; init; }
 
+    /// <summary>
+    /// Answers a session's <c>locate</c> in place of the scene, with the budget the call was handed and its operation: upstream's <c>locate</c> option of
+    /// <c>createFakeEngine</c>. The engine then declares the location capability, and records each call as <c>locate</c> in <see cref="Operations"/>.
+    /// </summary>
+    public Func<LocatorExpression, OperationContext, Task<IReadOnlyList<SemanticNode>>>? OnLocate { get; init; }
+
     /// <summary>Throws when a session captures its state.</summary>
     public Func<Exception?>? OnCapture { get; init; }
 
@@ -287,6 +295,19 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
             }
 
             return Task.CompletedTask;
+        }
+
+        public Task<IReadOnlyList<SemanticNode>> LocateAsync(
+            LocatorExpression expression,
+            TimeSpan timeout,
+            OperationContext context,
+            CancellationToken cancellationToken
+        )
+        {
+            owner.Record("locate", context, timeout);
+            return owner.OnLocate is { } onLocate
+                ? onLocate(expression, context with { Signal = cancellationToken })
+                : LocateAsync(expression, timeout, cancellationToken);
         }
 
         public async Task<IReadOnlyList<SemanticNode>> LocateAsync(

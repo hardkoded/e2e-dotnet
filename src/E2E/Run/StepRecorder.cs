@@ -32,8 +32,9 @@ internal sealed class StepRecorder
     private readonly Func<string, string>? _redact;
     private readonly CancellationToken _cancellation;
     private readonly Func<CancellationToken>? _signal;
-    private readonly Func<Exception?>? _reason;
     private readonly bool _cancelsOnTestTimeout;
+    private readonly Func<Exception?>? _reason;
+    private Exception? _timedOutWith;
     private IPhaseTimeout? _phaseTimeout;
     private readonly AiTraceScope? _aiTrace;
     private readonly bool _redactThrown;
@@ -354,7 +355,7 @@ internal sealed class StepRecorder
             reason = _closeReason;
         }
 
-        reason ??= _reason?.Invoke();
+        reason ??= ReadReason();
         return reason is null ? Task.FromCanceled<T>(cut) : Task.FromException<T>(reason);
     }
 
@@ -596,9 +597,24 @@ internal sealed class StepRecorder
     // A call the test's own timeout cut ends cancelled with the code CANCELLED; the timeout is the test's verdict, not the call's (upstream aborts the
     // calls with a plain abort and rejects the test with TestTimeoutError).
     private Exception Recorded(Exception cause) =>
-        _cancelsOnTestTimeout && _reason?.Invoke() is { } timedOut && ReferenceEquals(timedOut, cause)
+        _cancelsOnTestTimeout
+        && (_reason?.Invoke() ?? Volatile.Read(ref _timedOutWith)) is { } timedOut
+        && ReferenceEquals(timedOut, cause)
             ? new TestException(ErrorSerializer.Cancelled, "operation cancelled")
             : cause;
+
+    // The error the test's own timeout aborts with, remembered when a step first reads it: the running phase moves on to a teardown's budget, which has no such
+    // reason, before a step it cut has recorded its end.
+    private Exception? ReadReason()
+    {
+        var reason = _reason?.Invoke();
+        if (reason is not null)
+        {
+            Volatile.Write(ref _timedOutWith, reason);
+        }
+
+        return reason;
+    }
 
     private static StepStatus FailedStatus(Exception cause) =>
         string.Equals(ErrorSerializer.Classify(cause).Code, ErrorSerializer.Cancelled, StringComparison.Ordinal)
@@ -870,22 +886,26 @@ internal sealed class StepRecorder
         // A close names the step and cuts it, though its work never looks at the cancellation.
         throw closed is { Task.IsCompletedSuccessfully: true }
             ? await closed.Task.ConfigureAwait(false)
-            : _reason?.Invoke() ?? new TestException(ErrorSerializer.Cancelled, record.Api + " cancelled");
+            : ReadReason() ?? new TestException(ErrorSerializer.Cancelled, record.Api + " cancelled");
     }
 
     /// <summary>
     /// .NET-only: waits, for at most <paramref name="limit"/>, for the steps <see cref="NameRunning"/> named to end. A step the cancellation reached is cut a moment
     /// later (<c>CutAfterCallsInsideAsync</c>), where upstream's microtask order ends it first; a close that read <see cref="AbandonRunning"/> in between
-    /// would record a step the timeout cut as not awaited. Never throws what a step threw.
+    /// would record a step the timeout cut as not awaited. With <paramref name="named"/> false it waits for every running step: the owner of a test
+    /// whose own timeout fired, whose steps the timeout's signal cut. Never throws what a step threw.
     /// </summary>
-    public async Task WaitForRunningAsync(TimeSpan limit)
+    public async Task WaitForRunningAsync(TimeSpan limit, bool named = true)
     {
         Task[] tasks;
         lock (_gate)
         {
             tasks =
             [
-                .. _named.Keys.Where(_running.Contains).Select(id => _pending.GetValueOrDefault(id)).OfType<Task>(),
+                .. _steps
+                    .Where(step => _running.Contains(step.Id) && (!named || _named.ContainsKey(step.Id)))
+                    .Select(step => _pending.GetValueOrDefault(step.Id))
+                    .OfType<Task>(),
             ];
         }
 

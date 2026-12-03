@@ -86,7 +86,8 @@ internal static class AttemptReport
         IReadOnlyList<Exception>? hookErrors = null,
         string skipCause = "explicit",
         string? skipReason = null,
-        IReadOnlyList<Exception>? secondaryErrors = null
+        IReadOnlyList<Exception>? secondaryErrors = null,
+        string? errorPhase = null
     )
     {
         var steps = scope.Steps.All();
@@ -142,7 +143,7 @@ internal static class AttemptReport
                     : null,
             Status = status,
             DurationMs = durationMs,
-            Error = serialized is null ? null : ReportError.Of(serialized),
+            Error = serialized is null ? null : ReportError.Of(serialized, errorPhase),
             Steps = steps,
             Failure = failed ? evidence : null,
             Artifacts =
