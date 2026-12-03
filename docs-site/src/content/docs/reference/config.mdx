@@ -86,3 +86,22 @@ app command (its executable, readiness URL, and `env` and `inheritEnv` names; no
 - `.e2e/` is output (`report.json`, `results/`, `cache/`); read it, never edit it. Commit `.e2e/cache/` to share replays. The cache key changed in the version that added the `trace-1` key: recordings from an older version no longer match and must be re-recorded once.
 - To show a run to people, a reporter (listed in `reporters` of `e2e.config.json`, topic `setup`) can turn `FinishedRun.Report` into one markdown page for a pull request comment or a job summary: `MarkdownReport.RenderMarkdownReport(run.Report, new MarkdownReportOptions { ArtifactsUrl = ..., SourceUrl = (file, line) => ..., Title = ... })` (`E2E.Reports`; upstream's `renderMarkdownReport`). It is a pure function of the report: it reads only the public `Report`, writes no file, and posts nothing. To post it as a pull request comment from GitHub Actions, add `E2E.GitHub` and list `"E2E.GitHub.GitHubReporter, E2E.GitHub"` in `reporters` of `e2e.config.json` (upstream's `github()` reporter): it writes the job summary and keeps one comment per project, workflow, and job, and `e2e explore` runs it too, with a comment of its own (the `e2e` tool ships `E2E.GitHub`), and needs `GITHUB_TOKEN` in the step's `env` and `permissions: pull-requests: write`; `options.key` of the entry, or `E2E_GITHUB_KEY`, tells matrix jobs apart.
 - To hand the artifacts an attempt registers (a download, a video file or link, a screenshot or log the test attaches) to your own store as it is produced, implement `IArtifactStore` and call `E2EConfig.WithArtifactStore` on the config (a fixture and `E2EHost.OpenAsync` read it), override `ArtifactStore` on the fixture, or set `E2ESessionOptions.ArtifactStore` (upstream's `artifacts.store`; code, not a config key). `PutAsync(StoredArtifact)` gets `Bytes`, `Sha256`, the report-relative `Path`, `Redaction` (`Complete` or `Incomplete`: a store that exports only what the runner vouches for keeps back an `Incomplete` artifact, a video or a download the runner did not rewrite) and the `RunId`, `TestId`, `AttemptId`, `StepId` it belongs to, and returns a reference the report records as `ref` beside the local path. `PutLinkAsync(StoredArtifactLink)` gets a provider-hosted video (a link, no bytes: `Url`, `MediaType`, the same identity fields, `Kind` always `Video` and `Redaction` always `Incomplete`); a passed attempt's link under `retain-on-failure` is never handed over. An artifact whose file never appeared or could not be read stays recorded without `path`, `size`, and `sha256` and carries `redaction: incomplete`; check for `path` before reading. Without a store files stay local only. The automatic failure screen text and failure screenshot are not handed to a store yet; they stay local. A failed or empty store call never fails the run; the artifact keeps its local path and has no `ref`.
+
+## App identity and environment
+
+`app.identity` is the stable name that keys the replay cache. Unset, it is, for an
+HTTP(S) `url`, its origin and base path as declared (a port-`0` URL keeps the
+`:0`, so the port changing every run never misses the cache); for a `file:`
+`url`, the file's URL; with no `url`, `app.bundleId`, else `app.appPath`.
+Declare it when the origin changes per deploy (a PR preview), so the preview
+shares the entries of the app it deploys; different apps need different
+identities. `app.environment` is `test`, `staging`, or `production` and always
+joins the cache key. Declaring an identity or environment for an app that had
+none misses the entries recorded before: the next run records them again.
+
+```json
+{ "targets": [{ "platform": "web", "app": { "url": "https://pr-12.preview.example.dev", "identity": "shop", "environment": "staging" } }] }
+
+```json
+{ "targets": [{ "platform": "web", "app": { "url": "https://pr-12.preview.example.dev", "identity": "shop", "environment": "staging" } }] }
+```

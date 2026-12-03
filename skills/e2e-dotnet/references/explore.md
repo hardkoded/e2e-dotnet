@@ -95,39 +95,23 @@ Full reference: docs/reference/cli.mdx.
 
 ## Budgets
 
-Defaults: 8 exploration steps (1 to 100), 10 minutes (3 minutes to 2 hours;
-`MaxSteps`, `Timeout`), and 40 actions and 40 model calls per step, not the
-agent default of 25, unless the agent sets `maxSteps` or `maxModelCalls` (a 25
-it sets is kept). Raise the step or time budget when the result shows the run
-stopped before the part of the flow you need. A run with time left returns to
-the main flows with edge-case inputs, combined filters, reloads, and another
-account. The replay cache is off for the exploration, and so are retries.
+Defaults: 8 exploration steps (`MaxSteps`) and 10 minutes (`Timeout`). Raise
+them when the result shows the run stopped early. The replay cache and retries
+are off (docs/docs/explore.mdx, "Exploration budgets").
 
 ## The verdict
 
-Exit 0 (`Passed`): steps ran, no `issue` was reported, and not every step was
-blocked; warnings do not count. Exit 1 (`Failed`): at least one `issue`. A run
-with no step, or with every step blocked and no `issue`, is `Blocked` and exits 1, 2, or 3 from the
-first blocker. Exit 3 (`Failed`): an engine, app, or model provider error, or a
-passed run whose closing failed (a device lease not released); the verdict's
-code wins when higher. 130 is interrupted. With `--changed-since`, a change the
-planner skipped passes with 0. An `issue` is a functional defect; a `warning` is
-cosmetic. `ExploreOutcome.Error` is the `E2EException` that ended the run, or
-null for a pass.
+Exit 0 passes, 1 means at least one `issue` (or a blocked run), 3 an engine,
+app, or provider error. An `issue` is a functional defect; a `warning` is
+cosmetic (docs/docs/explore.mdx, "The verdict and exit codes").
 
 Full reference: docs/reference/cli.mdx, docs/reference/runner.mdx.
 
 ## Reading the result
 
-`ExploreOutcome.Explore` (also `run.explore` in `report.json` of the output directory, `.e2e` by default) holds the
-goal, the budgets, why the run ended (`Finished`, `Skipped`, `StepLimit`,
-`Time`, `Stuck`, `Aborted`), `Change`, the assessment in `Summary`, the `Steps`,
-and the `Findings`. A finding's `ArtifactId` is its screenshot artifact, under
-`results/explore-<goal words>-<id>/attempt-1/screenshots/` of the output
-directory (`.e2e`, or `--output`); the screenshot
-masks secure fields only. The terminal lists each finding as it is reported,
-then a `Findings` section (issues first, most severe first) and the
-`Assessment`.
+`ExploreOutcome.Explore` (`run.explore` in `report.json`) holds the goal, why
+the run ended, `Summary`, `Steps`, and `Findings`; a finding's `ArtifactId` is
+its screenshot (docs/docs/explore.mdx, "Reading the result in detail").
 
 Turn a finding into a test: its `Reproduction` steps are the `ActAsync`
 instructions or `Screen` actions, and `Expected` is the assertion.
@@ -136,17 +120,9 @@ Full reference: docs/reference/runner.mdx, docs/api/E2E/ReportExplore.md.
 
 ## Your config applies
 
-The agent's `system`, `context`, and the project tools of `AgentOptions.Tools`
-carry over to the explorer. An `E2E.Acp` executor (`AcpExecutor.ClaudeCode()`, `AcpExecutor.Codex()`) explores itself and
-needs no model. A custom `Executor` without `Extend` is replaced by the built-in
-agent for the run, with a notice (`Notice`), and needs a model on the entry or
-the executor, or the run throws `MODEL_UNAVAILABLE`. A project tool may not be
-named `report_finding`, nor any other name the harness adds (see the agent
-reference). `Credentials` gives the accounts the explorer can sign in with: the
-planner knows names and usernames, and the agent fills each password with
-`type_secret` by the secret `<name>.password`; the password never reaches a
-model. Give only the accounts the exploration needs. Without credentials, the
-agent signs in with made-up ones.
+The agent's `system`, `context`, tools, and `Credentials` carry over to the
+explorer; a custom `Executor` without `Extend` is replaced by the built-in
+agent (docs/docs/explore.mdx, "Your config applies").
 
 ## Check other screen sizes
 
@@ -161,22 +137,10 @@ commit messages and the committed diff, and plans charters for the screens the
 change can affect. Only a defect the change can cause is an `issue`; one
 elsewhere is a `warning`.
 
-- With no goal, the planner may skip a change no user can see (docs or tests
-  only): the run ends `Skipped` and passes. It skips only when it read the whole
-  change on a clean working tree; a large diff, a binary file, an uncommitted
-  file, or a goal you wrote rules a skip out. Read `Explore.Ended` to tell a
-  skip from a clean exploration.
-- An empty ref, one starting with `-`, or one git cannot measure from exits 2
-  (`INVALID_CHANGED_SINCE`).
-- Secret values the config gives as strings are redacted from the diff the model
-  reads; a secret a provider returns, and one committed to the repository that
-  the config does not name, reach the model.
-- In CI, run it in its own job on `pull_request` with `fetch-depth: 0`, so the
-  base branch is in the checkout; without it the run fails with
-  `INVALID_CHANGED_SINCE`. Keep the working tree clean after install and build
-  (ignore `.e2e/` and build output), or the run is never skipped. Never run it
-  on `pull_request_target`: that run holds your secrets, and the model reads the
-  diff and commit messages a fork wrote.
+- With no goal, the planner may skip a change no user can see; read
+  `Explore.Ended` to tell a skip from a clean run. A bad ref exits 2
+  (`INVALID_CHANGED_SINCE`). In CI use `fetch-depth: 0`, and never
+  `pull_request_target` (docs/docs/explore.mdx, "Change exploration rules").
 
 Full reference: docs/docs/explore.mdx.
 

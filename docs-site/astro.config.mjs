@@ -93,6 +93,8 @@ export default defineConfig({
                         { label: "Observation limits", slug: "features/agent-budgets" },
                         { label: "Test filters", slug: "docs/test-filters" },
                         { label: "Services", slug: "docs/services" },
+                        { label: "Project tools", slug: "features/project-tools" },
+                        { label: "Custom executors", slug: "features/custom-executors" },
                         { label: "Decision models", slug: "docs/decision-models" },
                         { label: "Explore and bug bash", slug: "docs/explore" },
                         { label: "Driving without a test runner", slug: "docs/core" },
