@@ -1044,9 +1044,7 @@ internal static class Runner
                         if (error is null)
                         {
                             error = ex;
-                            session.FailurePhase = step.Label.StartsWith("fixture", StringComparison.Ordinal)
-                                ? null
-                                : "afterEach";
+                            session.FailurePhase = "afterEach";
                         }
 
                         // A hook the cleanup timeout cut: its operations stop, and its steps end cancelled before the attempt reads what was left running.
