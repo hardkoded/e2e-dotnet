@@ -181,6 +181,13 @@ internal sealed class AttemptTimeout(
     /// <inheritdoc />
     public bool TimeOutIfDue()
     {
+        // Asked from the failing step's own async flow: one the phase left running is not the phase's. Upstream's race also answers false once its
+        // work settled (workSettled); the port's race is the test's cancellation source, so that is the ended attempt checked below.
+        if (PollScopes.LeftRunning())
+        {
+            return false;
+        }
+
         // Only while the test's own signal is the running phase's: a teardown's budget is not this timeout's.
         if (budget is { TestSignalIsOwn: false })
         {

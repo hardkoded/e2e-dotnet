@@ -28,7 +28,7 @@ internal static class TestStep
         }
 
         // Work a test left running (a body past its timeout) is no step of the test that runs now.
-        if (PollScopes.CurrentPollScope()?.Over == true && !PollScopes.OutlivesTest())
+        if (PollScopes.LeftRunning())
         {
             var error = new TestException("CANCELLED", "Step() was called after its test ended");
             AbandonedWork.MarkRejection(error);
