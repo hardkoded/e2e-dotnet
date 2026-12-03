@@ -234,7 +234,7 @@ A hosted session has no test body, so its steps decide the verdict. With no time
 
 At close, e2e writes `trace.md` to the test's directory (`<results>/<test>`, beside the attempt's directory) through the same redacted formatting reports use. A hosted session writes its trace, not `report.json`. For your runner's reporting, use `OnStep`, `Steps()`, `Report()`, and `CloseAsync()`'s failures. Your runner's test-body failures are not passed to e2e.
 
-Differences from upstream: the attempt's directory is `<results>/host/<segment>/attempt-1` and `trace.md` sits beside it, in `<results>/host/<segment>`; read `TracePath` for its location. Upstream's directory is `results/host/<segment>`. The segment is `host-<title words>-<digest>`, or `host-session-<digest>` when a secret is a provider, so a provider's value never reaches a path; the digest covers the session's own id, so two sessions with one name never share a directory; `RUNNER_BUSY` is not raised, since the port has no suite runner. See [Compatibility](/compatibility/#hosted-sessions).
+The attempt's directory is `<results>/host/<segment>`, and `trace.md` is in it; read `TracePath` for its location. Differences from upstream: the segment is `host-<title words>-<digest>`, or `host-session-<digest>` when a secret is a provider, so a provider's value never reaches a path; the digest covers the session's own id, so two sessions with one name never share a directory; `RUNNER_BUSY` is not raised, since the port has no suite runner. See [Compatibility](/compatibility/#hosted-sessions).
 
 ## Types
 

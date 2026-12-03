@@ -833,7 +833,8 @@ public sealed class E2ESession : IAsyncDisposable
                 keep,
                 attemptDir,
                 (options.Cache as FileStepCache)?.CacheDirectory,
-                options.RerunDir
+                options.RerunDir,
+                options.PublishesAttempt
             );
             var hold = options.Registry is { } registry ? SecretRegistry.Hold(registry) : null;
             try

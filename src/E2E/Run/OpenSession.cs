@@ -277,7 +277,7 @@ public sealed class E2EHost : IAsyncDisposable
     }
 
     /// <summary>
-    /// Where a hosted session's artifacts go under the results directory: <c>host/&lt;file&gt;-&lt;title&gt;-&lt;digest&gt;/attempt-1</c> (.NET-only: the trace page sits beside the attempt directory, as for a test of a run, where upstream's attempt directory is the page's own). The digest covers the unique
+    /// Where a hosted session's artifacts go under the results directory: <c>host/&lt;file&gt;-&lt;title&gt;-&lt;digest&gt;</c>, the attempt's directory and the trace page's own, as upstream's. The digest covers the unique
     /// attempt id, so repeated names never share a directory, and the title slug is dropped while a provider's values are unknown, since no
     /// caller text can then be vouched for as a path. Upstream's <c>identity</c> of <c>openStandaloneHost</c> (<c>run/standalone-kinds.ts</c>).
     /// </summary>
@@ -289,7 +289,6 @@ public sealed class E2EHost : IAsyncDisposable
         [
             "host",
             ArtifactPaths.ResultSegment(AttemptReport.ResultId(null, "host:" + attemptId), "host", [title]),
-            "attempt-1",
         ];
     }
 
