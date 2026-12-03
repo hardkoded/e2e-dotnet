@@ -33,7 +33,7 @@ internal sealed record StepScreen
     public int? More { get; init; }
 }
 
-/// <summary>What <see cref="StepScreens.TraceScreen"/> redacts with and bounds by. Upstream's <c>TraceScreenOptions</c>.</summary>
+/// <summary>What <see cref="StepScreens.TraceScreen(Observation, TraceScreenOptions)"/> redacts with and bounds by. Upstream's <c>TraceScreenOptions</c>.</summary>
 internal sealed record TraceScreenOptions(Redactor Redactor, int MaxBytes, string? AppOrigin, string? AppBase = null);
 
 /// <summary>
@@ -161,10 +161,22 @@ internal static class StepScreens
     /// reads, in screen order, up to <see cref="TraceScreenOptions.MaxBytes"/> of text. Nodes the page does not show are left out,
     /// as the lines the model reads leave them out. Focus is not compared: it moves with every action.
     /// </summary>
-    public static ScreenText? TraceScreen(Observation observation, TraceScreenOptions options)
+    public static ScreenText? TraceScreen(Observation observation, TraceScreenOptions options) =>
+        TraceScreen(observation.Location, observation.Route, observation.Roots, options);
+
+    /// <summary><see cref="TraceScreen(Observation, TraceScreenOptions)"/> of a screen the session routed: its tree's roots, its route read off its location.</summary>
+    public static ScreenText? TraceScreen(SessionObservation observation, TraceScreenOptions options) =>
+        TraceScreen(observation.Location, AgentObservation.RouteOf(observation), observation.Roots(), options);
+
+    private static ScreenText? TraceScreen(
+        string? location,
+        string route,
+        IReadOnlyList<SemanticNode> roots,
+        TraceScreenOptions options
+    )
     {
         // A file app that left the directory of its file keeps no screen.
-        if (Urls.LeftFileApp(observation.Location, options.AppBase) is not null)
+        if (Urls.LeftFileApp(location, options.AppBase) is not null)
         {
             return null;
         }
@@ -189,7 +201,7 @@ internal static class StepScreens
             return (node.Children ?? []).All(Walk);
         }
 
-        _ = observation.Roots.All(Walk);
-        return new ScreenText(options.Redactor.Redact(observation.Route), lines);
+        _ = roots.All(Walk);
+        return new ScreenText(options.Redactor.Redact(route), lines);
     }
 }

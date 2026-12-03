@@ -24,11 +24,13 @@ public sealed class DisambiguatingAttributesTests
     ) =>
         SnapshotText
             .Render(
-                new Observation
-                {
-                    Route = "/",
-                    Roots = [new SemanticNode(new NodeRef("n1", ""), Children: nodes.ToList())],
-                },
+                (
+                    new Observation
+                    {
+                        Route = "/",
+                        Roots = [new SemanticNode(new NodeRef("n1", ""), Children: nodes.ToList())],
+                    }
+                ).ToSession(),
                 redactor ?? Redactor.None,
                 appOrigin
             )

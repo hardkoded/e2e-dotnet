@@ -16,13 +16,18 @@ namespace E2E;
 /// the shape the action was resolved against. Without it, the look after a tap on a link reads the old page, stable and
 /// wrong, and a replay acts on a form mid-update.
 /// </summary>
-internal sealed class ObservationFeed(IEngineSession session, TimeProvider time)
+internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
 {
     // The newest look prepared (upstream's feed keeps each capture prepared; the port keeps the raw look the engine reads and prepares it
     // here), which the same look reuses while the redactor it was prepared under is the attempt's current one.
     private Prepared? _prepared;
 
-    private sealed record Prepared(Observation Observation, bool Pixels, Redactor Redactor, PreparedObservation Value);
+    private sealed record Prepared(
+        SessionObservation Observation,
+        bool Pixels,
+        Redactor Redactor,
+        PreparedObservation Value
+    );
 
     // Upstream's MAX_RECENT_OBSERVATIONS: how many of the step's newest semantic observations an id is resolved against.
     private const int MaxRecentObservations = 8;
@@ -31,10 +36,10 @@ internal sealed class ObservationFeed(IEngineSession session, TimeProvider time)
     private readonly List<PreparedObservation> _recent = [];
 
     // What the engine's look the feed read was prepared as (upstream keeps each capture prepared; the port's engine hands back the raw look, so the feed pairs them).
-    private readonly ConditionalWeakTable<Observation, Prepared> _preparedByLook = new();
+    private readonly ConditionalWeakTable<SessionObservation, Prepared> _preparedByLook = new();
 
     // The newest raw look, whose shape the next change wait is armed against (upstream's changeShapeOf reads the prepared capture).
-    private Observation? _latestLook;
+    private SessionObservation? _latestLook;
     private PendingChange? _pending;
 
     /// <summary>How far each look of the step settled, in order.</summary>
@@ -80,9 +85,9 @@ internal sealed class ObservationFeed(IEngineSession session, TimeProvider time)
     public IReadOnlyCollection<string> ShownText() => _shown;
 
     // Upstream's noteShown on a look read as the feed prepares it.
-    internal void NoteShown(Observation observation, bool pixels = false)
+    internal void NoteShown(SessionObservation observation, bool pixels = false)
     {
-        if (!observation.TreeUnavailable)
+        if (!observation.IsPixelsOnly())
         {
             NoteShown(Prepare(observation, pixels));
         }
@@ -160,17 +165,18 @@ internal sealed class ObservationFeed(IEngineSession session, TimeProvider time)
     /// consumes the pending change: it waits for the screen to leave the pre-action shape once, so later looks read the
     /// screen as it is; held still, it then proves the new shape holds for a beat.
     /// </summary>
-    public Task<Observation> ObserveAsync(SettleMode mode, CancellationToken token) => ObserveAsync(mode, null, token);
+    public Task<SessionObservation> ObserveAsync(SettleMode mode, CancellationToken token) =>
+        ObserveAsync(mode, null, token);
 
     // Upstream's `opening`: the cache probe's look before any action, which the executor's first observe reuses while it is still the newest.
-    private Observation? _opening;
+    private SessionObservation? _opening;
 
     /// <summary>
     /// Upstream's <c>probe</c>: <see cref="ObserveAsync(SettleMode, CancellationToken)"/> for the cache's look at the screen. Before the step's
     /// first action it becomes the opening look, which the executor's first <see cref="ObserveAsync(ExecutorObserveOptions?, CancellationToken)"/>
     /// reuses when it asks for no pixels the look did not take, so the engine is not asked again.
     /// </summary>
-    public async Task<Observation> ProbeAsync(SettleMode mode, CancellationToken token)
+    public async Task<SessionObservation> ProbeAsync(SettleMode mode, CancellationToken token)
     {
         var observation = await ObserveAsync(mode, token).ConfigureAwait(false);
         if (Accounting?.ActionsUsed() is null or 0)
@@ -186,7 +192,7 @@ internal sealed class ObservationFeed(IEngineSession session, TimeProvider time)
     /// <paramref name="name"/> tells apart when the look is not the step's own (<c>relocate</c>, <c>page</c>), and which books the
     /// observation's size.
     /// </summary>
-    public Task<Observation> ObserveAsync(SettleMode mode, string? name, CancellationToken token) =>
+    public Task<SessionObservation> ObserveAsync(SettleMode mode, string? name, CancellationToken token) =>
         ObserveAsync(mode, name, false, null, token);
 
     /// <summary>
@@ -194,20 +200,20 @@ internal sealed class ObservationFeed(IEngineSession session, TimeProvider time)
     /// held-still look the caller can already vouch for (<paramref name="settledWhen"/>) returns that capture without the
     /// proof that it holds still.
     /// </summary>
-    public Task<Observation> ObserveAsync(
+    public Task<SessionObservation> ObserveAsync(
         SettleMode mode,
         string? name,
-        Func<Observation, bool>? settledWhen,
+        Func<SessionObservation, bool>? settledWhen,
         CancellationToken token
     ) => ObserveAsync(mode, name, false, settledWhen, token);
 
     // Whether the look asks for pixels is this look's own, so a concurrent look books its size by its own ask. Pixels reserve part
     // of the token ceiling the tree is cut under.
-    private Task<Observation> ObserveAsync(
+    private Task<SessionObservation> ObserveAsync(
         SettleMode mode,
         string? name,
         bool pixels,
-        Func<Observation, bool>? settledWhen,
+        Func<SessionObservation, bool>? settledWhen,
         CancellationToken token
     ) =>
         Phases.InstrumentPhaseAsync(
@@ -221,15 +227,15 @@ internal sealed class ObservationFeed(IEngineSession session, TimeProvider time)
     public int MaxObservationBytes { get; private set; }
 
     // What an observation event tells (upstream's observationDetail): the nodes read, and the bytes of the text a model reads.
-    private PhaseDetail Book(Observation observation, bool pixels)
+    private PhaseDetail Book(SessionObservation observation, bool pixels)
     {
-        var count = LocatorResolver.Walk(observation.Roots).Count();
+        var count = LocatorResolver.Walk(observation.Roots()).Count();
         if (Scope is not { } scope)
         {
             return new PhaseDetail(count);
         }
 
-        var bytes = observation.TreeUnavailable
+        var bytes = observation.IsPixelsOnly()
             ? System.Text.Encoding.UTF8.GetByteCount(UnavailableTreeMarker)
             : Prepare(observation, pixels).Bytes;
         MaxObservationBytes = Math.Max(MaxObservationBytes, bytes);
@@ -238,24 +244,23 @@ internal sealed class ObservationFeed(IEngineSession session, TimeProvider time)
 
     // The engine's look, shown to the attempt's trace when the feed belongs to an attempt.
     // A settled look takes several; a truncated one among them marks the step even when the last one is whole.
-    private async Task<Observation> SeeAsync(bool pixels, CancellationToken token)
+    private async Task<SessionObservation> SeeAsync(bool pixels, CancellationToken token)
     {
         // Retried at the engine while it reports a race, the step's clock checked each time it fails (upstream's retryingObserve).
-        Observation observation;
+        SessionObservation observation;
         try
         {
             observation = await Phases
                 .RetryingObserveAsync(
                     () =>
                         Scope is { } scope
-                            ? scope.ObserveAsync(
+                            ? scope.ObserveTargetAsync(
                                 pixels ? new ObserveOptions { PixelFallback = PixelsAllowed, Pixels = true }
                                     : PixelsAllowed ? PixelFallbackLook
                                     : SemanticOnlyLook,
-                                OperationContext.Agent,
                                 token
                             )
-                            : session.ObserveAsync(OperationContext.Agent, token),
+                            : target.ObserveAsync(OperationContext.Agent with { Signal = token }),
                     cause => Accounting?.Checkpoint(cause),
                     token
                 )
@@ -275,7 +280,7 @@ internal sealed class ObservationFeed(IEngineSession session, TimeProvider time)
         }
 
         Urls.CheckObservedLocation(observation.Location, Scope?.BaseUrl);
-        if (!PixelsAllowed && observation.TreeUnavailable)
+        if (!PixelsAllowed && observation.IsPixelsOnly())
         {
             throw SemanticOnlyDenied();
         }
@@ -284,7 +289,7 @@ internal sealed class ObservationFeed(IEngineSession session, TimeProvider time)
             _observationTruncated = true;
         }
 
-        if (observation.TreeUnavailable)
+        if (observation.IsPixelsOnly())
         {
             // No node of an earlier look names anything now, and a recording cannot describe a step that saw only pixels.
             _semanticHistory = false;
@@ -316,15 +321,15 @@ internal sealed class ObservationFeed(IEngineSession session, TimeProvider time)
     // False when the step asked for semantic evidence only (upstream's options.pixelsAllowed). A feed with no limits allows pixels.
     private bool PixelsAllowed => Options?.PixelsAllowed ?? true;
 
-    private async Task<Observation> LookAsync(
+    private async Task<SessionObservation> LookAsync(
         SettleMode mode,
         bool pixels,
-        Func<Observation, bool>? settledWhen,
+        Func<SessionObservation, bool>? settledWhen,
         CancellationToken token
     )
     {
         Looks.Add(mode);
-        Observation observation;
+        SessionObservation observation;
         if (mode == SettleMode.Raw)
         {
             observation = await SeeAsync(pixels, token).ConfigureAwait(false);
@@ -337,7 +342,7 @@ internal sealed class ObservationFeed(IEngineSession session, TimeProvider time)
                 .SettleAsync(
                     capture => SeeAsync(pixels, capture),
                     AgentObservation.SettleShape,
-                    new SettleOptions<Observation>
+                    new SettleOptions<SessionObservation>
                     {
                         ChangedFrom = changedFrom,
                         Transitional = AgentObservation.IsTransitional,
@@ -356,10 +361,10 @@ internal sealed class ObservationFeed(IEngineSession session, TimeProvider time)
 
     // Upstream's publish: makes an observation the newest, remembers it among the recent ones, and notes what it shows. A screen with no
     // tree empties the recent ones, since no node of an earlier look names anything now.
-    private void Publish(Observation observation, bool pixels)
+    private void Publish(SessionObservation observation, bool pixels)
     {
         _latestLook = observation;
-        if (observation.TreeUnavailable)
+        if (observation.IsPixelsOnly())
         {
             _recent.Clear();
             Latest = PixelsOnly(observation);
@@ -379,22 +384,22 @@ internal sealed class ObservationFeed(IEngineSession session, TimeProvider time)
     }
 
     // A screen with no tree, as the feed keeps it: the marker the model reads and where it was; its pixels are the executor's business.
-    private PreparedObservation PixelsOnly(Observation observation)
+    private PreparedObservation PixelsOnly(SessionObservation observation)
     {
         var redactor = Scope?.Redactor ?? Redactor.None;
         return new PreparedObservation
         {
             Kind = PreparedKind.Pixels,
             Location = observation.Location is null ? null : redactor.Redact(observation.Location),
-            Route = redactor.Redact(observation.Route),
+            Route = redactor.Redact(AgentObservation.RouteOf(observation)),
             Path = AgentObservation.PathOf(observation, redactor),
             Tabs = AgentObservation.TabsOf(observation),
             Revision = observation.Revision,
             Text = UnavailableTreeMarker,
             Bytes = System.Text.Encoding.UTF8.GetByteCount(UnavailableTreeMarker),
             KeyboardVisible = observation.KeyboardVisible,
-            Viewport = observation.Viewport,
-            Pixels = observation.Pixels,
+            Viewport = observation.TraceViewport(),
+            Pixels = observation.Screenshot(),
         };
     }
 
@@ -402,10 +407,10 @@ internal sealed class ObservationFeed(IEngineSession session, TimeProvider time)
     /// The prepared capture of a look this feed read: the one its <see cref="Latest"/> and recent observations hold, so the same node
     /// objects are read through both. A look the feed did not read is prepared now. No upstream counterpart: upstream's capture is prepared already.
     /// </summary>
-    public PreparedObservation PreparedOf(Observation observation)
+    public PreparedObservation PreparedOf(SessionObservation observation)
     {
         ArgumentNullException.ThrowIfNull(observation);
-        if (observation.TreeUnavailable)
+        if (observation.IsPixelsOnly())
         {
             return PixelsOnly(observation);
         }
@@ -453,7 +458,7 @@ internal sealed class ObservationFeed(IEngineSession session, TimeProvider time)
 
         var prepared = PreparedOf(observation);
         var view = View(prepared, scope, options);
-        if (!wantsPixels && !observation.TreeUnavailable)
+        if (!wantsPixels && !observation.IsPixelsOnly())
         {
             return view;
         }
@@ -462,7 +467,7 @@ internal sealed class ObservationFeed(IEngineSession session, TimeProvider time)
         var outcome = AgentObservation.PixelsForModel(prepared);
         if (outcome.Pixels is not { } pixels)
         {
-            if (observation.TreeUnavailable)
+            if (observation.IsPixelsOnly())
             {
                 throw new TestException(
                     "UNSUPPORTED_CAPABILITY",
@@ -518,7 +523,7 @@ internal sealed class ObservationFeed(IEngineSession session, TimeProvider time)
                 {
                     result = await scope
                         .Session.ReadStyleAsync(
-                            node,
+                            EngineHandleAdapter.Unkey(node),
                             properties,
                             accounting.Operation(OperationContext.Agent, scope.ActionTimeout),
                             token
@@ -620,15 +625,15 @@ internal sealed class ObservationFeed(IEngineSession session, TimeProvider time)
     /// </summary>
     /// <param name="observation">The look to render.</param>
     /// <param name="pixels">Whether a screenshot travels with the text.</param>
-    public string Text(Observation observation, bool pixels = false)
+    public string Text(SessionObservation observation, bool pixels = false)
     {
         _ = Scope ?? throw new InvalidOperationException("This feed serves no executor.");
-        return observation.TreeUnavailable ? UnavailableTreeMarker : Prepare(observation, pixels).Text;
+        return observation.IsPixelsOnly() ? UnavailableTreeMarker : Prepare(observation, pixels).Text;
     }
 
     // Upstream's capture prepares each look once (prepareObservation): the text, the node index and the tree come from the one
     // redaction pass. A secret registered since replaces the attempt's redactor, and a look prepared under the old one is never reused.
-    private PreparedObservation Prepare(Observation observation, bool pixels)
+    private PreparedObservation Prepare(SessionObservation observation, bool pixels)
     {
         var redactor = Scope?.Redactor ?? Redactor.None;
         if (
@@ -776,7 +781,7 @@ internal sealed class ObservationFeed(IEngineSession session, TimeProvider time)
         }
 
         var observation = await ObserveAsync(SettleMode.Raw, "relocate", token).ConfigureAwait(false);
-        return observation.TreeUnavailable ? null : RefindOne(PreparedOf(observation), stale, redactor);
+        return observation.IsPixelsOnly() ? null : RefindOne(PreparedOf(observation), stale, redactor);
     }
 
     // The one node of the observation that reads as the stale node did, by the recorder's descriptor rules, or null (upstream's relocateDescriptor on describeTarget).

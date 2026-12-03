@@ -50,7 +50,7 @@ internal sealed record StepExecution(StepAccounting Accounting, ObservationFeed 
             options.Accounting.MaxModelCalls,
             options.Accounting.Api
         );
-        var feed = new ObservationFeed(scope.Session, TimeProvider.System)
+        var feed = new ObservationFeed(scope.Target, TimeProvider.System)
         {
             Scope = scope,
             Accounting = accounting,

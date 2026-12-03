@@ -88,7 +88,7 @@ public sealed partial class Agent
     {
         _scope = scope;
         _binding = binding;
-        _feed = new ObservationFeed(scope.Session, TimeProvider.System) { Scope = scope };
+        _feed = new ObservationFeed(scope.Target, TimeProvider.System) { Scope = scope };
     }
 
     // Upstream's `select` of the agent context: the agent a call runs as. A core agent is the one it was created with.
@@ -745,12 +745,12 @@ public sealed partial class Agent
     {
         // The look and the tree a model reads of it are one phase, whose event tells the nodes read and the bytes of that tree.
         // The phase returns the observation; its other parts are captured here, so no tuple has to be inferred.
-        var observation = (Observation)null!;
+        var observation = (SessionObservation)null!;
         var tree = string.Empty;
         var body = string.Empty;
         JudgedLocation? judged = null;
         var cut = false;
-        Func<Task<Observation>> look = async () =>
+        Func<Task<SessionObservation>> look = async () =>
         {
             // Upstream's judgment look asks the pixel fallback unless vision is off (`pixelFallback: vision !== false`), so a screen whose tree
             // cannot be read still answers with its pixels, and its listing says the tree is unavailable instead of listing nothing.
@@ -769,8 +769,8 @@ public sealed partial class Agent
                 .RetryingObserveAsync(
                     () =>
                         vision == VisionMode.Off || fileApp
-                            ? _scope.ObserveAsync(OperationContext.Agent, token)
-                            : _scope.ObserveAsync(JudgmentLook, OperationContext.Agent, token),
+                            ? _scope.ObserveTargetAsync(null, token)
+                            : _scope.ObserveTargetAsync(JudgmentLook, token),
                     guard,
                     token
                 )
@@ -784,10 +784,10 @@ public sealed partial class Agent
                 : AgentObservation.JudgeLocation(_scope.Redactor.Redact(seen.Location), _scope.AppOrigin, text =>
                     _scope.Redactor.Redact(text)
                 );
-            var where = judgedLocation?.Text ?? _scope.Redactor.Redact(seen.Route);
+            var where = judgedLocation?.Text ?? _scope.Redactor.Redact(AgentObservation.RouteOf(seen));
             observation = seen;
             judged = judgedLocation;
-            if (seen.TreeUnavailable)
+            if (seen.IsPixelsOnly())
             {
                 body = ObservationFeed.UnavailableTreeMarker;
                 tree = "Screen (" + SnapshotText.Quote(where) + "):\n" + ObservationFeed.UnavailableTreeMarker;
@@ -806,8 +806,8 @@ public sealed partial class Agent
             tree = "Screen (" + SnapshotText.Quote(where) + "):\n" + (listing.Length == 0 ? "(empty)" : listing);
             return seen;
         };
-        Func<Observation, PhaseDetail> detail = seen => new PhaseDetail(
-            LocatorResolver.Walk(seen.Roots).Count(),
+        Func<SessionObservation, PhaseDetail> detail = seen => new PhaseDetail(
+            LocatorResolver.Walk(seen.Roots()).Count(),
             System.Text.Encoding.UTF8.GetByteCount(tree)
         );
         _ = await Phases
@@ -1144,7 +1144,7 @@ public sealed partial class Agent
     {
         ArgumentNullException.ThrowIfNull(screen);
         var observation = await _feed.ObserveAsync(SettleMode.HeldStill, token).ConfigureAwait(false);
-        screen.Attach(shot, observation.Viewport);
+        screen.Attach(shot, observation.TraceViewport());
     }
 
     internal static bool HasTarget(JsonElement arguments)
@@ -1929,9 +1929,9 @@ internal sealed class AttemptScope : ISecretFillRuntime
     /// .NET-only (#2339 step a): the attempt's <see cref="ITargetSession"/> over the started <see cref="Session"/>, built by
     /// <c>EngineSessions.CreateEngineSession</c> and ended with the attempt. Upstream's counterpart is <c>AttemptEnvironment.session</c>
     /// (<c>run/fixtures.ts</c>), a <c>TargetSession</c> (<c>engine/surface.ts</c>); the port keeps <see cref="Session"/> for fixtures until the
-    /// later steps of #2339 move them onto it. Null for a scope built without one.
+    /// later steps of #2339 move them onto it.
     /// </summary>
-    public ITargetSession? Target { get; init; }
+    public required ITargetSession Target { get; init; }
 
     /// <summary>The attempt's phase timings under <c>E2E_DEBUG=1</c>; a disabled trace otherwise.</summary>
     public DebugTrace Debug { get; init; } = DebugTrace.Off;
@@ -1972,12 +1972,24 @@ internal sealed class AttemptScope : ISecretFillRuntime
     private async Task<Observation> ShowAsync(Task<Observation> look)
     {
         var observation = await look.ConfigureAwait(false);
-
-        // The adapter mints the revision, as upstream's session does: one per capture the attempt took, in order.
-        observation.Revision = "b" + Interlocked.Increment(ref _observed).ToString(CultureInfo.InvariantCulture);
         Screens.Push(observation);
         return observation;
     }
+
+    /// <summary>
+    /// Upstream's <c>session.observe(operation, options)</c> for the agent: one capture of the attempt's <see cref="Target"/>, under the action timeout
+    /// the engine bounds its reads by and the caller's cancellation. The session mints the revision and routes the screen to the trace.
+    /// </summary>
+    public Task<SessionObservation> ObserveTargetAsync(ObserveOptions? options, CancellationToken token) =>
+        Target.ObserveAsync(AgentOperation(token), options);
+
+    /// <summary>.NET-only: the agent's <see cref="OperationContext"/> under the action timeout, which carries the caller's cancellation as upstream's <c>signal</c>.</summary>
+    public OperationContext AgentOperation(CancellationToken token) =>
+        OperationContext.Agent with
+        {
+            Signal = token,
+            Timeout = ActionTimeout,
+        };
 
     /// <summary>The engine's masked screenshot, or null when it captures none: a capability it does not declare, or one it declares and cannot produce.</summary>
     public async Task<EngineScreenshot?> CaptureAsync(CancellationToken token)
@@ -2114,9 +2126,6 @@ internal sealed class AttemptScope : ISecretFillRuntime
 
     /// <summary>The zero-based place of the next agent step in the attempt.</summary>
     public int NextStepIndex() => Interlocked.Increment(ref _steps) - 1;
-
-    // Captures the attempt has taken, which the revisions count.
-    private int _observed;
 
     /// <summary>What the engine declared. Scroll and back tools are offered only when it can honor them.</summary>
     public EngineCapabilities EngineCapabilities { get; init; }

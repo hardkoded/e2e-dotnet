@@ -10,7 +10,7 @@ namespace E2E.Tests.AgentPhases;
 /// <summary>Upstream's <c>describe('retryingObserve')</c> (<c>tests/unit/agent-phases.test.ts</c>).</summary>
 public sealed class RetryingObserveTests
 {
-    private static readonly Observation Screen = new() { Route = "/", Roots = [] };
+    private static readonly SessionObservation Screen = new Observation { Route = "/", Roots = [] }.ToSession();
 
     // Upstream's foreignEngineError builds an error as an engine loaded from a config file throws it, not an instance of the harness's
     // class. A .NET engine has one type registry, so the closest equivalent is the engine's own error with that code and retryability.
@@ -25,7 +25,7 @@ public sealed class RetryingObserveTests
             {
                 attempts++;
                 return attempts < 3
-                    ? Task.FromException<Observation>(EngineError("NODE_STALE", true))
+                    ? Task.FromException<SessionObservation>(EngineError("NODE_STALE", true))
                     : Task.FromResult(Screen);
             },
             _ => { },
@@ -44,7 +44,7 @@ public sealed class RetryingObserveTests
                 () =>
                 {
                     attempts++;
-                    return Task.FromException<Observation>(EngineError("OPERATION_TIMEOUT", false));
+                    return Task.FromException<SessionObservation>(EngineError("OPERATION_TIMEOUT", false));
                 },
                 _ => { },
                 CancellationToken.None
@@ -60,7 +60,7 @@ public sealed class RetryingObserveTests
         var deadline = new Deadline(TimeSpan.FromMilliseconds(50), TimeProvider.System);
         var thrown = await Assert.ThrowsAsync<AgentException>(() =>
             Phases.RetryingObserveAsync(
-                () => Task.FromException<Observation>(EngineError("OPERATION_TIMEOUT", false)),
+                () => Task.FromException<SessionObservation>(EngineError("OPERATION_TIMEOUT", false)),
                 cause => Phases.CheckStepClock(CancellationToken.None, deadline, "agent.act", 3_000, cause),
                 CancellationToken.None
             )

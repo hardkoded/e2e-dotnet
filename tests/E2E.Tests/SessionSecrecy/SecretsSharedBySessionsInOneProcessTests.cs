@@ -72,6 +72,7 @@ public sealed class SecretsSharedBySessionsInOneProcessTests : IDisposable
         {
             SharesSecrets = true,
             Session = null!,
+            Target = null!,
             Agents = new Dictionary<string, ResolvedAgent>(),
             Cache = null,
             CacheEnabled = false,

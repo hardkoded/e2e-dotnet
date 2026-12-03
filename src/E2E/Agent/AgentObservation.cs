@@ -155,22 +155,19 @@ internal static partial class AgentObservation
     /// <summary>
     /// The shape two looks are compared by: the screen as the model reads it, without the per-observation node
     /// references, without focus, which moves without the page changing, and with clock-like values read as one
-    /// placeholder, which tick without the page changing. The scroll position counts too: upstream's screenshot shows a
-    /// scroll the tree does not, and the port's observations carry no screenshot.
+    /// placeholder, which tick without the page changing. A scroll the tree does not show reads through the screenshot, as upstream's does.
     /// </summary>
-    public static string Shape(Observation observation) =>
-        Shape(observation.TreeUnavailable ? "" : SnapshotText.Render(observation, Redactor.None))
-        + "\n"
-        + observation.ScrollPosition
-        + (observation.Pixels is { } pixels ? "\n<pixels " + PixelDigest(pixels.Png) + ">" : "");
+    public static string Shape(SessionObservation observation) =>
+        Shape(observation.IsPixelsOnly() ? "" : SnapshotText.Render(observation, Redactor.None))
+        + (observation.Screenshot() is { } pixels ? "\n<pixels " + PixelDigest(pixels.Png) + ">" : "");
 
     /// <summary>
     /// The shape a settle compares, or null for a look with no tree to compare. A pixel-only look settles at once, as upstream's
     /// <c>observationShape</c> returns undefined for <c>kind: 'pixels'</c>: its pixels are the only evidence, and a beat of waiting for
     /// them to hold would read the same screen twice before the cache probe could use it.
     /// </summary>
-    public static string? SettleShape(Observation observation) =>
-        observation.TreeUnavailable ? null : Shape(observation);
+    public static string? SettleShape(SessionObservation observation) =>
+        observation.IsPixelsOnly() ? null : Shape(observation);
 
     /// <summary>Roles the model can act on by name: the lines that mark a screen as one the tree can drive at all (upstream's <c>INTERACTIVE_ROLES</c>).</summary>
     internal static readonly HashSet<string> InteractiveRoles = new(
@@ -224,7 +221,7 @@ internal static partial class AgentObservation
 
     /// <summary>
     /// The text with its clock-like values masked, so two looks at a screen that has not moved read the same however the
-    /// clock ticked. <see cref="Shape(Observation)"/> and <see cref="Reading.ReadPage"/> both compare screens through it.
+    /// clock ticked. <see cref="Shape(SessionObservation)"/> and <see cref="Reading.ReadPage"/> both compare screens through it.
     /// </summary>
     public static string MaskClocks(string text) => Clock.Replace(text, ClockMask);
 
@@ -304,10 +301,10 @@ internal static partial class AgentObservation
     /// an observation only once their masked regions cover every secure node, and marks the rest
     /// <see cref="PixelsWithheld.MaskingUnproven"/>, so the semantic tree still goes out without them.
     /// </summary>
-    private static PixelsOutcome ClearPixels(Observation observation) =>
+    private static PixelsOutcome ClearPixels(SessionObservation observation) =>
         observation.PixelsWithheld is { } withheld
             ? new PixelsOutcome(null, VisionOf(withheld))
-            : new PixelsOutcome(observation.Pixels, null);
+            : new PixelsOutcome(observation.Screenshot(), null);
 
     private static VisionDegradation VisionOf(PixelsWithheld withheld) =>
         withheld switch
@@ -332,7 +329,7 @@ internal static partial class AgentObservation
     /// <see cref="PixelsForModel(PreparedObservation)"/> for a look that is read without being prepared (.NET-only: the judgment reads the
     /// raw look, which carries the same session-decided pixels).
     /// </summary>
-    public static PixelsOutcome PixelsForModel(Observation observation)
+    public static PixelsOutcome PixelsForModel(SessionObservation observation)
     {
         ArgumentNullException.ThrowIfNull(observation);
         var cleared = ClearPixels(observation);
@@ -348,14 +345,17 @@ internal static partial class AgentObservation
     /// only when they are permitted and proven masked (<see cref="PixelsForModel(PreparedObservation)"/>). Pixels the masking of which cannot be
     /// proven are withheld from a semantic observation, and its tree still goes out.
     /// </summary>
-    public static PreparedObservation PrepareObservation(Observation observation, PrepareObservationOptions options)
+    public static PreparedObservation PrepareObservation(
+        SessionObservation observation,
+        PrepareObservationOptions options
+    )
     {
         ArgumentNullException.ThrowIfNull(observation);
         ArgumentNullException.ThrowIfNull(options);
         var location = observation.Location is null ? null : options.Redactor.Redact(observation.Location);
         var path = PathOf(observation, options.Redactor);
         var pixels = ClearPixels(observation);
-        if (observation.TreeUnavailable)
+        if (observation.IsPixelsOnly())
         {
             if (!options.PixelsAllowed || pixels.Pixels is null)
             {
@@ -371,16 +371,16 @@ internal static partial class AgentObservation
                 Location = location,
                 Path = path,
                 Tabs = TabsOf(observation),
-                Route = options.Redactor.Redact(observation.Route),
+                Route = options.Redactor.Redact(RouteOf(observation)),
                 Revision = observation.Revision,
                 Text = ObservationFeed.UnavailableTreeMarker,
                 Bytes = Encoding.UTF8.GetByteCount(ObservationFeed.UnavailableTreeMarker),
-                Viewport = observation.Viewport,
+                Viewport = observation.TraceViewport(),
                 Pixels = pixels.Pixels,
             };
         }
 
-        var tree = observation.Roots.Select(root => RedactNode(root, options.Redactor)).ToList();
+        var tree = observation.Roots().Select(root => RedactNode(root, options.Redactor)).ToList();
         var nodes = new Dictionary<string, SemanticNode>(StringComparer.Ordinal);
         var parents = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var root in tree)
@@ -395,11 +395,11 @@ internal static partial class AgentObservation
             Location = location,
             Path = path,
             Tabs = TabsOf(observation),
-            Route = options.Redactor.Redact(observation.Route),
+            Route = options.Redactor.Redact(RouteOf(observation)),
             Revision = observation.Revision,
             Text = text,
             Bytes = Encoding.UTF8.GetByteCount(text),
-            Viewport = observation.Viewport,
+            Viewport = observation.TraceViewport(),
             Nodes = nodes,
             Parents = parents,
             Tree = tree,
@@ -411,17 +411,24 @@ internal static partial class AgentObservation
     }
 
     /// <summary>The open tabs a look reports, the active one numbered from 1 (upstream's <c>tabs</c> in <c>prepareObservation</c>); null with one tab.</summary>
-    internal static ExecutorTabs? TabsOf(Observation observation) =>
+    internal static ExecutorTabs? TabsOf(SessionObservation observation) =>
         observation.Tabs is { } tabs ? new ExecutorTabs(tabs.Count, tabs.Active + 1) : null;
 
     /// <summary>
     /// The path <see cref="PrepareObservation"/> gives a look: <see cref="ObservationPath"/> of its redacted location, else its redacted
     /// route. .NET-only helper: the feed reads it for a screen with no tree, which is not prepared.
     /// </summary>
-    internal static string PathOf(Observation observation, Redactor redactor) =>
+    internal static string PathOf(SessionObservation observation, Redactor redactor) =>
         observation.Location is null
-            ? redactor.Redact(observation.Route)
+            ? redactor.Redact(RouteOf(observation))
             : ObservationPath(redactor.Redact(observation.Location));
+
+    /// <summary>
+    /// Where the capture is without its origin, unredacted: <see cref="ObservationPath"/> of its location, empty for a platform with none.
+    /// Upstream derives the path from <c>location</c> the same way; the port's engines no longer hand a route of their own.
+    /// </summary>
+    internal static string RouteOf(SessionObservation observation) =>
+        observation.Location is null ? "" : ObservationPath(observation.Location);
 
     /// <summary>
     /// Upstream's <c>observationPath</c>: the address without its origin, so trace and executor locations share the capture. What the
@@ -622,14 +629,14 @@ internal static partial class AgentObservation
     /// absent from the tree. A canvas can have an empty tree while its pixels show an action's effect, and a screen with no tree at all is
     /// pixels alone.
     /// </summary>
-    public static bool IsTransitional(Observation observation)
+    public static bool IsTransitional(SessionObservation observation)
     {
-        if (observation.TreeUnavailable || observation.Pixels is not null)
+        if (observation.IsPixelsOnly() || observation.Screenshot() is not null)
         {
             return false;
         }
 
-        var visible = observation.Roots.Where(root => root.States?.Hidden != true).ToList();
+        var visible = observation.Roots().Where(root => root.States?.Hidden != true).ToList();
         return visible.Count == 0
             || (
                 visible.Count == 1

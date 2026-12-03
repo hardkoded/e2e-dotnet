@@ -1329,7 +1329,7 @@ internal sealed partial class ActTools(
                 );
         var pixels = new ExecutorPixels(shot.Png, "image/png", width, height, shot.Scale, shot.MaskedRegionCount ?? 0);
         var observation = await _feed.ObserveAsync(SettleMode.HeldStill, token).ConfigureAwait(false);
-        _screen.Attach(pixels, observation.Viewport);
+        _screen.Attach(pixels, observation.TraceViewport());
         return new ToolOutcome
         {
             Content =

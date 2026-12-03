@@ -73,7 +73,7 @@ public sealed class NodeReadingTests
 
     private static SemanticNode? ReadIn(string needle, SemanticNode? scope, params SemanticNode[] roots) =>
         Reading.NodeReading(
-            new Observation { Route = "/", Roots = [.. (roots).Select(n => n)] },
+            (new Observation { Route = "/", Roots = [.. (roots).Select(n => n)] }).ToSession(),
             needle,
             Redactor.None,
             scope

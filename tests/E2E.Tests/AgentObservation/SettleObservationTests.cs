@@ -227,7 +227,7 @@ public sealed class SettleObservationTests
                 Pixels = new EngineScreenshot([data], 1, 0),
             };
         var before = Canvas(1);
-        var after = Canvas(2);
+        var after = Canvas(2).ToSession();
         var calls = 0;
         var pending = global::E2E.AgentObservation.SettleAsync(
             _ =>
@@ -236,10 +236,10 @@ public sealed class SettleObservationTests
                 return Task.FromResult(after);
             },
             global::E2E.AgentObservation.Shape,
-            new SettleOptions<Observation>
+            new SettleOptions<SessionObservation>
             {
                 ChangedFrom = new PendingChange(
-                    global::E2E.AgentObservation.Shape(before),
+                    global::E2E.AgentObservation.Shape(before.ToSession()),
                     started + TimeSpan.FromSeconds(2)
                 ),
                 Transitional = global::E2E.AgentObservation.IsTransitional,

@@ -74,8 +74,8 @@ internal static class Phases
     /// app, so it is re-read rather than surfaced as a failed call. <paramref name="guard"/> is the caller's clock check, so a capture
     /// that outlives the deadline reports the step's own timeout rather than whichever transport error the truncated budget produced.
     /// </summary>
-    public static async Task<Observation> RetryingObserveAsync(
-        Func<Task<Observation>> capture,
+    public static async Task<SessionObservation> RetryingObserveAsync(
+        Func<Task<SessionObservation>> capture,
         Action<Exception?> guard,
         CancellationToken signal
     )

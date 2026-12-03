@@ -19,14 +19,14 @@ internal static class SnapshotText
 
     /// <summary>
     /// The screen as the model reads it (upstream's <c>prepareObservation</c> text): one <c>#id role "name"</c> line per node
-    /// (<see cref="FailureEvidence.Listing"/>). A link target on <paramref name="appOrigin"/>, the app base URL's, shows as its path.
+    /// (<see cref="FailureEvidence.Listing(SessionObservation, Redactor, string?, int)"/>). A link target on <paramref name="appOrigin"/>, the app base URL's, shows as its path.
     /// </summary>
-    public static string Render(Observation observation, Redactor redactor, string? appOrigin = null) =>
+    public static string Render(SessionObservation observation, Redactor redactor, string? appOrigin = null) =>
         Render(observation, redactor, appOrigin, int.MaxValue, out _);
 
-    /// <summary><see cref="Render(Observation, Redactor, string?)"/> within <paramref name="maxBytes"/>. <paramref name="cut"/> says whether the budget cut it.</summary>
+    /// <summary><see cref="Render(SessionObservation, Redactor, string?)"/> within <paramref name="maxBytes"/>. <paramref name="cut"/> says whether the budget cut it.</summary>
     public static string Render(
-        Observation observation,
+        SessionObservation observation,
         Redactor redactor,
         string? appOrigin,
         int maxBytes,

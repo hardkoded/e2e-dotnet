@@ -17,8 +17,8 @@ public sealed class ReadPageTests
         var before = IndexOf(Node("r", role: "listitem", name: "Product", text: "Product 1", rect: rect));
         var after = IndexOf(Node("r", role: "listitem", name: "Product", text: "Product 2", rect: rect));
         var same = IndexOf(Node("r", role: "listitem", name: "Product", text: "Product 1", rect: rect));
-        Assert.True(Reading.PageMoved(Reading.ReadPage(before), Reading.ReadPage(after)));
-        Assert.False(Reading.PageMoved(Reading.ReadPage(before), Reading.ReadPage(same)));
-        Assert.Empty(Reading.ReadPage(IndexOf(Node("box", role: "group", rect: rect))).Lines);
+        Assert.True(Reading.PageMoved(Reading.ReadPage(before.ToSession()), Reading.ReadPage(after.ToSession())));
+        Assert.False(Reading.PageMoved(Reading.ReadPage(before.ToSession()), Reading.ReadPage(same.ToSession())));
+        Assert.Empty(Reading.ReadPage((IndexOf(Node("box", role: "group", rect: rect))).ToSession()).Lines);
     }
 }

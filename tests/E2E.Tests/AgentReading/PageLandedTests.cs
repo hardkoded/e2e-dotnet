@@ -15,12 +15,14 @@ public sealed class PageLandedTests
 {
     private static PageReading Rows(params string[] texts) =>
         Reading.ReadPage(
-            IndexOf([
-                .. texts.Select(
-                    (text, at) =>
-                        Node("r" + at, role: "listitem", text: text, rect: new BoundingBox(0, at * 40, 300, 40))
-                ),
-            ])
+            (
+                IndexOf([
+                    .. texts.Select(
+                        (text, at) =>
+                            Node("r" + at, role: "listitem", text: text, rect: new BoundingBox(0, at * 40, 300, 40))
+                    ),
+                ])
+            ).ToSession()
         );
 
     [Fact]

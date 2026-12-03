@@ -231,7 +231,7 @@ public sealed class WebSemanticsTests
             "<!DOCTYPE html><html><body><div data-testid=\"wrap\"><span>hello</span></div></body></html>"
         );
         await using var session = await OpenAsync(site.Url, new WebEngineOptions { Headless = true });
-        var text = SnapshotText.Render(await session.ObserveAsync(CancellationToken.None), Redactor.None);
+        var text = SnapshotText.Render((await session.ObserveAsync(CancellationToken.None)).ToSession(), Redactor.None);
         Assert.Equal(1, text.Split("hello").Length - 1);
     }
 
@@ -375,7 +375,7 @@ public sealed class WebSemanticsTests
             ],
         };
 
-        var text = SnapshotText.Render(observation, Redactor.None);
+        var text = SnapshotText.Render(observation.ToSession(), Redactor.None);
         Assert.Contains("#e1 button \"Menu\" [expanded] [pressed] [focused]", text, StringComparison.Ordinal);
         Assert.Contains("#e2 tab \"General\" [selected]", text, StringComparison.Ordinal);
         Assert.Contains("the engine stopped listing nodes", text, StringComparison.Ordinal);

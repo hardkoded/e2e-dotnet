@@ -172,6 +172,22 @@ public static class EngineHandleAdapter
         return node with { Ref = new NodeRef(keep(node), ""), Children = children };
     }
 
+    /// <summary>
+    /// A node of a <see cref="SessionObservation"/> as the engine knows it: the generation the adapter qualified its id with (<c>Qualify</c>, the
+    /// inverse of <see cref="Rekey"/>) and the revision the session stamped are taken off, in the node and its children. .NET-only, until the
+    /// agent dispatches its actions through <see cref="ITargetSession"/> (#2339 step c) and the engine session no longer sees a node.
+    /// </summary>
+    internal static SemanticNode Unkey(SemanticNode node)
+    {
+        var id = node.Ref.Id;
+        var dot = id.IndexOf('.', StringComparison.Ordinal);
+        return node with
+        {
+            Ref = new NodeRef(dot < 0 ? id : id[(dot + 1)..], ""),
+            Children = node.Children?.Select(Unkey).ToArray(),
+        };
+    }
+
     /// <summary>The one attempt a handle serves: its session and the nodes it has minted refs for.</summary>
     private sealed class AttemptHolder(IEngine engine, EngineAppInfo? app, IEngineSession? started)
     {

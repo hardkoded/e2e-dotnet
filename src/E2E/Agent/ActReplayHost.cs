@@ -165,7 +165,7 @@ public sealed partial class Agent
                         .ConfigureAwait(false);
                     await scope
                         .Session.PerformAsync(
-                            found,
+                            EngineHandleAdapter.Unkey(found),
                             new LocatorAction.Fill(resolved.Value, true),
                             budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout),
                             cancellationToken
@@ -302,7 +302,7 @@ public sealed partial class Agent
                 {
                     await scope
                         .Session.PerformAsync(
-                            Resolve(list),
+                            EngineHandleAdapter.Unkey(Resolve(list)),
                             new LocatorAction.Swipe(direction),
                             budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout),
                             cancellationToken
@@ -446,7 +446,7 @@ public sealed partial class Agent
 
             await scope
                 .Session.PerformAsync(
-                    Resolve(target),
+                    EngineHandleAdapter.Unkey(Resolve(target)),
                     action,
                     budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout),
                     cancellationToken

@@ -41,22 +41,26 @@ public sealed class IsTransitionalObservationTests
             Roots = [empty],
             Pixels = new EngineScreenshot([1], 1, 0),
         };
-        Assert.False(global::E2E.AgentObservation.IsTransitional(canvas));
+        Assert.False(global::E2E.AgentObservation.IsTransitional(canvas.ToSession()));
         Assert.False(
             global::E2E.AgentObservation.IsTransitional(
-                new Observation
-                {
-                    Route = "/",
-                    Roots = [],
-                    TreeUnavailable = true,
-                }
+                (
+                    new Observation
+                    {
+                        Route = "/",
+                        Roots = [],
+                        TreeUnavailable = true,
+                    }
+                ).ToSession()
             )
         );
-        Assert.True(global::E2E.AgentObservation.IsTransitional(new Observation { Route = "/", Roots = [empty] }));
+        Assert.True(
+            global::E2E.AgentObservation.IsTransitional((new Observation { Route = "/", Roots = [empty] }).ToSession())
+        );
     }
 
     private static bool Transitional(SemanticNode root) =>
-        global::E2E.AgentObservation.IsTransitional(new Observation { Route = "/", Roots = [root] });
+        global::E2E.AgentObservation.IsTransitional((new Observation { Route = "/", Roots = [root] }).ToSession());
 
     private static SemanticNode Node(
         string role,
