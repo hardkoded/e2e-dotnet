@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json;
 using E2E.Desktop.MacOs;
 using E2E.Engine;
 
@@ -25,6 +26,40 @@ public sealed class DriverFailure : Exception
     public bool NotDelivered { get; }
 
     public IReadOnlyDictionary<string, object?> Details { get; }
+
+    /// <summary>The copies of the app a failed launch says ran before it; none when it names none.</summary>
+    public IReadOnlyList<int> RunningBefore
+    {
+        get
+        {
+            var before = Details.GetValueOrDefault("running_before");
+            IEnumerable<object?> items = before switch
+            {
+                JsonElement { ValueKind: JsonValueKind.Array } array => array
+                    .EnumerateArray()
+                    .Select(item => (object?)item),
+                string => [],
+                IEnumerable<object?> list => list,
+                System.Collections.IEnumerable list => list.Cast<object?>(),
+                _ => [],
+            };
+            return
+            [
+                .. items
+                    .Select(item =>
+                        item switch
+                        {
+                            int pid => pid,
+                            long pid when pid is >= int.MinValue and <= int.MaxValue => (int?)pid,
+                            JsonElement { ValueKind: JsonValueKind.Number } number
+                                when number.TryGetInt32(out var pid) => pid,
+                            _ => null,
+                        }
+                    )
+                    .OfType<int>(),
+            ];
+        }
+    }
 }
 
 /// <summary>One driver call to bound and translate. Port of upstream's <c>DriverCall</c>.</summary>

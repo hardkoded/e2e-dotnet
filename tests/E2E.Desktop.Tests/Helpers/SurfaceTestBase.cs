@@ -126,8 +126,9 @@ public abstract class SurfaceTestBase : IAsyncLifetime
         bool token = true,
         bool exits = false,
         int? sleepMs = null,
-        Answer? answer = null
-    ) => FakeDriver.SpawnApp(token, exits, sleepMs, answer);
+        Answer? answer = null,
+        IReadOnlyList<int>? runningBefore = null
+    ) => FakeDriver.SpawnApp(token, exits, sleepMs, answer, runningBefore);
 
     internal static Answer SnapshotAnswer(string name) => FakeDriver.SnapshotAnswer(name);
 

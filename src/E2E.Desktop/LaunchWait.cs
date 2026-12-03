@@ -15,6 +15,9 @@ internal interface ILaunchedApp
     /// <summary>Whether the app was launched in the foreground.</summary>
     bool Foreground { get; }
 
+    /// <summary>The copies of the app that ran before the launch.</summary>
+    IReadOnlyList<int> RunningBefore { get; }
+
     /// <summary>One read of the app's windows, with <paramref name="timeout"/> shared by its calls.</summary>
     Task<WindowsRead> ReadAsync(TimeSpan timeout);
 
@@ -145,7 +148,7 @@ internal static class LaunchWait
             {
                 throw new EngineException(
                     EngineErrorCodes.EngineFailure,
-                    $"{app} quit right after it launched, before it showed a window",
+                    $"{app} quit right after it launched, before it showed a window{LaunchReport.HandOffClause(": ", launched.RunningBefore)}",
                     retryable: false
                 );
             }

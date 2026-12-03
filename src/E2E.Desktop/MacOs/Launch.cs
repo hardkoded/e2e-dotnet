@@ -286,7 +286,7 @@ internal static class Launch
                 var ours = ProcessInfo.Carries(pid, marker) ?? ProcessInfo.HoldsArgument(pid, TokenArgument(token));
                 if (ours)
                 {
-                    return LaunchedApp(pid, bundle, bundleId);
+                    return LaunchedApp(pid, bundle, bundleId, before);
                 }
             }
 
@@ -294,7 +294,9 @@ internal static class Launch
             {
                 throw Failure
                     .Unconfirmed(Codes.Timeout, $"{bundle} was opened, but no new process carries this launch's token")
-                    .WithDetail("kind", "unclaimed");
+                    .WithDetails(
+                        new Dictionary<string, object?> { ["kind"] = "unclaimed", ["running_before"] = before }
+                    );
             }
 
             Thread.Sleep(50);
@@ -308,11 +310,17 @@ internal static class Launch
         return full.Length > 1 ? full.TrimEnd('/') : full;
     }
 
-    private static Launched LaunchedApp(int pid, string bundle, string bundleId)
+    private static Launched LaunchedApp(int pid, string bundle, string bundleId, IReadOnlyList<int> before)
     {
         var app = ObjC.SendPid(ObjC.Class("NSRunningApplication"), "runningApplicationWithProcessIdentifier:", pid);
         var localized = app == 0 ? 0 : ObjC.Send(app, "localizedName");
         var name = localized == 0 ? null : Cf.ToManaged(localized);
-        return new Launched(pid, name ?? Path.GetFileNameWithoutExtension(bundle), bundleId, ProcessInfo.Started(pid));
+        return new Launched(
+            pid,
+            name ?? Path.GetFileNameWithoutExtension(bundle),
+            bundleId,
+            ProcessInfo.Started(pid),
+            before
+        );
     }
 }

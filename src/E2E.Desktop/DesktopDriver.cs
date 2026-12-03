@@ -132,7 +132,18 @@ public sealed record RawWindow
 }
 
 /// <summary>The process a launch started. Port of upstream's <c>Launched</c>.</summary>
-public sealed record Launched(int Pid, string App, string? BundleId = null, long? Started = null);
+/// <param name="Pid">The process the launch started.</param>
+/// <param name="App">The app's name.</param>
+/// <param name="BundleId">The app's bundle id.</param>
+/// <param name="Started">When the process started, as the driver claimed it.</param>
+/// <param name="RunningBefore">The copies of the app that ran before the launch, which the launch never claims; null from a driver that does not report them.</param>
+public sealed record Launched(
+    int Pid,
+    string App,
+    string? BundleId = null,
+    long? Started = null,
+    IReadOnlyList<int>? RunningBefore = null
+);
 
 /// <summary>What <see cref="IDesktopDriver.Status"/> answers.</summary>
 public sealed record DriverStatus(bool Accessibility, bool ScreenRecording);
