@@ -7,14 +7,13 @@ using E2E.Tests.Core;
 
 namespace E2E.Tests.AbandonedSuiteHook;
 
-/// <summary>Upstream: packages/e2e/tests/integration/abandoned-suite-hook.test.ts. Partial: the in-memory run has one virtual file, so the hooks' scope is left by the next test, not by the next file; and the late call is stopped before it reaches the engine, where upstream's reaches it with its signal aborted.</summary>
+/// <summary>Upstream: packages/e2e/tests/integration/abandoned-suite-hook.test.ts. Partial: the in-memory run has one virtual file, so the hooks' scope is left by the next test, not by the next file.</summary>
 public sealed class AbandonedSuiteHookTests
 {
     [Fact]
     public async Task Partial_Aborts_the_engine_calls_of_an_afterAll_hook_that_resumes_in_the_next_file_after_the_hooks_that_followed_it()
     {
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        Exception? lateFailure = null;
         var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         SuiteHook AfterAll(TestBody run) =>
             new()
@@ -33,10 +32,9 @@ public sealed class AbandonedSuiteHookTests
             {
                 await OpenAsync(fixtures["app"], "/late-hook");
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                // The late call is cut (upstream's `.catch(() => undefined)`); what matters is what the engine saw.
-                lateFailure = ex;
+                // Upstream's `.catch(() => undefined)`; what matters is what the engine saw.
             }
 
             finished.TrySetResult();
@@ -74,9 +72,7 @@ public sealed class AbandonedSuiteHookTests
             var late = engine
                 .Operations.Where(operation => operation.Url?.EndsWith("/late-hook", StringComparison.Ordinal) == true)
                 .ToList();
-            // Upstream sees the call reach the engine with its signal aborted; the port's adapter stops it before it reaches the engine.
-            Assert.NotNull(lateFailure);
-            Assert.DoesNotContain(late, operation => !operation.AbortedAtCall);
+            Assert.Equal([true], late.Select(operation => operation.AbortedAtCall));
         }
         finally
         {

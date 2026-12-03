@@ -336,26 +336,13 @@ internal sealed class StepRecorder
             options
         );
 
-    // The rejection of a step started after the running phase's signal cut, or null when the step may start: the attempt has ended by then, so the
-    // timeline keeps the steps that ran.
-    private Task<T>? Refused<T>()
+    // Upstream's refuseInAbortedRead refuses only a step called in an aborted expect.poll read or toPass block, which the port has no scope for.
+    // A step the body starts after its phase's signal cut still starts, so its engine call reaches the engine with the signal aborted.
+    private static Task<T>? Refused<T>()
     {
-        if (_signal?.Invoke() is not { IsCancellationRequested: true } cut)
-        {
-            // Upstream's refuseInAbortedRead ends with registerProviderKeys(process.env) when the step may start.
-            Secrecy.RegisterProviderKeys();
-            return null;
-        }
-
-        // The close's abort carries its reason, as upstream's signal does; any other abort is a plain cancellation.
-        Exception? reason;
-        lock (_gate)
-        {
-            reason = _closeReason;
-        }
-
-        reason ??= _reason?.Invoke();
-        return reason is null ? Task.FromCanceled<T>(cut) : Task.FromException<T>(reason);
+        // Upstream's refuseInAbortedRead ends with registerProviderKeys(process.env) when the step may start.
+        Secrecy.RegisterProviderKeys();
+        return null;
     }
 
     private async Task<T> ExecuteGroupAsync<T>(
