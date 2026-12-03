@@ -384,6 +384,7 @@ public sealed class FlushStagedTracesTests
         return new AttemptScope
         {
             Session = null!,
+            Target = null!,
             Agents = new Dictionary<string, ResolvedAgent>(),
             Cache = null,
             CacheEnabled = true,

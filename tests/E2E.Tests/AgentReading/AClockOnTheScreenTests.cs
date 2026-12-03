@@ -21,8 +21,8 @@ public sealed class AClockOnTheScreenTests
     [InlineData("9:59:59")]
     public void Is_not_a_page_that_moved_however_it_ticked(string time)
     {
-        var before = Reading.ReadPage(IndexOf(Clock("12:05"), Row("Row 1")));
-        var after = Reading.ReadPage(IndexOf(Clock(time), Row("Row 1")));
+        var before = Reading.ReadPage((IndexOf(Clock("12:05"), Row("Row 1"))).ToSession());
+        var after = Reading.ReadPage((IndexOf(Clock(time), Row("Row 1"))).ToSession());
         Assert.False(Reading.PageMoved(before, after));
         Assert.False(Reading.PageLanded(before, after));
     }
@@ -38,8 +38,8 @@ public sealed class AClockOnTheScreenTests
                 ),
             ];
 
-        var before = Reading.ReadPage(IndexOf([Clock("12:05"), .. Rows("Row 1", "Row 2")]));
-        var after = Reading.ReadPage(IndexOf([Clock("12:06"), .. Rows("Row 3", "Row 4")]));
+        var before = Reading.ReadPage((IndexOf([Clock("12:05"), .. Rows("Row 1", "Row 2")])).ToSession());
+        var after = Reading.ReadPage((IndexOf([Clock("12:06"), .. Rows("Row 3", "Row 4")])).ToSession());
         Assert.True(Reading.PageMoved(before, after));
         Assert.True(Reading.PageLanded(before, after));
     }

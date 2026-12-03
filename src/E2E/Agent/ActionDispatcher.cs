@@ -156,8 +156,8 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                             ?? throw ObservationFeed.NodeGone(destination.Id.TrimStart('#'));
                 await _scope
                     .Session.PerformAsync(
-                        found,
-                        new LocatorAction.DragTo(dropped),
+                        EngineHandleAdapter.Unkey(found),
+                        new LocatorAction.DragTo(EngineHandleAdapter.Unkey(dropped)),
                         _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
                         token
                     )
@@ -300,7 +300,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                                 .ConfigureAwait(false);
                             await _scope
                                 .Session.PerformAsync(
-                                    found,
+                                    EngineHandleAdapter.Unkey(found),
                                     new LocatorAction.Fill(resolved.Value, true),
                                     _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
                                     token
@@ -521,7 +521,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                 var node = Resolve(target);
                 await _scope
                     .Session.PerformAsync(
-                        node,
+                        EngineHandleAdapter.Unkey(node),
                         new LocatorAction.ScrollIntoView(),
                         _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
                         token
@@ -626,7 +626,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                     node = resolved.Node;
                     await _scope
                         .Session.PerformAsync(
-                            node,
+                            EngineHandleAdapter.Unkey(node),
                             new LocatorAction.Swipe(direction),
                             _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
                             token
@@ -873,7 +873,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
             var within = list is null
                 ? null
                 : LocatorResolver
-                    .Walk(observation.Roots)
+                    .Walk(observation.Roots())
                     .Where(node => node.Ref.Id == list.Id.TrimStart('#'))
                     .FirstOrDefault();
             var found = Reading.NodeReading(observation, text, _scope.Redactor, within);
@@ -881,7 +881,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
             {
                 await _scope
                     .Session.PerformAsync(
-                        found,
+                        EngineHandleAdapter.Unkey(found),
                         new LocatorAction.ScrollIntoView(),
                         _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
                         token
@@ -902,7 +902,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                 );
             }
 
-            var reading = observation.TreeUnavailable ? null : Reading.ReadPage(observation);
+            var reading = observation.IsPixelsOnly() ? null : Reading.ReadPage(observation);
             still =
                 reading is not null && previous is not null && !Reading.PageMoved(previous, reading) ? still + 1 : 0;
             if (still >= ScrollUntilStillPages)
@@ -935,14 +935,14 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     // The screen after one page of a scroll to text (upstream's readScrolledPage). A landed page, or one that changed and then
     // held, is returned as the held-still look reads it. A page that has not moved at all is re-read until it does, or the beat
     // runs out.
-    private async Task<Observation> ReadScrolledPageAsync(PageReading? previous, CancellationToken token)
+    private async Task<SessionObservation> ReadScrolledPageAsync(PageReading? previous, CancellationToken token)
     {
-        bool Landed(Observation seen) =>
-            previous is not null && !seen.TreeUnavailable && Reading.PageLanded(previous, Reading.ReadPage(seen));
+        bool Landed(SessionObservation seen) =>
+            previous is not null && !seen.IsPixelsOnly() && Reading.PageLanded(previous, Reading.ReadPage(seen));
 
         // The screen still reads as the one from before the swipe, so a late append may still be coming.
-        bool StillThere(Observation seen) =>
-            previous is not null && !seen.TreeUnavailable && !Reading.PageMoved(previous, Reading.ReadPage(seen));
+        bool StillThere(SessionObservation seen) =>
+            previous is not null && !seen.IsPixelsOnly() && !Reading.PageMoved(previous, Reading.ReadPage(seen));
 
         var observation = await _feed.ObserveAsync(SettleMode.HeldStill, "page", Landed, token).ConfigureAwait(false);
 
@@ -990,7 +990,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
 
         await _scope
             .Session.PerformAsync(
-                resolved.Node,
+                EngineHandleAdapter.Unkey(resolved.Node),
                 new LocatorAction.Swipe(direction),
                 _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
                 token
@@ -1259,7 +1259,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     private Task<SemanticNode> TargetedAsync(SemanticNode node, LocatorAction action, CancellationToken token) =>
         TargetedAsync(node, token, (found, _) =>
             _scope.Session.PerformAsync(
-                found,
+                EngineHandleAdapter.Unkey(found),
                 action,
                 _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout),
                 token

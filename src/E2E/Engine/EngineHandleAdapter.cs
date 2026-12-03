@@ -144,12 +144,17 @@ public static class EngineHandleAdapter
             new ViewportSize { Width = observation.Viewport?.Width ?? 0, Height = observation.Viewport?.Height ?? 0 }
         )
         {
-            Location = observation.Location,
+            // An engine that reports only a route (a screen title, a path) has that as its location: upstream's engines have one field.
+            Location = observation.Location ?? (observation.Route.Length == 0 ? null : observation.Route),
             KeyboardVisible = observation.KeyboardVisible,
             Tabs = observation.Tabs,
             Truncated = observation.Truncated,
             TreeUnavailable = observation.TreeUnavailable,
-            MaskedRegionCount = observation.MaskedRegionCount,
+            // The image comes with its own count when the engine took it; a count with no image is the engine's withholding, which the session
+            // reads against the secure nodes. An engine session that already withheld the pixels reports the count it judged them by.
+            MaskedRegionCount = observation.Pixels?.MaskedRegionCount
+                ?? observation.MaskedRegionCount
+                ?? (observation.PixelsWithheld is null ? null : 0),
             Pixels = observation.Pixels is { } pixels
                 ? new ObservationPixels(
                     pixels.Png,
@@ -172,6 +177,18 @@ public static class EngineHandleAdapter
         return node with { Ref = new NodeRef(keep(node), ""), Children = children };
     }
 
+    /// <summary>
+    /// A node of a <see cref="SessionObservation"/> as the engine knows it: the revision the session stamped is taken off, in the node and its
+    /// children. A handle bound to a started session keeps the engine's own ids. .NET-only, until the agent dispatches its actions through
+    /// <see cref="ITargetSession"/> (#2339 step c) and the engine session no longer sees a node.
+    /// </summary>
+    internal static SemanticNode Unkey(SemanticNode node) =>
+        node with
+        {
+            Ref = node.Ref with { Revision = "" },
+            Children = node.Children?.Select(Unkey).ToArray(),
+        };
+
     /// <summary>The one attempt a handle serves: its session and the nodes it has minted refs for.</summary>
     private sealed class AttemptHolder(IEngine engine, EngineAppInfo? app, IEngineSession? started)
     {
@@ -180,6 +197,8 @@ public static class EngineHandleAdapter
         private Task? _disposal;
         private int _generation;
         private int _observationGeneration;
+
+        private readonly bool _bound = started is not null;
 
         internal IEngineSession? Session { get; private set; } = started;
 
@@ -333,7 +352,8 @@ public static class EngineHandleAdapter
 
         private string Keep(int generation, SemanticNode node)
         {
-            var id = generation + "." + node.Ref.Id;
+            // A handle bound to a started session serves one agent that acts through the engine's own ids, as it did before the session existed.
+            var id = !_bound ? generation + "." + node.Ref.Id : node.Ref.Id;
             _nodes[id] = node;
             return id;
         }
@@ -357,7 +377,7 @@ public static class EngineHandleAdapter
         private void RetireObservation(int generation)
         {
             var previous = Interlocked.Exchange(ref _observationGeneration, generation);
-            if (previous == 0)
+            if (previous == 0 || _bound)
             {
                 return;
             }

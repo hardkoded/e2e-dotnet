@@ -158,7 +158,12 @@ public sealed partial class AgentActPixelVerbsTests
         var failure = Assert.IsType<AgentException>(error);
         // The step ends blocked: the agent maps an UNSUPPORTED_CAPABILITY raised inside a step to POLICY_DENIED.
         Assert.Equal("POLICY_DENIED", failure.Code);
-        Assert.Contains("semantic capture is unavailable", failure.Message, StringComparison.Ordinal);
+        // The session refuses the look, as upstream's createEngineSession does (engine/session.ts).
+        Assert.Contains(
+            "unavailable semantics require permitted fallback pixels",
+            failure.Message,
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]

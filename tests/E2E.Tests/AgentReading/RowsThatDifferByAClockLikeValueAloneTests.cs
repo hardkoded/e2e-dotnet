@@ -12,12 +12,14 @@ public sealed class RowsThatDifferByAClockLikeValueAloneTests
 {
     private static PageReading Slots(params string[] times) =>
         Reading.ReadPage(
-            IndexOf([
-                .. times.Select(
-                    (text, at) =>
-                        Node("s" + at, role: "listitem", text: text, rect: new BoundingBox(0, at * 40, 300, 40))
-                ),
-            ])
+            (
+                IndexOf([
+                    .. times.Select(
+                        (text, at) =>
+                            Node("s" + at, role: "listitem", text: text, rect: new BoundingBox(0, at * 40, 300, 40))
+                    ),
+                ])
+            ).ToSession()
         );
 
     private static readonly SemanticNode Header = Node(
@@ -36,8 +38,8 @@ public sealed class RowsThatDifferByAClockLikeValueAloneTests
         Assert.True(Reading.PageMoved(Slots("9:00", "9:30", "10:00"), Slots("10:30", "11:00", "11:30")));
         Assert.True(
             Reading.PageMoved(
-                Reading.ReadPage(IndexOf(Header, Slot("a", "9:00", 0), Slot("b", "9:30", 1))),
-                Reading.ReadPage(IndexOf(Header, Slot("a", "10:00", 0), Slot("b", "10:30", 1)))
+                Reading.ReadPage((IndexOf(Header, Slot("a", "9:00", 0), Slot("b", "9:30", 1))).ToSession()),
+                Reading.ReadPage((IndexOf(Header, Slot("a", "10:00", 0), Slot("b", "10:30", 1))).ToSession())
             )
         );
     }

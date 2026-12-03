@@ -39,11 +39,13 @@ public sealed class ACheckableControlsValueTests(ChromiumPage chromium) : IClass
         // matters. Here a locator read keeps the value on the node, and the snapshot is the model's tree.
         var nodes = await chromium.CaptureAsync();
         var snapshot = SnapshotText.Render(
-            new Observation
-            {
-                Route = "/",
-                Roots = [.. (nodes.Select(node => node.ToSemanticNode()).ToList()).Select(n => n)],
-            },
+            (
+                new Observation
+                {
+                    Route = "/",
+                    Roots = [.. (nodes.Select(node => node.ToSemanticNode()).ToList()).Select(n => n)],
+                }
+            ).ToSession(),
             Redactor.None
         );
         Assert.Equal(

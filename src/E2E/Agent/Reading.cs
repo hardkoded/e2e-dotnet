@@ -30,11 +30,11 @@ internal static class Reading
     /// <paramref name="redactor"/> is applied to each field as it is read (see <see cref="RedactField"/>).
     /// </summary>
     public static SemanticNode? NodeReading(
-        Observation observation,
+        SessionObservation observation,
         string text,
         Redactor redactor,
         SemanticNode? scope = null
-    ) => Innermost(scope is null ? [.. observation.Roots] : scope.Children ?? [], text, redactor);
+    ) => Innermost(scope is null ? [.. observation.Roots()] : scope.Children ?? [], text, redactor);
 
     /// <summary>
     /// What a screen reads and where, for telling a page that moved from one that did not. Name and text both count: a
@@ -42,10 +42,10 @@ internal static class Reading
     /// moving. Each line is kept masked and as it is, since a clock-like value is both a clock ticking and a time picker's
     /// row.
     /// </summary>
-    public static PageReading ReadPage(Observation observation)
+    public static PageReading ReadPage(SessionObservation observation)
     {
         var lines = new List<PageLine>();
-        foreach (var node in LocatorResolver.Walk(observation.Roots))
+        foreach (var node in LocatorResolver.Walk(observation.Roots()))
         {
             if (node.Name is null && node.Text is null)
             {

@@ -103,7 +103,7 @@ internal sealed class TestHost : IReplayHost
     /// <summary>A raw look as the feed prepares it: redacted, indexed, and cut at the default byte budget.</summary>
     internal static PreparedObservation Prepare(Observation observation, Redactor redactor) =>
         global::E2E.AgentObservation.PrepareObservation(
-            observation,
+            observation.ToSession(),
             new PrepareObservationOptions { Redactor = redactor, MaxBytes = E2EDefaults.MaxObservationBytes }
         );
 

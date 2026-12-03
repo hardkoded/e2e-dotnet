@@ -30,7 +30,7 @@ public sealed class PrepareObservationTests
         bool pixelsAllowed = false
     ) =>
         global::E2E.AgentObservation.PrepareObservation(
-            observation,
+            observation.ToSession(),
             new PrepareObservationOptions
             {
                 Redactor = redactor ?? Redactor.None,
@@ -259,7 +259,7 @@ public sealed class PrepareObservationTests
                 ),
             ]
         );
-        var text = SnapshotText.Render(new Observation { Route = "/", Roots = [tree] }, Redactor.None);
+        var text = SnapshotText.Render((new Observation { Route = "/", Roots = [tree] }).ToSession(), Redactor.None);
         Assert.Equal(
             ["#n1 document \"Home\"", " #n2 heading \"Welcome\"", " #n3 button \"Buy\" [disabled]"],
             text.Split('\n')
@@ -283,7 +283,7 @@ public sealed class PrepareObservationTests
                 ),
             ]
         );
-        var text = SnapshotText.Render(new Observation { Route = "/", Roots = [tree] }, Redactor.None);
+        var text = SnapshotText.Render((new Observation { Route = "/", Roots = [tree] }).ToSession(), Redactor.None);
         Assert.Contains(" secure", text, StringComparison.Ordinal);
         Assert.Contains("purpose=password", text, StringComparison.Ordinal);
         Assert.DoesNotContain("should-not-appear", text, StringComparison.Ordinal);
@@ -301,7 +301,7 @@ public sealed class PrepareObservationTests
             ]
         );
         var text = SnapshotText.Render(
-            new Observation { Route = "/reset?token=hunter2", Roots = [tree] },
+            (new Observation { Route = "/reset?token=hunter2", Roots = [tree] }).ToSession(),
             Redactor.For([Secret.Create("member", "hunter2")])
         );
         Assert.DoesNotContain("hunter2", text, StringComparison.Ordinal);
@@ -312,11 +312,13 @@ public sealed class PrepareObservationTests
     public void Collapses_whitespace_and_strips_control_characters_from_app_text()
     {
         var text = SnapshotText.Render(
-            new Observation
-            {
-                Route = "/",
-                Roots = [new SemanticNode(new NodeRef("n1", ""), Role: "status", Text: "line\u0007one\n   two  ")],
-            },
+            (
+                new Observation
+                {
+                    Route = "/",
+                    Roots = [new SemanticNode(new NodeRef("n1", ""), Role: "status", Text: "line\u0007one\n   two  ")],
+                }
+            ).ToSession(),
             Redactor.None
         );
         Assert.Contains("\"line\uFFFDone two\"", text, StringComparison.Ordinal);
@@ -349,7 +351,8 @@ public sealed class PrepareObservationTests
             new Observation { Route = "/reset?token=hunter2", Roots = [new SemanticNode(new NodeRef("root", ""))] },
             redactor
         );
-        Assert.Null(routed.Location);
+        // The session reads a route-only engine's route as its location.
+        Assert.Equal("/reset?token=<secret:token>", routed.Location);
         Assert.Equal("/reset?token=<secret:token>", routed.Path);
         var located = Prepare(
             new Observation

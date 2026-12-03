@@ -14,10 +14,12 @@ public sealed class PageLandedWithAStatusLineBesideTheListTests
 
     private static PageReading Listed(string status, params string[] texts) =>
         Reading.ReadPage(
-            IndexOf([
-                Node("status", role: "status", name: "Inbox", text: status, rect: new BoundingBox(0, 0, 300, 20)),
-                .. texts.Select((text, at) => Slot("r" + at, text, at, top: 40)),
-            ])
+            (
+                IndexOf([
+                    Node("status", role: "status", name: "Inbox", text: status, rect: new BoundingBox(0, 0, 300, 20)),
+                    .. texts.Select((text, at) => Slot("r" + at, text, at, top: 40)),
+                ])
+            ).ToSession()
         );
 
     [Fact]

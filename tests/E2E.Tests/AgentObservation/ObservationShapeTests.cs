@@ -14,23 +14,27 @@ public sealed class ObservationShapeTests
 {
     private static string ShapeOfPixels(params byte[] data) =>
         global::E2E.AgentObservation.Shape(
-            new Observation
-            {
-                Route = "/",
-                Roots = [new SemanticNode(new NodeRef("e1", ""), Role: "document", Name: "Map")],
-                Pixels = new EngineScreenshot(data, 1, 0),
-            }
+            (
+                new Observation
+                {
+                    Route = "/",
+                    Roots = [new SemanticNode(new NodeRef("e1", ""), Role: "document", Name: "Map")],
+                    Pixels = new EngineScreenshot(data, 1, 0),
+                }
+            ).ToSession()
         );
 
     [Fact]
     public void Is_shaped_by_the_pixels_when_a_capture_carries_them_so_a_canvas_that_redrew_counts_as_changed()
     {
         var bare = global::E2E.AgentObservation.Shape(
-            new Observation
-            {
-                Route = "/",
-                Roots = [new SemanticNode(new NodeRef("e1", ""), Role: "document", Name: "Map")],
-            }
+            (
+                new Observation
+                {
+                    Route = "/",
+                    Roots = [new SemanticNode(new NodeRef("e1", ""), Role: "document", Name: "Map")],
+                }
+            ).ToSession()
         );
         Assert.Equal(ShapeOfPixels(1, 2, 3), ShapeOfPixels(1, 2, 3));
         Assert.NotEqual(ShapeOfPixels(1, 2, 3), ShapeOfPixels(1, 2, 4));

@@ -25,11 +25,13 @@ public sealed class ObservationByteBudgetTests
         foreach (var maxBytes in new[] { 200, 512, 2_048, 4_096 })
         {
             var prepared = global::E2E.AgentObservation.PrepareObservation(
-                new Observation
-                {
-                    Route = "/",
-                    Roots = [new SemanticNode(new NodeRef("n1", ""), Role: "document", Children: children)],
-                },
+                (
+                    new Observation
+                    {
+                        Route = "/",
+                        Roots = [new SemanticNode(new NodeRef("n1", ""), Role: "document", Children: children)],
+                    }
+                ).ToSession(),
                 new PrepareObservationOptions { Redactor = Redactor.None, MaxBytes = maxBytes }
             );
 

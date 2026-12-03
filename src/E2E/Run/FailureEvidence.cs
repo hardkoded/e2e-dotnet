@@ -231,6 +231,22 @@ internal sealed partial record FailureEvidence
         Redactor redactor,
         string? appOrigin,
         int maxObservationBytes
+    ) => Listing(observation.Roots, observation.Truncated, redactor, appOrigin, maxObservationBytes);
+
+    /// <summary><see cref="Listing(Observation, Redactor, string?, int)"/> of a session observation, whose tree holds the roots.</summary>
+    internal static (List<string> Lines, int Nodes) Listing(
+        SessionObservation observation,
+        Redactor redactor,
+        string? appOrigin,
+        int maxObservationBytes
+    ) => Listing(observation.Roots(), observation.Truncated, redactor, appOrigin, maxObservationBytes);
+
+    private static (List<string> Lines, int Nodes) Listing(
+        IReadOnlyList<SemanticNode> roots,
+        bool truncated,
+        Redactor redactor,
+        string? appOrigin,
+        int maxObservationBytes
     )
     {
         var lines = new List<string>();
@@ -267,7 +283,7 @@ internal sealed partial record FailureEvidence
             }
         }
 
-        foreach (var root in observation.Roots)
+        foreach (var root in roots)
         {
             Emit(root, 0);
         }
@@ -277,7 +293,7 @@ internal sealed partial record FailureEvidence
         {
             lines.Add(TruncationMarker);
         }
-        else if (observation.Truncated)
+        else if (truncated)
         {
             lines.Add(EngineTruncationMarker);
         }

@@ -42,6 +42,7 @@ public sealed class DownloadRedactionSessionTests : IDisposable
         var scope = new AttemptScope
         {
             Session = null!,
+            Target = null!,
             Agents = new Dictionary<string, ResolvedAgent>(),
             Cache = null,
             CacheEnabled = false,
@@ -128,6 +129,7 @@ public sealed class DownloadRedactionSessionTests : IDisposable
         var scope = new AttemptScope
         {
             Session = null!,
+            Target = null!,
             Agents = new Dictionary<string, ResolvedAgent>(),
             Cache = null,
             CacheEnabled = false,

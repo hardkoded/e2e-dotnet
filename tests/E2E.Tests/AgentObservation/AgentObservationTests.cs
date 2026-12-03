@@ -26,9 +26,11 @@ public sealed class AgentObservationTests
             CancellationToken.None
         );
         await session.OpenAsync("https://billing.test/", CancellationToken.None);
+        var target = SessionObservationKit.TargetOf(engine, session);
         var scope = new AttemptScope
         {
             Session = session,
+            Target = target,
             Agents = new Dictionary<string, ResolvedAgent>(),
             Cache = null,
             CacheEnabled = false,
@@ -36,7 +38,7 @@ public sealed class AgentObservationTests
             EnginePlatform = engine.Platform,
             EngineCapabilities = engine.Capabilities,
         };
-        var feed = new ObservationFeed(session, TimeProvider.System)
+        var feed = new ObservationFeed(target, TimeProvider.System)
         {
             Scope = scope,
             Options = new ObservationFeedOptions(4_096, 10_000, 0, 0, 0, PixelsAllowed: pixelsAllowed),

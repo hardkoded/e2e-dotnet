@@ -701,6 +701,21 @@ public sealed class E2ESession : IAsyncDisposable
                 )
             );
 
+            // The screens the attempt's target session takes, which the agent's looks are, go to the same recorder.
+            scope.Target.Screens.Route(screen =>
+                scope.Steps.RecordScreen(() =>
+                    StepScreens.TraceScreen(
+                        screen,
+                        new TraceScreenOptions(
+                            scope.Redactor,
+                            runLimits.MaxObservationBytes,
+                            scope.AppOrigin,
+                            scope.BaseUrl
+                        )
+                    )
+                )
+            );
+
             // What the app did on its own while the engine launched waits here, and goes under the step it happened in.
             appLog.Route((appEvent, at) => scope.Steps.RecordAppEvent(appEvent, at));
 

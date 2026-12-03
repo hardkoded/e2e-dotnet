@@ -19,6 +19,7 @@ public sealed class ObservationFeedTextTests
         new()
         {
             Session = null!,
+            Target = null!,
             Agents = new Dictionary<string, ResolvedAgent>(),
             Cache = null,
             CacheEnabled = false,
@@ -35,7 +36,7 @@ public sealed class ObservationFeedTextTests
         {
             Route = "/",
             Roots = [new SemanticNode(new NodeRef("n1", ""), Role: "button", Name: "Pay with " + Value)],
-        };
+        }.ToSession();
 
         Assert.Contains(Value, feed.Text(look), StringComparison.Ordinal);
 
@@ -54,16 +55,18 @@ public sealed class ObservationFeedTextTests
         var feed = new ObservationFeed(null!, TimeProvider.System) { Scope = scope };
 
         feed.NoteShown(
-            new Observation
-            {
-                Route = "/",
-                Roots =
-                [
-                    new SemanticNode(new NodeRef("n1", ""), Role: "button", Name: "Pay with " + Value),
-                    new SemanticNode(new NodeRef("n2", ""), Role: "textbox", Name: "typed-by-the-model"),
-                    new SemanticNode(new NodeRef("n3", ""), Role: "text", Text: "Ready", Value: "echo"),
-                ],
-            }
+            (
+                new Observation
+                {
+                    Route = "/",
+                    Roots =
+                    [
+                        new SemanticNode(new NodeRef("n1", ""), Role: "button", Name: "Pay with " + Value),
+                        new SemanticNode(new NodeRef("n2", ""), Role: "textbox", Name: "typed-by-the-model"),
+                        new SemanticNode(new NodeRef("n3", ""), Role: "text", Text: "Ready", Value: "echo"),
+                    ],
+                }
+            ).ToSession()
         );
 
         Assert.Equal(["Pay with <secret:CARD>"], feed.ShownText());
@@ -79,7 +82,7 @@ public sealed class ObservationFeedTextTests
             Route = "/pay?card=" + Value,
             Location = "https://shop.test/pay?card=" + Value,
             Roots = [new SemanticNode(new NodeRef("n1", ""), Role: "button", Name: "Pay with " + Value)],
-        };
+        }.ToSession();
         _ = feed.View(feed.PreparedOf(look), scope, new ExecutorObserveOptions { Tree = true });
 
         scope.Register("CARD", Value);
@@ -103,7 +106,7 @@ public sealed class ObservationFeedTextTests
             Location = "https://shop.test/pay?card=" + Value,
             Roots = [],
             TreeUnavailable = true,
-        };
+        }.ToSession();
 
         Assert.Equal("/pay?card=%3Csecret:CARD%3E", feed.View(feed.PreparedOf(look), scope).Path);
     }
@@ -116,7 +119,7 @@ public sealed class ObservationFeedTextTests
         {
             Route = "/",
             Roots = [new SemanticNode(new NodeRef("n1", ""), Role: "button", Name: "Pay")],
-        };
+        }.ToSession();
 
         Assert.Same(feed.Text(look), feed.Text(look));
     }
