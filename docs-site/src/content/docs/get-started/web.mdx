@@ -57,7 +57,58 @@ Copy the file to the output folder:
 </ItemGroup>
 ```
 
-For a Next.js app, see [Next.js](/frameworks/nextjs/). Start your app at that address before the run. `App.OpenAsync("/path")` opens a path on `app.url`. `App.BaseUrl` is that URL with the run's port and no trailing slash, so `$"{App.BaseUrl}/api/users"` joins with one slash.
+For a Next.js app, see [Next.js](/frameworks/nextjs/). Start your app at that address before the run, or let e2e start it (below). `App.OpenAsync("/path")` opens a path on `app.url`. `App.BaseUrl` is that URL with the run's port and no trailing slash, so `$"{App.BaseUrl}/api/users"` joins with one slash.
+
+### Let the runner start it
+
+Add `app.command` and e2e starts your dev server, waits until `app.url` responds, and shuts it down when the run ends (even on failures or Ctrl+C):
+
+```json
+{
+  "targets": [{
+    "name": "web",
+    "platform": "web",
+    "app": {
+      "url": "http://localhost:3000",
+      "command": {
+        "executable": "npm",
+        "args": ["run", "dev"],
+        "reuseExisting": true,
+        "log": ".e2e/logs/app.log"
+      }
+    }
+  }]
+}
+```
+
+| Option | Purpose |
+| --- | --- |
+| `reuseExisting: true` | Reuse a server on a fixed port, such as one started by an [MCP session](/reference/mcp/). In CI, e2e ignores this option and fails if the readiness URL already answers. For multiple checkouts, [let the runner pick the port](#let-the-runner-pick-the-port). |
+| `log` | Save stdout and stderr to a project-relative file. On a startup timeout or unexpected exit, e2e quotes recent output with limited redaction. The saved file is unredacted. |
+| `env` | Pass variables to the app, or return them from a function that reads your [services](/docs/services/). |
+| `inheritEnv` | e2e doesn't pass the full host environment. Copy set variables by name or prefix: `["DATABASE_URL", "STRIPE_*"]`. `env` wins. |
+| `startupTimeout` | Increase how long e2e waits for a slow app to respond. |
+| `app.readyUrl` | Set beside `command` to probe a health endpoint instead of `app.url`. |
+
+See the [Config reference](/reference/config/) for execution rules, the default environment and timeouts, and what log excerpts include and redact. To start a database, an API mock, or another dependency before the app, add it as a [service](/docs/services/).
+
+### Let the runner pick the port
+
+Use port `0` to run multiple checkouts without port conflicts. e2e picks an open port and substitutes `{port}` in `args` and `env`:
+
+```json
+"app": {
+  "url": "http://127.0.0.1:0",
+  "command": { "executable": "pnpm", "args": ["dev", "--port", "{port}"], "env": { "PORT": "{port}" } }
+}
+```
+
+- Write `127.0.0.1` or `[::1]`, the address the command binds. `localhost:0` is rejected.
+- Tests read the URL with the real port from `App.BaseUrl`.
+- Cache entries stay valid when the port changes.
+- `reuseExisting` doesn't work with port `0`.
+- A Next.js dev server needs an `allowedDevOrigins` entry for the host. See [Next.js](/frameworks/nextjs/#the-page-renders-but-never-hydrates).
+
 
 ## 3. Write a test
 
