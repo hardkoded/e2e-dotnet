@@ -10,19 +10,18 @@ namespace E2E.NUnit.Tests.Services;
 
 /// <summary>
 /// The <c>it</c> of <c>describe('e2e mcp')</c> in <c>services.test.ts</c> that runs a test through <c>open_session {test}</c>; the other <c>it</c>s
-/// are <c>E2E.Cli.Tests.Services.E2eMcpTests</c> (xunit, which cannot run an NUnit test). The test is <c>Partial_</c>: it checks the services
-/// the host starts once, hands to the test, and stops at <c>CloseAllAsync</c>, but not the app command lines (<c>env</c>, <c>app start</c>,
-/// <c>app stop</c>): the test's fixture reads its own app from its own config, so the host does not start the target's app for it (follow-up #2648).
+/// are <c>E2E.Cli.Tests.Services.E2eMcpTests</c> (xunit, which cannot run an NUnit test).
 /// </summary>
 public sealed class E2eMcpTests
 {
     [Test]
     [NonParallelizable]
-    public async Task Partial_Hands_the_services_to_an_env_function_and_to_a_test_that_open_session_runs()
+    public async Task Hands_the_services_to_an_env_function_and_to_a_test_that_open_session_runs()
     {
         var dir = Directory.CreateTempSubdirectory("e2e-services-test-").FullName;
-        ServicesFixture.Log = Path.Combine(dir, "events.log");
-        using var sessions = Host(dir);
+        var log = Path.Combine(dir, "events.log");
+        var port = FreePort();
+        using var sessions = Host(dir, port, log);
         try
         {
             var opened = await sessions.OpenAsync(
@@ -37,9 +36,19 @@ public sealed class E2eMcpTests
             await sessions.CloseAllAsync("done");
 
             Assert.That(
-                File.ReadAllLines(ServicesFixture.Log),
+                File.ReadAllLines(log),
                 Is.EqualTo(
-                    new[] { "start alpha", "start beta", "alpha record from the test", "stop beta", "stop alpha" }
+                    new[]
+                    {
+                        "start alpha",
+                        "start beta",
+                        "env",
+                        $"app start {port} http://alpha.test",
+                        "alpha record from the test",
+                        "app stop",
+                        "stop beta",
+                        "stop alpha",
+                    }
                 )
             );
         }
@@ -50,20 +59,54 @@ public sealed class E2eMcpTests
         }
     }
 
-    private static SessionHost Host(string dir)
+    private static int FreePort()
     {
+        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        try
+        {
+            return ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        }
+        finally
+        {
+            listener.Stop();
+        }
+    }
+
+    private static SessionHost Host(string dir, int port, string log)
+    {
+        ServicesFixture.Log = log;
+        var executable = Path.Combine(
+            AppContext.BaseDirectory,
+            "E2E.Tests.App" + (OperatingSystem.IsWindows() ? ".exe" : "")
+        );
         var config = E2EConfig
             .Parse(
-                """{ "testAssembly": """
-                    + JsonSerializer.Serialize(typeof(E2eMcpTests).Assembly.Location)
-                    + """, "targets": [{ "name": "web", "platform": "web", "app": { "url": """
-                    + JsonSerializer.Serialize(E2E.Playground.Testbed.Url)
-                    + """ } }] }""",
+                $$"""
+                { "testAssembly": {{JsonSerializer.Serialize(typeof(E2eMcpTests).Assembly.Location)}},
+                  "targets": [{ "name": "kiosk", "platform": "web", "app": { "url": "http://127.0.0.1:{{port}}",
+                    "command": { "executable": {{JsonSerializer.Serialize(executable)}},
+                      "args": {{JsonSerializer.Serialize(
+                    new[] { "serve-events", port.ToString(System.Globalization.CultureInfo.InvariantCulture), log }
+                )}},
+                      "shutdownTimeout": 2000, "inheritEnv": ["DOTNET_ROOT"] } } }] }
+                """,
                 dir,
                 _ => null
             )
             .WithService("alpha", ServicesFixture.Logged("alpha"))
-            .WithService("beta", ServicesFixture.Logged("beta"));
+            .WithService("beta", ServicesFixture.Logged("beta"))
+            .WithCommandEnv("kiosk", (services, _) =>
+            {
+                File.AppendAllText(log, "env\n");
+                return Task.FromResult<IReadOnlyDictionary<string, string?>>(
+                    new Dictionary<string, string?>
+                    {
+                        ["PORT"] = port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        ["ALPHA_URL"] = services.Get<Tuple<string, Func<string, Task<string>>>>("alpha").Item1,
+                    }
+                );
+            });
         return new SessionHost(
             new SessionHostOptions
             {
@@ -89,31 +132,30 @@ public sealed class ServicesFixture : E2ETest
 
     protected override E2EConfig Config => FixtureConfig;
 
-    protected override string? BaseUrl => E2E.Playground.Testbed.Url;
-
     // A BCL type: the test assembly loads in a context of its own, so a type declared here is not the host's.
     internal static Service Logged(string name) => Define.DefineService(_ => Run(name));
 
-    private static async IAsyncEnumerable<Func<string, Task<string>>> Run(string name)
+    private static async IAsyncEnumerable<Tuple<string, Func<string, Task<string>>>> Run(string name)
     {
         File.AppendAllText(Log, "start " + name + "\n");
         await Task.Yield();
-        yield return what =>
+        yield return Tuple.Create<string, Func<string, Task<string>>>("http://" + name + ".test", what =>
         {
             File.AppendAllText(Log, name + " record " + what + "\n");
-            return Task.FromResult("http://" + name + ".test");
-        };
+            return Task.FromResult(13.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        });
         File.AppendAllText(Log, "stop " + name + "\n");
     }
 
     [Test]
     public async Task Reads_a_service()
     {
-        var alpha = Context.Services.Get<Func<string, Task<string>>>("alpha");
-        var url = await alpha("from the test");
-        if (url != "http://alpha.test")
+        var alpha = Context.Services.Get<Tuple<string, Func<string, Task<string>>>>("alpha");
+        if (alpha.Item1 != "http://alpha.test")
         {
-            throw new InvalidOperationException("alpha.url is " + url);
+            throw new InvalidOperationException("alpha.url is " + alpha.Item1);
         }
+
+        await alpha.Item2("from the test");
     }
 }

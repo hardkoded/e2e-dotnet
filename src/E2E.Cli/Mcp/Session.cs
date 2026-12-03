@@ -492,11 +492,14 @@ internal sealed class SessionHost : IDisposable
                 var (tests, runner) = loadedTests;
                 testName = SessionTests.SelectOne(runner, tests, testName, assembly);
 
-                // The host holds the config's services for the test, as for any session: the test's fixture takes them instead of starting its own.
-                (_, testHold) = await RunApps.AcquireServicesAsync(config, null, abort.Token).ConfigureAwait(false);
+                // The host holds the config's services and the target's app command for the test, as for any session: the test's fixture
+                // takes them instead of starting its own.
+                (var hostTarget, testHold) = await RunApps
+                    .AcquireAsync(config, target, null, abort.Token)
+                    .ConfigureAwait(false);
                 apps = testHold;
                 var started = Stopwatch.StartNew();
-                ran = await runner.RunAsync(tests, testName, abort.Token, config).ConfigureAwait(false)
+                ran = await runner.RunAsync(tests, testName, abort.Token, config, hostTarget).ConfigureAwait(false)
                     ?? throw new ConfigurationException(
                         "NO_TESTS",
                         "no test named \""

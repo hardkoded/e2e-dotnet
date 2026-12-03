@@ -110,7 +110,8 @@ public sealed class SessionTestsTests
             Assembly tests,
             string name,
             CancellationToken cancellationToken,
-            E2EConfig? host = null
+            E2EConfig? host = null,
+            TargetConfig? hostTarget = null
         ) => throw new NotSupportedException();
     }
 }
