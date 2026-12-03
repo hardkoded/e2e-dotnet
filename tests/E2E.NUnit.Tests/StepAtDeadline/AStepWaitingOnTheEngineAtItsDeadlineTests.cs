@@ -15,7 +15,7 @@ namespace E2E.NUnit.Tests.StepAtDeadline;
 public sealed class AStepWaitingOnTheEngineAtItsDeadlineTests
 {
     [Test]
-    public async Task Times_out_a_test_an_e2e_mcp_session_runs()
+    public async Task Partial_Times_out_a_test_an_e2e_mcp_session_runs()
     {
         var dir = Directory.CreateTempSubdirectory("e2e-step-at-deadline-").FullName;
         List<TimeSpan> budgets = [];
