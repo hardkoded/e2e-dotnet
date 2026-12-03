@@ -11,7 +11,8 @@ using E2E.Cli;
 /// the services and <c>e2e mcp</c> imports it; the port's config file cannot hold a service, so this runs the CLI's own <c>e2e mcp</c> server
 /// (<c>McpCommand</c>, stdio, stdin, SIGTERM and all) over a code config that declares the same ones: <c>logged</c> is upstream's <c>CONFIG</c>
 /// (<c>alpha</c> and <c>beta</c> from <c>SERVICES</c>), <c>slow</c> is the config of the test where <c>beta</c> never finishes starting and
-/// <c>alpha</c> takes 3 seconds to stop. Every event goes to <c>events.log</c> in <paramref name="dir"/>.
+/// <c>alpha</c> takes 3 seconds to stop, <c>held</c> and <c>held-unready</c> are upstream's <c>heldAppProject</c> (the app holds its stop until
+/// <c>release-stop</c> appears, a second target <c>independent</c> shares no app; <c>held-unready</c> adds a <c>readyUrl</c> that never answers). Every event goes to <c>events.log</c> in <paramref name="dir"/>.
 /// </summary>
 internal static class McpServicesHost
 {
@@ -22,13 +23,19 @@ internal static class McpServicesHost
         void Log(string line) => File.AppendAllText(events, line + "\n");
 
         var slow = mode == "slow";
+        var held = mode is "held" or "held-unready";
+        var ready = mode != "held-unready";
         var executable = Path.Combine(
             AppContext.BaseDirectory,
             "E2E.Tests.App" + (OperatingSystem.IsWindows() ? ".exe" : "")
         );
         return await McpCommand
             .RunAsync(
-                new McpCommandOptions { LoadConfig = _ => Task.FromResult(Build(dir, port, slow, executable, Log)) },
+                new McpCommandOptions
+                {
+                    LoadConfig = _ => Task.FromResult(Build(dir, port, slow, held, ready, executable, Log)),
+                    MaxSessions = 2, // upstream spawns `e2e mcp --max-sessions 2`
+                },
                 CancellationToken.None
             )
             .ConfigureAwait(false);
@@ -37,23 +44,45 @@ internal static class McpServicesHost
     private sealed record Alpha(string Url);
 
     /// <summary>A fresh config for each load, as a config file loads: its env function is its own, so every session calls it once.</summary>
-    private static E2EConfig Build(string dir, int port, bool slow, string executable, Action<string> log)
+    private static E2EConfig Build(
+        string dir,
+        int port,
+        bool slow,
+        bool held,
+        bool ready,
+        string executable,
+        Action<string> log
+    )
     {
         var config = E2EConfig.Parse(
             $$"""
-            { "targets": [{ "name": "kiosk", "platform": "web", "app": { "url": "http://127.0.0.1:{{port}}",
+            { "targets": [{ "name": "{{(
+                held ? "fake" : "kiosk"
+            )}}", "platform": "web", "app": { "url": "http://127.0.0.1:{{port}}",{{(
+                ready ? "" : " \"readyUrl\": \"http://127.0.0.1:1/\","
+            )}}
               "command": { "executable": {{JsonSerializer.Serialize(executable)}},
-                "args": ["serve-events", "{{port}}", {{JsonSerializer.Serialize(Path.Combine(dir, "events.log"))}}],
-                "shutdownTimeout": 2000, "inheritEnv": ["DOTNET_ROOT"] } } }] }
+                "args": ["{{(held ? "serve-events-hold" : "serve-events")}}", "{{port}}", {{JsonSerializer.Serialize(
+                Path.Combine(dir, "events.log")
+            )}}],
+                {{(
+                held ? "\"startupTimeout\": 60000, \"shutdownTimeout\": 15000" : "\"shutdownTimeout\": 2000"
+            )}}, "inheritEnv": ["DOTNET_ROOT"] } } }] }
             """,
             dir,
             _ => null
         );
+        var name = held ? "fake" : "kiosk";
+        config = config.WithTarget(name, new E2E.Cli.Tests.Helpers.FakeEngine());
+        if (held)
+        {
+            config = config.WithTarget("independent", new E2E.Cli.Tests.Helpers.FakeEngine());
+        }
+
         return config
-            .WithTarget("kiosk", new E2E.Cli.Tests.Helpers.FakeEngine())
             .WithService("alpha", slow ? Slow(log) : Logged("alpha", log))
             .WithService("beta", slow ? Never(log) : Logged("beta", log))
-            .WithCommandEnv("kiosk", (services, _) =>
+            .WithCommandEnv(name, (services, _) =>
             {
                 log("env");
                 return Task.FromResult<IReadOnlyDictionary<string, string?>>(
