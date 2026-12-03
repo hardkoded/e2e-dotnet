@@ -25,6 +25,15 @@ internal interface ISessionContext
 
     /// <summary>Called once <c>type_secret</c> filled a secret, so the session's videos say they may show one (upstream's pixel taint, which the port has not).</summary>
     void SecretFilled() { }
+
+    /// <summary>
+    /// Keeps pixels a project tool saw as a screenshot of the session and returns its id (upstream's <c>attachScreenshot</c> of the session's
+    /// context). A host that keeps none refuses with <c>POLICY_DENIED</c>.
+    /// </summary>
+    Task<string> AttachScreenshotAsync(ExecutorPixels pixels, string label, CancellationToken token) =>
+        Task.FromException<string>(
+            new AgentException("POLICY_DENIED", "this tool host cannot attach screenshots", blocked: true)
+        );
 }
 
 /// <summary>
@@ -886,18 +895,32 @@ internal sealed class SessionCatalog
                         args.ValueKind == JsonValueKind.Object
                             ? JsonNode.Parse(args.GetRawText())!.AsObject()
                             : throw new ConfigurationException("INVALID_ARGUMENT", "a project tool takes an object"),
-                        // The tool looks at the screen as the session's own observe does: the whole screen, as text.
+                        // The tool looks at the screen as the session's own observe does: the whole screen, as text, with the
+                        // tree and the pixels it asks for.
                         new AgentToolContext(
-                            async (_, observeToken) =>
-                                new ExecutorObservation(
-                                    (string)
-                                        (
-                                            await Observe(context, screen)
-                                                .Execute!(JsonSerializer.SerializeToElement(new { }), observeToken)
-                                                .ConfigureAwait(false)
-                                        )!
-                                ),
-                            tool.Mutates
+                            async (options, observeToken) =>
+                            {
+                                var text = (string)
+                                    (
+                                        await Observe(context, screen)
+                                            .Execute!(JsonSerializer.SerializeToElement(new { }), observeToken)
+                                            .ConfigureAwait(false)
+                                    )!;
+                                return options is { Tree: true } or { Pixels: true }
+                                    ? (
+                                        await context
+                                            .Session.Agent.ObserveForToolAsync(options, observeToken)
+                                            .ConfigureAwait(false)
+                                    ) with
+                                    {
+                                        Text = text,
+                                    }
+                                    : new ExecutorObservation(text);
+                            },
+                            tool.Mutates,
+                            (target, options, readToken) =>
+                                context.Session.Agent.ReadNodeAsync(target, options, readToken),
+                            context.AttachScreenshotAsync
                         ),
                         token
                     )

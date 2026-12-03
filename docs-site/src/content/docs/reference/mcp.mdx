@@ -155,7 +155,7 @@ When the engine records video, `start_recording {name?}` and `stop_recording` sa
 
 #### Project tools
 
-Project tools (`agents.<name>.tools` in the config, or `E2EConfig.WithTools` in code) are listed and run with `call` beside the built-in ones, on the platforms they declare. Over MCP a tool's `ObserveAsync` answers the whole screen as text, while `ReadAsync` and `AttachScreenshotAsync` are refused with `POLICY_DENIED`.
+Project tools (`agents.<name>.tools` in the config, or `E2EConfig.WithTools` in code) are listed and run with `call` beside the built-in ones, on the platforms they declare. Over MCP a tool's `ObserveAsync` answers the whole screen as text (with the tree and pixels it asks for), `ReadAsync` reads computed styles of a listed node in a read-only tool, and `AttachScreenshotAsync` saves the PNG under `<output>/results/mcp/<session>/` and returns `<session>:artifact:<n>`.
 
 ## Setup
 
