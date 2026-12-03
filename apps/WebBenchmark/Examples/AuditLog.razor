@@ -1,0 +1,98 @@
+@using System.Globalization
+@* Upstream's app/src/Examples/AuditLog.tsx (ours upstream, not copied from the e2e-inc monorepo, like Control Inventory).
+   A paginated audit log of 47 numbered events, newest first, ten per page. The event numbers are consecutive and the footer names each page's
+   range, so a page's rows can be checked against its own footer, and the end of one page against the start of the next. *@
+<div style="@Container">
+    <table style="@Table" aria-label="Audit log">
+        <thead>
+            <tr>
+                <th style="@Th" scope="col">Event</th>
+                <th style="@Th" scope="col">Time (UTC)</th>
+                <th style="@Th" scope="col">Actor</th>
+                <th style="@Th" scope="col">Action</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var entry in PageSlice(_page))
+            {
+                <tr @key="entry.Number" data-testid="@($"event-{entry.Number}")">
+                    <td style="@Td">#@entry.Number</td>
+                    <td style="@Td">@entry.At</td>
+                    <td style="@Td">@entry.Actor</td>
+                    <td style="@Td">@entry.Action</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    <nav aria-label="Pagination" style="@Pager">
+        <button type="button" style="@PageButton" disabled="@(_page == 1)" @onclick="() => _page--">Previous</button>
+        <span data-testid="page-range" style="@Range">Showing @First-@Last of @Events.Length · page @_page of @Pages</span>
+        <button type="button" style="@PageButton" disabled="@(_page == Pages)" @onclick="() => _page++">Next</button>
+    </nav>
+</div>
+
+@code {
+    private const int PageSize = 10;
+
+    private static readonly string[] Actors = ["ana@acme.test", "bo@acme.test", "chen@acme.test", "dev@acme.test"];
+
+    private static readonly string[] Actions =
+    [
+        "Signed in",
+        "Changed a member's role",
+        "Rotated an API key",
+        "Exported billing data",
+        "Updated the SSO settings",
+        "Invited a member",
+        "Removed a member",
+    ];
+
+    /// <summary>The 47 events, newest first; every field is a pure function of the event number.</summary>
+    private static readonly AuditEvent[] Events = Enumerable
+        .Range(0, 47)
+        .Select(index =>
+        {
+            var number = 47 - index;
+            var minutes = number * 37;
+            var day = 1 + minutes / (24 * 60);
+            var hour = minutes % (24 * 60) / 60;
+            var minute = minutes % 60;
+            return new AuditEvent(
+                number,
+                Actors[number % Actors.Length],
+                Actions[number % Actions.Length],
+                string.Create(CultureInfo.InvariantCulture, $"2026-11-{day:00} {hour:00}:{minute:00}")
+            );
+        })
+        .ToArray();
+
+    private static readonly int Pages = (int)Math.Ceiling(Events.Length / (double)PageSize);
+
+    private const string Container = "display: flex; flex-direction: column; gap: 12px; padding: 24px 0;";
+    private const string Table = "width: 100%; border-collapse: collapse; font-size: 13px;";
+    private const string Th = "text-align: left; padding: 8px 6px; border-bottom: 2px solid #ddd; font-weight: 600; color: #444;";
+    private const string Td = "padding: 7px 6px; border-bottom: 1px solid #eee;";
+    private const string Pager = "display: flex; justify-content: space-between; align-items: center;";
+    private const string Range = "font-size: 13px; color: #555;";
+    private const string PageButton = "border: 1px solid #ccc; background-color: #fff; border-radius: 6px; padding: 6px 12px; font-size: 13px; cursor: pointer;";
+
+    private int _page = 1;
+
+    private int First => (_page - 1) * PageSize + 1;
+
+    private int Last => Math.Min(_page * PageSize, Events.Length);
+
+    /// <summary>
+    /// The slice of events one page shows.
+    /// PLANTED BUG (do not fix): page 2 starts one event too late and still ends where it should, so it lists nine events and event 37, the
+    /// 11th newest, is on no page. Its footer still reads "Showing 11-20 of 47". Every other page is right.
+    /// </summary>
+    private static AuditEvent[] PageSlice(int page)
+    {
+        var end = page * PageSize;
+        var start = page == 2 ? PageSize + 1 : end - PageSize;
+        return Events[start..Math.Min(end, Events.Length)];
+    }
+
+    private sealed record AuditEvent(int Number, string Actor, string Action, string At);
+}

@@ -1,0 +1,202 @@
+@using System.Text.Json
+@using Microsoft.JSInterop
+@inject IJSRuntime JS
+@* Upstream's app/src/Examples/ProfileSettings.tsx (ours, not copied from the e2e-inc monorepo, like Control Inventory).
+   Account settings with two saved fields, a display name and a time zone, kept in localStorage as the stand-in for a server. Saving shows a
+   toast and updates the header at once; the "Public profile" tab and a reload read what was stored. The time zone round-trips. The display
+   name does not.
+   PLANTED BUG (do not fix): the display name is written under the key `display_name` while every reader reads `displayName`, so the toast and
+   the header show the new name but the public profile and a reload keep the old one. The time zone is written under the key it is read from. *@
+<div style="@Container">
+    <div style="@Header">
+        <span style="@Avatar" aria-hidden="true">@(_headerName.Length > 0 ? _headerName[..1] : "")</span>
+        <span data-testid="header-name" style="@HeaderName">Signed in as @_headerName</span>
+    </div>
+
+    <div role="tablist" aria-label="Profile" style="@Tabs">
+        <button type="button" role="tab" aria-selected="@(_tab == "settings" ? "true" : "false")" style="@(_tab == "settings" ? TabActive : Tab)" @onclick='() => _tab = "settings"'>Settings</button>
+        <button type="button" role="tab" aria-selected="@(_tab == "public" ? "true" : "false")" style="@(_tab == "public" ? TabActive : Tab)" @onclick="OpenPublicProfileAsync">Public profile</button>
+    </div>
+
+    @if (_tab == "settings")
+    {
+        <div role="tabpanel" aria-label="Settings" style="@Panel">
+            <label style="@Label">
+                Display name
+                <input style="@Input" value="@_name" disabled="@(!_ready)" @oninput="e => _name = e.Value?.ToString() ?? string.Empty" />
+            </label>
+            <label style="@Label">
+                Time zone
+                <select style="@Input" disabled="@(!_ready)" @onchange="e => _zone = e.Value?.ToString() ?? DefaultZone">
+                    @foreach (var entry in Zones)
+                    {
+                        <option value="@entry" selected="@(entry == _zone)">@entry</option>
+                    }
+                </select>
+            </label>
+            <button type="button" style="@Primary" disabled="@(!_ready)" @onclick="SaveAsync">Save changes</button>
+            @if (_toast is not null)
+            {
+                <p role="status" data-testid="toast" style="@Toast">@_toast</p>
+            }
+        </div>
+    }
+    else
+    {
+        <div role="tabpanel" aria-label="Public profile" style="@Panel">
+            <dl style="@Card">
+                <dt style="@Term">Name</dt>
+                <dd data-testid="public-name" style="@Value">@(_stored.DisplayName ?? DefaultName)</dd>
+                <dt style="@Term">Local time zone</dt>
+                <dd data-testid="public-zone" style="@Value">@(_stored.TimeZone ?? DefaultZone)</dd>
+            </dl>
+        </div>
+    }
+</div>
+
+@code {
+    private const string Store = "web-benchmark.profile-settings";
+    private const string DefaultName = "Jordan Lee";
+    private const string DefaultZone = "Europe/Warsaw";
+
+    private static readonly string[] Zones = ["Europe/Warsaw", "America/New_York", "Asia/Tokyo"];
+
+    private sealed record Stored(string? DisplayName, string? TimeZone);
+
+    private const string Container = "display: flex; flex-direction: column; gap: 16px; padding: 24px 0;";
+    private const string Header = "display: flex; align-items: center; gap: 10px;";
+    private const string Avatar = "width: 32px; height: 32px; border-radius: 16px; background-color: #111; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700;";
+    private const string HeaderName = "font-size: 14px; color: #333;";
+    private const string Tabs = "display: flex; gap: 4px; border-bottom: 1px solid #e5e5e5;";
+    private const string Tab = "border: none; background: none; padding: 8px 12px; font-size: 14px; color: #666; cursor: pointer; border-bottom: 2px solid transparent;";
+    private const string TabActive = "border: none; background: none; padding: 8px 12px; font-size: 14px; color: #111; font-weight: 600; cursor: pointer; border-bottom: 2px solid #111;";
+    private const string Panel = "display: flex; flex-direction: column; gap: 12px;";
+    private const string Label = "display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #444;";
+    private const string Input = "border: 1px solid #ccc; border-radius: 8px; padding: 10px 12px; font-size: 15px;";
+    private const string Primary = "background-color: #111; color: #fff; border: none; border-radius: 8px; padding: 12px 16px; font-size: 15px; font-weight: 600; cursor: pointer;";
+    private const string Toast = "background-color: #111; color: #fff; border-radius: 8px; padding: 10px 14px; font-size: 14px; margin: 0; text-align: center;";
+    private const string Card = "margin: 0; border: 1px solid #e5e5e5; border-radius: 10px; padding: 16px; display: grid; grid-template-columns: 140px 1fr; row-gap: 8px;";
+    private const string Term = "font-size: 13px; color: #666;";
+    private const string Value = "margin: 0; font-size: 15px; font-weight: 600;";
+
+    private string _tab = "settings";
+    private string _headerName = DefaultName;
+    private string _name = DefaultName;
+    private string _zone = DefaultZone;
+    private Stored _stored = new(null, null);
+    private string? _toast;
+    private bool _ready;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        var initial = await ReadStoreAsync();
+        _stored = initial;
+        _headerName = initial.DisplayName ?? DefaultName;
+        _name = initial.DisplayName ?? DefaultName;
+        _zone = initial.TimeZone ?? DefaultZone;
+        _ready = true;
+        StateHasChanged();
+    }
+
+    private async Task SaveAsync()
+    {
+        var trimmed = _name.Trim();
+        if (trimmed == string.Empty)
+        {
+            _toast = "Display name cannot be empty";
+            return;
+        }
+
+        await WriteStoreAsync(new Dictionary<string, string> { ["display_name"] = trimmed, ["timeZone"] = _zone });
+        _stored = await ReadStoreAsync();
+        _headerName = trimmed;
+        _toast = "Profile saved";
+    }
+
+    private async Task OpenPublicProfileAsync()
+    {
+        _stored = await ReadStoreAsync();
+        _tab = "public";
+    }
+
+    /// <summary>What the store holds, or nothing when it is empty, unreadable, or blocked.</summary>
+    private async Task<Stored> ReadStoreAsync()
+    {
+        var raw = await ReadRawAsync();
+        if (raw is null)
+        {
+            return new(null, null);
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(raw);
+            var root = document.RootElement;
+            return new(StringOf(root, "displayName"), StringOf(root, "timeZone"));
+        }
+        catch (JsonException)
+        {
+            return new(null, null);
+        }
+    }
+
+    private static string? StringOf(JsonElement root, string name) =>
+        root.ValueKind == JsonValueKind.Object && root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+
+    private async Task<string?> ReadRawAsync()
+    {
+        try
+        {
+            return await JS.InvokeAsync<string?>("eval", $"(() => {{ try {{ return window.localStorage.getItem('{Store}'); }} catch {{ return null; }} }})()");
+        }
+        catch (JSException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Merges <paramref name="patch"/> into the store; a blocked store keeps nothing.</summary>
+    private async Task WriteStoreAsync(Dictionary<string, string> patch)
+    {
+        var merged = new Dictionary<string, JsonElement>();
+        var raw = await ReadRawAsync();
+        if (raw is not null)
+        {
+            try
+            {
+                merged = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(raw) ?? merged;
+            }
+            catch (JsonException)
+            {
+            }
+        }
+
+        var result = new Dictionary<string, object>();
+        foreach (var (key, value) in merged)
+        {
+            result[key] = value;
+        }
+
+        foreach (var (key, value) in patch)
+        {
+            result[key] = value;
+        }
+
+        var json = JsonSerializer.Serialize(JsonSerializer.Serialize(result));
+        try
+        {
+            await JS.InvokeVoidAsync("eval", $"(() => {{ try {{ window.localStorage.setItem('{Store}', {json}); }} catch {{ }} }})()");
+        }
+        catch (JSException)
+        {
+            // Storage blocked: nothing persists, which the page then shows truthfully.
+        }
+    }
+}
