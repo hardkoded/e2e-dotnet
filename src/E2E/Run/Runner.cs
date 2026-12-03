@@ -244,8 +244,8 @@ internal static class Runner
         // The run's static values are shared with the hosts a test launches for as long as the run lasts (upstream's registerStaticSecrets keeps them for
         // the worker's life; a .NET process runs other tests side by side, so the share is withdrawn when the run ends).
         var sharing = Secrecy.Share(config.AllSecrets.Select(secret => (secret.Name, secret.Value)));
-        var results = new List<E2E.Reports.ReportResult>();
-        Report? first = null;
+        var results = new List<ReportResult>();
+        Report1Document? first = null;
         var exitCodes = new List<int>();
         var errors = new List<Exception>();
         var prepared = new PreparedEngines();
@@ -268,7 +268,7 @@ internal static class Runner
         );
         var workers = new WorkerFixturePool(workerTarget);
         // Failures that belong to no test, in the order they happened: a launch failure or a failed teardown (upstream's runErrors, recorded by its runError).
-        var suiteRunErrors = new List<E2E.Reports.ReportError>();
+        var suiteRunErrors = new List<ReportError>();
         var suiteAttempts = new SuiteAttemptContext(
             new InMemorySuiteAttemptHost(workerTarget, workers, (phase, failure) =>
             {
@@ -277,21 +277,11 @@ internal static class Runner
                         ? $"e2e: worker fixture teardown failed: {Redactor.For(config.AllSecrets).Redact(failure.Message)}"
                         : $"e2e: {phase} failed: {Redactor.For(config.AllSecrets).Redact(failure.Message)}"
                 );
-                var serialized = ErrorSerializer.Serialize(
-                    failure,
-                    config.ProjectRoot,
-                    Redactor.For(config.AllSecrets).Redact
-                );
                 suiteRunErrors.Add(
-                    new E2E.Reports.ReportError
-                    {
-                        Category = Enum.Parse<E2E.Reports.ErrorCategory>(serialized.Category, ignoreCase: true),
-                        Code = serialized.Code,
-                        Message = serialized.Message,
-                        Retryable = serialized.Retryable,
-                        Phase = Enum.Parse<E2E.Reports.ErrorPhase>(phase, ignoreCase: true),
-                        Details = serialized.Details,
-                    }
+                    ReportError.Of(
+                        ErrorSerializer.Serialize(failure, config.ProjectRoot, Redactor.For(config.AllSecrets).Redact),
+                        phase
+                    )
                 );
                 exitCodes.Add(ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category));
             }) { InterruptSignal = interrupt.Token, Open = ct => new InMemoryFixture(config, options, options.Tests.File, prepared, SuiteHooks).OpenSuiteAttemptAsync(workerTarget, ct) },
@@ -318,26 +308,24 @@ internal static class Runner
                 {
                     // The limit stopped the run: the test is left out, not run (upstream's `failure-limit` skip).
                     results.Add(
-                        new E2E.Reports.ReportResult
+                        new ReportResult
                         {
                             Id = Guid.CreateVersion7().ToString(),
                             File = options.Tests.File,
                             TitlePath = [test.Title],
-                            Status = E2E.Reports.ResultStatus.Skipped,
-                            Skip = new E2E.Reports.SkipInfo
-                            {
-                                Cause = E2E.Reports.SkipCause.FailureLimit,
-                                Reason =
-                                    $"run stopped after {options.MaxFailures} failures (--max-failures {options.MaxFailures})",
-                            },
+                            Status = ResultStatus.Skipped,
+                            Skip = new ReportSkip(
+                                "failure-limit",
+                                $"run stopped after {options.MaxFailures} failures (--max-failures {options.MaxFailures})"
+                            ),
                         }
                     );
                     continue;
                 }
 
                 // A test that fails is run again while the config allows retries; the last attempt's error is the test's, and every attempt's cleanup failure is the run's.
-                Report? report = null;
-                var attempts = new List<E2E.Reports.ReportAttempt>();
+                Report1Document? report = null;
+                var attempts = new List<ReportAttempt>();
                 Exception? error = null;
                 Exception? hookSkip = null;
                 for (var attempt = 1; attempt <= (test.Retries ?? config.Retries) + 1; attempt++)
@@ -355,7 +343,7 @@ internal static class Runner
                         break;
                     }
 
-                    (report, error, cleanup) = await fixture
+                    (_, report, error, cleanup) = await fixture
                         .RunAsync(test, attempt, workers, workerTarget, cancellationToken)
                         .ConfigureAwait(false);
 
@@ -367,7 +355,7 @@ internal static class Runner
                         error is null
                         && report?.Run.Results.SelectMany(result => result.Attempts).LastOrDefault()
                             is {
-                                Status: not (E2E.Reports.AttemptStatus.Passed or E2E.Reports.AttemptStatus.Skipped),
+                                Status: not (Internal.AttemptStatus.Passed or Internal.AttemptStatus.Skipped),
                                 Error: { } sessionError
                             }
                     )
@@ -399,17 +387,13 @@ internal static class Runner
                 if (hookSkip is not null)
                 {
                     results.Add(
-                        new E2E.Reports.ReportResult
+                        new ReportResult
                         {
                             Id = Guid.CreateVersion7().ToString(),
                             File = options.Tests.File,
                             TitlePath = [test.Title],
-                            Status = E2E.Reports.ResultStatus.Skipped,
-                            Skip = new E2E.Reports.SkipInfo
-                            {
-                                Cause = E2E.Reports.SkipCause.HookFailed,
-                                Reason = Redactor.For(config.AllSecrets).Redact(hookSkip.Message),
-                            },
+                            Status = ResultStatus.Skipped,
+                            Skip = new ReportSkip("hook-failed", Redactor.For(config.AllSecrets).Redact(hookSkip.Message)),
                         }
                     );
                     exitCodes.Add(ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(hookSkip).Category));
@@ -432,28 +416,21 @@ internal static class Runner
 
                 if (report is { Run.Results: [var only] })
                 {
-                    report = report with
-                    {
-                        Run = report.Run with
+                    report = new Report1Document(
+                        report.Run with
                         {
                             Results =
                             [
                                 only with
                                 {
                                     Attempts = attempts,
-                                    Status = Enum.Parse<E2E.Reports.ResultStatus>(
-                                        Retry
-                                            .RetryVerdict([
-                                                .. attempts.Select(each => new RetryAttempt(
-                                                    Enum.Parse<E2E.Internal.AttemptStatus>(each.Status.ToString())
-                                                )),
-                                            ])
-                                            .ToString()
+                                    Status = Enum.Parse<ResultStatus>(
+                                        Retry.RetryVerdict([.. attempts.Select(each => new RetryAttempt(each.Status))]).ToString()
                                     ),
                                 },
                             ],
-                        },
-                    };
+                        }
+                    );
                 }
 
                 first ??= report;
@@ -509,34 +486,31 @@ internal static class Runner
                 ? RunStatus.Blocked
             : RunStatus.Failed;
         var exitCode = ErrorSerializer.CombineExitCodes(exitCodes);
-        var merged = first is null
-            ? new Report
-            {
-                Run = new E2E.Reports.ReportRun
+        var runStatus =
+            status == RunStatus.Blocked ? E2E.ReportRunStatus.Blocked
+            : status == RunStatus.Passed ? E2E.ReportRunStatus.Passed
+            : E2E.ReportRunStatus.Failed;
+        // The document of the whole run, built as the host's is from the results of the attempts (.NET-only: each attempt wrote its own).
+        var wire = ReportWire.Document(
+            BuildReport.Build(
+                new BuildReportOptions
                 {
+                    RunId = first?.Run.Id ?? Guid.CreateVersion7().ToString(),
+                    ProjectRoot = config.ProjectRoot,
+                    StartedAt = first?.Run.StartedAt ?? DateTimeOffset.UtcNow,
+                    Status = runStatus,
                     ExitCode = exitCode,
                     Results = results,
-                    Errors = [.. realms.RunErrors],
-                    Status =
-                        status == RunStatus.Blocked ? E2E.ReportRunStatus.Blocked
-                        : status == RunStatus.Passed ? E2E.ReportRunStatus.Passed
-                        : E2E.ReportRunStatus.Failed,
-                },
-            }
-            : first with
-            {
-                Run = first.Run with
-                {
-                    Results = results,
-                    ExitCode = exitCode,
-                    Errors = [.. first.Run.Errors, .. realms.RunErrors],
-                    Status =
-                        status == RunStatus.Passed ? E2E.ReportRunStatus.Passed
-                        : status == RunStatus.Blocked ? E2E.ReportRunStatus.Blocked
-                        : E2E.ReportRunStatus.Failed,
-                },
-            };
-        return new RunOutcome(exitCode, status, merged);
+                    ReportTargets = first?.Run.Targets ?? [],
+                    Limits = first?.Run.Limits,
+                    RunErrors = [.. first?.Run.Errors ?? [], .. realms.RunErrors],
+                    Ci = config.Ci,
+                }
+            ),
+            "results"
+        );
+        var merged = ReportSerializer.Read(wire);
+        return new RunOutcome(exitCode, status, merged) { Document = wire };
     }
 
     /// <summary>Runs <paramref name="restore"/> when disposed.</summary>
@@ -885,7 +859,7 @@ internal static class Runner
         }
 
         /// <summary>Runs the test as attempt <paramref name="attempt"/> and closes its session. What the body throws is the test's error; the session's close failures are the cleanup's.</summary>
-        public async Task<(Report? Report, Exception? Error, IReadOnlyList<Exception> Cleanup)> RunAsync(
+        public async Task<(Report? Report, Report1Document? Document, Exception? Error, IReadOnlyList<Exception> Cleanup)> RunAsync(
             InMemoryTest test,
             int attempt,
             WorkerFixturePool workers,
@@ -948,7 +922,7 @@ internal static class Runner
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 // A session that cannot start is the test's failure, with the exit code of its class, not an exception out of the run.
-                return (null, ex, []);
+                return (null, null, ex, []);
             }
 
             var session = current!;
@@ -1051,7 +1025,7 @@ internal static class Runner
                 cleanup = await session.CloseAsync().ConfigureAwait(false);
             }
 
-            return (session.Report(), error, cleanup);
+            return (session.Report(), session.AttemptDocument(), error, cleanup);
         }
     }
 

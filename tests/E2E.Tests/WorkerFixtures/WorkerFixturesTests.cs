@@ -9,11 +9,11 @@ using static E2E.Tests.FixturePool.FixturePoolSupport;
 
 namespace E2E.Tests.WorkerFixtures;
 
-/// <summary>Upstream: packages/e2e/tests/integration/worker-fixtures.test.ts, describe('worker fixtures'): worker-scoped fixtures and the suite hooks that receive them. Partial: the in-memory run's report is not a report document, so upstream's <c>assertValidReport</c> is not checked.</summary>
+/// <summary>Upstream: packages/e2e/tests/integration/worker-fixtures.test.ts, describe('worker fixtures'): worker-scoped fixtures and the suite hooks that receive them.</summary>
 public sealed class WorkerFixturesTests
 {
     [Fact]
-    public async Task Partial_Sets_a_worker_fixture_up_once_per_worker_shares_it_with_the_suite_hooks_and_tears_it_down_after_the_last_test()
+    public async Task Sets_a_worker_fixture_up_once_per_worker_shares_it_with_the_suite_hooks_and_tears_it_down_after_the_last_test()
     {
         var log = new Log();
         var starts = 0;
@@ -90,6 +90,7 @@ public sealed class WorkerFixturesTests
                     ],
                 }
             );
+            ReportSchema.AssertValidReport(outcome.Document!);
             Assert.Equal(E2E.Reports.ResultStatus.Passed, RunProject.ResultByTitle(outcome, "first").Status);
             Assert.Equal(E2E.Reports.ResultStatus.Failed, RunProject.ResultByTitle(outcome, "fails").Status);
             Assert.Equal(
@@ -156,7 +157,7 @@ public sealed class WorkerFixturesTests
         };
 
     [Fact]
-    public async Task Partial_Fails_a_suite_hook_that_left_an_engine_step_running_as_that_hook_and_charges_no_test_with_it()
+    public async Task Fails_a_suite_hook_that_left_an_engine_step_running_as_that_hook_and_charges_no_test_with_it()
     {
         var log = new Log();
         var (engine, fixtures) = WorkerEngine();
@@ -182,6 +183,7 @@ public sealed class WorkerFixturesTests
                         })],
                 }
             );
+            ReportSchema.AssertValidReport(outcome.Document!);
             var errors = outcome.Report.Run.Errors.Select(error => (error.Code, error.Phase, error.Message)).ToList();
             Assert.Equal(
                 [
@@ -205,7 +207,7 @@ public sealed class WorkerFixturesTests
     }
 
     [Fact]
-    public async Task Partial_Names_the_hook_or_the_fixture_that_left_an_engine_step_running_not_the_test_body()
+    public async Task Names_the_hook_or_the_fixture_that_left_an_engine_step_running_not_the_test_body()
     {
         var (engine, fixtures) = WorkerEngine();
         var armed = Fixture(
@@ -250,6 +252,7 @@ public sealed class WorkerFixturesTests
                     ],
                 }
             );
+            ReportSchema.AssertValidReport(outcome.Document!);
             (string? Code, string? Message) Failure(string title) =>
                 RunProject.ResultByTitle(outcome, title).Attempts[0].Error is { } error
                     ? (error.Code, error.Message)
@@ -276,7 +279,7 @@ public sealed class WorkerFixturesTests
     }
 
     [Fact]
-    public async Task Partial_Still_runs_afterAll_and_the_worker_teardown_when_the_attempt_they_run_in_cannot_open()
+    public async Task Still_runs_afterAll_and_the_worker_teardown_when_the_attempt_they_run_in_cannot_open()
     {
         var log = new Log();
         // The test's attempt opens; every attempt after it fails, the way a device that went away does.
@@ -341,6 +344,7 @@ public sealed class WorkerFixturesTests
                         }) { Scopes = [scope], WorkerFixtures = [keeper] }],
                 }
             );
+            ReportSchema.AssertValidReport(outcome.Document!);
             Assert.Equal(E2E.Reports.ResultStatus.Passed, RunProject.ResultByTitle(outcome, "one").Status);
             Assert.Equal(
                 [
@@ -371,7 +375,7 @@ public sealed class WorkerFixturesTests
     }
 
     [Fact]
-    public async Task Partial_Hands_suite_hooks_and_worker_fixtures_the_engines_fixtures_when_its_state_outlives_an_attempt()
+    public async Task Hands_suite_hooks_and_worker_fixtures_the_engines_fixtures_when_its_state_outlives_an_attempt()
     {
         var log = new Log();
         var (engine, fixtures) = WorkerEngine();
@@ -435,6 +439,7 @@ public sealed class WorkerFixturesTests
                     ],
                 }
             );
+            ReportSchema.AssertValidReport(outcome.Document!);
             Assert.Empty(outcome.Report.Run.Errors);
             foreach (var title in new[] { "one", "two" })
             {
@@ -479,7 +484,7 @@ public sealed class WorkerFixturesTests
     }
 
     [Fact]
-    public async Task Partial_Opens_no_attempt_for_afterAll_or_the_worker_teardown_after_an_interrupt()
+    public async Task Opens_no_attempt_for_afterAll_or_the_worker_teardown_after_an_interrupt()
     {
         var log = new Log();
         var (engine, fixtures) = WorkerEngine();
@@ -540,6 +545,7 @@ public sealed class WorkerFixturesTests
                         }) { Scopes = [scope], WorkerFixtures = [keeper] }],
                 }
             );
+            ReportSchema.AssertValidReport(outcome.Document!);
             Assert.Equal(E2E.Reports.ResultStatus.Failed, RunProject.ResultByTitle(outcome, "fails").Status);
             Assert.Equal(
                 [

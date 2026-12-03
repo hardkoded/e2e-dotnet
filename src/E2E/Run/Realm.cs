@@ -18,7 +18,7 @@ internal sealed class RealmManager(
     ISuiteAttemptHost? host = null,
     string file = "",
     Func<string, string>? redact = null,
-    List<E2E.Reports.ReportError>? runErrors = null
+    List<ReportError>? runErrors = null
 )
 {
     private readonly SuiteAttemptContext _suiteAttempts = new(
@@ -35,7 +35,7 @@ internal sealed class RealmManager(
     private readonly Dictionary<InMemoryScope, Exception> _failed = [];
 
     /// <summary>The suite hook failures of the run, which no test result carries (upstream's <c>runErrors</c>).</summary>
-    public List<E2E.Reports.ReportError> RunErrors { get; } = runErrors ?? [];
+    public List<ReportError> RunErrors { get; } = runErrors ?? [];
 
     /// <summary>Enters, outermost first, each of <paramref name="scopes"/> not entered yet and runs its <c>beforeAll</c> hooks (upstream's <c>enterScopes</c>). Returns the failure of the first hook that failed, or null.</summary>
     public async Task<Exception?> EnterScopesAsync(
@@ -70,7 +70,7 @@ internal sealed class RealmManager(
                         when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                     {
                         _failed[scope] = ex;
-                        RunErrors.Add(HookFailed(scope, E2E.Reports.ErrorPhase.BeforeAll, ex));
+                        RunErrors.Add(HookFailed(scope, "beforeAll", ex));
                         return ex;
                     }
                 }
@@ -110,7 +110,7 @@ internal sealed class RealmManager(
                     catch (Exception ex)
                     {
                         failures.Add(ex);
-                        RunErrors.Add(HookFailed(scope, E2E.Reports.ErrorPhase.AfterAll, ex));
+                        RunErrors.Add(HookFailed(scope, "afterAll", ex));
                     }
                 }
             }
@@ -124,15 +124,14 @@ internal sealed class RealmManager(
     }
 
     /// <summary>A suite hook failure as a run error (upstream's <c>hookFailed</c>); the run's file and target name the scope, as results do.</summary>
-    private E2E.Reports.ReportError HookFailed(InMemoryScope scope, E2E.Reports.ErrorPhase phase, Exception cause)
-    {
-        var name = phase == E2E.Reports.ErrorPhase.BeforeAll ? "beforeAll" : "afterAll";
-        return new E2E.Reports.ReportError
+    private ReportError HookFailed(InMemoryScope scope, string phase, Exception cause) =>
+        new(
+            "HOOK_FAILED",
+            (redact ?? (text => text))($"{phase} failed: {ErrorSerializer.Classify(cause).Message}"),
+            phase
+        )
         {
-            Category = E2E.Reports.ErrorCategory.Test,
-            Code = "HOOK_FAILED",
-            Message = (redact ?? (text => text))($"{name} failed: {ErrorSerializer.Classify(cause).Message}"),
-            Phase = phase,
+            Category = "test",
             ScopeId = scope.Title is { Length: > 0 } title ? title : "file",
             Scope = new E2E.Reports.HookScope
             {
@@ -141,7 +140,6 @@ internal sealed class RealmManager(
                 TitlePath = scope.Title is { Length: > 0 } path ? [path] : [],
             },
         };
-    }
 
     /// <summary>
     /// Runs one hook within its budget (upstream's <c>runHook</c>, <c>run/realm.ts</c>): one that overruns fails with <c>TEST_TIMEOUT</c> naming <paramref name="label"/>, and
