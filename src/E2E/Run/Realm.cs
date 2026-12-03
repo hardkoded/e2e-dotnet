@@ -187,6 +187,17 @@ internal sealed class RealmManager(
                     throw expired();
                 }
 
+                // A step cut by this very timeout (its failure at the deadline lost to it) ends the work too: the timeout came first, as upstream's
+                // timeOutIfDue rejects the race before the step's own failure surfaces, so the timeout is the hook's error.
+                if (work.IsFaulted || work.IsCanceled)
+                {
+                    if (timedOut.IsCancellationRequested)
+                    {
+                        _ = work.Exception;
+                        throw expired();
+                    }
+                }
+
                 await work.ConfigureAwait(false);
             },
             onTimeout
