@@ -60,7 +60,8 @@ public sealed class RealmManagerTests
         );
     }
 
-    private static InMemoryTest TestIn(params InMemoryScope[] scopes) => new("t", _ => Task.CompletedTask) { Scopes = scopes };
+    private static InMemoryTest TestIn(params InMemoryScope[] scopes) =>
+        new("t", _ => Task.CompletedTask) { Scopes = scopes };
 
     [Fact]
     public async Task Partial_Closes_a_scope_when_no_remaining_test_needs_it_innermost_first_and_keeps_same_titled_siblings_apart()
@@ -72,15 +73,26 @@ public sealed class RealmManagerTests
                 log.Add(entry);
                 return Task.CompletedTask;
             };
-        var file = new InMemoryScope([Hook("beforeAll", Log("beforeAll:file"))], [Hook("afterAll", Log("afterAll:file"))]);
+        var file = new InMemoryScope(
+            [Hook("beforeAll", Log("beforeAll:file"))],
+            [Hook("afterAll", Log("afterAll:file"))]
+        );
         var a = new InMemoryScope(
             [Hook("beforeAll", Log("beforeAll:A"))],
             [Hook("afterAll", Log("afterAll:A")), Hook("afterAll", Log("afterAll:A-late"))],
             "A"
         );
-        var inner = new InMemoryScope([Hook("beforeAll", Log("beforeAll:inner"))], [Hook("afterAll", Log("afterAll:inner"))], "inner");
+        var inner = new InMemoryScope(
+            [Hook("beforeAll", Log("beforeAll:inner"))],
+            [Hook("afterAll", Log("afterAll:inner"))],
+            "inner"
+        );
         // A second group titled "A" is a scope of its own.
-        var a2 = new InMemoryScope([Hook("beforeAll", Log("beforeAll:A2"))], [Hook("afterAll", Log("afterAll:A2"))], "A");
+        var a2 = new InMemoryScope(
+            [Hook("beforeAll", Log("beforeAll:A2"))],
+            [Hook("afterAll", Log("afterAll:A2"))],
+            "A"
+        );
         var a1 = TestIn(file, a, inner);
         var second = TestIn(file, a);
         var third = TestIn(file, a2);
@@ -126,9 +138,17 @@ public sealed class RealmManagerTests
         var broken = new InMemoryScope(
             [
                 Hook("beforeAll", () => throw new InvalidOperationException("suite setup exploded")),
-                Hook("beforeAll", () => { log.Add("beforeAll:never"); return Task.CompletedTask; }),
+                Hook("beforeAll", () =>
+                {
+                    log.Add("beforeAll:never");
+                    return Task.CompletedTask;
+                }),
             ],
-            [Hook("afterAll", () => { log.Add("afterAll:broken"); return Task.CompletedTask; })],
+            [Hook("afterAll", () =>
+                {
+                    log.Add("afterAll:broken");
+                    return Task.CompletedTask;
+                })],
             "broken"
         );
         var independent = new InMemoryScope([], [], "independent");
@@ -158,15 +178,16 @@ public sealed class RealmManagerTests
     {
         var log = new List<string>();
         var runErrors = new List<E2E.Reports.ReportError>();
-        var file = new InMemoryScope([], [Hook("afterAll", () => { log.Add("afterAll:file"); return Task.CompletedTask; })]);
-        var group = new InMemoryScope(
-            [],
-            [
-                Hook("afterAll", () => { log.Add("afterAll:group-first"); return Task.CompletedTask; }),
-                Hook("afterAll", () => throw new InvalidOperationException("teardown exploded")),
-            ],
-            "group"
-        );
+        var file = new InMemoryScope([], [Hook("afterAll", () =>
+                {
+                    log.Add("afterAll:file");
+                    return Task.CompletedTask;
+                })]);
+        var group = new InMemoryScope([], [Hook("afterAll", () =>
+                {
+                    log.Add("afterAll:group-first");
+                    return Task.CompletedTask;
+                }), Hook("afterAll", () => throw new InvalidOperationException("teardown exploded"))], "group");
         var realms = Realms(runErrors);
 
         await realms.EnterScopesAsync([file, group], CancellationToken.None);
