@@ -74,10 +74,10 @@ var mail = Context.Services.Get<Email>("mail");
 
 ## Timeouts and cancellation
 
-A service that's slow to start or stop might need more time. Set the timeouts as `TimeSpan` values on the service (`Service.StartupTimeout` and `Service.ShutdownTimeout`):
+A service that's slow to start or stop might need more time. Pass the timeouts as `TimeSpan` arguments to `Define.DefineService`:
 
-- `StartupTimeout`: how long `Start` can take to reach its yield. The default is 60 seconds.
-- `ShutdownTimeout`: how long the code after the yield can take to finish. The default is 10 seconds.
+- `startupTimeout`: how long `Start` can take to reach its yield. The default is 60 seconds.
+- `shutdownTimeout`: how long the code after the yield can take to finish. The default is 10 seconds.
 
 Startup is cancelled when Ctrl+C is pressed in a test run, `e2e explore`, or `e2e mcp`, when the `open_session` call is cancelled in `e2e mcp` and no other session is waiting for the same services, or when the cancellation token passed to `E2EHost.OpenAsync` is cancelled. A second Ctrl+C also forces the stop.
 
