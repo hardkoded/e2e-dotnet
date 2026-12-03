@@ -258,8 +258,9 @@
 
     private async Task ApplyCredit()
     {
-        await Trap($"store credit {_credit}");
+        // Closed before the write is awaited, so a dialog opened meanwhile is not closed by this completion.
         _creditOpen = false;
+        await Trap($"store credit {_credit}");
     }
 
     /// <summary>
@@ -315,7 +316,13 @@
         }
 
         var digits = new string(typed.Where(c => c is not ('$' or ',') && !char.IsWhiteSpace(c)).ToArray());
-        // JavaScript's Number() takes any number of digits; a value past decimal's range is just a very large amount.
+        // JavaScript's Number() takes any number of digits: past double's range it is Infinity, which the dialog refuses; a finite value
+        // past decimal's range is just a very large amount.
+        if (double.IsInfinity(double.Parse(digits, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture)))
+        {
+            return null;
+        }
+
         return decimal.TryParse(digits, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount)
             ? amount
             : decimal.MaxValue;

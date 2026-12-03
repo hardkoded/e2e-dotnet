@@ -193,6 +193,7 @@ else
     private bool _paid;
     private bool _listening;
     private bool _registered;
+    private bool _disposed;
 
     private bool Ready => Order.All(name => _valid[name]);
 
@@ -207,6 +208,11 @@ else
         }
 
         await JS.InvokeVoidAsync("eval", ListenScript);
+        if (_disposed)
+        {
+            return;
+        }
+
         _callback = DotNetObjectReference.Create(this);
         await JS.InvokeVoidAsync(
             "webBenchmarkCardFields.listen",
@@ -214,6 +220,14 @@ else
             _callback
         );
         _registered = true;
+        if (_disposed)
+        {
+            // Disposed while the registration was in flight: DisposeAsync found nothing to undo, so undo it here.
+            await JS.InvokeVoidAsync("webBenchmarkCardFields.unlisten");
+            _callback.Dispose();
+            return;
+        }
+
         // The frames get their document only now that the page listens.
         _listening = true;
         StateHasChanged();
@@ -235,6 +249,7 @@ else
 
     public async ValueTask DisposeAsync()
     {
+        _disposed = true;
         try
         {
             if (_registered)
