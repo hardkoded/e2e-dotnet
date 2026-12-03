@@ -17,14 +17,24 @@ internal static class OpeningRedaction
         }
         catch (Exception cause) when (cause is not OperationCanceledException)
         {
-            // Arbitrary engine causes can carry non-text secret data; only the sanitized record crosses out. The stack and the inner exception stay behind.
-            var safe = ErrorSerializer.Serialize(cause, null, OpenSession.Redact);
-            throw safe.Category switch
-            {
-                "configuration" => new ConfigurationException(safe.Code, safe.Message),
-                "infrastructure" => new EngineException(safe.Code, safe.Message, safe.Retryable),
-                _ => new E2EException(safe.Code, safe.Message) { Details = safe.Details },
-            };
+            throw Sanitize(cause);
         }
+    }
+
+    /// <summary>
+    /// The error as it may leave the host: classified, redacted of every secret the process knows, and stripped of its cause. Upstream's
+    /// <c>serializeError(classifyError(cause), { redact: processSecrets.redact })</c>, which <c>redactOpening</c> and the host's <c>close</c> both apply.
+    /// </summary>
+    /// <remarks>.NET-only: upstream returns a <c>SerializedError</c>, and a .NET host returns exceptions, so this builds the exception for it.</remarks>
+    internal static E2EException Sanitize(Exception cause)
+    {
+        // Arbitrary engine causes can carry non-text secret data; only the sanitized record crosses out. The stack and the inner exception stay behind.
+        var safe = ErrorSerializer.Serialize(cause, null, OpenSession.Redact);
+        return safe.Category switch
+        {
+            "configuration" => new ConfigurationException(safe.Code, safe.Message),
+            "infrastructure" => new EngineException(safe.Code, safe.Message, safe.Retryable),
+            _ => new E2EException(safe.Code, safe.Message) { Details = safe.Details },
+        };
     }
 }

@@ -471,11 +471,19 @@ public sealed class E2ESession : IAsyncDisposable
                 ex
             );
         }
-        catch
+        catch (Exception cause)
         {
             timeout.Dispose();
             WriteDebug(debug, options.DebugOutput);
-            throw;
+
+            // Whatever the engine threw outside its contract is an infrastructure ENGINE_FAILURE (upstream's lifecycle, translateEngineError).
+            var translated = ErrorSerializer.TranslateEngineError(cause);
+            if (ReferenceEquals(translated, cause))
+            {
+                throw;
+            }
+
+            throw translated;
         }
         finally
         {

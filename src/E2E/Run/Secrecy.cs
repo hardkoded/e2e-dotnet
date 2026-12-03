@@ -519,6 +519,9 @@ internal static class Secrecy
     {
         var resolved = await secret.ResolveAsync(cancellationToken).ConfigureAwait(false);
         Register(ledger, resolved.Name, resolved.Value);
+
+        // The process ledger learns it too, so an error that leaves before any session ledger covers it is redacted (upstream's learn).
+        OpenSession.Learned(resolved.Name, resolved.Value);
         return resolved.Value;
     }
 
