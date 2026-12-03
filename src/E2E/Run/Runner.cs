@@ -579,7 +579,9 @@ internal static class Runner
         var cleanup = new List<Exception>();
         var startedAt = DateTimeOffset.UtcNow;
         // Upstream's `interruptSignal` is `cancellationToken` and its `forceSignal` is `forceToken`; a forced interrupt is also an interrupt.
-        bool Interrupted() => cancellationToken.IsCancellationRequested || forceToken.IsCancellationRequested;
+        var abandoned = false;
+        bool Interrupted() =>
+            abandoned || cancellationToken.IsCancellationRequested || forceToken.IsCancellationRequested;
         try
         {
             var selection = await HostTestFilters
@@ -658,7 +660,11 @@ internal static class Runner
                 );
             }
         }
-        catch (OperationCanceledException) when (Interrupted()) { }
+        catch (OperationCanceledException) when (Interrupted())
+        {
+            // The interrupt cut the start or a test short: the run finishes interrupted, after its teardown.
+            abandoned = true;
+        }
         catch (E2EException error)
         {
             failure = error;
