@@ -1283,14 +1283,10 @@ internal sealed class SessionHost : IDisposable
             CancellationToken token
         )
         {
-            var directory =
-                ScreenshotsDir
-                ?? throw new AgentException(
-                    "POLICY_DENIED",
-                    "this tool host cannot attach screenshots",
-                    blocked: true
-                );
-            var name = Regex.Replace(label, "[^A-Za-z0-9_-]+", "-", RegexOptions.None, TimeSpan.FromSeconds(1)) + ".png";
+            var directory = ScreenshotsDir
+                ?? throw new AgentException("POLICY_DENIED", "this tool host cannot attach screenshots", blocked: true);
+            var name =
+                Regex.Replace(label, "[^A-Za-z0-9_-]+", "-", RegexOptions.None, TimeSpan.FromSeconds(1)) + ".png";
             var file = Path.Combine(directory, name);
             var temporary = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
             Directory.CreateDirectory(directory);
