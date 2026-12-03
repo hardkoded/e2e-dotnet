@@ -174,6 +174,9 @@ internal static class PollScopes
     /// <summary>The scope a poll started here belongs to, or null outside any phase (upstream's <c>currentPollScope</c>).</summary>
     public static PollScope? CurrentPollScope() => Owner.Value?.Scope;
 
+    /// <summary>The suite hook the current lineage was handed over to (.NET-only: upstream's hook slot is process-wide, and a fixture's teardown resumes in the context its setup captured).</summary>
+    internal static RunningSuiteHook? HandedOverSuiteHook() => Owner.Value?.SuiteHook;
+
     /// <summary>
     /// Whether this async flow is work that outlives the test it started in, such as a worker fixture set up by the first test that names it
     /// (upstream's <c>outlivesTest</c>).
@@ -236,6 +239,9 @@ internal sealed class PollOwner
 
     /// <summary>Set for work that outlives the test it started in, a worker fixture: what it opens is its own to end.</summary>
     public bool Outlives { get; init; }
+
+    /// <summary>The suite hook the lineage runs in since <see cref="PollLineage.HandOver"/>, which a teardown that resumes outside the hook's async flow reads.</summary>
+    public RunningSuiteHook? SuiteHook { get; set; }
 }
 
 /// <summary>One lineage of async work whose polls go to the scope current where it started, until <see cref="HandOver"/>. Upstream's <c>PollLineage</c>.</summary>
@@ -249,5 +255,9 @@ internal sealed class PollLineage(PollOwner owner)
     }
 
     /// <summary>Sends the lineage's polls from now on to the scope current at this call.</summary>
-    public void HandOver() => owner.Scope = PollScopes.CurrentPollScope();
+    public void HandOver()
+    {
+        owner.Scope = PollScopes.CurrentPollScope();
+        owner.SuiteHook = E2E.Internal.TestTimeout.CurrentSuiteHook();
+    }
 }

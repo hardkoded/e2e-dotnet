@@ -148,26 +148,67 @@ internal sealed class RealmManager(
     /// <paramref name="onTimeout"/> lets the caller cancel what it started. The hook owns the <c>expect.poll</c> calls it starts: one still running when it returns fails it
     /// with <c>STEP_NOT_AWAITED</c> and is cancelled, and one left by a hook that failed is cancelled beside that failure.
     /// </summary>
-    internal static async Task RunHookAsync(string label, Func<Task> run, TimeSpan timeout, Action? onTimeout = null)
-    {
-        ArgumentNullException.ThrowIfNull(run);
-        var polls = new PollScope($"the {label}");
-        var work = PollScopes.RunInPollScope(polls, () => Task.Run(run));
-        try
-        {
-            await Time.WithTimeout(
+    internal static Task RunHookAsync(string label, Func<Task> run, TimeSpan timeout, Action? onTimeout = null) =>
+        RunHookAsync(
+            label,
+            run,
+            (work, timedOut) =>
+                Time.WithTimeout(
                     Task.Run(async () =>
                     {
                         await work.ConfigureAwait(false);
                         return 0;
                     }),
                     timeout,
-                    () =>
-                    {
-                        onTimeout?.Invoke();
-                        return new TestException("TEST_TIMEOUT", $"{label} timed out");
-                    }
-                )
+                    timedOut
+                ),
+            onTimeout
+        );
+
+    /// <summary>
+    /// <see cref="RunHookAsync(string, Func{Task}, TimeSpan, Action?)"/> within a timeout <c>SetTimeout</c> can move (upstream's <c>runHook</c> with an
+    /// <c>AttemptTimeout</c>): the hook times out when <paramref name="timedOut"/> is cancelled.
+    /// </summary>
+    internal static Task RunHookAsync(
+        string label,
+        Func<Task> run,
+        CancellationToken timedOut,
+        Action? onTimeout = null
+    ) =>
+        RunHookAsync(
+            label,
+            run,
+            async (work, expired) =>
+            {
+                var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                await using var registration = timedOut.Register(() => cancelled.TrySetResult()).ConfigureAwait(false);
+                if (await Task.WhenAny(work, cancelled.Task).ConfigureAwait(false) != work)
+                {
+                    throw expired();
+                }
+
+                await work.ConfigureAwait(false);
+            },
+            onTimeout
+        );
+
+    private static async Task RunHookAsync(
+        string label,
+        Func<Task> run,
+        Func<Task, Func<Exception>, Task> race,
+        Action? onTimeout
+    )
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        var polls = new PollScope($"the {label}");
+        var work = PollScopes.RunInPollScope(polls, () => Task.Run(run));
+        try
+        {
+            await race(work, () =>
+                {
+                    onTimeout?.Invoke();
+                    return new TestException("TEST_TIMEOUT", $"{label} timed out");
+                })
                 .ConfigureAwait(false);
         }
         catch
