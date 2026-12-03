@@ -522,11 +522,13 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
                 try
                 {
                     result = await scope
-                        .Session.ReadStyleAsync(
-                            EngineHandleAdapter.Unkey(node),
+                        .Target.ReadStyleAsync(
+                            node.Ref,
                             properties,
-                            accounting.Operation(OperationContext.Agent, scope.ActionTimeout),
-                            token
+                            accounting.Operation(OperationContext.Agent, scope.ActionTimeout) with
+                            {
+                                Signal = token,
+                            }
                         )
                         .ConfigureAwait(false);
                 }
