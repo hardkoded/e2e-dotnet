@@ -370,6 +370,116 @@ public sealed class WorkerFixturesTests
         }
     }
 
+    [Fact]
+    public async Task Partial_Hands_suite_hooks_and_worker_fixtures_the_engines_fixtures_when_its_state_outlives_an_attempt()
+    {
+        var log = new Log();
+        var (engine, fixtures) = WorkerEngine();
+        var keeper = Fixture(
+            "keeper",
+            async (values, use) =>
+            {
+                log.Add($"setup:keeper:{await Poke(values["gadget"], "keeper-setup")}");
+                await use("kept");
+                log.Add($"teardown:keeper:{await Poke(values["gadget"], "keeper-teardown")}");
+            },
+            new FixtureOptions(Scope: FixtureScope.Worker, Uses: ["gadget"])
+        );
+        var scope = new InMemoryScope(
+            [
+                new SuiteHook
+                {
+                    Kind = "beforeAll",
+                    Names = ["gadget", "app", "screen", "keeper"],
+                    Fixtures = [keeper],
+                    Fn = async values =>
+                        log.Add(
+                            $"beforeAll:{await Poke(values["gadget"], "beforeAll")}:{values["keeper"]}:{(values["app"] is App ? "function" : "undefined")}:{(values["screen"] is Screen ? "function" : "undefined")}"
+                        ),
+                },
+            ],
+            [
+                new SuiteHook
+                {
+                    Kind = "afterAll",
+                    Names = ["gadget"],
+                    Fixtures = [keeper],
+                    Fn = async values => log.Add($"afterAll:{await Poke(values["gadget"], "afterAll")}"),
+                },
+            ],
+            "device suite"
+        );
+        InMemoryTest Case(string title, string[] names, Func<FixtureValues, Task<string>> line) =>
+            new(title, _ => Task.CompletedTask)
+            {
+                Fixtures = [keeper],
+                Names = names,
+                Scopes = [scope],
+                FixtureBody = async (_, values) => log.Add(await line(values)),
+            };
+        var project = RunProject.CreateProject();
+        try
+        {
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    Engine = engine,
+                    EngineFixtures = fixtures,
+                    Tests =
+                    [
+                        Case("one", ["gadget"], async f => $"body:{await Poke(f["gadget"], "one")}"),
+                        Case("two", ["gadget", "keeper"], async f =>
+                            $"body:{await Poke(f["gadget"], "two")}:{f["keeper"]}"
+                        ),
+                    ],
+                }
+            );
+            Assert.Empty(outcome.Report.Run.Errors);
+            foreach (var title in new[] { "one", "two" })
+            {
+                Assert.Equal(E2E.Reports.ResultStatus.Passed, RunProject.ResultByTitle(outcome, title).Status);
+            }
+
+            Assert.Equal(
+                [
+                    "setup:keeper:poked keeper-setup",
+                    "beforeAll:poked beforeAll:kept:function:function",
+                    "body:poked one",
+                    "body:poked two:kept",
+                    "afterAll:poked afterAll",
+                    "teardown:keeper:poked keeper-teardown",
+                ],
+                log.Lines
+            );
+            // Five attempts: the beforeAll pass, test one, test two, the afterAll pass, and the worker fixture's teardown (each hook pass and the teardown run in a short attempt of their own), before the engine is disposed.
+            // Upstream's serial group, which runs on the group's attempt, is not ported (#2512), so its attempt is not here.
+            Assert.Equal(
+                [
+                    "init",
+                    "startAttempt:0",
+                    "endAttempt:0",
+                    "startAttempt:1",
+                    "endAttempt:1",
+                    "startAttempt:2",
+                    "endAttempt:2",
+                    "startAttempt:3",
+                    "endAttempt:3",
+                    "startAttempt:4",
+                    "endAttempt:4",
+                    "dispose",
+                ],
+                engine.Events
+            );
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
     private static async Task<string> Poke(object? gadget, string what) =>
-        await (Task<string>)((ForwardedBuiltIn)gadget!).Call(nameof(CoreGadget.PokeAsync), what)!;
+        gadget is ForwardedBuiltIn forwarded
+            ? await (Task<string>)forwarded.Call(nameof(CoreGadget.PokeAsync), what)!
+            : await ((CoreGadget)gadget!).PokeAsync(what);
 }
