@@ -243,19 +243,23 @@ public sealed class E2EHost : IAsyncDisposable
         var errors = new List<Exception>();
         try
         {
-            errors.AddRange(await _host.CloseAsync().ConfigureAwait(false));
+            errors.AddRange(
+                (await _host.CloseAsync().ConfigureAwait(false)).Select(error =>
+                    (Exception)OpeningRedaction.Sanitize(error)
+                )
+            );
         }
 #pragma warning disable CA1031 // The close result is cached, so a failure is one of the failures it returns, never a faulted task.
         catch (Exception cause)
 #pragma warning restore CA1031
         {
-            errors.Add(cause);
+            errors.Add(OpeningRedaction.Sanitize(cause));
         }
         finally
         {
             try
             {
-                await _apps.StopAsync(errors.Add).ConfigureAwait(false);
+                await _apps.StopAsync(error => errors.Add(OpeningRedaction.Sanitize(error))).ConfigureAwait(false);
             }
 #pragma warning disable CA1031 // As above.
             catch (Exception cause)
@@ -270,6 +274,23 @@ public sealed class E2EHost : IAsyncDisposable
         }
 
         return errors;
+    }
+
+    /// <summary>
+    /// Where a hosted session's artifacts go under the results directory: <c>host/&lt;file&gt;-&lt;title&gt;-&lt;digest&gt;/attempt-1</c> (.NET-only: the trace page sits beside the attempt directory, as for a test of a run, where upstream's attempt directory is the page's own). The digest covers the unique
+    /// attempt id, so repeated names never share a directory, and the title slug is dropped while a provider's values are unknown, since no
+    /// caller text can then be vouched for as a path. Upstream's <c>identity</c> of <c>openStandaloneHost</c> (<c>run/standalone-kinds.ts</c>).
+    /// </summary>
+    private IReadOnlyList<string> HostSegments(string attemptId, string name)
+    {
+        var providerSecrets = _config.AllSecrets.Any(secret => secret.Provider is not null);
+        var title = providerSecrets ? "session" : global::E2E.OpenSession.Redact(name);
+        return
+        [
+            "host",
+            ArtifactPaths.ResultSegment(AttemptReport.ResultId(null, "host:" + attemptId), "host", [title]),
+            "attempt-1",
+        ];
     }
 
     private E2ESessionOptions SessionOptions(OpenSessionOptions options, TimeSpan timeout)
@@ -323,6 +344,7 @@ public sealed class E2EHost : IAsyncDisposable
             CacheMode = cacheMode,
             CacheStrict = _config.Cache.Strict,
             TestTitle = options.Name,
+            ArtifactSegments = attemptId => HostSegments(attemptId, options.Name),
             Trace = _target.Trace,
             Video = _target.Video,
             TestTimeout = timeout,

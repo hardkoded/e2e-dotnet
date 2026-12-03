@@ -12,10 +12,11 @@ namespace E2E.Tests.OpenSession;
 /// <c>attemptsEnded</c> and <c>disposes</c>: the port's engine has one start and one dispose for each session, so <see cref="Starts"/> and
 /// <see cref="Disposes"/> are the counts.
 /// </summary>
-internal sealed class HostFakeEngine : IEngine
+internal sealed class HostFakeEngine : IEngine, IPreparableEngine, IDisposableEngine
 {
     private int _starts;
     private int _disposes;
+    private int _workerDisposes;
     private readonly List<string> _calls = [];
     private readonly List<RecordedOperation> _operations = [];
 
@@ -24,6 +25,21 @@ internal sealed class HostFakeEngine : IEngine
 
     /// <summary>Runs when a session is disposed (upstream's <c>onEndAttempt</c>): a throw is a cleanup failure.</summary>
     public Func<Task>? OnDispose { get; init; }
+
+    /// <summary>Runs when the host prepares the engine, as it opens (upstream's <c>onInit</c>, a worker's init): a throw fails the opening.</summary>
+    public Func<EnginePrepareInfo, Task>? OnPrepare { get; init; }
+
+    /// <summary>Runs when the host finishes the engine, as it closes (upstream's <c>finish</c> on the engine handle): a throw is a close failure.</summary>
+    public Func<EngineFinishInfo, Task>? OnFinish { get; init; }
+
+    /// <summary>
+    /// Runs when a session starts, with the options its start was given, whose <c>ResolveSecret</c> resolves a secret of <see cref="Secrets"/>
+    /// (upstream's <c>onStartAttempt</c>, whose context has <c>resolveSecret</c>): a throw fails the session's opening.
+    /// </summary>
+    public Func<EngineStartOptions, Task>? OnStartAttempt { get; init; }
+
+    /// <summary>The secrets the engine's options hold (upstream's <c>createFakeEngine({ secrets })</c>).</summary>
+    public IReadOnlyList<Secret> Secrets { get; init; } = [];
 
     /// <summary>The calls the contributed <c>gadget</c> fixture ran (upstream's <c>fixtureCalls</c>): <c>slow</c> and <c>poke:&lt;what&gt;</c>.</summary>
     public IReadOnlyList<string> FixtureCalls
@@ -62,6 +78,9 @@ internal sealed class HostFakeEngine : IEngine
 
     public int Disposes => Volatile.Read(ref _disposes);
 
+    /// <summary>How many times the host shut the engine's worker down (upstream's <c>disposes</c>).</summary>
+    public int WorkerDisposes => Volatile.Read(ref _workerDisposes);
+
     /// <summary>What the last start was given.</summary>
     public EngineStartOptions? Started { get; private set; }
 
@@ -74,11 +93,35 @@ internal sealed class HostFakeEngine : IEngine
             ? EngineCapabilities.Observation | EngineCapabilities.Actions | EngineCapabilities.Video
             : EngineCapabilities.Observation | EngineCapabilities.Actions;
 
-    public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
+    public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _starts);
         Started = options;
-        return Task.FromResult<IEngineSession>(new Session(this, options.ArtifactsDir));
+        if (OnStartAttempt is { } start)
+        {
+            await start(options).ConfigureAwait(false);
+        }
+
+        return new Session(this, options.ArtifactsDir);
+    }
+
+    public async Task<EnginePrepareResult> PrepareAsync(EnginePrepareInfo info, CancellationToken cancellationToken)
+    {
+        if (OnPrepare is { } prepare)
+        {
+            await prepare(info).ConfigureAwait(false);
+        }
+
+        return new EnginePrepareResult();
+    }
+
+    public Task FinishAsync(EngineFinishInfo info, CancellationToken cancellationToken) =>
+        OnFinish?.Invoke(info) ?? Task.CompletedTask;
+
+    public Task DisposeAsync(EngineDisposeContext context, CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref _workerDisposes);
+        return Task.CompletedTask;
     }
 
     private sealed class Session(HostFakeEngine owner, string? artifactsDir) : IEngineSession, IEngineFixtureHost

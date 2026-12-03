@@ -563,7 +563,7 @@ internal sealed class StandaloneHost
     {
         try
         {
-            _options.Notice?.Invoke(target, line);
+            _options.Notice?.Invoke(OpenSession.Redact(target), OpenSession.Redact(line));
         }
 #pragma warning disable CA1031 // The callback must not throw; a throwing one is not a failure of the host.
         catch (Exception)
