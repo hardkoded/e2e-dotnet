@@ -62,6 +62,7 @@ internal sealed class Redactor
     private readonly string[][] _leadingForms = [];
     private readonly int _maxMarkerLength;
     private readonly bool _spansLines;
+    private readonly bool _namesSpanLines;
 
     private readonly bool[] _wholeOnly = [];
 
@@ -90,6 +91,7 @@ internal sealed class Redactor
         _spansLines = entries.Any(entry =>
             entry.Value.Contains('\n') || Regex.IsMatch(entry.Value.Trim(), @"\s", RegexOptions.None, MatchTimeout)
         );
+        _namesSpanLines = _markers.Any(marker => marker.Contains('\n'));
         _pattern = new Regex(source, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, MatchTimeout);
         _fragmentPattern = new(() =>
             new Regex(
@@ -270,38 +272,83 @@ internal sealed class Redactor
 
     /// <summary>
     /// Where <paramref name="text"/> must be held back while more may follow: the index from which a later piece
-    /// could complete an occurrence or a marker. That is the last <c>MaxFormLength - 1</c> characters, or only the
-    /// unfinished last line when no value spans lines; moved back over a marker cut short at that point
-    /// (<c>&lt;</c>, <c>&lt;s</c>, ... <c>&lt;secret:</c> and name characters with no <c>&gt;</c> yet) when one
-    /// shorter than the longest known marker could still complete into it, so a marker split across pieces is never
-    /// rewritten inside; then moved back to the start of the one occurrence the redactor would rewrite across that
-    /// point, so each side redacts on its own to what the whole does. The marker move comes first: the other way
-    /// round it could land inside an occurrence holding a <c>&lt;</c>. Occurrences never overlap, so each move is
-    /// one and what is held stays under twice <c>MaxFormLength</c> plus a marker.
+    /// could complete an occurrence or a marker, chosen so that each side redacts on its own to what the whole text
+    /// does.
+    /// <list type="number">
+    /// <item>The last <c>MaxFormLength - 1</c> characters, or only the unfinished last line when no value spans
+    /// lines. A known name holding a line break keeps the line only while no <c>&lt;</c> close enough before it
+    /// could open a marker that runs across it.</item>
+    /// <item>The complete known markers from there on, as <c>Redact</c> picks them: one the cut falls inside moves
+    /// the cut to its start.</item>
+    /// <item>A marker the text ends partway through moves the cut to its <c>&lt;</c>, so a marker split across
+    /// pieces is never rewritten inside (see <see cref="UnfinishedMarkerBefore"/>).</item>
+    /// <item>The one occurrence of a value <c>Redact</c> would rewrite across the cut moves it to the occurrence's
+    /// start. Like <c>Redact</c>, the search reads only the piece between the markers around the cut, so a match
+    /// that runs out of a marker (a value starting with <c>&gt;</c>) is never one.</item>
+    /// </list>
+    /// The marker moves come first: the other way round the cut could land inside an occurrence holding a
+    /// <c>&lt;</c>. Occurrences never overlap, so each move is one, and what is held stays under twice
+    /// <c>MaxFormLength</c> plus a marker. No occurrence holds a line break unless a value spans lines, so none
+    /// runs across a cut that follows one: a stream of finished lines is searched once, by <c>Redact</c>.
     /// </summary>
     public int HoldFrom(string text)
     {
-        if (_pattern is null)
+        if (_pattern is null || _known is null)
         {
             return text.Length;
         }
 
         var lineStart = _spansLines ? 0 : text.LastIndexOf('\n') + 1;
+        var openBeforeLine = _namesSpanLines && lineStart > 0 ? text.LastIndexOf('<', lineStart - 1) : -1;
+        if (openBeforeLine != -1 && lineStart - openBeforeLine < _maxMarkerLength)
+        {
+            lineStart = 0;
+        }
+
         var cut = Math.Max(lineStart, text.Length - (MaxFormLength - 1));
 
-        // An unfinished marker holds no line break, so the cut stays on the line that starts at lineStart.
-        cut = UnfinishedMarkerBefore(text, cut, _maxMarkerLength);
-        if (cut == 0 || cut == text.Length)
+        // No known marker runs across lineStart, so scanning from it picks the ones Redact picks. Start and end pairs, flat.
+        List<int> spans = [];
+        if (text.IndexOf(MarkerOpen, lineStart, StringComparison.Ordinal) != -1)
+        {
+            for (var marker = _known.Match(text, lineStart); marker.Success; marker = marker.NextMatch())
+            {
+                var end = marker.Index + marker.Length;
+                if (marker.Index < cut && cut < end)
+                {
+                    cut = marker.Index;
+                }
+
+                spans.Add(marker.Index);
+                spans.Add(end);
+            }
+        }
+
+        cut = UnfinishedMarkerBefore(text, cut, lineStart, spans, _markers, _maxMarkerLength);
+        if (cut == 0 || cut == text.Length || cut == lineStart)
         {
             return cut;
         }
 
-        if (!_spansLines && text[cut - 1] == '\n')
+        // The piece around the cut: from the end of the last marker by it to the start of the next one.
+        var from = lineStart;
+        var to = text.Length;
+        for (var index = 0; index < spans.Count; index += 2)
         {
-            return cut;
+            if (spans[index + 1] <= cut)
+            {
+                from = spans[index + 1];
+            }
+            else if (spans[index] >= cut)
+            {
+                to = spans[index];
+                break;
+            }
         }
 
-        for (var match = _pattern.Match(text, lineStart); match.Success && match.Index < cut; match = match.NextMatch())
+        // The pattern has no lookbehind or anchor, so starting at from on the text up to to reads the piece as Redact does.
+        var piece = to == text.Length ? text : text.Substring(0, to);
+        for (var match = _pattern.Match(piece, from); match.Success && match.Index < cut; match = match.NextMatch())
         {
             if (match.Index + match.Length > cut)
             {
@@ -313,12 +360,23 @@ internal sealed class Redactor
     }
 
     /// <summary>
-    /// <paramref name="cut"/>, moved back to the <c>&lt;</c> of a marker the text before it cuts short: <c>&lt;</c>,
-    /// <c>&lt;s</c>, ... <c>&lt;secret:</c> and name characters with no <c>&gt;</c> yet. A stretch as long as the
-    /// longest known marker or longer cannot complete into one and is left where it is, so the move stays under
-    /// <paramref name="maxMarkerLength"/>.
+    /// <paramref name="cut"/>, moved back to the <c>&lt;</c> of a marker the text ends partway through: the start of
+    /// a known marker, whatever characters its name holds (<c>&lt;secret:api key</c>), or <c>&lt;</c>,
+    /// <c>&lt;s</c>, ... <c>&lt;secret:</c> and name characters with no <c>&gt;</c> yet, for a name not known yet.
+    /// A <c>&lt;</c> strictly inside a complete marker in <paramref name="spans"/> is part of that marker and never
+    /// counts; one that starts a complete marker still does, since a longer known marker can start there too
+    /// (<c>&lt;secret:a&gt;</c> and <c>&lt;secret:a&gt;QQ&gt;</c>). The leftmost known start wins. A stretch as long
+    /// as the longest known marker or longer cannot complete into one and is left where it is, so the move stays
+    /// under <paramref name="maxMarkerLength"/> and never crosses <paramref name="lineStart"/>.
     /// </summary>
-    private static int UnfinishedMarkerBefore(string text, int cut, int maxMarkerLength)
+    private static int UnfinishedMarkerBefore(
+        string text,
+        int cut,
+        int lineStart,
+        List<int> spans,
+        string[] markers,
+        int maxMarkerLength
+    )
     {
         if (cut == 0)
         {
@@ -326,23 +384,60 @@ internal sealed class Redactor
         }
 
         const string markerOpen = MarkerOpen;
-        var open = text.LastIndexOf('<', cut - 1);
-        if (open == -1 || cut - open >= maxMarkerLength)
+        var first = Math.Max(lineStart, text.Length - maxMarkerLength + 1);
+        for (var open = text.IndexOf('<', first); open != -1 && open < cut; open = text.IndexOf('<', open + 1))
+        {
+            if (!InsideSpan(spans, open) && StartsKnownMarker(text.AsSpan(open), markers))
+            {
+                return open;
+            }
+        }
+
+        var last = text.LastIndexOf('<', cut - 1);
+        if (last < lineStart || cut - last >= maxMarkerLength || InsideSpan(spans, last))
         {
             return cut;
         }
 
-        var head = text.Substring(open + 1, Math.Min(cut, open + markerOpen.Length) - (open + 1));
+        var head = text.Substring(last + 1, Math.Min(cut, last + markerOpen.Length) - (last + 1));
         if (!markerOpen.StartsWith("<" + head, StringComparison.Ordinal))
         {
             return cut;
         }
 
         var name =
-            cut > open + markerOpen.Length
-                ? text.Substring(open + markerOpen.Length, cut - (open + markerOpen.Length))
+            cut > last + markerOpen.Length
+                ? text.Substring(last + markerOpen.Length, cut - (last + markerOpen.Length))
                 : "";
-        return MarkerName.IsMatch(name) ? open : cut;
+        return MarkerName.IsMatch(name) ? last : cut;
+    }
+
+    /// <summary>Whether <paramref name="at"/> falls strictly inside one of <paramref name="spans"/> (start and end pairs, flat): after its start, before its end.</summary>
+    private static bool InsideSpan(List<int> spans, int at)
+    {
+        for (var index = 0; index < spans.Count; index += 2)
+        {
+            if (spans[index] < at && at < spans[index + 1])
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether <paramref name="head"/> is a known marker cut short: the start of one, without its end.</summary>
+    private static bool StartsKnownMarker(ReadOnlySpan<char> head, string[] markers)
+    {
+        foreach (var marker in markers)
+        {
+            if (marker.Length > head.Length && marker.AsSpan().StartsWith(head, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
