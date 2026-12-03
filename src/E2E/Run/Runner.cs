@@ -123,6 +123,9 @@ internal sealed record RunOptions
     /// <summary>The results directory for this run (<c>--output</c>), relative to the project root, over the config's <c>output</c>.</summary>
     public string? Output { get; init; }
 
+    /// <summary>Stops the run after this many tests failed (upstream's <c>maxFailures</c>, <c>--max-failures</c>): the tests that follow do not run, and no attempt opens for the suite hooks and worker fixture teardowns left, which see an <c>INTERRUPTED</c> error. Null runs every test.</summary>
+    public int? MaxFailures { get; init; }
+
     /// <summary>The engine every test and attempt runs on, one instance the caller owns and disposes (.NET-only: the config names a platform and holds no engine handle, as upstream's does). Defaults to the engine of the target's platform.</summary>
     public IEngine? Engine { get; init; }
 
@@ -228,6 +231,9 @@ internal static class Runner
         // the worker's life; a .NET process runs other tests side by side, so the share is withdrawn when the run ends).
         var sharing = Secrecy.Share(config.AllSecrets.Select(secret => (secret.Name, secret.Value)));
         var results = new List<E2E.Reports.ReportResult>();
+        // The run's own interrupt: the caller's cancel, or the failure limit (upstream's interrupt signal, raised once maxFailures tests failed).
+        using var interrupt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var failed = 0;
         Report? first = null;
         var exitCodes = new List<int>();
         var errors = new List<Exception>();
@@ -274,7 +280,7 @@ internal static class Runner
                     }
                 );
                 exitCodes.Add(ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category));
-            }) { InterruptSignal = cancellationToken, Open = ct => new InMemoryFixture(config, options, options.Tests.File, prepared, SuiteHooks).OpenSuiteAttemptAsync(workerTarget, ct) },
+            }) { InterruptSignal = interrupt.Token, Open = ct => new InMemoryFixture(config, options, options.Tests.File, prepared, SuiteHooks).OpenSuiteAttemptAsync(workerTarget, ct) },
             config.CleanupTimeout
         );
         var realms = new RealmManager(
@@ -294,6 +300,11 @@ internal static class Runner
                 var test = options.Tests.Tests[index];
                 var following = options.Tests.Tests.Skip(index + 1).ToList();
                 cancellationToken.ThrowIfCancellationRequested();
+                if (interrupt.IsCancellationRequested)
+                {
+                    break;
+                }
+
                 // A test that fails is run again while the config allows retries; the last attempt's error is the test's, and every attempt's cleanup failure is the run's.
                 Report? report = null;
                 var attempts = new List<E2E.Reports.ReportAttempt>();
@@ -410,6 +421,11 @@ internal static class Runner
                 if (error is not null)
                 {
                     errors.Add(error);
+                    // The limit interrupts the run after the failed test's suite hooks ran: what is left opens no attempt.
+                    if (options.MaxFailures is { } limit && ++failed >= limit)
+                    {
+                        await interrupt.CancelAsync().ConfigureAwait(false);
+                    }
                 }
 
                 exitCodes.Add(
