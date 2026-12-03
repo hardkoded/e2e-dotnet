@@ -274,4 +274,102 @@ public sealed class WorkerFixturesTests
             project.Cleanup();
         }
     }
+
+    [Fact]
+    public async Task Partial_Still_runs_afterAll_and_the_worker_teardown_when_the_attempt_they_run_in_cannot_open()
+    {
+        var log = new Log();
+        // The test's attempt opens; every attempt after it fails, the way a device that went away does.
+        var engine = new CoreFakeEngine
+        {
+            OnStartAttemptAt = index =>
+                index > 0
+                    ? Task.FromException(new EngineException("ENGINE_FAILURE", "device went away"))
+                    : Task.CompletedTask,
+        };
+        var fixtures = new InMemoryEngineFixtures(["gadget"], EngineIsolation.Worker, () =>
+            new Dictionary<string, object?> { ["gadget"] = engine.Gadget }
+        );
+        // A worker fixture whose teardown tries the engine's fixture and logs what happened.
+        var keeper = Fixture(
+            "keeper",
+            async (fixtureValues, use) =>
+            {
+                var gadget = fixtureValues["gadget"];
+                await use("kept");
+                log.Add("teardown:keeper");
+                try
+                {
+                    log.Add(await Poke(gadget, "teardown"));
+                }
+                catch (E2EException error)
+                {
+                    log.Add($"teardown:gadget:{error.Code}:{error.Message}");
+                }
+            },
+            new FixtureOptions(Scope: FixtureScope.Worker, Uses: ["gadget"])
+        );
+        SuiteHook AfterAll(string[] names, Func<FixtureValues, Task<string>> line) =>
+            new()
+            {
+                Kind = "afterAll",
+                Names = names,
+                Fixtures = [keeper],
+                Fn = async fixtureValues => log.Add(await line(fixtureValues)),
+            };
+        var scope = new InMemoryScope(
+            [],
+            [
+                AfterAll(["keeper"], f => Task.FromResult($"afterAll:{f["keeper"]}")),
+                AfterAll(["gadget"], async f => $"afterAll:gadget:{await Poke(f["gadget"], "afterAll")}"),
+            ],
+            "device suite"
+        );
+        var project = RunProject.CreateProject();
+        try
+        {
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    Engine = engine,
+                    EngineFixtures = fixtures,
+                    Tests = [new("one", _ =>
+                        {
+                            log.Add("body:kept");
+                            return Task.CompletedTask;
+                        }) { Scopes = [scope], WorkerFixtures = [keeper] }],
+                }
+            );
+            Assert.Equal(E2E.Reports.ResultStatus.Passed, RunProject.ResultByTitle(outcome, "one").Status);
+            Assert.Equal(
+                [
+                    "body:kept",
+                    "afterAll:kept",
+                    "teardown:keeper",
+                    "teardown:gadget:ENGINE_FAILURE:\"gadget\" is not available to the fixture \"keeper\" teardown: the attempt suite hooks run in could not open: device went away",
+                ],
+                log.Lines
+            );
+            // One launch failure for the afterAll pass and one for the teardowns, never one per hook.
+            var errors = outcome.Report.Run.Errors.Select(error => (error.Code, error.Phase, error.Message)).ToList();
+            Assert.Equal(3, errors.Count);
+            Assert.Equal(("ENGINE_FAILURE", (ErrorPhase?)ErrorPhase.Launch), (errors[0].Code, errors[0].Phase));
+            Assert.Contains("device went away", errors[0].Message);
+            Assert.Equal(("HOOK_FAILED", (ErrorPhase?)ErrorPhase.AfterAll), (errors[1].Code, errors[1].Phase));
+            Assert.Contains(
+                "\"gadget\" is not available to the afterAll hook: the attempt suite hooks run in could not open: device went away",
+                errors[1].Message
+            );
+            Assert.Equal(("ENGINE_FAILURE", (ErrorPhase?)ErrorPhase.Launch), (errors[2].Code, errors[2].Phase));
+            Assert.Contains("device went away", errors[2].Message);
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
+    private static async Task<string> Poke(object? gadget, string what) =>
+        await (Task<string>)((ForwardedBuiltIn)gadget!).Call(nameof(CoreGadget.PokeAsync), what)!;
 }
