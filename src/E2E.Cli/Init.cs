@@ -154,9 +154,10 @@ internal static partial class Init
     /// <summary>The exit code <see cref="RestoreAsync"/> reports for a restore it killed after <see cref="RestoreTimeout"/> (the code of <c>timeout</c>).</summary>
     private const int RestoreTimedOut = 124;
 
-    /// <summary>A file the run will write: a project, the config, or a test (upstream's <c>files</c> entries).</summary>
+    /// <summary>The URL the example explores when <c>APP_URL</c> is unset (.NET-only constant for upstream's repeated literal).</summary>
     private const string DefaultAppUrl = "http://localhost:3000";
 
+    /// <summary>A file the run will write: a project, the config, or a test (upstream's <c>files</c> entries).</summary>
     private sealed record PlannedFile(string Relative, string Content, bool Existing);
 
     /// <summary>Runs <c>e2e init</c> in <paramref name="root"/>, writing its report to <paramref name="output"/>.</summary>
