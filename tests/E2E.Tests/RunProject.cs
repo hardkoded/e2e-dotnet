@@ -49,6 +49,9 @@ internal sealed record RunProjectOptions
 
     /// <summary>Upstream's <c>runOptions.strictCache</c>.</summary>
     public bool StrictCache { get; init; }
+
+    /// <summary>Upstream's <c>runOptions.maxFailures</c>.</summary>
+    public int? MaxFailures { get; init; }
 }
 
 /// <summary>Creates throwaway fixture projects and runs them through the runner. Upstream's <c>tests/helpers/run-project.ts</c>.</summary>
@@ -80,6 +83,7 @@ internal static class RunProject
                 Env = options.Env ?? new Dictionary<string, string?> { ["CI"] = "" },
                 NoCache = options.NoCache,
                 StrictCache = options.StrictCache,
+                MaxFailures = options.MaxFailures,
                 Engine = options.Engine,
                 EngineFixtures = options.EngineFixtures,
                 Agents = options.Agents,
