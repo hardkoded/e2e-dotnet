@@ -4640,15 +4640,6 @@
       "baselinedAt": "2026-11-27T20:29:22.2517078+00:00"
     },
     {
-      "hash": "9e6a6dfffca9b313",
-      "ruleId": "SW003",
-      "filePath": "src/E2E.Desktop/DesktopSurface.Screen.cs",
-      "lineNumber": 418,
-      "codeSnippet": "catch (Exception)\n            {\n                // The trace is evidence; a sink that throws never fails the step.\n            }",
-      "message": "Empty catch block swallows exceptions without handling",
-      "baselinedAt": "2026-12-01T13:32:15.394509+00:00"
-    },
-    {
       "hash": "174d4e68c1bcc930",
       "ruleId": "SW004",
       "filePath": "tests/E2E.Mobile.Tests/LeaseDaemon/LeaseDaemonTests.cs",
@@ -5144,24 +5135,6 @@
       "baselinedAt": "2026-12-01T13:32:15.3968512+00:00"
     },
     {
-      "hash": "4603f10b8281e1bc",
-      "ruleId": "SW003",
-      "filePath": "src/E2E/Engine/WebEngine.cs",
-      "lineNumber": 2751,
-      "codeSnippet": "catch (Exception ex)\n                        when (WebErrors.IsPlaywright(ex) && WebErrors.DispatchedInput(ex) && TabClosed(shown))\n                    {\n                        // The input went out and its own tab closed: closing was what it did.\n                    }",
-      "message": "Empty catch block swallows exceptions without handling",
-      "baselinedAt": "2026-12-02T14:15:31.7626189+00:00"
-    },
-    {
-      "hash": "d1f47b28741226d2",
-      "ruleId": "SW003",
-      "filePath": "src/E2E/Engine/WebEngine.cs",
-      "lineNumber": 2893,
-      "codeSnippet": "catch (Exception releaseFailure) when (WebErrors.IsPlaywright(releaseFailure)) { }",
-      "message": "Empty catch block swallows exceptions without handling",
-      "baselinedAt": "2026-12-02T14:15:31.7626212+00:00"
-    },
-    {
       "hash": "0044c2b5d6840b48",
       "ruleId": "SW003",
       "filePath": "src/E2E.TUnit/LooksBeforeTeardownExecutor.cs",
@@ -5178,6 +5151,33 @@
       "codeSnippet": "catch (OperationCanceledException)\n                {\n                    // Dropped behind the body's failure.\n                }",
       "message": "Empty catch block swallows exceptions without handling",
       "baselinedAt": "2026-12-03T08:36:51.5031847+00:00"
+    },
+    {
+      "hash": "9e78dc10f5089c9a",
+      "ruleId": "SW003",
+      "filePath": "src/E2E/Engine/WebEngine.cs",
+      "lineNumber": 2751,
+      "codeSnippet": "catch (Exception ex)\n                        when (WebErrors.IsPlaywright(ex) && WebErrors.DispatchedInput(ex) && TabClosed(shown))\n                    {\n                        // The input went out and its own tab closed: closing was what it did.\n                    }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-03T16:38:53.5559208+00:00"
+    },
+    {
+      "hash": "fd2a4c74100e9411",
+      "ruleId": "SW003",
+      "filePath": "src/E2E/Engine/WebEngine.cs",
+      "lineNumber": 2893,
+      "codeSnippet": "catch (Exception releaseFailure) when (WebErrors.IsPlaywright(releaseFailure)) { }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-03T16:38:53.5559434+00:00"
+    },
+    {
+      "hash": "23f190b6014b108c",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.Desktop/DesktopSurface.Screen.cs",
+      "lineNumber": 418,
+      "codeSnippet": "catch (Exception)\n            {\n                // The trace is evidence; a sink that throws never fails the step.\n            }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-03T16:38:53.556081+00:00"
     }
   ]
 }
