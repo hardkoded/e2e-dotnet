@@ -74,7 +74,9 @@ public async Task SigningUpSendsAWelcomeEmail()
 
 private static async Task<TestInbox> CreateInboxAsync()
 {
-    var response = await AgentMail.PostAsJsonAsync("inboxes", new { client_id = Guid.NewGuid().ToString() });
+    // One client_id for every attempt: a retry after a lost response returns the same inbox.
+    var clientId = Guid.NewGuid().ToString();
+    using var response = await AgentMail.PostAsJsonAsync("inboxes", new { client_id = clientId });
     response.EnsureSuccessStatusCode();
     using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
 
@@ -87,13 +89,17 @@ private static async Task<TestInbox> CreateInboxAsync()
 
 private sealed record TestInbox(string InboxId, string Email, HttpClient Client) : IAsyncDisposable
 {
-    public async ValueTask DisposeAsync() => await Client.DeleteAsync($"inboxes/{Uri.EscapeDataString(InboxId)}");
+    public async ValueTask DisposeAsync()
+    {
+        using var response = await Client.DeleteAsync($"inboxes/{Uri.EscapeDataString(InboxId)}");
+        response.EnsureSuccessStatusCode();
+    }
 }
 ```
 
 Because the inbox is new, the only email in it is the one your app sent.
 
-Give `ToPassAsync` a `Timeout` below the test timeout. If the email never arrives, the test fails on the assertion and still deletes the inbox. A test that hits the test timeout is stopped without waiting for the delete, so the delete might not finish. The `client_id` lets AgentMail return the same inbox when a failed create is retried, so a retry doesn't leave a second inbox behind.
+Give `ToPassAsync` a `Timeout` below the test timeout. If the email never arrives, the test fails on the assertion and still deletes the inbox. A test that hits the test timeout is stopped without waiting for the delete, so the delete might not finish. The `client_id` lets AgentMail return the same inbox when a failed create is retried with the same `client_id`, so a retry doesn't leave a second inbox behind. The helper above makes one attempt. If you add a retry, keep the `client_id` outside it. `DisposeAsync` fails the test when the delete is rejected, so a leaked inbox shows up before it fills your plan's slots.
 
 ## Limits
 
