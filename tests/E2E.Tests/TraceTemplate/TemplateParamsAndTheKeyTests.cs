@@ -50,4 +50,32 @@ public sealed class TemplateParamsAndTheKeyTests
         // Marking is part of the shape: the same values, marked and unmarked, are two entries.
         Assert.NotEqual(Key("E2E abc", "pro"), Key("E2E abc", "pro", marked: false));
     }
+
+    [Fact]
+    public void Escapes_a_pipe_in_templateParams_pointers_while_leaving_keys_without_a_pipe_unchanged()
+    {
+        var templates = new List<ParamTemplate>
+        {
+            new("/x|slug", "Beta"),
+            new(CacheKeys.ParamPointer(CacheKeys.ParamPointer("", "a|b"), "name"), "Nested"),
+            new("/p%25q", "Delta"),
+            new("/name", "Alpha"),
+        };
+        var projected = new JsonObject
+        {
+            ["x|slug"] = "Beta",
+            ["a|b"] = new JsonObject { ["name"] = "Nested" },
+            ["p%25q"] = "Delta",
+            ["name"] = "Alpha",
+        };
+
+        Assert.True(
+            JsonNode.DeepEquals(
+                JsonNode.Parse(
+                    "{\"x|slug\":\"{{param:/x~2slug}}\",\"a|b\":{\"name\":\"{{param:/a~2b/name}}\"},\"p%25q\":\"{{param:/p%25q}}\",\"name\":\"{{param:/name}}\"}"
+                ),
+                CacheKeys.TemplateParams(projected, templates)
+            )
+        );
+    }
 }
