@@ -102,7 +102,13 @@ session does is a catalog tool run through
   reads the MCP server's environment, not your shell's. A device target needs
   `app.bundleId` or `app.appPath`; with only `bundleId`, e2e installs no build.
 - `observe`: one node per line as `#id role "name" ...`. Node ids are valid
-  only for the newest observation; an action reports what changed.
+  only for the newest observation; an action reports what changed. A large
+  screen is folded: hidden nodes and long runs of like nodes (rows, cells)
+  become one line that starts with `…` and counts them, though a folded run
+  keeps a focused or selected node in it listed (unless more than three
+  nodes carry that state). Read those nodes with `locate` or `run_code`
+  (`AllTextContentsAsync()`, `CountAsync()`, `Screen.TreeAsync()`); they keep
+  their ids, and action results still report their changes.
 - `call` fails with `INVALID_ARGUMENT` for a wrong type or an argument the tool
   does not declare. `back` and `dismiss_keyboard` drop any they are given.
 
