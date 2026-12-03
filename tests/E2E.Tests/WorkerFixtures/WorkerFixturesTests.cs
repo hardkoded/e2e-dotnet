@@ -183,7 +183,10 @@ public sealed class WorkerFixturesTests
                         Config = """{ "retries": 0 }""",
                     }
                 );
-                Assert.Equal(E2E.Reports.ResultStatus.Passed, RunProject.ResultByTitle(outcome, "customer client").Status);
+                Assert.Equal(
+                    E2E.Reports.ResultStatus.Passed,
+                    RunProject.ResultByTitle(outcome, "customer client").Status
+                );
                 Assert.Equal(E2E.Reports.ResultStatus.Passed, RunProject.ResultByTitle(outcome, "admin client").Status);
                 Assert.Equal(["setup:client:admin", "setup:client:customer"], shared.Lines.Order().ToList());
             }

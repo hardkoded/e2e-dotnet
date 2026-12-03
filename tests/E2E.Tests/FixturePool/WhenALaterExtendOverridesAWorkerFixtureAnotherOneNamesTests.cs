@@ -167,13 +167,7 @@ public sealed class WhenALaterExtendOverridesAWorkerFixtureAnotherOneNamesTests
         Assert.Same(customerFirst["client"], customerSecond["client"]);
         Assert.Equal(Obj(("account", "admin")), adminRetry["client"]);
         Assert.Equal(
-            [
-                "setup:account",
-                "setup:client:customer",
-                "setup:account",
-                "setup:client:admin",
-                "setup:client:admin",
-            ],
+            ["setup:account", "setup:client:customer", "setup:account", "setup:client:admin", "setup:client:admin"],
             log.Lines
         );
     }

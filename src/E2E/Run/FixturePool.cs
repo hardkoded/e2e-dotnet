@@ -295,7 +295,9 @@ internal sealed class BoundFixtures
     private readonly Dictionary<FixtureDefinition, object?> _provided = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>The pool's instance of each worker fixture acquired, which keys the worker fixtures that name it (upstream's <c>workerInstances</c>).</summary>
-    private readonly Dictionary<FixtureDefinition, Task<object?>> _workerInstances = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<FixtureDefinition, Task<object?>> _workerInstances = new(
+        ReferenceEqualityComparer.Instance
+    );
     private readonly List<FixtureTeardown> _active = [];
     private readonly CancellationTokenRegistration _registration;
     private volatile bool _abandoned;
