@@ -50,6 +50,8 @@ Runs [`Explore.ExploreAsync`](/reference/runner/) from the project directory. Th
 | `--ai-trace` | Records every model call to `ai-trace-<process id>.json` (also `E2E_AI_TRACE=1`). |
 | `--trace [mode]`, `--video [mode]` | Which attempts keep a trace page or a video. A bare flag is `on`. The modes are `off`, `on`, `retain-on-failure`, `on-first-retry`, and `on-all-retries`; `E2E_TRACE` and `E2E_VIDEO` set them too. Both take the next word as the mode, so write `--video=on "goal"`. |
 
+With no `e2e.config.json` and no `--config`, in a terminal, `e2e explore` runs the `e2e init` wizard first and starts exploring when setup leaves nothing to do by hand; otherwise it exits with init's exit code. Without a terminal, such as in CI, it exits with `CONFIG_NOT_FOUND`.
+
 A flag out of range exits 2 and names the range. `--session` and `--reporter` exit 2: the port has no setup test to run for a session, and no reporters.
 
 ### Output

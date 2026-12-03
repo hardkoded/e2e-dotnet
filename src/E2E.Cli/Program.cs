@@ -125,7 +125,27 @@ public static partial class Program
         if (args[0] == "explore")
         {
             return await ExploreCommand
-                .RunAsync(args.Skip(1), stdout, stderr, interactive, Explore.ExploreAsync, cancellationToken, cwd)
+                .RunAsync(
+                    args.Skip(1),
+                    stdout,
+                    stderr,
+                    interactive,
+                    Explore.ExploreAsync,
+                    cancellationToken,
+                    cwd,
+                    (root, continueWith, token) =>
+                        Init.RunAsync(
+                            root,
+                            new InitOptions
+                            {
+                                Interactive = true,
+                                ContinueWith = continueWith,
+                                Prompts = new ConsolePrompts(stdin, stdout),
+                            },
+                            stdout,
+                            token
+                        )
+                )
                 .ConfigureAwait(false);
         }
 
