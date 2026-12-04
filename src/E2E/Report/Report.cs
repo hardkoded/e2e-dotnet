@@ -496,6 +496,10 @@ public enum SkipCause
     Todo,
     Filtered,
     PlatformUnavailable,
+
+    /// <summary>The test's <c>targets</c> list leaves out the target (upstream's <c>target-unavailable</c> cause).</summary>
+    TargetUnavailable,
+
     CapabilityUnavailable,
     SetupFailed,
     SerialPredecessorFailed,

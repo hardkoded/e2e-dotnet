@@ -309,19 +309,48 @@ public sealed class ReportV1SchemaTests
     public void Rejects_a_fixme_skip_that_names_a_filter_which_only_a_filtered_skip_does()
     {
         var report = ReportSchema.ReadJson("fixtures", "report-v1.invalid.json");
-        var skip = Run(report)["results"]!
-            .AsArray()
-            .Select(each => each!["skip"])
-            .First(each => each?["filter"] is not null)!
-            .AsObject();
+        var results = Run(report)["results"]!.AsArray();
+        var index = results
+            .Select((each, position) => (each, position))
+            .First(entry => entry.each!["skip"]?["filter"] is not null)
+            .position;
+        var skip = results[index]!["skip"]!.AsObject();
         Assert.Equal("fixme", (string?)skip["cause"]);
         Assert.Equal("areas", (string?)skip["filter"]);
-        Assert.Contains(ReportSchema.Violations(report), each =>
-            each.Location.EndsWith("/skip/cause", StringComparison.Ordinal)
-        );
+        // Only the rule of this result's cause counts: the fixture holds other results that break rules of their own.
+        bool CauseBroken() =>
+            ReportSchema
+                .Violations(report)
+                .Any(each => each.Location.EndsWith($"/run/results/{index}/skip/cause", StringComparison.Ordinal));
+        Assert.True(CauseBroken());
         skip.Remove("filter");
-        Assert.DoesNotContain(ReportSchema.Violations(report), each =>
-            each.Location.EndsWith("/skip/cause", StringComparison.Ordinal)
+        Assert.False(CauseBroken());
+    }
+
+    [Fact]
+    public void Takes_target_unavailable_as_the_skip_cause_of_an_unselected_result_and_never_with_a_filter()
+    {
+        var report = Valid();
+        var offTarget = Run(report)["results"]!
+            .AsArray()
+            .Select(each => each!.AsObject())
+            .First(each => (string?)each["skip"]?["cause"] == "target-unavailable");
+        Assert.Equal(false, (bool?)offTarget["selected"]);
+        Assert.Equal("skipped", (string?)offTarget["status"]);
+        Assert.Empty(offTarget["attempts"]!.AsArray());
+        Assert.True(ReportSchema.IsValid(report));
+        offTarget["skip"]!["filter"] = "areas";
+        Assert.False(ReportSchema.IsValid(report));
+
+        var invalid = ReportSchema.ReadJson("fixtures", "report-v1.invalid.json");
+        var results = Run(invalid)["results"]!.AsArray();
+        var index = results
+            .Select((each, position) => (each, position))
+            .First(entry => (string?)entry.each!["skip"]?["cause"] == "target-unavailable")
+            .position;
+        Assert.Equal("areas", (string?)results[index]!["skip"]!["filter"]);
+        Assert.Contains(ReportSchema.Violations(invalid), each =>
+            each.Location.EndsWith($"/run/results/{index}/skip/cause", StringComparison.Ordinal)
         );
     }
 
