@@ -466,7 +466,9 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
     {
         var (surface, fake, _) = await Launched([], new LaunchOptions { Observe = false });
         var pid = fake.Pid;
+        // Another process holds the id: its start time differs from the app's, and it carries no launch token of the engine's.
         fake.StartTimes[pid] = 42;
+        fake.Carriers.Remove(pid);
         await Rejects(surface.LocateAsync(TestId("nowhere"), Operation()), "INVALID_STATE", "quit");
         Assert.Empty(await surface.WindowsAsync(Operation(timeoutMs: 5_000)));
         await surface.EndAttemptAsync(CancellationToken.None, 5_000);
