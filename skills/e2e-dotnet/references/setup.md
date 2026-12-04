@@ -56,19 +56,11 @@ run (`e2e login <provider>`).
   others: on .NET SDK 10 and later `dotnet test` refuses a TUnit project
   unless `global.json` opts into the Microsoft.Testing.Platform runner.
 - In a new config with the web engine, init reads the `package.json` nearest
-  above the test project. With `next` in `dependencies` or `devDependencies`
-  and a `dev` script, the web target gets `app.url` `http://localhost:<port>`
-  and an `app.command` that runs `dev` with `reuseExisting: true`, and init
-  prints both. Without a `dev` script, or with a port it cannot read as a
-  fixed number, the target keeps the default URL and init warns. The JSON
-  config cannot read `CI`, so the target runs `dev` in CI too; serve `next
-  start` there with a code config (`docs/frameworks/nextjs.mdx`).
-- Vite: with `vite` in `dependencies` or `devDependencies` (and no `next`),
-  init writes the same target for the `dev` script, locally and in CI, on the
-  `vite` command's `--port`, else 5173. It keeps the default URL and warns
-  when `vite.config.*` sets another port, a backend (Laravel, Symfony, Rails,
-  Django) serves the app, or the dev server uses HTTPS. Full reference:
-  `docs/reference/cli.mdx`, "Vite apps".
+  above the test project. With `next` (or `vite`) and a `dev` script, the web
+  target gets `app.url` and an `app.command` that runs `dev`; init prints both,
+  or warns and keeps the default URL when it cannot read a fixed port. The
+  JSON config cannot read `CI`, so serve `next start` in CI with a code config
+  (docs/frameworks/nextjs.mdx; docs/reference/cli.mdx, "Vite apps").
 
 By hand:
 
@@ -195,7 +187,7 @@ framework owns both).
   override `Config` to replace the whole config and `CreateAgents()` for named
   agents.
 
-Full reference: docs/api/E2E/E2EConfig.md, docs/get-started/core-concepts.md.
+Full reference: docs/get-started/core-concepts.md.
 
 ## The app under test
 
@@ -262,7 +254,7 @@ and in CI.
 For an app started elsewhere, point `app.url` at it and start it before
 `dotnet test`.
 
-Full reference: docs/api/E2E/CommandConfig.md, docs/reference/errors.mdx.
+Full reference: docs/reference/errors.mdx.
 
 ### The web engine
 
@@ -288,7 +280,7 @@ Hosted browsers the port ships: Kernel (`E2E.Kernel`, `new KernelProvider()`,
 Options and limits: docs/reference/web.mdx ("Hosted browsers"); Revyl:
 docs/integrations/revyl.mdx.
 
-Full reference: docs/api/E2E.Engine/WebEngineOptions.md, docs/reference/web.mdx, docs/get-started/web.mdx.
+Full reference: docs/reference/web.mdx.
 
 ### Reporters
 
@@ -297,7 +289,7 @@ after the last test with the run fixture (`E2ERunFixture`). `ctrf` is built in;
 `E2E.GitHub.GitHubReporter` posts a pull request comment. Details:
 docs/reference/runner.mdx, "Reporters".
 
-Full reference: docs/docs/index.mdx, docs/integrations/github.mdx, docs/api/E2E.Reports/Reporter.md.
+Full reference: docs/docs/index.mdx, docs/integrations/github.mdx.
 
 ## Environment variables
 
@@ -311,15 +303,11 @@ browser, `E2E_SKIP_BROWSER_INSTALL=1` skips the install, `E2E_TRACE` and
 `read-only` cache). The `E2E_AGENT_DEVICE_POOL_*` and `E2E_WEB_BROWSERS_*`
 variables are internal: never set them by hand.
 
-Full reference: docs/reference/environment.mdx.
-
 ## App identity and environment
 
 `app.identity` is the stable name that keys the replay cache; `app.environment`
 is `test`, `staging`, or `production`. Defaults and when to declare them:
 docs/reference/config.mdx, "App identity and environment".
-
-Full reference: docs/api/E2E/AppConfig.md.
 
 ## Browser permissions
 
