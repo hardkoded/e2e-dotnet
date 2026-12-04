@@ -1,0 +1,127 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Text.Json;
+using E2E.Electron.Cdp;
+
+namespace E2E.Electron;
+
+/// <summary>One line the main process wrote to its console. Upstream's <c>MainConsole</c>.</summary>
+public delegate void MainConsole(string type, string text);
+
+/// <summary>
+/// The app's main process, reached over the Node inspector it opens with <c>--inspect</c>: where <c>electron.evaluate</c> runs, and where the
+/// main process's console is read. An app that opens no inspector has none of this. Port of upstream's <c>main-process.ts</c>.
+/// </summary>
+public sealed class MainProcess
+{
+    private readonly Connection _connection;
+    private readonly object _gate = new();
+    private Task<string>? _module;
+
+    private MainProcess(Connection connection) => _connection = connection;
+
+    /// <summary>Connects to the inspector at <paramref name="url"/> and starts reading the main process's console. Upstream's <c>connect</c>.</summary>
+    public static async Task<MainProcess> ConnectAsync(Uri url, TimeSpan timeout, MainConsole onConsole)
+    {
+        ArgumentNullException.ThrowIfNull(url);
+        ArgumentNullException.ThrowIfNull(onConsole);
+        var connection = new Connection(await Transports.WebSocketTransportAsync(url, timeout).ConfigureAwait(false));
+        try
+        {
+            var root = connection.Root;
+            root.On("Runtime.consoleAPICalled", @event =>
+            {
+                // Context 0 is the inspector's own; the app's console calls come from its default context.
+                if (@event.TryGetProperty("executionContextId", out var context) && context.GetInt32() == 0)
+                {
+                    return;
+                }
+
+                var type = @event.GetProperty("type").GetString() ?? "log";
+                var args = @event.TryGetProperty("args", out var list)
+                    ? list.EnumerateArray()
+                    : Enumerable.Empty<JsonElement>();
+                onConsole(type, ConsoleTexts.ConsoleText(args));
+            });
+            await root.SendAsync("Runtime.enable").ConfigureAwait(false);
+            return new MainProcess(connection);
+        }
+        catch
+        {
+            connection.Close();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Runs <paramref name="function"/> in the main process with its <c>electron</c> module and <paramref name="arg"/>, and returns what it
+    /// returns as plain data (<see cref="Evaluate.PlainData"/>). The function is sent as source text (a function expression such as
+    /// <c>({ app }, arg) =&gt; ...</c>), and the argument as JSON. .NET-only: C# has no function to turn into source, so the caller names the
+    /// source. Upstream's <c>evaluate</c>.
+    /// </summary>
+    public async Task<object?> EvaluateAsync(string function, object? arg)
+    {
+        ArgumentNullException.ThrowIfNull(function);
+        Evaluate.CheckJsonArgument(arg, "electron.evaluate");
+        var objectId = await ElectronModuleAsync().ConfigureAwait(false);
+        return await Evaluate
+            .CallForPlainDataAsync(_connection.Root, objectId, function, arg, [new { objectId }])
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Disconnects. Node waits for its inspector's clients before it exits, so a quitting app is let go of here. Upstream's <c>close</c>.</summary>
+    public void Close() => _connection.Close();
+
+    /// <summary>The main process's <c>electron</c> module, held as a remote object for every call to receive.</summary>
+    private Task<string> ElectronModuleAsync()
+    {
+        lock (_gate)
+        {
+            if (_module is not null)
+            {
+                return _module;
+            }
+
+            var module = LoadModuleAsync();
+            _module = module;
+            _ = module.ContinueWith(
+                _ =>
+                {
+                    lock (_gate)
+                    {
+                        if (ReferenceEquals(_module, module))
+                        {
+                            _module = null;
+                        }
+                    }
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted,
+                TaskScheduler.Default
+            );
+            return module;
+        }
+    }
+
+    private async Task<string> LoadModuleAsync()
+    {
+        // `require` is in scope only with the command-line API, since Electron 28.
+        var response = await _connection
+            .Root.SendAsync(
+                "Runtime.evaluate",
+                new { expression = "require('electron')", includeCommandLineAPI = true }
+            )
+            .ConfigureAwait(false);
+        var result = response.GetProperty("result");
+        var hasException = response.TryGetProperty("exceptionDetails", out var details);
+        if (hasException || !result.TryGetProperty("objectId", out var id))
+        {
+            var why = hasException ? Evaluate.DescribeException(details) : result.GetProperty("type").GetString();
+            throw new InvalidOperationException($"the main process has no electron module: {why}");
+        }
+
+        return id.GetString()!;
+    }
+}
