@@ -796,9 +796,7 @@ internal static class Actions
             }
 
             var attributes = File.GetAttributes(file);
-            return (attributes & (FileAttributes.Device | FileAttributes.ReparsePoint)) == 0
-                ? PathKind.File
-                : PathKind.Other;
+            return (attributes & FileAttributes.Device) == 0 ? PathKind.File : PathKind.Other;
         }
         catch (Exception cause) when (cause is IOException or UnauthorizedAccessException or ArgumentException)
         {

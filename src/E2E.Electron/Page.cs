@@ -390,18 +390,24 @@ public sealed class PageTarget : IInputTarget
             TaskScheduler.Default
         );
         await Session.SendAsync("Page.reload").ConfigureAwait(false);
-        while (Generation == before)
-        {
-            await (await Task.WhenAny(NextAsync(PageEvent.Document), ended.Task).ConfigureAwait(false)).ConfigureAwait(
-                false
-            );
-        }
+        // Each wait subscribes before it checks the state: an event on the DevTools reader thread between the check and the
+        // subscription would otherwise be missed, and the wait would last until the budget ends.
+        await WaitUntilAsync(PageEvent.Document, () => Generation != before, ended.Task).ConfigureAwait(false);
+        await WaitUntilAsync(PageEvent.Load, () => HasLoaded, ended.Task).ConfigureAwait(false);
+    }
 
-        if (!HasLoaded)
+    private async Task WaitUntilAsync(PageEvent pageEvent, Func<bool> done, Task ended)
+    {
+        while (true)
         {
-            await (await Task.WhenAny(NextAsync(PageEvent.Load), ended.Task).ConfigureAwait(false)).ConfigureAwait(
-                false
-            );
+            var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var registration = On(pageEvent, () => signal.TrySetResult());
+            if (done())
+            {
+                return;
+            }
+
+            await (await Task.WhenAny(signal.Task, ended).ConfigureAwait(false)).ConfigureAwait(false);
         }
     }
 
