@@ -97,10 +97,12 @@ internal sealed class WindowConditions(
     private Task UrlAsync(PollCall call, TextMatch expected, bool? ignoreCase, TimeSpan? timeout)
     {
         string? wanted = null;
+        // The URL parser drops leading and trailing control characters and spaces before it reads a URL.
+        var text = expected.Text?.Trim([.. Enumerable.Range(0, 0x21).Select(code => (char)code)]);
         // An Electron target has no base URL, and the window's own moves with the wait: a relative string has nothing to resolve against.
         if (expected.Pattern is null)
         {
-            if (!Uri.TryCreate(expected.Text, UriKind.Absolute, out var absolute) || !HasScheme(expected.Text!))
+            if (!Uri.TryCreate(text, UriKind.Absolute, out var absolute) || !HasScheme(text!))
             {
                 throw new TestException(
                     "INVALID_ARGUMENT",

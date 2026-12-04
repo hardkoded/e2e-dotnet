@@ -26,7 +26,8 @@ public sealed class ResolveOptionsTests
 
     /// <summary>
     /// Leaves out the unknown keys (<c>headless</c>, the removed <c>args</c>, <c>launchTimeout</c> and <c>dialogs</c>), an <c>env</c> value that
-    /// is no string, and a <c>null</c> option bag: <see cref="ElectronOptions"/> is a type, so C# refuses them at compile time.
+    /// is no string: <see cref="ElectronOptions"/> is a type, so C# refuses them at compile time. Also left out: upstream's assertion that a
+    /// <c>null</c> option bag throws. The port takes a null <see cref="ElectronOptions"/> as no options (the parameter is nullable).
     /// </summary>
     [Fact]
     public void Partial_refuses_unknown_keys_and_values_of_the_wrong_shape_at_config_load()

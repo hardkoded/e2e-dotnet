@@ -222,7 +222,7 @@ public static partial class ElectronOptionsResolver
 
     /// <summary>
     /// JavaScript's <c>String.prototype.trim</c>: the white space and line terminators of ECMAScript. .NET's <c>Trim</c> also removes U+0085
-    /// (NEXT LINE) and U+001C to U+001F, which JavaScript keeps.
+    /// (NEXT LINE), which JavaScript keeps, and keeps U+FEFF, which JavaScript removes.
     /// </summary>
     private static string TrimJs(string value) => value.Trim(s_jsWhiteSpace);
 

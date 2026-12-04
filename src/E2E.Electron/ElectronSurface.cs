@@ -375,7 +375,7 @@ internal sealed partial class ElectronSurface
                 }
 
                 // An observation goes to a model, a report, or a file: never of a local file the app's own pages are not.
-                var left = LeftApp(raw.Window);
+                var left = LeftApp(raw);
                 if (left is not null)
                 {
                     throw new ConfigurationException("POLICY_DENIED", left);
@@ -416,7 +416,7 @@ internal sealed partial class ElectronSurface
                     }
 
                     var sink = _attempt?.Screen;
-                    if (sink is not null && LeftApp(raw.Window) is null)
+                    if (sink is not null && LeftApp(raw) is null)
                     {
                         try
                         {
@@ -1248,11 +1248,16 @@ internal sealed partial class ElectronSurface
                 () =>
                 {
                     // Test code: a trigger that does not return its task returns none.
-                    var running = Task.Run(async () =>
-                    {
-                        await trigger().ConfigureAwait(false);
-                        return true;
-                    });
+                    var running = Task.Run(
+                        async () =>
+                        {
+                            // A wait cancelled after its trigger was queued, before it started, never runs it.
+                            operation.Signal.ThrowIfCancellationRequested();
+                            await trigger().ConfigureAwait(false);
+                            return true;
+                        },
+                        operation.Signal
+                    );
                     Absorb(running);
                     return Time.WithTimeout(
                         running,
@@ -1296,6 +1301,8 @@ internal sealed partial class ElectronSurface
     private ActionContext BuildActionContext() => new(_devtools, _windows, _projectRoot);
 
     /// <summary>Why the window is not one to observe, trace, or capture: it shows a local file outside the app's directory. Upstream's <c>leftApp</c>.</summary>
+    private string? LeftApp(RawRead raw) => FileBound.OutsideApp(raw.Url, _app.AppDirectory);
+
     private string? LeftApp(AppWindow window) => FileBound.OutsideApp(window.Page.Url(), _app.AppDirectory);
 
     private AppWindow RequireWindow()
@@ -1345,7 +1352,7 @@ internal sealed partial class ElectronSurface
         try
         {
             var raw = await Budgets.AnswerWithinAsync(ReadShownAsync(Never()), s_traceRead).ConfigureAwait(false);
-            if (raw is not null && LeftApp(raw.Window) is null)
+            if (raw is not null && LeftApp(raw) is null)
             {
                 sink(Locate.ProjectRead(raw, ProjectionMode.Tree, Projection()));
             }
