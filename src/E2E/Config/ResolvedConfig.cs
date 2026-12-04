@@ -45,6 +45,12 @@ internal sealed record ResolvedTarget(
     /// <see cref="FixtureScope.Worker"/> if <c>isolation: 'worker'</c> is set on every engine with the fixture, and <see cref="FixtureScope.Test"/> otherwise.
     /// </summary>
     public IReadOnlyDictionary<string, string> FixtureScopes { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>The target's <c>trace</c> mode and where it was set (upstream's <c>trace</c>).</summary>
+    public ResolvedRecording Trace { get; init; } = new(RecordingMode.RetainOnFailure, RecordingSource.Default);
+
+    /// <summary>The target's <c>video</c> mode and where it was set (upstream's <c>video</c>).</summary>
+    public ResolvedRecording Video { get; init; } = new(RecordingMode.Off, RecordingSource.Default);
 }
 
 /// <summary>

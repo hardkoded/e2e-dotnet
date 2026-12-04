@@ -6,6 +6,11 @@ using E2E.Internal;
 
 namespace E2E;
 
+/// <summary>A test file as the realm names it (upstream's <c>FileRef</c>, <c>run/realm.ts</c>).</summary>
+/// <param name="File">The project-relative path.</param>
+/// <param name="AbsolutePath">The absolute path.</param>
+internal sealed record FileRef(string File, string AbsolutePath);
+
 /// <summary>One test module's registration and the scopes entered in it (upstream's <c>Realm</c>, <c>run/realm.ts</c>).</summary>
 internal sealed class Realm(
     string file,
@@ -51,7 +56,8 @@ internal sealed class RealmManager(
     Func<string, string>? redact = null,
     List<ReportError>? runErrors = null,
     TimeSpan? assertionTimeout = null,
-    PassOptions? toPass = null
+    PassOptions? toPass = null,
+    Func<FileRef, Task<ModuleRegistration>>? load = null
 )
 {
     private readonly SuiteAttemptContext _suiteAttempts = new(
@@ -66,6 +72,21 @@ internal sealed class RealmManager(
 
     /// <summary>The suite hook failures of the run, which no test result carries (upstream's <c>runErrors</c>).</summary>
     public List<ReportError> RunErrors { get; } = runErrors ?? [];
+
+    /// <summary>
+    /// Loads a test file and adopts what it registered (upstream's <c>create</c>). A .NET assembly has no module to import, so <c>load</c>
+    /// (.NET-only) is what the host hands the manager to read a file's registration; a manager made without one refuses.
+    /// </summary>
+    public async Task<Realm> CreateAsync(FileRef file)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        if (load is null)
+        {
+            throw new InvalidOperationException("this realm manager has no module loader");
+        }
+
+        return Adopt(await load(file).ConfigureAwait(false), file.File);
+    }
 
     /// <summary>
     /// Wraps a registration no realm holds as a realm (upstream's <c>adopt</c>). A test is found by its title path, so two tests of one file must not share one
