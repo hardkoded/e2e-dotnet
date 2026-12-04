@@ -122,7 +122,7 @@ Public types in the `E2E.Engine` namespace.
 | [RouteContinueOverrides](/api/E2E.Engine/RouteContinueOverrides/) | What ContinueAsync(RouteContinueOverrides) changes about the request before it goes to the network. |
 | [RouteFulfillResponse](/api/E2E.Engine/RouteFulfillResponse/) | How FulfillAsync(RouteFulfillResponse) answers a request. Give at most one of Json, Body, or Path; none is an empty body. |
 | [ScreenRoute](/api/E2E.Engine/ScreenRoute/) | Upstream's ScreenRoute (engine/session.ts): where the screens of an attempt go for its trace. Without a sink they are dropped, and nothing waits for them. |
-| [NodeRef](/api/E2E.Engine/NodeRef/) | Upstream's SemanticNode (engine/contract.ts): one node of an engine's tree, in an observation and in what Locate answers. |
+| [SemanticNode](/api/E2E.Engine/SemanticNode/) | Upstream's SemanticNode (engine/contract.ts): one node of an engine's tree, in an observation and in what Locate answers. |
 | [SemanticNodeStates](/api/E2E.Engine/SemanticNodeStates/) | Upstream's SemanticNode.states: the boolean states the platform reports. A null flag is absent: the platform does not say. Readonly is present only on a node that has a read-only state. Empty is whether the node holds nothing, reported on the nodes Locate returns, never in an observation, and never on a secure field. |
 | [SessionObservation](/api/E2E.Engine/SessionObservation/) | Upstream's Observation (engine/surface.ts) as the session returns it: a semantic capture with a Tree, or a pixel-only capture with Pixels and no tree. |
 | [Sweep](/api/E2E.Engine/Sweep/) | The release step every provider's SweepAsync shares, whatever its service calls a lease (upstream sweep.ts). |
