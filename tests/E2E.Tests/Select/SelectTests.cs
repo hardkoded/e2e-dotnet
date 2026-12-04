@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.RegularExpressions;
 using static E2E.Tests.Select.SelectKit;
 
 namespace E2E.Tests.Select;
@@ -64,5 +65,87 @@ public sealed class SelectTests
             "1 tests were collected but none is runnable: 1 marked fixme; pass --pass-with-no-tests to allow this",
             error.Message
         );
+    }
+
+    /// <summary>
+    /// Partial: a <c>Decl</c> holds the resolved list, so the layers of a <c>describe</c> and the test (innermost wins) are not resolved here; the
+    /// port has no collector to resolve them. A grep pattern prints as its source (<c>panel</c>), not as a JavaScript literal (<c>/panel/</c>).
+    /// </summary>
+    [Fact]
+    public void Partial_Runs_a_test_only_on_the_targets_its_targets_option_names_innermost_winning()
+    {
+        var col = CollectionOf(
+            "tests/a.e2e.ts",
+            new Decl("clean only") { Targets = ["clean"] },
+            new Decl("panel") { Describe = ["devtools"], Targets = ["devtools"] },
+            new Decl("both") { Describe = ["devtools"], Targets = ["devtools", "clean"] },
+            new Decl("everywhere")
+        );
+        var cfg = ConfigOf(targets: [Web("devtools", StateEngine), Web("clean", StateEngine)]);
+        var selection = Selector.Select(col, cfg, new SelectionFilters());
+        Assert.Equal(
+            [
+                ("devtools", "clean only", Disposition.Filtered, "target-unavailable"),
+                ("devtools", "panel", Disposition.Run, null),
+                ("devtools", "both", Disposition.Run, null),
+                ("devtools", "everywhere", Disposition.Run, null),
+                ("clean", "clean only", Disposition.Run, null),
+                ("clean", "panel", Disposition.Filtered, "target-unavailable"),
+                ("clean", "both", Disposition.Run, null),
+                ("clean", "everywhere", Disposition.Run, null),
+            ],
+            selection.Pairs.Select(pair => (pair.Target.Name, pair.Test.Title, pair.Disposition, pair.Skip?.Cause))
+        );
+        Assert.Equal("test declares targets [clean]", selection.Pairs[0].Skip?.Reason);
+
+        // A test scoped to a target `--target` left out of the run is valid, and nothing runs.
+        var error = Assert.Throws<ConfigurationException>(() =>
+            Selector.Select(col, cfg, new SelectionFilters { TargetIds = ["clean"], Grep = [new Regex("panel")] })
+        );
+        Assert.Contains(
+            "4 tests were collected but none is runnable: 3 have titles matching none of panel, 1 declare targets other than clean;",
+            error.Message
+        );
+    }
+
+    [Fact]
+    public void Runs_a_test_with_targets_and_platforms_only_where_both_match()
+    {
+        var col = CollectionOf("tests/a.e2e.ts", new Decl("both") { Targets = ["web", "phone"], Platforms = ["ios"] });
+        var cfg = ConfigOf(targets: [Web("web"), Web("phone", platform: "ios"), Web("tablet", platform: "ios")]);
+        Assert.Equal(
+            [
+                ("web", Disposition.Filtered, "platform-unavailable"),
+                ("phone", Disposition.Run, null),
+                ("tablet", Disposition.Filtered, "target-unavailable"),
+            ],
+            Selector
+                .Select(col, cfg, new SelectionFilters())
+                .Pairs.Select(pair => (pair.Target.Name, pair.Disposition, pair.Skip?.Cause))
+        );
+    }
+
+    [Fact]
+    public void Keeps_the_reason_of_a_long_targets_list_inside_the_report_limit()
+    {
+        var names = Enumerable.Range(0, 400).Select(index => $"target-{index:D3}-{new string('x', 20)}").ToArray();
+        var col = CollectionOf("tests/a.e2e.ts", new Decl("most") { Targets = [.. names.Skip(1)] });
+        var cfg = ConfigOf(targets: [.. names.Select(name => Web(name))]);
+        var reason = Selector.Select(col, cfg, new SelectionFilters()).Pairs[0].Skip!.Reason;
+        Assert.StartsWith($"test declares targets [{names[1]}, {names[2]}", reason, StringComparison.Ordinal);
+        Assert.Equal(8192, System.Text.Encoding.UTF8.GetByteCount(reason));
+    }
+
+    [Fact]
+    public void Fails_when_the_consumed_sessions_producer_is_kept_off_the_target_by_its_targets_list()
+    {
+        var col = CollectionOf(
+            "tests/a.e2e.ts",
+            new Decl("auth") { Sessions = ["member"], Targets = ["other"] },
+            new Decl("uses session") { Session = "member" }
+        );
+        var cfg = ConfigOf(targets: [Web("web", StateEngine), Web("other", StateEngine)]);
+        var error = Assert.Throws<ConfigurationException>(() => Selector.Select(col, cfg, new SelectionFilters()));
+        Assert.Matches(@"cannot run on target ""web"": test declares targets \[other\]", error.Message);
     }
 }

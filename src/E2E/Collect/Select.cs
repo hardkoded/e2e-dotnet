@@ -12,6 +12,7 @@ namespace E2E;
 /// <c>timeout</c>, <c>retries</c>, <c>agentContext</c>, <c>trace</c>, and <c>video</c>, which only a runner reads.
 /// </summary>
 /// <param name="Platforms">The platforms the test declares; null runs it on any.</param>
+/// <param name="Targets">The names of the config's targets the test runs on; null runs it on every target.</param>
 /// <param name="Requires">The capabilities the test needs.</param>
 /// <param name="Session">The session the test consumes.</param>
 /// <param name="Agents">The configured agents the test runs as, one pair each, in order. Never empty; a setup test has exactly one.</param>
@@ -19,6 +20,7 @@ namespace E2E;
 /// <param name="Serial">Whether the test is a member of a serial group.</param>
 internal sealed record ResolvedTestOptions(
     IReadOnlyList<string>? Platforms,
+    IReadOnlyList<string>? Targets,
     IReadOnlyList<string> Requires,
     string? Session,
     IReadOnlyList<string> Agents,
@@ -36,7 +38,7 @@ internal enum Disposition
 
 /// <summary>
 /// Why a pair did not run (upstream's <c>SkipInfo</c>). <see cref="Cause"/> is <c>filtered</c>, <c>explicit</c>, <c>platform-unavailable</c>,
-/// <c>capability-unavailable</c>, <c>setup-failed</c>, <c>serial-predecessor-failed</c>, <c>hook-failed</c>, <c>infrastructure-unavailable</c>,
+/// <c>target-unavailable</c>, <c>capability-unavailable</c>, <c>setup-failed</c>, <c>serial-predecessor-failed</c>, <c>hook-failed</c>, <c>infrastructure-unavailable</c>,
 /// <c>failure-limit</c>, or <c>time-limit</c>; only a <c>filtered</c> one can name the test filter that left it out.
 /// </summary>
 internal sealed record SkipInfo(string Cause, string Reason, string? RelatedId = null, string? Filter = null);
@@ -395,6 +397,9 @@ internal static class Selector
                 case "platform-unavailable":
                     Count($"declare platforms other than {pair.Target.Platform}", pair.Test);
                     break;
+                case "target-unavailable":
+                    Count($"declare targets other than {pair.Target.Name}", pair.Test);
+                    break;
                 case "capability-unavailable":
                     Count("require capabilities the engine lacks", pair.Test);
                     break;
@@ -526,6 +531,10 @@ internal static class Selector
         return widened;
     }
 
+    /// <summary>Why a <c>platforms</c> or <c>targets</c> list keeps a test off a target, inside the report's limit on a skip reason (upstream's <c>offTargetReason</c>).</summary>
+    private static string OffTargetReason(string option, IReadOnlyList<string> names) =>
+        TextRules.TruncateUtf8($"test declares {option} [{string.Join(", ", names)}]", TextRules.MaxSkipReasonBytes);
+
     private static TestTargetPair ClassifyPair(
         CollectedTest test,
         ResolvedTarget target,
@@ -601,10 +610,16 @@ internal static class Selector
             return pair with
             {
                 Disposition = Disposition.Filtered,
-                Skip = new SkipInfo(
-                    "platform-unavailable",
-                    $"test declares platforms [{string.Join(", ", options.Platforms)}]"
-                ),
+                Skip = new SkipInfo("platform-unavailable", OffTargetReason("platforms", options.Platforms)),
+            };
+        }
+
+        if (options.Targets is not null && !options.Targets.Contains(target.Name))
+        {
+            return pair with
+            {
+                Disposition = Disposition.Filtered,
+                Skip = new SkipInfo("target-unavailable", OffTargetReason("targets", options.Targets)),
             };
         }
 
@@ -748,9 +763,9 @@ internal static class Selector
                 continue;
             }
 
-            // A producer the target cannot run - skipped for a missing capability or filtered out by its own platform list - cannot be
+            // A producer the target cannot run - skipped for a missing capability or filtered out by its own platform or target list - cannot be
             // promoted; a consumer that needs it is a configuration error, not a silent run elsewhere.
-            if (pair.Disposition == Disposition.Skip || pair.Skip?.Cause == "platform-unavailable")
+            if (pair.Disposition == Disposition.Skip || Records.IsOffTarget(pair.Skip?.Cause))
             {
                 throw new ConfigurationException(
                     "COLLECTION_ERROR",

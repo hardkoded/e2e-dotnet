@@ -463,6 +463,7 @@ internal static class HostTestFilters
                     Focused = focused[index],
                     Options = new ResolvedTestOptions(
                         null,
+                        null,
                         [],
                         null,
                         ["default"],

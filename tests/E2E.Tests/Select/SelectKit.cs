@@ -24,6 +24,8 @@ internal sealed record Decl(string Title)
 
     public string[]? Platforms { get; init; }
 
+    public string[]? Targets { get; init; }
+
     public string[] Requires { get; init; } = [];
 
     public bool Skip { get; init; }
@@ -83,6 +85,7 @@ internal static class SelectKit
             Focused = decl.Only,
             Options = new ResolvedTestOptions(
                 decl.Platforms,
+                decl.Targets,
                 decl.Requires,
                 decl.Session,
                 decl.Agents,
