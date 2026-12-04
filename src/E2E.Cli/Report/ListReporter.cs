@@ -110,6 +110,11 @@ internal sealed partial class ListReporter
     /// <summary>Pairs that have started and whose result is still to come, by <see cref="PairKey"/> (upstream's <c>pairs</c>).</summary>
     private readonly Dictionary<string, RunningTest> _pairs = new(StringComparer.Ordinal);
 
+    // A serial group waits here until each of its members' results has read its details.
+    private readonly Dictionary<string, (ReportSerialGroup Group, int Remaining)> _pendingSerial = new(
+        StringComparer.Ordinal
+    );
+
     /// <summary>The model and agent the header names, which a recording's model is compared with (upstream's <c>configuredModel</c>).</summary>
     private ConfiguredModel? _configuredModel;
 
@@ -210,6 +215,9 @@ internal sealed partial class ListReporter
                 break;
             case TestFinishedEvent finished:
                 TestFinished(finished.Result);
+                break;
+            case SerialGroupEvent serial:
+                SerialGroup(serial);
                 break;
             case ExploreEvent explore:
                 ExploreProgress(explore.Progress);
@@ -627,6 +635,109 @@ internal sealed partial class ListReporter
         );
     }
 
+    /// <summary>Holds a serial group until each of its members' results has read its details (upstream's <c>serialGroup</c>).</summary>
+    private void SerialGroup(SerialGroupEvent published)
+    {
+        // An event built from the public members alone has no record to render from: its members print with empty details, as for a group that never arrived.
+        if (published.Recorded is not { } group)
+        {
+            return;
+        }
+
+        _pendingSerial[group.Id] = (group, group.MemberTestIds.Count);
+    }
+
+    /// <summary>
+    /// The details behind one result. A serial member's come from its group; a group that never arrived (a stream out of contract) leaves them
+    /// empty rather than failing the run (upstream's <c>detailsOf</c>).
+    /// </summary>
+    private ResultDetails DetailsOf(Finished result, bool passed, ConfiguredModel? configured)
+    {
+        if (result.Record.SerialGroupId is not { } groupId)
+        {
+            return DetailsOf(result.Attempts, passed, configured);
+        }
+
+        if (!_pendingSerial.TryGetValue(groupId, out var pending))
+        {
+            return DetailsOf([], passed, configured);
+        }
+
+        if (pending.Remaining <= 1)
+        {
+            _pendingSerial.Remove(groupId);
+        }
+        else
+        {
+            _pendingSerial[groupId] = (pending.Group, pending.Remaining - 1);
+        }
+
+        return SerialMemberDetails(pending.Group, result.Test.Id, passed, configured);
+    }
+
+    /// <summary>
+    /// Details of one serial member, read from its group: member results carry no attempts of their own. Duration and usage sum over every group attempt
+    /// the member ran in. The error is the member's own from the last attempt; a member that attempt never ran (skipped, or absent after a launch
+    /// failure) inherits the attempt's error, since that is what stopped it (upstream's <c>serialMemberDetails</c>).
+    /// </summary>
+    private static ResultDetails SerialMemberDetails(
+        ReportSerialGroup group,
+        string testId,
+        bool passed,
+        ConfiguredModel? configured
+    )
+    {
+        var runs = group
+            .Attempts.Select(attempt =>
+                (Attempt: attempt, Member: attempt.Members.FirstOrDefault(member => member.TestId == testId))
+            )
+            .ToList();
+        var last = runs.LastOrDefault(run => run.Attempt.Status != E2E.Internal.AttemptStatus.Interrupted);
+        if (last.Attempt is null && runs.Count > 0)
+        {
+            last = runs[^1];
+        }
+
+        var own = last.Member;
+        var neverRan = own is null || own.Status == E2E.Internal.AttemptStatus.Skipped;
+        var steps = runs.Select(run => (IEnumerable<StepRecord>)(run.Member?.Steps ?? [])).ToList();
+        IReadOnlyList<StepRecord> passingSteps = passed
+            ? runs.LastOrDefault(run => run.Member?.Status == E2E.Internal.AttemptStatus.Passed).Member?.Steps ?? []
+            : [];
+        return new ResultDetails
+        {
+            DurationMs = runs.Sum(run => run.Member?.DurationMs ?? 0),
+            Usage = Format.StepsUsage(steps),
+            Models = Format.StepsModelTally(steps),
+            Cache = WithNotSaved(Format.StepsCacheTally(steps), passingSteps),
+            Error = own?.Error ?? (neverRan ? last.Attempt?.Error : null),
+            // The group's recording covers every member, so a failed member points at it.
+            Videos =
+            [
+                .. group
+                    .Attempts.SelectMany(attempt => attempt.Artifacts)
+                    .Where(artifact => artifact.Kind == "video")
+                    .Select(artifact => artifact.Url ?? artifact.Path)
+                    .OfType<string>(),
+            ],
+            Screenshots =
+            [
+                .. runs.SelectMany(run => RequestedScreenshots(run.Member?.Steps ?? [], run.Attempt.Artifacts)),
+            ],
+            Failure = own?.Failure,
+            ScreenPath = own is null ? null : ScreenPathOf(own.Failure, last.Attempt?.Artifacts),
+            AppLog = AppLogSummaryOf(own?.AppLog ?? []),
+            CleanupErrors =
+            [
+                .. group
+                    .Attempts.Where(attempt => attempt.Cleanup == AttemptCleanup.Failed)
+                    .SelectMany(attempt => attempt.SecondaryErrors.Where(secondary => secondary.Phase == "cleanup")),
+            ],
+            SkipReason = neverRan ? null : own!.Skip?.Reason,
+            Replays = ListSteps.ReplayNotices(steps.Select(each => (IReadOnlyList<StepRecord>)[.. each]), configured),
+        };
+    }
+
     /// <summary>The details of an ordinary result: summed over its attempts, the error from the told one.</summary>
     private static ResultDetails DetailsOf(
         IReadOnlyList<ReportAttempt> attempts,
@@ -677,13 +788,13 @@ internal sealed partial class ListReporter
     private static string? ScreenPathOf(FailureEvidence? failure, IReadOnlyList<ReportArtifact>? artifacts) =>
         failure?.Screen is { } screenId ? artifacts?.FirstOrDefault(artifact => artifact.Id == screenId)?.Path : null;
 
-    /// <summary>Report-relative paths of the screenshots the <c>app.screenshot</c> steps among <paramref name="steps"/> attached, in step order (upstream's <c>requestedScreenshots</c>).</summary>
+    /// <summary>Report-relative paths of the screenshots the <c>app.screenshot</c> and <c>locator.screenshot</c> steps among <paramref name="steps"/> attached, in step order (upstream's <c>requestedScreenshots</c>).</summary>
     private static IEnumerable<string> RequestedScreenshots(
         IReadOnlyList<StepRecord> steps,
         IReadOnlyList<ReportArtifact> artifacts
     ) =>
         steps
-            .Where(step => step.Api == "app.screenshot")
+            .Where(step => step.Api is "app.screenshot" or "locator.screenshot")
             .SelectMany(step => step.Artifacts)
             .Select(id =>
                 artifacts.FirstOrDefault(artifact => artifact.Id == id && artifact.Kind == "screenshot")?.Path
@@ -901,13 +1012,10 @@ internal sealed partial class ListReporter
         var steps = ListModel.RecordedSteps(_pairs.GetValueOrDefault(key)?.Steps ?? []);
         _pairs.Remove(key);
         var group = Group(result.Test.File, result.Target.Name);
-        var skippedAfter = Records.FailureBeforeSkip(result.Record);
+        // Read before `DetailsOf` releases the result's serial group.
+        var skippedAfter = Records.FailureBeforeSkip(result.Record, id => _pendingSerial.GetValueOrDefault(id).Group);
         var configured = _configuredModel?.Agent == result.Agent ? _configuredModel : null;
-        var details = DetailsOf(
-            result.Attempts,
-            result.Status is ResultStatus.Passed or ResultStatus.Flaky,
-            configured
-        );
+        var details = DetailsOf(result, result.Status is ResultStatus.Passed or ResultStatus.Flaky, configured);
         _screenshots.AddRange(details.Screenshots);
         Format.AddUsage(_runUsage, details.Usage);
         Format.AddModelTally(_runModels, details.Models);
