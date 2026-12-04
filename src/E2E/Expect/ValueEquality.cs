@@ -254,18 +254,28 @@ internal static class ValueEquality
     }
 
     /// <summary>Recursive structural equality: <c>toEqual</c>.</summary>
-    public static bool Equal(object? actual, object? expected) => Equal(actual, expected, subset: false, []);
+    public static bool Equal(object? actual, object? expected) =>
+        Equal(actual, expected, subset: false, strict: false, []);
+
+    /// <summary>
+    /// <c>toStrictEqual</c>: <see cref="Equal(object?, object?)"/> that also compares the class of every object, and counts a member that
+    /// holds <see cref="UndefinedValue"/> as different from an absent one.
+    /// </summary>
+    public static bool StrictEqual(object? actual, object? expected) =>
+        Equal(actual, expected, subset: false, strict: true, []);
 
     /// <summary>
     /// Whether <paramref name="actual"/> holds every member of <paramref name="expected"/>, recursively; arrays match element-wise with
     /// equal length: <c>toMatchObject</c>.
     /// </summary>
-    public static bool Subset(object? actual, object? expected) => Equal(actual, expected, subset: true, []);
+    public static bool Subset(object? actual, object? expected) =>
+        Equal(actual, expected, subset: true, strict: false, []);
 
     private static bool Equal(
         object? actual,
         object? expected,
         bool subset,
+        bool strict,
         List<(object Actual, object Expected)> path
     )
     {
@@ -320,6 +330,12 @@ internal static class ValueEquality
             return false;
         }
 
+        // Jest's typeEquality: a strict comparison tells a class from another, and from a plain object.
+        if (strict && kind is Kind.Bag or Kind.Map && ClassOf(actual) != ClassOf(expected))
+        {
+            return false;
+        }
+
         switch (kind)
         {
             case Kind.Number:
@@ -343,10 +359,10 @@ internal static class ValueEquality
         {
             return kind switch
             {
-                Kind.Map => MapsEqual(actual, expected, subset, path),
-                Kind.Set => SetsEqual(actual, expected, path),
-                Kind.Sequence => SequencesEqual(actual, expected, subset, path),
-                _ => BagsEqual(actual, expected, subset, path),
+                Kind.Map => MapsEqual(actual, expected, subset, strict, path),
+                Kind.Set => SetsEqual(actual, expected, strict, path),
+                Kind.Sequence => SequencesEqual(actual, expected, subset, strict, path),
+                _ => BagsEqual(actual, expected, subset, strict, path),
             };
         }
         finally
@@ -354,6 +370,15 @@ internal static class ValueEquality
             path.RemoveAt(path.Count - 1);
         }
     }
+
+    /// <summary>
+    /// The class <c>toStrictEqual</c> compares: an anonymous type, a dictionary, and a map of names are all the plain object of JavaScript, so
+    /// they have none; any other type is its own class. A list, an array, and a set compare by their items, not their type.
+    /// </summary>
+    private static Type? ClassOf(object value) =>
+        KindOf(value) is Kind.Map || value.GetType().Name.StartsWith("<>f__AnonymousType", StringComparison.Ordinal)
+            ? null
+            : value.GetType();
 
     private static bool NumbersEqual(object actual, object expected)
     {
@@ -376,6 +401,7 @@ internal static class ValueEquality
         object actual,
         object expected,
         bool subset,
+        bool strict,
         List<(object Actual, object Expected)> path
     )
     {
@@ -388,7 +414,7 @@ internal static class ValueEquality
 
         for (var i = 0; i < left.Count; i++)
         {
-            if (!Equal(left[i], right[i], subset, path))
+            if (!Equal(left[i], right[i], subset, strict, path))
             {
                 return false;
             }
@@ -397,19 +423,25 @@ internal static class ValueEquality
         return true;
     }
 
-    private static bool SetsEqual(object actual, object expected, List<(object Actual, object Expected)> path)
+    private static bool SetsEqual(
+        object actual,
+        object expected,
+        bool strict,
+        List<(object Actual, object Expected)> path
+    )
     {
         var left = ((IEnumerable)actual).Cast<object?>().ToList();
         var right = ((IEnumerable)expected).Cast<object?>().ToList();
         // Jest's Set rule: every actual entry needs some structurally equal expected entry, and one expected entry may serve several.
         return left.Count == right.Count
-            && left.All(item => right.Any(candidate => Equal(item, candidate, subset: false, path)));
+            && left.All(item => right.Any(candidate => Equal(item, candidate, subset: false, strict, path)));
     }
 
     private static bool MapsEqual(
         object actual,
         object expected,
         bool subset,
+        bool strict,
         List<(object Actual, object Expected)> path
     )
     {
@@ -418,8 +450,8 @@ internal static class ValueEquality
         return left.Count == right.Count
             && left.All(entry =>
                 right.Any(candidate =>
-                    Equal(entry.Key, candidate.Key, subset: false, path)
-                    && Equal(entry.Value, candidate.Value, subset, path)
+                    Equal(entry.Key, candidate.Key, subset: false, strict, path)
+                    && Equal(entry.Value, candidate.Value, subset, strict, path)
                 )
             );
     }
@@ -428,6 +460,7 @@ internal static class ValueEquality
         object actual,
         object expected,
         bool subset,
+        bool strict,
         List<(object Actual, object Expected)> path
     )
     {
@@ -438,7 +471,7 @@ internal static class ValueEquality
         }
 
         var right = Members(expected).ToList();
-        if (!subset)
+        if (!subset && !strict)
         {
             // Jest's toEqual: a member that holds undefined is the same as a member that is absent.
             if (left.Values.Any(value => value is UndefinedValue))
@@ -466,7 +499,7 @@ internal static class ValueEquality
             {
                 // Jest's rule at a cycle: once the expected object comes round again, the pair is compared for full equality.
                 var cycle = path.Any(pair => ReferenceEquals(pair.Expected, wanted));
-                if (!Equal(found, wanted, subset: !cycle, cycle ? [] : path))
+                if (!Equal(found, wanted, subset: !cycle, strict, cycle ? [] : path))
                 {
                     return false;
                 }
@@ -474,7 +507,7 @@ internal static class ValueEquality
                 continue;
             }
 
-            if (!Equal(found, wanted, subset, path))
+            if (!Equal(found, wanted, subset, strict, path))
             {
                 return false;
             }

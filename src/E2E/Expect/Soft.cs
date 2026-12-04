@@ -346,6 +346,12 @@ public sealed class SoftValueExpectation<T>
     /// <summary>Inverts the matcher, as <see cref="ValueExpectation{T}.Not"/>. A failure is still kept, not thrown.</summary>
     public SoftValueExpectation<T> Not => new(_expect.Not, _failures);
 
+    /// <summary>Softens <see cref="ValueExpectation{T}.Resolves"/>: a failed matcher is kept and the task returned completes.</summary>
+    public PromisedValueExpectation Resolves => _expect.Resolves.Softened(_failures);
+
+    /// <summary>Softens <see cref="ValueExpectation{T}.Rejects"/>: a failed matcher is kept and the task returned completes.</summary>
+    public PromisedValueExpectation Rejects => _expect.Rejects.Softened(_failures);
+
     /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>, with a failure kept.</summary>
     public void ToBe(T expected) => Keep(() => _expect.ToBe(expected));
 
@@ -354,6 +360,40 @@ public sealed class SoftValueExpectation<T>
 
     /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>, with a failure kept.</summary>
     public void ToMatchObject(object expected) => Keep(() => _expect.ToMatchObject(expected));
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>, with a failure kept.</summary>
+    public void ToStrictEqual(object? expected) => Keep(() => _expect.ToStrictEqual(expected));
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>, with a failure kept.</summary>
+    public void ToContainEqual(object? expected) => Keep(() => _expect.ToContainEqual(expected));
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>, with a failure kept.</summary>
+    public void ToBeInstanceOf(Type expected) => Keep(() => _expect.ToBeInstanceOf(expected));
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>, with a failure kept.</summary>
+    public void ToBeInstanceOf<TClass>() => Keep(_expect.ToBeInstanceOf<TClass>);
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>, with a failure kept.</summary>
+    public void ToThrow() => Keep(_expect.ToThrow);
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>, with a failure kept.</summary>
+    public void ToThrow(string expected) => Keep(() => _expect.ToThrow(expected));
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>, with a failure kept.</summary>
+    public void ToThrow(Regex expected) => Keep(() => _expect.ToThrow(expected));
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>, with a failure kept.</summary>
+    public void ToThrow(Type expected) => Keep(() => _expect.ToThrow(expected));
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>, with a failure kept.</summary>
+    public void ToThrow<TException>()
+        where TException : Exception => Keep(_expect.ToThrow<TException>);
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>, with a failure kept.</summary>
+    public void ToThrow(Exception expected) => Keep(() => _expect.ToThrow(expected));
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>, with a failure kept.</summary>
+    public void ToThrow(AsymmetricMatcher expected) => Keep(() => _expect.ToThrow(expected));
 
     /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>, with a failure kept.</summary>
     public void ToBeTruthy() => Keep(_expect.ToBeTruthy);

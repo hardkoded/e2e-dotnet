@@ -24,15 +24,37 @@ public sealed class ValueExpectation<T>
     private readonly bool _negated;
     private readonly string? _message;
 
-    internal ValueExpectation(T actual, bool negated, string? message)
+    /// <summary>Set by <c>Resolves</c> and <c>Rejects</c>: what the task settled with, which <c>ToThrow</c> may check without a call.</summary>
+    private readonly Settled? _settledBy;
+
+    internal ValueExpectation(T actual, bool negated, string? message, Settled? settledBy = null)
     {
         _actual = actual;
         _negated = negated;
         _message = message;
+        _settledBy = settledBy;
     }
 
+    internal T Actual => _actual;
+
+    internal bool Negated => _negated;
+
+    internal string? Message => _message;
+
     /// <summary>Inverts the matcher.</summary>
-    public ValueExpectation<T> Not => new(_actual, !_negated, _message);
+    public ValueExpectation<T> Not => new(_actual, !_negated, _message, _settledBy);
+
+    /// <summary>
+    /// Runs every value matcher on what the <see cref="Task"/> passed to <c>Expect.That</c> resolves with. A task that rejects fails the
+    /// assertion. A non-generic <see cref="Task"/> resolves with <see cref="Expect.Undefined"/>.
+    /// </summary>
+    public PromisedValueExpectation Resolves => new(_actual, Settled.Resolves, _negated, _message, failures: null);
+
+    /// <summary>
+    /// Runs every value matcher on the exception the <see cref="Task"/> passed to <c>Expect.That</c> rejects with. A task that resolves fails
+    /// the assertion.
+    /// </summary>
+    public PromisedValueExpectation Rejects => new(_actual, Settled.Rejects, _negated, _message, failures: null);
 
     /// <summary>
     /// Retries the block passed to <c>Expect.That</c> (an <see cref="Action"/>, a <c>Func&lt;Task&gt;</c>, or a
@@ -110,6 +132,17 @@ public sealed class ValueExpectation<T>
             ValueEquality.Equal(_actual, expected),
             () => $"expected {ValueFormat.Of(_actual)} to equal {ValueFormat.Of(expected)}",
             () => $"expected {ValueFormat.Of(_actual)} not to equal {ValueFormat.Of(expected)}"
+        );
+
+    /// <summary>
+    /// Jest's <c>toStrictEqual</c>: <see cref="ToEqual(object?)"/> that also compares the class of every object (an anonymous type and a dictionary are the plain object),
+    /// and counts a member that holds <see cref="Expect.Undefined"/> as different from a missing one.
+    /// </summary>
+    public void ToStrictEqual(object? expected) =>
+        Check(
+            ValueEquality.StrictEqual(_actual, expected),
+            () => $"expected {ValueFormat.Strict(_actual)} to strictly equal {ValueFormat.Strict(expected)}",
+            () => $"expected {ValueFormat.Strict(_actual)} not to strictly equal {ValueFormat.Strict(expected)}"
         );
 
     /// <summary>Requires every property of <paramref name="expected"/> to match recursively; extra properties on the value are fine, arrays must match element-wise with equal length.</summary>
@@ -229,6 +262,130 @@ public sealed class ValueExpectation<T>
         );
     }
 
+    /// <summary>Requires a collection with an item equal to <paramref name="expected"/> by <see cref="ToEqual(object?)"/> rules. It stops at the first match.</summary>
+    public void ToContainEqual(object? expected)
+    {
+        object? actual = _actual;
+        if (actual is string or not IEnumerable)
+        {
+            throw Failure($"toContainEqual requires a collection, got {ValueFormat.Of(actual)}");
+        }
+
+        Check(
+            ((IEnumerable)actual).Cast<object?>().Any(item => ValueEquality.Equal(item, expected)),
+            () => $"expected {ValueFormat.Of(actual)} to contain an item equal to {ValueFormat.Of(expected)}",
+            () => $"expected {ValueFormat.Of(actual)} not to contain an item equal to {ValueFormat.Of(expected)}"
+        );
+    }
+
+    /// <summary>Requires the value to be an instance of <paramref name="expected"/>, subclasses and implementations included.</summary>
+    public void ToBeInstanceOf(Type expected)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        object? actual = _actual;
+        Check(
+            expected.IsInstanceOfType(actual),
+            () => $"expected {ValueFormat.Strict(actual)} to be an instance of {expected.Name}",
+            () => $"expected {ValueFormat.Strict(actual)} not to be an instance of {expected.Name}"
+        );
+    }
+
+    /// <inheritdoc cref="ToBeInstanceOf(Type)"/>
+    public void ToBeInstanceOf<TClass>() => ToBeInstanceOf(typeof(TClass));
+
+    /// <summary>Calls the function (an <see cref="Action"/> or a <c>Func&lt;T&gt;</c>) and requires it to throw anything. </summary>
+    public void ToThrow() => Throw(null);
+
+    /// <summary>Calls the function and requires it to throw an exception whose message contains <paramref name="expected"/>.</summary>
+    public void ToThrow(string expected) => Throw(expected ?? throw new ArgumentNullException(nameof(expected)));
+
+    /// <summary>Calls the function and requires it to throw an exception whose message matches <paramref name="expected"/>.</summary>
+    public void ToThrow(Regex expected) => Throw(expected ?? throw new ArgumentNullException(nameof(expected)));
+
+    /// <summary>Calls the function and requires it to throw an instance of <paramref name="expected"/>.</summary>
+    public void ToThrow(Type expected) => Throw(expected ?? throw new ArgumentNullException(nameof(expected)));
+
+    /// <inheritdoc cref="ToThrow(Type)"/>
+    public void ToThrow<TException>()
+        where TException : Exception => Throw(typeof(TException));
+
+    /// <summary>Calls the function and requires it to throw an exception with the message of <paramref name="expected"/> and the same <see cref="Exception.InnerException"/> chain, whatever its class.</summary>
+    public void ToThrow(Exception expected) => Throw(expected ?? throw new ArgumentNullException(nameof(expected)));
+
+    /// <summary>Calls the function and requires the thrown value to satisfy the asymmetric matcher <paramref name="expected"/>.</summary>
+    public void ToThrow(AsymmetricMatcher expected) =>
+        Throw(expected ?? throw new ArgumentNullException(nameof(expected)));
+
+    /// <summary>
+    /// Calls the function and checks what it threw. A rejection is checked as it is, without a call. So is what a task resolved with, unless that
+    /// is a function: an exception counts as thrown and any other value as nothing thrown, as in Jest. The thrown <see cref="Task"/> a function
+    /// returns is observed, so an async function fails with a hint to use <c>Rejects</c>.
+    /// </summary>
+    private void Throw(object? expected)
+    {
+        var wanted = Thrown.DescribeExpected(expected);
+        object? actual = _actual;
+        var settledBy = actual is Delegate && _settledBy is Settled.Resolves ? null : _settledBy;
+        object? thrown = null;
+        object? returned = null;
+        var didThrow = false;
+        if (settledBy is Settled.Rejects || settledBy is Settled.Resolves && actual is Exception)
+        {
+            (didThrow, thrown) = (true, actual);
+        }
+        else if (settledBy is Settled.Resolves)
+        {
+            returned = actual;
+        }
+        else
+        {
+            if (actual is not Delegate function || function.Method.GetParameters().Length != 0)
+            {
+                throw Failure($"toThrow requires a function, got {ValueFormat.Of(actual)}");
+            }
+
+            try
+            {
+                returned = function.DynamicInvoke();
+            }
+            catch (System.Reflection.TargetInvocationException call) when (call.InnerException is not null)
+            {
+                (didThrow, thrown) = (true, call.InnerException);
+            }
+        }
+
+        // The assertion consumed the call, so a task it returned has no other reader: its failure must not surface as an unobserved exception, whether the check passes or fails.
+        if (returned is Task task)
+        {
+            _ = task.ContinueWith(
+                static t => _ = t.Exception,
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default
+            );
+        }
+
+        var not = _negated ? "not " : "";
+        var claim = settledBy switch
+        {
+            Settled.Rejects => $"expected the task {not}to reject{(wanted == "" ? "" : " with")}{wanted}",
+            Settled.Resolves => $"expected the task {not}to resolve with{(wanted == "" ? " an error" : wanted)}",
+            _ => $"expected the function {not}to throw{wanted}",
+        };
+        var got = () =>
+            settledBy switch
+            {
+                Settled.Rejects => $"it rejected with {ValueFormat.Of(actual)}",
+                Settled.Resolves => $"it resolved with {ValueFormat.Of(actual)}",
+                _ when didThrow => $"it threw {ValueFormat.Of(thrown)}",
+                _ when returned is Task =>
+                    "it returned a task; for an async function use `await Expect.That(task).Rejects.ToThrowAsync()`",
+                _ => "it did not throw",
+            };
+        string Describe() => $"{claim}, but {got()}";
+        Check(didThrow && Thrown.MatchesThrown(thrown, expected), Describe, Describe);
+    }
+
     /// <summary>Requires the string to contain <paramref name="expected"/>.</summary>
     public void ToMatch(string expected)
     {
@@ -276,20 +433,15 @@ public sealed class ValueExpectation<T>
     public void ToBeCloseTo(double expected, int digits = 2)
     {
         var actual = NumberOf("toBeCloseTo");
-        if (digits < 0)
+        if (!CloseTo.ValidDigits(digits))
         {
             throw Failure(
                 $"toBeCloseTo digits must be a non-negative integer, got {digits.ToString(CultureInfo.InvariantCulture)}"
             );
         }
 
-        var close =
-            actual == expected
-            || double.IsFinite(actual)
-                && double.IsFinite(expected)
-                && Math.Abs(actual - expected) < Math.Pow(10, -digits) / 2;
         Check(
-            close,
+            CloseTo.IsCloseTo(actual, expected, digits),
             () =>
                 $"expected {ValueFormat.Number(actual)} to be close to {ValueFormat.Number(expected)} ({digits} digits)",
             () =>
@@ -489,6 +641,13 @@ public sealed record StandardSchemaV1Result<TOutput>(TOutput? Value, IReadOnlyLi
 /// <param name="value">The value under test, as <see cref="ValueExpectation{T}"/> holds it.</param>
 public delegate StandardSchemaV1Result<TOutput> StandardSchemaV1<TOutput>(object? value);
 
+/// <summary>Which outcome of a task <c>Resolves</c> or <c>Rejects</c> hands to the matcher.</summary>
+internal enum Settled
+{
+    Resolves,
+    Rejects,
+}
+
 /// <summary>.NET-only: the value of <see cref="Expect.Undefined"/>, JavaScript's <c>undefined</c>, which C# has no counterpart for.</summary>
 internal sealed class UndefinedValue
 {
@@ -506,7 +665,13 @@ internal static class ValueFormat
 
     public static string Number(double value) => value.ToString("R", CultureInfo.InvariantCulture);
 
-    private static string Of(object? value, List<object> seen)
+    /// <summary>
+    /// <c>formatStrict</c> of upstream's <c>format.ts</c>: what <c>ToStrictEqual</c> and <c>ToBeInstanceOf</c> print, the way equality sees the value.
+    /// A member that holds <see cref="Expect.Undefined"/> is kept, and a class that is not anonymous opens with its name.
+    /// </summary>
+    public static string Strict(object? value) => Of(value, [], strict: true);
+
+    private static string Of(object? value, List<object> seen, bool strict = false)
     {
         switch (value)
         {
@@ -558,13 +723,13 @@ internal static class ValueFormat
             {
                 var entries = ValueEquality
                     .Pairs(dictionary)
-                    .Where(entry => entry.Value is not UndefinedValue)
+                    .Where(entry => strict || entry.Value is not UndefinedValue)
                     .Select(entry =>
                         JsonQuote.Of(Convert.ToString(entry.Key, CultureInfo.InvariantCulture) ?? string.Empty)
                         + ":"
-                        + Of(entry.Value, seen)
+                        + Of(entry.Value, seen, strict)
                     );
-                return "{" + string.Join(',', entries) + "}";
+                return Named(value, strict) + "{" + string.Join(',', entries) + "}";
             }
 
             if (value is IEnumerable items)
@@ -572,20 +737,31 @@ internal static class ValueFormat
                 return "["
                     + string.Join(
                         ',',
-                        items.Cast<object?>().Select(item => item is UndefinedValue ? "null" : Of(item, seen))
+                        items
+                            .Cast<object?>()
+                            .Select(item => item is UndefinedValue && !strict ? "null" : Of(item, seen, strict))
                     )
                     + "]";
             }
 
             var members = ValueEquality
                 .Members(value)
-                .Where(member => member.Value is not UndefinedValue)
-                .Select(member => JsonQuote.Of(member.Key) + ":" + Of(member.Value, seen));
-            return "{" + string.Join(',', members) + "}";
+                .Where(member => strict || member.Value is not UndefinedValue)
+                .Select(member => JsonQuote.Of(member.Key) + ":" + Of(member.Value, seen, strict));
+            return Named(value, strict) + "{" + string.Join(',', members) + "}";
         }
         finally
         {
             seen.RemoveAt(seen.Count - 1);
         }
+    }
+
+    /// <summary>A strict print opens an object with its class name, as <c>Order { id: 1 }</c>; an anonymous type, a dictionary and a list print bare.</summary>
+    private static string Named(object value, bool strict)
+    {
+        var type = value.GetType();
+        return strict && !type.Name.StartsWith('<') && !type.IsGenericType && value is not IDictionary
+            ? type.Name + " "
+            : "";
     }
 }

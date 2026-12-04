@@ -81,19 +81,27 @@ Expect.That(payload).ToEqual(new { Id = Expect.StringMatching("^usr_"), CreatedA
 | --- | --- |
 | `ToBe` | Compares as JavaScript's `Object.is` does: `NaN` equals `NaN`, `0` is not `-0`, an object must be the same instance |
 | `ToEqual` | Recursive structural equality, whatever the class: a record equals an object with its property names |
+| `ToStrictEqual` | `ToEqual` that also compares classes (an anonymous type and a dictionary are the plain object) and tells a member that holds `Expect.Undefined` from a missing one |
 | `ToMatchObject` | Recursive subset match; an array matches element-wise with equal length |
 | `ToBeTruthy`, `ToBeFalsy` | Truthy or falsy value |
 | `ToBeNull`, `ToBeUndefined`, `ToBeDefined` | `null`, `Expect.Undefined`, or anything but `Expect.Undefined` (`null` is defined) |
 | `ToHaveLength` | `Length` or `Count` equals the expected number |
 | `ToHaveProperty` | Property at a dotted path or a list of keys, optionally equal to a value |
 | `ToContain` | String or collection containment |
+| `ToContainEqual` | Collection holds an item equal by `ToEqual` rules; a string fails as `ASSERTION_FAILED` |
+| `ToBeInstanceOf` | Instance of a type, `ToBeInstanceOf<TClass>()` or `ToBeInstanceOf(typeof(TClass))` |
+| `ToThrow` | Calls the function (an `Action` or a `Func<T>`) once and requires it to throw |
 | `ToMatch` | String substring or `Regex` match |
 | `ToBeGreaterThan`, `ToBeGreaterThanOrEqual`, `ToBeLessThan`, `ToBeLessThanOrEqual` | Numeric bound holds |
 | `ToBeCloseTo` | Within `10 ** -digits / 2` of the expected number; `digits` defaults to 2 |
 
+`ToThrow` takes nothing (any throw), a `string` (its message contains the text), a `Regex` (its message matches), a type (`ToThrow<TException>()`, an `is` check), an `Exception` (the same message and the same `InnerException` chain, whatever the class), or an asymmetric matcher (asked about the thrown value). A value that is not a function fails as `ASSERTION_FAILED`. An async function does not throw, it returns a `Task`: `ToThrow` fails on it with a hint to use `Rejects`, and `Not.ToThrow()` passes on it.
+
+`Expect.That(task).Resolves` and `.Rejects` run every value matcher on what a `Task` settles with, each as a method with the `Async` suffix that returns a `Task` to await: `await Expect.That(LoadOrderAsync(7)).Resolves.ToMatchObjectAsync(new { Status = "paid" });` and `await Expect.That(LoadOrderAsync(-1)).Rejects.ToThrowAsync("no such order");`. `Not` inverts the matcher only, before or after `Resolves` and `Rejects`: a task that settles the other way always fails. After `Rejects`, `ToThrow` checks the exception as it is, without a call. After `Resolves`, an `Exception` result counts as thrown, a function is called, and any other value is nothing thrown. A non-generic `Task` resolves with `Expect.Undefined`. A value that is not a `Task` is `INVALID_ARGUMENT`. Inside a test the call is tracked like a poll: a phase that returns before it finished fails with `STEP_NOT_AWAITED`, at the line of the call. `Expect.Soft(screen, value).Resolves` and `.Rejects` keep a failure and complete. Not ported: `.resolves` of a thenable (.NET has only `Task`) and `toThrow` letting `test.skip()` through (hardkoded/e2e-dotnet#2891).
+
 A matcher that cannot evaluate its value fails as `ASSERTION_FAILED`, like a mismatch, as `ToContain` on a number does. `Not` inverts a matcher.
 
-`Expect.Any(type)`, `Expect.Anything()`, `Expect.ObjectContaining(sample)`, `Expect.ArrayContaining(sample)`, `Expect.StringContaining(sample)`, and `Expect.StringMatching(sample)` stand in for a value inside `ToEqual`, `ToMatchObject`, `ToContain`, and `ToHaveProperty`. `Expect.Soft(screen, value, message)` keeps a failure for the end of the test instead of throwing it.
+`Expect.CloseTo(number, digits)` stands in for a number within `10 ** -digits / 2` of `number` (the rule of `ToBeCloseTo`; `digits` defaults to 2, a negative one is `INVALID_ARGUMENT`) and reads as `CloseTo 59.99 (2 digits)` in a failure. `Expect.Any(type)`, `Expect.Anything()`, `Expect.ObjectContaining(sample)`, `Expect.ArrayContaining(sample)`, `Expect.StringContaining(sample)`, and `Expect.StringMatching(sample)` stand in for a value inside `ToEqual`, `ToStrictEqual`, `ToMatchObject`, `ToContain`, `ToContainEqual`, `ToThrow`, and `ToHaveProperty`. `Expect.Soft(screen, value, message)` keeps a failure for the end of the test instead of throwing it.
 
 `ToMatchSchema` takes a `StandardSchemaV1<TOutput>` delegate, since there is no Standard Schema in .NET: it returns the schema's output (defaults applied) when the value matches, lists every issue by its path when it does not, and negated returns `null`. A schema that validates asynchronously cannot be passed. `Expect.Soft(screen, value).ToMatchSchema(schema)` keeps a failure for the end of the test and returns `default` (`null` for a reference output, `0` for an int) instead of `undefined`. `Expect.Undefined` is `undefined`, which C# has no value for: `null` is only `null`. `ToEqual` ignores a member that holds `Expect.Undefined`, and `Expect.Anything()` matches neither `null` nor `Expect.Undefined`.
 
