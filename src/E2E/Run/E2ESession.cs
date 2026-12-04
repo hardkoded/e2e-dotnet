@@ -32,9 +32,10 @@ public sealed class E2ESession : IAsyncDisposable
     private readonly object _timeoutGate = new();
     private int _disposed;
     private ExecuteVideo? _video;
-    private SessionRecordings? _recordings;
+    private EngineSessions _engineSessions = null!;
+    private LaunchedSession _launched = null!;
     private TraceOutput? _trace;
-    private SessionPlan? _sessions;
+    private AttemptSessions? _sessions;
     private int _evidenceTried;
     private FailureEvidence? _evidence;
     private Exception? _error;
@@ -380,231 +381,89 @@ public sealed class E2ESession : IAsyncDisposable
                 : null;
 
         var debug = new DebugTrace(options.Debug);
-        IEngineSession engine;
-
         // An attempt that keeps a trace takes the screen each action leaves; one that does not asks the engine for none.
         var screens = new SessionScreens(
             RecordingModes.AttemptKeep(options.Trace.Mode, options.Attempt - 1) is not null
         );
         var environment = new EnvironmentFacts();
         var appLog = new AppLogRoute();
-        var events = SessionEvents.For(
-            options,
-            string.IsNullOrWhiteSpace(options.TargetName) ? options.Engine.Platform : options.TargetName
-        );
+        var targetName = string.IsNullOrWhiteSpace(options.TargetName) ? options.Engine.Platform : options.TargetName;
+        var events = SessionEvents.For(options, targetName);
 
         // The values the engine registers while it starts, before the attempt's scope exists to take them.
         var ledger = new List<(string Name, string Value)>();
-        var launch = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+        var engineSessions = new EngineSessions(
+            new EngineSessionsOptions
+            {
+                Engine = options.Engine,
+                TargetName = targetName,
+                RunId = AttemptReport.RunId,
+                LaunchTimeout = options.LaunchTimeout,
+                CleanupTimeout = options.CleanupTimeout,
+                Start = new EngineStartOptions
+                {
+                    BaseUrl = baseUrl,
+                    TargetName = options.TargetName,
+                    HostId = options.HostId,
+                    Headed = options.Headed,
+                    RunId = AttemptReport.RunId,
+                    Permissions = options.Permissions,
+                    AllPermissions = options.AllPermissions,
+                    BundleId = options.BundleId,
+                    AppPath = options.AppPath,
+                    LaunchArguments = options.LaunchArguments,
+                    LaunchArgumentValues = options.LaunchArgumentValues,
+                    ActionTimeout = options.ActionTimeout,
+                    ProjectRoot = projectRoot,
+                    Env = env,
+                },
+            }
+        );
+        LaunchedSession launched;
         try
         {
-            if (Bounded(options.LaunchTimeout))
-            {
-                launch.CancelAfter(options.LaunchTimeout);
-            }
-
-            engine = EngineSession.Create(
-                await debug
-                    .Time("session.launch", () => options.Engine.StartAsync(
-                            new EngineStartOptions
-                            {
-                                BaseUrl = baseUrl,
-                                TargetName = options.TargetName,
-                                HostId = options.HostId,
-                                Headed = options.Headed,
-                                RunId = AttemptReport.RunId,
-                                AttemptId = attemptId,
-                                Permissions = options.Permissions,
-                                AllPermissions = options.AllPermissions,
-                                BundleId = options.BundleId,
-                                AppPath = options.AppPath,
-                                LaunchArguments = options.LaunchArguments,
-                                LaunchArgumentValues = options.LaunchArgumentValues,
-                                ActionTimeout = options.ActionTimeout,
-                                ProjectRoot = projectRoot,
-                                Env = env,
-                                ArtifactsDir = attemptDir,
-                                Screen = screens.Traced ? screens.Push : null,
-                                Environment = environment.Push,
-                                AppLog = appLog.Push,
-                                Navigation = appLog.Navigated,
-                                ResolveSecret = async (secret, resolve) =>
-                                {
-                                    // Only a secret the engine declared in its secrets resolves (upstream's resolveEngineSecret, run/execute.ts).
-                                    if (
-                                        secret is null
-                                        || !options.Engine.Secrets.Any(declared =>
-                                            string.Equals(declared.Name, secret.Name, StringComparison.Ordinal)
-                                        )
-                                    )
-                                    {
-                                        var asked = secret is null
-                                            ? "a value that is not a Secrets.Get handle"
-                                            : "\"" + secret.Name + "\"";
-                                        throw new ConfigurationException(
-                                            "SECRET_UNAVAILABLE",
-                                            "engine "
-                                                + options.Engine.Name
-                                                + " asked for secret "
-                                                + asked
-                                                + ", which it did not declare in its secrets"
-                                        );
-                                    }
-
-                                    var plaintext = await Secrecy
-                                        .ResolveSecretValueAsync(secret, ledger, launch.Token)
-                                        .ConfigureAwait(false);
-                                    Secrecy.RegisterDerivedSecrets(
-                                        secret.Name,
-                                        await Secrecy.DeriveAsync(resolve, plaintext).ConfigureAwait(false),
-                                        ledger
-                                    );
-                                    return plaintext;
-                                },
-                            },
-                            launch.Token
-                        ))
-                    .ConfigureAwait(false),
-                AttemptReport.RunId,
-                attemptId,
-                options.Engine.Name,
-                options.Engine.FullPageScreenshots
-                    ? null
-                    : EngineSession.FullPageRefusal(
-                        string.IsNullOrWhiteSpace(options.TargetName) ? options.Engine.Platform : options.TargetName,
-                        options.Engine.Name
-                    )
-            );
+            launched = await debug
+                .Time("session.launch", () => engineSessions.LaunchSessionAsync(
+                        new SessionPlan
+                        {
+                            Session = options.State is null ? options.Sessions?.Restore : null,
+                            State = options.State,
+                            Store = options.Sessions?.Store,
+                            Identity = options.Sessions?.Identity,
+                            Video = recording,
+                            Traced = screens.Traced,
+                        },
+                        attemptId,
+                        attemptDir,
+                        new EngineAttemptSinks
+                        {
+                            AppLog = appLog.Push,
+                            Navigation = appLog.Navigated,
+                            Environment = environment.Push,
+                            Screen = screens.Push,
+                            Ledger = ledger,
+                        },
+                        timeout.Token,
+                        onCleanupFailure
+                    ))
+                .ConfigureAwait(false);
         }
-        catch (Exception ex)
-            when ((ex is OperationCanceledException || ex is EngineException { Code: EngineErrorCodes.Cancelled })
-                && launch.IsCancellationRequested
-                && !timeout.IsCancellationRequested
-            )
+        catch
         {
             timeout.Dispose();
             WriteDebug(debug, options.DebugOutput);
-            throw new EngineException(
-                "ENVIRONMENT_UNAVAILABLE",
-                "The engine did not start within the launch timeout ("
-                    + options.LaunchTimeout.TotalMilliseconds.ToString(
-                        System.Globalization.CultureInfo.InvariantCulture
-                    )
-                    + " ms).",
-                ex
-            );
+            throw;
         }
-        catch (Exception cause)
-        {
-            timeout.Dispose();
-            WriteDebug(debug, options.DebugOutput);
 
-            // Whatever the engine threw outside its contract is an infrastructure ENGINE_FAILURE (upstream's lifecycle, translateEngineError).
-            // An e2e error keeps its own code (the port's runner errors are EngineExceptions too).
-            if (cause is E2EException or OperationCanceledException)
-            {
-                throw;
-            }
-
-            throw ErrorSerializer.TranslateEngineError(cause);
-        }
-        finally
-        {
-            launch.Dispose();
-        }
+        var engine = launched.Engine;
 
         AttemptScope? created = null;
         try
         {
-            // The saved session restores before the video starts, and the values its saving session learned join the ledger the attempt starts with.
-            if (options.State is { } restoredState)
-            {
-                if ((options.Engine.Capabilities & EngineCapabilities.State) == 0)
-                {
-                    throw new ConfigurationException(
-                        "UNSUPPORTED_CAPABILITY",
-                        $"target \"{(string.IsNullOrWhiteSpace(options.TargetName) ? options.Engine.Platform : options.TargetName)}\" has no engine state capability for session restore"
-                    );
-                }
-
-                // Bounded by the launch timeout, as upstream's launch step 'restoring the session' is.
-                using var restoreBudget = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
-                if (Bounded(options.LaunchTimeout))
-                {
-                    restoreBudget.CancelAfter(options.LaunchTimeout);
-                }
-
-                ledger.AddRange(restoredState.Secrets.Where(secret => !ledger.Contains(secret)));
-                await engine
-                    .RestoreStateAsync(restoredState.State, OperationContext.Test, restoreBudget.Token)
-                    .ConfigureAwait(false);
-            }
-            else if (options.Sessions?.Restore is { } restoring)
-            {
-                if ((options.Engine.Capabilities & EngineCapabilities.State) == 0)
-                {
-                    throw new ConfigurationException(
-                        "UNSUPPORTED_CAPABILITY",
-                        $"target \"{(string.IsNullOrWhiteSpace(options.TargetName) ? options.Engine.Platform : options.TargetName)}\" has no engine state capability for session restore"
-                    );
-                }
-
-                // Bounded by the launch timeout, as upstream's launch step 'restoring the session' is.
-                using var restoreBudget = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
-                if (Bounded(options.LaunchTimeout))
-                {
-                    restoreBudget.CancelAfter(options.LaunchTimeout);
-                }
-
-                try
-                {
-                    var saved = await options
-                        .Sessions.Store.LoadAsync(restoring, options.Sessions.Identity, restoreBudget.Token)
-                        .ConfigureAwait(false);
-                    ledger.AddRange(saved.Secrets.Where(secret => !ledger.Contains(secret)));
-                    await engine
-                        .RestoreStateAsync(saved.State, OperationContext.Test, restoreBudget.Token)
-                        .ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                    when ((
-                            ex is OperationCanceledException
-                            || ex is EngineException { Code: EngineErrorCodes.Cancelled }
-                        )
-                        && restoreBudget.IsCancellationRequested
-                        && !timeout.IsCancellationRequested
-                    )
-                {
-                    throw new EngineException(
-                        "ENVIRONMENT_UNAVAILABLE",
-                        "Restoring the session did not finish within the launch timeout ("
-                            + options.LaunchTimeout.TotalMilliseconds.ToString(
-                                System.Globalization.CultureInfo.InvariantCulture
-                            )
-                            + " ms).",
-                        ex
-                    );
-                }
-            }
-
-            // The attempt's target session over the started engine: the app's, the artifacts' and the recordings' hooks go through it.
-            var target = EngineSessions.CreateEngineSession(
-                new EngineSessionOptions
-                {
-                    Engine = EngineHandleAdapter.ToHandle(options.Engine, engine),
-                    TargetName = string.IsNullOrWhiteSpace(options.TargetName)
-                        ? options.Engine.Platform
-                        : options.TargetName,
-                    Traced = screens.Traced,
-                }
-            );
-            var recordings = Recordings.SessionRecordings(
-                target,
-                string.IsNullOrWhiteSpace(options.TargetName) ? options.Engine.Platform : options.TargetName
-            );
-            var video = await ExecuteVideo
-                .StartAsync(recording, recordings, attemptDir, options.LaunchTimeout, timeout.Token)
-                .ConfigureAwait(false);
+            // The attempt's target session, its recordings and its video came up with the engine (EngineSessions.LaunchSessionAsync).
+            var target = launched.Target;
+            var recordings = launched.Recordings;
+            var video = launched.Video;
 
             // Outside strict mode, a later attempt never replays but still records, so the attempt number does not turn the cache off.
             // Strict mode treats the store as the reviewed source of truth: every attempt replays, and nothing is written or evicted.
@@ -901,7 +760,8 @@ public sealed class E2ESession : IAsyncDisposable
                 {
                     _cancelsOnClose = options.CancelsOnClose,
                     _video = video,
-                    _recordings = recordings,
+                    _engineSessions = engineSessions,
+                    _launched = launched,
                     _trace = trace,
                     _sessions = options.Sessions,
                     _credentials = hold,
@@ -966,32 +826,13 @@ public sealed class E2ESession : IAsyncDisposable
             // A launch that fails ends what it opened; onCleanupFailure hears when that fails too, and the launch's own error is still the one thrown.
             try
             {
-                var cleanup = engine.DisposeAsync().AsTask();
-                await (
-                    Bounded(options.CleanupTimeout) ? cleanup.WaitAsync(options.CleanupTimeout) : cleanup
-                ).ConfigureAwait(false);
+                await engineSessions.EndAttemptAsync(launched.Target, attemptId).ConfigureAwait(false);
             }
 #pragma warning disable CA1031 // Reported to the host, which retires itself; the launch's own error is the one thrown.
             catch (Exception cleanupFailure)
 #pragma warning restore CA1031
             {
-                onCleanupFailure?.Invoke(
-                    cleanupFailure is TimeoutException
-                        ? new EngineException(
-                            "ENVIRONMENT_UNAVAILABLE",
-                            "The engine did not shut down within the cleanup timeout ("
-                                + options.CleanupTimeout.TotalMilliseconds.ToString(
-                                    System.Globalization.CultureInfo.InvariantCulture
-                                )
-                                + " ms).",
-                            cleanupFailure
-                        )
-                        : ErrorSerializer.TranslateProvisioningError(
-                            cleanupFailure,
-                            " while ending the attempt",
-                            CancellationToken.None
-                        )
-                );
+                onCleanupFailure?.Invoke(cleanupFailure);
             }
 
             timeout.Dispose();
@@ -1722,94 +1563,43 @@ public sealed class E2ESession : IAsyncDisposable
                 await CaptureFailureEvidenceAsync(failure).ConfigureAwait(false);
             }
 
-            // A recording the test left running is stopped and kept before the attempt's own video is collected.
-            await StopRunningRecordingAsync().ConfigureAwait(false);
-
-            if (_video is not null)
-            {
-                try
-                {
-                    await _video
-                        .StopAsync(_status, _scope.CleanupTimeout, _scope.Artifacts?.Sink)
-                        .ConfigureAwait(false);
-                }
-#pragma warning disable CA1031 // The engine is released first, then this is rethrown.
-                catch (Exception ex)
-#pragma warning restore CA1031
-                {
-                    videoFailure = ex;
-                    _cleanupErrors.Add(
-                        ErrorSerializer.TranslateProvisioningError(
-                            ex,
-                            " while stopping the video",
-                            CancellationToken.None
-                        )
-                    );
-                }
-
-                Videos = _video.Kept;
-            }
-
-            // What the test opened and left open ends here, its videos among the attempt's own, before the engine goes.
-            if (_guests is { } guests)
-            {
-                foreach (var cause in await guests.SettleAsync(_status).ConfigureAwait(false))
-                {
-                    _cleanupErrors.Add(cause);
-                    CleanupFailed = true;
-                }
-            }
-
+            // The recording the test left running and the attempt's own video are collected, and the engine goes, in EngineSessions.CloseSessionAsync.
+            // What the test opened and left open ends before the engine goes, its videos among the attempt's own.
             await _scope
                 .Debug.Time("session.close", async () =>
                 {
                     try
                     {
-                        // The attempt's target session ends with it; the engine session below is the one it is bound to.
-                        if (_scope.Target is { } target)
-                        {
-                            await target.CloseAsync(OperationContext.Agent).ConfigureAwait(false);
-                        }
-
-                        var cleanup = _engine.DisposeAsync().AsTask();
-                        if (Bounded(_scope.CleanupTimeout))
-                        {
-                            await cleanup.WaitAsync(_scope.CleanupTimeout).ConfigureAwait(false);
-                        }
-                        else
-                        {
-                            await cleanup.ConfigureAwait(false);
-                        }
-                    }
-#pragma warning disable CA1031 // Recorded for the report, then rethrown.
-                    catch (Exception ex) when (ex is not TimeoutException)
-#pragma warning restore CA1031
-                    {
-                        _cleanupErrors.Add(
-                            ErrorSerializer.TranslateProvisioningError(
-                                ex,
-                                " while ending the attempt",
-                                CancellationToken.None
+                        videoFailure = await _engineSessions
+                            .CloseSessionAsync(
+                                _launched,
+                                new SessionClose(_scope.AttemptId, _video),
+                                new ClosingRecord { Status = _status },
+                                _scope.Artifacts?.Sink,
+                                _cleanupErrors,
+                                async () =>
+                                {
+                                    if (_guests is { } guests)
+                                    {
+                                        foreach (var cause in await guests.SettleAsync(_status).ConfigureAwait(false))
+                                        {
+                                            _cleanupErrors.Add(cause);
+                                            CleanupFailed = true;
+                                        }
+                                    }
+                                }
                             )
-                        );
-                        throw;
+                            .ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        if (_video is not null)
+                        {
+                            Videos = _video.Kept;
+                        }
                     }
                 })
                 .ConfigureAwait(false);
-        }
-        catch (TimeoutException ex)
-        {
-            var timeout = new EngineException(
-                "ENVIRONMENT_UNAVAILABLE",
-                "The engine did not shut down within the cleanup timeout ("
-                    + _scope.CleanupTimeout.TotalMilliseconds.ToString(
-                        System.Globalization.CultureInfo.InvariantCulture
-                    )
-                    + " ms).",
-                ex
-            );
-            _cleanupErrors.Add(timeout);
-            throw timeout;
         }
         finally
         {
@@ -1834,47 +1624,6 @@ public sealed class E2ESession : IAsyncDisposable
         if (videoFailure is not null)
         {
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(videoFailure);
-        }
-    }
-
-    /// <summary>
-    /// Stops a recording the test started with <c>app.StartRecordingAsync</c> and left running, within the cleanup budget, and keeps it as
-    /// the attempt's artifact. One that cannot be finalized is a cleanup failure. Upstream's <c>stopRunningRecording</c>.
-    /// </summary>
-    private async Task StopRunningRecordingAsync()
-    {
-        if (_recordings is not { SpanRunning: true } recordings || _scope.Artifacts?.Sink is not { } sink)
-        {
-            return;
-        }
-
-        try
-        {
-            using var cleanup = new CancellationTokenSource();
-            if (Bounded(_scope.CleanupTimeout))
-            {
-                cleanup.CancelAfter(_scope.CleanupTimeout);
-            }
-
-            // Like the attempt's video, the recording belongs to the attempt: no step links it.
-            await recordings
-                .StopSpanAsync(
-                    sink,
-                    OperationContext.Test with
-                    {
-                        Timeout = Bounded(_scope.CleanupTimeout) ? _scope.CleanupTimeout : null,
-                    },
-                    cleanup.Token
-                )
-                .ConfigureAwait(false);
-        }
-#pragma warning disable CA1031 // A recording that cannot be finalized is a cleanup failure, and the rest of the teardown goes on.
-        catch (Exception ex)
-#pragma warning restore CA1031
-        {
-            _cleanupErrors.Add(
-                ErrorSerializer.TranslateProvisioningError(ex, " while stopping the recording", CancellationToken.None)
-            );
         }
     }
 
@@ -2765,8 +2514,8 @@ public sealed class E2ESessionOptions
     /// </summary>
     public string? AppIdentity { get; init; }
 
-    /// <summary>The saved session this test restores and the sessions it saves; see <see cref="SessionPlan"/>. Null for a test that uses none.</summary>
-    internal SessionPlan? Sessions { get; init; }
+    /// <summary>The saved session this test restores and the sessions it saves; see <see cref="AttemptSessions"/>. Null for a test that uses none.</summary>
+    internal AttemptSessions? Sessions { get; init; }
 
     public bool CacheEnabled { get; init; } = true;
 

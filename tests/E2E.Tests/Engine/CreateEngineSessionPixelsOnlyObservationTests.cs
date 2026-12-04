@@ -22,7 +22,7 @@ public sealed class CreateEngineSessionPixelsOnlyObservationTests
             Pixels = Pixels(),
         };
         var received = new List<ObserveOptions?>();
-        var session = EngineSessions.CreateEngineSession(
+        var session = EngineSessionFactory.CreateEngineSession(
             new EngineSessionOptions
             {
                 Engine = EngineManifest.DefineEngine(
@@ -79,7 +79,7 @@ public sealed class CreateEngineSessionPixelsOnlyObservationTests
     public async Task Accepts_a_snapshot_with_no_nodes_and_pixels_a_vision_only_body_is_observable()
     {
         var pixels = new ObservationPixels(new byte[8], "image/png", 4, 2, 1);
-        var session = EngineSessions.CreateEngineSession(
+        var session = EngineSessionFactory.CreateEngineSession(
             new EngineSessionOptions
             {
                 Engine = EngineManifest.DefineEngine(
@@ -117,7 +117,7 @@ public sealed class CreateEngineSessionPixelsOnlyObservationTests
         );
         var label = new SemanticNode(new NodeRef("label", ""), Role: "text", Name: "Sign in");
         var raw = Snapshot.Of([pin, label]);
-        var session = EngineSessions.CreateEngineSession(
+        var session = EngineSessionFactory.CreateEngineSession(
             new EngineSessionOptions
             {
                 Engine = EngineManifest.DefineEngine(

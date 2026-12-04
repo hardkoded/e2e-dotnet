@@ -70,7 +70,7 @@ The body of one target. Upstream's `Engine`, without the members that belong to 
 
 `Name` is what the report records in `run.targets[].engine` and what the replay cache keys on. `Version` is recorded in reports and sessions: a saved session never restores across engine versions, and a cached trace replays across them and re-finds its nodes.
 
-`EngineManifest.DefineEngine` is upstream's `defineEngine`. It checks the spec when it is built (`SpiVersion` must be `1`, `Version` and `Platform` are required, and each declared member needs the members it depends on) and returns an `EngineHandle` with the declared `Capabilities`. `EngineSessions.CreateEngineSession` is upstream's `createEngineSession`: it wraps a handle as an `ITargetSession`, mints revisions for observed refs, and routes each verb to the member that implements it. `Workers` is validated and copied onto the handle, but no worker pool enforces it. The `E2E.NUnit` and `E2E.XUnit.V3` test classes, `OpenHostOptions.EngineFactory`, and `ExploreOptions.Engine` take an `IEngine` directly; the agent and the test runner still run an `IEngine`, and the SPI layer sits beside it.
+`EngineManifest.DefineEngine` is upstream's `defineEngine`. It checks the spec when it is built (`SpiVersion` must be `1`, `Version` and `Platform` are required, and each declared member needs the members it depends on) and returns an `EngineHandle` with the declared `Capabilities`. `EngineSessionFactory.CreateEngineSession` is upstream's `createEngineSession`: it wraps a handle as an `ITargetSession`, mints revisions for observed refs, and routes each verb to the member that implements it. `Workers` is validated and copied onto the handle, but no worker pool enforces it. The `E2E.NUnit` and `E2E.XUnit.V3` test classes, `OpenHostOptions.EngineFactory`, and `ExploreOptions.Engine` take an `IEngine` directly; the agent and the test runner still run an `IEngine`, and the SPI layer sits beside it.
 
 #### IEngineSession
 
@@ -758,7 +758,7 @@ A query with `Visible` set must match only nodes whose `States.Hidden` is false.
   (`SpiVersion` must be `1`, `Version` is required, a declared member needs the
   members it depends on, and the fixture names are lower-camel and not `agent`, `app`,
   `screen`, `platform`, `request`, `services`, or `session`) and returns an
-  `EngineHandle` with the computed `Capabilities`. `EngineSessions.CreateEngineSession`
+  `EngineHandle` with the computed `Capabilities`. `EngineSessionFactory.CreateEngineSession`
   (upstream's `createEngineSession`) wraps a handle as an `ITargetSession`: it
   mints the refs' revisions, routes each verb to the member that implements it,
   and refuses an action kind the engine did not declare. It sits beside `IEngine`;
