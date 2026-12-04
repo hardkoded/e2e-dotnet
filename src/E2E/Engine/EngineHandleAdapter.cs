@@ -9,7 +9,7 @@ namespace E2E.Engine;
 
 /// <summary>
 /// .NET-only (#2410): expresses an in-tree <see cref="IEngine"/> as an <see cref="EngineHandle"/>, so
-/// <see cref="EngineSessions.CreateEngineSession(EngineSessionOptions)"/> has an input before #2341 defines the engines as handles. Upstream's engines
+/// <see cref="EngineSessionFactory.CreateEngineSession(EngineSessionOptions)"/> has an input before #2341 defines the engines as handles. Upstream's engines
 /// are handles; this adapter is removed with <see cref="IEngine"/>. The handle serves one attempt at a time, as one worker does. The pointer actions and the keyboard dismissal an <see cref="IEngineSession"/> declares per session are declared on the <see cref="IEngine"/> up front (<see cref="IEngine.PointerActionKinds"/>, <see cref="IEngine.CanDismissKeyboard"/>), as a handle declares them. Each node an
 /// observation or a locate returns is minted a <see cref="NodeRef"/> whose id is the engine's own <see cref="SemanticNode.Ref"/>, and the
 /// adapter keeps the nodes by id so a <c>Perform</c> or <c>ReadStyle</c> on a ref reaches the engine with the node it minted. A locator an
@@ -38,6 +38,39 @@ public static class EngineHandleAdapter
         ArgumentNullException.ThrowIfNull(started);
         return ToHandle(engine, new AttemptHolder(engine, null, started), true, started);
     }
+
+    /// <summary>
+    /// <see cref="ToHandle(IEngine, EngineAppInfo?)"/> whose <c>StartAttempt</c> starts the attempt on <paramref name="start"/>, the target's start options
+    /// as the caller built them, and keeps the session <paramref name="wrap"/> returns. .NET-only until #2341 makes the engines handles that take
+    /// their app from <see cref="EngineAppInfo"/> and read the worker's environment in <c>Init</c>: the port's engines take both on the attempt's start.
+    /// <see cref="StartedSession(EngineHandle)"/> reads the session back.
+    /// </summary>
+    internal static EngineHandle ToHandle(
+        IEngine engine,
+        EngineStartOptions start,
+        Func<IEngineSession, IEngineSession>? wrap = null,
+        Action<Observation>? screen = null
+    )
+    {
+        ArgumentNullException.ThrowIfNull(engine);
+        ArgumentNullException.ThrowIfNull(start);
+        var holder = new AttemptHolder(engine, null, null)
+        {
+            Template = start,
+            Wrap = wrap,
+            Screen = screen,
+        };
+        var handle = ToHandle(engine, holder, false, null);
+        Holders.Add(handle, holder);
+        return handle;
+    }
+
+    /// <summary>The engine session a handle made by <see cref="ToHandle(IEngine, EngineStartOptions, Func{IEngineSession, IEngineSession}, Action{Observation})"/> started for its attempt; null before <c>StartAttempt</c> and after <c>EndAttempt</c>. .NET-only: the port's harness still drives an <see cref="IEngineSession"/> beside the target session.</summary>
+    internal static IEngineSession? StartedSession(EngineHandle handle) =>
+        Holders.TryGetValue(handle, out var holder) ? holder.Session : null;
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<EngineHandle, AttemptHolder> Holders =
+        new();
 
     private static EngineHandle ToHandle(IEngine engine, AttemptHolder holder, bool bound, IEngineSession? started)
     {
@@ -208,6 +241,15 @@ public static class EngineHandleAdapter
 
         internal IEngineSession? Session { get; private set; } = started;
 
+        /// <summary>The start options of the target, when the caller built them (<see cref="ToHandle(IEngine, EngineStartOptions, Func{IEngineSession, IEngineSession}, Action{Observation})"/>).</summary>
+        internal EngineStartOptions? Template { get; init; }
+
+        /// <summary>Wraps the session the engine started.</summary>
+        internal Func<IEngineSession, IEngineSession>? Wrap { get; init; }
+
+        /// <summary>The raw observation sink of the attempt's trace; with a template, the screen an engine reports goes here and not through a snapshot.</summary>
+        internal Action<Observation>? Screen { get; init; }
+
         internal async Task StartAttemptAsync(EngineAttemptContext context)
         {
             if (Session is not null || _disposal is not null)
@@ -221,31 +263,62 @@ public static class EngineHandleAdapter
             _nodes.Clear();
             _locatedOrder.Clear();
             _observationGeneration = 0;
-            Session = await engine
-                .StartAsync(
-                    new EngineStartOptions
-                    {
-                        BaseUrl = app?.Origin,
-                        AttemptId = context.AttemptId,
-                        ArtifactsDir = context.ArtifactsDir,
-                        BundleId = app?.BundleId,
-                        AppPath = app?.AppPath,
-                        LaunchArguments = app?.LaunchArguments,
-                        LaunchArgumentValues = app?.LaunchArgumentValues,
-                        Permissions = app?.Permissions,
-                        AllPermissions = app?.AllPermissions ?? false,
-                        ResolveSecret = context.ResolveSecret,
-                        AppLog = context.AppLog,
-                        Navigation = context.Navigation,
-                        Environment = context.Environment,
-                        // A screen the engine reports for the trace is display-only: its refs are never kept, so none can be acted on.
-                        Screen = context.Screen is { } screen
-                            ? observation => screen(ToSnapshot(observation, Qualify(NextGeneration())))
-                            : null,
-                    },
-                    context.Signal
-                )
-                .ConfigureAwait(false);
+            var started = await engine.StartAsync(StartOptions(context), context.Signal).ConfigureAwait(false);
+            Session = Wrap is null ? started : Wrap(started);
+        }
+
+        private EngineStartOptions StartOptions(EngineAttemptContext context)
+        {
+            if (Template is { } template)
+            {
+                // The target's options as the caller built them; the attempt's ids and the sinks of this attempt replace the template's.
+                return new EngineStartOptions
+                {
+                    BaseUrl = template.BaseUrl,
+                    TargetName = template.TargetName,
+                    HostId = template.HostId,
+                    Headed = template.Headed,
+                    BundleId = template.BundleId,
+                    AppPath = template.AppPath,
+                    LaunchArguments = template.LaunchArguments,
+                    LaunchArgumentValues = template.LaunchArgumentValues,
+                    Permissions = template.Permissions,
+                    AllPermissions = template.AllPermissions,
+                    ActionTimeout = template.ActionTimeout,
+                    ProjectRoot = template.ProjectRoot,
+                    Env = template.Env,
+                    RunId = template.RunId,
+                    AttemptId = context.AttemptId,
+                    ArtifactsDir = context.ArtifactsDir,
+                    ResolveSecret = context.ResolveSecret,
+                    AppLog = context.AppLog,
+                    Navigation = context.Navigation,
+                    Environment = context.Environment,
+                    // The raw observation the caller's trace takes: a snapshot would drop what the trace reads.
+                    Screen = Screen,
+                };
+            }
+
+            return new EngineStartOptions
+            {
+                BaseUrl = app?.Origin,
+                AttemptId = context.AttemptId,
+                ArtifactsDir = context.ArtifactsDir,
+                BundleId = app?.BundleId,
+                AppPath = app?.AppPath,
+                LaunchArguments = app?.LaunchArguments,
+                LaunchArgumentValues = app?.LaunchArgumentValues,
+                Permissions = app?.Permissions,
+                AllPermissions = app?.AllPermissions ?? false,
+                ResolveSecret = context.ResolveSecret,
+                AppLog = context.AppLog,
+                Navigation = context.Navigation,
+                Environment = context.Environment,
+                // A screen the engine reports for the trace is display-only: its refs are never kept, so none can be acted on.
+                Screen = context.Screen is { } screen
+                    ? observation => screen(ToSnapshot(observation, Qualify(NextGeneration())))
+                    : null,
+            };
         }
 
         internal Task SettleAsync(EngineCleanupContext context) =>
@@ -377,7 +450,7 @@ public static class EngineHandleAdapter
             lock (_locatedOrder)
             {
                 _locatedOrder.Enqueue(id);
-                while (_locatedOrder.Count > EngineSessions.MaxLocatedRefs)
+                while (_locatedOrder.Count > EngineSessionFactory.MaxLocatedRefs)
                 {
                     _nodes.TryRemove(_locatedOrder.Dequeue(), out _);
                 }

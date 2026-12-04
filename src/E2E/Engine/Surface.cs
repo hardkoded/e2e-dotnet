@@ -9,7 +9,7 @@ namespace E2E.Engine;
 
 /// <summary>
 /// Upstream's <c>TargetSession</c> (<c>engine/surface.ts</c>): the internal session surface the harness consumes for one attempt. It is
-/// produced only by <see cref="EngineSessions.CreateEngineSession(EngineSessionOptions)"/>, the engine-to-session adapter, so revision minting, staleness checks, and
+/// produced only by <see cref="EngineSessionFactory.CreateEngineSession(EngineSessionOptions)"/>, the engine-to-session adapter, so revision minting, staleness checks, and
 /// capability gating exist once.
 /// </summary>
 public interface ITargetSession
@@ -289,10 +289,10 @@ public sealed class ScreenRoute
                 Location = snapshot.Location,
                 Viewport = snapshot.Viewport,
                 Redaction = new ObservationRedaction(
-                    EngineSessions.CountSecure(snapshot.Root),
+                    EngineSessionFactory.CountSecure(snapshot.Root),
                     snapshot.MaskedRegionCount ?? 0
                 ),
-                Tree = EngineSessions.StampRevision(snapshot.Root, minted),
+                Tree = EngineSessionFactory.StampRevision(snapshot.Root, minted),
                 Truncated = snapshot.Truncated,
             }
         );

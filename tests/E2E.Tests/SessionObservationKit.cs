@@ -15,7 +15,7 @@ internal static class SessionObservationKit
 {
     /// <summary>The attempt's target session over <paramref name="session"/>, the one <paramref name="engine"/> started, as <c>E2ESession</c> builds it.</summary>
     public static ITargetSession TargetOf(IEngine engine, IEngineSession session) =>
-        EngineSessions.CreateEngineSession(
+        EngineSessionFactory.CreateEngineSession(
             new EngineSessionOptions
             {
                 Engine = EngineHandleAdapter.ToHandle(engine, session),

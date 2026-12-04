@@ -24,9 +24,9 @@ public sealed record EngineSessionOptions
 /// <see cref="ITargetSession"/> over the engine contract, and is the single seam every engine call crosses. A capability the engine does not
 /// declare fails loud with <c>UNSUPPORTED_CAPABILITY</c> at the moment of use, a <c>press</c> key outside the grammar fails with
 /// <c>INVALID_ARGUMENT</c> before any engine sees it, and anything an engine throws that is not an <c>EngineException</c> is normalized to a
-/// non-retryable <c>ENGINE_FAILURE</c>. .NET-only holder name: C# has no free functions.
+/// non-retryable <c>ENGINE_FAILURE</c>. .NET-only holder name: C# has no free functions, and <c>EngineSessions</c> is the worker class of <c>run/engine-sessions.ts</c>.
 /// </summary>
-public static class EngineSessions
+public static class EngineSessionFactory
 {
     /// <summary>Located nodes are pruned oldest-first past this bound, so the map cannot grow unboundedly.</summary>
     public const int MaxLocatedRefs = 2048;

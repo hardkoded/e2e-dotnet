@@ -6,9 +6,9 @@ namespace E2E;
 
 /// <summary>
 /// What one test's session does with saved sessions: the session to restore, and for a setup test the staging that collects what it
-/// saves. Upstream's <c>SessionPlan</c> and the setup arm of its <c>AttemptContext</c> (<c>run/execute.ts</c>).
+/// saves. .NET-only: upstream passes the store and the identity to <c>EngineSessions</c> (<c>SessionPlan.session</c>) and the staging in the setup arm of its <c>AttemptContext</c> (<c>run/execute.ts</c>).
 /// </summary>
-internal sealed record SessionPlan(
+internal sealed record AttemptSessions(
     SessionStore Store,
     SessionIdentity Identity,
     string? Restore,
