@@ -804,6 +804,8 @@ public sealed class E2ESession : IAsyncDisposable
                         ).ToArray(),
                     Read = engine is EngineSession located ? located.ReadAsync : null,
                     ViewportIntersection = engine.MeasuresViewport ? engine.ViewportIntersectionAsync : null,
+                    ScreenshotArtifact = (label, operation, token) =>
+                        engine.ScreenshotArtifactAsync(label, operation, token),
                     Perform = engine.PerformAsync,
                     PerformAt = engine.PerformAtAsync,
                     ScrollTo = (edge, operation, token) => engine.ScrollToAsync(edge, operation, token),
@@ -839,6 +841,8 @@ public sealed class E2ESession : IAsyncDisposable
             screen.RegisterSecretValue = scope.Register;
             screen.Redact = text => scope.Redactor.Redact(text);
             screen.Failed = scope.Implicate;
+            screen.ArtifactsDir = attemptDir;
+            screen.AttachArtifact = scope.AttachArtifact;
             screen.RenderTree = observation =>
                 Screen.TreeText(observation, scope.Redactor, scope.AppOrigin, runLimits.MaxObservationBytes);
             screen.Screenshots = scope.Screenshots = new ScreenshotContext

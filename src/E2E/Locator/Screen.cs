@@ -26,6 +26,8 @@ public class Screen
     private Func<Observation, string>? _renderTree;
     private string? _projectRoot;
     private Action _failed = static () => { };
+    private string? _artifactsDir;
+    private Action<string, string> _attachArtifact = static (_, _) => { };
 
     internal Screen(
         Func<CancellationToken, Task<Observation>> observe,
@@ -747,6 +749,20 @@ public class Screen
     }
 
     internal void NotifyFailed() => Failed();
+
+    /// <summary>The attempt's artifact directory, where <c>ScreenshotAsync</c> of a locator keeps its file; null outside an attempt (upstream's <c>artifacts.dir</c>).</summary>
+    internal string? ArtifactsDir
+    {
+        get => Root._artifactsDir;
+        set => Root._artifactsDir = value;
+    }
+
+    /// <summary>Joins a file to the running step and the report (upstream's <c>artifacts.register</c>, <c>steps.attachArtifact</c>).</summary>
+    internal Action<string, string> AttachArtifact
+    {
+        get => Root._attachArtifact;
+        set => Root._attachArtifact = value;
+    }
 }
 
 /// <summary>A query that resolves against a fresh observation every time it is used.</summary>
@@ -1416,6 +1432,47 @@ public sealed class Locator
     {
         var node = await _screen.Engine.ReadAsync(Query, _screen.Token(cancellationToken)).ConfigureAwait(false);
         return node.Rect;
+    }
+
+    /// <summary>
+    /// Captures the one match as a PNG: the engine's screenshot of the screen, cut to the part of the match's box inside the viewport, at the
+    /// screenshot's own pixel density. The match is scrolled into view when the engine can, and a capture taken while it or the viewport moved is
+    /// taken again. The file is an attempt artifact under <c>screenshots/</c>, and the returned path is absolute. Upstream's <c>locator.screenshot</c>.
+    /// Fails with <c>LOCATOR_NOT_FOUND</c> when the match never has pixels to capture, and <c>UNSUPPORTED_CAPABILITY</c> on an engine that keeps no screenshots.
+    /// </summary>
+    /// <param name="label">Names the step and joins the file name.</param>
+    /// <param name="cancellationToken">Cancels the capture.</param>
+    public async Task<string> ScreenshotAsync(string? label = null, CancellationToken cancellationToken = default)
+    {
+        var artifactsDir = _screen.ArtifactsDir
+            ?? throw new EngineException(
+                EngineErrorCodes.InvalidState,
+                "screenshot outside an attempt: the locator has no artifact directory"
+            );
+        var path = "";
+        await _screen
+            .RunStepAsync(
+                StepKind.Locator,
+                "locator.screenshot",
+                label is null ? Query.Describe() : Query.Describe() + " → " + _screen.Redact(label),
+                async () =>
+                {
+                    // .NET-only hardening: the label joins the file name and the artifact path, so a secret spelled into it stops here.
+                    var relative = await ElementScreenshots
+                        .CaptureMatchAsync(
+                            _screen.Engine,
+                            artifactsDir,
+                            Query,
+                            label is null ? null : _screen.Redact(label),
+                            _screen.Token(cancellationToken)
+                        )
+                        .ConfigureAwait(false);
+                    _screen.AttachArtifact("screenshot", relative);
+                    path = Path.GetFullPath(Path.Combine(artifactsDir, relative));
+                }
+            )
+            .ConfigureAwait(false);
+        return path;
     }
 
     /// <summary>Counts current matches without waiting.</summary>

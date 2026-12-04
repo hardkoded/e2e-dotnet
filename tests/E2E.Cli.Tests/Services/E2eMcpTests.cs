@@ -17,8 +17,13 @@ namespace E2E.Cli.Tests.Services;
 /// the test that reads a service through it is partial and the test that runs a test through <c>open_session</c> is <c>E2E.NUnit.Tests.Services.E2eMcpTests</c> (xunit cannot run an NUnit test); the first held-app test runs on the host; the other two held-app tests and the two stdin-close
 /// tests run <c>E2E.Tests.App mcp-services</c>, the CLI's own server over a code config (the config file cannot hold a service).
 /// </summary>
+[Collection(E2eMcpTests.Name)]
 public sealed partial class E2eMcpTests : IAsyncLifetime
 {
+    // The secret registry is process-wide (the newest hold wins), so a service reading credentials while it stops must not run beside tests
+    // that hold their own registry.
+    public const string Name = "service secret registry";
+
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
 
     private readonly string _dir = Directory.CreateTempSubdirectory("e2e-services-mcp-").FullName;
@@ -87,7 +92,11 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
             .WithService("inbox", Define.DefineService(_ => Reading(reads)));
         var host = Host(_ => config);
 
-        await host.CloseAsync("done", SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions())));
+        await host.OpenAsync(new Mcp.OpenSessionOptions());
+
+        // Upstream's `host.close()` closes every session and waits for the pools to drain, so the stop code has run when it returns.
+        var closed = await host.CloseAllAsync("done");
+        Assert.DoesNotContain("Cleanup:", closed);
 
         Assert.Equal(["start ada apiKey", "stop ada apiKey"], reads);
     }
@@ -537,3 +546,6 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
         return host;
     }
 }
+
+[CollectionDefinition(E2eMcpTests.Name, DisableParallelization = true)]
+public sealed class ServiceSecretRegistryCollection;

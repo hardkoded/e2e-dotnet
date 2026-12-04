@@ -7,7 +7,7 @@ using E2E.TUnit;
 namespace E2E.TUnit.Sample;
 
 /// <summary>
-/// The tests of <c>samples/E2E.Sample</c>, written for TUnit. They drive the Ledger demo in <c>site/server.cs</c>, which the config starts on http://localhost:5199.
+/// The tests of <c>samples/E2E.Sample</c>, written for TUnit. They drive the Ledger demo in <c>site/server.cs</c>, which the config starts on http://localhost:5197.
 /// The app keeps its data in memory, so the tests only read and check its structure.
 /// </summary>
 public sealed class LedgerTests : E2ETest
