@@ -222,10 +222,8 @@ internal sealed class DialogRouter
         if (handler is null)
         {
             Fail(
-                new EngineException(
-                    EngineErrorCodes.InvalidState,
-                    $"unhandled {kind} dialog: {dialog.Message}; answer it with electron.onDialog(DialogHandler.Accept), DialogHandler.Dismiss, or a handler",
-                    false
+                ElectronErrors.InvalidState(
+                    $"unhandled {kind} dialog: {dialog.Message}; answer it with electron.onDialog(DialogHandler.Accept), DialogHandler.Dismiss, or a handler"
                 )
             );
             await QuietlyAsync(dialog.Answer, false).ConfigureAwait(false);
@@ -260,10 +258,8 @@ internal sealed class DialogRouter
             // Left open, it would block the page and surface later as an unrelated timeout.
             await QuietlyAsync(dialog.Answer, false).ConfigureAwait(false);
             Fail(
-                new EngineException(
-                    EngineErrorCodes.InvalidState,
-                    $"dialog handler returned without calling accept or dismiss for {kind} dialog: {dialog.Message}",
-                    false
+                ElectronErrors.InvalidState(
+                    $"dialog handler returned without calling accept or dismiss for {kind} dialog: {dialog.Message}"
                 )
             );
         }

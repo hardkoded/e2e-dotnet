@@ -75,15 +75,28 @@ internal static class Ffmpeg
             return cached;
         }
 
+        bool probed;
+        lock (Gate)
+        {
+            probed = s_probed;
+        }
+
+        if (!probed)
+        {
+            var found = EncodesVp9("ffmpeg") ? "ffmpeg" : null;
+            lock (Gate)
+            {
+                if (!s_probed)
+                {
+                    s_systemFfmpeg = found;
+                    s_probed = true;
+                }
+            }
+        }
+
         string? system;
         lock (Gate)
         {
-            if (!s_probed)
-            {
-                s_systemFfmpeg = EncodesVp9("ffmpeg") ? "ffmpeg" : null;
-                s_probed = true;
-            }
-
             system = s_systemFfmpeg;
         }
 
@@ -106,23 +119,19 @@ internal static class Ffmpeg
         Task<string> downloading;
         lock (Gate)
         {
-            s_downloading ??= DownloadClearingAsync(platform, sha256, cached, cancellationToken);
+            s_downloading ??= DownloadClearingAsync(platform, sha256, cached);
             downloading = s_downloading;
         }
 
         return await downloading.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task<string> DownloadClearingAsync(
-        string platform,
-        string sha256,
-        string target,
-        CancellationToken cancellationToken
-    )
+    private static async Task<string> DownloadClearingAsync(string platform, string sha256, string target)
     {
         try
         {
-            return await DownloadAsync(platform, sha256, target, cancellationToken).ConfigureAwait(false);
+            // Shared by every caller, so no one caller's cancel may stop it: it is bounded by its own timeout, and each caller's wait is cancellable.
+            return await DownloadAsync(platform, sha256, target, CancellationToken.None).ConfigureAwait(false);
         }
         finally
         {
@@ -198,7 +207,7 @@ internal static class Ffmpeg
 
             // Both streams are read together, so a full pipe never holds the process up.
             var output = process.StandardOutput.ReadToEndAsync();
-            _ = process.StandardError.ReadToEndAsync();
+            var error = process.StandardError.ReadToEndAsync();
             if (!process.WaitForExit(10_000))
             {
                 process.Kill(entireProcessTree: true);
@@ -288,12 +297,21 @@ internal static class Ffmpeg
         }
         catch (Exception cause) when (cause is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            File.Delete(staged);
-
             // Another process may have put it there first.
             if (!File.Exists(target))
             {
                 throw Failed(cause.Message, cause);
+            }
+        }
+        finally
+        {
+            try
+            {
+                File.Delete(staged);
+            }
+            catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
+            {
+                // Best effort: a leftover temp file is harmless.
             }
         }
 

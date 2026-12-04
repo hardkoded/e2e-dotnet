@@ -5,6 +5,7 @@
 namespace E2E.Electron.Tests.Ffmpeg;
 
 /// <summary>Ported from <c>describe('ensureFfmpeg')</c> in upstream's <c>packages/electron/tests/unit/ffmpeg.test.ts</c>.</summary>
+[Collection("Ffmpeg statics")]
 public sealed class EnsureFfmpegTests : IDisposable
 {
     private readonly string _cache = Directory.CreateTempSubdirectory("e2e-electron-ffmpeg-").FullName;
@@ -16,7 +17,7 @@ public sealed class EnsureFfmpegTests : IDisposable
         E2E.Electron.Ffmpeg.ResetProbe();
         E2E.Electron.Ffmpeg.EncodesVp9 = _ =>
         {
-            _probes++;
+            Interlocked.Increment(ref _probes);
             return false;
         };
         E2E.Electron.Ffmpeg.DownloadHandler = new StatusHandler();
@@ -25,6 +26,7 @@ public sealed class EnsureFfmpegTests : IDisposable
     public void Dispose()
     {
         E2E.Electron.Ffmpeg.DownloadHandler = null;
+        E2E.Electron.Ffmpeg.EncodesVp9 = _ => false;
         E2E.Electron.Ffmpeg.ResetProbe();
         Directory.Delete(_cache, recursive: true);
     }

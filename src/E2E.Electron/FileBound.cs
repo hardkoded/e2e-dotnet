@@ -24,7 +24,11 @@ internal static partial class FileBound
     [GeneratedRegex(@"\.asar\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 2000)]
     private static partial Regex Asar();
 
-    [GeneratedRegex(@"^(.*?\.asar)(?:[\\/]|$)", RegexOptions.CultureInvariant | RegexOptions.Singleline, 2000)]
+    [GeneratedRegex(
+        @"^(.*?\.asar)(?:[\\/]|\z)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline,
+        2000
+    )]
     private static partial Regex ArchiveOf();
 
     [GeneratedRegex("^[A-Za-z][A-Za-z0-9+.-]*:", RegexOptions.CultureInvariant, 2000)]
