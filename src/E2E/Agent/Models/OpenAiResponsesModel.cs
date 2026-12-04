@@ -370,7 +370,9 @@ public sealed class OpenAiResponsesModelOptions
     public string? ResolveApiKey()
     {
         var key = string.IsNullOrWhiteSpace(ApiKey) ? ModelHttp.Environment(ApiKeyEnv) : ApiKey;
-        return RequireApiKey ? ModelHttp.RequireCredential(key, ApiKey, ApiKeyEnv, null) : key;
+        return RequireApiKey && !ModelHttp.CarriesAuth(Headers)
+            ? ModelHttp.RequireCredential(key, ApiKey, ApiKeyEnv, null)
+            : key;
     }
 }
 

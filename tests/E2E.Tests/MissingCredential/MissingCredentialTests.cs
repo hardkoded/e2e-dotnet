@@ -69,6 +69,7 @@ public sealed class MissingCredentialTests : ProviderEnvironment
             "ANTHROPIC_API_KEY" => ModelProviders.Anthropic("m"),
             _ => ModelProviders.Google("m"),
         };
+        using var disposable = model as IDisposable;
 
         var error = await Assert.ThrowsAsync<AgentException>(() =>
             model.CompleteAsync(ModelProviderTests.Conversation(), CancellationToken.None)
@@ -80,7 +81,6 @@ public sealed class MissingCredentialTests : ProviderEnvironment
             error.Message,
             StringComparison.Ordinal
         );
-        (model as IDisposable)?.Dispose();
     }
 
     [Fact]
@@ -110,11 +110,28 @@ public sealed class MissingCredentialTests : ProviderEnvironment
     }
 
     [Fact]
-    public void An_empty_variable_goes_out_as_the_key_the_provider_refuses()
+    public void An_empty_variable_counts_as_set_and_a_client_carrying_its_own_auth_header_is_not_asked_for_a_key()
     {
         StubEnv("OPENAI_API_KEY", "");
         var options = new OpenAiCompatibleModelOptions { Model = "m", RequireApiKey = true };
 
         Assert.Equal(string.Empty, options.ResolveApiKey());
+
+        StubEnv("OPENAI_API_KEY", null);
+        var viaHeader = new AnthropicModelOptions
+        {
+            Model = "m",
+            RequireApiKey = true,
+            Headers = new Dictionary<string, string> { ["x-api-key"] = "from-a-header" },
+        };
+        Assert.Null(viaHeader.ResolveApiKey());
+        Assert.Throws<AgentException>(() =>
+            new AnthropicModelOptions
+            {
+                Model = "m",
+                RequireApiKey = true,
+                ApiKey = " ",
+            }.ResolveApiKey()
+        );
     }
 }

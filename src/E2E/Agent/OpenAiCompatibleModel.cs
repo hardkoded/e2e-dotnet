@@ -393,7 +393,9 @@ public sealed class OpenAiCompatibleModelOptions
         var key = !string.IsNullOrWhiteSpace(ApiKey)
             ? ApiKey
             : ModelHttp.Environment(ApiKeyEnv) ?? ModelHttp.Environment(ApiKeyFallbackEnv);
-        return RequireApiKey ? ModelHttp.RequireCredential(key, ApiKey, ApiKeyEnv, ApiKeyFallbackEnv) : key;
+        return RequireApiKey && !ModelHttp.CarriesAuth(Headers)
+            ? ModelHttp.RequireCredential(key, ApiKey, ApiKeyEnv, ApiKeyFallbackEnv)
+            : key;
     }
 }
 
