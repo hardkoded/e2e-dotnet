@@ -240,6 +240,140 @@ internal static class AttemptReport
         );
     }
 
+    /// <summary>
+    /// The report of a serial group whose members shared one session: the group, with its one attempt, and a result for each member (upstream's
+    /// <c>newSerialGroup</c> and <c>memberResults</c>, <c>run/serial.ts</c>). A member's result lists no attempts: the group's attempt holds its record.
+    /// </summary>
+    public static Report1Document BuildSerial(
+        AttemptScope scope,
+        TraceOutput output,
+        AttemptStatus status,
+        long durationMs,
+        IReadOnlyList<SerialMemberEntry> members,
+        FailureEvidence? evidence,
+        IReadOnlyList<Exception>? cleanupErrors = null
+    )
+    {
+        var file = scope.TestFile ?? "unknown";
+        var directory = Path.GetFileName(output.TestDir);
+        var serialId = "serial::" + Ids.TestId(file, [GroupTitle(file)]);
+        var groupId = Serial.SerialGroupId(serialId, scope.TargetName, "default", 0);
+        var failing = members.FirstOrDefault(entry =>
+            entry.Member.Status is not (AttemptStatus.Passed or AttemptStatus.Skipped)
+        );
+        ReportArtifact[] kept =
+        [
+            .. scope.Attached.Select(Artifact),
+            .. failing is not null && evidence?.Screen is { } screen
+                ? new[]
+                {
+                    new ReportArtifact(
+                        screen,
+                        "log",
+                        AttemptFile(directory, output.AttemptPath, FailureEvidence.ScreenFile)
+                    ),
+                }
+                : [],
+            .. failing is not null && evidence?.Screenshot is { } shot
+                ? new[]
+                {
+                    new ReportArtifact(
+                        shot,
+                        "screenshot",
+                        AttemptFile(directory, output.AttemptPath, FailureEvidence.ScreenshotFile)
+                    ),
+                }
+                : [],
+        ];
+        var attempt = new ReportSerialAttempt
+        {
+            Id = scope.AttemptId,
+            Status = status,
+            StartedAt = scope.StartedAt,
+            DurationMs = durationMs,
+            Members = [.. members.Select(entry => entry.Member)],
+            Artifacts =
+            [
+                .. kept.Select(artifact => artifact with { Size = SizeOf(output.ResultsRoot, artifact.Path) }),
+            ],
+            Environment = scope.Environment.Read(scope.Redactor.Redact),
+            Cleanup = cleanupErrors is { Count: > 0 } ? AttemptCleanup.Failed : AttemptCleanup.Complete,
+            SecondaryErrors =
+            [
+                .. (cleanupErrors ?? []).Select(cause =>
+                    ReportError.Of(
+                        ErrorSerializer.Serialize(cause, scope.ProjectRoot, scope.Redactor.Redact),
+                        "cleanup"
+                    )
+                ),
+            ],
+        };
+        var group = new ReportSerialGroup
+        {
+            Id = groupId,
+            SerialId = serialId,
+            File = file,
+            TitlePath = [GroupTitle(file)],
+            TargetId = scope.TargetName,
+            Platform = scope.EnginePlatform,
+            MemberTestIds = [.. members.Select(entry => entry.Member.TestId)],
+            Status = status switch
+            {
+                AttemptStatus.Passed or AttemptStatus.Skipped => ResultStatus.Passed,
+                AttemptStatus.TimedOut => ResultStatus.TimedOut,
+                AttemptStatus.Interrupted => ResultStatus.Interrupted,
+                _ => ResultStatus.Failed,
+            },
+            Attempts = [attempt],
+        };
+        var results = members
+            .Select(entry =>
+            {
+                var (memberStatus, skip) = Serial.MemberVerdict(group, entry.Member.TestId);
+                var located = entry.Member.Steps.Select(step => step.Source).OfType<SourceLocation>().FirstOrDefault();
+                return new ReportResult
+                {
+                    Id = ResultId(scope.TestFile, entry.Title),
+                    File = located?.File ?? file,
+                    Source = located ?? new SourceLocation(file, 0, 0),
+                    TitlePath = [entry.Title],
+                    TargetId = scope.TargetName,
+                    Platform = scope.EnginePlatform,
+                    Status = memberStatus,
+                    Skip = skip,
+                    TestId = entry.Member.TestId,
+                    SerialGroupId = groupId,
+                    Directory = directory,
+                };
+            })
+            .ToList();
+        return new Report1Document(
+            new ReportRun(
+                RunId,
+                ModelHttp.PackageVersion(),
+                [
+                    new ReportTarget(
+                        scope.TargetName,
+                        0,
+                        scope.EnginePlatform,
+                        BuildReport.DescribeTarget(scope.EngineName, scope.EngineVersion, scope.EngineCapabilities),
+                        "test",
+                        BuildReport.BaseOrigin(scope.BaseUrl)
+                    ),
+                ],
+                results,
+                null
+            )
+            {
+                Limits = ResolvedAgent.RunLimits(scope.Agents.Values),
+                SerialGroups = [group],
+            }
+        );
+    }
+
+    // The group is named by its class: a .NET serial group is a [Serial] fixture, which upstream's describe.serial is.
+    private static string GroupTitle(string file) => SimpleName(file);
+
     // The size of a file the attempt kept, which the run's usage adds up; null for a link and for a file that cannot be read.
     private static long? SizeOf(string resultsRoot, string? path)
     {

@@ -102,7 +102,15 @@ public sealed class RunnerLifecycleTests
         Assert.That(verdict.ResultState.Status, Is.EqualTo(TestStatus.Failed), verdict.Message);
         var report = Read(typeof(IgnoreBesideFailureSerialFixture));
         var member = ByTitle(report, nameof(IgnoreBesideFailureSerialFixture.Serial_member_skips_then_fails));
-        Assert.That((string?)member["attempts"]![0]!["skip"]!["cause"], Is.EqualTo("explicit"));
+
+        // A serial member lists no attempts: its skip is on its record in the group's attempt.
+        var group = report["run"]!["serialGroups"]!
+            .AsArray()
+            .Single(found => (string?)found!["id"] == (string?)member["serialGroupId"])!;
+        var record = group["attempts"]![0]!["members"]!
+            .AsArray()
+            .Single(found => (string?)found!["testId"] == (string?)member["testId"])!;
+        Assert.That((string?)record["skip"]!["cause"], Is.EqualTo("explicit"));
     }
 
     [Test]
