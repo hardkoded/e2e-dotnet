@@ -1452,7 +1452,7 @@ public sealed class Locator
             .RunStepAsync(
                 StepKind.Locator,
                 "locator.screenshot",
-                label is null ? Query.Describe() : Query.Describe() + " → " + label,
+                label is null ? Query.Describe() : Query.Describe() + " → " + _screen.Redact(label),
                 async () =>
                 {
                     // .NET-only hardening: the label joins the file name and the artifact path, so a secret spelled into it stops here.
