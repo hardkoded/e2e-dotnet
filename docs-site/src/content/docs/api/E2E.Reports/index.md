@@ -69,6 +69,7 @@ Public types in the `E2E.Reports` namespace.
 | [RunInterruptedEvent](/api/E2E.Reports/RunInterruptedEvent/) | Upstream's run-interrupted fact. |
 | [RunStartedEvent](/api/E2E.Reports/RunStartedEvent/) | Upstream's run-started fact. |
 | [RunStoppedEvent](/api/E2E.Reports/RunStoppedEvent/) | Upstream's run-stopped fact: the run reached its failure limit. |
+| [SerialGroupEvent](/api/E2E.Reports/SerialGroupEvent/) | Upstream's serial-group fact: a finished serial group, emitted before its members' test-finished results. |
 | [ServiceSetupStep](/api/E2E.Reports/ServiceSetupStep/) | Upstream's { kind: 'service' } step. |
 | [SetupEvent](/api/E2E.Reports/SetupEvent/) | Upstream's setup fact: the work before the tests start. Upstream has two members of one type, started and finished; here DurationMs and Outcome are set only when State is Finished. |
 | [SetupStep](/api/E2E.Reports/SetupStep/) | What one setup step is about (upstream's SetupStep, run/events.ts). collect loads the test files; filter is one test filter, by its name; prepare is one target's engine provisioning; service and app are the processes the run owns, labelled the way the runner names them (service "postgres", target "web" command). |
