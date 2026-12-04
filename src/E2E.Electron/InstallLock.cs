@@ -115,6 +115,9 @@ internal static partial class InstallLock
     private static bool Abandoned(Watched seen) =>
         HolderExited(seen.State) || seen.Polls * s_retry.TotalMilliseconds >= s_stale.TotalMilliseconds;
 
+    /// <summary>Whether a create failed because the file exists: <c>EEXIST</c> (17) on Unix, <c>ERROR_FILE_EXISTS</c> (80) or <c>ERROR_ALREADY_EXISTS</c> (183) on Windows. .NET-only: .NET has no <c>error.code</c>.</summary>
+    private static bool AlreadyExists(IOException error) => (error.HResult & 0xFFFF) is 17 or 80 or 183;
+
     /// <summary>Creates <paramref name="lockPath"/> holding <paramref name="token"/>, false when it exists; a lock whose write failed is removed. Upstream's <c>claim</c>.</summary>
     private static bool Claim(string lockPath, string token)
     {
@@ -134,8 +137,9 @@ internal static partial class InstallLock
         {
             stream = new FileStream(lockPath, options);
         }
-        catch (IOException) when (File.Exists(lockPath))
+        catch (IOException error) when (AlreadyExists(error) || File.Exists(lockPath))
         {
+            // Upstream's `EEXIST`: the file was there when the create failed, even if its holder has released it since.
             return false;
         }
 

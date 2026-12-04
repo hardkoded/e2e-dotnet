@@ -41,12 +41,17 @@ internal class ScreenshotEngine(DocumentWorld world, Func<int, byte[]>? shot = n
 
     public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
     {
-        return new Session(this, await _inner.StartAsync(options, cancellationToken).ConfigureAwait(false));
+        return new Session(
+            this,
+            await _inner.StartAsync(options, cancellationToken).ConfigureAwait(false),
+            options.ArtifactsDir
+        );
     }
 
-    private sealed class Session(ScreenshotEngine engine, IEngineSession inner) : IEngineSession
+    private sealed class Session(ScreenshotEngine engine, IEngineSession inner, string? artifactsDir) : IEngineSession
     {
         private int _secure;
+        private int _files;
 
         public string Route => inner.Route;
 
@@ -101,6 +106,17 @@ internal class ScreenshotEngine(DocumentWorld world, Func<int, byte[]>? shot = n
             return Task.FromResult(
                 new EngineScreenshot(engine._shot(Interlocked.Increment(ref engine._screenshots)), 1, _secure)
             );
+        }
+
+        // Upstream's `artifacts.screenshot`: the masked capture as a file under the attempt's artifacts, answered as its relative path.
+        public async Task<string> ScreenshotArtifactAsync(string? label, CancellationToken cancellationToken)
+        {
+            var shot = await ScreenshotAsync(cancellationToken).ConfigureAwait(false);
+            var relative = $"screenshots/{Interlocked.Increment(ref _files):000}-{label}.png";
+            var file = Path.Combine(artifactsDir!, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            await File.WriteAllBytesAsync(file, shot.Png, cancellationToken).ConfigureAwait(false);
+            return relative;
         }
 
         public ValueTask DisposeAsync() => inner.DisposeAsync();

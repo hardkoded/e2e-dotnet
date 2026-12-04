@@ -1320,9 +1320,17 @@ internal sealed partial class ActTools(
     }
 
     // A session's `screenshot`: the masked viewport attached as an image, noted on the screen so a point tool reads its coordinates against it.
+    // Upstream's `look` of the `screenshot` tool (`agent/primitives.ts`): one `observe({ pixels: true })` of the session, whose masked pixels go out as taken.
     private async Task<ToolOutcome> SessionScreenshotAsync(CancellationToken token)
     {
-        var shot = await _scope.TakeScreenshotAsync(token).ConfigureAwait(false);
+        var observation = await _scope
+            .ObserveTargetAsync(new ObserveOptions { Pixels = true }, token)
+            .ConfigureAwait(false);
+        if (observation.Screenshot() is not { } shot)
+        {
+            throw new EngineException(EngineErrorCodes.UnsupportedCapability, "the engine takes no screenshot");
+        }
+
         var (width, height) =
             shot.Png.Length < 24
                 ? (0, 0)
@@ -1331,7 +1339,6 @@ internal sealed partial class ActTools(
                     System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(shot.Png.AsSpan(20))
                 );
         var pixels = new ExecutorPixels(shot.Png, "image/png", width, height, shot.Scale, shot.MaskedRegionCount ?? 0);
-        var observation = await _feed.ObserveAsync(SettleMode.HeldStill, token).ConfigureAwait(false);
         _screen.Attach(pixels, observation.TraceViewport());
         return new ToolOutcome
         {
