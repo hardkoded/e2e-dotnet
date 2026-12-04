@@ -146,7 +146,14 @@ docs/reference/errors.mdx ("Common errors"). The ones you meet most:
 - `MODEL_UNAVAILABLE`, `MODEL_PROVIDER_FAILED`: configure the model or key the
   message names; never rewrite tests to get around it.
 - `REPLAY_STALE`: rerun once in `read-write` mode without `cache.strict`,
-  commit the changed entry. A replay miss is not a failure: the step runs live
+  commit the changed entry.
+- `REPLAY_MISSING`: `cache.strict` is on and the step has no recording that
+  replays whole, the store can't be read, or the executor sets
+  `ExecutorCache.Off`. Do what the message says: record it in a `read-write`
+  run without `cache.strict` and commit the new entry; rewrite a step with a
+  `gap` or `truncated` recording; restore access to the store; run an
+  `ExecutorCache.Off` executor without strict.
+- A replay miss outside `cache.strict` is not a failure: the step runs live
   and records again; `ActResult.Cache.Reason` says why.
 
 Full reference: docs/reference/errors.mdx.

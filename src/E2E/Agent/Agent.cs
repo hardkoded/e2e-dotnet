@@ -1795,6 +1795,11 @@ public sealed class ActResult
     public int Actions { get; init; }
 }
 
+/// <summary>
+/// How the trace cache participated in one act (upstream's <c>StepCacheInfo</c>). <c>self-finalized</c>: the full trace replayed with zero model calls.
+/// <c>agent-concluded</c>: a replayed prefix handed the step to the executor. <c>missed</c>: the executor ran the step from the top, or under
+/// <c>cache.strict</c> the step failed without reaching the executor (<see cref="ReplayedActions"/> says how far a replay got).
+/// </summary>
 public sealed class CacheInfo
 {
     public required string Mode { get; init; }
@@ -1821,6 +1826,20 @@ public sealed class CacheInfo
 
     /// <summary>The configured model that recorded the entry a step replayed, as <see cref="IAgentModel.Name"/> spells it. Null for a step that read no entry, and for an entry with no attribution.</summary>
     public string? RecordedBy { get; init; }
+
+    internal CacheInfo WithMode(string mode) =>
+        new()
+        {
+            Mode = mode,
+            Reason = Reason,
+            Derived = Derived,
+            ReplayedActions = ReplayedActions,
+            TotalActions = TotalActions,
+            Detail = Detail,
+            NotRecorded = NotRecorded,
+            Entry = Entry,
+            RecordedBy = RecordedBy,
+        };
 
     internal CacheInfo WithRecordedBy(string recordedBy) =>
         new()
@@ -2370,7 +2389,7 @@ internal sealed class AttemptScope : ISecretFillRuntime
                 CacheWrite ? CacheMode.ReadWrite : CacheMode.ReadOnly,
                 store,
                 ReplayEligible,
-                CacheStrict ? new AgentCacheStrict(StrictAdvice) : null
+                CacheStrict ? new AgentCacheStrict(StrictAdvice, RecordAdvice) : null
             )
             {
                 TestId = TestTitle,
@@ -2383,6 +2402,12 @@ internal sealed class AttemptScope : ISecretFillRuntime
     /// how to re-record a recording <c>cache.strict</c> failed on. Empty when the cache is not strict.
     /// </summary>
     public string StrictAdvice { get; init; } = "";
+
+    /// <summary>
+    /// Upstream's <c>strict.recordAdvice</c> of <c>AgentCacheContext</c>: how to record a step <c>cache.strict</c> failed on because it has no
+    /// recording. Empty when the cache is not strict.
+    /// </summary>
+    public string RecordAdvice { get; init; } = "";
 
     /// <summary>
     /// The project id a key is scoped by. The port has no <c>projectId</c> config key, so every project keys under the empty id,

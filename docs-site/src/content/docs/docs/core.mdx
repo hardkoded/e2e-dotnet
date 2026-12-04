@@ -118,7 +118,7 @@ Recordings are saved when the session or host closes, as long as a check passed 
 | --- | --- | --- |
 | `Dir` | `.e2e/cache` | Cache directory (relative to the `Cwd` the host was launched with). |
 | `Mode` | `ReadWrite` | Set `ReadOnly` to replay without writing. `Off` is `INVALID_ARGUMENT`: leave `Cache` unset. |
-| `Strict` | `false` | Fail with `REPLAY_STALE` on a stale recording instead of falling back to the model. |
+| `Strict` | `false` | `ActAsync` never calls the model. A stale recording fails with `REPLAY_STALE`, a step with no replayable recording with `REPLAY_MISSING`, and nothing is written. |
 | `Store` | - | Custom `IStepCache` instead of local files. |
 
 ### Several hosts on devices

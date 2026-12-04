@@ -82,6 +82,7 @@ public bool Strict { get; init; }
 ```
 
 
-When true, a recording that no longer matches fails with `REPLAY_STALE` instead of running live.
+When true, an `act` the cache does not replay whole fails (`REPLAY_STALE`, `REPLAY_MISSING`) instead of running live. Needs the
+replay cache: strict with the cache off is `INVALID_CONFIG`.
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)

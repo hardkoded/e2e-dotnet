@@ -265,7 +265,11 @@ continues from the current screen when the app no longer matches.
   an unchecked act never replays. A plain-value `Assert.That`, `Expect.Poll`,
   `ExtractAsync`, another `ActAsync`, or the test passing confirms nothing.
 - Only the first attempt replays, except under `cache.strict`. Commit
-  `.e2e/cache/` to share replays with CI (`REPLAY_STALE` under `cache.strict`).
+  `.e2e/cache/` to share replays with CI. Under `cache.strict`, `ActAsync`
+  never calls a model: `REPLAY_STALE` for a recording that no longer replays,
+  `REPLAY_MISSING` for a step with none, or with a `gap` or `truncated` one
+  (rewrite that step; recording it again changes nothing).
+  `AssertAsync`, `WaitForAsync`, and `ExtractAsync` still call theirs.
   Details: docs/reference/agent.mdx, "Replay keys and misses".
 
 Full reference: docs/features/caching.md.

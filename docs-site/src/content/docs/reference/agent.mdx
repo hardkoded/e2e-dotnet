@@ -216,9 +216,13 @@ to change approach, five leave only `complete_step`; 6 consecutive `observe` or
 - Only the first attempt replays, except under `cache.strict`, where a retry
   replays too. Otherwise a `[Retry]` attempt runs live and still records.
 - Commit `.e2e/cache/` to share replays with CI and teammates.
-  `cache.strict` in CI fails a recording that no longer replays with
-  `REPLAY_STALE` (also under an old key; topic `running`); re-record with a
-  `read-write` run with `cache.strict` set to false, then commit.
+  `cache.strict` in CI means `ActAsync` never calls a model: a recording that
+  no longer replays fails with `REPLAY_STALE` (also under an old key; topic
+  `running`), and a step with none, or with a `gap` or `truncated` one, with
+  `REPLAY_MISSING`. Record with a `read-write` run with `cache.strict` set to
+  false, then commit; a step with a `gap` or `truncated` recording has to be
+  rewritten instead. `cache.strict` with the cache off is `INVALID_CONFIG`.
+  `AssertAsync`, `WaitForAsync`, and `ExtractAsync` still call their model.
 
 ## ActAsync hooks
 

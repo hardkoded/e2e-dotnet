@@ -13,20 +13,17 @@ namespace E2E.Tests.StepCache;
 public sealed class CacheStrictPipelineTests
 {
     [Fact]
-    public async Task Still_runs_live_a_step_with_no_recording_and_a_recording_too_long_to_replay_through_the_pipeline()
+    public async Task Fails_a_step_with_no_recording_and_a_recording_too_long_to_replay_through_the_pipeline()
     {
-        Assert.Null(
-            (
-                await StepAsync(
-                    StorageWorld(),
-                    new FileStepCache(CoreTests.TempCache()),
-                    "/storage",
-                    null,
-                    Script(ModelResponses.Tap("button", "Save marker")),
-                    strict: true
-                )
-            ).Error
+        var missing = await StepAsync(
+            StorageWorld(),
+            new FileStepCache(CoreTests.TempCache()),
+            "/storage",
+            null,
+            Script(ModelResponses.Tap("button", "Save marker")),
+            strict: true
         );
+        Assert.Equal("REPLAY_MISSING", Assert.IsType<AgentException>(missing.Error).Code);
 
         var truncated = new CacheEntry
         {
@@ -53,8 +50,9 @@ public sealed class CacheStrictPipelineTests
             strict: true
         );
 
-        Assert.Null(step.Error);
-        Assert.Equal(("missed", "truncated", 0), (step.Cache?.Mode, step.Cache?.Reason, step.Cache?.ReplayedActions));
+        var error = Assert.IsType<AgentException>(step.Error);
+        Assert.Equal("REPLAY_MISSING", error.Code);
+        Assert.Contains("split the step into smaller goals", error.Message, StringComparison.Ordinal);
     }
 
     private sealed class FixedEntryCache(CacheEntry entry) : IStepCache
@@ -126,7 +124,7 @@ public sealed class CacheStrictPipelineTests
     }
 
     [Fact]
-    public async Task Runs_live_when_the_store_read_rejects_since_nothing_says_a_recording_exists_through_the_pipeline()
+    public async Task Names_the_store_not_the_recording_when_the_store_read_rejects_through_the_pipeline()
     {
         var step = await StepAsync(
             StorageWorld(),
@@ -137,8 +135,9 @@ public sealed class CacheStrictPipelineTests
             strict: true
         );
 
-        Assert.Null(step.Error);
-        Assert.Equal(("missed", "invalid-entry"), (step.Cache?.Mode, step.Cache?.Reason));
+        var error = Assert.IsType<AgentException>(step.Error);
+        Assert.Equal("REPLAY_MISSING", error.Code);
+        Assert.Contains("the cache store could not be read", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]

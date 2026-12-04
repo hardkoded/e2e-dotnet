@@ -535,6 +535,7 @@ public sealed class E2ESession : IAsyncDisposable
                 ReplayEligible = cache?.ReplayEligible ?? false,
                 CacheStrict = options.CacheStrict,
                 StrictAdvice = cache?.Strict?.Advice ?? "",
+                RecordAdvice = cache?.Strict?.RecordAdvice ?? "",
                 CleanupTimeout = options.CleanupTimeout,
                 TestTitle = options.TestTitle,
                 TestFile = options.TestFile,
@@ -2517,8 +2518,9 @@ public sealed class E2ESessionOptions
     public CacheMode CacheMode { get; init; } = CacheMode.ReadWrite;
 
     /// <summary>
-    /// When true, a recording that no longer matches fails the act with <c>REPLAY_STALE</c>. So does a
-    /// <c>no-entry</c> miss while a <see cref="FileStepCache"/> holds a recording of the same step under another key.
+    /// When true, an act never calls the model: a recording that no longer matches fails it with <c>REPLAY_STALE</c>, so does a
+    /// <c>no-entry</c> miss while a <see cref="FileStepCache"/> holds a recording of the same step under another key, and a step the cache
+    /// does not cover (no recording, a <c>gap</c> or <c>truncated</c> one, an unreadable store, an executor with the cache off) fails with <c>REPLAY_MISSING</c>.
     /// Retries replay too, and the session never writes or deletes a recording, whatever <see cref="CacheMode"/> says.
     /// </summary>
     public bool CacheStrict { get; init; }

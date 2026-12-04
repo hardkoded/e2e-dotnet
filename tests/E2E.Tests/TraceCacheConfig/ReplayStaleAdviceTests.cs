@@ -30,6 +30,17 @@ public sealed class ReplayStaleAdviceTests
     }
 
     [Fact]
+    public void Says_to_record_not_re_record_a_step_that_has_no_recording()
+    {
+        var config = E2EConfig.Parse("{}", Root, Env(), new CliOverrides { CacheStrict = true });
+
+        Assert.Equal(
+            "record it with a read-write run without --strict-cache and commit the new entry under .e2e/cache",
+            CacheContexts.CreateAgentCacheContext(config.Cache, config.ProjectRoot, 0)?.Strict?.RecordAdvice
+        );
+    }
+
+    [Fact]
     public void Names_a_cache_directory_outside_the_project_without_asking_for_a_commit()
     {
         var outside = Path.GetFullPath("/shared/e2e");
