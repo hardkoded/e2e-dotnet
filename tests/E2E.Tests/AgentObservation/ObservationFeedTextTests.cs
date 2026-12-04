@@ -18,7 +18,6 @@ public sealed class ObservationFeedTextTests
     private static AttemptScope Scope() =>
         new()
         {
-            Session = null!,
             Target = null!,
             Agents = new Dictionary<string, ResolvedAgent>(),
             Cache = null,

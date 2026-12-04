@@ -1322,7 +1322,7 @@ internal sealed partial class ActTools(
     // A session's `screenshot`: the masked viewport attached as an image, noted on the screen so a point tool reads its coordinates against it.
     private async Task<ToolOutcome> SessionScreenshotAsync(CancellationToken token)
     {
-        var shot = await _scope.Session.ScreenshotAsync(token).ConfigureAwait(false);
+        var shot = await _scope.TakeScreenshotAsync(token).ConfigureAwait(false);
         var (width, height) =
             shot.Png.Length < 24
                 ? (0, 0)
