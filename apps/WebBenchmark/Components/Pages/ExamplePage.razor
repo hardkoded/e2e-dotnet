@@ -9,11 +9,14 @@
             <a href="/" style="font-size: 13px; color: #666;">&larr; Benchmark Examples</a>
             <h1 style="font-size: 20px; font-weight: 700; margin: 8px 0 0;">@_example.Name</h1>
         </header>
-        <ExampleHost Slug="@Slug" @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+        <ExampleHost Slug="@Slug" @rendermode="(_example.Component is { } component && typeof(IPrerendered).IsAssignableFrom(component)) ? s_prerendered : s_circuitOnly" />
     </main>
 }
 
 @code {
+    private static readonly InteractiveServerRenderMode s_prerendered = new(prerender: true);
+    private static readonly InteractiveServerRenderMode s_circuitOnly = new(prerender: false);
+
     private Example? _example;
 
     [Parameter]
