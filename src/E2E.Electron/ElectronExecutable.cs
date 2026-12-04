@@ -35,7 +35,7 @@ public static partial class ElectronExecutable
             Misconfigured misconfigured => throw new ConfigurationException("INVALID_CONFIG", misconfigured.Problem),
             Undownloaded undownloaded => throw new EngineException(
                 "ELECTRON_INSTALL_FAILED",
-                $"electron {undownloaded.Package.Version} is installed at {undownloaded.Package.Directory} without its binary; the engine's prepare step downloads it before the first test"
+                $"electron {undownloaded.Package.Version} is installed at {undownloaded.Package.Directory} without its binary, and downloading it is not ported yet; run the package's install.js"
             ),
             _ => throw new InvalidOperationException(),
         };
@@ -87,7 +87,7 @@ public static partial class ElectronExecutable
             Installed installed => new("pass", $"electron {installed.Version} at {installed.File}"),
             Undownloaded undownloaded => new(
                 "warn",
-                $"electron {undownloaded.Package.Version} is installed without its binary; the first run downloads it"
+                $"electron {undownloaded.Package.Version} is installed without its binary; run the package's install.js (downloading it is not ported yet)"
             ),
             Misconfigured misconfigured => new("fail", misconfigured.Problem),
             _ => throw new InvalidOperationException(),
@@ -100,7 +100,7 @@ public static partial class ElectronExecutable
     /// </summary>
     public static string? AppPathProblem(string projectRoot, string appPath)
     {
-        var resolved = Path.GetFullPath(appPath, projectRoot);
+        var resolved = FullPath(appPath, projectRoot);
         if (!File.Exists(resolved) && !Directory.Exists(resolved))
         {
             return $"app.appPath names {resolved}, which does not exist";
@@ -136,7 +136,7 @@ public static partial class ElectronExecutable
             }
         }
 
-        var script = Path.GetFullPath(main, resolved);
+        var script = FullPath(main, resolved);
         if (!File.Exists(script) && !Directory.Exists(script) && !File.Exists($"{script}.js"))
         {
             return $"app.appPath names {resolved}, and its main script {script} does not exist; set \"main\" in its package.json";
@@ -316,6 +316,19 @@ public static partial class ElectronExecutable
         }
     }
 
+    /// <summary>Node's <c>path.resolve(base, path)</c>: an empty path is the base, and a name no file system takes names nothing. .NET-only: <c>GetFullPath</c> throws for both.</summary>
+    private static string FullPath(string path, string basePath)
+    {
+        try
+        {
+            return path.Length == 0 ? Path.GetFullPath(basePath) : Path.GetFullPath(path, basePath);
+        }
+        catch (ArgumentException)
+        {
+            return Path.Combine(basePath, path);
+        }
+    }
+
     /// <summary>The names in a directory, or none when it cannot be read. Upstream's <c>entries</c>.</summary>
     private static List<string> Entries(string directory)
     {
@@ -417,7 +430,7 @@ public static partial class ElectronExecutable
     {
         if (executablePath is not null)
         {
-            var resolved = Path.GetFullPath(executablePath, projectRoot);
+            var resolved = FullPath(executablePath, projectRoot);
             if (!IsExecutableFile(resolved, platform))
             {
                 return new Misconfigured(

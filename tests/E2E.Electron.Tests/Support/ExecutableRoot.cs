@@ -30,7 +30,4 @@ public sealed class ExecutableRoot : IDisposable
 
     public static IReadOnlyDictionary<string, string?> Env(params (string Name, string? Value)[] variables) =>
         variables.ToDictionary(v => v.Name, v => v.Value);
-
-    public static string Describe(string project, string? executablePath, IReadOnlyDictionary<string, string?> env, string platform) =>
-        ElectronExecutable.DescribeExecutable(project, executablePath, env, platform).Message;
 }

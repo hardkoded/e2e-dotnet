@@ -38,7 +38,7 @@ public sealed partial class ElectronProcess
     private const int StderrDrainMs = 500;
 
     /// <summary>The apps still running, which the exit of this process kills. Upstream's <c>running</c>.</summary>
-    private static readonly ConcurrentDictionary<ElectronProcess, byte> Running = new();
+    private static readonly ConcurrentDictionary<ElectronProcess, byte> s_running = new();
 
     private static int s_exitHookInstalled;
 
@@ -54,6 +54,18 @@ public sealed partial class ElectronProcess
     public ElectronProcess(LaunchCommand command)
     {
         KillAtExit();
+        Browser = new Connection(new ClosedTransport());
+        if (OperatingSystem.IsWindows())
+        {
+            _child = new Process();
+            SpawnError = new PlatformNotSupportedException(
+                "starting an Electron app is not supported on Windows yet: the DevTools pipe needs handles a .NET process cannot pass"
+            );
+            _inspector.TrySetCanceled();
+            Finish(new ProcessExit(null, null));
+            return;
+        }
+
         var info = new ProcessStartInfo("/bin/sh")
         {
             WorkingDirectory = command.Cwd,
@@ -87,13 +99,13 @@ public sealed partial class ElectronProcess
         catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
             SpawnError = error;
-            Browser = new Connection(new ClosedTransport());
+            _child.Dispose();
             _inspector.TrySetCanceled();
             Finish(new ProcessExit(null, null));
             return;
         }
 
-        Running[this] = 0;
+        s_running[this] = 0;
         Browser = new Connection(
             Transports.PipeTransport(_child.StandardInput.BaseStream, _child.StandardOutput.BaseStream)
         );
@@ -106,7 +118,7 @@ public sealed partial class ElectronProcess
     }
 
     /// <summary>The DevTools protocol of the app's browser process, over the pipe.</summary>
-    public Connection Browser { get; }
+    public Connection Browser { get; private set; }
 
     /// <summary>Completes when the process ends, however it does; a binary that cannot be started ends at once.</summary>
     public Task<ProcessExit> Exited => _exited.Task;
@@ -209,7 +221,7 @@ public sealed partial class ElectronProcess
 
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
         {
-            foreach (var launched in Running.Keys)
+            foreach (var launched in s_running.Keys)
             {
                 launched.KillNow();
             }
@@ -267,7 +279,14 @@ public sealed partial class ElectronProcess
 
             foreach (var handler in handlers)
             {
-                handler();
+                try
+                {
+                    handler();
+                }
+                catch (Exception)
+                {
+                    // A handler's failure must not stop the stderr read: the app would stall on a full pipe.
+                }
             }
         }
 
@@ -316,10 +335,18 @@ public sealed partial class ElectronProcess
 
         // A helper the app started can outlive it, holding the pipes open: the whole group goes, and the pipes with it.
         KillGroup();
-        Running.TryRemove(this, out _);
+        s_running.TryRemove(this, out _);
         Browser.Close();
         // What the app wrote last is still on its way: its stderr is read to the end, which the killed group cannot hold off.
-        _ = Task.Delay(StderrDrainMs).ContinueWith(_ => _exited.TrySetResult(exit), TaskScheduler.Default);
+        _ = Task.Delay(StderrDrainMs)
+            .ContinueWith(
+                _ =>
+                {
+                    _child.Dispose();
+                    _exited.TrySetResult(exit);
+                },
+                TaskScheduler.Default
+            );
     }
 
     private void KillGroup()
