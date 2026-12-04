@@ -1923,15 +1923,19 @@ internal sealed class AttemptScope : ISecretFillRuntime
         }
     }
 
-    public required IEngineSession Session { get; init; }
-
     /// <summary>
-    /// .NET-only (#2339 step a): the attempt's <see cref="ITargetSession"/> over the started <see cref="Session"/>, built by
+    /// .NET-only (#2339 step a): the attempt's <see cref="ITargetSession"/> over the started engine session, built by
     /// <c>EngineSessions.CreateEngineSession</c> and ended with the attempt. Upstream's counterpart is <c>AttemptEnvironment.session</c>
-    /// (<c>run/fixtures.ts</c>), a <c>TargetSession</c> (<c>engine/surface.ts</c>); the port keeps <see cref="Session"/> for fixtures until the
-    /// later steps of #2339 move them onto it.
+    /// (<c>run/fixtures.ts</c>), a <c>TargetSession</c> (<c>engine/surface.ts</c>).
     /// </summary>
     public required ITargetSession Target { get; init; }
+
+    /// <summary>
+    /// .NET-only: the started engine session's screenshot bytes, which <see cref="CaptureAsync"/> and the session <c>screenshot</c> tool keep, where
+    /// upstream's <c>session.artifacts.screenshot</c> (<see cref="ITargetSession.Artifacts"/>) writes a file and answers its path. It stands in for the
+    /// <c>IEngineSession</c> the scope held until #2339 step d; the byte path moves onto <see cref="Target"/> when the evidence is kept as upstream keeps it.
+    /// </summary>
+    public Func<OperationContext, CancellationToken, Task<EngineScreenshot>>? CaptureScreenshot { get; init; }
 
     /// <summary>The attempt's phase timings under <c>E2E_DEBUG=1</c>; a disabled trace otherwise.</summary>
     public DebugTrace Debug { get; init; } = DebugTrace.Off;
@@ -1953,28 +1957,6 @@ internal sealed class AttemptScope : ISecretFillRuntime
 
     /// <summary>Where a judgment keeps its screenshot evidence; null for an attempt that keeps no results.</summary>
     public ScreenshotContext? Screenshots { get; set; }
-
-    /// <summary>One look at the screen, shown to the trace. Upstream's <c>session.observe</c> shows each observation it takes.</summary>
-    public Task<Observation> ObserveAsync(OperationContext context, CancellationToken token) =>
-        ShowAsync(Session.ObserveAsync(context, token));
-
-    /// <summary><see cref="ObserveAsync(OperationContext, CancellationToken)"/> within <paramref name="timeout"/>, the operation budget the engine bounds its reads by.</summary>
-    public Task<Observation> ObserveAsync(TimeSpan timeout, OperationContext context, CancellationToken token) =>
-        ShowAsync(Session.ObserveAsync(timeout, context, token));
-
-    /// <summary>
-    /// <see cref="ObserveAsync(OperationContext, CancellationToken)"/> with <paramref name="options"/>, under the action timeout the engine bounds its reads by
-    /// (upstream's <c>observe(operation, options)</c>). An engine that takes no options reads as it does without them.
-    /// </summary>
-    public Task<Observation> ObserveAsync(ObserveOptions options, OperationContext context, CancellationToken token) =>
-        ShowAsync(Session.ObserveAsync(options, ActionTimeout, context, token));
-
-    private async Task<Observation> ShowAsync(Task<Observation> look)
-    {
-        var observation = await look.ConfigureAwait(false);
-        Screens.Push(observation);
-        return observation;
-    }
 
     /// <summary>
     /// Upstream's <c>session.observe(operation, options)</c> for the agent: one capture of the attempt's <see cref="Target"/>, under the action timeout
@@ -2001,7 +1983,7 @@ internal sealed class AttemptScope : ISecretFillRuntime
 
         try
         {
-            return await Session.ScreenshotAsync(OperationContext.Agent, token).ConfigureAwait(false);
+            return await TakeScreenshotAsync(token).ConfigureAwait(false);
         }
         catch (EngineException ex)
             when (string.Equals(ex.Code, EngineErrorCodes.UnsupportedCapability, StringComparison.Ordinal))
@@ -2009,6 +1991,11 @@ internal sealed class AttemptScope : ISecretFillRuntime
             return null;
         }
     }
+
+    /// <summary>The screenshot of <see cref="CaptureScreenshot"/>; <c>UNSUPPORTED_CAPABILITY</c> when the scope has none.</summary>
+    public Task<EngineScreenshot> TakeScreenshotAsync(CancellationToken token) =>
+        CaptureScreenshot?.Invoke(OperationContext.Agent, token)
+        ?? throw new EngineException(EngineErrorCodes.UnsupportedCapability, "the engine takes no screenshot");
 
     /// <summary>A judgment of this attempt received a masked screenshot as model input.</summary>
     public bool VisionInput { get; set; }

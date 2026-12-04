@@ -41,7 +41,6 @@ public sealed class DownloadRedactionSessionTests : IDisposable
         Directory.CreateDirectory(Path.Combine(AttemptDir, "downloads"));
         var scope = new AttemptScope
         {
-            Session = null!,
             Target = null!,
             Agents = new Dictionary<string, ResolvedAgent>(),
             Cache = null,
@@ -128,7 +127,6 @@ public sealed class DownloadRedactionSessionTests : IDisposable
         Directory.CreateDirectory(Path.Combine(attempt, "downloads"));
         var scope = new AttemptScope
         {
-            Session = null!,
             Target = null!,
             Agents = new Dictionary<string, ResolvedAgent>(),
             Cache = null,

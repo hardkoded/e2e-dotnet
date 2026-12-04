@@ -29,7 +29,6 @@ public sealed class AgentObservationTests
         var target = SessionObservationKit.TargetOf(engine, session);
         var scope = new AttemptScope
         {
-            Session = session,
             Target = target,
             Agents = new Dictionary<string, ResolvedAgent>(),
             Cache = null,

@@ -615,7 +615,7 @@ public sealed class E2ESession : IAsyncDisposable
                 OnProgress = events is null ? options.OnProgress : events.Progress(options.OnProgress),
                 Mirror = options.Mirror,
                 ArtifactStore = options.ArtifactStore,
-                Session = engine,
+                CaptureScreenshot = (context, token) => engine.ScreenshotAsync(context, token),
                 Target = EngineSessions.CreateEngineSession(
                     new EngineSessionOptions
                     {
@@ -774,8 +774,16 @@ public sealed class E2ESession : IAsyncDisposable
             var locatorEngine = new LocatorEngine(
                 new LocatorEngineOptions
                 {
-                    Observe = token => scope.ObserveAsync(OperationContext.Test, token),
-                    ObserveWithin = (timeout, token) => scope.ObserveAsync(timeout, OperationContext.Test, token),
+                    Observe = async token =>
+                        ShowOnScreens(
+                            scope,
+                            await engine.ObserveAsync(OperationContext.Test, token).ConfigureAwait(false)
+                        ),
+                    ObserveWithin = async (timeout, token) =>
+                        ShowOnScreens(
+                            scope,
+                            await engine.ObserveAsync(timeout, OperationContext.Test, token).ConfigureAwait(false)
+                        ),
                     Locate = async (expression, timeout, token) =>
                         (
                             await engine
@@ -1190,11 +1198,7 @@ public sealed class E2ESession : IAsyncDisposable
 
     private async Task SettleOwnAsync(CancellationToken cancellationToken)
     {
-        var settling = _scope.Session.SettleAttemptAsync(
-            _scope.CleanupTimeout,
-            OperationContext.Test,
-            cancellationToken
-        );
+        var settling = _engine.SettleAttemptAsync(_scope.CleanupTimeout, OperationContext.Test, cancellationToken);
         try
         {
             await (
@@ -1791,6 +1795,13 @@ public sealed class E2ESession : IAsyncDisposable
 
     // The session's own agent settings are the default agent. Agents names the others.
     /// <summary>.NET-only: the test's signal. With the system clock it links to the caller's token; with an injected clock (<see cref="E2ESessionOptions.Clock"/>) its timer reads that clock too, and the caller's token cancels it.</summary>
+    // Upstream's `session.observe` shows each observation it takes to the trace; a fixture's look is one.
+    private static Observation ShowOnScreens(AttemptScope scope, Observation observation)
+    {
+        scope.Screens.Push(observation);
+        return observation;
+    }
+
     private static CancellationTokenSource NewTimeoutSource(TimeProvider clock, CancellationToken cancellationToken)
     {
         if (clock == TimeProvider.System)
@@ -1953,7 +1964,7 @@ public sealed class E2ESession : IAsyncDisposable
                 .CaptureAsync(
                     new FailureEvidenceOptions
                     {
-                        Observe = token => _scope.Session.ObserveAsync(OperationContext.Test, token),
+                        Observe = token => _engine.ObserveAsync(OperationContext.Test, token),
                         Capture = token => _scope.CaptureAsync(token),
                         Error = error,
                         Redactor = _scope.Redactor,
