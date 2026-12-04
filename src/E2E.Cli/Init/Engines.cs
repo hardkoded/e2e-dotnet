@@ -143,6 +143,47 @@ internal static class Engines
                 ios ? "ios" : "android"
             ),
             new EnginePreset(
+                "electron",
+                "Electron",
+                "desktop app",
+                () =>
+                    new JsonObject
+                    {
+                        ["name"] = "electron",
+                        ["platform"] = "electron",
+                        // appPath is your app's directory or main script.
+                        ["app"] = new JsonObject { ["appPath"] = "." },
+                    },
+                framework => ["E2E.Electron." + framework.AdapterSuffix],
+                framework => new EngineExample(
+                    "E2E.Electron." + framework.AdapterSuffix,
+                    "ElectronTest",
+                    $$"""
+                        [{{framework.TestAttribute}}]
+                        public async Task App_opens()
+                        {
+                            await App.OpenAsync();
+                            Expect.That(Electron.Windows().Count).ToBeGreaterThan(0);
+                        }
+                    """
+                ),
+                framework =>
+                    $$"""
+
+                            // With the model key in the environment, uncomment:
+                            // [{{framework.TestAttribute}}]
+                            // public async Task The_agent_drives_a_flow()
+                            // {
+                            //     await App.OpenAsync();
+                            //     await Agent.ActAsync("one goal in natural language");
+                            //     await Agent.AssertAsync("one question about the window");
+                            // }
+                        """,
+                false,
+                "point app.appPath in e2e.config.json at your Electron app",
+                "electron"
+            ),
+            new EnginePreset(
                 "desktop",
                 "Desktop (macOS)",
                 "native app",
