@@ -33,7 +33,7 @@ internal static unsafe class Windows
     }
 
     /// <summary>One entry of the window server's list.</summary>
-    private sealed record ServerWindow(uint Id, int Pid, long Layer, Rect? Bounds, bool Onscreen, string? Title);
+    internal sealed record ServerWindow(uint Id, int Pid, long Layer, Rect? Bounds, bool Onscreen, string? Title);
 
     private static long? Number(nint dictionary, nint key)
     {
@@ -291,6 +291,11 @@ internal static unsafe class Windows
                 continue;
             }
 
+            if (DrawnInTitleBar(bounds, output))
+            {
+                continue;
+            }
+
             output.Add(
                 new RawWindow
                 {
@@ -380,10 +385,106 @@ internal static unsafe class Windows
         throw Failure.Refused(Codes.WindowNotFound, $"the app has no window {id}");
     }
 
+    /// <summary>
+    /// The windows of <paramref name="pid"/> on screen that lie in the title bar of its window <paramref name="window"/>: what macOS draws there as a window
+    /// of the app's own, such as the Window sharing button while the window is recorded. A control of the app's own is part
+    /// of its window and never has one. Upstream's <c>windows::drawn_over_title_bar</c>.
+    /// </summary>
+    public static List<Rect> DrawnOverTitleBar(int pid, uint window)
+    {
+        // A window accessibility lists is one of the app's own, such as a utility panel: when the list cannot be read,
+        // nothing counts as drawn by macOS, and no control is left out on a guess.
+        List<(Element Element, uint? Id)> listed;
+        try
+        {
+            listed = AxWindows(Element.Application(pid));
+        }
+        catch (Failure)
+        {
+            return [];
+        }
+
+        return KnownWindows(listed.Select(entry => entry.Id)) is { } ids
+            ? DrawnOver(pid, window, ServerWindows(), ids)
+            : [];
+    }
+
+    /// <summary>
+    /// The ids of every window accessibility lists, or null when the list cannot be trusted whole: the window being read
+    /// is one of them, so an empty list was not read, and a window whose id is unknown could be any.
+    /// </summary>
+    internal static List<uint>? KnownWindows(IEnumerable<uint?> ids)
+    {
+        var known = new List<uint>();
+        foreach (var id in ids)
+        {
+            if (id is not { } value)
+            {
+                return null;
+            }
+
+            known.Add(value);
+        }
+
+        return known.Count == 0 ? null : known;
+    }
+
+    /// <summary>
+    /// <see cref="DrawnOverTitleBar"/> over a window list: only while <paramref name="window"/> is on screen, as for <see cref="DrawnInTitleBar"/>, only
+    /// windows at the normal level, where macOS draws the Window sharing button (a menu the app opened there sits higher),
+    /// and only those accessibility does not list (<paramref name="listed"/>): the overlay has no accessibility element, an app's window does.
+    /// </summary>
+    internal static List<Rect> DrawnOver(int pid, uint window, List<ServerWindow> all, List<uint> listed)
+    {
+        var outerWindow = all.FirstOrDefault(candidate => candidate.Id == window && candidate.Onscreen);
+        if (outerWindow?.Bounds is not { } outer)
+        {
+            return [];
+        }
+
+        return
+        [
+            .. all.Where(candidate =>
+                    candidate.Pid == pid
+                    && candidate.Id != window
+                    && candidate.Onscreen
+                    && candidate.Layer == 0
+                    && !listed.Contains(candidate.Id)
+                )
+                .Select(candidate => candidate.Bounds)
+                .OfType<Rect>()
+                .Where(bounds => InTitleBar(bounds, outer)),
+        ];
+    }
+
     /// <summary>The window server's bounds of one window.</summary>
     public static Rect? ServerBounds(uint id) => ServerWindows().FirstOrDefault(window => window.Id == id)?.Bounds;
 
     /// <summary>How many menus <paramref name="pid"/> has open on screen: windows at the menu level.</summary>
     public static int OpenMenus(int pid) =>
         ServerWindows().Count(window => window.Pid == pid && window.Layer == MenuLayer && window.Onscreen);
+
+    /// <summary>
+    /// Whether a window accessibility does not list lies in the title bar of one it does list that is on screen. macOS
+    /// draws a control into a window's title bar as a window of the app's own (the Window sharing button while the window
+    /// is recorded): it is part of that window, not one of the app's. A minimized window's remembered frame, or another
+    /// window accessibility does not list, has no title bar on screen to hold it.
+    /// </summary>
+    internal static bool DrawnInTitleBar(Rect bounds, List<RawWindow> listed) =>
+        listed.Any(outer =>
+            outer.Accessible == true && outer.Visible == true && outer.Bounds is { } frame && InTitleBar(bounds, frame)
+        );
+
+    /// <summary>How far below a window's top edge its title bar and a toolbar unified with it reach, in points.</summary>
+    private const double TitleBarPoints = 60.0;
+
+    /// <summary>
+    /// Whether <paramref name="inner"/> lies wholly in the title bar band of <paramref name="outer"/>: inside its frame and within <c>TitleBarPoints</c> of its
+    /// top, so a window shorter than the band holds nothing below its own bottom edge.
+    /// </summary>
+    internal static bool InTitleBar(Rect inner, Rect outer) =>
+        inner.X >= outer.X
+        && inner.X + inner.Width <= outer.X + outer.Width
+        && inner.Y >= outer.Y
+        && inner.Y + inner.Height <= outer.Y + Math.Min(outer.Height, TitleBarPoints);
 }

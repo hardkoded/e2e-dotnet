@@ -17,6 +17,13 @@ public sealed class RolesTests
     }
 
     [Fact]
+    public void Reads_a_collapsed_search_field_as_the_button_it_is()
+    {
+        Assert.Equal("button", Roles.Role("AXButton", "AXSearchField"));
+        Assert.Equal("textfield", Roles.Role("AXTextField", "AXSearchField"));
+    }
+
+    [Fact]
     public void Reads_the_actions_of_a_label_an_image_and_a_heading()
     {
         // Any of them can be a button of its own, which needs a ref to be tapped.

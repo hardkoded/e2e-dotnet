@@ -1,0 +1,19 @@
+{
+  "targets": [
+    {
+      "name": "macos",
+      "platform": "macos",
+      "app": { "appPath": "../DesktopTestbed/build/TaskBoard.app" }
+    }
+  ],
+  "actionTimeout": 15000,
+  "assertionTimeout": 10000,
+  "agents": {
+    "default": {
+      "model": "claude-sonnet-5.5",
+      "provider": "copilot",
+      "context": "This is TaskBoard, a SwiftUI task list for macOS, read through its accessibility tree."
+    }
+  },
+  "cache": { "dir": ".e2e/cache" }
+}

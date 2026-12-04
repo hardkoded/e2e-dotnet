@@ -52,13 +52,13 @@ public sealed class SignInTests : DesktopTest
 }
 ```
 
-Roles use the names the web uses: `textbox`, `checkbox`, `combobox`, `button`. Static text is `text`, which is not a `GetByRole` role: find it with `GetByText`. A control's name is the one macOS accessibility gives it: its title, or its accessibility label. On the desktop engine `GetByText` matches the text a node shows, and its name only when it shows none (a field has no text of its own, so it answers by its name). A row or a cell reads the text inside it as its text, without the text scrolled out of it while the row itself is on screen. `GetByPlaceholder` is not supported: find a field with no label with `GetByRole("textbox", name)`. `GetByTestId` finds the control's `AXIdentifier`.
+Roles use the names the web uses: `textbox`, `checkbox`, `combobox`, `button`. Static text is `text`, which is not a `GetByRole` role: find it with `GetByText`. A toolbar search field with no room to show collapses into a `button`, named by macOS (`Search` in English): tap it to open the `textbox`. A control's name is the one macOS accessibility gives it: its title, or its accessibility label. On the desktop engine `GetByText` matches the text a node shows, and its name only when it shows none (a field has no text of its own, so it answers by its name). A row or a cell reads the text inside it as its text, without the text scrolled out of it while the row itself is on screen. `GetByPlaceholder` is not supported: find a field with no label with `GetByRole("textbox", name)`. `GetByTestId` finds the control's `AXIdentifier`.
 
 ## The `Desktop` fixture
 
 | Method | What it does |
 | --- | --- |
-| `WindowsAsync()` | The app's open windows |
+| `WindowsAsync()` | The app's open windows. While a window is recorded or shared, macOS 27 puts a Window sharing button, and a small window of its own, in its title bar: neither is read, and the window isn't listed |
 | `WaitForWindowAsync(trigger, timeout)` | Runs `trigger`, waits for the window it opens, and makes that window active |
 | `WindowAsync(new WindowMatcher { Title = ... }, timeout)` | Waits for a window by title and returns it, without making it active |
 | `Keyboard.PressAsync(key)` | Presses a key or a combo such as `ControlOrMeta+2` into the active window, for an app with no control that takes keyboard focus |

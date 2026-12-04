@@ -3830,24 +3830,6 @@
       "baselinedAt": "2026-11-27T20:29:22.2490232+00:00"
     },
     {
-      "hash": "7fe273aebca886d0",
-      "ruleId": "SW003",
-      "filePath": "src/E2E.Desktop/DesktopSurface.cs",
-      "lineNumber": 323,
-      "codeSnippet": "catch (Exception cause) when (cause is IOException or UnauthorizedAccessException)\n                {\n                    // Best effort, as upstream: the sweep takes what is left.\n                }",
-      "message": "Empty catch block swallows exceptions without handling",
-      "baselinedAt": "2026-11-27T20:29:22.2490637+00:00"
-    },
-    {
-      "hash": "feb5d7d79bb79644",
-      "ruleId": "SW003",
-      "filePath": "src/E2E.Desktop/DesktopSurface.cs",
-      "lineNumber": 966,
-      "codeSnippet": "catch (Exception cause) when (cause is IOException or UnauthorizedAccessException)\n        {\n            // Best effort, as upstream's `rm(..., { force: true }).catch(() => undefined)`.\n        }",
-      "message": "Empty catch block swallows exceptions without handling",
-      "baselinedAt": "2026-11-27T20:29:22.2490704+00:00"
-    },
-    {
       "hash": "b08ebb92694aee44",
       "ruleId": "SW003",
       "filePath": "src/E2E.Desktop/MacOs/Subprocess.cs",
@@ -5171,13 +5153,31 @@
       "baselinedAt": "2026-12-03T16:38:53.5559434+00:00"
     },
     {
-      "hash": "23f190b6014b108c",
+      "hash": "16e84cdf4148eea7",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.Desktop/AppProcess.cs",
+      "lineNumber": 149,
+      "codeSnippet": "catch (Exception cause) when (cause is IOException or UnauthorizedAccessException)\n            {\n                // Best effort, as upstream: the sweep takes what is left.\n            }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-03T23:53:42.4763775+00:00"
+    },
+    {
+      "hash": "85ac33d0232f2f6b",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.Desktop/AppProcess.cs",
+      "lineNumber": 517,
+      "codeSnippet": "catch (Exception cause) when (cause is IOException or UnauthorizedAccessException)\n        {\n            // Best effort, as upstream's `rm(..., { force: true }).catch(() => undefined)`.\n        }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-03T23:53:42.4763799+00:00"
+    },
+    {
+      "hash": "1c26000a9451853e",
       "ruleId": "SW003",
       "filePath": "src/E2E.Desktop/DesktopSurface.Screen.cs",
       "lineNumber": 418,
       "codeSnippet": "catch (Exception)\n            {\n                // The trace is evidence; a sink that throws never fails the step.\n            }",
       "message": "Empty catch block swallows exceptions without handling",
-      "baselinedAt": "2026-12-03T16:38:53.556081+00:00"
+      "baselinedAt": "2026-12-03T23:53:42.4763841+00:00"
     }
   ]
 }
