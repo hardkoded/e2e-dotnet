@@ -108,7 +108,8 @@ public sealed class InputCancellationTests
             );
             if (reason == "input deadline")
             {
-                await h.Clock.SpendUntil(rejected, TimeSpan.FromSeconds(1)).WaitAsync(Bound);
+                using var bound = new CancellationTokenSource(Bound);
+                await h.Clock.SpendUntil(rejected, TimeSpan.FromSeconds(1), bound.Token);
             }
             else
             {
