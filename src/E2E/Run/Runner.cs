@@ -15,6 +15,9 @@ namespace E2E;
 /// </summary>
 internal sealed record InMemoryTest(string Title, Func<E2ESession, Task> Body)
 {
+    /// <summary>The file the test is registered in, in place of <see cref="InMemoryTests.File"/> (upstream runs one module per file; a closure has no module, so the file is named here).</summary>
+    public string? File { get; init; }
+
     /// <summary>The test's own <c>timeout</c> option (<c>TestOptions.timeout</c>), in place of the config's.</summary>
     public TimeSpan? Timeout { get; init; }
 
@@ -276,13 +279,13 @@ internal static class Runner
             nodes[skipped.Id] = node;
         }
 
-        void AddInterrupted(string title, int index) =>
+        void AddInterrupted(InMemoryTest test, int index) =>
             AddSkipped(
                 new ReportResult
                 {
                     Id = Guid.CreateVersion7().ToString(),
-                    File = options.Tests.File,
-                    TitlePath = [title],
+                    File = test.File ?? options.Tests.File,
+                    TitlePath = [test.Title],
                     DeclarationIndex = index,
                     Status = ResultStatus.Interrupted,
                 }
@@ -364,7 +367,7 @@ internal static class Runner
                 {
                     // The run was interrupted before the test started: it ends interrupted, with no attempt.
                     interrupted = true;
-                    AddInterrupted(test.Title, index);
+                    AddInterrupted(test, index);
                     continue;
                 }
 
@@ -375,7 +378,7 @@ internal static class Runner
                         new ReportResult
                         {
                             Id = Guid.CreateVersion7().ToString(),
-                            File = options.Tests.File,
+                            File = test.File ?? options.Tests.File,
                             TitlePath = [test.Title],
                             DeclarationIndex = index,
                             Status = ResultStatus.Skipped,
@@ -398,7 +401,13 @@ internal static class Runner
                 {
                     for (var attempt = 1; attempt <= (test.Retries ?? config.Retries) + 1; attempt++)
                     {
-                        var fixture = new InMemoryFixture(config, options, options.Tests.File, prepared, test);
+                        var fixture = new InMemoryFixture(
+                            config,
+                            options,
+                            test.File ?? options.Tests.File,
+                            prepared,
+                            test
+                        );
                         IReadOnlyList<Exception> cleanup;
                         // A scope's beforeAll runs once per instance of it: before the first test that sits in it, and again for a test that follows a failure.
                         var hookFailure = await realms.EnterScopesAsync(test.Scopes, signal).ConfigureAwait(false);
@@ -460,7 +469,7 @@ internal static class Runner
                 {
                     // The interrupt cut the attempt short (a service had not started, a hook was waiting): the test ends interrupted, and the run finishes after its teardown.
                     interrupted = true;
-                    AddInterrupted(test.Title, index);
+                    AddInterrupted(test, index);
                     continue;
                 }
 
@@ -470,7 +479,7 @@ internal static class Runner
                         new ReportResult
                         {
                             Id = Guid.CreateVersion7().ToString(),
-                            File = options.Tests.File,
+                            File = test.File ?? options.Tests.File,
                             TitlePath = [test.Title],
                             DeclarationIndex = index,
                             Status = ResultStatus.Skipped,
@@ -524,7 +533,7 @@ internal static class Runner
                     report?.Run.Results.Select(each =>
                         each with
                         {
-                            File = options.Tests.File,
+                            File = test.File ?? options.Tests.File,
                             DeclarationIndex = index,
                         }
                     ) ?? []
@@ -547,7 +556,7 @@ internal static class Runner
                     node["declarationIndex"] = index;
                     node["status"] = ReportWire.ResultStatusName(kept.Status);
                     node["file"] = ReportWire
-                        .Result(kept with { File = options.Tests.File }, "web", resultsRoot)["file"]
+                        .Result(kept with { File = test.File ?? options.Tests.File }, "web", resultsRoot)["file"]
                         ?.DeepClone();
                     nodes[kept.Id] = node;
                 }
