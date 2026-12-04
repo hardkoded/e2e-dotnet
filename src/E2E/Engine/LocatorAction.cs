@@ -31,7 +31,7 @@ public abstract record LocatorAction
     /// <summary>Moves the pointer over the node.</summary>
     public sealed record Hover : LocatorAction;
 
-    /// <summary>Drags the node onto <paramref name="Target"/>, a node of the same observation.</summary>
+    /// <summary>Drags the node onto <paramref name="Target"/>, a ref of the observation or locate that named the node.</summary>
     public sealed record DragTo(NodeRef Target) : LocatorAction;
 
     public sealed record Fill(string Value, bool Sensitive = false) : LocatorAction;

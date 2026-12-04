@@ -1858,8 +1858,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         internal RefRegistry Refs => _refs;
 
-        // The locator that matched each located node alone, the way upstream keeps a single match on the strict Playwright locator.
-        // Keyed by the node a locate returned, so a node the observation listed (same ref) is never strict.
+        // Keyed by the ref id a locate returned; an observed node never has an entry, as ids are minted from one counter.
         private readonly StrictRefs _strict = new();
         private IBrowser _browser;
 
