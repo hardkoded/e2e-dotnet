@@ -1629,6 +1629,22 @@ public sealed record DragAtActionEvent(
     Point To
 ) : ActionEvent(Index, Action, Summary, Source);
 
+/// <summary>A <c>swipeAt</c> the step dispatched. Only engines with the <c>swipeTo</c> pointer kind have <c>swipeAt</c>.</summary>
+/// <param name="Index">1-based position in the step's action budget.</param>
+/// <param name="Action">The committed action string.</param>
+/// <param name="Summary">What the action did, secrets redacted.</param>
+/// <param name="Source">Who chose the action.</param>
+/// <param name="From">The dispatched start, rounded and clamped to the viewport.</param>
+/// <param name="To">The dispatched end, rounded and clamped to the viewport.</param>
+public sealed record SwipeAtActionEvent(
+    int Index,
+    string Action,
+    string Summary,
+    ActionSource Source,
+    Point From,
+    Point To
+) : ActionEvent(Index, Action, Summary, Source);
+
 /// <summary>
 /// The name <see cref="ActionEvent"/> reports a committed action under (upstream's <c>ActionName</c>). A <c>clear</c> reads <see cref="Type"/>.
 /// </summary>
@@ -1676,6 +1692,9 @@ public enum ActionName
 
     /// <summary>An open tab closed (<c>closeTab</c>).</summary>
     CloseTab,
+
+    /// <summary>A swipe between two points (<c>swipeAt</c>). Last, so no earlier member changes its value.</summary>
+    SwipeAt,
 }
 
 /// <summary>Who chose an action an <see cref="ActionEvent"/> reports.</summary>

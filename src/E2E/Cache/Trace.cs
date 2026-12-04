@@ -209,6 +209,7 @@ internal static class Trace
                 mapped.Under = under;
                 break;
             case "dragAt":
+            case "swipeAt":
                 if (!TryMapEnd(action.From, map, out var from) || !TryMapEnd(action.To, map, out var to))
                 {
                     return null;

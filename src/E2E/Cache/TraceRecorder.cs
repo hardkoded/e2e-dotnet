@@ -107,6 +107,28 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
         );
     }
 
+    /// <summary>
+    /// Records one committed <c>swipeAt</c> (upstream's <c>record</c> of a <c>swipeAt</c>): a swipe keeps its path from wherever its start
+    /// lands, so only the start is placed inside a node.
+    /// </summary>
+    public RecordedAction RecordSwipe(PlacedPoint from, PlacedPoint to, TraceViewport viewport)
+    {
+        ArgumentNullException.ThrowIfNull(from);
+        ArgumentNullException.ThrowIfNull(to);
+        ArgumentNullException.ThrowIfNull(viewport);
+        return Record(
+            new RecordedAction
+            {
+                Kind = "swipeAt",
+                Viewport = viewport,
+                From = new RecordedPointEnd { Point = from.Point, Under = WithinOf(from) },
+                To = new RecordedPointEnd { Point = to.Point },
+            },
+            DescribePlaced(from),
+            DescribePlaced(to)
+        );
+    }
+
     /// <summary>Upstream's <c>describePlaced</c> for a point: the listed node that held it, described whether or not a replay could re-find it, for the summary alone.</summary>
     private RecordedTarget? DescribePlaced(PlacedPoint placed) =>
         placed.Under is null ? null : DescribeTarget(placed.Under, redactor(), placed.Within, placed.Position);

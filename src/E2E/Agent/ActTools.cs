@@ -54,6 +54,7 @@ internal sealed partial class ActTools(
             "tap_at",
             "hover_at",
             "drag_at",
+            "swipe_at",
             "type_at",
             "press_at",
             "select_at",
@@ -266,7 +267,7 @@ internal sealed partial class ActTools(
                         token
                     )
                     .ConfigureAwait(false);
-            case "tap_at" or "hover_at" or "drag_at" or "type_at" or "press_at" or "select_at":
+            case "tap_at" or "hover_at" or "drag_at" or "swipe_at" or "type_at" or "press_at" or "select_at":
                 return await PointToolAsync(call.Name, arguments, actions, budget, token).ConfigureAwait(false);
             case "press" when !HasTarget(arguments):
                 return await PressAsync(arguments, null, "the focused field", actions, token).ConfigureAwait(false);
@@ -442,6 +443,15 @@ internal sealed partial class ActTools(
             .ConfigureAwait(false);
     }
 
+    // Upstream's `between`: runs a verb between two points of the latest screenshot.
+    private static Task<PointDragResult> BetweenAsync(
+        IExecutorActions actions,
+        string tool,
+        Point from,
+        Point to,
+        CancellationToken token
+    ) => tool == "drag_at" ? actions.DragAtAsync(from, to, token) : actions.SwipeAtAsync(from, to, token);
+
     // Upstream's createPointTools: a point the model read off the latest screenshot, scaled into the viewport, then the verb the tool names.
     // Before a screenshot the call costs nothing: it answers with the line that says to take one. The action's own summary leads the
     // result, and a call the point verb turned away before it took a slot gives the slot back.
@@ -458,7 +468,7 @@ internal sealed partial class ActTools(
             ("x", Args.Number(arguments, "x")),
             ("y", Args.Number(arguments, "y")),
         };
-        var drag = tool == "drag_at";
+        var drag = tool is "drag_at" or "swipe_at";
         if (drag)
         {
             coordinates =
@@ -535,10 +545,11 @@ internal sealed partial class ActTools(
                     (await actions.HoverAtAsync(point, token).ConfigureAwait(false)).Summary,
                     label.ExpectChange
                 ),
-                "drag_at" => new ActionOutcome(
+                "drag_at" or "swipe_at" => new ActionOutcome(
                     (
-                        await actions
-                            .DragAtAsync(
+                        await BetweenAsync(
+                                actions,
+                                tool,
                                 point,
                                 PointTap.ImagePointToViewport(
                                     new Point(coordinates[2].Value!.Value, coordinates[3].Value!.Value),
