@@ -13,6 +13,12 @@ namespace WebBenchmark.Components;
 public interface IUsesPortal;
 
 /// <summary>
+/// Marks a scenario component whose server HTML upstream's Next.js app prerenders and a test reads before the page's scripts run: its
+/// page renders the scenario with prerendering on (.NET-only; the other scenarios render only once the circuit connects).
+/// </summary>
+public interface IPrerendered;
+
+/// <summary>
 /// What a scenario shows through <c>createPortal(..., document.body)</c> upstream (.NET-only: Blazor has no portal, so a scenario hands
 /// its content to this circuit-wide service and <see cref="PortalHost"/>, a root component directly under <c>&lt;body&gt;</c>, renders it
 /// there, detached from the scenario's own subtree as a React portal is).

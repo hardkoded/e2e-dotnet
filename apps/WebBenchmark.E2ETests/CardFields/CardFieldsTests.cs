@@ -135,7 +135,7 @@ public sealed class CardFieldsTests : BenchmarkTest
     }
 
     [Test]
-    public async Task Partial_No_field_exists_until_the_page_listens_for_their_reports()
+    public async Task No_field_exists_until_the_page_listens_for_their_reports()
     {
         var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var number = Browser.FrameLocator(NumberFrame).GetByLabel("Card number");
@@ -152,7 +152,8 @@ public sealed class CardFieldsTests : BenchmarkTest
             });
             // The navigation cannot finish while the script is held (a Blazor page's load waits for it), so it runs on and is awaited after the release.
             navigation = Browser.GotoAsync("/e/card-fields");
-            // No frame has a document yet, so there is no field to type into.
+            // Three frames, none with a document yet, so there is no field to type into.
+            await Expect.That(Browser.Locator("iframe[title^=\"Secure\"]")).ToHaveCountAsync(3);
             await Expect.That(Browser.Locator("iframe[srcdoc]")).ToHaveCountAsync(0);
             foreach (var field in new[] { number, expiry, cvc })
             {

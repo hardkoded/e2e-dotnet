@@ -1,5 +1,6 @@
 @using Microsoft.JSInterop
 @implements IAsyncDisposable
+@implements IPrerendered
 @inject IJSRuntime JS
 @* Upstream's app/src/Examples/CardFields.tsx.
    A checkout whose card number, expiry, and security code each live in their own iframe, the way hosted payment fields do. The frames are

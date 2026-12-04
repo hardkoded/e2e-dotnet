@@ -67,6 +67,5 @@ Every upstream `tests/*.e2e.ts` suite is ported, with its helpers: `support.ts` 
 - The replay recordings in upstream's `apps/web-benchmark/.e2e/cache` are not copied: they are keyed on the project id `dev.e2e.web-benchmark-agent`, and the .NET agent does not read a project id, so the recordings do not replay here (see COMPATIBILITY.md).
 - The scenario tests pass a five-minute act timeout, as upstream's agent runs without a step deadline; the port's default act deadline is 30 seconds with no configuration setting.
 
-Partial port: `CardFields/CardFieldsTests.cs` `Partial_No_field_exists_until_the_page_listens_for_their_reports` holds the page's script (`blazor.web.js`) and checks that no frame document and no field exists, then that fills land. Upstream also checks that the three `iframe[title^="Secure"]` are in the prerendered HTML; the Blazor host renders with `prerender: false`, so no frame exists before the circuit connects. Tracked in #2726.
 
 The five agent tests upstream declares with `skip: UNRECORDED` are not skipped here: they are real-model tests (`[Category("RealModel")]`), which CI does not run, and the .NET agent does not replay upstream recordings (see above). Upstream's `recordings.ts` is not ported for that reason.
