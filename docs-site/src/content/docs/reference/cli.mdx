@@ -24,6 +24,16 @@ e2e <command> [options]
 
 `e2e <command> --help` lists the options of one command.
 
+### Vite apps
+
+`e2e init` finds a Vite app when the `package.json` nearest above the test project has `vite` in `dependencies` or `devDependencies` (a project with `next` is a Next.js app). When the `dev` script starts the Vite dev server, the web target runs that script with the project's package manager, locally and in CI, at `http://localhost:<port>`: the `--port` of the `vite` command, else 5173. Vite reads no `PORT` variable. A local run reuses a dev server already on the port.
+
+Otherwise the target keeps the default URL, and `init` prints what to set. The common cases:
+
+- The root `vite.config.*` sets another port. Any `port` key in it counts.
+- A backend serves the app and Vite only serves its assets (Laravel, Symfony, Rails, Django). Point `app.url` at the backend's server.
+- The dev server uses HTTPS.
+
 ## `e2e explore`
 
 ```bash

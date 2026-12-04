@@ -594,7 +594,7 @@ internal static partial class Init
         var projectName = pkg.FileName is null ? ProjectNameOf(cwd) : Path.GetFileNameWithoutExtension(pkg.FileName);
         var repositoryRoot = Ci.FindRepositoryRoot(cwd, root);
 
-        // A new config's web target starts an app init recognizes, such as Next.js, with the project's own scripts.
+        // A new config's web target starts an app init recognizes, such as Next.js or Vite, with the project's own scripts.
         ScaffoldApp? app = null;
         if (
             !existingConfig
@@ -604,7 +604,7 @@ internal static partial class Init
         )
         {
             var manager = Ci.DetectManager(appFolder, repositoryRoot).Manager;
-            switch (Frameworks.DetectFramework(manifest))
+            switch (DetectFramework(new Project(manifest, name => ReadProjectFile(appFolder, name))))
             {
                 case FrameworkApp found:
                     log.Info(DescribeApp(found, manager));
@@ -1007,6 +1007,34 @@ internal static partial class Init
 
         steps.AddRange(engines.Select(id => Engines.GetEnginePreset(id).PointAtApp).OfType<string>());
         return steps;
+    }
+
+    /// <summary>.NET-only: detection never stops init, so a regex that times out on a huge config counts as no framework.</summary>
+    private static Detection? DetectFramework(Project project)
+    {
+        try
+        {
+            return Frameworks.DetectFramework(project);
+        }
+        catch (System.Text.RegularExpressions.RegexMatchTimeoutException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>A file at the project root as text, or null when there is none or it cannot be read, so detection never stops init (upstream's <c>readProjectFile</c>).</summary>
+    private static string? ReadProjectFile(string folder, string name)
+    {
+        try
+        {
+            var file = Path.Combine(folder, name);
+            return File.Exists(file) ? File.ReadAllText(file) : null;
+        }
+        catch (Exception cause)
+            when (cause is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return null;
+        }
     }
 
     /// <summary>The line init prints for a detected app (upstream's <c>describeApp</c>): the framework, the command the target runs, and its URL.</summary>

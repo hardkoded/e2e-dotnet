@@ -15,6 +15,10 @@ public sealed class DetectFrameworkTests
         ["start"] = "next start",
     };
 
+    /// <summary>Detects the framework of a project with this package.json and, by default, no other files.</summary>
+    private static Detection? DetectIn(FrameworkManifest manifest, Func<string, string?>? readFile = null) =>
+        Frameworks.DetectFramework(new Project(manifest, readFile ?? (_ => null)));
+
     private static Dictionary<string, string> Deps(string name, string version) => new() { [name] = version };
 
     private static FrameworkManifest NextWith(Dictionary<string, string> scripts) =>
@@ -30,10 +34,10 @@ public sealed class DetectFrameworkTests
             "dev",
             new ProductionScriptNames("build", "start")
         );
-        Assert.Equal(app, Frameworks.DetectFramework(new(Dependencies: Deps("next", "16.4.6"), Scripts: NextScripts)));
-        Assert.Equal(app, Frameworks.DetectFramework(new(DevDependencies: Deps("next", "^16"), Scripts: NextScripts)));
-        Assert.Null(Frameworks.DetectFramework(new(Dependencies: Deps("react", "^19"), Scripts: NextScripts)));
-        Assert.Null(Frameworks.DetectFramework(new()));
+        Assert.Equal(app, DetectIn(new(Dependencies: Deps("next", "16.4.6"), Scripts: NextScripts)));
+        Assert.Equal(app, DetectIn(new(DevDependencies: Deps("next", "^16"), Scripts: NextScripts)));
+        Assert.Null(DetectIn(new(Dependencies: Deps("react", "^19"), Scripts: NextScripts)));
+        Assert.Null(DetectIn(new()));
     }
 
     [Theory]
@@ -51,7 +55,7 @@ public sealed class DetectFrameworkTests
     [InlineData("turbo run dev", 3000)]
     public void Reads_the_port_of_the_dev_script(string dev, int port)
     {
-        var found = Assert.IsType<FrameworkApp>(Frameworks.DetectFramework(NextWith(new() { ["dev"] = dev })));
+        var found = Assert.IsType<FrameworkApp>(DetectIn(NextWith(new() { ["dev"] = dev })));
         Assert.Equal($"http://localhost:{port}", found.Url);
     }
 
@@ -70,16 +74,14 @@ public sealed class DetectFrameworkTests
                 "/frameworks/nextjs",
                 "init cannot read a fixed port from the dev script"
             ),
-            Frameworks.DetectFramework(NextWith(new() { ["dev"] = dev }))
+            DetectIn(NextWith(new() { ["dev"] = dev }))
         );
     }
 
     [Fact]
     public void Cannot_start_an_app_with_no_dev_script()
     {
-        var found = Assert.IsType<UnsupportedFramework>(
-            Frameworks.DetectFramework(NextWith(new() { ["build"] = "next build" }))
-        );
+        var found = Assert.IsType<UnsupportedFramework>(DetectIn(NextWith(new() { ["build"] = "next build" })));
         Assert.Equal("package.json has no dev script", found.Reason);
     }
 
@@ -87,7 +89,7 @@ public sealed class DetectFrameworkTests
     public void Tests_the_production_build_only_when_build_and_start_scripts_serve_it_on_the_dev_port()
     {
         static ProductionScriptNames? Production(Dictionary<string, string> scripts) =>
-            ((FrameworkApp)Frameworks.DetectFramework(NextWith(scripts))!).Production;
+            ((FrameworkApp)DetectIn(NextWith(scripts))!).Production;
         Assert.Equal(
             new ProductionScriptNames("build", "start"),
             Production(
