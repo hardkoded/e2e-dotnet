@@ -34,6 +34,7 @@ using var stop = OperatingSystem.IsWindows() ? null : PosixSignalRegistration.Cr
         catch (InvalidOperationException)
         {
             // Exited meanwhile.
+            node = null;
         }
     });
 Action release;

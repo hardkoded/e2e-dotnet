@@ -72,6 +72,8 @@ public sealed class DownloadingTheElectronBinaryTests : IDisposable
             catch (InvalidOperationException)
             {
                 // Exited.
+                child.Dispose();
+                continue;
             }
 
             child.Dispose();

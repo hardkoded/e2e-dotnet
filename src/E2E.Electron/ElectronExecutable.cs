@@ -283,6 +283,7 @@ public static partial class ElectronExecutable
                 catch (OperationCanceledException)
                 {
                     // It did not stop in time.
+                    process.Refresh();
                 }
             }
 
@@ -291,6 +292,7 @@ public static partial class ElectronExecutable
         catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             // Exited meanwhile.
+            return;
         }
     }
 

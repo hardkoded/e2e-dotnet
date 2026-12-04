@@ -180,6 +180,7 @@ internal static partial class InstallLock
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             // Released meanwhile.
+            return;
         }
     }
 
