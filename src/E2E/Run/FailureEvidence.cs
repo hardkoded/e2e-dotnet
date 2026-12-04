@@ -210,7 +210,7 @@ internal sealed partial record FailureEvidence
             if (!string.Equals(taken, file, StringComparison.Ordinal))
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-                File.Move(taken, file, overwrite: true);
+                File.Copy(taken, file, overwrite: true);
             }
 
             return evidence with
