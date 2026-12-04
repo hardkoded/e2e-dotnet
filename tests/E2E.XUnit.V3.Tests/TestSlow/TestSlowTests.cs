@@ -10,7 +10,7 @@ namespace E2E.XUnit.V3.Tests.TestSlow;
 /// <summary>
 /// <c>describe('test.slow')</c> of upstream's <c>tests/integration/test-slow.test.ts</c> (tester-army/e2e#2381). Upstream runs the CLI over a project; these
 /// run each fixture class in a test process of its own and read each result. The port's clock starts before the engine launches, so the timeouts are longer
-/// than upstream's (4 s for 300 ms) and the bodies sleep past them. The first <c>it</c> is <c>Partial_</c>: it leaves out the <c>beforeAll</c> and <c>afterAll</c>
+/// than upstream's (8 s for 300 ms) and the bodies sleep past them. The first <c>it</c> is <c>Partial_</c>: it leaves out the <c>beforeAll</c> and <c>afterAll</c>
 /// hooks (the port has no suite hooks that <c>E2E</c> times: #2567, #2586), the retry checks (xUnit v3 has no retry policy: <c>slows a retry again</c> and <c>starts a retry from its
 /// own timeout</c>) and the run's <c>report.json</c>; each timeout is read from the failure message or the run's <c>report.json</c> (a run where xUnit's cancellation outruns the message shows only the failure). The <c>rejects %s at collection</c> <c>it</c> is
 /// <c>Partial_</c> as well: the port throws <see cref="InvalidOperationException"/> where upstream collects a <c>COLLECTION_ERROR</c>, and has no
@@ -23,30 +23,36 @@ public sealed class TestSlowTests : IDisposable
     [Fact]
     public async Task Partial_Triples_the_running_attempts_timeout_from_a_body_or_beforeEach_hook_and_refuses_afterEach()
     {
+        const int baseMs = TestSlowFixtureBase.BaseSeconds * 1000;
         TestSlowResults.Prepare();
         var (results, _) = await NestedSessionRun.RunAsync(typeof(SlowFixture));
         Assert.Equal("Pass", results[nameof(SlowFixture.Slow_outlasts_its_own_timeout)].Result);
         Assert.Equal("Pass", results[nameof(SlowFixture.Slow_takes_a_condition_and_a_reason)].Result);
 
-        // As in Playwright, a second call does nothing: 4 s tripled once, not twice.
-        AssertTimedOutAfter(results, typeof(SlowFixture), nameof(SlowFixture.Slow_slows_an_attempt_once), 12000);
-        AssertTimedOutAfter(results, typeof(SlowFixture), nameof(SlowFixture.Slow_times_out_without_it), 4000);
+        // As in Playwright, a second call does nothing: 8 s tripled once, not twice.
+        AssertTimedOutAfter(results, typeof(SlowFixture), nameof(SlowFixture.Slow_slows_an_attempt_once), baseMs * 3);
+        AssertTimedOutAfter(results, typeof(SlowFixture), nameof(SlowFixture.Slow_times_out_without_it), baseMs);
         AssertTimedOutAfter(
             results,
             typeof(SlowFixture),
             nameof(SlowFixture.Slow_leaves_the_timeout_on_a_false_condition),
-            4000
+            baseMs
         );
 
-        // 3 s from SetTimeout, tripled: not the 4 s option tripled.
-        AssertTimedOutAfter(results, typeof(SlowFixture), nameof(SlowFixture.Slow_triples_the_timeout_in_force), 9000);
+        // Three quarters of the option from SetTimeout, tripled: not the option tripled.
+        AssertTimedOutAfter(
+            results,
+            typeof(SlowFixture),
+            nameof(SlowFixture.Slow_triples_the_timeout_in_force),
+            baseMs * 9 / 4
+        );
 
-        // A Slow after SetTimeout(3 s) in the same attempt does nothing: 3 s, not 9.
+        // A Slow after SetTimeout in the same attempt does nothing: three quarters of the option, not three times that.
         AssertTimedOutAfter(
             results,
             typeof(SlowFixture),
             nameof(SlowFixture.Slow_is_replaced_by_a_later_SetTimeout),
-            3000
+            baseMs * 3 / 4
         );
 
         (results, _) = await NestedSessionRun.RunAsync(typeof(SlowedFromBeforeEachFixture));
@@ -57,7 +63,7 @@ public sealed class TestSlowTests : IDisposable
             results,
             typeof(SlowedFromBeforeEachAndBodyFixture),
             nameof(SlowedFromBeforeEachAndBodyFixture.Slow_is_slowed_once),
-            12000
+            baseMs * 3
         );
 
         (results, _) = await NestedSessionRun.RunAsync(typeof(SlowFromAfterEachFixture));
