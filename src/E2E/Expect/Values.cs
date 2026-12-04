@@ -339,7 +339,7 @@ public sealed class ValueExpectation<T>
         }
         else
         {
-            if (actual is not Delegate function || function.Method.GetParameters().Length != 0)
+            if (actual is not Delegate function || function.GetType().GetMethod("Invoke")!.GetParameters().Length != 0)
             {
                 throw Failure($"toThrow requires a function, got {ValueFormat.Of(actual)}");
             }

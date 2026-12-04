@@ -106,6 +106,36 @@ Matches an array that holds every element of `sample`, in any order.
 
 **Returns:** [AsymmetricMatcher](/api/E2E/AsymmetricMatcher/)
 
+<a id="E2E_Expect_CloseTo_"></a>
+<a id="E2E_Expect_CloseTo_System_Double_System_Int32_"></a>
+
+### CloseTo(double, int)
+
+
+```csharp
+public static AsymmetricMatcher CloseTo(double expected, int digits = 2)
+```
+
+
+Matches a number within `digits` decimal digits of `expected`, inside `ToEqual` and the other
+structural matchers, by the rule of `ToBeCloseTo`: the difference must be under half a unit
+of the last kept digit. Upstream's `expect.closeTo`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [double](https://learn.microsoft.com/dotnet/api/system.double) |  |
+| `digits` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
+
+**Returns:** [AsymmetricMatcher](/api/E2E/AsymmetricMatcher/)
+
+**Exceptions**
+
+| Type | Condition |
+| --- | --- |
+| [TestException](/api/E2E/TestException/) | `INVALID_ARGUMENT` when `digits` is negative. |
+
 <a id="E2E_Expect_ObjectContaining_"></a>
 <a id="E2E_Expect_ObjectContaining_System_Object_"></a>
 

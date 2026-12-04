@@ -53,6 +53,38 @@ Inverts the matcher.
 
 **Value:** [ValueExpectation&lt;T&gt;](./)
 
+<a id="E2E_ValueExpectation_1_Rejects_"></a>
+<a id="E2E_ValueExpectation_1_Rejects"></a>
+
+### Rejects
+
+
+```csharp
+public PromisedValueExpectation Rejects { get; }
+```
+
+
+Runs every value matcher on the exception the [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task) passed to `Expect.That` rejects with. A task that resolves fails
+the assertion.
+
+**Value:** [PromisedValueExpectation](/api/E2E/PromisedValueExpectation/)
+
+<a id="E2E_ValueExpectation_1_Resolves_"></a>
+<a id="E2E_ValueExpectation_1_Resolves"></a>
+
+### Resolves
+
+
+```csharp
+public PromisedValueExpectation Resolves { get; }
+```
+
+
+Runs every value matcher on what the [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task) passed to `Expect.That` resolves with. A task that rejects fails the
+assertion. A non-generic [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task) resolves with [Undefined](/api/E2E/Expect/#E2E_Expect_Undefined).
+
+**Value:** [PromisedValueExpectation](/api/E2E/PromisedValueExpectation/)
+
 ## Methods
 
 <a id="E2E_ValueExpectation_1_ToBe_"></a>
@@ -159,6 +191,43 @@ Requires a numeric lower bound, inclusive.
 | --- | --- | --- |
 | `expected` | [double](https://learn.microsoft.com/dotnet/api/system.double) |  |
 
+<a id="E2E_ValueExpectation_1_ToBeInstanceOf_"></a>
+<a id="E2E_ValueExpectation_1_ToBeInstanceOf_System_Type_"></a>
+
+### ToBeInstanceOf(Type)
+
+
+```csharp
+public void ToBeInstanceOf(Type expected)
+```
+
+
+Requires the value to be an instance of `expected`, subclasses and implementations included.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [Type](https://learn.microsoft.com/dotnet/api/system.type) |  |
+
+<a id="E2E_ValueExpectation_1_ToBeInstanceOf__1"></a>
+
+### `ToBeInstanceOf<TClass>()`
+
+
+```csharp
+public void ToBeInstanceOf<TClass>()
+```
+
+
+Requires the value to be an instance of `expected`, subclasses and implementations included.
+
+**Type parameters**
+
+| Name | Description |
+| --- | --- |
+| `TClass` |  |
+
 <a id="E2E_ValueExpectation_1_ToBeLessThan_"></a>
 <a id="E2E_ValueExpectation_1_ToBeLessThan_System_Double_"></a>
 
@@ -248,6 +317,25 @@ public void ToContain(object? expected)
 
 
 Requires string or collection containment. A collection is searched with `ToEqual` rules.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [object](https://learn.microsoft.com/dotnet/api/system.object) |  |
+
+<a id="E2E_ValueExpectation_1_ToContainEqual_"></a>
+<a id="E2E_ValueExpectation_1_ToContainEqual_System_Object_"></a>
+
+### ToContainEqual(object?)
+
+
+```csharp
+public void ToContainEqual(object? expected)
+```
+
+
+Requires a collection with an item equal to `expected` by `ToEqual` rules. It stops at the first match.
 
 **Parameters**
 
@@ -484,3 +572,144 @@ throws and fails when the block keeps passing. Anything else is `INVALID_ARGUMEN
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_ValueExpectation_1_ToStrictEqual_"></a>
+<a id="E2E_ValueExpectation_1_ToStrictEqual_System_Object_"></a>
+
+### ToStrictEqual(object?)
+
+
+```csharp
+public void ToStrictEqual(object? expected)
+```
+
+
+Jest's `toStrictEqual`: `ToEqual` that also compares the class of every object (an anonymous type and a dictionary are the plain object),
+and counts a member that holds [Undefined](/api/E2E/Expect/#E2E_Expect_Undefined) as different from a missing one.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [object](https://learn.microsoft.com/dotnet/api/system.object) |  |
+
+<a id="E2E_ValueExpectation_1_ToThrow_"></a>
+<a id="E2E_ValueExpectation_1_ToThrow"></a>
+
+### ToThrow()
+
+
+```csharp
+public void ToThrow()
+```
+
+
+Calls the function (an [Action](https://learn.microsoft.com/dotnet/api/system.action) or a `Func<T>`) and requires it to throw anything.
+
+<a id="E2E_ValueExpectation_1_ToThrow_E2E_AsymmetricMatcher_"></a>
+
+### ToThrow(AsymmetricMatcher)
+
+
+```csharp
+public void ToThrow(AsymmetricMatcher expected)
+```
+
+
+Calls the function and requires the thrown value to satisfy the asymmetric matcher `expected`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [AsymmetricMatcher](/api/E2E/AsymmetricMatcher/) |  |
+
+<a id="E2E_ValueExpectation_1_ToThrow_System_Exception_"></a>
+
+### ToThrow(Exception)
+
+
+```csharp
+public void ToThrow(Exception expected)
+```
+
+
+Calls the function and requires it to throw an exception with the message of `expected` and the same [InnerException](https://learn.microsoft.com/dotnet/api/system.exception.innerexception) chain, whatever its class.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [Exception](https://learn.microsoft.com/dotnet/api/system.exception) |  |
+
+<a id="E2E_ValueExpectation_1_ToThrow_System_String_"></a>
+
+### ToThrow(string)
+
+
+```csharp
+public void ToThrow(string expected)
+```
+
+
+Calls the function and requires it to throw an exception whose message contains `expected`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+
+<a id="E2E_ValueExpectation_1_ToThrow_System_Text_RegularExpressions_Regex_"></a>
+
+### ToThrow(Regex)
+
+
+```csharp
+public void ToThrow(Regex expected)
+```
+
+
+Calls the function and requires it to throw an exception whose message matches `expected`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [Regex](https://learn.microsoft.com/dotnet/api/system.text.regularexpressions.regex) |  |
+
+<a id="E2E_ValueExpectation_1_ToThrow_System_Type_"></a>
+
+### ToThrow(Type)
+
+
+```csharp
+public void ToThrow(Type expected)
+```
+
+
+Calls the function and requires it to throw an instance of `expected`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [Type](https://learn.microsoft.com/dotnet/api/system.type) |  |
+
+<a id="E2E_ValueExpectation_1_ToThrow__1"></a>
+
+### `ToThrow<TException>()`
+
+
+```csharp
+public void ToThrow<TException>() where TException : Exception
+```
+
+
+Calls the function and requires it to throw an instance of `expected`.
+
+**Type parameters**
+
+| Name | Description |
+| --- | --- |
+| `TException` |  |
