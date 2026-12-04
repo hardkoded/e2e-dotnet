@@ -176,29 +176,23 @@ internal sealed class EngineSessions
         {
             if (starter.StartAttempt is { } startAttempt)
             {
-                await LaunchStep(
-                        "starting an attempt on engine " + engine.Name,
-                        signal,
-                        launchSignal =>
-                            startAttempt(
-                                new EngineAttemptContext
-                                {
-                                    AttemptId = attemptId,
-                                    ArtifactsDir = artifactsDir,
-                                    Signal = launchSignal,
-                                    ResolveSecret = (secret, options) =>
-                                        ResolveEngineSecretAsync(secret, options, sinks.Ledger, launchSignal),
-                                    AppLog = sinks.AppLog,
-                                    Navigation = sinks.Navigation,
-                                    Environment = sinks.Environment,
-                                }
-                            )
-                    )
+                await LaunchStep("starting an attempt on engine " + engine.Name, signal, launchSignal => startAttempt(
+                            new EngineAttemptContext
+                            {
+                                AttemptId = attemptId,
+                                ArtifactsDir = artifactsDir,
+                                Signal = launchSignal,
+                                ResolveSecret = (secret, options) =>
+                                    ResolveEngineSecretAsync(secret, options, sinks.Ledger, launchSignal),
+                                AppLog = sinks.AppLog,
+                                Navigation = sinks.Navigation,
+                                Environment = sinks.Environment,
+                            }
+                        ))
                     .ConfigureAwait(false);
             }
 
-            var started =
-                EngineHandleAdapter.StartedSession(starter)
+            var started = EngineHandleAdapter.StartedSession(starter)
                 ?? throw new EngineException("ENGINE_FAILURE", "the engine declared no session for the attempt.");
             target = EngineSessionFactory.CreateEngineSession(
                 new EngineSessionOptions
@@ -210,22 +204,16 @@ internal sealed class EngineSessions
             );
             if (restoring)
             {
-                var saved =
-                    plan.State
-                    ?? await Launch(
-                            "loading the session",
-                            signal,
-                            launchSignal =>
-                                plan.Store!.LoadAsync(plan.Session!, plan.Identity!, launchSignal)
+                var saved = plan.State
+                    ?? await Launch("loading the session", signal, launchSignal =>
+                            plan.Store!.LoadAsync(plan.Session!, plan.Identity!, launchSignal)
                         )
                         .ConfigureAwait(false);
 
                 // The values the saving session learned come back with its state, so a stored value the app echoes is redacted here too.
                 sinks.Ledger.AddRange(saved.Secrets.Where(secret => !sinks.Ledger.Contains(secret)));
-                await LaunchStep(
-                        "restoring the session",
-                        signal,
-                        launchSignal => target.RestoreState!(saved.State, Operation(attemptId, launchSignal))
+                await LaunchStep("restoring the session", signal, launchSignal =>
+                        target.RestoreState!(saved.State, Operation(attemptId, launchSignal))
                     )
                     .ConfigureAwait(false);
             }
@@ -261,10 +249,7 @@ internal sealed class EngineSessions
     /// Collects a failure the engine holds from a path no step awaited, within the cleanup budget. The error is the test's, thrown as it was so
     /// its code is kept. Upstream's <c>settleAttempt</c>.
     /// </summary>
-    public async Task SettleAttemptAsync(
-        LaunchedSession launched,
-        CancellationToken cancellationToken = default
-    )
+    public async Task SettleAttemptAsync(LaunchedSession launched, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(launched);
         if (launched.Starter.SettleAttempt is not { } settle)
@@ -439,7 +424,11 @@ internal sealed class EngineSessions
             await recordings
                 .StopSpanAsync(
                     artifactSink,
-                    Operation(attemptId, cleanup.Token, Bounded(_options.CleanupTimeout) ? _options.CleanupTimeout : null),
+                    Operation(
+                        attemptId,
+                        cleanup.Token,
+                        Bounded(_options.CleanupTimeout) ? _options.CleanupTimeout : null
+                    ),
                     cleanup.Token
                 )
                 .ConfigureAwait(false);
@@ -467,7 +456,10 @@ internal sealed class EngineSessions
     )
     {
         var engine = _options.Engine;
-        if (secret is null || !engine.Secrets.Any(declared => string.Equals(declared.Name, secret.Name, StringComparison.Ordinal)))
+        if (
+            secret is null
+            || !engine.Secrets.Any(declared => string.Equals(declared.Name, secret.Name, StringComparison.Ordinal))
+        )
         {
             var asked = secret is null ? "a value that is not a Secrets.Get handle" : "\"" + secret.Name + "\"";
             throw new ConfigurationException(
@@ -477,7 +469,11 @@ internal sealed class EngineSessions
         }
 
         var plaintext = await Secrecy.ResolveSecretValueAsync(secret, ledger, cancellationToken).ConfigureAwait(false);
-        Secrecy.RegisterDerivedSecrets(secret.Name, await Secrecy.DeriveAsync(options, plaintext).ConfigureAwait(false), ledger);
+        Secrecy.RegisterDerivedSecrets(
+            secret.Name,
+            await Secrecy.DeriveAsync(options, plaintext).ConfigureAwait(false),
+            ledger
+        );
         return plaintext;
     }
 
@@ -506,7 +502,11 @@ internal sealed class EngineSessions
         {
             throw new EngineException(
                 "ENVIRONMENT_UNAVAILABLE",
-                "The engine did not finish " + label + " within the launch timeout (" + Milliseconds(_options.LaunchTimeout) + " ms).",
+                "The engine did not finish "
+                    + label
+                    + " within the launch timeout ("
+                    + Milliseconds(_options.LaunchTimeout)
+                    + " ms).",
                 ex
             );
         }
@@ -518,15 +518,11 @@ internal sealed class EngineSessions
     }
 
     private Task LaunchStep(string label, CancellationToken parent, Func<CancellationToken, Task> run) =>
-        Launch<bool>(
-            label,
-            parent,
-            async token =>
-            {
-                await run(token).ConfigureAwait(false);
-                return true;
-            }
-        );
+        Launch<bool>(label, parent, async token =>
+        {
+            await run(token).ConfigureAwait(false);
+            return true;
+        });
 
     /// <summary>Builds one engine operation context. Upstream's <c>op</c>.</summary>
     private OperationContext Operation(string attemptId, CancellationToken signal, TimeSpan? timeout = null) =>

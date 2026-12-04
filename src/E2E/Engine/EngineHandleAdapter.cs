@@ -54,7 +54,12 @@ public static class EngineHandleAdapter
     {
         ArgumentNullException.ThrowIfNull(engine);
         ArgumentNullException.ThrowIfNull(start);
-        var holder = new AttemptHolder(engine, null, null) { Template = start, Wrap = wrap, Screen = screen };
+        var holder = new AttemptHolder(engine, null, null)
+        {
+            Template = start,
+            Wrap = wrap,
+            Screen = screen,
+        };
         var handle = ToHandle(engine, holder, false, null);
         Holders.Add(handle, holder);
         return handle;
