@@ -73,7 +73,7 @@ public static partial class ElectronOptionsResolver
     /// </summary>
     public static string? OwnedArgument(string argument, bool? windows = null)
     {
-        // On Windows Chromium also reads `/` as a switch prefix and trims U+0085 (NEXT LINE), which `Trim()` keeps; elsewhere `/...` is a path.
+        // On Windows Chromium also reads `/` as a switch prefix and trims U+0085 (NEXT LINE), which JavaScript's `String.prototype.trim` keeps; elsewhere `/...` is a path.
         var trimmed = windows ?? OperatingSystem.IsWindows() ? WindowsTrim(argument) : TrimJs(argument);
         if (UserDataDir().IsMatch(trimmed))
         {
