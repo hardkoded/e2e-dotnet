@@ -197,19 +197,6 @@ public static class EngineHandleAdapter
         return node with { Ref = new NodeRef(keep(node), ""), Children = children };
     }
 
-    /// <summary>
-    /// A node of a <see cref="SessionObservation"/> as the engine knows it: the revision the session stamped is taken off, in the node and its
-    /// children. A handle bound to a started session keeps the engine's own ids. .NET-only: the agent acts through <see cref="ITargetSession"/>
-    /// on a <see cref="NodeRef"/>, and only the node a <see cref="LocatorAction.DragTo"/> carries as its target still travels as a node
-    /// (upstream's <c>dragTo.target</c> is a <c>NodeRef</c>).
-    /// </summary>
-    internal static SemanticNode Unkey(SemanticNode node) =>
-        node with
-        {
-            Ref = node.Ref with { Revision = "" },
-            Children = node.Children?.Select(Unkey).ToArray(),
-        };
-
     /// <summary>The one attempt a handle serves: its session and the nodes it has minted refs for.</summary>
     private sealed class AttemptHolder(IEngine engine, EngineAppInfo? app, IEngineSession? started)
     {
@@ -342,6 +329,12 @@ public static class EngineHandleAdapter
                     ),
                     _ => throw new EngineException("NODE_STALE", "the screen root takes only a swipe or a scrollTo."),
                 };
+            }
+
+            // The engine knows a node by its own ref: the drop target of a drag is handed over the same way the source is.
+            if (action is LocatorAction.DragTo drag)
+            {
+                action = new LocatorAction.DragTo(Node(drag.Target).Ref);
             }
 
             return session.PerformAsync(Node(reference), action, operation, operation.Signal);

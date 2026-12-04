@@ -255,7 +255,7 @@ public static partial class ProtocolClient
                         await OperateAsync("engine/perform", link => new JsonObject
                             {
                                 ["ref"] = WireCodec.Write(reference),
-                                ["action"] = WireCodec.EncodeLocatorAction(action, reference),
+                                ["action"] = WireCodec.EncodeLocatorAction(action),
                                 ["operation"] = EncodeOperation(link, operation),
                             })
                             .ConfigureAwait(false)

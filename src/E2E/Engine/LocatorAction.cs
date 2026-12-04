@@ -32,7 +32,7 @@ public abstract record LocatorAction
     public sealed record Hover : LocatorAction;
 
     /// <summary>Drags the node onto <paramref name="Target"/>, a node of the same observation.</summary>
-    public sealed record DragTo(SemanticNode Target) : LocatorAction;
+    public sealed record DragTo(NodeRef Target) : LocatorAction;
 
     public sealed record Fill(string Value, bool Sensitive = false) : LocatorAction;
 

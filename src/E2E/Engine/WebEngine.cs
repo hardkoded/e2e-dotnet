@@ -1860,8 +1860,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         // The locator that matched each located node alone, the way upstream keeps a single match on the strict Playwright locator.
         // Keyed by the node a locate returned, so a node the observation listed (same ref) is never strict.
-        private readonly System.Runtime.CompilerServices.ConditionalWeakTable<SemanticNode, LocatorExpression> _strict =
-            new();
+        private readonly StrictRefs _strict = new();
         private IBrowser _browser;
 
         // Persistent recovery: the remote default context and page the attempt rides,
@@ -2339,7 +2338,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     var stored = ToNode(reads[index], _testIdAttribute, located: true);
                     if (handles is null && reads.Count == 1)
                     {
-                        _strict.AddOrUpdate(stored, expression);
+                        _strict.Set(stored.Ref.Id, expression);
                     }
 
                     located.Add(stored);
@@ -2712,14 +2711,14 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     var character = action is LocatorAction.Press typed
                         ? CharacterPressing.RequireCharacterPress(typed.Key, _options.BrowserName)
                         : null;
-                    await RequireNoNewTwinAsync(node, budget).ConfigureAwait(false);
+                    await RequireNoNewTwinAsync(node.Ref, budget).ConfigureAwait(false);
                     if (action is LocatorAction.ScrollTo scrollTo)
                     {
                         await ScrollNodeToAsync(node, scrollTo, budget).ConfigureAwait(false);
                         return;
                     }
 
-                    var (element, pin) = await FindElementAsync(node, action, budget).ConfigureAwait(false);
+                    var (element, pin) = await FindElementAsync(node.Ref, action, budget).ConfigureAwait(false);
 
                     // The lists behind both nodes stay alive until the action ends, whatever observation publishes meanwhile.
                     using var keepElement = pin;
@@ -2796,12 +2795,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// resolved now (upstream's <c>dispatchLocatorAction</c> acts through it), and its handle is released with the pin.
         /// </summary>
         private async Task<(IElementHandle Element, IDisposable Pin)> FindElementAsync(
-            SemanticNode node,
+            NodeRef node,
             LocatorAction action,
             OperationBudget budget
         )
         {
-            var lookup = _refs.LookupPinnedAsync(node.Ref.Id);
+            var lookup = _refs.LookupPinnedAsync(node.Id);
             try
             {
                 var (target, pin) = await budget.WithinAsync(lookup).ConfigureAwait(false);
@@ -2857,7 +2856,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private async Task DragAsync(
             IElementHandle source,
             IElementHandle target,
-            SemanticNode dropNode,
+            NodeRef dropNode,
             OperationBudget budget
         )
         {
@@ -5039,9 +5038,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// it, the node is ambiguous: acting could hit the wrong element, so it is stale. A node the observation listed, or one of several
         /// matches, names its own element and is never ambiguous.
         /// </summary>
-        private async Task RequireNoNewTwinAsync(SemanticNode node, OperationBudget budget)
+        private async Task RequireNoNewTwinAsync(NodeRef node, OperationBudget budget)
         {
-            if (!_strict.TryGetValue(node, out var expression))
+            if (!_strict.TryGetValue(node.Id, out var expression))
             {
                 return;
             }
@@ -5058,14 +5057,14 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 {
                     throw new EngineException(
                         EngineErrorCodes.NodeStale,
-                        $"Node {node.Ref.Id} now matches more than one element. Observe again.",
+                        $"Node {node.Id} now matches more than one element. Observe again.",
                         retryable: true
                     );
                 }
             }
             catch (Exception ex) when (WebErrors.IsPlaywright(ex))
             {
-                throw WebErrors.NavigationStaleOr(ex, "locate " + node.Ref);
+                throw WebErrors.NavigationStaleOr(ex, "locate " + node);
             }
         }
 
