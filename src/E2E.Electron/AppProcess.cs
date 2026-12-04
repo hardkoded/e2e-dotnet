@@ -800,7 +800,13 @@ internal sealed partial class AppProcess
             ? Directory.EnumerateFileSystemEntries(directory).Select(Path.GetFileName).ToList()
             : [];
         await Budgets
-            .AnswerWithinAsync(main.EvaluateAsync(PlaceDownloads, new { downloads = directory, saved }), within)
+            .AnswerWithinAsync(
+                main.EvaluateAsync(
+                    PlaceDownloads,
+                    new Dictionary<string, object?> { ["downloads"] = directory, ["saved"] = saved }
+                ),
+                within
+            )
             .ConfigureAwait(false);
     }
 
