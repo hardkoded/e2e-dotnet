@@ -2051,7 +2051,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         Tabs = TabsReport(),
                         Roots = roots.Select(node => ToNode(node, _testIdAttribute, located: false)).ToList(),
                         Truncated = walk.Truncated,
-                        ScrollPosition = walk.Scroll,
                         Viewport = walk.Viewport,
                         Pixels = pixels?.Pixels,
                     };
@@ -4971,7 +4970,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             walk.Truncated |= dto.Truncated;
             if (frame.ParentFrame is null)
             {
-                walk.Scroll = dto.Scroll;
                 walk.Viewport = dto.Viewport is { Width: > 0, Height: > 0 } size
                     ? new TraceViewport(size.Width, size.Height)
                     : null;
@@ -6876,8 +6874,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         public bool Truncated { get; set; }
 
-        public string? Scroll { get; set; }
-
         public TraceViewport? Viewport { get; set; }
 
         /// <summary>The observed nodes of every document the walk read, by ref: the generation a publishing read hands the registry.</summary>
@@ -6915,8 +6911,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         public int Count { get; set; }
 
         public bool Truncated { get; set; }
-
-        public string? Scroll { get; set; }
 
         public WebViewportDto? Viewport { get; set; }
 

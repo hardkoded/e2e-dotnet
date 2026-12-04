@@ -93,6 +93,16 @@ A run with time left after the main flows returns to them with edge-case inputs,
 
 Explore uses the targets, app command, models, and agents from your config. Select them with `--target <name>` and `--agent <name>`. Without `--target`, explore uses the first target. An agent that runs on [your coding agent](/features/acp/) explores on it and needs no model. Mobile and Windows targets need `ExploreOptions.Engine` when you call it from code. The other flags (`--headed`, `--output`, `--debug`, `--ai-trace`, `--trace`, `--video`) are in the explore reference linked above.
 
+## Flags and devices in detail
+
+`--trace` and `--video` take the next word as the mode, so write `--video=on "Explore checkout"` or put the goal first. The exploration is one attempt, so a retry mode records nothing: pass `--trace on`. Videos mask nothing: they can show a password the explorer filled. `e2e mcp` takes none of these flags.
+
+`--output <dir>` must be inside the project root, not the root itself (`INVALID_CONFIG`); to keep reports elsewhere, copy them after the run. A flag out of range exits 2 and names the range; `--session` and `--reporter` exit 2.
+
+Every `E2E_USER_<NAME>_USERNAME` and `E2E_USER_<NAME>_PASSWORD` pair in the environment is an account the explorer can sign in with, named `<name>` in lower case. A username with no password (or a short one) exits 2.
+
+The target's platform picks the engine: `web` (default) runs in Chromium; `ios` and `android` run through `MobileEngine` on a booted device (`E2E_MOBILE_DEVICE`); `windows` runs on `WinAppEngine`, on Windows only. `e2e explore` supplies the device engine; a library caller with one of those targets must set `ExploreOptions.Engine`. `E2E_MOBILE_PROVIDER=limrun` leases a hosted device at the start and releases it at the end, also after a failure or Ctrl+C, within `cleanupTimeout`. A release that fails or outlives that budget joins the outcome (`CLEANUP_TIMEOUT` or `ENGINE_FAILURE`): the status is `Failed`, the exit code is the verdict's combined with 3 (precedence 130, 4, 3, 2, 1, 0), and the findings stay.
+
 ## Start signed in
 
 The command has no `--session`. From code, set `ExploreOptions.Session` to the name of a session you restored into the engine you pass. The planner and the explorer are told the app starts signed in. The port runs no setup test and restores nothing: the engine you pass must already hold the session.
