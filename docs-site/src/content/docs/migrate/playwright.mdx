@@ -250,7 +250,7 @@ Every row works today. For an API that is not here, check [What e2e doesn't have
 | `[Ignore]`, `Assert.Ignore` | the same |
 | `[Explicit]`, `[Category("smoke")]` | the same NUnit attributes; for xUnit, `[Fact(Explicit = true)]` and `[Trait("TestCategory", "smoke")]` |
 | `[Parallelizable(ParallelScope.Self)]` | a test class with `ParallelScope.Children` or `All` fails at setup unless it also has `[FixtureLifeCycle(LifeCycle.InstancePerTestCase)]`; xUnit runs classes in parallel |
-| `test.describe.configure({ mode: 'serial' })` (members share a page) | `[Serial]` on an NUnit test class: its members share one session, in the order of `[DependsOnTest]`, and a failure skips the rest. xUnit has no counterpart |
+| `test.describe.configure({ mode: 'serial' })` (members share a page) | `[Serial]` on an NUnit test class: its members share one session, in the order of `[DependsOnTest]`, and a failure skips the rest. `[Serial]` on an xUnit v3 or TUnit `E2ETest` class does the same (xUnit: order with a `[TestMethodOrderer]`; TUnit: `[NotInParallel]` and `[DependsOn]`) |
 | `test.describe.only()`, `test.only()` | `[Only]` on a fixture class or a test method (NUnit, xUnit v3 and TUnit). The run executes the focused tests and reports every other test as `filtered`; a CI run refuses it with `ONLY_IN_CI` |
 | `[Retry(n)]` | the same on NUnit: the first attempt can replay the cache, and a retry runs every agent step live. xUnit has no retry attribute |
 | `ContextOptions()` override | per target in the config, or `CreateEngine()` on the test class; `Browser.SetViewportAsync` at runtime |
