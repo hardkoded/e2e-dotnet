@@ -63,6 +63,24 @@ public sealed class OutputConfigTests
         );
     }
 
+    /// <summary>Partial: without the test globs the last check upstream makes, on <c>out/..specs</c>, has no key to test.</summary>
+    [Fact]
+    public void Partial_Reads_a_directory_whose_name_starts_with_two_dots_as_a_directory_inside_not_a_way_out()
+    {
+        Assert.Equal(Path.Combine(Root, "..reports"), Resolve("""{ "output": "..reports" }""").Output);
+        Assert.Equal(Path.Combine(Root, "out", "...e2e"), Resolve("""{ "output": "out/...e2e" }""").Output);
+        Assert.Contains(
+            "is the cache directory .cache or inside it",
+            Refusal("""{ "output": ".cache/..results", "cache": { "dir": ".cache" } }"""),
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "would hold cache.dir .e2e/results/..cache under results/",
+            Refusal("""{ "cache": { "dir": ".e2e/results/..cache" } }""").Replace('\\', '/'),
+            StringComparison.Ordinal
+        );
+    }
+
     /// <summary>Partial: the second refusal upstream shows is the one for the test globs.</summary>
     [Fact]
     public void Partial_Names_the_default_output_when_it_is_the_one_refused()

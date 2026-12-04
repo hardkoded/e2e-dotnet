@@ -1380,13 +1380,10 @@ public sealed class E2EConfig
         return output;
     }
 
-    // Whether `inner` is `outer` or a path below it.
-    private static bool IsWithin(string inner, string outer)
-    {
-        var relative = Path.GetRelativePath(outer, inner);
-        return relative == "."
-            || (!relative.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(relative));
-    }
+    // Whether `inner` is `outer` or a path below it. A name that merely starts with `..` (`..reports`, `..cache`)
+    // is an entry inside, not a way out.
+    private static bool IsWithin(string inner, string outer) =>
+        Path.GetRelativePath(outer, inner) == "." || Paths.IsStrictlyInside(outer, inner);
 
     // The nearest of `target` and its ancestors that exists, or null when none does.
     private static string? NearestExisting(string target)
