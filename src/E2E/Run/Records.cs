@@ -37,10 +37,12 @@ internal static class Records
     /// <summary>
     /// The failure a test's <c>Skip(...)</c> or <c>test.fixme(...)</c> followed: the last attempt that failed before a skipped retry, or an error the skipped attempt
     /// kept beside its skip. A soft failure before the skip fails its own attempt. Engine cleanup diagnostics after the skip are not one.
-    /// Upstream's <c>failureBeforeSkip</c>, without its <c>groupOf</c> argument, which only a serial member reads: the port has no serial
-    /// groups.
+    /// Upstream's <c>failureBeforeSkip</c>. A serial member's attempts live on its group, which <paramref name="groupOf"/> looks up only for such a member.
     /// </summary>
-    public static FailureBeforeSkip? FailureBeforeSkip(ReportResult result)
+    public static FailureBeforeSkip? FailureBeforeSkip(
+        ReportResult result,
+        Func<string, ReportSerialGroup?>? groupOf = null
+    )
     {
         ArgumentNullException.ThrowIfNull(result);
         if (result.Status != ResultStatus.Skipped || !SkippedItself(result.Skip?.Cause))
@@ -48,7 +50,19 @@ internal static class Records
             return null;
         }
 
-        foreach (var run in result.Attempts.Reverse())
+        IEnumerable<(
+            ReportError? Error,
+            IReadOnlyList<ReportError> SecondaryErrors,
+            FailureEvidence? Failure,
+            IReadOnlyList<ReportArtifact> Artifacts
+        )> runs = result.SerialGroupId is { } groupId
+            ? (groupOf?.Invoke(groupId)?.Attempts ?? []).SelectMany(attempt =>
+                attempt
+                    .Members.Where(member => member.TestId == result.TestId)
+                    .Select(member => (member.Error, member.SecondaryErrors, member.Failure, attempt.Artifacts))
+            )
+            : result.Attempts.Select(run => (run.Error, run.SecondaryErrors, run.Failure, run.Artifacts));
+        foreach (var run in runs.Reverse())
         {
             var error = run.Error ?? run.SecondaryErrors.FirstOrDefault(secondary => secondary.Phase != "cleanup");
             if (error is not null)

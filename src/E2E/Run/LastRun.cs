@@ -105,7 +105,7 @@ internal sealed record PreviousRun(Report Report, JsonObject Document)
 internal static class LastRun
 {
     /// <summary>Skips that stand for a test the run could not carry out, as opposed to one it chose not to.</summary>
-    private static readonly HashSet<SkipCause> UndeliveredSkips =
+    internal static readonly HashSet<SkipCause> UndeliveredSkips =
     [
         SkipCause.SetupFailed,
         SkipCause.SerialPredecessorFailed,
