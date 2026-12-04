@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
+using E2E.Tests.TraceReplay;
 
 namespace E2E.Tests.ExpectStaleRead;
 
@@ -22,6 +23,9 @@ public sealed class ReadSupersededByAConcurrentLookupTests
     /// </summary>
     private static Locator RacedScreen(int racedPairs = 1)
     {
+        // Upstream's useFakeTime(): the poll intervals and the 300 ms budget elapse at once, so a slow runner cannot change how many
+        // reads a poll gets.
+        var clock = new AutoAdvanceClock();
         var lookups = 0;
         var revision = 0;
         TaskCompletionSource? together = null;
@@ -97,6 +101,7 @@ public sealed class ReadSupersededByAConcurrentLookupTests
                 },
                 Perform = (_, _, _, _) => Task.CompletedTask,
                 Cancellation = () => CancellationToken.None,
+                Clock = clock,
                 ActionTimeout = TimeSpan.FromMilliseconds(300),
                 AssertionTimeout = TimeSpan.FromMilliseconds(300),
             }
