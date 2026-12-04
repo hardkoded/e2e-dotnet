@@ -10,7 +10,7 @@ using AttemptStatus = E2E.Internal.AttemptStatus;
 
 namespace E2E.Cli.Tests.ReportList;
 
-/// <summary>Upstream: packages/e2e/tests/unit/report-list.test.ts, ListReporter describe('summary'). The 4 serial-member <c>it</c> (the not-saved count of a serial member) are not ported: serial runs are the test runner's feature.</summary>
+/// <summary>Upstream: packages/e2e/tests/unit/report-list.test.ts, ListReporter describe('summary').</summary>
 public sealed class SummaryTests
 {
     [Fact]
@@ -369,6 +369,163 @@ public sealed class SummaryTests
 
         reporter.Handle(RunFinished(reportPath: "r.json"));
         return output.Lines.Find(line => line.TrimStart().StartsWith("Cache", StringComparison.Ordinal));
+    }
+
+    private static readonly ReportError CheckFailed = new("ASSERTION_FAILED", "check failed");
+
+    [Fact]
+    public void Counts_not_saved_for_a_serial_member_from_its_last_attempt_only()
+    {
+        Assert.Equal(
+            "      Cache  3 missed · 1 not saved",
+            CacheRow(
+                Plan(("tests/case.e2e.ts", 1)),
+                SerialGroup(
+                    "g1",
+                    [
+                        new GroupAttempt(
+                            [SerialMember("m1", AttemptStatus.Failed, steps: [CacheStep("first", CacheWrite.Unconfirmed)])],
+                            CheckFailed
+                        ),
+                        new GroupAttempt(
+                            [
+                                SerialMember(
+                                    "m1",
+                                    steps: [CacheStep("retry", CacheWrite.Saved), CacheStep("trailing", CacheWrite.Unconfirmed)]
+                                ),
+                            ]
+                        ),
+                    ],
+                    ResultStatus.Flaky
+                ),
+                Finished(Result(ResultStatus.Flaky, id: "m1", title: ["wizard", "step 1"], serialGroupId: "g1"))
+            )
+        );
+    }
+
+    [Fact]
+    public void Counts_not_saved_for_a_passing_serial_member_from_before_a_retry_that_never_reached_the_members()
+    {
+        var launchError = new ReportError("ENGINE_FAILURE", "device lost on retry");
+        Assert.Equal(
+            "      Cache  1 missed · 1 not saved",
+            CacheRow(
+                Plan(("tests/case.e2e.ts", 2)),
+                SerialGroup(
+                    "g1",
+                    [
+                        new GroupAttempt(
+                            [
+                                SerialMember("m1", steps: [CacheStep("first", CacheWrite.Unconfirmed)]),
+                                SerialMember("m2", AttemptStatus.Failed, error: CheckFailed),
+                            ],
+                            CheckFailed
+                        ),
+                        new GroupAttempt(
+                            [
+                                SerialMember("m1", AttemptStatus.Failed, error: launchError),
+                                SerialMember("m2", AttemptStatus.Skipped),
+                            ],
+                            launchError
+                        ),
+                    ],
+                    ResultStatus.Failed
+                ),
+                Finished(Result(ResultStatus.Passed, id: "m1", title: ["wizard", "step 1"], serialGroupId: "g1")),
+                Finished(
+                    Result(
+                        ResultStatus.Failed,
+                        id: "m2",
+                        title: ["wizard", "step 2"],
+                        declarationIndex: 1,
+                        serialGroupId: "g1"
+                    )
+                )
+            )
+        );
+    }
+
+    [Fact]
+    public void Counts_not_saved_from_the_latest_of_two_passing_serial_runs()
+    {
+        Assert.Equal(
+            "      Cache  2 missed",
+            CacheRow(
+                Plan(("tests/case.e2e.ts", 2)),
+                SerialGroup(
+                    "g1",
+                    [
+                        new GroupAttempt(
+                            [
+                                SerialMember("m1", steps: [CacheStep("first", CacheWrite.Unconfirmed)]),
+                                SerialMember("m2", AttemptStatus.Failed, error: CheckFailed),
+                            ],
+                            CheckFailed
+                        ),
+                        new GroupAttempt(
+                            [SerialMember("m1", steps: [CacheStep("retry", CacheWrite.Saved)]), SerialMember("m2")]
+                        ),
+                    ],
+                    ResultStatus.Flaky
+                ),
+                Finished(Result(ResultStatus.Flaky, id: "m1", title: ["wizard", "step 1"], serialGroupId: "g1")),
+                Finished(
+                    Result(
+                        ResultStatus.Flaky,
+                        id: "m2",
+                        title: ["wizard", "step 2"],
+                        declarationIndex: 1,
+                        serialGroupId: "g1"
+                    )
+                )
+            )
+        );
+    }
+
+    [Fact]
+    public void Adds_nothing_for_a_failed_serial_member_that_passed_in_an_earlier_group_attempt()
+    {
+        Assert.Equal(
+            "      Cache  2 missed",
+            CacheRow(
+                Plan(("tests/case.e2e.ts", 2)),
+                SerialGroup(
+                    "g1",
+                    [
+                        new GroupAttempt(
+                            [
+                                SerialMember("m1", steps: [CacheStep("first", CacheWrite.Unconfirmed)]),
+                                SerialMember("m2", AttemptStatus.Failed, error: CheckFailed),
+                            ],
+                            CheckFailed
+                        ),
+                        new GroupAttempt(
+                            [
+                                SerialMember(
+                                    "m1",
+                                    AttemptStatus.Failed,
+                                    error: CheckFailed,
+                                    steps: [CacheStep("retry", CacheWrite.Unconfirmed)]
+                                ),
+                                SerialMember("m2", AttemptStatus.Skipped),
+                            ],
+                            CheckFailed
+                        ),
+                    ],
+                    ResultStatus.Failed
+                ),
+                Finished(Result(ResultStatus.Failed, id: "m1", title: ["wizard", "step 1"], serialGroupId: "g1")),
+                Finished(
+                    Result(
+                        ResultStatus.Skipped,
+                        id: "m2",
+                        title: ["wizard", "step 2"],
+                        declarationIndex: 1,
+                        serialGroupId: "g1"
+                    )
+                )
+            )
+        );
     }
 
     [Fact]

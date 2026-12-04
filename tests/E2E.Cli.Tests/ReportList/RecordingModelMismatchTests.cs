@@ -9,8 +9,7 @@ namespace E2E.Cli.Tests.ReportList;
 
 /// <summary>
 /// Upstream: packages/e2e/tests/unit/report-list.test.ts, describe('recording model mismatch'). Each <c>it.each</c> upstream runs with and without a
-/// live window, and so does each test here. Not ported: <c>keeps serial retry notices in their file block among multiple files</c>, since the port
-/// has no serial groups. The cases of <c>keeps distinct recordings with the same label</c> that upstream names <c>entry=%s</c> are kept as the
+/// live window, and so does each test here. The cases of <c>keeps distinct recordings with the same label</c> that upstream names <c>entry=%s</c> are kept as the
 /// pair of <c>hasEntry</c> and <c>live</c>. The port's step records the
 /// recording model as one label (<see cref="CacheInfo.RecordedBy"/>), where upstream's has a provider and a model.
 /// </summary>
@@ -54,6 +53,35 @@ public sealed class RecordingModelMismatchTests
             )
         );
         Assert.Equal(2, Notices(output).Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Keeps_serial_retry_notices_in_their_file_block_among_multiple_files(bool live)
+    {
+        var output = new Capture { Raw = _ => { } };
+        var reporter = PlainReporter(output, live: live);
+        reporter.Handle(RunStarted(model: "example/B"));
+        reporter.Handle(Plan(("tests/case.e2e.ts", 1), ("tests/other.e2e.ts", 1)));
+        var cached = AgentStepRecord("pay", Replayed("example/A"));
+        reporter.Handle(
+            SerialGroup(
+                "serial",
+                [new GroupAttempt([SerialMember("test-1", steps: [cached])]), new GroupAttempt([SerialMember("test-1", steps: [cached])])]
+            )
+        );
+        reporter.Handle(Finished(Result(ResultStatus.Passed, serialGroupId: "serial")));
+        reporter.Handle(Finished(Result(ResultStatus.Passed, id: "other", file: "tests/other.e2e.ts")));
+        var notices = Notices(output);
+        Assert.Single(notices);
+        var at = output.Lines.IndexOf(notices[0]);
+        Assert.True(
+            at > output.Lines.FindIndex(line => line.Contains("tests/case.e2e.ts", StringComparison.Ordinal))
+        );
+        Assert.True(
+            at < output.Lines.FindIndex(line => line.Contains("tests/other.e2e.ts", StringComparison.Ordinal))
+        );
     }
 
     [Theory]

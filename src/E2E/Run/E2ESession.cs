@@ -2260,6 +2260,11 @@ public sealed class E2ESession : IAsyncDisposable
             );
         }
 
+        foreach (var group in document.Run.SerialGroups)
+        {
+            _events?.SerialGroup(group, trace.ResultsRoot, Redact);
+        }
+
         foreach (var result in document.Run.Results)
         {
             _events?.Finished(

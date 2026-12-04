@@ -28,27 +28,41 @@ public sealed class ScreenshotsRowTests
 
     private static ReportArtifact Shot(string id, string file) => new(id, "screenshot", file);
 
-    // The port has no serial groups, so the serial half of upstream's `it` is not ported.
     [Fact]
-    public void Partial_Names_each_app_screenshot_file_and_leaves_out_assertion_and_failure_screenshots()
+    public void Names_each_app_screenshot_and_locator_screenshot_file_ordinary_and_serial_and_leaves_out_assertion_and_failure_screenshots()
     {
         var output = new Capture();
         var reporter = PlainReporter(output);
         reporter.Handle(RunStarted());
         reporter.Handle(Plan(("tests/case.e2e.ts", 2)));
-        var taken = Attempt([Step("app.screenshot", "a:0"), Step("agent.assert", "a:1")]) with
+        reporter.Handle(
+            SerialGroup(
+                "g1",
+                [new GroupAttempt([SerialMember("m1", steps: [Step("app.screenshot", "g:0")])])],
+                artifacts: [Shot("g:0", "wizard/attempt-1/screenshots/001-wizard.png")]
+            )
+        );
+        reporter.Handle(
+            Finished(Result(ResultStatus.Passed, id: "m1", title: ["wizard", "step 1"], serialGroupId: "g1"))
+        );
+        var taken = Attempt([Step("app.screenshot", "a:0"), Step("agent.assert", "a:1"), Step("locator.screenshot", "a:3")]) with
         {
             Artifacts =
             [
                 Shot("a:0", "case/attempt-1/screenshots/001-plan.png"),
                 Shot("a:1", "case/attempt-1/screenshots/002-assert.png"),
                 Shot("a:2", "case/attempt-1/failure.png"),
+                Shot("a:3", "case/attempt-1/screenshots/003-total.png"),
             ],
         };
         reporter.Handle(Finished(Result(ResultStatus.Passed, declarationIndex: 1, attempts: [taken])));
         reporter.Handle(RunFinished());
         Assert.Equal(
-            ["Screenshots  .e2e/artifacts/case/attempt-1/screenshots/001-plan.png"],
+            [
+                "Screenshots  .e2e/artifacts/wizard/attempt-1/screenshots/001-wizard.png",
+                "             .e2e/artifacts/case/attempt-1/screenshots/001-plan.png",
+                "             .e2e/artifacts/case/attempt-1/screenshots/003-total.png",
+            ],
             output.Lines.Where(line => line.Contains(".png", StringComparison.Ordinal))
         );
     }
