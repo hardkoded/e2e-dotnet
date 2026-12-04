@@ -52,8 +52,10 @@ public sealed partial class MobileEngine
 
         IReadOnlyList<string?> devices = Options.Devices is { } pool ? [.. pool] : [Options.Device];
         var targetApp = info.App.AppPath is null ? info.App.BundleId : null;
-        var client = _createClient(Pool.Session(new SessionOwner(info.TargetName), 0), null);
-        var checks = new List<EngineDoctorCheck>(BuildCheck(info));
+        var session = Pool.Session(new SessionOwner(info.TargetName), 0);
+        var client = _createClient(session, null);
+        var build = await BuildCheckAsync(devices, client, session, info, cancellationToken).ConfigureAwait(false);
+        var checks = new List<EngineDoctorCheck>(build);
         var reported = new HashSet<string>(StringComparer.Ordinal);
         foreach (var name in devices)
         {
@@ -121,8 +123,143 @@ public sealed partial class MobileEngine
             _ => null,
         };
 
-    /// <summary>Whether the build <c>AppPath</c> names is on disk; nothing to check without one.</summary>
-    private static EngineDoctorCheck[] BuildCheck(EngineDoctorInfo info)
+    /// <summary>
+    /// Whether the target drives simulators or physical devices, from agent-device's inventory alone, which reports each entry's
+    /// <c>kind</c>: a configured device the inventory does not list, or an inventory that cannot be read, is <c>Unknown</c>, and the build
+    /// check then trusts the build. With no device configured the engine drives the booted ones, or boots a simulator. Upstream's
+    /// <c>classifyIosTarget</c>; its <c>IosTargetKind</c> union is an enum here (.NET-only).
+    /// </summary>
+    private async Task<IosTargetKind> ClassifyIosTargetAsync(
+        IReadOnlyList<string?> devices,
+        IDeviceClient client,
+        string session,
+        CancellationToken cancellationToken
+    )
+    {
+        var configured = devices.OfType<string>().ToList();
+        JsonNode? inventory;
+        try
+        {
+            inventory = await DeviceErrors
+                .RunCommandAsync(
+                    "devices",
+                    token =>
+                        client.CallAsync(
+                            DeviceMethods.DevicesList,
+                            DeviceArgs.Of(("platform", JsonValue.Create("ios"))),
+                            token
+                        ),
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            return IosTargetKind.Unknown;
+        }
+
+        if (inventory is not JsonArray array)
+        {
+            return IosTargetKind.Unknown;
+        }
+
+        var entries = array.OfType<JsonObject>().ToList();
+        if (configured.Count > 0)
+        {
+            var matched = new List<JsonObject>();
+            foreach (var target in configured)
+            {
+                var normalized = NormalizeDeviceName(target);
+                var entry = entries.FirstOrDefault(candidate =>
+                    Text(candidate["id"]) == target
+                    || (Text(candidate["name"]) is { } name && NormalizeDeviceName(name) == normalized)
+                );
+                if (entry is null)
+                {
+                    return IosTargetKind.Unknown;
+                }
+
+                matched.Add(entry);
+            }
+
+            // One simulator in the configured pool is enough: the build has to install there too.
+            if (matched.Any(entry => Text(entry["kind"]) == "simulator"))
+            {
+                return IosTargetKind.Simulator;
+            }
+
+            return matched.All(entry => Text(entry["kind"]) == "device") ? IosTargetKind.Device : IosTargetKind.Unknown;
+        }
+
+        var booted = entries
+            .Where(entry =>
+                Text(entry["platform"]) == "ios"
+                && entry["booted"] is JsonValue value
+                && value.TryGetValue<bool>(out var isBooted)
+                && isBooted
+            )
+            .ToList();
+        if (booted.Count == 0)
+        {
+            return IosTargetKind.Simulator;
+        }
+
+        var free = booted
+            .Where(entry =>
+                (entry["claimedBy"] as JsonObject)?["session"] is not JsonValue claim
+                || !claim.TryGetValue<string>(out var claimed)
+                || IsOwnSlotSession(session, claimed)
+            )
+            .ToList();
+        if (free.Count == 0)
+        {
+            return IosTargetKind.Unknown;
+        }
+
+        if (free.All(entry => Text(entry["kind"]) == "simulator"))
+        {
+            return IosTargetKind.Simulator;
+        }
+
+        return free.All(entry => Text(entry["kind"]) == "device") ? IosTargetKind.Device : IosTargetKind.Unknown;
+    }
+
+    private static bool IsOwnSlotSession(string slot0Session, string claimedSession)
+    {
+        var prefix = TrailingSlot().Replace(slot0Session, "");
+        return claimedSession == slot0Session
+            || (
+                claimedSession.StartsWith($"{prefix}-", StringComparison.Ordinal)
+                && claimedSession.Length > prefix.Length + 1
+                && claimedSession.Skip(prefix.Length + 1).All(char.IsAsciiDigit)
+            );
+    }
+
+    private static string NormalizeDeviceName(string name) =>
+        SpaceOrUnderscore().Replace(name.Trim().ToLowerInvariant(), " ");
+
+    /// <summary>
+    /// The simulator SDK for a device platform <c>CFBundleSupportedPlatforms</c> names: an iOS simulator target also drives tvOS and
+    /// visionOS simulators, each built with its own SDK.
+    /// </summary>
+    private static readonly Dictionary<string, string> SimulatorSdk = new(StringComparer.Ordinal)
+    {
+        ["iPhoneOS"] = "iphonesimulator",
+        ["AppleTVOS"] = "appletvsimulator",
+        ["XROS"] = "xrsimulator",
+    };
+
+    /// <summary>
+    /// Whether the build <c>AppPath</c> names is on disk, and for an iOS <c>.app</c> bundle whether its <c>Info.plist</c> is a simulator
+    /// build matching the app's <c>BundleId</c>. Upstream's <c>buildCheck</c>.
+    /// </summary>
+    private async Task<EngineDoctorCheck[]> BuildCheckAsync(
+        IReadOnlyList<string?> devices,
+        IDeviceClient client,
+        string session,
+        EngineDoctorInfo info,
+        CancellationToken cancellationToken
+    )
     {
         if (info.App.AppPath is not { } appPath)
         {
@@ -130,9 +267,9 @@ public sealed partial class MobileEngine
         }
 
         var resolved = Path.GetFullPath(appPath, info.ProjectRoot);
-        return File.Exists(resolved) || Directory.Exists(resolved)
-            ? [new EngineDoctorCheck("app-path", EngineDoctorStatus.Pass, resolved)]
-            :
+        if (!File.Exists(resolved) && !Directory.Exists(resolved))
+        {
+            return
             [
                 new EngineDoctorCheck(
                     "app-path",
@@ -140,7 +277,105 @@ public sealed partial class MobileEngine
                     $"app.appPath {resolved} does not exist; build the app or fix the path"
                 ),
             ];
+        }
+
+        EngineDoctorCheck[] Pass() => [new EngineDoctorCheck("app-path", EngineDoctorStatus.Pass, resolved)];
+        EngineDoctorCheck[] Fail(string message) =>
+            [new EngineDoctorCheck("app-path", EngineDoctorStatus.Fail, message)];
+
+        if (Options.Platform != MobilePlatform.Ios || !resolved.EndsWith(".app", StringComparison.OrdinalIgnoreCase))
+        {
+            return Pass();
+        }
+
+        byte[] plistBytes;
+        try
+        {
+            plistBytes = await File.ReadAllBytesAsync(Path.Combine(resolved, "Info.plist"), cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            return Pass();
+        }
+
+        if (Plist.ParsePlistDict(plistBytes) is not { } plist)
+        {
+            return Pass();
+        }
+
+        var platforms = plist.GetValueOrDefault("CFBundleSupportedPlatforms") is List<object> raw
+            ? raw.OfType<string>().ToList()
+            : null;
+        // iPhoneSimulator, AppleTVSimulator, XRSimulator: any simulator platform is a simulator build.
+        if (
+            platforms is not null
+            && !platforms.Any(platform => platform.EndsWith("Simulator", StringComparison.Ordinal))
+        )
+        {
+            var targetKind = await ClassifyIosTargetAsync(devices, client, session, cancellationToken)
+                .ConfigureAwait(false);
+            if (targetKind == IosTargetKind.Simulator)
+            {
+                var sdk = platforms
+                    .Select(platform => SimulatorSdk.GetValueOrDefault(platform))
+                    .FirstOrDefault(entry => entry is not null)
+                    ?? "iphonesimulator";
+                var detail =
+                    platforms.Count > 0
+                        ? $"is a device build ({string.Join(", ", platforms)})"
+                        : "is not a simulator build (CFBundleSupportedPlatforms names no simulator)";
+                return Fail(
+                    $"app.appPath {resolved} {detail}; build for the simulator (-sdk {sdk}) or point app.appPath at a Debug-{sdk} build"
+                );
+            }
+        }
+
+        var bundleId = NonEmpty(plist, "CFBundleIdentifier");
+        var displayName = NonEmpty(plist, "CFBundleDisplayName");
+        var bundleName = NonEmpty(plist, "CFBundleName");
+        var targetBundleId = info.App.BundleId?.Trim();
+        if (!string.IsNullOrEmpty(targetBundleId))
+        {
+            if (targetBundleId.Contains('.', StringComparison.Ordinal))
+            {
+                if (bundleId is not null && bundleId != targetBundleId)
+                {
+                    return Fail(
+                        $"app.appPath {resolved} has CFBundleIdentifier {bundleId}, but app.bundleId is {targetBundleId}"
+                    );
+                }
+            }
+            else
+            {
+                var appName = displayName ?? bundleName;
+                if (appName is not null && !string.Equals(appName, targetBundleId, StringComparison.OrdinalIgnoreCase))
+                {
+                    var label = displayName is not null ? "CFBundleDisplayName" : "CFBundleName";
+                    return Fail($"app.appPath {resolved} has {label} {appName}, but app.bundleId is {targetBundleId}");
+                }
+            }
+        }
+
+        return Pass();
     }
+
+    private static string? NonEmpty(Dictionary<string, object> plist, string key) =>
+        plist.GetValueOrDefault(key) is string { Length: > 0 } text ? text : null;
+
+    /// <summary>Whether the target drives simulators or physical devices. Upstream's <c>IosTargetKind</c> union of strings, an enum here (.NET-only).</summary>
+    private enum IosTargetKind
+    {
+        Simulator,
+        Device,
+        Unknown,
+    }
+
+    [GeneratedRegex(@"-\d+\z", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex TrailingSlot();
+
+    [GeneratedRegex(@"[\s_]+", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex SpaceOrUnderscore();
 
     private static string? Text(JsonNode? node) =>
         node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
