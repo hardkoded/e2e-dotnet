@@ -755,12 +755,7 @@ internal static partial class ReportWire
     {
         var skipped = result.Status == ResultStatus.Skipped;
         var wire = Compose(
-            (
-                "id",
-                Sha256Pattern().IsMatch(result.Id)
-                    ? result.Id
-                    : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(result.Id)))
-            ),
+            ("id", WireId(result.Id)),
             ("testId", result.TestId),
             ("kind", "test"),
             ("declarationIndex", Math.Max(0, result.DeclarationIndex)),

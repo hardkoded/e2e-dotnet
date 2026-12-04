@@ -12,7 +12,7 @@ namespace E2E;
 /// <summary>
 /// What the trace page reads of a run (upstream's <c>Report1Document</c> and its parts, <c>report/build.ts</c>). A session builds these
 /// from the records it already keeps. A record holds what the page and the run-level blocks use, not yet the whole of upstream's
-/// shape: no serial groups (the port has none), and the wire form of a result and its steps is not written.
+/// shape: serial groups as the runner builds them, and the wire form of a result and its steps is not written.
 /// </summary>
 /// <param name="Run">The run the page tells.</param>
 internal sealed record Report1Document(ReportRun Run);

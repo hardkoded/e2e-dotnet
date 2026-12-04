@@ -824,6 +824,7 @@ public sealed class RenderMarkdownReportTests
 
     private static ReportSerialAttempt SerialAttempt(
         AttemptStatus status,
+        string id,
         IReadOnlyList<string>? artifacts = null,
         ReportError? error = null,
         bool cutRetry = false,
@@ -831,7 +832,7 @@ public sealed class RenderMarkdownReportTests
     ) =>
         new()
         {
-            Id = "attempt-1",
+            Id = id,
             Status = status,
             CutRetry = cutRetry,
             StartedAt = ReportBuilders.ReportAt,
@@ -843,7 +844,7 @@ public sealed class RenderMarkdownReportTests
                 .. (artifacts ?? []).Select(
                     (kind, index) =>
                         new ReportArtifact(
-                            "attempt-1:artifact:" + index,
+                            id + ":artifact:" + index,
                             kind,
                             "t/attempt-0/" + kind + "-" + index + ".bin"
                         )
@@ -857,9 +858,10 @@ public sealed class RenderMarkdownReportTests
         var member = Named("step two", ResultStatus.Failed, serialGroupId: "g1");
         var group = SerialGroup(
             member,
-            SerialAttempt(AttemptStatus.Failed, ["video"]),
+            SerialAttempt(AttemptStatus.Failed, "attempt-1", ["video"]),
             SerialAttempt(
                 AttemptStatus.Failed,
+                "attempt-2",
                 ["screenshot"],
                 members:
                 [
@@ -936,9 +938,10 @@ public sealed class RenderMarkdownReportTests
         var interrupted = ReportBuilders.Error("INTERRUPTED", "retry could not finish");
         var group = SerialGroup(
             member,
-            SerialAttempt(AttemptStatus.Failed, members: [MemberRecord(AttemptStatus.Failed)]),
+            SerialAttempt(AttemptStatus.Failed, "attempt-1", members: [MemberRecord(AttemptStatus.Failed)]),
             SerialAttempt(
                 status,
+                "attempt-2",
                 error: interrupted,
                 cutRetry: true,
                 members:
