@@ -256,7 +256,6 @@ internal static class AttemptReport
     {
         var file = scope.TestFile ?? "unknown";
         var directory = Path.GetFileName(output.TestDir);
-        var first = members[0];
         var serialId = "serial::" + Ids.TestId(file, [GroupTitle(file)]);
         var groupId = Serial.SerialGroupId(serialId, scope.TargetName, "default", 0);
         var failing = members.FirstOrDefault(entry =>
@@ -335,8 +334,8 @@ internal static class AttemptReport
                 return new ReportResult
                 {
                     Id = ResultId(scope.TestFile, entry.Title),
-                    File = located?.File ?? "unknown",
-                    Source = located ?? new SourceLocation("unknown", 0, 0),
+                    File = located?.File ?? file,
+                    Source = located ?? new SourceLocation(file, 0, 0),
                     TitlePath = [entry.Title],
                     TargetId = scope.TargetName,
                     Platform = scope.EnginePlatform,

@@ -249,7 +249,6 @@ internal static class ReportFile
     )
     {
         resultsRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(resultsRoot));
-        var added = report.Run.Results[0];
         var state = StateOf(resultsRoot, report.Run.Id, projectRoot, StartOf(report));
         await state.Write.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
