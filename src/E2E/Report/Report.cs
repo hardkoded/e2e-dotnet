@@ -373,7 +373,8 @@ public sealed record ReportSerialMember
     /// skipped itself started its body (upstream's <c>memberRan</c>).
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool Ran => Status != AttemptStatus.Skipped || Skip?.Cause is SkipCause.Explicit or SkipCause.Fixme or SkipCause.Todo;
+    public bool Ran =>
+        Status != AttemptStatus.Skipped || Skip?.Cause is SkipCause.Explicit or SkipCause.Fixme or SkipCause.Todo;
 }
 
 /// <summary>One attempt of a serial group, with the attempt of each member in it (upstream's <c>ReportSerialAttempt</c>).</summary>

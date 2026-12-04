@@ -932,10 +932,7 @@ public sealed class FoldLastRunTests
     [Fact]
     public void Takes_the_shard_from_the_run_that_chose_the_tests_and_none_when_it_was_not_sharded()
     {
-        var whole = ReportOf(
-            ReportRunStatus.Failed,
-            [Result("owed", ResultStatus.Failed, attempts: [FailedAttempt])]
-        );
+        var whole = ReportOf(ReportRunStatus.Failed, [Result("owed", ResultStatus.Failed, attempts: [FailedAttempt])]);
         var sharded = Rerun with { Run = Rerun.Run with { Shard = new ReportShard(1, 2) } };
         Assert.Null(Folding.FoldLastRun(sharded, whole).Run.Shard);
         var firstShard = whole with { Run = whole.Run with { Shard = new ReportShard(3, 4) } };
@@ -1014,7 +1011,9 @@ public sealed class FoldLastRunTests
         var folded = Folding.FoldLastRun(widened, shard);
         Assert.Equal(
             [("theirs", false, ResultStatus.Skipped, (bool?)true), ("ours", true, ResultStatus.Flaky, null)],
-            folded.Run.Results.Select(entry => (entry.TitlePath[0], entry.Selected, entry.Status, entry.Skip?.OtherShard))
+            folded.Run.Results.Select(entry =>
+                (entry.TitlePath[0], entry.Selected, entry.Status, entry.Skip?.OtherShard)
+            )
         );
         Assert.Equal(1, folded.Run.Summary.Selected);
         Assert.Equal(1, folded.Run.Summary.Flaky);
@@ -1029,15 +1028,7 @@ public sealed class FoldLastRunTests
         var initial = ReportOf(
             results:
             [
-                Result(
-                    "foreign",
-                    ResultStatus.Skipped,
-                    selected: false,
-                    skip: LeftOut with
-                    {
-                        OtherShard = true,
-                    }
-                ),
+                Result("foreign", ResultStatus.Skipped, selected: false, skip: LeftOut with { OtherShard = true }),
             ]
         );
         var widened = ReportOf(ReportRunStatus.Failed, [foreign], serialGroups: [group]);

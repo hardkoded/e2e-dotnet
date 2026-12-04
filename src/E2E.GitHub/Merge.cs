@@ -391,7 +391,10 @@ internal static class Merge
             results.AddRange(extra);
         }
 
-        var referencedGroups = new HashSet<string?>(results.Select(result => result.SerialGroupId), StringComparer.Ordinal);
+        var referencedGroups = new HashSet<string?>(
+            results.Select(result => result.SerialGroupId),
+            StringComparer.Ordinal
+        );
         var beforeGroups = RowsById(
             lastRun.Run.SerialGroups,
             lastRun.Run.Carried?.SerialGroups ?? [],
