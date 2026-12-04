@@ -421,7 +421,7 @@ When a semantic read fails, an engine may return masked pixels in place of the t
 | `selectOption` | `Select(Text, Option)` | yes | - |
 | `setInputFiles` | `SetInputFiles(Paths)`, absolute; empty clears the input | yes | - |
 | `setInputFilePayloads` | `SetInputFilePayloads(Files)`: `FilePayload`s with `Name`, `MimeType`, and `Buffer`. An empty `Files` clears the input. The runner uses it to clear when the engine declares this kind without `setInputFiles`. | yes | - |
-| `dragTo` | `DragTo(Target)`: a node; `PointerAction.DragTo(Target)`: a `Point` | yes | yes |
+| `dragTo` | `DragTo(Target)`: a `NodeRef` (the ref of the observation or locate that named the node, which a session refuses when a later locate superseded it); `PointerAction.DragTo(Target)`: a `Point` | yes | yes |
 | `swipe` | `Swipe(Direction, Momentum?)` | yes | yes |
 | `scrollTo` | `ScrollTo(Edge)`: `ScrollEdge.Top`, `Bottom`, `Left`, or `Right`. On a node, the node or its nearest ancestor that scrolls along that axis; on the screen, its main scrolling content, else what is under the viewport's center. Resolves once nothing scrolls further toward `Edge`, at once when nothing does, within the operation's budget. Not in SPI v1, so list it explicitly. `IEngineSession.ScrollToAsync(edge, context, ct)` is the screen form: upstream performs it on the observation root, which this interface has no node for, as for `SwipeAsync`. | yes | - |
 | `swipeTo` | - | - | `SwipeTo(Target, Duration?)` |

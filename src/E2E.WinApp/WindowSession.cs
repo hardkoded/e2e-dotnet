@@ -267,13 +267,20 @@ public sealed partial class WindowSession : IEngineSession
     internal NodeBinding Resolve(SemanticNode node)
     {
         ArgumentNullException.ThrowIfNull(node);
+        return Resolve(node.Ref);
+    }
+
+    /// <summary>The binding of a node this session reported, or <c>NODE_STALE</c> for a ref it never minted or has forgotten.</summary>
+    internal NodeBinding Resolve(NodeRef node)
+    {
+        ArgumentNullException.ThrowIfNull(node);
         lock (_bindingsLock)
         {
-            return _bindings.TryGetValue(node.Ref.Id, out var entry)
+            return _bindings.TryGetValue(node.Id, out var entry)
                 ? entry
                 : throw new EngineException(
                     EngineErrorCodes.NodeStale,
-                    $"node {node.Ref.Id} is not part of the newest observation",
+                    $"node {node.Id} is not part of the newest observation",
                     retryable: true
                 );
         }

@@ -1043,7 +1043,9 @@ public sealed class Locator
         return ActAsync(
             "locator.dragTo",
             async (deadline, token) =>
-                new LocatorAction.DragTo(await target.ResolveExactlyOneAsync(deadline, token).ConfigureAwait(false)),
+                new LocatorAction.DragTo(
+                    (await target.ResolveExactlyOneAsync(deadline, token).ConfigureAwait(false)).Ref
+                ),
             options,
             null,
             null,

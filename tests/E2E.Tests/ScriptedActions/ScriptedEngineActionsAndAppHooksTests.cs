@@ -89,7 +89,7 @@ public sealed class ScriptedEngineActionsAndAppHooksTests
 
         var dragged = Assert.Single(scene.Performs, performed => performed.Action is LocatorAction.DragTo);
         var dropNode = ((LocatorAction.DragTo)dragged.Action).Target;
-        Assert.Equal("drop", dropNode.Ref.Id);
+        Assert.Equal("drop", dropNode.Id);
         Assert.Equal(
             new (string, LocatorAction)[]
             {

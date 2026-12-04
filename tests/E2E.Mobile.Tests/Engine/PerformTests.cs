@@ -91,7 +91,7 @@ public sealed class PerformTests
         );
         await session.PerformAsync(about, new LocatorAction.LongPress(), CancellationToken.None);
         await session.PerformAsync(about, new LocatorAction.Hover(), CancellationToken.None);
-        await session.PerformAsync(about, new LocatorAction.DragTo(back), CancellationToken.None);
+        await session.PerformAsync(about, new LocatorAction.DragTo(back.Ref), CancellationToken.None);
         JsonAssert.Calls(
             h.Fake.Calls,
             before,

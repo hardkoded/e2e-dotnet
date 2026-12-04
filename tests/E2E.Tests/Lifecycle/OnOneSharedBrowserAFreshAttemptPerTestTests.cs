@@ -481,7 +481,7 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
         )[0];
 
         var committed = await Assert.ThrowsAsync<EngineException>(() =>
-            session.PerformAsync(card, new LocatorAction.DragTo(zone), CancellationToken.None)
+            session.PerformAsync(card, new LocatorAction.DragTo(zone.Ref), CancellationToken.None)
         );
         Assert.Equal("ACTION_MAY_HAVE_COMMITTED", committed.Code);
         Assert.False(committed.Retryable);

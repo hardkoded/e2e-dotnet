@@ -115,13 +115,7 @@ public sealed partial class Agent
             ExecutorTarget source,
             ExecutorTarget destination,
             CancellationToken cancellationToken = default
-        ) =>
-            PerformAsync(
-                source,
-                new LocatorAction.DragTo(EngineHandleAdapter.Unkey(Resolve(destination))),
-                "drag",
-                cancellationToken
-            );
+        ) => PerformAsync(source, new LocatorAction.DragTo(Resolve(destination).Ref), "drag", cancellationToken);
 
         private Task ClickAsync(
             string kind,
