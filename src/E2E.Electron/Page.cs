@@ -108,6 +108,9 @@ public sealed class PageTarget : IInputTarget
     /// <summary>Set while a recording's screencast runs on the page: a capture then leaves the screencast alone.</summary>
     public bool Recording { get; set; }
 
+    /// <summary>Replaces what <see cref="BringToFrontAsync"/> does. .NET-only: upstream's integration test assigns <c>page.bringToFront</c> with <c>Object.assign</c>.</summary>
+    internal Func<Task>? BringToFrontHook { get; set; }
+
     /// <summary>The page's address. Upstream's <c>url()</c>.</summary>
     public string Url() => Volatile.Read(ref _address);
 
@@ -193,7 +196,16 @@ public sealed class PageTarget : IInputTarget
     }
 
     /// <summary>Brings the page's window to the front. Upstream's <c>bringToFront</c>.</summary>
-    public async Task BringToFrontAsync() => await Session.SendAsync("Page.bringToFront").ConfigureAwait(false);
+    public async Task BringToFrontAsync()
+    {
+        if (BringToFrontHook is { } hook)
+        {
+            await hook().ConfigureAwait(false);
+            return;
+        }
+
+        await Session.SendAsync("Page.bringToFront").ConfigureAwait(false);
+    }
 
     /// <summary>The page went to another entry of its document. Upstream's <c>navigatedWithinDocument</c>.</summary>
     public void NavigatedWithinDocument() => Interlocked.Increment(ref _withinDocument);

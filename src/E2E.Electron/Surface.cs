@@ -33,8 +33,8 @@ internal sealed partial class ElectronSurface
 
     private readonly ResolvedElectronOptions _options;
     private readonly DevTools _devtools = new();
-    private readonly Windows _windowList = new();
-    private readonly DialogRouter _dialogs = new();
+    private readonly Windows _windowList;
+    private readonly DialogRouter _dialogs;
     private readonly AppProcess _app;
     private string _projectRoot = Directory.GetCurrentDirectory();
     private EngineAppInfo _appInfo = new();
@@ -54,10 +54,28 @@ internal sealed partial class ElectronSurface
 
     /// <summary>Creates the surface of one engine over its resolved options.</summary>
     public ElectronSurface(ResolvedElectronOptions options)
+        : this(options, new Windows(), new DialogRouter(), null) { }
+
+    /// <summary>
+    /// Creates a surface over an app, its windows and its dialogs that the caller launched. .NET-only: upstream's integration tests assign these
+    /// private fields with <c>Object.assign</c>.
+    /// </summary>
+    internal ElectronSurface(ResolvedElectronOptions options, AppProcess app, Windows windows, DialogRouter dialogs)
+        : this(options, windows, dialogs, app) { }
+
+    private ElectronSurface(ResolvedElectronOptions options, Windows windows, DialogRouter dialogs, AppProcess? app)
     {
         _options = options;
-        _app = new AppProcess(options, _windowList, _dialogs);
+        _windowList = windows;
+        _dialogs = dialogs;
+        _app = app ?? new AppProcess(options, windows, dialogs);
         _windowList.OnShown = window => _recorder?.Follow(window?.Page);
+    }
+
+    /// <summary>The attempt the surface runs, which a test over a launched app sets. .NET-only: upstream's integration tests assign the private field.</summary>
+    internal EngineStartOptions? AttemptForTest
+    {
+        set => _attempt = value;
     }
 
     /// <summary>The project root, which a test's relative paths resolve against. Upstream's <c>root</c>.</summary>

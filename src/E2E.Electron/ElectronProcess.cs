@@ -68,6 +68,16 @@ public sealed partial class ElectronProcess
             return;
         }
 
+        // Started through `sh`, a missing binary would be exit code 127 of the shell, not a failed spawn: it is reported as Node's `spawn` reports it.
+        if (command.Executable.Contains('/', StringComparison.Ordinal) && !File.Exists(command.Executable))
+        {
+            _child = new Process();
+            SpawnError = new FileNotFoundException($"spawn {command.Executable} ENOENT", command.Executable);
+            _inspector.TrySetCanceled();
+            Finish(new ProcessExit(null, null));
+            return;
+        }
+
         var info = new ProcessStartInfo("/bin/sh")
         {
             WorkingDirectory = command.Cwd,
