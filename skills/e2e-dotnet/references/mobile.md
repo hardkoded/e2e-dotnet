@@ -2,7 +2,7 @@
 
 iOS and Android apps run on `MobileEngine` (project `E2E.Mobile`). The engine drives a simulator or emulator through [agent-device](https://github.com/callstack/agent-device). It needs Node 22.12 or newer. [`samples/MobileApp.E2ETests`](https://github.com/hardkoded/e2e-dotnet/tree/main/samples/MobileApp.E2ETests) is a complete, working example with a MAUI app to drive. Read its README for the full steps.
 
-Run `e2e doctor` to check the setup: agent-device, Xcode or the Android SDK, each device the target names, and the `AppPath` build (on iOS, a `.app` bundle's `Info.plist` must be a simulator build, for a target that drives simulators, whose `CFBundleIdentifier`, display name, or bundle name matches `BundleId`; without `AppPath`, that the `BundleId` is installed when one device is booted). With a device provider it reports only `device`, as `skip`. A blank `Device` name is `INVALID_CONFIG`.
+Run `e2e doctor` to check the setup: agent-device, Xcode or the Android SDK, each device the target names, and the `AppPath` build (on iOS, a `.app` bundle's `Info.plist` must be a simulator build, for a target that drives simulators, that matches `BundleId` (a dotted one by `CFBundleIdentifier`, any other by display name, else bundle name, ignoring case); without `AppPath`, that the `BundleId` is installed when one device is booted). With a device provider it reports only `device`, as `skip`. A blank `Device` name is `INVALID_CONFIG`.
 
 ## Contents
 
