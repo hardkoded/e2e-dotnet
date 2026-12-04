@@ -638,7 +638,6 @@ public sealed class E2ESession : IAsyncDisposable
                 OnProgress = events is null ? options.OnProgress : events.Progress(options.OnProgress),
                 Mirror = options.Mirror,
                 ArtifactStore = options.ArtifactStore,
-                CaptureScreenshot = (context, token) => engine.ScreenshotAsync(context, token),
                 Target = target,
                 Screens = screens,
                 Environment = environment,
@@ -2068,7 +2067,8 @@ public sealed class E2ESession : IAsyncDisposable
                     new FailureEvidenceOptions
                     {
                         Observe = token => _engine.ObserveAsync(OperationContext.Test, token),
-                        Capture = token => _scope.CaptureAsync(token),
+                        Screenshot = token =>
+                            _scope.Target.Artifacts.ScreenshotAsync("failure", _scope.AgentOperation(token)),
                         Error = error,
                         Redactor = _scope.Redactor,
                         OwnStep =

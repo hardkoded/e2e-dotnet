@@ -24,11 +24,16 @@ public sealed class AssertScreenshotEvidenceTests
         var error = Assert.IsType<AgentException>(result.Error);
         Assert.Equal("ASSERTION_FAILED", error.Code);
         Assert.NotNull(error.Screenshot);
-        Assert.Equal(
-            ".e2e/results/" + AttemptReport.ResultSegmentOf(null, "evidence") + "/attempt-1/screenshots/001-assert.png",
-            error.Screenshot
+        // The path is relative to the attempt's artifacts, as upstream's `artifacts.screenshot` answers it.
+        Assert.Equal("screenshots/001-assert.png", error.Screenshot);
+        var file = Assert.Single(
+            Directory.GetFiles(
+                Path.Combine(root, ".e2e", "results", AttemptReport.ResultSegmentOf(null, "evidence"), "attempt-1"),
+                "001-assert.png",
+                SearchOption.AllDirectories
+            )
         );
-        Assert.Equal(ScreenshotEngine.Png(), await File.ReadAllBytesAsync(Path.Combine(root, error.Screenshot!)));
+        Assert.Equal(ScreenshotEngine.Png(), await File.ReadAllBytesAsync(file));
     }
 
     [Fact]

@@ -56,7 +56,11 @@ public sealed class AssertEvidenceUnderACustomExecutorTests
 
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), "settled after " + watch.Elapsed);
         Assert.Equal(1, engine.Screenshots);
-        Assert.False(Directory.Exists(Path.Combine(root, ".e2e")));
+        Assert.Empty(
+            Directory.Exists(Path.Combine(root, ".e2e"))
+                ? Directory.GetFiles(Path.Combine(root, ".e2e"), "*.png", SearchOption.AllDirectories)
+                : []
+        );
     }
 
     private static string TempRoot()
@@ -125,10 +129,14 @@ public sealed class AssertEvidenceUnderACustomExecutorTests
             public Task PressAsync(string key, CancellationToken cancellationToken) =>
                 inner.PressAsync(key, cancellationToken);
 
-            public Task<EngineScreenshot> ScreenshotAsync(CancellationToken cancellationToken)
+            public Task<EngineScreenshot> ScreenshotAsync(CancellationToken cancellationToken) =>
+                new TaskCompletionSource<EngineScreenshot>().Task;
+
+            // Upstream's `artifacts.screenshot`, which the engine never answers.
+            public Task<string> ScreenshotArtifactAsync(string? label, CancellationToken cancellationToken)
             {
                 Interlocked.Increment(ref engine._screenshots);
-                return new TaskCompletionSource<EngineScreenshot>().Task;
+                return new TaskCompletionSource<string>().Task;
             }
 
             public ValueTask DisposeAsync() => inner.DisposeAsync();

@@ -60,7 +60,7 @@ public sealed class AssertEvidenceUnderACustomExecutorTests
     }
 
     /// <summary>
-    /// The path the test body is handed is relative to the project root, and names the file. The step's report is the
+    /// The path the test body is handed is relative to the attempt's artifacts, and names the file. The step's report is the
     /// session's evidence and the page.
     /// </summary>
     [Fact]
@@ -70,8 +70,11 @@ public sealed class AssertEvidenceUnderACustomExecutorTests
         var (session, error) = await FailAsync(root, "the checkout page is visible");
 
         Assert.Equal("ASSERTION_FAILED", error.Code);
-        Assert.Matches(@"^\.e2e/results/.+/screenshots/\d+-assert\.png$", error.Screenshot);
-        Assert.Equal(ScreenshotEngine.Png(), await File.ReadAllBytesAsync(Path.Combine(root, error.Screenshot!)));
+        Assert.Matches(@"^screenshots/\d+-assert\.png$", error.Screenshot);
+        var kept = Assert.Single(
+            Directory.GetFiles(Path.Combine(root, ".e2e"), "*-assert.png", SearchOption.AllDirectories)
+        );
+        Assert.Equal(ScreenshotEngine.Png(), await File.ReadAllBytesAsync(kept));
         Assert.Single(Screenshots(root));
 
         // What the runner saw when the failure landed is a capture of its own, not the step's evidence.
@@ -79,13 +82,7 @@ public sealed class AssertEvidenceUnderACustomExecutorTests
         Assert.NotNull(evidence.Screen);
         Assert.Equal(E2E.FailureEvidence.ScreenshotArtifactId, evidence.Screenshot);
         Assert.True(
-            File.Exists(
-                Path.Combine(
-                    Path.GetDirectoryName(Path.GetDirectoryName(Path.Combine(root, error.Screenshot!)))!,
-                    "screenshots",
-                    "failure.png"
-                )
-            )
+            File.Exists(Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(kept))!, "screenshots", "failure.png"))
         );
     }
 
