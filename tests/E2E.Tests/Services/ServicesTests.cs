@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using E2E.Engine;
 using E2E.Reports;
+using E2E.Tests.Core;
 using E2E.Tests.ManagedProcess;
 
 namespace E2E.Tests.Services;
@@ -335,7 +336,6 @@ public sealed class ServicesTests
     {
         using var interrupt = new CancellationTokenSource();
         var entered = false;
-        var config = InboxConfig(Define.DefineService(_ => Entered(() => entered = true)));
         // Upstream's `onEvent` run option: a sink of the run's events that aborts the interrupt signal on a service's `started` setup.
         using var subscription = E2E.RunEvents.Subscribe(new RunEventSubscriber("interrupt", runEvent =>
             {
@@ -344,10 +344,30 @@ public sealed class ServicesTests
                     interrupt.Cancel();
                 }
             }));
-        var passes = new DiscoveredTest("E2E.Tests.Services.a", "E2E.Tests.Services", "a", "passes", []);
-        var outcome = await Runner.RunDiscoveredAsync(config, [passes], _ => Task.CompletedTask, interrupt.Token);
-        Assert.Equal(RunStatus.Interrupted, outcome.Status);
-        Assert.False(entered);
+        var project = RunProject.CreateProject();
+        try
+        {
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    Engine = new CoreFakeEngine(),
+                    Tests = [new InMemoryTest("passes", _ => Task.CompletedTask)],
+                    Services = new Dictionary<string, Service>
+                    {
+                        ["inbox"] = Define.DefineService(_ => Entered(() => entered = true)),
+                    },
+                    InterruptSignal = interrupt.Token,
+                }
+            );
+            Assert.Equal(RunStatus.Interrupted, outcome.Status);
+            Assert.Equal(130, outcome.ExitCode);
+            Assert.False(entered);
+        }
+        finally
+        {
+            project.Cleanup();
+        }
     }
 
     [Fact]

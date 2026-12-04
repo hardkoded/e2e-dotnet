@@ -315,7 +315,7 @@ public string? Platform { get; init; }
 ```
 
 
-The platform the engine drives, when it has one.
+The platform label the engine drives, such as `web`, `ios`, or `android`. Required: a target's platform comes only from its engine.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

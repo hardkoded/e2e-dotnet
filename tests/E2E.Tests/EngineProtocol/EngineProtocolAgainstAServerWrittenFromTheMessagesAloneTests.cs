@@ -139,6 +139,7 @@ public sealed class EngineProtocolAgainstAServerWrittenFromTheMessagesAloneTests
                                 ["name"] = "hand",
                                 ["version"] = "1",
                                 ["spiVersion"] = 1,
+                                ["platform"] = "hand",
                                 ["methods"] = new JsonArray([.. methods.Select(method => (JsonNode)method)]),
                             },
                         }
@@ -209,7 +210,7 @@ public sealed class EngineProtocolAgainstAServerWrittenFromTheMessagesAloneTests
         ProtocolClient.ConnectEngine(
             new ConnectEngineOptions
             {
-                Manifest = new E2E.Engine.Protocol.EngineManifest("hand", "1", 1, methods),
+                Manifest = new E2E.Engine.Protocol.EngineManifest("hand", "1", 1, methods) { Platform = "hand" },
                 Transport = transport,
             }
         );
@@ -267,6 +268,7 @@ public sealed class EngineProtocolAgainstAServerWrittenFromTheMessagesAloneTests
                                 ["name"] = "hand",
                                 ["version"] = "1",
                                 ["spiVersion"] = 1,
+                                ["platform"] = "hand",
                                 ["methods"] = new JsonArray("engine/observe"),
                             },
                         }
@@ -309,6 +311,7 @@ public sealed class EngineProtocolAgainstAServerWrittenFromTheMessagesAloneTests
                                         ["name"] = "bad",
                                         ["version"] = "1",
                                         ["spiVersion"] = 1,
+                                        ["platform"] = "bad",
                                         ["methods"] = new JsonArray("engine/observe"),
                                     },
                                 }
@@ -342,7 +345,10 @@ public sealed class EngineProtocolAgainstAServerWrittenFromTheMessagesAloneTests
         var remote = ProtocolClient.ConnectEngine(
             new ConnectEngineOptions
             {
-                Manifest = new E2E.Engine.Protocol.EngineManifest("bad", "1", 1, ["engine/observe"]),
+                Manifest = new E2E.Engine.Protocol.EngineManifest("bad", "1", 1, ["engine/observe"])
+                {
+                    Platform = "bad",
+                },
                 Transport = new MalformedNotifications(),
             }
         );

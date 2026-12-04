@@ -104,13 +104,6 @@ public sealed class WithContinueWithTests : CliInitTestBase, IAsyncLifetime
         "Next: add a model to agents in e2e.config.json, then APP_URL="
     )]
     [InlineData(
-        "no engine was chosen",
-        "",
-        "vercel",
-        true,
-        "Next: add an engine target to e2e.config.json, then APP_URL="
-    )]
-    [InlineData(
         "the mobile target is a placeholder",
         "mobile",
         "vercel",

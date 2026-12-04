@@ -228,11 +228,11 @@ public sealed class WithACiWorkflowTests : CliInitTestBase
     }
 
     [Fact]
-    // Partial: the project lists E2E packages in the .csproj, and the scaffold asks nothing without an engine.
-    public async Task Partial_Asks_nothing_for_a_new_config_with_no_engine_whatever_the_project_still_lists()
+    // Partial: the project lists E2E packages in the .csproj, and the port has no Electron engine, so the desktop engine stands for the one no pipeline runs.
+    public async Task Partial_Asks_nothing_for_a_new_config_whose_engines_no_pipeline_runs_whatever_the_project_still_lists()
     {
         await File.WriteAllTextAsync(Path_(ProjectFile()), EngineProject);
-        Prompts.Engines = [];
+        Prompts.Engines = ["desktop"];
         Prompts.NextConfirm(true, false);
         var outcome = await RunInitAsync(
             new InitOptions
@@ -262,13 +262,14 @@ public sealed class WithACiWorkflowTests : CliInitTestBase
     }
 
     [Fact]
-    public async Task Writes_no_pipeline_for_a_project_with_neither_engine()
+    // Partial: the port has no Electron engine; the desktop engine, which no pipeline runs either, stands for it.
+    public async Task Partial_Writes_no_pipeline_for_a_project_whose_only_engine_is_desktop()
     {
         var outcome = await RunInitAsync(
             new InitOptions
             {
                 Yes = true,
-                Engines = [],
+                Engines = ["desktop"],
                 Ci = "github-actions",
             }
         );

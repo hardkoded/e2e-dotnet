@@ -86,7 +86,7 @@ public sealed record EngineSpec
     /// <summary>The engine contract version the engine was written against; this runner supports <see cref="EngineManifest.SpiVersion"/>.</summary>
     public int? SpiVersion { get; init; }
 
-    /// <summary>The platform the engine drives, when it has one.</summary>
+    /// <summary>The platform label the engine drives, such as <c>web</c>, <c>ios</c>, or <c>android</c>. Required: a target's platform comes only from its engine.</summary>
     public string? Platform { get; init; }
 
     /// <summary>The most workers the engine serves per target.</summary>
@@ -238,7 +238,7 @@ public sealed class EngineHandle
 
     public int SpiVersion => Spec.SpiVersion!.Value;
 
-    public string? Platform => Spec.Platform;
+    public string Platform => Spec.Platform!;
 
     public int? Workers => Spec.Workers;
 
@@ -380,9 +380,12 @@ public static partial class EngineManifest
             );
         }
 
-        if (spec.Platform is not null && string.IsNullOrWhiteSpace(spec.Platform))
+        if (string.IsNullOrWhiteSpace(spec.Platform))
         {
-            throw Invalid(name, "platform must be a non-empty string when declared");
+            throw Invalid(
+                name,
+                "platform must be a non-empty string: the platform label the engine drives, such as web, ios, or android"
+            );
         }
 
         if (spec.Workers is { } workers && workers < 1)
