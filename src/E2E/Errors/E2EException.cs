@@ -96,7 +96,7 @@ public sealed class AgentException : E2EException
     internal string? VerdictSummary { get; init; }
 
     /// <summary>
-    /// Where a failed <c>AssertAsync</c> kept its redacted screenshot, relative to the project root. Null when none was taken:
+    /// Where a failed <c>AssertAsync</c> kept its redacted screenshot, relative to the attempt's artifacts directory (upstream's <c>artifacts.screenshot</c> path). Null when none was taken:
     /// <c>Screenshot = false</c> or the engine captures no pixels.
     /// </summary>
     public string? Screenshot { get; init; }

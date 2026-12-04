@@ -369,7 +369,7 @@ the app as `"targets": [{ "platform": "electron", "app": { "appPath": "." } }]`
 `ElectronTest`. **Electron support is experimental**: pin the package to an
 exact version. The engine launches the project's `electron` package (a missing
 binary is downloaded with the package's `install.js`, so `node` must be on the
-`PATH`), runs on Linux and macOS (Windows: #2805), and on Linux CI needs
+`PATH`), runs on Linux, macOS and Windows, and on Linux CI needs
 `xvfb-run --auto-servernum`. The app gets a minimal environment: pass what it
 needs with `ElectronOptions.Env`. `app.url`, `app.bundleId`, and
 `app.permissions` are refused.

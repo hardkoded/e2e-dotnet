@@ -609,7 +609,7 @@ These hold on an Electron target and differ from a web target.
 
 ### Not in the port
 
-- Windows: the engine gives Electron its DevTools pipe through `sh` and file descriptors 3 and 4, which works on Linux and macOS only (#2805). The app is not started in a process group of its own, so a helper process that outlives the app's main process is not killed with it.
+- Process group: on Linux and macOS the app is not started in a process group of its own (#2855), so a helper process that outlives the app's main process is not killed with it.
 - The engine does not load an engine package named by the agent: `open_session` runs only the built-in engines.
 - Telemetry: the port sends none.
 

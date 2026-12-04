@@ -947,26 +947,26 @@ public sealed partial class Agent
     }
 
     // Keeps the redacted screenshot a judgment is evidenced by, after a secret fill too: it is the project's own artifact.
-    // Best effort, never fails the step: none from an engine that captures none.
+    // Best effort, never fails the step: none from an engine that captures none. Upstream's `captureEvidence` (`agent/index.ts`).
     private async Task<string?> KeepEvidenceAsync(CancellationToken token, CancellationToken cancellationToken)
     {
         // Nothing checks where a second capture is taken, and a file app's page can leave its directory in between.
-        if (_scope.Screenshots is not { } screenshots || _scope.IsFileApp)
+        if (_scope.Artifacts is not { } artifacts || _scope.IsFileApp)
         {
             return null;
         }
 
         try
         {
-            return await _scope.CaptureAsync(token).ConfigureAwait(false) is { } shot
-                ? screenshots.KeepEvidence("assert", shot.Png)
-                : null;
+            var relative = await _scope
+                .Target.Artifacts.ScreenshotAsync("assert", _scope.AgentOperation(token))
+                .ConfigureAwait(false);
+            _scope.Steps.AttachArtifact(artifacts.Sink.Register(Reports.ArtifactKind.Screenshot, relative));
+            return relative;
         }
-        catch (Exception ex)
-            when (!cancellationToken.IsCancellationRequested
-                && !_scope.Token().IsCancellationRequested
-                && ex is EngineException or IOException or UnauthorizedAccessException or OperationCanceledException
-            )
+#pragma warning disable CA1031 // Evidence is best effort and never fails the step, as upstream's `catch {}`.
+        catch (Exception) when (!cancellationToken.IsCancellationRequested && !_scope.Token().IsCancellationRequested)
+#pragma warning restore CA1031
         {
             return null;
         }
@@ -1930,13 +1930,6 @@ internal sealed class AttemptScope : ISecretFillRuntime
     /// </summary>
     public required ITargetSession Target { get; init; }
 
-    /// <summary>
-    /// .NET-only: the started engine session's screenshot bytes, which <see cref="CaptureAsync"/> and the session <c>screenshot</c> tool keep, where
-    /// upstream's <c>session.artifacts.screenshot</c> (<see cref="ITargetSession.Artifacts"/>) writes a file and answers its path. It stands in for the
-    /// <c>IEngineSession</c> the scope held until #2339 step d; the byte path moves onto <see cref="Target"/> when the evidence is kept as upstream keeps it.
-    /// </summary>
-    public Func<OperationContext, CancellationToken, Task<EngineScreenshot>>? CaptureScreenshot { get; init; }
-
     /// <summary>The attempt's phase timings under <c>E2E_DEBUG=1</c>; a disabled trace otherwise.</summary>
     public DebugTrace Debug { get; init; } = DebugTrace.Off;
 
@@ -1972,30 +1965,6 @@ internal sealed class AttemptScope : ISecretFillRuntime
             Signal = token,
             Timeout = ActionTimeout,
         };
-
-    /// <summary>The engine's masked screenshot, or null when it captures none: a capability it does not declare, or one it declares and cannot produce.</summary>
-    public async Task<EngineScreenshot?> CaptureAsync(CancellationToken token)
-    {
-        if ((EngineCapabilities & EngineCapabilities.Screenshot) == 0)
-        {
-            return null;
-        }
-
-        try
-        {
-            return await TakeScreenshotAsync(token).ConfigureAwait(false);
-        }
-        catch (EngineException ex)
-            when (string.Equals(ex.Code, EngineErrorCodes.UnsupportedCapability, StringComparison.Ordinal))
-        {
-            return null;
-        }
-    }
-
-    /// <summary>The screenshot of <see cref="CaptureScreenshot"/>; <c>UNSUPPORTED_CAPABILITY</c> when the scope has none.</summary>
-    public Task<EngineScreenshot> TakeScreenshotAsync(CancellationToken token) =>
-        CaptureScreenshot?.Invoke(OperationContext.Agent, token)
-        ?? throw new EngineException(EngineErrorCodes.UnsupportedCapability, "the engine takes no screenshot");
 
     /// <summary>A judgment of this attempt received a masked screenshot as model input.</summary>
     public bool VisionInput { get; set; }
