@@ -108,7 +108,7 @@ public sealed class InputCancellationTests
             );
             if (reason == "input deadline")
             {
-                await h.Clock.SpendUntil(rejected, TimeSpan.FromSeconds(1));
+                await h.Clock.SpendUntil(rejected, TimeSpan.FromSeconds(1)).WaitAsync(Bound);
             }
             else
             {
