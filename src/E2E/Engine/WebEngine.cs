@@ -451,6 +451,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     /// <summary>The engine opens a <c>file:</c> app.url, in a browser it launches itself; see <see cref="ValidateFileApp"/>. Upstream's <c>fileApps: true</c>.</summary>
     bool IEngine.FileApps => true;
 
+    // Playwright captures the whole page, and masks secure fields outside the viewport too.
+    bool IEngine.FullPageScreenshots => true;
+
     /// <summary>
     /// A file app is read by the browser, off the disk of the machine it runs on, and the harness checks every file navigation against its
     /// own disk. So the browser has to be one this engine launches here: a provider's runs elsewhere, and <c>Connect</c> attaches to one that
@@ -2025,7 +2028,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
                 // The initial image is independent of the reader. A fallback always takes a fresh one.
                 var pixelCapture =
-                    options?.Pixels == true ? InitialPixelsAsync(page, semantic) : Task.FromResult<PixelCapture?>(null);
+                    options?.Pixels == true
+                        ? InitialPixelsAsync(page, semantic, options.FullPage)
+                        : Task.FromResult<PixelCapture?>(null);
                 // A cancel that ends the image after the read failed has nobody awaiting it.
                 _ = pixelCapture.ContinueWith(
                     static abandoned => _ = abandoned.Exception,
@@ -2057,7 +2062,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     await pixelCapture.ConfigureAwait(false);
                     var viewport = await WebSupport.CurrentViewportAsync(page, budget).ConfigureAwait(false);
                     var pixels = await WebObserve
-                        .CapturePixelsAsync(page, budget, viewport, _seams.CapturePage)
+                        .CapturePixelsAsync(page, budget, viewport, options?.FullPage == true, _seams.CapturePage)
                         .ConfigureAwait(false);
                     if (!pixels.MaskingProven)
                     {
@@ -2107,13 +2112,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         // The pixels taken with the semantic read, best effort: a screenshot that cannot be taken costs the observation its image, not the
         // step (upstream's `.catch(() => undefined)`). A cancel is not swallowed: it surfaces when the capture awaits them.
-        private async Task<PixelCapture?> InitialPixelsAsync(IPage page, OperationBudget budget)
+        private async Task<PixelCapture?> InitialPixelsAsync(IPage page, OperationBudget budget, bool fullPage)
         {
             try
             {
                 var viewport = await WebSupport.CurrentViewportAsync(page, budget).ConfigureAwait(false);
                 return await WebObserve
-                    .CapturePixelsAsync(page, budget, viewport, _seams.CapturePage)
+                    .CapturePixelsAsync(page, budget, viewport, fullPage, _seams.CapturePage)
                     .ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -4581,6 +4586,21 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             string? label,
             OperationContext context,
             CancellationToken cancellationToken
+        ) => ScreenshotArtifactCoreAsync(label, context, null, cancellationToken);
+
+        /// <summary>The whole page, cut to the clip when there is one; <c>INVALID_ARGUMENT</c> when none of the clip is on the page.</summary>
+        public Task<string> ScreenshotArtifactAsync(
+            string? label,
+            EngineScreenshotOptions options,
+            OperationContext context,
+            CancellationToken cancellationToken
+        ) => ScreenshotArtifactCoreAsync(label, context, options, cancellationToken);
+
+        private Task<string> ScreenshotArtifactCoreAsync(
+            string? label,
+            OperationContext context,
+            EngineScreenshotOptions? screenshotOptions,
+            CancellationToken cancellationToken
         ) => GuardAsync("screenshot", cancellationToken, async () =>
             {
                 var budget = Budget("screenshot", cancellationToken, context.Timeout);
@@ -4603,13 +4623,16 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                             .WithinAsync(
                                 _seams.CapturePage(
                                     page,
-                                    new PageScreenshotOptions
-                                    {
-                                        Type = ScreenshotType.Png,
-                                        Mask = masks,
-                                        MaskColor = "#000000",
-                                        Timeout = budget.PlaywrightTimeout,
-                                    }
+                                    WebScreenshotRegion.Apply(
+                                        new PageScreenshotOptions
+                                        {
+                                            Type = ScreenshotType.Png,
+                                            Mask = masks,
+                                            MaskColor = "#000000",
+                                            Timeout = budget.PlaywrightTimeout,
+                                        },
+                                        screenshotOptions
+                                    )
                                 )
                             )
                             .ConfigureAwait(false);
@@ -4620,6 +4643,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                             && !cancellationToken.IsCancellationRequested
                         )
                     {
+                        if (WebScreenshotRegion.ClipOutsidePage(ex, screenshotOptions) is { } outside)
+                        {
+                            throw outside;
+                        }
+
                         // The destroyed context is reported before the frame's new document is announced: one round trip to the page lets
                         // the announcement land (upstream's caret cleanup is that round trip).
                         await SettleDocumentEventsAsync(page, documents, budget).ConfigureAwait(false);

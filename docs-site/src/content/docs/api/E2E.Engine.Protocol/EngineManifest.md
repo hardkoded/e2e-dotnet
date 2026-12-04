@@ -87,6 +87,21 @@ See [FileApps](/api/E2E.Engine/EngineHandle/#E2E_Engine_EngineHandle_FileApps).
 
 **Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
 
+<a id="E2E_Engine_Protocol_EngineManifest_FullPageScreenshots_"></a>
+<a id="E2E_Engine_Protocol_EngineManifest_FullPageScreenshots"></a>
+
+### FullPageScreenshots
+
+
+```csharp
+public bool? FullPageScreenshots { get; init; }
+```
+
+
+See [FullPageScreenshots](/api/E2E.Engine/EngineHandle/#E2E_Engine_EngineHandle_FullPageScreenshots).
+
+**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_Engine_Protocol_EngineManifest_GrantsAllPermissions_"></a>
 <a id="E2E_Engine_Protocol_EngineManifest_GrantsAllPermissions"></a>
 

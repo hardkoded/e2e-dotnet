@@ -25,3 +25,74 @@ public sealed class ScreenshotOptions
     /// <summary>Assertion budget. Defaults to the assertion timeout. Zero sets no deadline of its own: the test timeout bounds it. A negative value is <c>INVALID_ARGUMENT</c>.</summary>
     public TimeSpan? Timeout { get; init; }
 }
+
+/// <summary>A rectangle of a screenshot to keep, in CSS pixels from its top-left corner. Upstream's <c>ScreenshotClip</c>.</summary>
+/// <param name="X">Distance from the left edge.</param>
+/// <param name="Y">Distance from the top edge.</param>
+/// <param name="Width">Width, above 0.</param>
+/// <param name="Height">Height, above 0.</param>
+public sealed record ScreenshotClip(double X, double Y, double Width, double Height);
+
+/// <summary>The part of the screen <c>App.ScreenshotAsync</c> takes. Upstream's <c>AppScreenshotOptions</c>.</summary>
+public sealed class AppScreenshotOptions
+{
+    /// <summary>
+    /// The whole scrollable page rather than the viewport. Needs an engine that declares <c>FullPageScreenshots</c>, as the web engine does;
+    /// any other fails with <c>UNSUPPORTED_CAPABILITY</c>.
+    /// </summary>
+    public bool? FullPage { get; init; }
+
+    /// <summary>
+    /// Only this rectangle, measured from the viewport's top-left corner, or from the page's with <see cref="FullPage"/>. The part outside the
+    /// screenshot is left out. Without <see cref="FullPage"/>, one with nothing of the viewport inside it fails with <c>INVALID_ARGUMENT</c>.
+    /// With <see cref="FullPage"/>, one past the end of the page fails the same way in <c>ScreenshotAsync</c>, while
+    /// <c>ToHaveScreenshotAsync</c> waits for the page to grow to it.
+    /// </summary>
+    public ScreenshotClip? Clip { get; init; }
+}
+
+/// <summary>
+/// Options of <c>Expect.That(screen).ToHaveScreenshotAsync</c>: those of a locator's (<see cref="ScreenshotOptions"/>, which converts to this
+/// type), and the part of the screen <c>App.ScreenshotAsync</c> takes. Upstream's <c>ScreenScreenshotOptions</c>.
+/// </summary>
+public sealed class ScreenScreenshotOptions
+{
+    /// <inheritdoc cref="ScreenshotOptions.Threshold"/>
+    public double? Threshold { get; init; }
+
+    /// <inheritdoc cref="ScreenshotOptions.MaxDiffPixels"/>
+    public int? MaxDiffPixels { get; init; }
+
+    /// <inheritdoc cref="ScreenshotOptions.MaxDiffPixelRatio"/>
+    public double? MaxDiffPixelRatio { get; init; }
+
+    /// <inheritdoc cref="ScreenshotOptions.Mask"/>
+    public IReadOnlyList<Locator>? Mask { get; init; }
+
+    /// <inheritdoc cref="ScreenshotOptions.MaskColor"/>
+    public string? MaskColor { get; init; }
+
+    /// <inheritdoc cref="ScreenshotOptions.Timeout"/>
+    public TimeSpan? Timeout { get; init; }
+
+    /// <inheritdoc cref="AppScreenshotOptions.FullPage"/>
+    public bool? FullPage { get; init; }
+
+    /// <inheritdoc cref="AppScreenshotOptions.Clip"/>
+    public ScreenshotClip? Clip { get; init; }
+
+    /// <summary>A locator's options are a screen's without a region.</summary>
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(options))]
+    public static implicit operator ScreenScreenshotOptions?(ScreenshotOptions? options) =>
+        options is null
+            ? null
+            : new ScreenScreenshotOptions
+            {
+                Threshold = options.Threshold,
+                MaxDiffPixels = options.MaxDiffPixels,
+                MaxDiffPixelRatio = options.MaxDiffPixelRatio,
+                Mask = options.Mask,
+                MaskColor = options.MaskColor,
+                Timeout = options.Timeout,
+            };
+}

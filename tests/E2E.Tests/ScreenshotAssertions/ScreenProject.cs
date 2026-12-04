@@ -103,8 +103,7 @@ internal sealed class ScreenProject : IDisposable
                     Title = title,
                     ResultsDirectory = ResultsOf(title),
                     DirectoryOf = _ => Snapshots(file),
-                    Observe = (budget, token) =>
-                        session.ObserveAsync(new ObserveOptions { Pixels = true, Comparable = true }, budget, token),
+                    Observe = (options, budget, token) => session.ObserveAsync(options, budget, token),
                 },
             }
         );

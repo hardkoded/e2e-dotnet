@@ -31,13 +31,13 @@ the port's [EngineScreenshot](/api/E2E.Engine/EngineScreenshot/), which carries 
 ## Constructors
 
 <a id="E2E_Engine_ObservationPixels__ctor_"></a>
-<a id="E2E_Engine_ObservationPixels__ctor_System_Byte___System_String_System_Int32_System_Int32_System_Double_"></a>
+<a id="E2E_Engine_ObservationPixels__ctor_System_Byte___System_String_System_Int32_System_Int32_System_Double_System_Nullable_E2E_Engine_Point__"></a>
 
-### ObservationPixels(byte[], string, int, int, double)
+### ObservationPixels(byte[], string, int, int, double, Point?)
 
 
 ```csharp
-public ObservationPixels(byte[] Data, string MediaType, int Width, int Height, double Scale)
+public ObservationPixels(byte[] Data, string MediaType, int Width, int Height, double Scale, Point? Scroll = null)
 ```
 
 
@@ -48,11 +48,12 @@ the port's [EngineScreenshot](/api/E2E.Engine/EngineScreenshot/), which carries 
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `Data` | [byte\[\]](https://learn.microsoft.com/dotnet/api/system.byte) |  |
-| `MediaType` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
-| `Width` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
-| `Height` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
-| `Scale` | [double](https://learn.microsoft.com/dotnet/api/system.double) |  |
+| `Data` | [byte\[\]](https://learn.microsoft.com/dotnet/api/system.byte) | The encoded image. |
+| `MediaType` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The image's media type. |
+| `Width` | [int](https://learn.microsoft.com/dotnet/api/system.int32) | Width in image pixels. |
+| `Height` | [int](https://learn.microsoft.com/dotnet/api/system.int32) | Height in image pixels. |
+| `Scale` | [double](https://learn.microsoft.com/dotnet/api/system.double) | Image pixels per CSS pixel; 1 for a CSS-scale capture. |
+| `Scroll` | `Point?` | How far the page is scrolled, in CSS pixels, on a capture of the whole page ([FullPage](/api/E2E.Engine/ObserveOptions/#E2E_Engine_ObserveOptions_FullPage)): where the viewport's top-left corner, and so every node rect, sits in the image. Null means the image starts at the viewport's corner. |
 
 ## Properties
 
@@ -67,6 +68,8 @@ public byte[] Data { get; init; }
 ```
 
 
+The encoded image.
+
 **Value:** [byte\[\]](https://learn.microsoft.com/dotnet/api/system.byte)
 
 <a id="E2E_Engine_ObservationPixels_Height_"></a>
@@ -79,6 +82,8 @@ public byte[] Data { get; init; }
 public int Height { get; init; }
 ```
 
+
+Height in image pixels.
 
 **Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)
 
@@ -93,6 +98,8 @@ public string MediaType { get; init; }
 ```
 
 
+The image's media type.
+
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 <a id="E2E_Engine_ObservationPixels_Scale_"></a>
@@ -106,7 +113,25 @@ public double Scale { get; init; }
 ```
 
 
+Image pixels per CSS pixel; 1 for a CSS-scale capture.
+
 **Value:** [double](https://learn.microsoft.com/dotnet/api/system.double)
+
+<a id="E2E_Engine_ObservationPixels_Scroll_"></a>
+<a id="E2E_Engine_ObservationPixels_Scroll"></a>
+
+### Scroll
+
+
+```csharp
+public Point? Scroll { get; init; }
+```
+
+
+How far the page is scrolled, in CSS pixels, on a capture of the whole page ([FullPage](/api/E2E.Engine/ObserveOptions/#E2E_Engine_ObserveOptions_FullPage)): where the viewport's top-left
+corner, and so every node rect, sits in the image. Null means the image starts at the viewport's corner.
+
+**Value:** `Point?`
 
 <a id="E2E_Engine_ObservationPixels_Width_"></a>
 <a id="E2E_Engine_ObservationPixels_Width"></a>
@@ -118,5 +143,7 @@ public double Scale { get; init; }
 public int Width { get; init; }
 ```
 
+
+Width in image pixels.
 
 **Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)

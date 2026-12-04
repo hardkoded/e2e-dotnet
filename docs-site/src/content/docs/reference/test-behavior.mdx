@@ -134,6 +134,10 @@ Text downloads are redacted only when they are UTF-8 without NUL bytes; other fi
   "The replay cache").
 - `App.ScreenshotAsync(label)` keeps a redacted evidence screenshot under the
   attempt's `screenshots/` and returns the absolute path of the file it wrote.
+  `new AppScreenshotOptions { FullPage = true }` takes the whole scrollable page
+  (web only, `UNSUPPORTED_CAPABILITY` on an engine that doesn't declare
+  `FullPageScreenshots`), and `Clip = new ScreenshotClip(x, y, width, height)`
+  one rectangle of the viewport, or of the page with `FullPage`.
   It masks secure fields only, after a `Secret` fill too . The screenshots a model sees (`Vision`, the agent's looks,
   `e2e mcp`, `e2e explore`) work the same way: a generic secret filled into a
   plain input, or a value the app shows outside a secure field (a
@@ -224,7 +228,12 @@ your shell's. `open_session {test}` opens with how the test ended: `HOOK_FAILED 
   no read-only state, such as a button, fails the matcher, negated too. On a
   device only Android reports it.
 - `Expect.That(Screen).ToHaveScreenshotAsync("home.png")` compares the whole
-  screen, and `Expect.That(locator).ToHaveScreenshotAsync()` one element's box,
+  screen (`FullPage = true` on a `ScreenScreenshotOptions` compares the whole
+  scrollable page on the web, and `Clip` one rectangle of it; masks land where
+  their locators sit on the page, however far it is scrolled; a clip with nothing of
+  the viewport inside it is `INVALID_ARGUMENT` at once, one past the end of the
+  page is retried until the timeout; a locator takes neither), and
+  `Expect.That(locator).ToHaveScreenshotAsync()` one element's box,
   against `<test file>-snapshots/<name>-<target>-<os>.png` (web only). The first
   run writes the file and fails: look at it, commit it, rerun. In CI nothing is
   written into the project; the file is attached under `.e2e/results/`.

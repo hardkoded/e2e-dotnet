@@ -45,13 +45,13 @@ Inverts the matcher: waits for the screen to differ from its stored screenshot.
 ## Methods
 
 <a id="E2E_ScreenExpect_ToHaveScreenshotAsync_"></a>
-<a id="E2E_ScreenExpect_ToHaveScreenshotAsync_E2E_ScreenshotOptions_System_String_"></a>
+<a id="E2E_ScreenExpect_ToHaveScreenshotAsync_E2E_ScreenScreenshotOptions_System_String_"></a>
 
-### ToHaveScreenshotAsync(ScreenshotOptions, string?)
+### ToHaveScreenshotAsync(ScreenScreenshotOptions, string?)
 
 
 ```csharp
-public Task ToHaveScreenshotAsync(ScreenshotOptions options, string? callerFile = null)
+public Task ToHaveScreenshotAsync(ScreenScreenshotOptions options, string? callerFile = null)
 ```
 
 
@@ -63,18 +63,18 @@ written and fails the call, or, with `E2E_UPDATE_SNAPSHOTS=1`, written and passe
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `options` | [ScreenshotOptions](/api/E2E/ScreenshotOptions/) |  |
+| `options` | [ScreenScreenshotOptions](/api/E2E/ScreenScreenshotOptions/) |  |
 | `callerFile` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
-<a id="E2E_ScreenExpect_ToHaveScreenshotAsync_System_String_E2E_ScreenshotOptions_System_String_"></a>
+<a id="E2E_ScreenExpect_ToHaveScreenshotAsync_System_String_E2E_ScreenScreenshotOptions_System_String_"></a>
 
-### ToHaveScreenshotAsync(string?, ScreenshotOptions?, string?)
+### ToHaveScreenshotAsync(string?, ScreenScreenshotOptions?, string?)
 
 
 ```csharp
-public Task ToHaveScreenshotAsync(string? name = null, ScreenshotOptions? options = null, string? callerFile = null)
+public Task ToHaveScreenshotAsync(string? name = null, ScreenScreenshotOptions? options = null, string? callerFile = null)
 ```
 
 
@@ -87,7 +87,7 @@ written and fails the call, or, with `E2E_UPDATE_SNAPSHOTS=1`, written and passe
 | Name | Type | Description |
 | --- | --- | --- |
 | `name` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
-| `options` | [ScreenshotOptions](/api/E2E/ScreenshotOptions/) |  |
+| `options` | [ScreenScreenshotOptions](/api/E2E/ScreenScreenshotOptions/) |  |
 | `callerFile` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)

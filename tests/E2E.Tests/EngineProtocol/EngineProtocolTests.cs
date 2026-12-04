@@ -1020,6 +1020,10 @@ public sealed class EngineProtocolTests
                     new("x", "1", 1, ["engine/observe"]) { Platform = "x", TapModifiers = true }
                 ),
                 (
+                    """{ "name": "x", "version": "1", "spiVersion": 1, "platform": "x", "methods": ["engine/observe"], "fullPageScreenshots": true }""",
+                    new("x", "1", 1, ["engine/observe"]) { Platform = "x", FullPageScreenshots = true }
+                ),
+                (
                     """{ "name": "x", "version": "1", "spiVersion": 1, "platform": "x", "methods": ["engine/observe"], "selectsDevice": true }""",
                     new("x", "1", 1, ["engine/observe"]) { Platform = "x", SelectsDevice = true }
                 ),

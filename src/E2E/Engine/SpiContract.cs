@@ -49,7 +49,23 @@ public sealed class EngineAttemptContext
 /// Upstream's <c>ObservationPixels</c>: an encoded image of the screen with every secure field covered, and its geometry. Named apart from
 /// the port's <see cref="EngineScreenshot"/>, which carries no geometry.
 /// </summary>
-public sealed record ObservationPixels(byte[] Data, string MediaType, int Width, int Height, double Scale);
+/// <param name="Data">The encoded image.</param>
+/// <param name="MediaType">The image's media type.</param>
+/// <param name="Width">Width in image pixels.</param>
+/// <param name="Height">Height in image pixels.</param>
+/// <param name="Scale">Image pixels per CSS pixel; 1 for a CSS-scale capture.</param>
+/// <param name="Scroll">
+/// How far the page is scrolled, in CSS pixels, on a capture of the whole page (<see cref="ObserveOptions.FullPage"/>): where the viewport's top-left
+/// corner, and so every node rect, sits in the image. Null means the image starts at the viewport's corner.
+/// </param>
+public sealed record ObservationPixels(
+    byte[] Data,
+    string MediaType,
+    int Width,
+    int Height,
+    double Scale,
+    Point? Scroll = null
+);
 
 /// <summary>Upstream's <c>PixelsWithheld</c> (<c>engine/surface.ts</c>): why pixels a caller asked for are not part of an observation.</summary>
 public enum PixelsWithheld

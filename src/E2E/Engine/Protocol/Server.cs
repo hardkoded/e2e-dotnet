@@ -393,10 +393,31 @@ public static class ProtocolServer
         private object?[] OperationArgs(OperationMethod spec, JsonNode? parameters) =>
             [.. spec.Args.Select(name => OperationArg(spec, name, parameters?[name]))];
 
+        /// <summary>The <c>options</c> of <c>artifacts/screenshot</c>: <c>{ fullPage: true, clip? }</c> as the engine's options; null when the call has none.</summary>
+        private static EngineScreenshotOptions? ScreenshotOptions(JsonNode? value)
+        {
+            if (value is not JsonObject options)
+            {
+                return null;
+            }
+
+            return new EngineScreenshotOptions(
+                options["clip"] is JsonObject clip
+                    ? new BoundingBox(
+                        (double)clip["x"]!,
+                        (double)clip["y"]!,
+                        (double)clip["width"]!,
+                        (double)clip["height"]!
+                    )
+                    : null
+            );
+        }
+
         private object? OperationArg(OperationMethod spec, string name, JsonNode? value) =>
             name switch
             {
                 "operation" => Operation(WireCodec.Read<WireOperation>(value)),
+                "options" when spec.Member == "artifacts.screenshot" => ScreenshotOptions(value),
                 "options" when spec.Member == "observe" => value is null ? null : WireCodec.Read<ObserveOptions>(value),
                 "options" => value?["replace"] is { } replace && (bool)replace,
                 "ref" => WireCodec.Read<NodeRef>(value),

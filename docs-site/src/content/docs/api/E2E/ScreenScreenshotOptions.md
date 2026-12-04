@@ -1,0 +1,176 @@
+---
+title: "ScreenScreenshotOptions"
+description: "Options of Expect.That(screen).ToHaveScreenshotAsync: those of a locator's (ScreenshotOptions, which converts to this type), and the part of the screen App.S..."
+editUrl: false
+prev: false
+next: false
+sidebar:
+  label: "ScreenScreenshotOptions"
+  hidden: true
+---
+
+<a id="E2E_ScreenScreenshotOptions"></a>
+
+Namespace: [E2E](/api/E2E/)
+
+
+```csharp
+public sealed class ScreenScreenshotOptions
+```
+
+
+Options of `Expect.That(screen).ToHaveScreenshotAsync`: those of a locator's ([ScreenshotOptions](/api/E2E/ScreenshotOptions/), which converts to this
+type), and the part of the screen `App.ScreenshotAsync` takes. Upstream's `ScreenScreenshotOptions`.
+
+**Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Expect/ScreenshotOptions.cs)
+
+## Properties
+
+<a id="E2E_ScreenScreenshotOptions_Clip_"></a>
+<a id="E2E_ScreenScreenshotOptions_Clip"></a>
+
+### Clip
+
+
+```csharp
+public ScreenshotClip? Clip { get; init; }
+```
+
+
+Only this rectangle, measured from the viewport's top-left corner, or from the page's with [FullPage](/api/E2E/AppScreenshotOptions/#E2E_AppScreenshotOptions_FullPage). The part outside the
+screenshot is left out. Without [FullPage](/api/E2E/AppScreenshotOptions/#E2E_AppScreenshotOptions_FullPage), one with nothing of the viewport inside it fails with `INVALID_ARGUMENT`.
+With [FullPage](/api/E2E/AppScreenshotOptions/#E2E_AppScreenshotOptions_FullPage), one past the end of the page fails the same way in `ScreenshotAsync`, while
+`ToHaveScreenshotAsync` waits for the page to grow to it.
+
+**Value:** [ScreenshotClip](/api/E2E/ScreenshotClip/)
+
+<a id="E2E_ScreenScreenshotOptions_FullPage_"></a>
+<a id="E2E_ScreenScreenshotOptions_FullPage"></a>
+
+### FullPage
+
+
+```csharp
+public bool? FullPage { get; init; }
+```
+
+
+The whole scrollable page rather than the viewport. Needs an engine that declares `FullPageScreenshots`, as the web engine does;
+any other fails with `UNSUPPORTED_CAPABILITY`.
+
+**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+<a id="E2E_ScreenScreenshotOptions_Mask_"></a>
+<a id="E2E_ScreenScreenshotOptions_Mask"></a>
+
+### Mask
+
+
+```csharp
+public IReadOnlyList<Locator>? Mask { get; init; }
+```
+
+
+Locators painted over before comparing, for content that changes from run to run.
+
+**Value:** [IReadOnlyList&lt;Locator&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
+
+<a id="E2E_ScreenScreenshotOptions_MaskColor_"></a>
+<a id="E2E_ScreenScreenshotOptions_MaskColor"></a>
+
+### MaskColor
+
+
+```csharp
+public string? MaskColor { get; init; }
+```
+
+
+Color of the [Mask](/api/E2E/ScreenshotOptions/#E2E_ScreenshotOptions_Mask) boxes, written `#rrggbb`. Default `#ff00ff`.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_ScreenScreenshotOptions_MaxDiffPixelRatio_"></a>
+<a id="E2E_ScreenScreenshotOptions_MaxDiffPixelRatio"></a>
+
+### MaxDiffPixelRatio
+
+
+```csharp
+public double? MaxDiffPixelRatio { get; init; }
+```
+
+
+What share of the pixels may differ, from 0 to 1. Default 0. With [MaxDiffPixels](/api/E2E/ScreenshotOptions/#E2E_ScreenshotOptions_MaxDiffPixels) also set, the smaller count wins.
+
+**Value:** [double?](https://learn.microsoft.com/dotnet/api/system.double)
+
+<a id="E2E_ScreenScreenshotOptions_MaxDiffPixels_"></a>
+<a id="E2E_ScreenScreenshotOptions_MaxDiffPixels"></a>
+
+### MaxDiffPixels
+
+
+```csharp
+public int? MaxDiffPixels { get; init; }
+```
+
+
+How many pixels may differ. Default 0.
+
+**Value:** [int?](https://learn.microsoft.com/dotnet/api/system.int32)
+
+<a id="E2E_ScreenScreenshotOptions_Threshold_"></a>
+<a id="E2E_ScreenScreenshotOptions_Threshold"></a>
+
+### Threshold
+
+
+```csharp
+public double? Threshold { get; init; }
+```
+
+
+How far one pixel's color may drift and still count as the same, from 0 (exact) to 1. Default 0.2.
+
+**Value:** [double?](https://learn.microsoft.com/dotnet/api/system.double)
+
+<a id="E2E_ScreenScreenshotOptions_Timeout_"></a>
+<a id="E2E_ScreenScreenshotOptions_Timeout"></a>
+
+### Timeout
+
+
+```csharp
+public TimeSpan? Timeout { get; init; }
+```
+
+
+Assertion budget. Defaults to the assertion timeout. Zero sets no deadline of its own: the test timeout bounds it. A negative value is `INVALID_ARGUMENT`.
+
+**Value:** [TimeSpan?](https://learn.microsoft.com/dotnet/api/system.timespan)
+
+## Operators
+
+<a id="E2E_ScreenScreenshotOptions_op_Implicit_"></a>
+<a id="E2E_ScreenScreenshotOptions_op_Implicit_E2E_ScreenshotOptions__E2E_ScreenScreenshotOptions"></a>
+
+### implicit operator ScreenScreenshotOptions?(ScreenshotOptions?)
+
+
+```csharp
+public static implicit operator ScreenScreenshotOptions?(ScreenshotOptions? options)
+```
+
+
+A locator's options are a screen's without a region.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `options` | [ScreenshotOptions](/api/E2E/ScreenshotOptions/) |  |
+
+**Returns:** [ScreenScreenshotOptions](./)

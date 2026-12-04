@@ -1,6 +1,6 @@
 ---
 title: "SemanticNode"
-description: "Upstream's SemanticNode (engine/contract.ts): one node of an engine's tree, in an observation and in what Locate answers. Named SemanticNode in the port (.NET-..."
+description: "Upstream's SemanticNode (engine/contract.ts): one node of an engine's tree, in an observation and in what Locate answers."
 editUrl: false
 prev: false
 next: false

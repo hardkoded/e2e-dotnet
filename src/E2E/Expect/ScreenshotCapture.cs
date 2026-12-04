@@ -16,10 +16,10 @@ internal static partial class ScreenshotAssertion
     // --- capturing ---
 
     /// <summary>
-    /// Captures for one call: the engine's viewport at one image pixel per viewport pixel, so a screenshot is the
-    /// same size on every device density, cut to the subject's box when there is one, the masks painted over. The
-    /// subject is scrolled into view once, the first time it is found; a subject that is not there yet is a capture
-    /// still missing, so the call's poll keeps waiting and fails as an assertion. A capture the deadline cut short throws,
+    /// Captures for one call: the engine's viewport, or the whole page, at one image pixel per CSS pixel, so a
+    /// screenshot is the same size on every device density, cut to the subject's box or the clip when there is one,
+    /// the masks painted over. A locator's match is scrolled into view once, the first time it is found; a match
+    /// that is not there yet is a capture still missing, so the call's poll keeps waiting and fails as an assertion. A capture the deadline cut short throws,
     /// and the poll judges it as it judges any read it cut off.
     /// </summary>
     private sealed class Capturer(
@@ -80,53 +80,29 @@ internal static partial class ScreenshotAssertion
 
         public async Task<Capture> CaptureAsync(CancellationToken cancellationToken)
         {
-            var shown = Subject(subject);
-            BoundingBox? box = null;
-            if (subject is not null)
+            var cut = subject is not null
+                ? await MatchCutAsync(subject, cancellationToken).ConfigureAwait(false)
+                : RegionCut(call.Region!);
+            if (cut.Missing is not null)
             {
-                var (node, _, _) = await screen
-                    .Engine.TryReadAsync(subject.Query, cancellationToken, reads)
-                    .ConfigureAwait(false);
-                if (node is not null && !_scrolled)
-                {
-                    try
-                    {
-                        await screen
-                            .Engine.PerformUntilAsync(
-                                subject.Query,
-                                new LocatorAction.ScrollIntoView(),
-                                reads.Deadline,
-                                cancellationToken,
-                                anyState: true
-                            )
-                            .ConfigureAwait(false);
-                    }
-                    catch (TestException ex) when (ex.Code == "LOCATOR_NOT_FOUND")
-                    {
-                        // The node left before the scroll; the read below finds out.
-                        _scrolled = true;
-                    }
-
-                    _scrolled = true;
-                    (node, _, _) = await screen
-                        .Engine.TryReadAsync(subject.Query, cancellationToken, reads)
-                        .ConfigureAwait(false);
-                }
-
-                if (node is null)
-                {
-                    return new Capture(null, "no node matches " + shown);
-                }
-
-                if (node.States?.Hidden is true || node.Rect is null)
-                {
-                    return new Capture(null, shown + " is not visible");
-                }
-
-                box = node.Rect;
+                return new Capture(null, cut.Missing);
             }
 
-            var observation = await ReadAsync(store.Observe, cancellationToken).ConfigureAwait(false);
+            var observation = await ReadAsync(
+                    (budget, token) =>
+                        store.Observe(
+                            new ObserveOptions
+                            {
+                                Pixels = true,
+                                Comparable = true,
+                                FullPage = cut.FullPage,
+                            },
+                            budget,
+                            token
+                        ),
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
 
             // Upstream's `pixelsWithheld` check: the session kept no image because it could not prove every secure field on screen masked.
             if (observation.PixelsWithheld is not null)
@@ -151,11 +127,14 @@ internal static partial class ScreenshotAssertion
                 Math.Max(1, (int)Math.Round(raw.Height / scale))
             );
 
+            // How far the page is scrolled on a full page: where the viewport, and every node rect, sits in the image.
+            var scroll = shot.Scroll ?? new Point(0, 0);
+
             // The engine covers secure fields in the pixels; painting the observed ones as well covers a field the engine's selector missed.
             var secure = LocatorResolver
                 .Walk(observation.Roots)
                 .Where(node => node.States?.Secure == true && node.States?.Hidden != true && node.Rect is not null)
-                .Select(node => node.Rect!);
+                .Select(node => Shift(node.Rect!, scroll));
             image = ImageOps.FillBoxes(image, secure, (0, 0, 0));
             if (call.Masks.Count > 0)
             {
@@ -169,21 +148,113 @@ internal static partial class ScreenshotAssertion
                                 .ConfigureAwait(false)
                         )
                             .Where(node => node.States?.Hidden is not true && node.Rect is not null)
-                            .Select(node => node.Rect!)
+                            .Select(node => Shift(node.Rect!, scroll))
                     );
                 }
 
                 image = ImageOps.FillBoxes(image, masks, call.MaskColor);
             }
 
-            if (box is null)
+            if (cut.Keep is not { } keep)
             {
                 return new Capture(image, null);
             }
 
-            return ImageOps.ClipBox(image.Width, image.Height, box) is { } clipped
+            return ImageOps.ClipBox(image.Width, image.Height, keep.Box) is { } clipped
                 ? new Capture(ImageOps.CropImage(image, clipped), null)
-                : new Capture(null, shown + " is outside the viewport");
+                : keep.Outside(image);
+        }
+
+        private static BoundingBox Shift(BoundingBox rect, Point scroll) =>
+            rect with
+            {
+                X = rect.X + scroll.X,
+                Y = rect.Y + scroll.Y,
+            };
+
+        /// <summary>
+        /// The cut of a region of the screen. A clip with nothing of the viewport inside it fails at once, since the viewport does not grow while
+        /// the call waits; one past the end of a page is missing, since the page may still. Upstream's <c>regionCut</c>.
+        /// </summary>
+        private Cut RegionCut(ScreenshotRegion region)
+        {
+            var (fullPage, clip) = region;
+            if (clip is not { } box)
+            {
+                return new Cut(fullPage, null, null);
+            }
+
+            return new Cut(
+                fullPage,
+                new Keep(box, image =>
+                    fullPage
+                        ? new Capture(
+                            null,
+                            $"clip {ScreenshotRegions.DescribeClip(box)} is outside the {image.Width}x{image.Height} page"
+                        )
+                        : throw ScreenshotRegions.ClipOutsideViewport(api, box, image.Width, image.Height)
+                ),
+                null
+            );
+        }
+
+        /// <summary>The cut of a locator's one match, scrolled into view the first time it is found; missing while it is not there or not visible. Upstream's <c>matchCut</c>.</summary>
+        private async Task<Cut> MatchCutAsync(Locator match, CancellationToken cancellationToken)
+        {
+            var shown = Subject(match);
+            var (node, _, _) = await screen
+                .Engine.TryReadAsync(match.Query, cancellationToken, reads)
+                .ConfigureAwait(false);
+            if (node is not null && !_scrolled)
+            {
+                try
+                {
+                    await screen
+                        .Engine.PerformUntilAsync(
+                            match.Query,
+                            new LocatorAction.ScrollIntoView(),
+                            reads.Deadline,
+                            cancellationToken,
+                            anyState: true
+                        )
+                        .ConfigureAwait(false);
+                }
+                catch (TestException ex) when (ex.Code == "LOCATOR_NOT_FOUND")
+                {
+                    // The node left before the scroll; the read below finds out.
+                    _scrolled = true;
+                }
+
+                _scrolled = true;
+                (node, _, _) = await screen
+                    .Engine.TryReadAsync(match.Query, cancellationToken, reads)
+                    .ConfigureAwait(false);
+            }
+
+            if (node is null)
+            {
+                return Cut.Absent("no node matches " + shown);
+            }
+
+            if (node.States?.Hidden is true || node.Rect is null)
+            {
+                return Cut.Absent(shown + " is not visible");
+            }
+
+            return new Cut(
+                false,
+                new Keep(node.Rect, _ => new Capture(null, shown + " is outside the viewport")),
+                null
+            );
         }
     }
+
+    /// <summary>What one capture keeps: the viewport or the whole page, cut to a box when there is one; or why there is nothing to capture yet.</summary>
+    private sealed record Cut(bool FullPage, Keep? Keep, string? Missing)
+    {
+        public static Cut Absent(string reason) => new(false, null, reason);
+    }
+
+    /// <summary>A box to cut, in the image's CSS pixels, and what a box with nothing in the image comes to.</summary>
+    private sealed record Keep(BoundingBox Box, Func<RgbaImage, Capture> Outside);
 }

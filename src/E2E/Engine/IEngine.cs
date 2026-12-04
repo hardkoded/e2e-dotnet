@@ -320,6 +320,16 @@ public interface IEngine
     bool FileApps => false;
 
     /// <summary>
+    /// The engine captures the whole scrollable page: <see cref="IEngineSession.ScreenshotArtifactAsync(string?, EngineScreenshotOptions, OperationContext, CancellationToken)"/>
+    /// honors <see cref="EngineScreenshotOptions"/>, and <see cref="IEngineSession.ObserveAsync(ObserveOptions?, TimeSpan, OperationContext, CancellationToken)"/> honors
+    /// <see cref="ObserveOptions.FullPage"/> beside <see cref="ObserveOptions.Pixels"/>, for <c>App.ScreenshotAsync(new AppScreenshotOptions { FullPage = true })</c> and
+    /// <c>ToHaveScreenshotAsync(new ScreenScreenshotOptions { FullPage = true })</c>. Requires <see cref="EngineCapabilities.Screenshot"/>. A full-page
+    /// capture masks every secure field on the page, not only those in the viewport. Without it the harness fails a full-page capture with
+    /// <c>UNSUPPORTED_CAPABILITY</c> before it reaches the engine. Upstream's <c>Engine.fullPageScreenshots</c>.
+    /// </summary>
+    bool FullPageScreenshots => false;
+
+    /// <summary>
     /// Every secret the engine's options hold (a <c>Secrets.Get</c> handle that went into an option such as <c>WebBasicAuth.Password</c>), so the
     /// config can check each against <c>secrets</c>. Upstream's <c>EngineHandle.secrets</c>. The default holds none, so an engine without a secret option keeps compiling.
     /// </summary>
@@ -725,6 +735,20 @@ public interface IEngineSession : IAsyncDisposable
     ) => ScreenshotArtifactAsync(label, context with { Timeout = timeout }, cancellationToken);
 
     /// <summary>
+    /// <see cref="ScreenshotArtifactAsync(string?, OperationContext, CancellationToken)"/> of the whole page, cut to the clip when there is one:
+    /// upstream's <c>artifacts.screenshot</c> with <c>options</c>. Only an engine that declares <see cref="IEngine.FullPageScreenshots"/> receives it.
+    /// </summary>
+    Task<string> ScreenshotArtifactAsync(
+        string? label,
+        EngineScreenshotOptions options,
+        OperationContext context,
+        CancellationToken cancellationToken
+    ) =>
+        Task.FromException<string>(
+            new EngineException("UNSUPPORTED_CAPABILITY", "full-page screenshots are not supported by this engine.")
+        );
+
+    /// <summary>
     /// Starts recording the surface, once its page can be recorded. Engines that declare
     /// <see cref="EngineCapabilities.Video"/> implement it. An attempt may start and stop more than once, never overlapping: the
     /// runner calls it for the attempt's video and for each <c>app.StartRecordingAsync()</c>, and moves the files a stop returns
@@ -803,7 +827,21 @@ public interface IEngineSession : IAsyncDisposable
 /// <param name="Png">The image, with every secure field covered.</param>
 /// <param name="Scale">Image pixels per viewport (CSS) pixel.</param>
 /// <param name="MaskedRegionCount">How many regions the engine covered, so a caller can prove the image is at least as redacted as the tree. Null when the engine cannot say.</param>
-public sealed record EngineScreenshot(byte[] Png, double Scale, int? MaskedRegionCount = null);
+/// <param name="Scroll">
+/// How far the page is scrolled, in CSS pixels, on a capture of the whole page (<see cref="ObserveOptions.FullPage"/>): where the viewport's
+/// top-left corner, and so every node rect, sits in the image. Null means the image starts at the viewport's corner.
+/// </param>
+public sealed record EngineScreenshot(byte[] Png, double Scale, int? MaskedRegionCount = null, Point? Scroll = null);
+
+/// <summary>
+/// What <c>ScreenshotArtifactAsync</c> captures when it is not the viewport. Upstream's <c>EngineScreenshotOptions</c>: <c>fullPage</c> is always
+/// true there, so an instance of this type is a full-page capture.
+/// </summary>
+/// <param name="Clip">
+/// The part of the page to keep, in CSS pixels from the page's top-left corner: finite, with a width and height above 0, as the harness checked.
+/// Keep the part of it on the page; throw <c>INVALID_ARGUMENT</c> when none of it is. Null keeps the whole page.
+/// </param>
+public sealed record EngineScreenshotOptions(BoundingBox? Clip = null);
 
 /// <summary>
 /// The facts handed to an engine's prepare (<see cref="IPreparableEngine.PrepareAsync"/>), once per run and target in the runner

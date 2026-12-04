@@ -30,13 +30,13 @@ Observation pixels on the wire: `Data` is base64. Upstream's `WirePixels`.
 ## Constructors
 
 <a id="E2E_Engine_Protocol_WirePixels__ctor_"></a>
-<a id="E2E_Engine_Protocol_WirePixels__ctor_System_String_System_String_System_Int32_System_Int32_System_Double_"></a>
+<a id="E2E_Engine_Protocol_WirePixels__ctor_System_String_System_String_System_Int32_System_Int32_System_Double_System_Nullable_E2E_Engine_Point__"></a>
 
-### WirePixels(string, string, int, int, double)
+### WirePixels(string, string, int, int, double, Point?)
 
 
 ```csharp
-public WirePixels(string Data, string MediaType, int Width, int Height, double Scale)
+public WirePixels(string Data, string MediaType, int Width, int Height, double Scale, Point? Scroll = null)
 ```
 
 
@@ -51,6 +51,7 @@ Observation pixels on the wire: `Data` is base64. Upstream's `WirePixels`.
 | `Width` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
 | `Height` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
 | `Scale` | [double](https://learn.microsoft.com/dotnet/api/system.double) |  |
+| `Scroll` | `Point?` |  |
 
 ## Properties
 
@@ -105,6 +106,19 @@ public double Scale { get; init; }
 
 
 **Value:** [double](https://learn.microsoft.com/dotnet/api/system.double)
+
+<a id="E2E_Engine_Protocol_WirePixels_Scroll_"></a>
+<a id="E2E_Engine_Protocol_WirePixels_Scroll"></a>
+
+### Scroll
+
+
+```csharp
+public Point? Scroll { get; init; }
+```
+
+
+**Value:** `Point?`
 
 <a id="E2E_Engine_Protocol_WirePixels_Width_"></a>
 <a id="E2E_Engine_Protocol_WirePixels_Width"></a>

@@ -51,6 +51,7 @@ internal static class WebObserve
         IPage page,
         OperationBudget budget,
         ViewportSize viewport,
+        bool fullPage = false,
         Func<IPage, PageScreenshotOptions, Task<byte[]>>? capture = null
     )
     {
@@ -58,6 +59,7 @@ internal static class WebObserve
 
         // A frame that detaches mid-sweep contributes nothing to the count, which can only push the observation toward withholding the image.
         var counts = await budget.WithinAsync(Task.WhenAll(masks.Select(CountAsync))).ConfigureAwait(false);
+        Point? scroll = fullPage ? await budget.WithinAsync(PageScrollAsync(page)).ConfigureAwait(false) : null;
 
         // The adopted stylesheet hides the caret where Playwright's own option would write an inline style a hydrating framework flags.
         var options = new PageScreenshotOptions
@@ -66,6 +68,7 @@ internal static class WebObserve
             Scale = ScreenshotScale.Css,
             Animations = ScreenshotAnimations.Disabled,
             Caret = Microsoft.Playwright.ScreenshotCaret.Initial,
+            FullPage = fullPage,
             Timeout = Math.Max(1, Math.Min(budget.PlaywrightTimeout, PixelCaptureTimeoutMs)),
         };
         if (masks.Count > 0)
@@ -82,17 +85,23 @@ internal static class WebObserve
 
         // The bytes are the authority on their own size. `Scale = css` is asked for precisely so one image pixel is one CSS pixel, but the
         // ratio is measured rather than assumed: if a capture ever comes back at device scale, reporting the viewport instead would displace
-        // every coordinate the model reads off it.
+        // every coordinate the model reads off it. A whole page has no width measured at the same moment as the capture (Playwright stops
+        // animations first), so there the asked-for scale stands.
         var width = E2E.Pixels.ReadPngSize(png)?.Width ?? viewport.Width;
         return new PixelCapture(
             new EngineScreenshot(
                 png,
-                viewport.Width > 0 ? (double)width / viewport.Width : 1,
-                counts.Sum(count => count ?? 0)
+                scroll is not null || viewport.Width <= 0 ? 1 : (double)width / viewport.Width,
+                counts.Sum(count => count ?? 0),
+                scroll
             ),
             masks.Count > 0 && counts.All(count => count is not null)
         );
     }
+
+    /// <summary>How far the page is scrolled, in CSS pixels. Upstream's <c>pageScroll</c>.</summary>
+    private static async Task<Point> PageScrollAsync(IPage page) =>
+        await page.EvaluateAsync<Point>("() => ({ x: window.scrollX, y: window.scrollY })").ConfigureAwait(false);
 
     // The regions one mask covers, or null when its frame could not say (upstream's Promise.allSettled).
     private static async Task<int?> CountAsync(ILocator mask)

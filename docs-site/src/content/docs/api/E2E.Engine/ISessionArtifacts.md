@@ -58,17 +58,18 @@ Stops video recording and returns the segments written, in order; null without t
 ## Methods
 
 <a id="E2E_Engine_ISessionArtifacts_ScreenshotAsync_"></a>
-<a id="E2E_Engine_ISessionArtifacts_ScreenshotAsync_System_String_E2E_Engine_OperationContext_"></a>
+<a id="E2E_Engine_ISessionArtifacts_ScreenshotAsync_System_String_E2E_Engine_OperationContext_E2E_Engine_EngineScreenshotOptions_"></a>
 
-### ScreenshotAsync(string?, OperationContext)
+### ScreenshotAsync(string?, OperationContext, EngineScreenshotOptions?)
 
 
 ```csharp
-Task<string> ScreenshotAsync(string? label, OperationContext operation)
+Task<string> ScreenshotAsync(string? label, OperationContext operation, EngineScreenshotOptions? options = null)
 ```
 
 
-Captures a redacted screenshot and returns an artifact-relative path.
+Captures a redacted screenshot and returns an artifact-relative path; `options` fails with `UNSUPPORTED_CAPABILITY`
+on an engine that does not declare [FullPageScreenshots](/api/E2E.Engine/EngineSpec/#E2E_Engine_EngineSpec_FullPageScreenshots).
 
 **Parameters**
 
@@ -76,5 +77,6 @@ Captures a redacted screenshot and returns an artifact-relative path.
 | --- | --- | --- |
 | `label` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 | `operation` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+| `options` | [EngineScreenshotOptions](/api/E2E.Engine/EngineScreenshotOptions/) |  |
 
 **Returns:** [Task&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)

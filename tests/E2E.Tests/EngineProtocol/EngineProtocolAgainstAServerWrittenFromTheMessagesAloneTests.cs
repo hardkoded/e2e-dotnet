@@ -377,13 +377,100 @@ public sealed class EngineProtocolAgainstAServerWrittenFromTheMessagesAloneTests
                 )
             );
 
-            var relative = await remote.Artifacts!.Screenshot!("after login", Operation());
+            var relative = await remote.Artifacts!.Screenshot!("after login", Operation(), null);
 
             Assert.Equal(Path.Combine("screenshots", "001-after_login.png"), relative);
             Assert.Equal("png bytes", await File.ReadAllTextAsync(Path.Combine(artifactsDir, relative)));
             Assert.Equal([new Dictionary<string, string> { ["written"] = "by hand" }], facts.ToArray());
             await remote.Dispose!(DisposeContext());
             Assert.Equal(["lifecycle/startAttempt", "shutdown", "transport closed"], transport.Received.ToArray());
+        }
+        finally
+        {
+            Directory.Delete(artifactsDir, true);
+        }
+    }
+
+    [Fact]
+    public async Task Sends_a_full_page_and_its_clip_to_a_server_that_declares_fullPageScreenshots_and_reads_how_far_full_page_pixels_are_scrolled()
+    {
+        string[] methods = ["engine/observe", "artifacts/screenshot", "lifecycle/startAttempt"];
+        var asked = new ConcurrentQueue<JsonNode?>();
+        var png = Convert.ToBase64String(Encoding.UTF8.GetBytes("png bytes"));
+        var transport = new HandWritten(
+            methods,
+            new Dictionary<string, Func<JsonNode?, Task<JsonNode?>>>
+            {
+                ["initialize"] = _ =>
+                    Task.FromResult<JsonNode?>(
+                        new JsonObject
+                        {
+                            ["protocolVersion"] = 1,
+                            ["manifest"] = new JsonObject
+                            {
+                                ["name"] = "hand",
+                                ["version"] = "1",
+                                ["spiVersion"] = 1,
+                                ["platform"] = "hand",
+                                ["methods"] = new JsonArray([.. methods.Select(method => (JsonNode)method)]),
+                                ["fullPageScreenshots"] = true,
+                            },
+                        }
+                    ),
+                ["artifacts/screenshot"] = parameters =>
+                {
+                    asked.Enqueue(parameters!["options"]?.DeepClone());
+                    return Task.FromResult<JsonNode?>(new JsonObject { ["data"] = png, ["mediaType"] = "image/png" });
+                },
+                ["engine/observe"] = parameters =>
+                {
+                    asked.Enqueue(parameters!["options"]?.DeepClone());
+                    var observed = HandWritten.Observed();
+                    observed["pixels"] = new JsonObject
+                    {
+                        ["data"] = png,
+                        ["mediaType"] = "image/png",
+                        ["width"] = 1,
+                        ["height"] = 3,
+                        ["scale"] = 1,
+                        ["scroll"] = new JsonObject { ["x"] = 0, ["y"] = 2 },
+                    };
+                    return Task.FromResult<JsonNode?>(observed);
+                },
+            }
+        );
+        var remote = ProtocolClient.ConnectEngine(
+            new ConnectEngineOptions
+            {
+                Manifest = new E2E.Engine.Protocol.EngineManifest("hand", "1", 1, methods)
+                {
+                    Platform = "hand",
+                    FullPageScreenshots = true,
+                },
+                Transport = transport,
+            }
+        );
+        Assert.True(remote.FullPageScreenshots);
+        var artifactsDir = Scratch();
+        try
+        {
+            await remote.Init!(InitInfo());
+            await remote.StartAttempt!(Attempt(artifactsDir: artifactsDir));
+            var clip = new BoundingBox(0, 400, 10, 10);
+            await remote.Artifacts!.Screenshot!("page", Operation(), new EngineScreenshotOptions(clip));
+            var snapshot = await remote.Observe!(Operation(), new ObserveOptions { Pixels = true, FullPage = true });
+
+            var received = asked.ToArray();
+            Assert.Equal(2, received.Length);
+            Assert.True(received[0]!["fullPage"]!.GetValue<bool>());
+            Assert.Equal(
+                [0d, 400d, 10d, 10d],
+                new[] { "x", "y", "width", "height" }.Select(key => received[0]!["clip"]![key]!.GetValue<double>())
+            );
+            Assert.True(received[1]!["pixels"]!.GetValue<bool>());
+            Assert.True(received[1]!["fullPage"]!.GetValue<bool>());
+            Assert.Equal(new Point(0, 2), snapshot.Pixels?.Scroll);
+            await remote.Dispose!(DisposeContext());
         }
         finally
         {
@@ -407,7 +494,7 @@ public sealed class EngineProtocolAgainstAServerWrittenFromTheMessagesAloneTests
 
             Assert.Equal(
                 Path.Combine("screenshots", "001-screenshot.png"),
-                await remote.Artifacts!.Screenshot!(null, Operation())
+                await remote.Artifacts!.Screenshot!(null, Operation(), null)
             );
             await remote.Dispose!(DisposeContext());
         }
@@ -443,7 +530,7 @@ public sealed class EngineProtocolAgainstAServerWrittenFromTheMessagesAloneTests
         {
             await remote.Init!(InitInfo());
             await remote.StartAttempt!(Attempt("attempt-1", first));
-            var late = FailureOf(remote.Artifacts!.Screenshot!("late", Operation()));
+            var late = FailureOf(remote.Artifacts!.Screenshot!("late", Operation(), null));
             await WaitForAsync(() => asked);
             await remote.EndAttempt!(Cleanup);
             await remote.StartAttempt!(Attempt("attempt-2", second));
@@ -494,7 +581,7 @@ public sealed class EngineProtocolAgainstAServerWrittenFromTheMessagesAloneTests
         {
             await remote.Init!(InitInfo());
             await remote.StartAttempt!(Attempt(artifactsDir: artifactsDir));
-            var late = FailureOf(remote.Artifacts!.Screenshot!("late", Operation()));
+            var late = FailureOf(remote.Artifacts!.Screenshot!("late", Operation(), null));
             await WaitForAsync(() => asked);
             var endingAttempt = remote.EndAttempt!(Cleanup);
             await WaitForAsync(() => ending);
@@ -523,7 +610,7 @@ public sealed class EngineProtocolAgainstAServerWrittenFromTheMessagesAloneTests
                 {
                     Artifacts = new EngineArtifactsSpec
                     {
-                        Screenshot = (_, _) => Task.FromResult("../../elsewhere.png"),
+                        Screenshot = (_, _, _) => Task.FromResult("../../elsewhere.png"),
                     },
                     StartAttempt = _ => Task.CompletedTask,
                 }
@@ -532,7 +619,9 @@ public sealed class EngineProtocolAgainstAServerWrittenFromTheMessagesAloneTests
         await remote.Init!(InitInfo());
         await remote.StartAttempt!(Attempt(artifactsDir: Path.GetTempPath()));
 
-        var refused = await Assert.ThrowsAsync<EngineException>(() => remote.Artifacts!.Screenshot!(null, Operation()));
+        var refused = await Assert.ThrowsAsync<EngineException>(() =>
+            remote.Artifacts!.Screenshot!(null, Operation(), null)
+        );
 
         Assert.Equal("ENGINE_FAILURE", refused.Code);
         await remote.Dispose!(DisposeContext());

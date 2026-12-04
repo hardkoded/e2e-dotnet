@@ -40,6 +40,9 @@ public sealed record EngineManifest(string Name, string Version, int SpiVersion,
     /// <summary>See <see cref="EngineHandle.FileApps"/>.</summary>
     public bool? FileApps { get; init; }
 
+    /// <summary>See <see cref="EngineHandle.FullPageScreenshots"/>.</summary>
+    public bool? FullPageScreenshots { get; init; }
+
     /// <summary>See <see cref="EngineHandle.Isolation"/>; left out for <c>attempt</c>.</summary>
     public string? Isolation { get; init; }
 }
@@ -93,6 +96,7 @@ public static class ProtocolManifest
             GrantsAllPermissions = engine.GrantsAllPermissions == true ? true : null,
             LaunchArgumentValues = engine.LaunchArgumentValues == true ? true : null,
             FileApps = engine.FileApps == true ? true : null,
+            FullPageScreenshots = engine.FullPageScreenshots == true ? true : null,
             Isolation = engine.Isolation == EngineIsolation.Worker ? EngineIsolation.Worker : null,
         };
     }
@@ -177,6 +181,7 @@ public static class ProtocolManifest
             ["grantsAllPermissions"] = manifest.GrantsAllPermissions == true,
             ["launchArgumentValues"] = manifest.LaunchArgumentValues == true,
             ["fileApps"] = manifest.FileApps == true,
+            ["fullPageScreenshots"] = manifest.FullPageScreenshots == true,
             ["isolation"] =
                 manifest.Isolation == EngineIsolation.Worker ? EngineIsolation.Worker : EngineIsolation.Attempt,
         };

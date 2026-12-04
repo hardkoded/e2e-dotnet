@@ -30,19 +30,35 @@ internal static partial class ScreenshotAssertion
         ImageTolerance Tolerance,
         IReadOnlyList<Locator> Masks,
         (byte R, byte G, byte B) MaskColor,
-        TimeSpan? Timeout
+        TimeSpan? Timeout,
+        ScreenshotRegion? Region
     );
 
     // --- arguments ---
 
-    /// <summary>Checks a call's arguments and names its screenshot; <c>INVALID_ARGUMENT</c> before the screen is read.</summary>
+    /// <summary>
+    /// Checks a call's arguments and names its screenshot; <c>INVALID_ARGUMENT</c> before the screen is read. <paramref name="subject"/> is the
+    /// locator of a locator's call, which compares the match's box and so takes no <c>FullPage</c> or <c>Clip</c>.
+    /// </summary>
     private static ScreenshotCall ParseScreenshotCall(
         string api,
         ScreenshotContext store,
+        Locator? subject,
         string? name,
-        ScreenshotOptions? options
+        ScreenScreenshotOptions? options
     )
     {
+        if (subject is not null && (options?.FullPage is not null || options?.Clip is not null))
+        {
+            throw new TestException(
+                "INVALID_ARGUMENT",
+                api
+                    + " on a locator compares the match's box and takes no "
+                    + (options.FullPage is null ? "clip" : "fullPage")
+                    + "; call it on screen for the whole page or a part of it"
+            );
+        }
+
         if (options?.MaxDiffPixels is < 0)
         {
             throw new TestException(
@@ -68,7 +84,14 @@ internal static partial class ScreenshotAssertion
         var color = options?.MaskColor is { } written
             ? ParseColor(api, written)
             : (R: (byte)255, G: (byte)0, B: (byte)255);
-        return new ScreenshotCall(stem, tolerance, masks, color, options?.Timeout);
+        return new ScreenshotCall(
+            stem,
+            tolerance,
+            masks,
+            color,
+            options?.Timeout,
+            subject is null ? ScreenshotRegions.ParseScreenshotRegion(api, options?.FullPage, options?.Clip) : null
+        );
     }
 
     private static double? Fraction(string api, string option, double? value)

@@ -460,7 +460,13 @@ public sealed class E2ESession : IAsyncDisposable
                     .ConfigureAwait(false),
                 AttemptReport.RunId,
                 attemptId,
-                options.Engine.Name
+                options.Engine.Name,
+                options.Engine.FullPageScreenshots
+                    ? null
+                    : EngineSession.FullPageRefusal(
+                        string.IsNullOrWhiteSpace(options.TargetName) ? options.Engine.Platform : options.TargetName,
+                        options.Engine.Name
+                    )
             );
         }
         catch (Exception ex)
@@ -843,13 +849,8 @@ public sealed class E2ESession : IAsyncDisposable
                 Ci = options.Ci ?? E2EConfig.IsCi(),
                 ScrollsIntoView = (options.Engine.Capabilities & EngineCapabilities.Scroll) != 0,
                 DirectoryOf = options.SnapshotDirectoryOf ?? (static file => file is null ? null : file + "-snapshots"),
-                Observe = (budget, token) =>
-                    engine.ObserveAsync(
-                        new ObserveOptions { Pixels = true, Comparable = true },
-                        budget,
-                        OperationContext.Test,
-                        token
-                    ),
+                Observe = (observeOptions, budget, token) =>
+                    engine.ObserveAsync(observeOptions, budget, OperationContext.Test, token),
             };
             var context = new TestContext
             {

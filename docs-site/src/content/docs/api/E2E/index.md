@@ -32,6 +32,7 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [AnthropicModelOptions](/api/E2E/AnthropicModelOptions/) |  |
 | [App](/api/E2E/App/) | Opens and resets the app under test. A relative URL is resolved against BaseUrl; no URL opens the base URL. |
 | [AppConfig](/api/E2E/AppConfig/) |  |
+| [AppScreenshotOptions](/api/E2E/AppScreenshotOptions/) | The part of the screen App.ScreenshotAsync takes. Upstream's AppScreenshotOptions. |
 | [AssertOptions](/api/E2E/AssertOptions/) | agent.assert: one judgment and one repair round within Timeout, or opt-in bounded viewport exploration (Explore). |
 | [AsymmetricMatcher](/api/E2E/AsymmetricMatcher/) | A stand-in for a value inside ToEqual, ToMatchObject, ToContain, and ToHaveProperty: Any(Type) in place of a number, ObjectContaining(object) in place of a record. The structural matchers ask it whether a value matches instead of comparing. |
 | [AwsCredentials](/api/E2E/AwsCredentials/) | AWS access key credentials for Signature Version 4. |
@@ -173,6 +174,8 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [Screen](/api/E2E/Screen/) | Semantic queries against the current screen. An action or a single-node assertion fails when the query matches more than one node. Narrow it with Filter(TextMatch), First(), Last(), or Nth(int). |
 | [ScreenExpect](/api/E2E/ScreenExpect/) | Matchers on the whole screen: ToHaveScreenshotAsync. |
 | [ScreenPoint](/api/E2E/ScreenPoint/) | Upstream's ScreenPoint: a viewport point in pixels, percentages, or both, new ScreenPoint("50%", 120). A Point converts to one. |
+| [ScreenScreenshotOptions](/api/E2E/ScreenScreenshotOptions/) | Options of Expect.That(screen).ToHaveScreenshotAsync: those of a locator's (ScreenshotOptions, which converts to this type), and the part of the screen App.ScreenshotAsync takes. Upstream's ScreenScreenshotOptions. |
+| [ScreenshotClip](/api/E2E/ScreenshotClip/) | A rectangle of a screenshot to keep, in CSS pixels from its top-left corner. Upstream's ScreenshotClip. |
 | [ScreenshotOptions](/api/E2E/ScreenshotOptions/) | Options of ToHaveScreenshotAsync. |
 | [ScriptedModel](/api/E2E/ScriptedModel/) | Returns whatever the callback decides for each request. Records every request. A callback that serves both the act loop and the judge may answer a judgment (a request with a Schema) with Done: passed reads as holds, a failed without the code ASSERTION_INCONCLUSIVE as fails, and a blocked or inconclusive one as inconclusive. Judgment answers it directly. A tool call that names its node by role and name (or testId) reaches the agent as a target id, the one the screens in the request list for it. |
 | [ScrollUntilVisibleOptions](/api/E2E/ScrollUntilVisibleOptions/) | Options for Screen.ScrollUntilVisibleAsync and Locator.ScrollUntilVisibleAsync. |

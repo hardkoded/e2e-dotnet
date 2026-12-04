@@ -36,11 +36,13 @@ Upstream's `artifacts` hooks of an engine: the screenshot, and video started and
 
 
 ```csharp
-public Func<string?, OperationContext, Task<string>>? Screenshot { get; init; }
+public Func<string?, OperationContext, EngineScreenshotOptions?, Task<string>>? Screenshot { get; init; }
 ```
 
 
-**Value:** [Func&lt;string, OperationContext, Task&lt;string&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+Captures a redacted screenshot. Only an engine that declares [FullPageScreenshots](/api/E2E.Engine/EngineSpec/#E2E_Engine_EngineSpec_FullPageScreenshots) receives the options.
+
+**Value:** [Func&lt;string, OperationContext, EngineScreenshotOptions, Task&lt;string&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-4)
 
 <a id="E2E_Engine_EngineArtifactsSpec_StartVideo_"></a>
 <a id="E2E_Engine_EngineArtifactsSpec_StartVideo"></a>

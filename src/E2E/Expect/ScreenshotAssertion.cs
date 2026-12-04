@@ -54,7 +54,7 @@ internal static partial class ScreenshotAssertion
         bool negated,
         string? message,
         string? name,
-        ScreenshotOptions? options,
+        ScreenScreenshotOptions? options,
         string? callerFile,
         CancellationToken cancellationToken
     ) =>
@@ -82,7 +82,7 @@ internal static partial class ScreenshotAssertion
         bool negated,
         string? message,
         string? name,
-        ScreenshotOptions? options,
+        ScreenScreenshotOptions? options,
         string? callerFile,
         CancellationToken cancellationToken
     )
@@ -93,7 +93,7 @@ internal static partial class ScreenshotAssertion
                 "UNSUPPORTED_CAPABILITY",
                 api + " keeps screenshots beside a test file, so it runs only inside a test"
             );
-        var call = ParseScreenshotCall(api, store, name, options);
+        var call = ParseScreenshotCall(api, store, subject, name, options);
         var directory = store.DirectoryOf(callerFile)
             ?? throw new TestException("INVALID_ARGUMENT", api + " could not tell which test file it was called from");
         var file = Path.Combine(directory, call.Stem + store.Suffix + ".png");
