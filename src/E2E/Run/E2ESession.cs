@@ -774,14 +774,16 @@ public sealed class E2ESession : IAsyncDisposable
             var locatorEngine = new LocatorEngine(
                 new LocatorEngineOptions
                 {
-                    Observe = async token => ShowOnScreens(
-                        scope,
-                        await engine.ObserveAsync(OperationContext.Test, token).ConfigureAwait(false)
-                    ),
-                    ObserveWithin = async (timeout, token) => ShowOnScreens(
-                        scope,
-                        await engine.ObserveAsync(timeout, OperationContext.Test, token).ConfigureAwait(false)
-                    ),
+                    Observe = async token =>
+                        ShowOnScreens(
+                            scope,
+                            await engine.ObserveAsync(OperationContext.Test, token).ConfigureAwait(false)
+                        ),
+                    ObserveWithin = async (timeout, token) =>
+                        ShowOnScreens(
+                            scope,
+                            await engine.ObserveAsync(timeout, OperationContext.Test, token).ConfigureAwait(false)
+                        ),
                     Locate = async (expression, timeout, token) =>
                         (
                             await engine
