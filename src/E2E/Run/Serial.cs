@@ -610,9 +610,11 @@ internal static class Serial
                     await host.Realms.LeaveAsync(realm).ConfigureAwait(false);
                 }
 #pragma warning disable CA1031 // The failure that got us here is the one thrown; the rest of the cleanup goes on.
-                catch (Exception)
+                catch (Exception leaveFailure)
 #pragma warning restore CA1031
-                { }
+                {
+                    secondaryErrors.Add(leaveFailure);
+                }
 
                 await CloseAsync(host, launched, attemptId, record, artifacts.Sink, secondaryErrors)
                     .ConfigureAwait(false);
