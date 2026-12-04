@@ -45,7 +45,9 @@ public sealed partial class ElectronProcess
     private readonly List<string> _stderr = [];
     private readonly List<Action> _waitingHandlers = [];
     private readonly Process _child;
-    private readonly TaskCompletionSource<ProcessExit> _exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<ProcessExit> _exited = new(
+        TaskCreationOptions.RunContinuationsAsynchronously
+    );
     private readonly TaskCompletionSource<string> _inspector = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object _gate = new();
     private ProcessExit? _exit;
@@ -257,6 +259,7 @@ public sealed partial class ElectronProcess
         catch (Exception error) when (error is IOException or ObjectDisposedException or InvalidOperationException)
         {
             // The pipe closed under the read: the process is gone.
+            Trace.TraceInformation($"Electron stderr read ended: {error.Message}");
         }
     }
 
@@ -283,9 +286,10 @@ public sealed partial class ElectronProcess
                 {
                     handler();
                 }
-                catch (Exception)
+                catch (Exception handlerError)
                 {
                     // A handler's failure must not stop the stderr read: the app would stall on a full pipe.
+                    Trace.TraceWarning($"A waiting-for-inspector handler failed: {handlerError.Message}");
                 }
             }
         }
@@ -316,6 +320,7 @@ public sealed partial class ElectronProcess
         catch (InvalidOperationException)
         {
             // Never started, or already disposed.
+            code = null;
         }
 
         Finish(new ProcessExit(code, null));
@@ -364,6 +369,7 @@ public sealed partial class ElectronProcess
         catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             // The group is gone already.
+            Trace.TraceInformation($"Electron kill found the process gone: {error.Message}");
         }
     }
 

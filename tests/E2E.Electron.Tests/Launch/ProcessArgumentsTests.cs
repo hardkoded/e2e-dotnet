@@ -35,7 +35,10 @@ public sealed class ProcessArgumentsTests
                 "--force-color-profile=display-p3-d65",
                 "--disable-features=Other",
             ],
-            ElectronProcess.ProcessArguments(["--force-color-profile=display-p3-d65", "--disable-features=Other"], "win32")
+            ElectronProcess.ProcessArguments(
+                ["--force-color-profile=display-p3-d65", "--disable-features=Other"],
+                "win32"
+            )
         );
     }
 
@@ -43,7 +46,9 @@ public sealed class ProcessArgumentsTests
     public void Turns_Chromiums_sandbox_off_on_Linux_once()
     {
         Assert.Contains("--no-sandbox", ElectronProcess.ProcessArguments([], "linux"));
-        Assert.Single(ElectronProcess.ProcessArguments(["--no-sandbox"], "linux"), argument => argument == "--no-sandbox");
+        Assert.Single(ElectronProcess.ProcessArguments(["--no-sandbox"], "linux"), argument =>
+            argument == "--no-sandbox"
+        );
         Assert.DoesNotContain("--no-sandbox", ElectronProcess.ProcessArguments([], "win32"));
     }
 

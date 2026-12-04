@@ -27,7 +27,12 @@ public sealed class ExecutablePathTests : IDisposable
         // Windows starts only a program image, which package.json is not, so it is refused on every platform.
         foreach (var name in new[] { "MyApp.app", "package.json", "missing" })
         {
-            Assert.Matches("not an executable file", Assert.Throws<ConfigurationException>(() => ElectronExecutable.ResolveExecutable(Root, name, NoEnv)).Message);
+            Assert.Matches(
+                "not an executable file",
+                Assert
+                    .Throws<ConfigurationException>(() => ElectronExecutable.ResolveExecutable(Root, name, NoEnv))
+                    .Message
+            );
             var description = ElectronExecutable.DescribeExecutable(Root, name, NoEnv);
             Assert.Equal("fail", description.Status);
             Assert.Contains("not an executable file", description.Message);
@@ -35,7 +40,9 @@ public sealed class ExecutablePathTests : IDisposable
 
         Assert.Contains(
             Path.Combine(Root, "MyApp.app", "Contents", "MacOS", "MyApp"),
-            Assert.Throws<ConfigurationException>(() => ElectronExecutable.ResolveExecutable(Root, "MyApp.app", NoEnv)).Message
+            Assert
+                .Throws<ConfigurationException>(() => ElectronExecutable.ResolveExecutable(Root, "MyApp.app", NoEnv))
+                .Message
         );
         // Checked once in prepare, so a wrong path is one error for the run.
         var failure = await Assert.ThrowsAsync<ConfigurationException>(() =>
@@ -54,12 +61,25 @@ public sealed class ExecutablePathTests : IDisposable
         File.WriteAllText(Path.Combine(install, "MyApp.lnk"), "L\u0000");
         File.WriteAllText(Path.Combine(install, "start.cmd"), "@echo off");
         string Problem(string name) => ElectronExecutable.DescribeExecutable(install, name, NoEnv, "win32").Message;
-        Assert.Equal(Path.Combine(install, "MyApp.exe"), ElectronExecutable.ResolveExecutable(install, "MyApp.exe", NoEnv, "win32"));
+        Assert.Equal(
+            Path.Combine(install, "MyApp.exe"),
+            ElectronExecutable.ResolveExecutable(install, "MyApp.exe", NoEnv, "win32")
+        );
         Assert.Matches(@"not an executable file; it is a shortcut: name the \.exe it points to", Problem("MyApp.lnk"));
         Assert.Matches(@"not an executable file\z", Problem("start.cmd"));
         Assert.Contains($"name the file with its extension, {Path.Combine(install, "MyApp.exe")}", Problem("MyApp"));
-        Assert.Contains("name the app's .exe inside the folder (it holds MyApp.exe, Uninstall MyApp.exe)", Problem("."));
-        Assert.Matches("shortcut", Assert.Throws<ConfigurationException>(() => ElectronExecutable.ResolveExecutable(install, "MyApp.lnk", NoEnv, "win32")).Message);
+        Assert.Contains(
+            "name the app's .exe inside the folder (it holds MyApp.exe, Uninstall MyApp.exe)",
+            Problem(".")
+        );
+        Assert.Matches(
+            "shortcut",
+            Assert
+                .Throws<ConfigurationException>(() =>
+                    ElectronExecutable.ResolveExecutable(install, "MyApp.lnk", NoEnv, "win32")
+                )
+                .Message
+        );
     }
 
     [Fact]
@@ -81,12 +101,18 @@ public sealed class ExecutablePathTests : IDisposable
         var description = ElectronExecutable.DescribeExecutable(install, "MyApp.exe", NoEnv, "win32");
         Assert.Equal("fail", description.Status);
         Assert.Contains($"name the app itself, {app}", description.Message);
-        Assert.Equal(app, ElectronExecutable.ResolveExecutable(install, Path.Combine("app-3.7.1", "MyApp.exe"), NoEnv, "win32"));
+        Assert.Equal(
+            app,
+            ElectronExecutable.ResolveExecutable(install, Path.Combine("app-3.7.1", "MyApp.exe"), NoEnv, "win32")
+        );
         // The hints for a folder and a missing extension skip the launcher too.
         Assert.Contains($"name the app's .exe, {app}", Problem("."));
         Assert.Contains($"name the file with its extension, {app}", Problem("MyApp"));
         // The updater is a program of its own, with no app of its name in the version folders.
-        Assert.Equal(Path.Combine(install, "Update.exe"), ElectronExecutable.ResolveExecutable(install, "Update.exe", NoEnv, "win32"));
+        Assert.Equal(
+            Path.Combine(install, "Update.exe"),
+            ElectronExecutable.ResolveExecutable(install, "Update.exe", NoEnv, "win32")
+        );
         // With an update staged beside the running version, which one the launcher starts is its own rule: both are named.
         Directory.CreateDirectory(Path.Combine(install, "app-3.10.0-beta"));
         File.WriteAllText(Path.Combine(install, "app-3.10.0-beta", "MyApp.exe"), "MZ\u0090");

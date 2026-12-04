@@ -24,7 +24,10 @@ public sealed class TheProjectsElectronPackageTests : IDisposable
         Directory.CreateDirectory(electron);
         Directory.CreateDirectory(@override);
         File.WriteAllText(Path.Combine(project, "package.json"), "{}");
-        File.WriteAllText(Path.Combine(electron, "package.json"), "{\"name\":\"electron\",\"version\":\"45.5.0\",\"main\":\"index.js\"}");
+        File.WriteAllText(
+            Path.Combine(electron, "package.json"),
+            "{\"name\":\"electron\",\"version\":\"45.5.0\",\"main\":\"index.js\"}"
+        );
         File.WriteAllText(Path.Combine(electron, "index.js"), "");
         File.WriteAllText(Path.Combine(@override, "electron"), "");
         // The ambient variable is not read: the lookup takes the environment it is given. Upstream's test cleared nothing either.
@@ -45,7 +48,10 @@ public sealed class TheProjectsElectronPackageTests : IDisposable
         var @override = Path.Combine(Root, name, "custom-dist");
         Directory.CreateDirectory(electron);
         File.WriteAllText(Path.Combine(project, "package.json"), "{}");
-        File.WriteAllText(Path.Combine(electron, "package.json"), "{\"name\":\"electron\",\"version\":\"45.5.0\",\"main\":\"index.js\"}");
+        File.WriteAllText(
+            Path.Combine(electron, "package.json"),
+            "{\"name\":\"electron\",\"version\":\"45.5.0\",\"main\":\"index.js\"}"
+        );
         foreach (var file in files)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(@override, file))!);
@@ -76,7 +82,12 @@ public sealed class TheProjectsElectronPackageTests : IDisposable
         var (project, @override) = OverriddenProject("override-both", "electron", "electron.exe");
         Assert.Equal(
             Path.Combine(@override, "electron"),
-            ElectronExecutable.ResolveExecutable(project, null, ExecutableRoot.Env(("ELECTRON_OVERRIDE_DIST_PATH", @override)), "win32")
+            ElectronExecutable.ResolveExecutable(
+                project,
+                null,
+                ExecutableRoot.Env(("ELECTRON_OVERRIDE_DIST_PATH", @override)),
+                "win32"
+            )
         );
     }
 
@@ -86,7 +97,12 @@ public sealed class TheProjectsElectronPackageTests : IDisposable
         // Upstream's test reuses the project its first test made; a project of its own here, since xunit runs each test alone.
         var (project, _) = OverriddenProject("nowhere");
         var env = ExecutableRoot.Env(("ELECTRON_OVERRIDE_DIST_PATH", Path.Combine(Root, "nowhere")));
-        Assert.Matches("ELECTRON_OVERRIDE_DIST_PATH", Assert.Throws<ConfigurationException>(() => ElectronExecutable.ResolveExecutable(project, null, env)).Message);
+        Assert.Matches(
+            "ELECTRON_OVERRIDE_DIST_PATH",
+            Assert
+                .Throws<ConfigurationException>(() => ElectronExecutable.ResolveExecutable(project, null, env))
+                .Message
+        );
         var failure = await Assert.ThrowsAsync<ConfigurationException>(() =>
             ElectronExecutable.EnsureElectronBinaryAsync(project, null, env, _ => { }, CancellationToken.None)
         );

@@ -182,7 +182,10 @@ public static partial class ElectronExecutable
         {
             var written = RealPath(dist);
             return RealPath(@override) == written
-                || (binary is not null && RealPath(binary).StartsWith(written + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+                || (
+                    binary is not null
+                    && RealPath(binary).StartsWith(written + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                );
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -196,7 +199,9 @@ public static partial class ElectronExecutable
         var full = Path.GetFullPath(path);
         var root = Path.GetPathRoot(full)!;
         var current = root;
-        foreach (var part in full[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        foreach (
+            var part in full[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries)
+        )
         {
             current = Path.Combine(current, part);
             FileSystemInfo info = Directory.Exists(current) ? new DirectoryInfo(current) : new FileInfo(current);
@@ -269,7 +274,11 @@ public static partial class ElectronExecutable
     /// <summary>Node's <c>require.resolve('electron/package.json')</c> from a project: the nearest <c>node_modules/electron</c> up the tree, with its links resolved.</summary>
     private static string? ResolveManifest(string projectRoot)
     {
-        for (var directory = Path.GetFullPath(projectRoot); directory is not null; directory = Path.GetDirectoryName(directory))
+        for (
+            var directory = Path.GetFullPath(projectRoot);
+            directory is not null;
+            directory = Path.GetDirectoryName(directory)
+        )
         {
             var candidate = Path.Combine(directory, "node_modules", "electron", "package.json");
             if (File.Exists(candidate))
@@ -411,7 +420,9 @@ public static partial class ElectronExecutable
         }
 
         // A Squirrel install's own folder: the app is not the launcher at its top.
-        var installed = programs.Select(name => SquirrelApp(Path.Combine(resolved, name))).FirstOrDefault(app => app is not null);
+        var installed = programs
+            .Select(name => SquirrelApp(Path.Combine(resolved, name)))
+            .FirstOrDefault(app => app is not null);
         if (installed is not null)
         {
             return $"; name the app's .exe, {installed}";
