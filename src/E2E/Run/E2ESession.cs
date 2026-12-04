@@ -2201,6 +2201,12 @@ public sealed class E2ESession : IAsyncDisposable
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
                     // A page that cannot be removed is stale, not a failure of the test.
+                    Console.Error.WriteLine(
+                        "[e2e] could not remove the stale trace page of "
+                            + _scope.TestTitle
+                            + ": "
+                            + _scope.Redactor.Redact(ex.Message)
+                    );
                 }
             }
         }
