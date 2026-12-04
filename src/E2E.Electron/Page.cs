@@ -485,10 +485,11 @@ public sealed class PageTarget : IInputTarget
             await work.ConfigureAwait(false);
         }
 #pragma warning disable CA1031 // Upstream's .catch(() => undefined): the work's own caller sees its failure.
-        catch (Exception)
+        catch (Exception cause)
 #pragma warning restore CA1031
         {
-            // Nothing to do: the caller of the work sees its failure.
+            // Nothing else to do: the caller of the work sees its failure.
+            System.Diagnostics.Debug.WriteLine($"an abandoned page call failed: {cause.Message}");
         }
     }
 

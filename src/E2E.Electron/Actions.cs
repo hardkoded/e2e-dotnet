@@ -989,10 +989,11 @@ internal static class Actions
                     .ConfigureAwait(false);
             }
 #pragma warning disable CA1031 // Upstream's .catch(() => undefined): the window may be gone.
-            catch (Exception)
+            catch (Exception cause)
 #pragma warning restore CA1031
             {
-                // Nothing to restore on a window that is gone.
+                // Nothing to restore: the session may be gone already.
+                System.Diagnostics.Debug.WriteLine($"restoring the file chooser: {cause.Message}");
             }
         }
     }

@@ -375,10 +375,11 @@ internal sealed class DevTools
                     .ConfigureAwait(false);
             }
 #pragma warning disable CA1031 // Upstream's .catch(() => undefined): the call's own result stands.
-            catch (Exception)
+            catch (Exception cause)
 #pragma warning restore CA1031
             {
-                // The session may be gone already.
+                // Nothing to restore: the session may be gone already.
+                System.Diagnostics.Debug.WriteLine($"releasing a DevTools object group: {cause.Message}");
             }
         }
     }
