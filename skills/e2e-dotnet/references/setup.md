@@ -63,6 +63,12 @@ run (`e2e login <provider>`).
   fixed number, the target keeps the default URL and init warns. The JSON
   config cannot read `CI`, so the target runs `dev` in CI too; serve `next
   start` there with a code config (`docs/frameworks/nextjs.mdx`).
+- Vite: with `vite` in `dependencies` or `devDependencies` (and no `next`),
+  init writes the same target for the `dev` script, locally and in CI, on the
+  `vite` command's `--port`, else 5173. It keeps the default URL and warns
+  when `vite.config.*` sets another port, a backend (Laravel, Symfony, Rails,
+  Django) serves the app, or the dev server uses HTTPS. Full reference:
+  `docs/reference/cli.mdx`, "Vite apps".
 
 By hand:
 

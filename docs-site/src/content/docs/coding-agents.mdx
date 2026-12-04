@@ -25,6 +25,8 @@ e2e init --yes
 
 If a skill directory is a symlink, `init` asks before it replaces the link, and declines by default; under `--yes` it leaves the link alone. It never writes through a symlink.
 
+In a Vite app, the web target starts the `dev` script on the `vite` command's `--port`, else 5173; see [Vite apps](/reference/cli/#vite-apps).
+
 In a Next.js app (`next` in the `package.json` nearest above the test project), a new config's web target starts the app: `app.url` is `http://localhost:<port>`, with the port from the `dev` script, else 3000 (never `127.0.0.1`, which [doesn't hydrate](/frameworks/nextjs/#the-page-renders-but-never-hydrates) on `next dev`), and `app.command` runs `dev` with the project's package manager and `reuseExisting: true`. The target runs `dev` in CI as well; see [Next.js](/frameworks/nextjs/) to serve the production build there. Without a `dev` script, or with a port that isn't a fixed number, `init` keeps the default URL and says what to set.
 
 The closing line points at `dotnet test` (`dotnet run` for a TUnit project, because on .NET SDK 10 and later `dotnet test` refuses a TUnit project unless `global.json` opts into the Microsoft.Testing.Platform runner).
