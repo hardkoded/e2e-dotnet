@@ -79,19 +79,26 @@ internal sealed partial class SessionRecordings
 
     /// <summary>The session's <c>artifacts.startVideo</c> under the caller's cancellation; <c>UNSUPPORTED_CAPABILITY</c> without the video hooks.</summary>
     private Task StartVideoAsync(OperationContext context, CancellationToken cancellationToken) =>
-        (_session.Artifacts.StartVideo ?? throw NoVideo())(context with { Signal = cancellationToken });
+        (
+            _session.Artifacts.StartVideo
+            ?? throw new ConfigurationException(
+                "UNSUPPORTED_CAPABILITY",
+                $"target \"{_targetName}\" has no engine capability for video recording: its engine does not implement it"
+            )
+        )(context with { Signal = cancellationToken });
 
     /// <summary>The session's <c>artifacts.stopVideo</c> under the caller's cancellation; <c>UNSUPPORTED_CAPABILITY</c> without the video hooks.</summary>
     private Task<IReadOnlyList<VideoSegment>> StopVideoAsync(
         OperationContext context,
         CancellationToken cancellationToken
-    ) => (_session.Artifacts.StopVideo ?? throw NoVideo())(context with { Signal = cancellationToken });
-
-    private ConfigurationException NoVideo() =>
-        new(
-            "UNSUPPORTED_CAPABILITY",
-            $"target \"{_targetName}\" has no engine capability for video recording: its engine does not implement it"
-        );
+    ) =>
+        (
+            _session.Artifacts.StopVideo
+            ?? throw new ConfigurationException(
+                "UNSUPPORTED_CAPABILITY",
+                $"target \"{_targetName}\" has no engine capability for video recording: its engine does not implement it"
+            )
+        )(context with { Signal = cancellationToken });
 
     // A window that is unbounded (zero or infinite) gives the call no timeout of its own.
     private static TimeSpan? Bounded(TimeSpan timeout) =>
