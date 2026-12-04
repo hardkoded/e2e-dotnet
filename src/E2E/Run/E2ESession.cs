@@ -832,7 +832,7 @@ public sealed class E2ESession : IAsyncDisposable
             catch (Exception cleanupFailure)
 #pragma warning restore CA1031
             {
-                onCleanupFailure?.Invoke(cleanupFailure);
+                onCleanupFailure?.Invoke(EngineSessions.CleanupError(cleanupFailure));
             }
 
             timeout.Dispose();

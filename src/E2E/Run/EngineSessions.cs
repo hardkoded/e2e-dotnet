@@ -238,7 +238,7 @@ internal sealed class EngineSessions
             catch (Exception cleanupFailure)
 #pragma warning restore CA1031
             {
-                onCleanupFailure?.Invoke(cleanupFailure);
+                onCleanupFailure?.Invoke(CleanupError(cleanupFailure));
             }
 
             throw;
@@ -322,15 +322,19 @@ internal sealed class EngineSessions
             return;
         }
 
-        throw failure is TimeoutException or EngineException { Code: "CLEANUP_TIMEOUT" }
-            ? new EngineException(
+        // The engine's own failure is thrown as it was; a close that outlives the budget is the one the port names.
+        if (failure is TimeoutException or EngineException { Code: "CLEANUP_TIMEOUT" })
+        {
+            throw new EngineException(
                 "ENVIRONMENT_UNAVAILABLE",
                 "The engine did not shut down within the cleanup timeout ("
                     + Milliseconds(_options.CleanupTimeout)
                     + " ms).",
                 failure
-            )
-            : ErrorSerializer.TranslateProvisioningError(failure, " while ending the attempt", CancellationToken.None);
+            );
+        }
+
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
     }
 
     /// <summary>
@@ -388,7 +392,7 @@ internal sealed class EngineSessions
 #pragma warning restore CA1031
         {
             record.CleanupFailed = true;
-            secondaryErrors.Add(ex);
+            secondaryErrors.Add(CleanupError(ex));
             throw;
         }
 
@@ -533,6 +537,12 @@ internal sealed class EngineSessions
             Signal = signal,
             Timeout = timeout is { } bounded && Bounded(bounded) ? bounded : null,
         };
+
+    /// <summary>What a failed <see cref="EndAttemptAsync(LaunchedSession, string)"/> is reported as: the port's own error stays, anything else is an engine failure "while ending the attempt".</summary>
+    internal static Exception CleanupError(Exception cause) =>
+        cause is EngineException { Code: "ENVIRONMENT_UNAVAILABLE" }
+            ? cause
+            : ErrorSerializer.TranslateProvisioningError(cause, " while ending the attempt", CancellationToken.None);
 
     private TimeSpan CleanupBudget() => Bounded(_options.CleanupTimeout) ? _options.CleanupTimeout : Time.Unbounded;
 
