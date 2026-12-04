@@ -11,6 +11,7 @@ using CdpConnection = E2E.Electron.Cdp.Connection;
 namespace E2E.Electron.Tests.IntegrationLaunch;
 
 /// <summary>Upstream's <c>describe('app.back()')</c> of <c>tests/integration/launch.test.ts</c>.</summary>
+[Trait("TestCategory", "RealModel")]
 [Trait("TestCategory", "Electron")]
 public sealed class AppBackTests : IAsyncDisposable
 {

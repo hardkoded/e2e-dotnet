@@ -8,6 +8,7 @@ using static E2E.Electron.Tests.NodeOps.NodeOpsWindow;
 namespace E2E.Electron.Tests.NodeOps;
 
 /// <summary>Ported from <c>describe('masks')</c> in upstream's <c>packages/electron/tests/integration/node-ops.test.ts</c>.</summary>
+[Trait("TestCategory", "RealModel")]
 [Trait("TestCategory", "Electron")]
 public sealed class MasksTests(NodeOpsWindow fixture) : IClassFixture<NodeOpsWindow>
 {

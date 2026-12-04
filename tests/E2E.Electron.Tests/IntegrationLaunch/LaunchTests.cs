@@ -10,6 +10,7 @@ using static E2E.Electron.Tests.IntegrationLaunch.LaunchTestHelpers;
 namespace E2E.Electron.Tests.IntegrationLaunch;
 
 /// <summary>Ported from <c>describe('launch')</c> in upstream's <c>packages/electron/tests/integration/launch.test.ts</c>.</summary>
+[Trait("TestCategory", "RealModel")]
 [Trait("TestCategory", "Electron")]
 public sealed class LaunchTests : IAsyncDisposable
 {

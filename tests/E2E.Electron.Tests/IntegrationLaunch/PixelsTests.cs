@@ -9,6 +9,7 @@ using E2E.Internal;
 namespace E2E.Electron.Tests.IntegrationLaunch;
 
 /// <summary>Ported from <c>describe('pixels')</c> in upstream's <c>packages/electron/tests/integration/launch.test.ts</c>.</summary>
+[Trait("TestCategory", "RealModel")]
 [Trait("TestCategory", "Electron")]
 [Collection("Electron apps")]
 public sealed class PixelsTests : IAsyncLifetime

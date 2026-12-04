@@ -13,6 +13,7 @@ namespace E2E.Electron.Tests.NodeOps;
 /// <c>src/in-page/</c>, sent as source text the way <c>devtools.ts</c> sends them, on real pages in an Electron window. Where upstream passes a
 /// function to <c>inPage</c>, the port passes its source, since C# cannot print a function.
 /// </summary>
+[Trait("TestCategory", "RealModel")]
 [Trait("TestCategory", "Electron")]
 public sealed class NodeOpTests(NodeOpsWindow fixture) : IClassFixture<NodeOpsWindow>
 {

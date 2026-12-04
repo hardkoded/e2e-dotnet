@@ -8,6 +8,7 @@ using E2E.Engine;
 namespace E2E.Electron.Tests.IntegrationLaunch;
 
 /// <summary>Ported from <c>describe('a display: contents wrapper')</c> in upstream's <c>packages/electron/tests/integration/launch.test.ts</c>.</summary>
+[Trait("TestCategory", "RealModel")]
 [Trait("TestCategory", "Electron")]
 [Collection("Electron apps")]
 public sealed class ADisplayContentsWrapperTests : IAsyncLifetime

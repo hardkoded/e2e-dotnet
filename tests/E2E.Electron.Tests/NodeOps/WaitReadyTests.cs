@@ -12,6 +12,7 @@ using Ops = E2E.Electron.InPage.NodeOps;
 namespace E2E.Electron.Tests.NodeOps;
 
 /// <summary>Ported from <c>describe('waitReady')</c> in upstream's <c>packages/electron/tests/integration/node-ops.test.ts</c>.</summary>
+[Trait("TestCategory", "RealModel")]
 [Trait("TestCategory", "Electron")]
 public sealed class WaitReadyTests(NodeOpsWindow fixture) : IClassFixture<NodeOpsWindow>
 {
