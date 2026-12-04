@@ -52,6 +52,7 @@ public sealed partial class ElectronProcess
     private readonly object _gate = new();
     private ProcessExit? _exit;
     private volatile bool _ready;
+    private bool _childDisposed;
 
     /// <summary>Starts <paramref name="command"/>.</summary>
     public ElectronProcess(LaunchCommand command)
@@ -83,7 +84,14 @@ public sealed partial class ElectronProcess
         Browser = new Connection(Transports.PipeTransport(_child.StandardInput, _child.StandardOutput));
         _ = ReadStderrAsync();
         _ready = true;
-        if (_child.HasExited)
+        bool ended;
+        lock (_gate)
+        {
+            // Under the gate that also guards the disposal in Finish: a child disposed already has had its exit handled.
+            ended = !_childDisposed && _child.HasExited;
+        }
+
+        if (ended)
         {
             OnExited();
         }
@@ -370,7 +378,12 @@ public sealed partial class ElectronProcess
             .ContinueWith(
                 _ =>
                 {
-                    _child.Dispose();
+                    lock (_gate)
+                    {
+                        _childDisposed = true;
+                        _child.Dispose();
+                    }
+
                     _exited.TrySetResult(exit);
                 },
                 TaskScheduler.Default
