@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 using E2E.Electron.Tests.Support;
 using E2E.Engine;
 using Microsoft.Extensions.Time.Testing;
-using Registry = E2E.Electron.Windows;
+using WindowRegistry = E2E.Electron.Windows;
 
 namespace E2E.Electron.Tests.Windows;
 
@@ -16,7 +16,7 @@ public sealed class WindowsTests
     private static readonly WindowTitle NoWindowTitle = _ => Task.FromResult<string?>(null);
 
     private static (FakePage Page, int Serial) Open(
-        Registry windows,
+        WindowRegistry windows,
         string? address = null,
         Func<string?>? title = null
     )
@@ -31,7 +31,7 @@ public sealed class WindowsTests
     [Fact]
     public void Shows_the_first_window_the_app_opened_and_one_a_later_window_does_not_take_over()
     {
-        var windows = new Registry();
+        var windows = new WindowRegistry();
         var first = Open(windows);
         Open(windows);
         Assert.Equal(first.Serial, windows.Current()?.Serial);
@@ -41,7 +41,7 @@ public sealed class WindowsTests
     [Fact]
     public void Registers_a_page_once_and_never_a_closed_one()
     {
-        var windows = new Registry();
+        var windows = new WindowRegistry();
         var (page, _) = Open(windows);
         Assert.Null(windows.Add(page.Page));
         var closed = new FakePage();
@@ -52,7 +52,7 @@ public sealed class WindowsTests
     [Fact]
     public async Task Finds_a_window_by_its_URL_without_waiting_on_the_title_of_a_busy_one_elsewhere()
     {
-        var windows = new Registry();
+        var windows = new WindowRegistry();
         Open(windows, title: () => null);
         var settings = Open(windows, "file:///app/settings.html");
         var operation = Operation(TimeSpan.FromSeconds(1));
@@ -88,7 +88,7 @@ public sealed class WindowsTests
     [Fact]
     public async Task Finds_the_first_window_by_its_title_without_waiting_on_a_busy_one_after_it()
     {
-        var windows = new Registry();
+        var windows = new WindowRegistry();
         var first = Open(windows, title: () => "Sign In");
         Open(windows, "file:///app/settings.html", () => null);
         var operation = Operation(TimeSpan.FromSeconds(1));
@@ -103,7 +103,7 @@ public sealed class WindowsTests
     [Fact]
     public async Task Finds_a_window_by_its_title_within_its_time_though_a_window_before_it_is_busy()
     {
-        var windows = new Registry();
+        var windows = new WindowRegistry();
         Open(windows, title: () => null);
         var settings = Open(windows, "file:///app/settings.html", () => "Settings");
         var operation = Operation(TimeSpan.FromMilliseconds(600));
@@ -120,7 +120,7 @@ public sealed class WindowsTests
     {
         // On a fake clock, so the end is measured exactly rather than against a loaded machine's wall time.
         var time = new FakeTimeProvider();
-        var windows = new Registry();
+        var windows = new WindowRegistry();
         var started = time.GetUtcNow();
         // Answers at first, then never: the last read starts with less than the title floor left.
         Open(windows, title: () => time.GetUtcNow() - started < TimeSpan.FromMilliseconds(50) ? "Sign In" : null);
@@ -150,7 +150,7 @@ public sealed class WindowsTests
     [Fact]
     public void Goes_back_to_the_window_shown_before_when_the_shown_one_closes_else_to_the_newest()
     {
-        var windows = new Registry();
+        var windows = new WindowRegistry();
         var first = Open(windows);
         var second = Open(windows);
         var third = Open(windows);
@@ -168,7 +168,7 @@ public sealed class WindowsTests
     [Fact]
     public void Leaves_an_inspector_the_app_opened_out_of_its_windows()
     {
-        var windows = new Registry();
+        var windows = new WindowRegistry();
         Open(windows);
         Open(windows, "devtools://devtools/bundled/devtools_app.html");
         Assert.Single(windows.Open());
@@ -177,11 +177,11 @@ public sealed class WindowsTests
     [Fact]
     public void Binds_a_ref_to_the_shown_window_only_so_a_node_of_another_window_is_stale()
     {
-        var windows = new Registry();
+        var windows = new WindowRegistry();
         var first = Open(windows);
         var second = Open(windows);
         var shown = windows.Current()!;
-        Assert.Equal((shown, 42), windows.Bind(new NodeRef(Registry.NodeId(shown, 0, 42), "")));
+        Assert.Equal((shown, 42), windows.Bind(new NodeRef(WindowRegistry.NodeId(shown, 0, 42), "")));
         Assert.Matches(
             "not shown now",
             Assert.ThrowsAny<Exception>(() => windows.Bind(new NodeRef($"{second.Serial}.0.42", ""))).Message
@@ -196,22 +196,22 @@ public sealed class WindowsTests
     [Fact]
     public void Refuses_a_ref_from_a_document_the_window_has_left_whose_node_numbers_the_next_document_reuses()
     {
-        var windows = new Registry();
+        var windows = new WindowRegistry();
         var (page, _) = Open(windows);
         var shown = windows.Current()!;
-        var before = Registry.NodeId(shown, page.Page.Generation, 7);
+        var before = WindowRegistry.NodeId(shown, page.Page.Generation, 7);
         page.Page.DocumentChanged();
         Assert.Matches(
             "a document the window no longer shows",
             Assert.ThrowsAny<Exception>(() => windows.Bind(new NodeRef(before, ""))).Message
         );
-        Assert.Equal((shown, 7), windows.Bind(new NodeRef(Registry.NodeId(shown, page.Page.Generation, 7), "")));
+        Assert.Equal((shown, 7), windows.Bind(new NodeRef(WindowRegistry.NodeId(shown, page.Page.Generation, 7), "")));
     }
 
     [Fact]
     public void Refuses_to_close_the_only_window_and_a_window_that_is_not_there()
     {
-        var windows = new Registry();
+        var windows = new WindowRegistry();
         Open(windows);
         Assert.Matches("only window", Assert.ThrowsAny<Exception>(() => windows.Closable(0)).Message);
         Assert.Matches("has 1 window open", Assert.ThrowsAny<Exception>(() => windows.Closable(3)).Message);
@@ -222,7 +222,7 @@ public sealed class WindowsTests
     [Fact]
     public void Keeps_a_crashed_window_marked_until_it_loads_again_and_forgets_everything_when_the_app_quits()
     {
-        var windows = new Registry();
+        var windows = new WindowRegistry();
         var (page, _) = Open(windows);
         var shown = windows.Current()!;
         windows.MarkCrashed(page.Page);
