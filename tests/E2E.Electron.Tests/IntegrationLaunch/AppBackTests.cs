@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using E2E.Engine;
 using CdpConnection = E2E.Electron.Cdp.Connection;
+using CdpSession = E2E.Electron.Cdp.Session;
 
 namespace E2E.Electron.Tests.IntegrationLaunch;
 
@@ -172,9 +173,10 @@ public sealed class AppBackTests : IAsyncDisposable
         {
             await busy;
         }
-        catch (Exception)
+        catch (Exception cause)
         {
-            // Upstream's `.catch(() => undefined)`.
+            // Upstream's `.catch(() => undefined)`: the outcome of this call is not the test's concern.
+            System.Diagnostics.Trace.TraceInformation($"The busy window's call ended: {cause.Message}");
         }
     }
 
@@ -373,9 +375,12 @@ public sealed class AppBackTests : IAsyncDisposable
         return (CdpConnection)process.GetType().GetProperty("Browser")!.GetValue(process)!;
     }
 
-    private static async Task<(string TargetId, string Url)?> FrameTargetAsync(dynamic root, Func<string, bool> accept)
+    private static async Task<(string TargetId, string Url)?> FrameTargetAsync(
+        CdpSession root,
+        Func<string, bool> accept
+    )
     {
-        JsonElement targets = await root.SendAsync("Target.getTargets");
+        var targets = await root.SendAsync("Target.getTargets");
         foreach (var info in targets.GetProperty("targetInfos").EnumerateArray())
         {
             var url = info.GetProperty("url").GetString()!;
@@ -388,9 +393,9 @@ public sealed class AppBackTests : IAsyncDisposable
         return null;
     }
 
-    private static async Task<string?> EvaluateValueAsync(dynamic session, string expression)
+    private static async Task<string?> EvaluateValueAsync(CdpSession session, string expression)
     {
-        JsonElement response = await session.SendAsync("Runtime.evaluate", new { expression, returnByValue = true });
+        var response = await session.SendAsync("Runtime.evaluate", new { expression, returnByValue = true });
         return response.GetProperty("result").TryGetProperty("value", out var value) ? value.GetString() : null;
     }
 }

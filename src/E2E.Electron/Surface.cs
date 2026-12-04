@@ -172,10 +172,10 @@ internal sealed partial class ElectronSurface
                 await uncollected.AbandonAsync().ConfigureAwait(false);
             }
 #pragma warning disable CA1031 // An abandoned recording's failure is nobody's to report.
-            catch (Exception)
+            catch (Exception cause)
 #pragma warning restore CA1031
             {
-                // Abandoned.
+                System.Diagnostics.Trace.TraceInformation($"Electron recording abandoned: {cause.Message}");
             }
         }
 
@@ -471,10 +471,11 @@ internal sealed partial class ElectronSurface
                             sink(ToObservation(Locate.ProjectRead(raw, ProjectionMode.Tree, Projection())));
                         }
 #pragma warning disable CA1031 // The trace is evidence; a sink that throws never fails the step.
-                        catch (Exception)
+                        catch (Exception cause)
 #pragma warning restore CA1031
                         {
                             // Never fails the step.
+                            System.Diagnostics.Trace.TraceInformation($"Electron trace sink failed: {cause.Message}");
                         }
                     }
 
@@ -521,10 +522,11 @@ internal sealed partial class ElectronSurface
             }
         }
 #pragma warning disable CA1031 // The trace is evidence; a read that fails or a sink that throws never fails the step.
-        catch (Exception)
+        catch (Exception cause)
 #pragma warning restore CA1031
         {
             // Never fails the step.
+            System.Diagnostics.Trace.TraceInformation($"Electron trace screen failed: {cause.Message}");
         }
     }
 
@@ -717,6 +719,7 @@ internal sealed partial class ElectronSurface
 #pragma warning restore CA1031
                 {
                     // Still activated below.
+                    System.Diagnostics.Trace.TraceInformation($"Electron window could not be raised: {cause.Message}");
                 }
 
                 budget.Check();
