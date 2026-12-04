@@ -20,12 +20,23 @@ internal enum TimeoutChange
 
 /// <summary>
 /// Code outside any test running now: a <c>beforeAll</c> or <c>afterAll</c> hook, or a worker fixture's teardown (upstream's <c>RunningSuiteHook</c>). Only a
-/// <c>beforeAll</c> can have its timeout changed. .NET-only: upstream's also carries the hook's budget, assertion timeout, <c>toPass</c> options, and secondary-error
-/// sink for <c>expect</c>, which the port's polls read from their <c>PollScope</c>.
+/// <c>beforeAll</c> can have its timeout changed. <c>expect</c> reads the budget, assertion timeout, <c>toPass</c> options, and secondary-error sink from it where
+/// no attempt is published (<c>CurrentAttempt() ?? CurrentSuiteHook()</c>).
 /// </summary>
 /// <param name="Name">What runs, as a refusal names it: <c>an afterAll hook</c>.</param>
+/// <param name="Budget">The signal and deadline the hook's polls and engine calls run under.</param>
+/// <param name="AssertionTimeout">The config default for a poll's <c>Timeout</c>.</param>
+/// <param name="ToPass">The config's <c>toPass</c> defaults.</param>
+/// <param name="RecordSecondaryError">Receives the last failed assertion of a retry the hook's timeout cut, to tell beside the timeout error; null where nothing collects them.</param>
 /// <param name="SetTimeout">Moves the hook's timeout to what the update makes of it, and says what it did; null where the hook's timeout cannot change.</param>
-internal sealed record RunningSuiteHook(string Name, Func<Func<TimeSpan, TimeSpan>, TimeoutChange>? SetTimeout = null);
+internal sealed record RunningSuiteHook(
+    string Name,
+    AttemptBudget Budget,
+    TimeSpan AssertionTimeout,
+    PassOptions ToPass,
+    Action<Exception>? RecordSecondaryError = null,
+    Func<Func<TimeSpan, TimeSpan>, TimeoutChange>? SetTimeout = null
+);
 
 /// <summary>Changing the running test's timeout from inside it: <c>test.setTimeout(timeout)</c> (upstream's <c>internal/test-timeout.ts</c>).</summary>
 internal static class TestTimeout

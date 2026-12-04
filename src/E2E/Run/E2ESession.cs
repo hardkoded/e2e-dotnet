@@ -1304,6 +1304,9 @@ public sealed class E2ESession : IAsyncDisposable
         Browser.BudgetDeadline = deadline;
     }
 
+    /// <summary>The budget the session's operations run under (upstream's <c>OpenAttempt.budget</c>).</summary>
+    internal AttemptBudget Budget => _budget;
+
     /// <summary>Switches the operations the attempt runs from now on to a budget that follows <paramref name="interrupt"/> (upstream's <c>budget.enter(interrupt)</c>): a suite hook's pass.</summary>
     internal CancellationTokenSource EnterBudget(CancellationToken interrupt) => _budget.Enter(interrupt);
 

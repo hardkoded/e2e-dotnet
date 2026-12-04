@@ -58,7 +58,9 @@ public sealed class ValueExpectation<T>
         options ??= new PassOptions();
         ExpectRetry.CheckOptions(label, options.Timeout);
         ExpectRetry.CheckIntervals(label + " intervals", options.Intervals);
-        var defaults = Attempts.CurrentAttempt()?.ToPass;
+        var defaults = Attempts.CurrentAttempt() is { } attempt
+            ? attempt.ToPass
+            : TestTimeout.CurrentSuiteHook()?.ToPass;
         await ExpectRetry
             .RetryAsync(
                 async token =>

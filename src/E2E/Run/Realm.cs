@@ -18,12 +18,16 @@ internal sealed class RealmManager(
     ISuiteAttemptHost? host = null,
     string file = "",
     Func<string, string>? redact = null,
-    List<ReportError>? runErrors = null
+    List<ReportError>? runErrors = null,
+    TimeSpan? assertionTimeout = null,
+    PassOptions? toPass = null
 )
 {
     private readonly SuiteAttemptContext _suiteAttempts = new(
         host ?? new InMemorySuiteAttemptHost(target, workers),
-        cleanupTimeout ?? E2EDefaults.CleanupTimeout
+        cleanupTimeout ?? E2EDefaults.CleanupTimeout,
+        assertionTimeout ?? E2EDefaults.AssertionTimeout,
+        toPass ?? new PassOptions { Timeout = TimeSpan.Zero, Intervals = ExpectRetry.DefaultIntervals }
     );
 
     private readonly TimeSpan _timeout = timeout ?? E2EDefaults.TestTimeout;
