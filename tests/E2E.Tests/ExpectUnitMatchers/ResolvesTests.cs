@@ -72,11 +72,9 @@ public sealed class ResolvesTests
 
             closed = true;
             scope.Close();
-            try
-            {
-                await pending;
-            }
-            catch (Exception) { }
+            // The cut may end the call or let it finish: either way its outcome is observed, not asserted.
+            await Task.WhenAny(pending);
+            _ = pending.Exception;
 
             Assert.False(calledAfterCut);
         }
