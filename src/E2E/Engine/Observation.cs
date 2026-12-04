@@ -129,12 +129,6 @@ public sealed class Observation
     public bool? KeyboardVisible { get; init; }
 
     /// <summary>
-    /// Where the engine's viewport and scrolled elements stand, when it can tell. Paging
-    /// compares it to see whether a scroll moved anything the tree does not show.
-    /// </summary>
-    internal string? ScrollPosition { get; init; }
-
-    /// <summary>
     /// Upstream's <c>ObservedScreen.viewport</c>: the viewport the capture was taken in. Null when the engine did not measure it: the
     /// web engine does, and a scroll on a list then records the share of it the list covered.
     /// </summary>
@@ -196,7 +190,6 @@ public sealed class Observation
             Roots = Roots,
             Truncated = Truncated,
             KeyboardVisible = KeyboardVisible,
-            ScrollPosition = ScrollPosition,
             Viewport = Viewport,
             Revision = Revision,
             Pixels = pixels,

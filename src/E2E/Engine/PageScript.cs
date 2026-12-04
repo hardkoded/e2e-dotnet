@@ -51,7 +51,6 @@ internal static class PageScript
           let full = false;
           let offBudget = max;
           let offCount = 0;
-          let scroll = Math.round(scrollX) + "," + Math.round(scrollY);
           // Upstream reads the focused element once per observation (focusedElement); this script's `focused` is that.
           const focused = focusedElementOf();
           // An option paints inside its select, so it is on screen when the select is.
@@ -348,7 +347,6 @@ internal static class PageScript
                 children: []
               };
               into.push(node);
-              if (el.scrollTop || el.scrollLeft) scroll += ";" + node.ref + ":" + Math.round(el.scrollLeft) + "," + Math.round(el.scrollTop);
               if (el.tagName === "SELECT") {
                 // A closed select paints none of its options; they are what it offers.
                 let offered = 0;
@@ -398,7 +396,7 @@ internal static class PageScript
           // A read for the trace leaves the elements the test and the model act on as the last real observation set them.
           if (publish) window[Symbol.for("e2e.observation.elements")] = elements;
           // The object itself, not JSON.stringify of it: the application may have replaced that, or added a toJSON.
-          const result = { next, count, truncated: truncated || full || textCut, scroll, viewport: { width: innerWidth, height: innerHeight }, roots };
+          const result = { next, count, truncated: truncated || full || textCut, viewport: { width: innerWidth, height: innerHeight }, roots };
           // The elements the walk read, in one array beside their ids (upstream's `elements` and `ids`): the host keeps the array behind
           // one handle and makes an element handle only when an action reaches for a node.
           if (publish) {

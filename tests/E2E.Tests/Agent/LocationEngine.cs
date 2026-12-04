@@ -73,7 +73,6 @@ internal sealed class LocationEngine(IEngine inner, string? before, string? afte
                 Roots = seen.Roots,
                 Truncated = seen.Truncated,
                 KeyboardVisible = seen.KeyboardVisible,
-                ScrollPosition = seen.ScrollPosition,
                 Viewport = seen.Viewport,
                 Pixels = seen.Pixels,
                 MaskedRegionCount = seen.MaskedRegionCount,
