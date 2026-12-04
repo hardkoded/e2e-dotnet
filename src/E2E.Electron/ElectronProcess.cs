@@ -154,9 +154,13 @@ public sealed partial class ElectronProcess
     /// <summary>Kills the process and every process it started, without waiting for them. Upstream's <c>killNow</c>.</summary>
     public void KillNow()
     {
-        if (Ended is null)
+        // Checked and killed under the gate: Finish cannot dispose the child between the two.
+        lock (_gate)
         {
-            KillGroup();
+            if (_exit is null)
+            {
+                KillGroup();
+            }
         }
     }
 

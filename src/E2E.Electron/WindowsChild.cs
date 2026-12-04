@@ -15,13 +15,12 @@ namespace E2E.Electron;
 /// which libuv maps onto inherited handles; .NET's <c>Process</c> cannot pass handles other than the three standard ones. The app gets
 /// two anonymous pipes by handle inheritance (<c>--remote-debugging-io-pipes=&lt;read&gt;,&lt;write&gt;</c>, with
 /// <c>--remote-debugging-pipe</c>), its stdin and stdout on <c>NUL</c> and its stderr on a pipe the engine reads. The process
-/// belongs to a job object that kills its whole tree, as upstream's <c>taskkill /T /F</c> does, and the app with it if the runner dies.
+/// belongs to a job object that kills its whole tree, as upstream's <c>taskkill /T /F</c> does, and the app with it if the runner dies: the job is attached at creation (`PROC_THREAD_ATTRIBUTE_JOB_LIST`), so the app is never outside it.
 /// </summary>
 [SupportedOSPlatform("windows")]
 internal sealed partial class WindowsChild : IElectronChild
 {
     private const uint ExtendedStartupInfoPresent = 0x00080000;
-    private const uint CreateSuspended = 0x00000004;
     private const uint CreateUnicodeEnvironment = 0x00000400;
     private const uint StartfUseStdHandles = 0x00000100;
     private const uint HandleFlagInherit = 0x00000001;
@@ -29,14 +28,14 @@ internal sealed partial class WindowsChild : IElectronChild
     private const uint GenericWrite = 0x40000000;
     private const uint FileShareReadWrite = 0x00000003;
     private const uint OpenExisting = 3;
-    private const uint StillActive = 259;
+    private const uint WaitObject0 = 0;
     private const int ProcThreadAttributeHandleList = 0x00020002;
+    private const int ProcThreadAttributeJobList = 0x0002000D;
     private const int JobObjectExtendedLimitInformationClass = 9;
     private const uint JobObjectLimitKillOnJobClose = 0x00002000;
 
     private readonly SafeProcessHandle _process;
-    private readonly SafeFileHandle? _job;
-    private readonly int _pid;
+    private readonly SafeFileHandle _job;
     private readonly FileStream _commands;
     private readonly FileStream _answers;
     private readonly StreamReader _stderr;
@@ -46,8 +45,7 @@ internal sealed partial class WindowsChild : IElectronChild
 
     private WindowsChild(
         SafeProcessHandle process,
-        SafeFileHandle? job,
-        int pid,
+        SafeFileHandle job,
         FileStream commands,
         FileStream answers,
         StreamReader stderr,
@@ -56,7 +54,6 @@ internal sealed partial class WindowsChild : IElectronChild
     {
         _process = process;
         _job = job;
-        _pid = pid;
         _commands = commands;
         _answers = answers;
         _stderr = stderr;
@@ -79,8 +76,11 @@ internal sealed partial class WindowsChild : IElectronChild
 
     public TextReader StandardError => _stderr;
 
+    // The exit code 259 (STILL_ACTIVE) is also a code a process can exit with, so the process handle's signal says whether it ended.
     public int? ExitCode =>
-        GetExitCodeProcess(_process, out var code) && code != StillActive ? unchecked((int)code) : null;
+        WaitForSingleObject(_process, 0) == WaitObject0 && GetExitCodeProcess(_process, out var code)
+            ? unchecked((int)code)
+            : null;
 
     public bool HasExited => ExitCode is not null;
 
@@ -101,6 +101,7 @@ internal sealed partial class WindowsChild : IElectronChild
             stderrWrite = null,
             nul = null,
             job = null;
+        SafeProcessHandle? launched = null;
         try
         {
             var inheritable = new SecurityAttributes
@@ -153,6 +154,7 @@ internal sealed partial class WindowsChild : IElectronChild
                 [nul, stderrWrite, commandsRead, answersWrite],
                 job
             );
+            launched = process.Handle;
             // The app has its ends now; ours of them must go, or the pipes never report its exit.
             commandsRead.Dispose();
             answersWrite.Dispose();
@@ -162,7 +164,7 @@ internal sealed partial class WindowsChild : IElectronChild
             var commands = new FileStream(commandsWrite, FileAccess.Write, 4096, false);
             var answers = new FileStream(answersRead, FileAccess.Read, 4096, false);
             var stderr = new StreamReader(new FileStream(stderrRead, FileAccess.Read, 4096, false), Encoding.UTF8);
-            return new WindowsChild(process.Handle, job, process.Pid, commands, answers, stderr, onExited);
+            return new WindowsChild(process.Handle, job, commands, answers, stderr, onExited);
         }
         catch
         {
@@ -183,6 +185,8 @@ internal sealed partial class WindowsChild : IElectronChild
                 handle?.Dispose();
             }
 
+            // The job's close has ended the app if it was started; its process handle goes too.
+            launched?.Dispose();
             throw;
         }
     }
@@ -190,14 +194,16 @@ internal sealed partial class WindowsChild : IElectronChild
     /// <summary>Kills the process and every process it started. Upstream's <c>taskkill /pid &lt;pid&gt; /T /F</c>.</summary>
     public void Kill()
     {
-        if (_job is { IsClosed: false, IsInvalid: false } && TerminateJobObject(_job, 1))
+        // After Dispose the job is closed, which has killed the tree: a process id looked up now could be another process's.
+        if (Volatile.Read(ref _disposed) == 1)
         {
             return;
         }
 
-        // The process was not in the job: the tree under it is walked and killed.
-        using var process = System.Diagnostics.Process.GetProcessById(_pid);
-        process.Kill(entireProcessTree: true);
+        if (!TerminateJobObject(_job, 1))
+        {
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
     }
 
     public void Dispose()
@@ -212,7 +218,7 @@ internal sealed partial class WindowsChild : IElectronChild
         _commands.Dispose();
         _answers.Dispose();
         _stderr.Dispose();
-        _job?.Dispose();
+        _job.Dispose();
         _process.Dispose();
     }
 
@@ -233,7 +239,7 @@ internal sealed partial class WindowsChild : IElectronChild
         var job = CreateJobObjectW(IntPtr.Zero, null);
         if (job.IsInvalid)
         {
-            return job;
+            throw new Win32Exception(Marshal.GetLastWin32Error());
         }
 
         var limits = new ExtendedLimitInformation();
@@ -247,8 +253,9 @@ internal sealed partial class WindowsChild : IElectronChild
             )
         )
         {
+            var error = Marshal.GetLastWin32Error();
             job.Dispose();
-            return new SafeFileHandle(IntPtr.Zero, false);
+            throw new Win32Exception(error);
         }
 
         return job;
@@ -266,13 +273,14 @@ internal sealed partial class WindowsChild : IElectronChild
     )
     {
         var size = IntPtr.Zero;
-        InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref size);
+        InitializeProcThreadAttributeList(IntPtr.Zero, 2, 0, ref size);
         var attributeList = Marshal.AllocHGlobal(size);
         var handles = Marshal.AllocHGlobal(IntPtr.Size * inherited.Length);
+        var jobHandle = Marshal.AllocHGlobal(IntPtr.Size);
         var listInitialized = false;
         try
         {
-            if (!InitializeProcThreadAttributeList(attributeList, 1, 0, ref size))
+            if (!InitializeProcThreadAttributeList(attributeList, 2, 0, ref size))
             {
                 throw new Win32Exception(Marshal.GetLastWin32Error());
             }
@@ -298,6 +306,23 @@ internal sealed partial class WindowsChild : IElectronChild
                 throw new Win32Exception(Marshal.GetLastWin32Error());
             }
 
+            // The job at creation: the process is never outside it, so a runner that dies at any moment takes the app with it.
+            Marshal.WriteIntPtr(jobHandle, job.DangerousGetHandle());
+            if (
+                !UpdateProcThreadAttribute(
+                    attributeList,
+                    0,
+                    new IntPtr(ProcThreadAttributeJobList),
+                    jobHandle,
+                    new IntPtr(IntPtr.Size),
+                    IntPtr.Zero,
+                    IntPtr.Zero
+                )
+            )
+            {
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            }
+
             var startup = new StartupInfoEx
             {
                 StartupInfo = new StartupInfo
@@ -311,7 +336,8 @@ internal sealed partial class WindowsChild : IElectronChild
                 AttributeList = attributeList,
             };
             fixed (char* block = environment)
-            fixed (char* line = commandLine + "\0")
+            // A writable buffer: CreateProcessW may modify its command line.
+            fixed (char* line = (commandLine + "\0").ToCharArray())
             {
                 if (
                     !CreateProcessW(
@@ -320,7 +346,7 @@ internal sealed partial class WindowsChild : IElectronChild
                         IntPtr.Zero,
                         IntPtr.Zero,
                         true,
-                        ExtendedStartupInfoPresent | CreateSuspended | CreateUnicodeEnvironment,
+                        ExtendedStartupInfoPresent | CreateUnicodeEnvironment,
                         (IntPtr)block,
                         cwd,
                         ref startup,
@@ -331,30 +357,7 @@ internal sealed partial class WindowsChild : IElectronChild
                     throw new Win32Exception(Marshal.GetLastWin32Error());
                 }
 
-                // Suspended until it is in the job, so no helper it starts can escape the kill of the tree.
-                try
-                {
-                    if (!job.IsInvalid)
-                    {
-                        AssignProcessToJobObject(job, info.Process);
-                    }
-
-                    if (ResumeThread(info.Thread) == uint.MaxValue)
-                    {
-                        throw new Win32Exception(Marshal.GetLastWin32Error());
-                    }
-                }
-                catch
-                {
-                    TerminateProcess(info.Process, 1);
-                    CloseHandle(info.Process);
-                    throw;
-                }
-                finally
-                {
-                    CloseHandle(info.Thread);
-                }
-
+                CloseHandle(info.Thread);
                 return (new SafeProcessHandle(info.Process, true), info.ProcessId);
             }
         }
@@ -365,6 +368,7 @@ internal sealed partial class WindowsChild : IElectronChild
                 DeleteProcThreadAttributeList(attributeList);
             }
 
+            Marshal.FreeHGlobal(jobHandle);
             Marshal.FreeHGlobal(handles);
             Marshal.FreeHGlobal(attributeList);
         }
@@ -542,22 +546,14 @@ internal sealed partial class WindowsChild : IElectronChild
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool AssignProcessToJobObject(SafeFileHandle job, IntPtr process);
-
-    [LibraryImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool TerminateJobObject(SafeFileHandle job, uint exitCode);
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool TerminateProcess(IntPtr process, uint exitCode);
-
-    [LibraryImport("kernel32.dll", SetLastError = true)]
-    private static partial uint ResumeThread(IntPtr thread);
-
-    [LibraryImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool CloseHandle(IntPtr handle);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    private static partial uint WaitForSingleObject(SafeProcessHandle handle, uint milliseconds);
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
