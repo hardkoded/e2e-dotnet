@@ -195,19 +195,29 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
                 Timeout = TimeSpan.FromSeconds(2),
                 Video = RecordingMode.RetainOnFailure,
                 // By teardown the session's step is cut and the session closed: nothing of it goes on driving the app.
-                AfterEach =
+                Scopes =
                 [
-                    async () =>
+                    new InMemoryScope([], [])
                     {
-                        try
-                        {
-                            await _timedOut!.App.OpenAsync("/in-teardown");
-                            _inTeardown = "still open";
-                        }
-                        catch (E2EException cause)
-                        {
-                            _inTeardown = cause.Code;
-                        }
+                        AfterEach =
+                        [
+                            new TestHook
+                            {
+                                Kind = "afterEach",
+                                Fn = async _ =>
+                                {
+                                    try
+                                    {
+                                        await _timedOut!.App.OpenAsync("/in-teardown");
+                                        _inTeardown = "still open";
+                                    }
+                                    catch (E2EException cause)
+                                    {
+                                        _inTeardown = cause.Code;
+                                    }
+                                },
+                            },
+                        ],
                     },
                 ],
             },
@@ -217,13 +227,23 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
                 await _hookSession!.App.OpenAsync("/from-the-hook");
             })
             {
-                BeforeEach =
+                Scopes =
                 [
-                    async () =>
+                    new InMemoryScope([], [])
                     {
-                        _fromHook = Second(track: false);
-                        var host = await Launched(_fromHook);
-                        _hookSession = await host.NewSessionAsync();
+                        BeforeEach =
+                        [
+                            new TestHook
+                            {
+                                Kind = "beforeEach",
+                                Fn = async _ =>
+                                {
+                                    _fromHook = Second(track: false);
+                                    var host = await Launched(_fromHook);
+                                    _hookSession = await host.NewSessionAsync();
+                                },
+                            },
+                        ],
                     },
                 ],
             },
