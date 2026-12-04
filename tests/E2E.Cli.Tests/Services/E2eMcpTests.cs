@@ -87,7 +87,10 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
             .WithService("inbox", Define.DefineService(_ => Reading(reads)));
         var host = Host(_ => config);
 
-        await host.CloseAsync("done", SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions())));
+        await host.OpenAsync(new Mcp.OpenSessionOptions());
+
+        // Upstream's `host.close()` closes every session and waits for the pools to drain, so the stop code has run when it returns.
+        await host.CloseAllAsync("done");
 
         Assert.Equal(["start ada apiKey", "stop ada apiKey"], reads);
     }
