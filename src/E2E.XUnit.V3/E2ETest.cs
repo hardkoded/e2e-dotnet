@@ -347,12 +347,8 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
         {
             await session.SettleAttemptAsync(current.CancellationToken).ConfigureAwait(false);
         }
-        catch (OperationCanceledException)
-        {
-            // The run was cancelled: the test's own result stands.
-        }
-#pragma warning disable CA1031 // Reported below, after the member is recorded.
-        catch (Exception ex)
+#pragma warning disable CA1031 // Reported below, after the member is recorded. A cancelled run leaves the test's own result.
+        catch (Exception ex) when (ex is not OperationCanceledException)
 #pragma warning restore CA1031
         {
             late = ex;
