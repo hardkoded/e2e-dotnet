@@ -564,14 +564,14 @@ internal sealed class AppProcess(IAppProcessHost host)
         while (LaunchOwnership.Now() < until && !signal.IsCancellationRequested)
         {
             await LaunchOwnership.SleepAsync(LateAppPollMs, CancellationToken.None).ConfigureAwait(false);
-            var startedByApp = await _host.RequireDriver().ProcessesCarryingAsync(token).ConfigureAwait(false);
-            if (startedByApp is null)
+            var carriers = await _host.RequireDriver().ProcessesCarryingAsync(token).ConfigureAwait(false);
+            if (carriers is null)
             {
                 failed = true;
             }
-            else if (startedByApp.Count > 0)
+            else if (carriers.Count > 0)
             {
-                return startedByApp;
+                return carriers;
             }
         }
 
@@ -633,8 +633,8 @@ internal sealed class AppProcess(IAppProcessHost host)
             }
         }
 
-        var startedByApp = _token is null ? null : await driver.ProcessesCarryingAsync(_token).ConfigureAwait(false);
-        if (startedByApp is null)
+        var carriers = _token is null ? null : await driver.ProcessesCarryingAsync(_token).ConfigureAwait(false);
+        if (carriers is null)
         {
             throw new EngineException(
                 "ENGINE_FAILURE",
@@ -643,7 +643,7 @@ internal sealed class AppProcess(IAppProcessHost host)
             );
         }
 
-        return startedByApp.Contains(pid);
+        return carriers.Contains(pid);
     }
 
     /// <summary>Forgets the launched process, once it is gone.</summary>
