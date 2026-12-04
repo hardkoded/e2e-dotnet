@@ -124,7 +124,7 @@ public sealed class PollExpectation<T>
                 {
                     Api = "expect.poll",
                     Label = "expect.poll(...)." + (_negated ? "not." : "") + matcher + "(...)",
-                    Timeout = _options.Timeout ?? Attempts.CurrentAttempt()?.AssertionTimeout ?? DefaultTimeout,
+                    Timeout = _options.Timeout ?? AssertionTimeout() ?? DefaultTimeout,
                     Intervals = Intervals(_options),
                     Message = _options.Message,
                     NoSample = "no read completed",
@@ -134,6 +134,12 @@ public sealed class PollExpectation<T>
             )
             .ConfigureAwait(false);
     }
+
+    /// <summary>The config default of the attempt or suite hook the poll runs in (upstream's <c>context?.assertionTimeout</c>).</summary>
+    private static TimeSpan? AssertionTimeout() =>
+        Attempts.CurrentAttempt() is { } attempt
+            ? attempt.AssertionTimeout
+            : TestTimeout.CurrentSuiteHook()?.AssertionTimeout;
 
     private static IReadOnlyList<TimeSpan> Intervals(PollOptions options)
     {

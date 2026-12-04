@@ -17,6 +17,9 @@ internal interface ISuiteAttemptSession
     /// <summary>The attempt's built-in fixtures.</summary>
     BuiltInReader BuiltIns { get; }
 
+    /// <summary>The attempt's budget, which the hook's polls and engine calls run under (upstream's <c>OpenAttempt.budget</c>).</summary>
+    AttemptBudget Budget { get; }
+
     /// <summary>Gives the code the budget of a pass that follows <paramref name="interrupt"/> (upstream's <c>AttemptBudget.enter</c>); cancelling it stops the engine calls the code made.</summary>
     CancellationTokenSource Enter(CancellationToken interrupt);
 
@@ -77,8 +80,16 @@ internal interface ISuiteHookSession
     Task CloseAsync();
 }
 
-/// <summary>What code that outlives a test runs on, and what it does not expose itself: the host and the run's cleanup timeout (upstream's <c>SuiteAttemptContext</c>).</summary>
-internal sealed record SuiteAttemptContext(ISuiteAttemptHost Host, TimeSpan CleanupTimeout);
+/// <summary>
+/// What code that outlives a test runs on, and what it does not expose itself: the host, the run's cleanup timeout, and the config defaults <c>expect</c> reads in
+/// a hook (upstream's <c>SuiteAttemptContext</c>, whose <c>config</c> the port narrows to what the hooks read).
+/// </summary>
+internal sealed record SuiteAttemptContext(
+    ISuiteAttemptHost Host,
+    TimeSpan CleanupTimeout,
+    TimeSpan AssertionTimeout,
+    PassOptions ToPass
+);
 
 /// <summary>
 /// What code that outlives a test runs on: a pass of suite hooks (the <c>beforeAll</c> hooks of the scopes a test enters, or the <c>afterAll</c> hooks of the
@@ -88,6 +99,11 @@ internal sealed record SuiteAttemptContext(ISuiteAttemptHost Host, TimeSpan Clea
 /// </summary>
 internal sealed class SuiteAttempt(SuiteAttemptContext context, ISuiteAttemptSession? shared = null) : ISuiteHookSession
 {
+    /// <summary>How long a timed-out hook waits for its cancelled <c>toPass</c> retries to record their last failures before its error is reported.</summary>
+    private static readonly TimeSpan RetryRecordGrace = TimeSpan.FromMilliseconds(250);
+
+    private static readonly TimeSpan RetryRecordStep = TimeSpan.FromMilliseconds(10);
+
     /// <summary>The open attempt, or the launch failure, reported once as a run error, that left the pass without one.</summary>
     private Task<(ISuiteAttemptSession? Attempt, Exception? Failure)>? _opened;
 
@@ -151,23 +167,58 @@ internal sealed class SuiteAttempt(SuiteAttemptContext context, ISuiteAttemptSes
                 host.Services,
                 Unavailable(reason, label, host.Target.Engine?.Name ?? "none")
             );
-        using var hookAbort = attempt?.Enter(host.InterruptSignal) ?? new CancellationTokenSource();
+        using var hookAbort = attempt?.Enter(host.InterruptSignal)
+            ?? CancellationTokenSource.CreateLinkedTokenSource(host.InterruptSignal);
+        using var timedOut = new CancellationTokenSource();
+        // On the attempt's budget, so the device calls the code makes stop at the deadline `test.setTimeout` moved; with no attempt, one of its own over the hook's abort
+        // (upstream's `new AttemptBudget(AbortSignal.any([host.interruptSignal, hookAbort.signal]), new Deadline(timeoutMs))`).
+        using var ownBudget = attempt is null ? new AttemptBudget(hookAbort) : null;
+        var budget = attempt?.Budget ?? ownBudget!;
+        if (ownBudget is not null)
+        {
+            // What a wait the hook's timeout cancelled fails with, once the timer has fired (the session names it for an attempt's budget).
+            ownBudget.Reason = () =>
+                timedOut.IsCancellationRequested ? new TestException("TEST_TIMEOUT", $"{label} timed out") : null;
+        }
         // The caller's cancellation stops the code too: setup of the next fixture, and the hook.
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, hookAbort.Token);
         // The hook's timeout, which test.setTimeout moves, for the engine calls the code makes as for the code (upstream's AttemptTimeout over the hook's budget).
-        using var timedOut = new CancellationTokenSource();
+        void SetBudgetDeadline(Deadline? deadline)
+        {
+            if (attempt is not null)
+            {
+                attempt.SetBudgetDeadline(deadline);
+            }
+            else
+            {
+                budget.Deadline = deadline;
+            }
+        }
+
         var attemptTimeout = new AttemptTimeout(timedOut, timeout, TimeProvider.System, (_, deadline) =>
-            attempt?.SetBudgetDeadline(deadline)
+            SetBudgetDeadline(deadline)
         );
         if (timeout > TimeSpan.Zero && timeout != System.Threading.Timeout.InfiniteTimeSpan)
         {
+            // The deadline first, so the timer never fires before it.
+            SetBudgetDeadline(new Deadline(timeout, TimeProvider.System));
             timedOut.CancelAfter(timeout);
-            attempt?.SetBudgetDeadline(new Deadline(timeout, TimeProvider.System));
         }
 
         using var timed = attempt?.TimedBy(attemptTimeout);
+        var retryMessages = new List<string>();
         var running = new RunningSuiteHook(
             hookName,
+            budget,
+            context.AssertionTimeout,
+            context.ToPass,
+            error =>
+            {
+                lock (retryMessages)
+                {
+                    retryMessages.Add(error.Message);
+                }
+            },
             settable ? update => attemptTimeout.Set(update) ? TimeoutChange.Set : TimeoutChange.Ended : null
         );
         var leave = host.WorkerFixtures.Enter(builtIns);
@@ -193,6 +244,30 @@ internal sealed class SuiteAttempt(SuiteAttemptContext context, ISuiteAttemptSes
             catch (Exception ex)
                 when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
+                if (ex is TestException { Code: "TEST_TIMEOUT" } && hookAbort.IsCancellationRequested)
+                {
+                    // Let cancelled retries record their last failures before reporting the hook error.
+                    // Upstream waits one macrotask (`setImmediate`); the port's cancelled retries finish on the thread pool, so it waits, up to a bound, until one has recorded.
+                    string[] messages = [];
+                    for (
+                        var waited = TimeSpan.Zero;
+                        waited < RetryRecordGrace && messages.Length == 0;
+                        waited += RetryRecordStep
+                    )
+                    {
+                        await Task.Delay(RetryRecordStep, CancellationToken.None).ConfigureAwait(false);
+                        lock (retryMessages)
+                        {
+                            messages = [.. retryMessages];
+                        }
+                    }
+
+                    if (messages.Length > 0)
+                    {
+                        ex = new TestException("TEST_TIMEOUT", ex.Message + "\n" + string.Join("\n", messages));
+                    }
+                }
+
                 failure = ex;
             }
             finally

@@ -64,6 +64,8 @@ internal sealed class InMemorySuiteSession(E2ESession session, BuiltInReader bui
 {
     public BuiltInReader BuiltIns => builtIns;
 
+    public AttemptBudget Budget => session.Budget;
+
     public CancellationTokenSource Enter(CancellationToken interrupt) => session.EnterBudget(interrupt);
 
     public IDisposable TimedBy(IPhaseTimeout timeout) => session.Scope.Steps.TimedBy(timeout);
@@ -335,7 +337,9 @@ internal static class Runner
                 );
                 exitCodes.Add(ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category));
             }) { InterruptSignal = interrupt.Token, Open = ct => new InMemoryFixture(config, options, options.Tests.File, prepared, SuiteHooks).OpenSuiteAttemptAsync(workerTarget, ct) },
-            config.CleanupTimeout
+            config.CleanupTimeout,
+            config.AssertionTimeout,
+            config.ToPass
         );
         var realms = new RealmManager(
             workers,
@@ -345,7 +349,9 @@ internal static class Runner
             suiteAttempts.Host,
             options.Tests.File,
             Redactor.For(config.AllSecrets).Redact,
-            suiteRunErrors
+            suiteRunErrors,
+            config.AssertionTimeout,
+            config.ToPass
         );
         try
         {

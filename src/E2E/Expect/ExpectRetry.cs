@@ -118,8 +118,11 @@ internal static class ExpectRetry
     )
     {
         var clock = options.Clock;
-        var context = Attempts.CurrentAttempt();
-        var budget = context?.Budget;
+        // The attempt the code runs in, else the suite hook (upstream's `currentAttempt() ?? runningSuiteHook()`).
+        var publishedAttempt = Attempts.CurrentAttempt();
+        var hook = publishedAttempt is null ? TestTimeout.CurrentSuiteHook() : null;
+        var budget = publishedAttempt?.Budget ?? hook?.Budget;
+        var recordSecondaryError = publishedAttempt?.RecordSecondaryError ?? hook?.RecordSecondaryError;
         var started = clock.GetUtcNow();
 
         // Inside an attempt the poll ends with the phase it runs in (the test deadline in the body, the hook's cleanup budget in a teardown) and stops the
@@ -200,25 +203,50 @@ internal static class ExpectRetry
                     using (var attempt = CancellationTokenSource.CreateLinkedTokenSource(token))
                     {
                         var tryStarted = clock.GetUtcNow();
-                        try
+                        var work = PollScopes.PollReadAsync(() => TryAsync(read, attempt.Token, token));
+                        // The wait on one read (upstream's `sample`): a deadline that moves while the read runs is waited for on the same read.
+                        var cutAt = deadline;
+                        var cut = false;
+                        while (true)
                         {
-                            // The block's own TimeoutException is a failed try; only the wait below ends the retry at the deadline (upstream's READ_HUNG).
-                            sample = await PollScopes
-                                .PollReadAsync(() => TryAsync(read, attempt.Token, token))
-                                .WaitAsync(remaining > Time.Unbounded ? Time.Unbounded : remaining, clock, token)
-                                .ConfigureAwait(false);
-                        }
-                        catch (OperationCanceledException) when (token.IsCancellationRequested)
-                        {
-                            throw;
-                        }
-                        catch (TimeoutException)
-                        {
-                            // The try outlived the deadline; its outcome is dropped and what it was running is cancelled.
-                            await attempt.CancelAsync().ConfigureAwait(false);
+                            var waitUntil = Current();
+                            var wait = waitUntil - clock.GetUtcNow();
+                            try
+                            {
+                                // The block's own TimeoutException is a failed try; only the wait below ends the retry at the deadline (upstream's READ_HUNG).
+                                sample = await work.WaitAsync(
+                                        wait <= TimeSpan.Zero ? TimeSpan.Zero
+                                            : wait > Time.Unbounded ? Time.Unbounded
+                                            : wait,
+                                        clock,
+                                        token
+                                    )
+                                    .ConfigureAwait(false);
+                                break;
+                            }
+                            catch (OperationCanceledException) when (token.IsCancellationRequested)
+                            {
+                                throw;
+                            }
+                            catch (TimeoutException)
+                            {
+                                var now = Current();
+                                if (now != waitUntil && now > clock.GetUtcNow())
+                                {
+                                    continue;
+                                }
 
+                                // The try outlived the deadline; its outcome is dropped and what it was running is cancelled.
+                                await attempt.CancelAsync().ConfigureAwait(false);
+                                (cut, cutAt, sample) = (true, now, default!);
+                                break;
+                            }
+                        }
+
+                        if (cut)
+                        {
                             // A deadline that moved while the try ran is not the one that cut it (upstream's `deadline !== result.cut`).
-                            if (Current() != deadline)
+                            if (Current() != cutAt)
                             {
                                 continue;
                             }
@@ -226,22 +254,18 @@ internal static class ExpectRetry
                             break;
                         }
 
-                        if (sample.Error is not null)
+                        // A sample counts if it settles within the time that remained when it started (upstream's `late`).
+                        var late = clock.GetUtcNow() - tryStarted > Current() - tryStarted;
+                        if (late || sample.Error is not null)
                         {
                             await attempt.CancelAsync().ConfigureAwait(false);
                         }
 
-                        // A try counts only if it settles within the time that remained when it started.
-                        if (clock.GetUtcNow() - tryStarted > remaining)
+                        if (late)
                         {
-                            if (sample.Error is { } late)
+                            if (sample.Error is { } error)
                             {
-                                (last, cause) = (late.Message, late);
-                            }
-
-                            if (Current() != deadline)
-                            {
-                                continue;
+                                (last, cause) = (error.Message, error);
                             }
 
                             break;
@@ -291,14 +315,19 @@ internal static class ExpectRetry
                 break;
             }
         }
-        catch (OperationCanceledException)
-            when (!cancellationToken.IsCancellationRequested && phaseToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (phaseToken.IsCancellationRequested)
         {
             // The phase ended the poll (its timeout fired, which the timer may do just ahead of the clock that reads the deadline): a poll its deadline cut tells its last failed assertion beside the phase's error.
             var now = clock.GetUtcNow();
             if (!EndsAtOwn() && (Current() <= now || budget?.Reason?.Invoke() is not null) && last is not null)
             {
-                context?.RecordSecondaryError?.Invoke(AssertionFailure(false, endedAt ?? now));
+                recordSecondaryError?.Invoke(AssertionFailure(false, endedAt ?? now));
+            }
+
+            if (cancellationToken.IsCancellationRequested)
+            {
+                // The caller's token, or the scope that closed on the phase's timeout, ended the poll too: its own cancellation is what surfaces.
+                throw;
             }
 
             throw budget?.AbortReason() ?? new OperationCanceledException(phaseToken);

@@ -35,8 +35,8 @@ internal static class TestStep
             throw error;
         }
 
-        // A worker fixture runs on an attempt whose steps no report keeps.
-        if (PollScopes.OutlivesTest())
+        // A suite hook or a worker fixture runs outside any attempt, or on one whose steps no report keeps.
+        if (TestTimeout.CurrentSuiteHook() is not null || PollScopes.OutlivesTest())
         {
             return await body().ConfigureAwait(false);
         }
