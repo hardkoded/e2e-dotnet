@@ -54,7 +54,9 @@ categories are the framework's. For a serial group whose members share one
 session (the page state of one member is still there in the next), mark an
 NUnit fixture `[Serial]` and order its tests with `[DependsOnTest]`. The session
 starts with the first member and ends with the group, and a member that fails
-skips the rest. xUnit has no such attribute.
+skips the rest. xUnit v3 and TUnit have `[Serial]` too (`E2E.XUnit.V3.SerialAttribute`,
+`E2E.TUnit.SerialAttribute`): order xUnit tests with a `[TestMethodOrderer]` and
+TUnit tests with `[NotInParallel]` and `[DependsOn]`.
 
 ## Structure: one class, arrange-act-assert, one behavior
 

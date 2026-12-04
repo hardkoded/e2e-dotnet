@@ -190,16 +190,199 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
         var current = Xunit.TestContext.Current;
         var test = current.Test
             ?? throw new InvalidOperationException("The E2E session starts inside a running xUnit test.");
-        RunSelection.SkipIfLeftOut(GetType(), test.TestCase.TestMethodName);
-        RunSelection.SkipIfSetupRan(GetType(), test.TestCase.TestMethodName);
         var method = (test.TestCase as IXunitTestCase)?.TestMethod?.Method;
+        var serial = IsSerial ? Serial.GroupOf(GetType(), () => SerialMembersOf(GetType())) : null;
+        if (serial is not null)
+        {
+            try
+            {
+                RejectSerialMember(method);
+            }
+            catch (TestException refused)
+            {
+                // A refused member is the group's failure: the later members skip.
+                lock (serial.Gate)
+                {
+                    serial.Failure ??= refused;
+                }
+
+                EndSerialMemberAsync(serial, current.CancellationToken).GetAwaiter().GetResult();
+                throw;
+            }
+        }
+
+        try
+        {
+            RunSelection.SkipIfLeftOut(GetType(), test.TestCase.TestMethodName);
+            RunSelection.SkipIfSetupRan(GetType(), test.TestCase.TestMethodName);
+        }
+        catch (InvalidOperationException) when (serial is not null)
+        {
+            // A member the run leaves out never runs, and the group must not wait for it.
+            EndSerialMemberAsync(serial, current.CancellationToken).GetAwaiter().GetResult();
+            throw;
+        }
+
+        if (serial is not null)
+        {
+            Exception? predecessor;
+            lock (serial.Gate)
+            {
+                predecessor = serial.Failure;
+            }
+
+            if (predecessor is not null)
+            {
+                // A member skipped for a failed predecessor never ran: the group's attempt still records it.
+                serial.Session?.FinishSerialMember(
+                    CacheTitle(test),
+                    test.TestCase.TestMethodName,
+                    new SkipException("a previous test of the serial group failed"),
+                    true,
+                    current.CancellationToken
+                );
+                EndSerialMemberAsync(serial, current.CancellationToken).GetAwaiter().GetResult();
+                RunSelection.SkipWith("a previous test of the serial group failed");
+            }
+
+            if (serial.Session is { } open)
+            {
+                AdoptSession(open);
+                HandOverAttempt();
+                Running[test.UniqueID] = this;
+                return default;
+            }
+        }
+
         if (method?.GetCustomAttribute<FixmeAttribute>(true) is { } fixme)
         {
             return new ValueTask(SkipFixmeWithoutSessionAsync(method, fixme, current.CancellationToken));
         }
 
         var started = StartSessionAsync(CacheTitle(test), 1, null, HasFailed, current.CancellationToken, method);
-        return new ValueTask(RegisterRunningAsync(started, test.UniqueID, method!, current.CancellationToken));
+        return new ValueTask(RegisterRunningAsync(started, test.UniqueID, method!, serial, current.CancellationToken));
+    }
+
+    private int _serialCounted;
+
+    private bool IsSerial => GetType().IsDefined(typeof(SerialAttribute), true);
+
+    // The members of a serial class are its facts: xUnit builds a theory's rows when it runs, so the group could not tell when the last one is done.
+    private static int SerialMembersOf(Type type) =>
+        type.GetMethods(BindingFlags.Public | BindingFlags.Instance)
+            .Count(method =>
+                method.GetCustomAttributes(true).OfType<IFactAttribute>().FirstOrDefault() is { } fact
+                && string.IsNullOrEmpty(fact.Skip)
+            );
+
+    // Upstream refuses a skip inside a serial group at collection (COLLECTION_ERROR); an unfiltered run does not collect, so it is refused here.
+    private void RejectSerialMember(MethodInfo? method)
+    {
+        if (method is null)
+        {
+            return;
+        }
+
+        if (method.IsDefined(typeof(FixmeAttribute), true))
+        {
+            throw new TestException(
+                "COLLECTION_ERROR",
+                "[Fixme] cannot be used inside a serial group, which skips as one unit; set skip on the serial class instead"
+            );
+        }
+
+        if (method.GetCustomAttributes(true).OfType<TheoryAttribute>().Any())
+        {
+            throw new TestException(
+                "COLLECTION_ERROR",
+                $"{GetType().Name} is [Serial], so its members are [Fact] tests: a [Theory] has rows the group cannot count"
+            );
+        }
+    }
+
+    // One member is done: the last one ends the group.
+    private async Task EndSerialMemberAsync(SerialGroupState group, CancellationToken cancellationToken)
+    {
+        // A member that skipped in InitializeAsync may or may not be disposed after it: it is counted once.
+        if (Interlocked.Exchange(ref _serialCounted, 1) == 1)
+        {
+            return;
+        }
+
+        bool last;
+        lock (group.Gate)
+        {
+            last = ++group.Finished >= group.Members;
+        }
+
+        if (last)
+        {
+            await FinishE2ESerialGroupAsync(GetType(), cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Ends the serial group of <paramref name="fixture"/>: completes the session the members shared with the first failure of the group, if any,
+    /// and disposes it. It runs after the last member (xUnit has no class-level hook that sees the class type).
+    /// </summary>
+    internal static Task FinishE2ESerialGroupAsync(Type fixture, CancellationToken cancellationToken) =>
+        Serial.Take(fixture)?.EndAsync(cancellationToken) ?? Task.CompletedTask;
+
+    // A member of a serial group settles its own attempt and leaves the session open for the next member; the first failure of the group is the verdict.
+    private async Task FinishSerialMemberAsync()
+    {
+        var current = Xunit.TestContext.Current;
+        var group = Serial.GroupOf(GetType(), () => SerialMembersOf(GetType()));
+        var session = TakeSession();
+        if (session is null)
+        {
+            // The first member's session never started: its failure is the group's.
+            await EndSerialMemberAsync(group, current.CancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        var soft = session.CloseSoftFailures();
+        Exception? late = null;
+        try
+        {
+            await session.SettleAttemptAsync(current.CancellationToken).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // Reported below, after the member is recorded. A cancelled run leaves the test's own result.
+        catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
+        {
+            late = ex;
+        }
+
+        // A member that failed or errored ends the group: the later members skip, and the session commits as failed. A skip does not.
+        var memberError = ErrorForCache(current.TestState, soft, _refused) ?? late;
+        var test = current.Test;
+        session.FinishSerialMember(
+            test is null ? GetType().FullName! : CacheTitle(test),
+            test?.TestCase.TestMethodName,
+            memberError,
+            false,
+            current.CancellationToken
+        );
+        lock (group.Gate)
+        {
+            group.Session ??= session;
+            if (memberError is not null and not SkipException)
+            {
+                group.Failure ??= memberError;
+            }
+        }
+
+        await EndSerialMemberAsync(group, current.CancellationToken).ConfigureAwait(false);
+        if (soft is not null)
+        {
+            throw soft;
+        }
+
+        if (late is not null && current.TestState?.Result != TestResult.Failed)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(late);
+        }
     }
 
     // The setup test that saves the session this test restores failed: the test is reported skipped, as upstream's scheduler does.
@@ -246,6 +429,7 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
         Task started,
         string uniqueId,
         MethodInfo method,
+        SerialGroupState? serial,
         CancellationToken cancellationToken
     )
     {
@@ -256,6 +440,25 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
         catch (SetupFailedException failure)
         {
             await SkipSetupFailedAsync(failure, method, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (serial is not null && ex is not OperationCanceledException)
+        {
+            // The group has no session: its first member failed, so the later ones skip.
+            lock (serial.Gate)
+            {
+                serial.Failure ??= ex;
+            }
+
+            throw;
+        }
+
+        if (serial is not null)
+        {
+            // The session is the group's: the first member's instance lets go of it when the member ends.
+            lock (serial.Gate)
+            {
+                serial.Session ??= CurrentSession;
+            }
         }
 
         Running[uniqueId] = this;
@@ -270,7 +473,12 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
         List<Exception>? errors = null;
         foreach (var uniqueId in Running.Keys.ToArray())
         {
-            if (!Running.TryRemove(uniqueId, out var fixture) || fixture.TakeSession() is not { } session)
+            // A serial member's session is the group's: the loop over the open groups below completes it.
+            if (
+                !Running.TryRemove(uniqueId, out var fixture)
+                || fixture.IsSerial
+                || fixture.TakeSession() is not { } session
+            )
             {
                 continue;
             }
@@ -298,6 +506,19 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
                 {
                     (errors ??= []).Add(ex);
                 }
+            }
+        }
+
+        // A serial group whose last member never came (a filtered run, a crashed class) is ended here, with its first failure.
+        foreach (var type in Serial.OpenGroups())
+        {
+            try
+            {
+                await FinishE2ESerialGroupAsync(type, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                (errors ??= []).Add(ex);
             }
         }
 
@@ -371,6 +592,12 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
         {
             // The look removes it when the test method ran. A test that never got there (a failed setup) leaves it here.
             Running.TryRemove(running.UniqueID, out _);
+        }
+
+        if (IsSerial)
+        {
+            await FinishSerialMemberAsync().ConfigureAwait(false);
+            return;
         }
 
         var session = TakeSession();
