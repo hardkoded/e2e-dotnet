@@ -65,7 +65,7 @@ internal sealed record InMemoryScope(
 /// <summary>
 /// What an in-memory run registers for its realm (.NET-only: a closure has no module for upstream's <c>collectModule</c> to evaluate, so the scopes and tests the run was given
 /// are laid out as the registration the collector would have produced). Each titled scope is a <see cref="GroupNode"/> of its own, nested in the scope before it in a test's chain;
-/// an untitled scope is the file scope.
+/// an untitled scope is a group with an empty title (a closure has one file's scope of its own, not the realm's file scope), which names no title path.
 /// </summary>
 internal static class InMemoryRegistration
 {
@@ -84,13 +84,13 @@ internal static class InMemoryRegistration
             {
                 if (!groups.TryGetValue(scope, out var group))
                 {
-                    group = scope.Title is { Length: > 0 } title ? new GroupNode(title) { Parent = parent } : null;
+                    group = new GroupNode(scope.Title ?? "") { Parent = parent };
                     groups[scope] = group;
                     hooks.AddRange(scope.BeforeAll.Select(hook => Placed(hook, group, hooks.Count)));
                     hooks.AddRange(scope.AfterAll.Select(hook => Placed(hook, group, hooks.Count)));
                 }
 
-                parent = group ?? parent;
+                parent = group;
             }
 
             var chain = parent;
@@ -99,7 +99,7 @@ internal static class InMemoryRegistration
                 {
                     Kind = "test",
                     Title = tests[index].Title,
-                    TitlePath = [.. Registry.GroupTitles(chain), tests[index].Title],
+                    TitlePath = [.. Registry.GroupTitles(chain).Where(title => title.Length > 0), tests[index].Title],
                     DeclarationIndex = index,
                     Group = chain,
                     Fn = _ => Task.CompletedTask,

@@ -214,22 +214,26 @@ internal sealed class RealmManager(
         [.. realm.Registration.Hooks.OfType<SuiteHook>().Where(hook => hook.Kind == kind && hook.Group == scope)];
 
     /// <summary>A suite hook failure as a run error (upstream's <c>hookFailed</c>); the run's file and target name the scope, as results do.</summary>
-    private ReportError HookFailed(Realm realm, GroupNode? scope, string phase, Exception cause) =>
-        new(
+    private ReportError HookFailed(Realm realm, GroupNode? scope, string phase, Exception cause)
+    {
+        // A group with an empty title is an in-memory run's file scope: it names no title path.
+        var titlePath = Registry.GroupTitles(scope).Where(title => title.Length > 0).ToList();
+        return new(
             "HOOK_FAILED",
             (redact ?? (text => text))($"{phase} failed: {ErrorSerializer.Classify(cause).Message}"),
             phase
         )
         {
             Category = "test",
-            ScopeId = scope is null ? "file" : string.Join(" \u203a ", Registry.GroupTitles(scope)),
+            ScopeId = titlePath.Count == 0 ? "file" : string.Join(" \u203a ", titlePath),
             Scope = new E2E.Reports.HookScope
             {
                 File = realm.File,
                 TargetId = target.Name,
-                TitlePath = scope is null ? [] : [.. Registry.GroupTitles(scope)],
+                TitlePath = titlePath,
             },
         };
+    }
 
     /// <summary>
     /// Runs one hook within its budget (upstream's <c>runHook</c>, <c>run/realm.ts</c>): one that overruns fails with <c>TEST_TIMEOUT</c> naming <paramref name="label"/>, and
