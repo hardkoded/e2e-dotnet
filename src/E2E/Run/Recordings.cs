@@ -290,7 +290,7 @@ internal static class Recordings
     private static readonly ConditionalWeakTable<ITargetSession, SessionRecordings> BySession = [];
 
     /// <summary>
-    /// The recorder state of one session, created on first use and shared by everyone who borrows the session.
+    /// The recorder state of one session, created on first use and shared by everyone who borrows the target session (upstream keys it by the session the same way).
     /// <paramref name="targetName"/> is only read when the state is created.
     /// </summary>
     public static SessionRecordings SessionRecordings(ITargetSession session, string targetName) =>
