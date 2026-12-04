@@ -638,11 +638,12 @@ internal sealed partial class ListReporter
     /// <summary>Holds a serial group until each of its members' results has read its details (upstream's <c>serialGroup</c>).</summary>
     private void SerialGroup(SerialGroupEvent published)
     {
-        var group = published.Recorded
-            ?? throw new ArgumentException(
-                "The list reporter renders the port's own record of a group, which only a producer in this process sets.",
-                nameof(published)
-            );
+        // An event built from the public members alone has no record to render from: its members print with empty details, as for a group that never arrived.
+        if (published.Recorded is not { } group)
+        {
+            return;
+        }
+
         _pendingSerial[group.Id] = (group, group.MemberTestIds.Count);
     }
 
@@ -787,13 +788,13 @@ internal sealed partial class ListReporter
     private static string? ScreenPathOf(FailureEvidence? failure, IReadOnlyList<ReportArtifact>? artifacts) =>
         failure?.Screen is { } screenId ? artifacts?.FirstOrDefault(artifact => artifact.Id == screenId)?.Path : null;
 
-    /// <summary>Report-relative paths of the screenshots the <c>app.screenshot</c> steps among <paramref name="steps"/> attached, in step order (upstream's <c>requestedScreenshots</c>).</summary>
+    /// <summary>Report-relative paths of the screenshots the <c>app.screenshot</c> and <c>locator.screenshot</c> steps among <paramref name="steps"/> attached, in step order (upstream's <c>requestedScreenshots</c>).</summary>
     private static IEnumerable<string> RequestedScreenshots(
         IReadOnlyList<StepRecord> steps,
         IReadOnlyList<ReportArtifact> artifacts
     ) =>
         steps
-            .Where(step => step.Api == "app.screenshot")
+            .Where(step => step.Api is "app.screenshot" or "locator.screenshot")
             .SelectMany(step => step.Artifacts)
             .Select(id =>
                 artifacts.FirstOrDefault(artifact => artifact.Id == id && artifact.Kind == "screenshot")?.Path
