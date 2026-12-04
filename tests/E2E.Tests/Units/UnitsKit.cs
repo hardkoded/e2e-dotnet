@@ -9,7 +9,7 @@ internal static class UnitsKit
 {
     public static readonly ResolvedTarget Target = new("web", "web", new AppConfig());
 
-    private static readonly ResolvedTestOptions DefaultOptions = new(null, [], null, ["default"], null, false);
+    private static readonly ResolvedTestOptions DefaultOptions = new(null, null, [], null, ["default"], null, false);
 
     public static CollectedTest MakeTest(
         string file,

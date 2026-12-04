@@ -127,7 +127,7 @@ public CancellationToken Signal { get; init; }
 ```
 
 
-The caller's cancellation for the call. Upstream's `signal`: the SPI adapter (`EngineSessions`) reads it, and the port's engine calls
+The caller's cancellation for the call. Upstream's `signal`: the SPI adapter (`EngineSessionFactory`) reads it, and the port's engine calls
 take it as their [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) argument. Default: never cancelled.
 
 **Value:** [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken)

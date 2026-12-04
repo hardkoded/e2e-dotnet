@@ -2345,10 +2345,11 @@ internal static class LocatorResolver
     internal static IReadOnlyList<SemanticNode> ResolveExpression(
         LocatorExpression query,
         IReadOnlyList<SemanticNode> nodes,
-        Func<string, IReadOnlyList<SemanticNode>, IReadOnlyList<SemanticNode>>? selector
+        Func<string, IReadOnlyList<SemanticNode>, IReadOnlyList<SemanticNode>>? selector,
+        bool textOnly = false
     )
     {
-        var tree = new TreeIndex(nodes, selector);
+        var tree = new TreeIndex(nodes, selector, textOnly);
         return Resolve(query, tree.Whole, tree, query.IncludeHidden);
     }
 
@@ -2462,11 +2463,10 @@ internal static class LocatorResolver
                     throw UnsupportedDisplayValue();
                 }
 
-                var pool = query.Parent is null
-                    ? [within]
-                    : tree.DescendantSpans(Resolve(query.Parent, within, tree, includeHidden), within);
+                var scope = query.Parent is null ? null : Resolve(query.Parent, within, tree, includeHidden);
+                var pool = scope is null ? [within] : tree.DescendantSpans(scope, within);
                 var matches = new List<SemanticNode>();
-                var matchesQuery = CompileQueryMatcher(query, includeHidden);
+                var matchesQuery = CompileQueryMatcher(query, includeHidden, tree.TextOnly);
                 foreach (var span in pool)
                 {
                     foreach (var node in tree.Candidates(span))
@@ -2475,6 +2475,17 @@ internal static class LocatorResolver
                         {
                             matches.Add(node);
                         }
+                    }
+                }
+
+                // An element whose text is its own content is what a browser's scoped text query answers with.
+                if (tree.TextOnly && query.Kind == "text" && scope is not null)
+                {
+                    var own = scope.Where(matchesQuery).ToList();
+                    if (own.Count > 0)
+                    {
+                        var wanted = new HashSet<SemanticNode>(own.Concat(matches), ReferenceEqualityComparer.Instance);
+                        matches = tree.Candidates(within).Where(wanted.Contains).ToList();
                     }
                 }
 
@@ -2513,13 +2524,21 @@ internal static class LocatorResolver
     /// Compiles one query to a test of one node, its text pattern compiled once per pass over the candidates rather than once per node.
     /// Upstream's <c>compileQueryMatcher</c>.
     /// </summary>
-    private static Func<SemanticNode, bool> CompileQueryMatcher(LocatorExpression query, bool includeHidden)
+    private static Func<SemanticNode, bool> CompileQueryMatcher(
+        LocatorExpression query,
+        bool includeHidden,
+        bool textOnly
+    )
     {
-        var matches = CompileKindMatcher(query, includeHidden);
+        var matches = CompileKindMatcher(query, includeHidden, textOnly);
         return query.Visible ? node => LocatorEngine.IsNodeVisible(node) && matches(node) : matches;
     }
 
-    private static Func<SemanticNode, bool> CompileKindMatcher(LocatorExpression query, bool includeHidden)
+    private static Func<SemanticNode, bool> CompileKindMatcher(
+        LocatorExpression query,
+        bool includeHidden,
+        bool textOnly
+    )
     {
         var value = query.Value;
         var matcher = value is null ? null : value.Compile(query.Exact);
@@ -2529,7 +2548,7 @@ internal static class LocatorResolver
             case "role":
                 return node => RoleMatches(node, query, matcher, includeHidden);
             case "text":
-                return node => TextQueryMatches(node, matcher!);
+                return node => textOnly ? matcher!(node.Text) : TextQueryMatches(node, matcher!);
             case "label":
                 return node => matcher!(node.Name);
             case "testid":
@@ -2648,15 +2667,20 @@ internal static class LocatorResolver
 
         public TreeIndex(
             IEnumerable<SemanticNode> roots,
-            Func<string, IReadOnlyList<SemanticNode>, IReadOnlyList<SemanticNode>>? selector = null
+            Func<string, IReadOnlyList<SemanticNode>, IReadOnlyList<SemanticNode>>? selector = null,
+            bool textOnly = false
         )
         {
             Selector = selector;
+            TextOnly = textOnly;
             foreach (var root in roots)
             {
                 Add(root, -1);
             }
         }
+
+        /// <summary>Whether a <c>text</c> query reads the text alone (<see cref="TextQuery.Text"/>).</summary>
+        public bool TextOnly { get; }
 
         /// <summary>Every node of the tree.</summary>
         public Span Whole => new(0, _all.Count, int.MaxValue);

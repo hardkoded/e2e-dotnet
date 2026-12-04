@@ -27,7 +27,7 @@ public enum OperationOrigin
 public sealed record OperationContext(OperationOrigin Origin)
 {
     /// <summary>
-    /// The caller's cancellation for the call. Upstream's <c>signal</c>: the SPI adapter (<c>EngineSessions</c>) reads it, and the port's engine calls
+    /// The caller's cancellation for the call. Upstream's <c>signal</c>: the SPI adapter (<c>createEngineSession</c>) reads it, and the port's engine calls
     /// take it as their <see cref="CancellationToken"/> argument. Default: never cancelled.
     /// </summary>
     public CancellationToken Signal { get; init; }

@@ -317,7 +317,19 @@ public sealed class WorkerFixturesTests
                     Config = """{ "retries": 0 }""",
                     Tests =
                     [
-                        new("hook", _ => Task.CompletedTask) { BeforeEach = [() => LeaveRunning(engine.Gadget)] },
+                        new("hook", _ => Task.CompletedTask)
+                        {
+                            Scopes =
+                            [
+                                new InMemoryScope([], [])
+                                {
+                                    BeforeEach =
+                                    [
+                                        new TestHook { Kind = "beforeEach", Fn = _ => LeaveRunning(engine.Gadget) },
+                                    ],
+                                },
+                            ],
+                        },
                         new("test fixture", _ => Task.CompletedTask) { Fixtures = [armed], Names = ["armed"] },
                         new("worker fixture", _ => Task.CompletedTask) { WorkerFixtures = [warmed] },
                         new("passes", _ => Task.CompletedTask)

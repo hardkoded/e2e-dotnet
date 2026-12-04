@@ -20,7 +20,7 @@ public interface ITargetSession
 
 
 Upstream's `TargetSession` (`engine/surface.ts`): the internal session surface the harness consumes for one attempt. It is
-produced only by [CreateEngineSession(EngineSessionOptions)](/api/E2E.Engine/EngineSessions/#E2E_Engine_EngineSessions_CreateEngineSession_E2E_Engine_EngineSessionOptions_), the engine-to-session adapter, so revision minting, staleness checks, and
+produced only by [CreateEngineSession(EngineSessionOptions)](/api/E2E.Engine/EngineSessionFactory/#E2E_Engine_EngineSessions_CreateEngineSession_E2E_Engine_EngineSessionOptions_), the engine-to-session adapter, so revision minting, staleness checks, and
 capability gating exist once.
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/Surface.cs)

@@ -35,8 +35,7 @@ internal sealed record ProjectionContext(string TestIdAttribute, IReadOnlyList<A
 
 /// <summary>
 /// Reading a window and finding nodes in it: one accessibility tree and one DOM snapshot of the same document, projected by <see cref="Tree"/>.
-/// Port of upstream's <c>locate.ts</c>. .NET-only holder name: C# has no free functions. <c>locateIn</c> is not ported yet: it needs the
-/// engine contract's <c>expressionSelectors</c>, which the port has not exposed.
+/// Port of upstream's <c>locate.ts</c>. .NET-only holder name: C# has no free functions.
 /// </summary>
 internal static class Locate
 {
@@ -68,6 +67,13 @@ internal static class Locate
             throw ElectronErrors.Stale("the window has no document yet");
         }
 
+        // `documentURL` is required by the protocol: a snapshot without one is no document to check an address of, and the page's own
+        // address, which moves apart from its documents, is no stand-in for it.
+        if (snapshot.DocumentUrl == "")
+        {
+            throw ElectronErrors.Stale("the window's document has no address yet");
+        }
+
         var cssWidth = css.GetProperty("clientWidth").GetDouble();
         return new RawRead(
             window,
@@ -82,7 +88,9 @@ internal static class Locate
             ),
             generation,
             snapshot.Title,
-            window.Page.Url(),
+            // The address of the document the snapshot is of: the page's own address and its generation are two writes, so a read that
+            // began between them, or after the main process told of a navigation the renderer has not committed, would have another's.
+            snapshot.DocumentUrl,
             snapshot.BaseUrl
         );
     }
@@ -160,5 +168,60 @@ internal static class Locate
             Truncated = projection.Truncated,
             Tabs = context.Open.Count > 1 && active >= 0 ? new EngineTabs(context.Open.Count, active) : null,
         };
+    }
+
+    /// <summary>
+    /// Finds the nodes a locator expression matches in one read. The selectors the expression holds are queried first, over the page's own
+    /// DOM; the elements they match stay in the tree even where Chromium's tree leaves them out. Upstream's <c>locateIn</c>.
+    /// </summary>
+    public static async Task<IReadOnlyList<SemanticNode>> LocateInAsync(
+        DevTools devtools,
+        RawRead raw,
+        LocatorExpression expression,
+        ProjectionContext context
+    )
+    {
+        ArgumentNullException.ThrowIfNull(devtools);
+        ArgumentNullException.ThrowIfNull(raw);
+        ArgumentNullException.ThrowIfNull(expression);
+        var window = raw.Window;
+        var selected = new Dictionary<string, IReadOnlySet<int>>(StringComparer.Ordinal);
+        await InDocumentAsync(window, raw.Generation, async () =>
+            {
+                foreach (var selector in ExpressionResolution.ExpressionSelectors(expression))
+                {
+                    selected[selector] = await devtools
+                        .QuerySelectorAllAsync(window.Page, selector)
+                        .ConfigureAwait(false);
+                }
+            })
+            .ConfigureAwait(false);
+        var keep = selected.Values.SelectMany(static ids => ids).ToHashSet();
+        var root = ProjectRead(raw, ProjectionMode.Node, context, keep).Root;
+        // The hook answers in document order, as `querySelectorAll` does; `aria-owns` can put the tree in another one.
+        var domOrder = keep.ToDictionary(
+            backendNodeId => Windows.NodeId(window, raw.Generation, backendNodeId),
+            backendNodeId => raw.Dom.Element(backendNodeId)?.Index ?? int.MaxValue,
+            StringComparer.Ordinal
+        );
+        int Position(SemanticNode node) => domOrder.GetValueOrDefault(node.Ref.Id, int.MaxValue);
+        return ExpressionResolution.ResolveExpression(
+            expression,
+            [root],
+            new ResolveExpressionOptions
+            {
+                // The tree carries every element's text, so a text query reads it alone, as web() does.
+                TextQuery = TextQuery.Text,
+                Selector = (selector, candidates) =>
+                {
+                    var ids = selected.TryGetValue(selector, out var found)
+                        ? found
+                            .Select(backendNodeId => Windows.NodeId(window, raw.Generation, backendNodeId))
+                            .ToHashSet(StringComparer.Ordinal)
+                        : [];
+                    return candidates.Where(node => ids.Contains(node.Ref.Id)).OrderBy(Position).ToList();
+                },
+            }
+        );
     }
 }

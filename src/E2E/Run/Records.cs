@@ -31,6 +31,12 @@ internal static class Records
     /// <summary>The skip causes a test gives itself: <c>explicit</c> from a skip, <c>fixme</c> from <c>test.fixme</c>. Every other cause is the runner's (upstream's <c>SELF_SKIP_CAUSES</c>).</summary>
     private static readonly string[] SelfSkipCauses = ["explicit", "fixme"];
 
+    /// <summary>
+    /// Whether a skip cause is the test's own <c>platforms</c> or <c>targets</c> list keeping it off the target: no run of that target would ever
+    /// carry the test out (upstream's <c>isOffTarget</c>).
+    /// </summary>
+    public static bool IsOffTarget(string? cause) => cause is "platform-unavailable" or "target-unavailable";
+
     /// <summary>Whether a skip cause is one a test gives itself rather than one the runner gives it (upstream's <c>skippedItself</c>).</summary>
     private static bool SkippedItself(string? cause) => cause is not null && SelfSkipCauses.Contains(cause);
 

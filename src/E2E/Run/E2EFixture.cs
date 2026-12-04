@@ -355,7 +355,7 @@ public abstract class E2EFixture
         var sessions =
             restore is null && saves is null
                 ? null
-                : new SessionPlan(
+                : new AttemptSessions(
                     SessionRun.Store(ProjectRoot, Config.Output),
                     sessionIdentity,
                     restore,

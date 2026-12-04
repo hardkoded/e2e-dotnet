@@ -27,12 +27,6 @@ internal sealed record InMemoryTest(string Title, Func<E2ESession, Task> Body)
     /// <summary>The test's own <c>video</c> option (<c>TestOptions.video</c>), in place of the config's.</summary>
     public RecordingMode? Video { get; init; }
 
-    /// <summary>The <c>beforeEach</c> hooks of the test's describe chain, outermost first. Each runs in the test's flow, after its session is up and before the body (.NET-only shape: a hook is a closure, as the body is).</summary>
-    public IReadOnlyList<Func<Task>> BeforeEach { get; init; } = [];
-
-    /// <summary>The <c>afterEach</c> hooks of the test's describe chain, innermost first. Each runs after the body, whether it passed or not, and before the session is closed.</summary>
-    public IReadOnlyList<Func<Task>> AfterEach { get; init; } = [];
-
     /// <summary>The worker fixtures the test names (<c>RegisteredTest.names</c> of <c>scope: 'worker'</c> fixtures): set up inside the first test that names them.</summary>
     public IReadOnlyList<FixtureDefinition> WorkerFixtures { get; init; } = [];
 
@@ -60,7 +54,14 @@ internal sealed record InMemoryScope(
     IReadOnlyList<SuiteHook> BeforeAll,
     IReadOnlyList<SuiteHook> AfterAll,
     string? Title = null
-);
+)
+{
+    /// <summary>The scope's <c>beforeEach</c> hooks, in declaration order (upstream's <c>TestHook</c> of kind <c>beforeEach</c>). A test reads them through <see cref="RealmManager.HooksFor"/>, with those of the scopes around it.</summary>
+    public IReadOnlyList<TestHook> BeforeEach { get; init; } = [];
+
+    /// <summary>The scope's <c>afterEach</c> hooks, in declaration order (upstream's <c>TestHook</c> of kind <c>afterEach</c>); <see cref="RealmManager.HooksFor"/> returns them in reverse.</summary>
+    public IReadOnlyList<TestHook> AfterEach { get; init; } = [];
+}
 
 /// <summary>
 /// What an in-memory run registers for its realm (.NET-only: a closure has no module for upstream's <c>collectModule</c> to evaluate, so the scopes and tests the run was given
@@ -88,6 +89,8 @@ internal static class InMemoryRegistration
                     groups[scope] = group;
                     hooks.AddRange(scope.BeforeAll.Select(hook => Placed(hook, group, hooks.Count)));
                     hooks.AddRange(scope.AfterAll.Select(hook => Placed(hook, group, hooks.Count)));
+                    hooks.AddRange(scope.BeforeEach.Select(hook => Placed(hook, group, hooks.Count)));
+                    hooks.AddRange(scope.AfterEach.Select(hook => Placed(hook, group, hooks.Count)));
                 }
 
                 parent = group;
@@ -111,6 +114,18 @@ internal static class InMemoryRegistration
     }
 
     private static SuiteHook Placed(SuiteHook hook, GroupNode? group, int index) =>
+        new()
+        {
+            Kind = hook.Kind,
+            Fn = hook.Fn,
+            Names = hook.Names,
+            Fixtures = hook.Fixtures,
+            Source = hook.Source,
+            Group = group,
+            DeclarationIndex = index,
+        };
+
+    private static TestHook Placed(TestHook hook, GroupNode? group, int index) =>
         new()
         {
             Kind = hook.Kind,
@@ -483,7 +498,17 @@ internal static class Runner
                         }
 
                         (_, report, var attemptNode, var resolved, error, cleanup) = await fixture
-                            .RunAsync(test, attempt, workers, workerTarget, signal)
+                            .RunAsync(
+                                test,
+                                attempt,
+                                new AttemptHooks(
+                                    realms.HooksFor(realm, registeredTests[index], "beforeEach"),
+                                    realms.HooksFor(realm, registeredTests[index], "afterEach")
+                                ),
+                                workers,
+                                workerTarget,
+                                signal
+                            )
                             .ConfigureAwait(false);
 
                         // A session's report holds its own attempt only; the test's result holds them all, as upstream's does.
@@ -1088,6 +1113,7 @@ internal static class Runner
         )> RunAsync(
             InMemoryTest test,
             int attempt,
+            AttemptHooks registered,
             WorkerFixturePool workers,
             BuiltInTarget workerTarget,
             CancellationToken cancellationToken
@@ -1119,11 +1145,16 @@ internal static class Runner
                     Names = [.. test.Names, .. test.WorkerFixtures.Select(fixture => fixture.Name)],
                     Fixtures = chain,
                 };
-                TestHook Hook(string kind, Func<Task> run) =>
+                // A hook runs with the fixtures of the test it runs for (.NET-only: a scope's hook is shared by its tests, and a closure has no `test.extend()` of its own).
+                TestHook WithFixtures(TestHook hook) =>
                     new()
                     {
-                        Kind = kind,
-                        Fn = _ => run(),
+                        Kind = hook.Kind,
+                        Fn = hook.Fn,
+                        Names = hook.Names,
+                        Source = hook.Source,
+                        Group = hook.Group,
+                        DeclarationIndex = hook.DeclarationIndex,
                         Fixtures = chain,
                     };
 
@@ -1132,8 +1163,8 @@ internal static class Runner
                     workerTarget,
                     named,
                     new AttemptHooks(
-                        [.. test.BeforeEach.Select(hook => Hook("beforeEach", hook))],
-                        [.. test.AfterEach.Select(hook => Hook("afterEach", hook))]
+                        [.. registered.BeforeEach.Select(WithFixtures)],
+                        [.. registered.AfterEach.Select(WithFixtures)]
                     )
                 );
                 await StartSessionAsync(test.Title, attempt, null, () => false, cancellationToken)

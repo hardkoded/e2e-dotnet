@@ -108,7 +108,7 @@ public sealed class CreateEngineSessionTests
         };
 
     private static ITargetSession Session(EngineSpec spec) =>
-        EngineSessions.CreateEngineSession(
+        EngineSessionFactory.CreateEngineSession(
             new EngineSessionOptions { Engine = EngineManifest.DefineEngine(spec), TargetName = "toy-target" }
         );
 
@@ -297,7 +297,7 @@ public sealed class CreateEngineSessionTests
         Microsoft.Extensions.Time.Testing.FakeTimeProvider clock,
         List<TimeSpan?> budgets
     ) =>
-        EngineSessions.CreateEngineSession(
+        EngineSessionFactory.CreateEngineSession(
             new EngineSessionOptions
             {
                 Engine = EngineManifest.DefineEngine(
@@ -543,7 +543,7 @@ public sealed class CreateEngineSessionTests
     [Fact]
     public async Task Reports_missing_observation_as_an_unsupported_capability()
     {
-        var session = EngineSessions.CreateEngineSession(
+        var session = EngineSessionFactory.CreateEngineSession(
             new EngineSessionOptions { Engine = null, TargetName = "bare" }
         );
 

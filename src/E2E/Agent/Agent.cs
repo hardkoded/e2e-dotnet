@@ -1925,7 +1925,7 @@ internal sealed class AttemptScope : ISecretFillRuntime
 
     /// <summary>
     /// .NET-only (#2339 step a): the attempt's <see cref="ITargetSession"/> over the started engine session, built by
-    /// <c>EngineSessions.CreateEngineSession</c> and ended with the attempt. Upstream's counterpart is <c>AttemptEnvironment.session</c>
+    /// <c>EngineSessionFactory.CreateEngineSession</c> and ended with the attempt. Upstream's counterpart is <c>AttemptEnvironment.session</c>
     /// (<c>run/fixtures.ts</c>), a <c>TargetSession</c> (<c>engine/surface.ts</c>).
     /// </summary>
     public required ITargetSession Target { get; init; }
