@@ -22,7 +22,7 @@ public interface IConfigurableReporter
 A [Reporter](/api/E2E.Reports/Reporter/) that takes the `options` of its `e2e.config.json` entry. .NET-only: upstream's config lists reporter
 objects built in code (`github(options)`), and a JSON entry holds no code, so the options arrive as JSON.
 
-**Derived:** [CtrfReporter](/api/E2E.Reports/CtrfReporter/)
+**Derived:** [CtrfReporter](/api/E2E.Reports/CtrfReporter/), [JunitReporter](/api/E2E.Reports/JunitReporter/)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Report/Reporter.cs)
 

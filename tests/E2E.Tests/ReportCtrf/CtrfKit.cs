@@ -93,7 +93,8 @@ internal static class CtrfKit
         P.ReportError? error = null,
         IReadOnlyList<P.ReportStep>? steps = null,
         IReadOnlyList<P.ArtifactRecord>? artifacts = null,
-        P.ExpectedFailureRecord? expectedFailure = null
+        P.ExpectedFailureRecord? expectedFailure = null,
+        P.FailureEvidence? failure = null
     ) =>
         new()
         {
@@ -106,6 +107,7 @@ internal static class CtrfKit
             Steps = steps ?? [],
             Artifacts = artifacts ?? [],
             ExpectedFailure = expectedFailure,
+            Failure = failure,
         };
 
     public static P.ReportResult Result(

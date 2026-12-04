@@ -344,7 +344,8 @@ built in code is added with `E2EConfig.WithReporter(reporter)`.
 
 Reporters run only with the run fixture above (`E2ERunFixture`), after the
 last test. `ctrf` is the built-in `CtrfReporter` (`ctrf.json` beside
-`report.json`). To post a pull request comment from GitHub Actions, add the
+`report.json`) and `junit` is the built-in `JunitReporter` (`junit.xml` beside it; both take
+`{ "outputFile" }`). To post a pull request comment from GitHub Actions, add the
 `E2E.GitHub` package and list `"E2E.GitHub.GitHubReporter, E2E.GitHub"`; the
 step needs `GITHUB_TOKEN` in its `env` and the job needs `permissions:
 pull-requests: write`. `E2E_GITHUB_KEY` (.NET-only) or `"options": { "key":
