@@ -345,8 +345,11 @@ public sealed class ToHaveScreenshotTests
         Assert.Equal(ScreenEngine.White, PixelAt(page, 310, 15));
 
         // The first run stops at the first missing screenshot; the next writes the clip, kept to the part on the page.
-        await project.RunAsync("page", "page footer", screen =>
-            Expect
+        // The same body runs again, so it compares "page" with the stored full-page screenshot before it captures "footer".
+        await project.RunAsync("page", "page", async screen =>
+        {
+            await Capture(screen);
+            await Expect
                 .That(screen)
                 .ToHaveScreenshotAsync(
                     "footer",
@@ -355,8 +358,8 @@ public sealed class ToHaveScreenshotTests
                         FullPage = true,
                         Clip = new ScreenshotClip(0, (ScreenEngine.Height * 3) - 100, 200, 500),
                     }
-                )
-        );
+                );
+        });
         var footer = ReadPng(Path.Combine(directory, "footer" + Suffix + ".png"));
         Assert.Equal((200, 100), (footer.Width, footer.Height));
     }

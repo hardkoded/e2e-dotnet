@@ -218,6 +218,7 @@ public class App
     /// <param name="label">Names the step and joins the file name.</param>
     /// <param name="options">The part of the screen to keep: the whole page with <see cref="AppScreenshotOptions.FullPage"/>, or the rectangle <see cref="AppScreenshotOptions.Clip"/> names.</param>
     /// <param name="cancellationToken">Cancels the capture.</param>
+    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
     public async Task<string> ScreenshotAsync(
         string? label = null,
         AppScreenshotOptions? options = null,
@@ -262,6 +263,7 @@ public class App
     /// </summary>
     /// <param name="label">Names the step and joins the file name.</param>
     /// <param name="cancellationToken">Cancels the capture.</param>
+    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
     public Task<string> ScreenshotAsync(string? label, CancellationToken cancellationToken) =>
         ScreenshotAsync(label, null, cancellationToken);
 

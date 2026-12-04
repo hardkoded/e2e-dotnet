@@ -87,4 +87,11 @@ public sealed class ParseAppScreenshotCallTests
             )
         );
     }
+
+    /// <summary>Never run: it compiles only while a literal <c>null</c> label still binds to the label overloads, as before options.</summary>
+    internal static async Task LiteralNullLabelsStayUnambiguousAsync(App app)
+    {
+        await app.ScreenshotAsync(null);
+        await app.ScreenshotAsync(null, CancellationToken.None);
+    }
 }
