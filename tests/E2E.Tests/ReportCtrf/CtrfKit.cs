@@ -61,7 +61,8 @@ internal static class CtrfKit
         P.StepPhase? phase = null,
         P.ReportError? error = null,
         P.StepCacheRecord? cache = null,
-        string? explanation = null
+        string? explanation = null,
+        IReadOnlyList<string>? artifacts = null
     ) =>
         new()
         {
@@ -80,6 +81,7 @@ internal static class CtrfKit
             Error = error,
             Cache = cache,
             Explanation = explanation,
+            Artifacts = artifacts ?? [],
         };
 
     public static P.ReportAttempt Attempt(
@@ -108,6 +110,9 @@ internal static class CtrfKit
 
     public static P.ReportResult Result(
         string id = "result-1",
+        string testId = "test-1",
+        int declarationIndex = 0,
+        string? serialGroupId = null,
         P.ResultKind kind = P.ResultKind.Test,
         IReadOnlyList<string>? titlePath = null,
         string file = "tests/auth.e2e.ts",
@@ -125,7 +130,9 @@ internal static class CtrfKit
         new()
         {
             Id = id,
-            TestId = "test-1",
+            TestId = testId,
+            DeclarationIndex = declarationIndex,
+            SerialGroupId = serialGroupId,
             Kind = kind,
             TitlePath = titlePath ?? ["auth", "signs in"],
             File = file,
@@ -171,7 +178,8 @@ internal static class CtrfKit
         string? path = "",
         string? url = null,
         string? @ref = null,
-        P.ArtifactRedaction redaction = P.ArtifactRedaction.Complete
+        P.ArtifactRedaction redaction = P.ArtifactRedaction.Complete,
+        string? producerStepId = null
     ) =>
         new()
         {
@@ -182,7 +190,9 @@ internal static class CtrfKit
             Url = url,
             Ref = @ref,
             Redaction = redaction,
-            Producer = new P.ArtifactProducer { Kind = P.ArtifactProducerKind.Attempt },
+            Producer = producerStepId is null
+                ? new P.ArtifactProducer { Kind = P.ArtifactProducerKind.Attempt }
+                : new P.ArtifactProducer { Kind = P.ArtifactProducerKind.Step, StepId = producerStepId },
         };
 
     /// <summary>Renders, validates against the CTRF 0.3.0 schema and its retry rules, and parses (upstream's <c>render</c>).</summary>

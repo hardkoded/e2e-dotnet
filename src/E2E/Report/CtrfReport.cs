@@ -32,8 +32,7 @@ public sealed record CtrfReportOptions
 /// <summary>
 /// The report-1 document as <c>.e2e/ctrf.json</c>, in the Common Test Report Format (https://ctrf.io), so any CTRF consumer reads e2e results without
 /// knowing e2e. It reads the document only, as the JUnit report does: no test source, no app output, and no CI variable but <c>CI_PROJECT_DIR</c>,
-/// which the JUnit report resolves artifact paths against too. Upstream's <c>report/ctrf.ts</c>. The port has no serial groups, so a result always
-/// answers from its own attempts.
+/// which the JUnit report resolves artifact paths against too. Upstream's <c>report/ctrf.ts</c>. A serial member answers from its group's attempts.
 /// </summary>
 public static partial class CtrfReport
 {
@@ -175,7 +174,12 @@ public static partial class CtrfReport
         var (before, represented, after) = RepresentedAttempts(view.Attempts, view.Verdict);
         var agent = result.Agent == "default" ? "" : " [" + result.Agent + "]";
         var status = ResultStatusOf(result.Status);
-        var flaky = result.Status == Reports.ResultStatus.Flaky;
+
+        // A serial member takes the group's status, so whether it was flaky comes from its own records.
+        var flaky = result.SerialGroupId is null
+            ? result.Status == Reports.ResultStatus.Flaky
+            : represented?.Status == AttemptStatus.Passed
+                && before.Any(attempt => attempt.Status is AttemptStatus.Failed or AttemptStatus.TimedOut);
 
         // The represented attempt's mark: a retry the run cut after it set none of its own.
         var expected = represented?.ExpectedFailure;
@@ -309,7 +313,9 @@ public static partial class CtrfReport
 
     /// <summary>
     /// The attempt the test object stands for, the test's own attempts before it, and how many of its own come after (retries the run cut). It stands
-    /// for the outcome's verdict attempt, the last that reached the result's verdict. Upstream's <c>representedAttempts</c>.
+    /// for the outcome's verdict attempt, the last that reached the result's verdict. A serial group attempt that never reached the member is not its
+    /// attempt: when the verdict attempt is one of those (a retry skipped the member), no attempt is represented (the test is rendered from its
+    /// status and skip alone, with no timing or evidence of its own), and the ones it ran before are its retryAttempts. Upstream's <c>representedAttempts</c>.
     /// </summary>
     private static (List<AttemptView> Before, AttemptView? Represented, int After) RepresentedAttempts(
         IReadOnlyList<AttemptView> views,
@@ -326,7 +332,13 @@ public static partial class CtrfReport
             }
         }
 
-        return at == -1 ? ([], null, 0) : ([.. views.Take(at)], verdict, views.Count - at - 1);
+        return at == -1
+            ? ([], null, 0)
+            : (
+                [.. views.Take(at).Where(view => view.Ran)],
+                verdict.Ran ? verdict : null,
+                views.Skip(at + 1).Count(view => view.Ran)
+            );
     }
 
     /// <summary>An attempt before the represented one as a <c>retryAttempts</c> entry; its error shows only when the attempt itself ended on it.</summary>
@@ -405,7 +417,7 @@ public static partial class CtrfReport
     private static List<JsonNode> Attachments(AttemptView view, CtrfReportOptions options, Func<string, string> clean)
     {
         List<JsonNode> files = [];
-        foreach (var artifact in view.Artifacts)
+        foreach (var (artifact, shared) in view.Owned)
         {
             if (artifact.Kind == ArtifactKind.Download)
             {
@@ -431,6 +443,7 @@ public static partial class CtrfReport
                         {
                             ["kind"] = KebabName(artifact.Kind),
                             ["redaction"] = KebabName(artifact.Redaction),
+                            ["scope"] = shared ? "serial-group" : null,
                         }
                     ),
                 }

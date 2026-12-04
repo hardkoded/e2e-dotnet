@@ -21,8 +21,7 @@ public static class CtrfReport
 
 The report-1 document as `.e2e/ctrf.json`, in the Common Test Report Format (https://ctrf.io), so any CTRF consumer reads e2e results without
 knowing e2e. It reads the document only, as the JUnit report does: no test source, no app output, and no CI variable but `CI_PROJECT_DIR`,
-which the JUnit report resolves artifact paths against too. Upstream's `report/ctrf.ts`. The port has no serial groups, so a result always
-answers from its own attempts.
+which the JUnit report resolves artifact paths against too. Upstream's `report/ctrf.ts`. A serial member answers from its group's attempts.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 

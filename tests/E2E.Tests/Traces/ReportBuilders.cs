@@ -111,6 +111,11 @@ internal static class ReportBuilders
                 var path in document
                     .Run.Results.SelectMany(result => result.Attempts)
                     .SelectMany(attempt => attempt.Artifacts)
+                    .Concat(
+                        document
+                            .Run.SerialGroups.SelectMany(group => group.Attempts)
+                            .SelectMany(attempt => attempt.Artifacts)
+                    )
                     .Select(artifact => artifact.Path)
                     .OfType<string>()
             )
