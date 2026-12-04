@@ -38,7 +38,7 @@ public static partial class ElectronExecutable
             Named named => named.File,
             Installed installed => installed.File,
             Misconfigured misconfigured => throw new ConfigurationException("INVALID_CONFIG", misconfigured.Problem),
-            Undownloaded undownloaded => throw new EngineException(
+            Undownloaded undownloaded => throw new InfrastructureException(
                 "ELECTRON_INSTALL_FAILED",
                 $"electron {undownloaded.Package.Version} is installed at {undownloaded.Package.Directory} without its binary; the engine's prepare step downloads it before the first test"
             ),
@@ -73,7 +73,7 @@ public static partial class ElectronExecutable
         await DownloadAsync(undownloaded.Package, env, log, cancellationToken).ConfigureAwait(false);
         if (FindElectronPackage(projectRoot, env, NodePlatform.Current)?.Binary is null)
         {
-            throw new EngineException(
+            throw new InfrastructureException(
                 "ELECTRON_INSTALL_FAILED",
                 $"electron {undownloaded.Package.Version}'s install.js finished, but its binary is still missing at {undownloaded.Package.Directory}"
             );
@@ -144,7 +144,7 @@ public static partial class ElectronExecutable
         var script = Path.Combine(installed.Directory, "install.js");
         if (!File.Exists(script))
         {
-            throw new EngineException(
+            throw new InfrastructureException(
                 "ELECTRON_INSTALL_FAILED",
                 $"electron {installed.Version} at {installed.Directory} has no binary and no install.js to download it with; reinstall the electron package"
             );
@@ -176,7 +176,7 @@ public static partial class ElectronExecutable
         var failure = await RunInstallAsync(info, log, cancellationToken).ConfigureAwait(false);
         if (failure is not null)
         {
-            throw new EngineException(
+            throw new InfrastructureException(
                 "ELECTRON_INSTALL_FAILED",
                 $"downloading the Electron {installed.Version} binary failed: {failure}"
             );

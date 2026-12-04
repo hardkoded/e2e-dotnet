@@ -46,7 +46,12 @@ internal static class Actionability
                     Evaluate = async () =>
                     {
                         var state = await target
-                            .DevTools.CallOnAsync<Readiness>(target.Window.Page, target.BackendNodeId, check, args)
+                            .DevTools.CallOnAsync<InPage.Readiness>(
+                                target.Window.Page,
+                                target.BackendNodeId,
+                                check,
+                                args
+                            )
                             .ConfigureAwait(false);
                         if (
                             state!.Ok
@@ -82,7 +87,7 @@ internal static class Actionability
         async Task<(Point? Point, string? Reason)> Probe()
         {
             var state = await devtools
-                .CallOnAsync<Readiness>(window.Page, backendNodeId, NodeOps.CheckEnabled, enabled)
+                .CallOnAsync<InPage.Readiness>(window.Page, backendNodeId, NodeOps.CheckEnabled, enabled)
                 .ConfigureAwait(false);
             if (!state!.Ok)
             {
@@ -139,7 +144,7 @@ internal static class Actionability
                 new Point(shown.Value.X + (shown.Value.Width / 2), shown.Value.Y + (shown.Value.Height / 2))
             );
             var hit = await devtools
-                .CallOnAsync<Readiness>(window.Page, backendNodeId, NodeOps.HitTest, centre.X, centre.Y)
+                .CallOnAsync<InPage.Readiness>(window.Page, backendNodeId, NodeOps.HitTest, centre.X, centre.Y)
                 .ConfigureAwait(false);
             covered = !hit!.Ok;
             return hit.Ok ? (centre, null) : (null, hit.Reason ?? "");

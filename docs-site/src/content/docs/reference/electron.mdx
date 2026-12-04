@@ -1,0 +1,670 @@
+---
+title: Electron
+description: "Reference for ElectronEngine, the experimental engine for Electron apps: its options, launch arguments and environment, and the Electron fixture and its windows."
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+`ElectronEngine` is the engine for Electron apps. It starts the app, reads each window's accessibility tree, and drives it with trusted input. It contributes the `Electron` fixture. `Agent`, `App`, `Screen`, and `Expect` work as they do everywhere; this page covers what is specific to an Electron target. This page ports upstream's `docs/reference/electron.mdx`. For setup and a first test, see [Electron](/get-started/electron/).
+
+<Aside type="caution">
+**Electron support is experimental.** The `ElectronOptions`, the `Electron` fixture, and how the engine behaves can change in any release, including a patch, until it's stable. Pin the `E2E.Electron` package to an exact version in your project file, with no floating version, and read the [release notes](https://github.com/hardkoded/e2e-dotnet/releases) before you upgrade.
+</Aside>
+
+```csharp
+using E2E.Electron.NUnit;
+
+public sealed class SettingsTests : ElectronTest
+{
+    [Test]
+    public async Task Opens_settings_in_its_own_window()
+    {
+        await App.OpenAsync();
+        var settings = await Electron.WaitForWindowAsync(() =>
+            Screen.GetByRole("button", new() { Name = "Open settings" }).TapAsync());
+        await Expect.That(Screen.GetByRole("heading", new() { Name = "Settings" })).ToBeVisibleAsync();
+        await settings.CloseAsync();
+    }
+}
+```
+
+## Reference
+
+### Options
+
+`ElectronEngine.Create(new ElectronOptions { ... })` sets how the engine starts Electron and reads its windows. An `ElectronTest` returns the options from `CreateElectronOptions()`. The app itself is the target's `app`; see [The app under test](#the-app-under-test).
+
+```csharp
+new ElectronOptions
+{
+    ExecutablePath = "dist/mac/MyApp.app/Contents/MacOS/MyApp",
+    Env = new Dictionary<string, string> { ["APP_ENV"] = "test" },
+}
+```
+
+| `ElectronOptions` | Type | Default |
+| --- | --- | --- |
+| [`ExecutablePath`](#executablepath) | `string?` | the project's `electron` |
+| [`Env`](#env) | `IReadOnlyDictionary<string, string>?` | none |
+| [`Cwd`](#cwd) | `string?` | the project root |
+| [`TestIdAttribute`](#testidattribute) | `string?` | `data-testid` |
+| [`Settle`, `SettleMilliseconds`](#settle) | `bool`, `int?` | `true`, `100` |
+
+| Throws | When |
+| --- | --- |
+| `INVALID_CONFIG` | `ExecutablePath` is empty. |
+| `INVALID_CONFIG` | `Env` has an empty variable name or one containing `=`, or sets `ELECTRON_RUN_AS_NODE` or `NODE_OPTIONS`, in any letter case. |
+| `INVALID_CONFIG` | `Cwd` is empty, or, when the worker starts, names a path that is not a directory. |
+| `INVALID_CONFIG` | `TestIdAttribute` is not an attribute name such as `data-testid`. |
+| `INVALID_CONFIG` | `SettleMilliseconds` is negative. |
+
+#### `ExecutablePath`
+
+```csharp
+new ElectronOptions(); // default: the project's electron package
+new ElectronOptions { ExecutablePath = "dist/win-unpacked/MyApp.exe" };
+```
+
+- A packaged app's binary, or an Electron binary of your own. A relative path resolves from the project root.
+- On macOS, name the binary inside the bundle, not the `.app` directory.
+- On Windows, name the app's `.exe`, not its folder or a shortcut. An app installed by a Squirrel installer keeps a launcher of the same name beside its `app-<version>` folders: name the `.exe` inside the version folder.
+- With the default, the engine downloads the `electron` package's binary before the first test when it is missing, as it is on Electron 45 and newer until first use. Runs that share one `electron` package wait for its download to finish, including when `ELECTRON_OVERRIDE_DIST_PATH` points to that package's `dist` directory. An override pointing to a separate installation starts immediately. An override directory with no binary fails with `INVALID_CONFIG` instead of downloading, unless it is the package's `dist` and an install there is unfinished. Packaged apps work back to Electron 22.
+- The download runs the `electron` package's own `install.js`, so it needs `node` on the `PATH`.
+- [Test a packaged app](/get-started/electron/#test-a-packaged-app) has the recipe.
+
+| Throws | When |
+| --- | --- |
+| `INVALID_CONFIG` | The path names no executable the engine can start. The message says what is wrong with it. |
+| `ELECTRON_INSTALL_FAILED` | The `electron` package's binary is missing and its download failed, or the package has no `install.js` to download it with. |
+
+#### `Env`
+
+```csharp
+new ElectronOptions { Env = new Dictionary<string, string> { ["APP_ENV"] = "test" } }; // default: none
+```
+
+[Environment](#environment) lists what the app is started with besides these.
+
+#### `Cwd`
+
+```csharp
+new ElectronOptions { Cwd = "apps/desktop" }; // default: the project root
+```
+
+The directory the app's process starts in: absolute, or relative to the project root.
+
+#### `TestIdAttribute`
+
+```csharp
+new ElectronOptions { TestIdAttribute = "data-qa" }; // default: "data-testid"
+```
+
+The attribute `GetByTestId` reads.
+
+#### `Settle`
+
+```csharp
+new ElectronOptions { SettleMilliseconds = 250 }; // default: 100
+new ElectronOptions { Settle = false };
+```
+
+How long the engine waits, in milliseconds, after an action the agent took before the agent observes again. `Settle = false` skips the wait. A test's own steps never wait: `Expect` polls their outcome.
+
+#### The app under test
+
+The app is the target's `app`, documented under [the app under test](/reference/config/).
+
+```json
+{
+  "targets": [
+    {
+      "name": "electron",
+      "platform": "electron",
+      "app": { "appPath": ".", "launchArguments": ["--no-update-check"] }
+    }
+  ]
+}
+```
+
+- `app.appPath` is the app's directory or main script, relative to the project root. Leave it out when `ExecutablePath` names a packaged app, which knows its own.
+- `app.launchArguments` holds the switches every launch gets: your app's own, and Electron's or Chromium's, such as `--lang=en-US`.
+- `App.OpenAsync()` launches the app and waits for a window to load. Any window counts, so a splash screen may close first. `Screen` then reads the window that loaded.
+- Every test starts on an empty user-data directory of its own and ends with the app quit. `App.RestartAsync()` relaunches on the same data, and `App.ClearStateAsync()` relaunches on empty data.
+- `App.BackAsync()` goes to the active window's previous history entry and returns once the window shows it. A navigation the app or one of its frames starts meanwhile can end that wait early. It fails with `NOT_ACTIONABLE` when there is no entry, and with `ACTION_MAY_HAVE_COMMITTED` when the step's timeout runs out after the window was sent back, for example while the page before is still loading.
+
+| Throws | When |
+| --- | --- |
+| `INVALID_CONFIG` | At config load: an `app.url`, an `app.bundleId`, or `app.permissions`; neither `app.appPath` nor `ExecutablePath`; or an `app.launchArguments` entry the engine owns (see [Launch arguments](#launch-arguments)). |
+| `INVALID_CONFIG` | When the worker starts: `app.appPath` does not name an app the binary can run. The message says what is wrong with the path. |
+| `APP_NOT_OPEN` | The app quit before it opened a window, or right after it opened its first one. The message quotes the last lines the app wrote to stderr; a line over 500 characters shows only its length. |
+| `APP_NOT_OPEN` | No window loaded a page in the launch's time: the app opened none, its windows loaded nothing, or Electron never became ready. The message says which, and on macOS suggests `--use-mock-keychain` for an app that waits on a keychain prompt. |
+| `ENGINE_FAILURE` | The operating system refused to start the binary. |
+
+#### Launch arguments
+
+The engine starts every app with switches of its own, before the target's `app.launchArguments` and a test's [`LaunchAsync`](#launchasync), and on macOS one after them. An app with a strict argument parser must allow them.
+
+| Switch | Why |
+| --- | --- |
+| `--inspect=0` | The main process's inspector, on a port it chooses, for [`EvaluateAsync`](#evaluateasync). |
+| `--remote-debugging-pipe` | Window automation, on a private pipe with no port. |
+| `--force-color-profile=srgb` | The same pixels on every display. Left out when your arguments set `--force-color-profile`. |
+| `--disable-backgrounding-occluded-windows`, `--disable-renderer-backgrounding`, `--disable-background-timer-throttling` | A covered or hidden window keeps drawing and running its timers. |
+| `--disable-features=CalculateNativeWinOcclusion` | The same. Left out when your arguments set `--disable-features`. |
+| `--no-sandbox` | On Linux only. |
+| `--user-data-dir=<directory>` | The test's own [user-data directory](#userdatadir). |
+| `-ApplePersistenceIgnoreState YES` | On macOS only, after your arguments: an app the engine killed is not asked, in a modal alert, whether to reopen its windows. macOS reads the setting only as two arguments, so the app's `process.argv` ends with both, `-ApplePersistenceIgnoreState` and then `YES`, which is no switch. An app that opens its leftover arguments as files or URLs must skip both. |
+
+`app.launchArguments` and `LaunchAsync` with `LaunchArguments` must not set `--user-data-dir`, `--inspect`, `--inspect-brk`, `--inspect-brk-node`, `--inspect-port`, `--debug-port`, `--inspect-publish-uid`, `--remote-debugging-port`, or `--remote-debugging-pipe`, with `-` or `--` (or `/` on Windows) and in any letter case: the engine owns them.
+
+#### Environment
+
+The app does not inherit the runner's environment, so model keys and CI tokens stay out of it. It is started with these variables of the run's environment, then the engine's [`Env`](#env), then a test's [`LaunchAsync`](#launchasync) `Env`:
+
+| Kind | Variables |
+| --- | --- |
+| Shell and locale | `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LANGUAGE`, `LC_*`, `TZ`, `TMPDIR`, `TMP`, `TEMP`, `__CF_USER_TEXT_ENCODING` |
+| Display | `DISPLAY`, `XAUTHORITY`, `WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR`, `XDG_SESSION_TYPE`, `XDG_CURRENT_DESKTOP`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`, `DBUS_SESSION_BUS_ADDRESS` |
+| Windows | `SYSTEMROOT`, `SYSTEMDRIVE`, `WINDIR`, `COMSPEC`, `PATHEXT`, `USERPROFILE`, `USERNAME`, `HOMEDRIVE`, `HOMEPATH`, `APPDATA`, `LOCALAPPDATA`, `PROGRAMDATA`, `PROGRAMFILES`, `PROGRAMFILES(X86)` |
+
+Neither layer can set `ELECTRON_RUN_AS_NODE` or `NODE_OPTIONS`.
+
+#### Capabilities
+
+| Contract member | On Electron |
+| --- | --- |
+| `Observe` | The active window's accessibility tree. Nothing is observed in a window that shows a `file:` page outside the app's directory; see [Security](#security). |
+| `Perform` | `TapAsync`, `DoubleTapAsync`, multi tap, `SecondaryTapAsync`, `LongPressAsync`, `FillAsync`, `ClearAsync`, `PressAsync`, `CheckAsync`, `UncheckAsync`, `FocusAsync`, `BlurAsync`, `HoverAsync`, scroll into view, `SelectOptionAsync`, `SetInputFilesAsync` with paths or in-memory files, `DragToAsync`, and swipe, with tap modifiers. Scroll to an edge is `UNSUPPORTED_CAPABILITY`. `PressAsync` takes the named keys and the characters of a US keyboard; any other character is `UNSUPPORTED_CAPABILITY`. |
+| Perform at a point | Tap, double tap, secondary tap, long press, hover, drag, swipe, and swipe to, at a point of the window. |
+| `Keyboard` | `TypeAsync` and `PressAsync` into whatever has focus in the active window. |
+| Locate | Every `Screen` query, and CSS selectors through [`Electron.Locator`](#locator). |
+| Style and viewport | Computed CSS values of a node, and `ToBeInViewportAsync`. |
+| Session | `BackAsync`, `RestartAsync`, `ClearStateAsync`, and the agent's tab verbs, which switch between and close windows. `App.OpenAsync()` is served with a restart, a fresh launch. The agent cannot close the app's only window. |
+| Artifacts | Screenshots of the window, or with `FullPage` of the whole page, with password fields painted black, and video as `video/video.webm`. A recording a test starts later in the same attempt is `video/video-part<n>.webm`. |
+| State | Not declared. A saved-session test is refused when tests are collected. |
+
+### The `Electron` fixture
+
+`Electron` is what a test asks of the app itself, not of a control in a window.
+
+```csharp
+[Test]
+public async Task Opens_on_saved_settings()
+{
+    await Electron.LaunchAsync(new ElectronLaunchOptions { LaunchArguments = ["--skip-onboarding"] });
+    await Expect.That(Screen.GetByRole("heading", new() { Name = "Projects" })).ToBeVisibleAsync();
+}
+```
+
+| Member | Returns |
+| --- | --- |
+| [`UserDataDir`](#userdatadir) | `string` |
+| [`LaunchAsync`](#launchasync) | `Task` |
+| [`EvaluateAsync`](#evaluateasync) | `Task<object?>` |
+| [`Windows`](#windows) | `IReadOnlyList<ElectronWindow>` |
+| [`ActiveWindow`](#activewindow) | `ElectronWindow` |
+| [`WaitForWindowAsync`](#waitforwindowasync) | `Task<ElectronWindow>` |
+| [`WindowAsync`](#windowasync) | `Task<ElectronWindow>` |
+| [`WaitForDownloadAsync`](#waitfordownloadasync) | `Task<ElectronDownload>` |
+| [`OnDialogAsync`](#ondialogasync) | `Task<Func<Task>>` |
+| [`Locator`](#locator) | `Locator` |
+| [`Keyboard`](#keyboard) | `ElectronKeyboard` |
+| [`Mouse`](#mouse) | `ElectronMouse` |
+| [`WaitForUrlAsync`](#waitforurlasync) | `Task` |
+| [`Electron.Expect`](#window-matchers) | `IElectronExpectation`, `ElectronExpectOptions`, `ElectronUrlExpectOptions` |
+
+Every async member is a recorded step named `electron.<method>`. The [config](/reference/config/) sets each member's budget:
+
+- `LaunchAsync`: the test's timeout, or its own `Timeout`.
+- `WaitForWindowAsync`, `WindowAsync`, and `WaitForDownloadAsync`: the action timeout, or their own `timeout`.
+- `Keyboard.TypeAsync`: the action timeout plus `delay` for each character.
+- `WaitForUrlAsync`: the assertion timeout, or its own `timeout`.
+- Every other async member: the action timeout.
+- `UserDataDir`, `Windows`, `ActiveWindow`, and `Locator` are not steps.
+- Every timeout is a `TimeSpan`; `TimeSpan.Zero` means no limit where the member takes one.
+
+The types the entries use are under [Types](#types).
+
+| Throws | When |
+| --- | --- |
+| `APP_NOT_OPEN` | The app is not running, has no open window, or quit on its own. Open it with `App.OpenAsync()`. |
+| `APP_NOT_OPEN` | The step follows a dialog that no handler answered. See [`OnDialogAsync`](#ondialogasync). |
+| `ACTION_FAILED` | The member's budget expired. `WaitForUrlAsync` throws `ASSERTION_FAILED` instead. |
+
+#### `UserDataDir`
+
+```csharp
+File.WriteAllText(Path.Combine(Electron.UserDataDir, "settings.json"), "{\"theme\":\"dark\"}");
+```
+
+- It exists before the app is launched and is empty until the app writes to it, so a test can put data in it first, or pass it on with [`LaunchAsync`](#launchasync) `Env`.
+- Each attempt gets a new directory under the OS temp directory, named `e2e-electron-<random>`. It is deleted when the attempt ends.
+- `App.RestartAsync()` keeps it. `App.ClearStateAsync()` empties it.
+
+| Throws | When |
+| --- | --- |
+| `INVALID_STATE` | It is read outside a test. |
+
+#### `LaunchAsync`
+
+```csharp
+Task LaunchAsync(ElectronLaunchOptions? options = null, CancellationToken cancellationToken = default);
+```
+
+```csharp
+await Electron.LaunchAsync(new ElectronLaunchOptions
+{
+    LaunchArguments = ["--skip-onboarding"],
+    Env = new Dictionary<string, string> { ["APP_DATA_PATH"] = Electron.UserDataDir },
+});
+```
+
+| Option | Type | Default |
+| --- | --- | --- |
+| `LaunchArguments` | `IReadOnlyList<string>?` | none |
+| `Env` | `IReadOnlyDictionary<string, string>?` | none |
+| `Cwd` | `string?` | the engine's `Cwd` |
+| `Timeout` | `TimeSpan?` | the test's timeout |
+
+- `LaunchArguments` go after the target's `app.launchArguments`.
+- `Env` goes over the engine's [`Env`](#env). `Cwd` replaces the engine's [`Cwd`](#cwd), absolute or relative to the project root.
+- A running app is quit first, and the app launches fresh, as `App.OpenAsync()` does.
+- The options stay for the rest of the test: `App.OpenAsync()`, `App.RestartAsync()`, and `App.ClearStateAsync()` launch with them too. Another `LaunchAsync()` replaces them; it does not add to them.
+
+| Throws | When |
+| --- | --- |
+| `POLICY_DENIED` | A secret anywhere in the options. |
+| `INVALID_ARGUMENT` | `LaunchArguments` sets a switch the engine owns (see [Launch arguments](#launch-arguments)). |
+| `INVALID_ARGUMENT` | `Env` has an empty variable name or one containing `=`, or sets `ELECTRON_RUN_AS_NODE` or `NODE_OPTIONS`, in any letter case. |
+| `INVALID_ARGUMENT` | `Cwd` is empty, or names a path that is not a directory. |
+
+A launch that fails throws what `App.OpenAsync()` does; see [The app under test](#the-app-under-test).
+
+#### `EvaluateAsync`
+
+```csharp
+Task<object?> EvaluateAsync(string function, object? argument = null, CancellationToken cancellationToken = default);
+```
+
+```csharp
+var userData = (string?)await Electron.EvaluateAsync("({ app }) => app.getPath('userData')");
+await Electron.EvaluateAsync(
+    "({ dialog }, filePath) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] }); }",
+    "/tmp/report.csv");
+```
+
+- The function is JavaScript. It runs in the app's main process and receives its `electron` module.
+- It is sent as source text: it cannot close over the test's variables, so pass them as the argument.
+- `require` is not in scope inside it. Use the `electron` argument or `process.getBuiltinModule('node:fs')`.
+- The argument must be plain JSON: strings, finite numbers, booleans, `null`, and arrays and plain objects of them. A non-finite number or any other object is refused rather than changed on the way, as in the web engine's `EvaluateAsync`.
+- A promise is awaited. The result comes back as plain data: a function or a symbol is left out, as is a reference back to an object that holds it and anything nested more than 32 levels deep. A `bigint` comes back as a string and a `Date` as its JSON string.
+
+| Throws | When |
+| --- | --- |
+| `POLICY_DENIED` | The argument is or holds a secret. |
+| `INVALID_ARGUMENT` | The argument is not JSON, or the function is not a function expression. |
+| `EVALUATE_FAILED` | The function threw. The error carries its message. |
+| `UNSUPPORTED_CAPABILITY` | The main process opened no inspector, as a packaged app built with the `EnableNodeCliInspectArguments` fuse off does. |
+| `APP_NOT_OPEN` | The app is not running, or quit while the function ran. |
+
+#### `Windows`
+
+```csharp
+var main = Electron.Windows()[0];
+await main.ActivateAsync();
+```
+
+- Windows are listed in the order the engine registered them: each once it has a renderer, after it started loading its first page, not when that page finished loading. This is not strictly the order they started loading: a window that starts loading late can come after one opened after it, and two windows that start loading at about the same time can come in either order.
+- A window is a `BrowserWindow`, a `WebContentsView`, or a `<webview>` guest. A DevTools window the app opens is not listed.
+- The same window is the same object for as long as the app runs.
+- [Windows](#windows-and-the-active-window) lists what a window can do.
+
+#### `ActiveWindow`
+
+```csharp
+var window = Electron.ActiveWindow();
+```
+
+| Throws | When |
+| --- | --- |
+| `INVALID_STATE` | The app is not running or has no open window. |
+
+#### `WaitForWindowAsync`
+
+```csharp
+Task<ElectronWindow> WaitForWindowAsync(Func<Task> trigger, TimeSpan? timeout = null, CancellationToken cancellationToken = default);
+```
+
+```csharp
+var settings = await Electron.WaitForWindowAsync(() =>
+    Screen.GetByRole("button", new() { Name = "Open settings" }).TapAsync());
+```
+
+- It takes the first window that was not open before the trigger ran, and makes it the active one.
+- The wait includes the trigger's own time. A trigger that throws fails with its own error.
+
+| Throws | When |
+| --- | --- |
+| `INVALID_ARGUMENT` | `trigger` is null. |
+| `ACTION_FAILED` | No window opened in time. The message is `no window opened within <n>ms; the trigger resolved after <m>ms`, or `electron.waitForWindow exceeded its timeout of <n>ms while its trigger ran`. |
+
+#### `WindowAsync`
+
+```csharp
+Task<ElectronWindow> WindowAsync(WindowMatcher which, TimeSpan? timeout = null, CancellationToken cancellationToken = default);
+```
+
+```csharp
+var main = await Electron.WindowAsync(new WindowMatcher { Title = "My App" });
+await main.ActivateAsync();
+var docs = await Electron.WindowAsync(new WindowMatcher { Url = new Regex("/docs/") });
+```
+
+- `Title` and `Url` each take an exact string or a `Regex`. With both, a window must match both. The first open window that matches wins.
+- The window does not become active: call `ActivateAsync()`.
+- `Title` matches the document's title or the OS window's.
+- When the main process opened no inspector, `Title` matches document titles only.
+
+| Throws | When |
+| --- | --- |
+| `INVALID_ARGUMENT` | `which` has neither `Title` nor `Url`. |
+| `ACTION_FAILED` | No window matched in time. The message lists the titles of the open windows at a URL `Url` takes, or the URLs of the open windows when `which` has no `Title` or no window is at such a URL. |
+
+#### `WaitForDownloadAsync`
+
+```csharp
+Task<ElectronDownload> WaitForDownloadAsync(Func<Task> trigger, TimeSpan? timeout = null, CancellationToken cancellationToken = default);
+```
+
+```csharp
+var file = await Electron.WaitForDownloadAsync(() =>
+    Screen.GetByRole("link", new() { Name = "Export" }).TapAsync());
+Assert.That(file.SuggestedFilename, Is.EqualTo("report.csv"));
+```
+
+- It registers the file as a `download` artifact, saved as `downloads/<NNN>-<name>`, and returns that relative `Path`, the `AbsolutePath` of the saved copy, and `SuggestedFilename`.
+- The engine saves a download in the `Downloads` folder of the test's [user-data directory](#userdatadir), not your own Downloads folder. A name already taken there gets a number, as `note (1).txt`: by a file there at launch, one the app wrote or saved there itself, or another download. An Electron older than 32 knows only the files there at launch and the downloads. A path the app sets in its own `will-download` handler stays as the app set it, with no number. A download that starts before the app's first window loads goes where the app would save it, and `WaitForDownloadAsync` does not see it.
+- The wait includes the trigger's own time. A trigger that throws fails with its own error.
+
+| Throws | When |
+| --- | --- |
+| `INVALID_ARGUMENT` | `trigger` is null. |
+| `ACTION_FAILED` | No download finished in time. The message is `no download finished within <n>ms; the trigger resolved after <m>ms`, `electron.waitForDownload exceeded its timeout of <n>ms while its trigger ran`, or `no download finished within <n>ms: the app's main process did not answer` while it is too busy to. |
+| `ENGINE_FAILURE` | The download ended without completing, such as one the app cancelled. |
+| `UNSUPPORTED_CAPABILITY` | The main process opened no inspector, as a packaged app built with the `EnableNodeCliInspectArguments` fuse off does: the engine reads the app's downloads there. |
+
+#### `OnDialogAsync`
+
+```csharp
+Task<Func<Task>> OnDialogAsync(DialogHandler handler, CancellationToken cancellationToken = default);
+```
+
+```csharp
+var off = await Electron.OnDialogAsync(DialogHandler.Accept);
+await Screen.GetByRole("button", new() { Name = "Delete" }).TapAsync();
+await off();
+
+await Electron.OnDialogAsync(async dialog =>
+{
+    Assert.That(dialog.Message, Is.EqualTo("Discard changes?"));
+    await dialog.DismissAsync();
+});
+```
+
+- It answers the `alert` and `confirm` dialogs the app opens from then on. The newest handler wins.
+- It resolves with a function that removes the handler.
+- A dismissed `confirm()` returns `false` in the page.
+- A function handler that returns without calling `AcceptAsync` or `DismissAsync` has its dialog dismissed, as an unhandled dialog does.
+- A handler that throws fails the next step with its error, or the attempt at its end when no step follows. One that throws before answering has its dialog dismissed.
+- Handlers last until the test ends.
+- Electron does not implement `window.prompt()`, so there is no `prompt` dialog to answer.
+
+| Throws | When |
+| --- | --- |
+| `INVALID_ARGUMENT` | `handler` is null. |
+
+The other errors surface on the next step, not on `OnDialogAsync`:
+
+| Throws | When |
+| --- | --- |
+| `APP_NOT_OPEN` | No handler took the dialog, or a function handler answered neither way. |
+| `ASSERTION_FAILED` | The handler's `Expect` failed. |
+| `ENGINE_FAILURE` | The handler threw an unclassified error. |
+
+#### `Locator`
+
+```csharp
+Locator Locator(string selector);
+```
+
+```csharp
+await Electron.Locator(".toolbar [data-action=\"export\"]").TapAsync();
+```
+
+- The selector matches in the window `Screen` reads: in its document and in each open shadow root, one root at a time. It never enters a frame.
+- Use it for an element no role, label, text, or test id names.
+
+| Throws | When |
+| --- | --- |
+| `INVALID_ARGUMENT` | `selector` is null or blank. |
+| `INVALID_LOCATOR` | The selector is not valid CSS. Thrown when the locator is used. |
+
+#### `Keyboard`
+
+```csharp
+await Electron.Keyboard.PressAsync("Escape");
+await Electron.Keyboard.PressAsync("ControlOrMeta+P");
+await Electron.Keyboard.TypeAsync("hello", TimeSpan.FromMilliseconds(20));
+```
+
+| Method | Returns |
+| --- | --- |
+| `PressAsync(key)` | `Task` |
+| `DownAsync(key)` | `Task` |
+| `UpAsync(key)` | `Task` |
+| `TypeAsync(text, delay)` | `Task` |
+| `InsertTextAsync(text)` | `Task` |
+
+- Input goes to whatever holds focus in the active window. Prefer a locator's `PressAsync()` and `FillAsync()` when there is an element to name.
+- `PressAsync` takes one key with its modifiers. `DownAsync` holds one key until `UpAsync` releases it; each takes one key without modifiers, and a held modifier applies to the keys and mouse events after it, across windows too. `UpAsync` sends its key-up event to the active window, and closing or crashing every window where a key went down releases it. One keyboard serves every window: pressing a key that is held releases it, in whichever window. Releasing `ShiftLeft` keeps `Shift` held while `ShiftRight` is, and releasing the plain `Shift` releases both. A held `Shift` does not shift a character passed to `PressAsync` or `TypeAsync`: pass `"A"` or `"!"`, not `"a"` or `"1"`.
+- `TypeAsync` types plain text key by key, `delay` apart (default none). `InsertTextAsync` sends input events and no key events, as an input method's commit does.
+- A shortcut the page handles works. A menu accelerator does not, and `before-input-event` never receives the keys. Trigger a menu item with [`EvaluateAsync`](#evaluateasync).
+
+| Throws | When |
+| --- | --- |
+| `INVALID_ARGUMENT` | The key or text is null, or `delay` is negative. |
+| `UNSUPPORTED_CAPABILITY` | The keyboard has no such key: only named keys and the characters of a US keyboard have one. |
+
+#### `Mouse`
+
+```csharp
+await Electron.Mouse.MoveAsync(120, 240);
+await Electron.Mouse.DownAsync();
+await Electron.Mouse.MoveAsync(320, 240);
+await Electron.Mouse.UpAsync();
+```
+
+| Method | Returns |
+| --- | --- |
+| `MoveAsync(x, y)` | `Task` |
+| `DownAsync(button)` | `Task` |
+| `UpAsync(button)` | `Task` |
+| `WheelAsync(deltaX, deltaY)` | `Task` |
+
+- Points are in viewport CSS pixels. `DownAsync`, `UpAsync`, and `WheelAsync` act where the pointer is. A held button applies across windows until `UpAsync` sends its release event to the active window, or until every window where it went down closes or crashes. An `UpAsync` whose window closes before its event is sent still releases. One mouse serves every window: a tap, a long press, a drag, or another action that clicks releases the button it presses when that button is held, in whichever window.
+- `button` is a `MouseButton`: `Left`, `Right`, or `Middle`. Default: `Left`.
+
+| Throws | When |
+| --- | --- |
+| `INVALID_ARGUMENT` | `MoveAsync` or `WheelAsync` is given a number that is not finite, or `button` is not one of the three. |
+
+#### `WaitForUrlAsync`
+
+```csharp
+Task WaitForUrlAsync(TextMatch url, TimeSpan? timeout = null, CancellationToken cancellationToken = default);
+```
+
+```csharp
+await Electron.WaitForUrlAsync(new Regex(@"/workspace/[^/]+/debug$"));
+```
+
+- Waits for the active window's URL, polling until `Timeout` or else the assertion timeout.
+- A string is an absolute URL, compared as one. An Electron app has no base URL, so a string with no scheme is refused. A string is never a glob: use a `Regex` for a pattern.
+- The wait goes on through a navigation and through the window closing while the app still runs.
+
+| Throws | When |
+| --- | --- |
+| `INVALID_ARGUMENT` | `url` is neither an absolute URL nor a `Regex`. |
+| `ASSERTION_FAILED` | The URL did not match in time. The error has the last URL read. |
+
+#### Window matchers
+
+`Electron.Expect` asserts on the active window.
+
+```csharp
+await Electron.Expect.ToHaveUrlAsync(new Regex("/settings$"));
+await Electron.Expect.ToHaveTitleAsync("Settings");
+await Electron.Expect.ToHaveClassAsync(Screen.GetByRole("row", new() { Name = "Draft" }), new Regex("selected"));
+await Electron.Expect.Not.ToHaveTitleAsync("Sign in");
+```
+
+| Matcher | Asserts |
+| --- | --- |
+| `ToHaveUrlAsync(expected, options)` | The active window's URL, by the rules of [`WaitForUrlAsync`](#waitforurlasync). `ignoreCase` compares without regard to case |
+| `ToHaveTitleAsync(expected, options)` | The window's title: the document's, or the OS window's when the document has none |
+| `ToHaveClassAsync(target, expected, options)` | The `class` attribute of the one node `target` matches |
+| `Not` | The same matchers, negated |
+
+- Each matcher is a recorded `expect.<matcher>` step that polls until the assertion timeout, or its own `timeout`.
+- For `ToHaveClassAsync`, a string is the whole class list with its white space collapsed, and a `Regex` is tested against that list. An element with no `class` attribute matches no string, `""` included.
+- A `target` that matches nothing yet is one more poll.
+
+| Throws | When |
+| --- | --- |
+| `INVALID_ARGUMENT` | A URL string that is not absolute. |
+| `LOCATOR_AMBIGUOUS` | `target` matches several nodes. |
+| `APP_NOT_OPEN` | The app is not running or quit under the wait, the step follows a dialog no handler answered, or `ToHaveTitleAsync` or `ToHaveClassAsync` reads a window whose renderer crashed. |
+| `ACTION_FAILED` | A read of the window did not answer in time. |
+| `ASSERTION_FAILED` | The condition did not hold in time. The error has the last value read. |
+
+#### Windows and the active window
+
+Windows work like [tabs in a browser test](/reference/web/). `Screen`, `Expect`, and the agent act on one active window, starting with the window that loaded when the app launched. A window the app opens does not become active on its own: [`WaitForWindowAsync`](#waitforwindowasync) or `ActivateAsync()` makes it so.
+
+```csharp
+var window = Electron.ActiveWindow();
+var theme = (string?)await window.EvaluateAsync("(key) => localStorage.getItem(key)", "theme");
+await window.ReloadAsync();
+```
+
+| Method | Returns |
+| --- | --- |
+| `TitleAsync()` | `Task<string>` |
+| `UrlAsync()` | `Task<string>` |
+| `IsActive` | `bool` |
+| `IsClosed` | `bool` |
+| `ActivateAsync()` | `Task` |
+| `EvaluateAsync(function, argument)` | `Task<object?>` |
+| `ReloadAsync()` | `Task` |
+| `CloseAsync()` | `Task` |
+
+- `TitleAsync()` returns the document's title, or the OS window's when the document has none or does not answer.
+- `EvaluateAsync()` runs the function in the window's page, where the app's own globals are. It follows the rules of [`Electron.EvaluateAsync`](#evaluateasync): the function is sent as text, and the argument and the result are plain JSON.
+- `ReloadAsync()` resolves once the document has loaded again. A `beforeunload` guard that cancels the unload is not bypassed, and `ReloadAsync()` times out with `ACTION_FAILED`.
+- `CloseAsync()` closes the window past any `beforeunload` guard, the app's last window too. Closing a window that already closed does nothing.
+- When the active window closes, the window that opened it is active again, else the one active before it that is still open, else the newest.
+- The agent sees windows as tabs and switches between them on its own.
+- The async methods are recorded steps named `window.<method>`, bounded by the action timeout.
+
+| Throws | When |
+| --- | --- |
+| `ACTION_FAILED` | `ActivateAsync`, `EvaluateAsync`, or `ReloadAsync` on a window that has closed. |
+| `POLICY_DENIED` | `EvaluateAsync` with an argument that is or holds a secret. |
+| `INVALID_ARGUMENT` | `EvaluateAsync` with an argument that is not JSON, or a function that is not a function expression. |
+| `EVALUATE_FAILED` | The function `EvaluateAsync` ran threw. |
+
+## Behavior on Electron
+
+These hold on an Electron target and differ from a web target.
+
+| Area | On Electron |
+| --- | --- |
+| Finding elements | An element inside an `inert` subtree, such as the page behind a modal, has no role or label: `GetByRole` and `GetByLabel` don't find it. `GetByText`, `GetByTestId`, and [`Electron.Locator()`](#locator) do, and input to it, such as `TapAsync()` or `FillAsync()`, fails with `it is inert`. |
+| `aria-owns` | An element `aria-owns` names reads under its owner, so query results, `Or()`, and `First()` order it there, not in document order. |
+| Parallel workers | Each test gets its own user-data directory, so tests run in parallel. If your app overrides `app.setPath('userData', ...)`, run one worker. |
+| Clipboard | The app uses your OS clipboard, so a test's copy overwrites yours. Run one worker for clipboard tests. |
+| Theme and locale | `prefers-color-scheme` follows `nativeTheme` and the OS. Chromium UI strings follow the OS locale; add `--lang=en-US` to `app.launchArguments` to pin English. |
+| Long press | Holds for 800 ms by default, compared to 500 ms on the web. |
+| Upload | `SetInputFilesAsync` attaches files by path, resolved from the project root, or from memory, where a file keeps the `Name` and `MimeType` you give it. A file from memory has no path on disk, so `webUtils.getPathForFile()` returns an empty string for it: use a file path when the Electron app needs a disk-backed file. It works on a file `<input>` and on a button that opens a file chooser, and no files clears an input. An input with `webkitdirectory` takes one directory, alone, and gets the files under it. A path that names no file, a directory for any other input or beside other paths, files for an input with `webkitdirectory`, or a path that the file system cannot look up (a name too long, a link loop) is `INVALID_ARGUMENT`, and so are several files for a chooser that takes one. |
+| Crashed renderers | A crashed window fails reads with `APP_NOT_OPEN` until you reload it with `Electron.EvaluateAsync()` or restart the app. |
+| Video | The recording follows the active window, through `App.RestartAsync()` too, and is saved as one `.webm`. Encoding needs ffmpeg with VP9: the one `E2E_FFMPEG_PATH` names, else the one the engine downloaded before and keeps in the e2e cache, else the one on your `PATH`, else one the engine downloads on the first recording. A failed download fails the recording with `ELECTRON_INSTALL_FAILED`. On a platform with no build to download, recording fails with `UNSUPPORTED_CAPABILITY` until you set `E2E_FFMPEG_PATH`. |
+| Headless mode | Electron always opens windows unless your app hides them, and `--headed` has no effect. On Linux CI, run under `xvfb-run`. |
+
+### Not supported yet
+
+- Content inside an `iframe` or `webview`. A `webview` guest is listed as a window, so [`Electron.WindowAsync()`](#windowasync) reaches it.
+- Routes and cookies. Use `session.defaultSession` in [`Electron.EvaluateAsync()`](#evaluateasync) instead.
+- Session save and restore.
+- Reading the app's console from a test.
+
+### Not in the port
+
+- Process group: on Linux and macOS the app is not started in a process group of its own (#2855), so a helper process that outlives the app's main process is not killed with it.
+- The engine does not load an engine package named by the agent: `open_session` runs only the built-in engines.
+- Telemetry: the port sends none.
+
+See [COMPATIBILITY.md](/compatibility/) for the full list.
+
+## Security
+
+- **Isolated environment:** the app gets only the variables under [Environment](#environment). Pass anything your app needs with [`Env`](#env).
+- **Password fields:** password values can't be read and are painted black in screenshots, below the window's edge too in a `FullPage` one. If a password field sits inside a closed shadow root where masks can't reach, screenshots of that window are withheld with `POLICY_DENIED`.
+- **Local file boundary:** if a window navigates to a `file:` path outside your app's directory, the agent gets no observation and screenshots and video frames of it are refused. The app's directory is what the main process reports, else `app.appPath`, else the directory or `.asar` archive of the first local page the app showed. When `app.appPath` names a main script, it is the script's package inside the project. When none is known, every `file:` page is outside.
+- **Inspector port:** window automation runs over a private pipe, while the main process listens on an unauthenticated loopback port for [`EvaluateAsync`](#evaluateasync) during each test.
+- **Secrets:** `LaunchAsync`, `EvaluateAsync`, and a window's `EvaluateAsync` refuse an argument that is or holds a secret with `POLICY_DENIED`. The keyboard takes plain strings, which a `Secret` is not: fill one into a field with a locator's `FillAsync()`.
+
+## Types
+
+`ElectronEngine`, `ElectronOptions`, `Electron`, `ElectronFixtures`, `ElectronWindow`, `ElectronKeyboard`, `ElectronMouse`, `IElectronExpectation`, `ElectronExpectOptions`, `ElectronUrlExpectOptions`, `ElectronLaunchOptions`, `WindowMatcher`, `Dialog`, and `DialogHandler` are in the `E2E.Electron` namespace. The test base classes are `ElectronTest` in `E2E.Electron.NUnit`, `E2E.Electron.XUnit.V3`, and `E2E.Electron.TUnit`. Upstream's `ElectronMainModule`, the type of the `electron` module a main-process function receives, has no C# counterpart: the function is JavaScript text.
+
+```csharp
+public sealed class ElectronWindow
+{
+    public Task<string> TitleAsync();
+    public Task<string> UrlAsync();
+    public bool IsActive { get; }
+    public bool IsClosed { get; }
+    public Task ActivateAsync();
+    public Task<object?> EvaluateAsync(string function, object? argument = null);
+    public Task ReloadAsync();
+    public Task CloseAsync();
+}
+
+public sealed record WindowMatcher
+{
+    public TextMatch? Title { get; init; }
+    public TextMatch? Url { get; init; }
+}
+
+public sealed record ElectronLaunchOptions
+{
+    public IReadOnlyList<string>? LaunchArguments { get; init; }
+    public IReadOnlyDictionary<string, string>? Env { get; init; }
+    public string? Cwd { get; init; }
+    public TimeSpan? Timeout { get; init; }
+}
+
+public sealed class Dialog
+{
+    public DialogType Type { get; }
+    public string Message { get; }
+    public Task AcceptAsync();
+    public Task DismissAsync();
+}
+```
+
+`Dialog` and `DialogHandler` are the types of `Electron.OnDialogAsync`. `DialogHandler.Accept` and `DialogHandler.Dismiss` answer every dialog, and a `Func<Dialog, Task>` converts to a handler.
+
+## Related
+
+The [Electron](/get-started/electron/) guide covers setup, recipes for each fixture member, packaged apps, and Linux CI. The portable lifecycle methods (`OpenAsync`, `RestartAsync`, `ClearStateAsync`, `BackAsync`) are on `App`.

@@ -454,9 +454,17 @@ internal sealed partial class AppProcess
         }
     }
 
+    /// <summary>.NET-only: what a test lists downloads through instead of the main process. Upstream's tests assign <c>app.downloads</c>.</summary>
+    internal Func<Task<IReadOnlyList<AppDownload>>>? DownloadsHook { get; set; }
+
     /// <summary>Every download the app started since it launched, in order, each as it stands now. Upstream's <c>downloads</c>.</summary>
     public async Task<IReadOnlyList<AppDownload>> DownloadsAsync()
     {
+        if (DownloadsHook is { } hook)
+        {
+            return await hook().ConfigureAwait(false);
+        }
+
         var app = App ?? throw NotRunning();
         var main = await MainOfAsync(app).ConfigureAwait(false);
         var result = await main.EvaluateAsync("() => globalThis.e2eDownloads ?? []", null).ConfigureAwait(false);
@@ -800,7 +808,13 @@ internal sealed partial class AppProcess
             ? Directory.EnumerateFileSystemEntries(directory).Select(Path.GetFileName).ToList()
             : [];
         await Budgets
-            .AnswerWithinAsync(main.EvaluateAsync(PlaceDownloads, new { downloads = directory, saved }), within)
+            .AnswerWithinAsync(
+                main.EvaluateAsync(
+                    PlaceDownloads,
+                    new Dictionary<string, object?> { ["downloads"] = directory, ["saved"] = saved }
+                ),
+                within
+            )
             .ConfigureAwait(false);
     }
 

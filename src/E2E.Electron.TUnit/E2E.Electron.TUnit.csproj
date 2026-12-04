@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>E2E.Electron.TUnit</RootNamespace>
+    <AssemblyName>E2E.Electron.TUnit</AssemblyName>
+    <PackageId>E2E.Electron.TUnit</PackageId>
+    <Description>ElectronTest for the E2E .NET port: a ready base class that drives an Electron app through the DevTools protocol.</Description>
+    <PackageTags>e2e;testing;agent;electron;tunit</PackageTags>
+    <!-- Not packed until the engine is complete (#2675). -->
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\E2E.TUnit\E2E.TUnit.csproj" />
+    <ProjectReference Include="..\E2E.Electron\E2E.Electron.csproj" />
+  </ItemGroup>
+</Project>

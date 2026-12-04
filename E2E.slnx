@@ -26,6 +26,9 @@
     <Project Path="src/E2E.Desktop.XUnit.V3/E2E.Desktop.XUnit.V3.csproj" />
     <Project Path="src/E2E.Desktop/E2E.Desktop.csproj" />
     <Project Path="src/E2E.Electron/E2E.Electron.csproj" />
+    <Project Path="src/E2E.Electron.NUnit/E2E.Electron.NUnit.csproj" />
+    <Project Path="src/E2E.Electron.TUnit/E2E.Electron.TUnit.csproj" />
+    <Project Path="src/E2E.Electron.XUnit.V3/E2E.Electron.XUnit.V3.csproj" />
     <Project Path="src/E2E.Electron.InstallProcess/E2E.Electron.InstallProcess.csproj" />
     <Project Path="src/E2E.Expo/E2E.Expo.csproj" />
     <Project Path="src/E2E.GitHub/E2E.GitHub.csproj" />

@@ -42,8 +42,8 @@ internal sealed partial class ElectronSurface
 
     private readonly ResolvedElectronOptions _options;
     private readonly DevTools _devtools = new();
-    private readonly Windows _windows = new();
-    private readonly DialogRouter _dialogs = new();
+    private readonly Windows _windows;
+    private readonly DialogRouter _dialogs;
     private readonly AppProcess _app;
     private string _projectRoot = Directory.GetCurrentDirectory();
     private EngineAppInfo _appInfo = new();
@@ -65,8 +65,32 @@ internal sealed partial class ElectronSurface
     public ElectronSurface(ResolvedElectronOptions options)
     {
         _options = options;
+        _windows = new Windows();
+        _dialogs = new DialogRouter();
         _app = new AppProcess(options, _windows, _dialogs);
         _windows.OnShown = window => _recorder?.Follow(window?.Page);
+    }
+
+    /// <summary>
+    /// Creates a surface over an app, its windows and its dialogs that a test launched itself. .NET-only: upstream's integration tests
+    /// <c>Object.assign</c> their own <c>app</c>, <c>windowList</c> and <c>dialogs</c> over the surface's private fields.
+    /// </summary>
+    internal ElectronSurface(ResolvedElectronOptions options, AppProcess app, Windows windows, DialogRouter dialogs)
+    {
+        _options = options;
+        _app = app;
+        _windows = windows;
+        _dialogs = dialogs;
+        _windows.OnShown = window => _recorder?.Follow(window?.Page);
+    }
+
+    /// <summary>.NET-only: what a test finds windows through instead of the registry. Upstream's tests replace <c>surface.findWindow</c>.</summary>
+    internal Func<WindowMatcher, OperationContext, Task<AppWindow>>? FindWindowHook { get; set; }
+
+    /// <summary>The attempt the surface runs, which a test over a launched app sets. .NET-only: upstream's integration tests assign the private field.</summary>
+    internal EngineAttemptContext? AttemptForTest
+    {
+        set => _attempt = value;
     }
 
     /// <summary>The project root, which a test's relative paths resolve against. Upstream's <c>root</c>.</summary>
@@ -670,6 +694,11 @@ internal sealed partial class ElectronSurface
     /// <summary><c>electron.window()</c>: the first open window <paramref name="which"/> matches, waited for until the operation's deadline. Upstream's <c>findWindow</c>.</summary>
     public async Task<AppWindow> FindWindowAsync(WindowMatcher which, OperationContext operation)
     {
+        if (FindWindowHook is { } hook)
+        {
+            return await hook(which, operation).ConfigureAwait(false);
+        }
+
         FailOnDialog();
         if (!_app.Running)
         {

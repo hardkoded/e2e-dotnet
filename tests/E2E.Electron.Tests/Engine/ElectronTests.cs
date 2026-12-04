@@ -11,17 +11,24 @@ public sealed class ElectronTests
 {
     private static readonly EngineAppCheckInfo s_info = new() { TargetName = "desktop" };
 
-    /// <summary>
-    /// Leaves out the <c>electron</c> capability, which the engine takes from its <c>electron</c> fixture (<c>fixtures.ts</c>, #2737), and the
-    /// <c>EngineHandle.name</c> check, which is a <c>const</c> here.
-    /// </summary>
     [Fact]
-    public void Partial_declares_the_capabilities_of_a_Chromium_window_driven_over_the_DevTools_protocol()
+    public void Declares_the_capabilities_of_a_Chromium_window_driven_over_the_DevTools_protocol()
     {
         var engine = ElectronEngine.Create();
         Assert.Equal("electron", engine.Name);
         Assert.Equal("electron", engine.Platform);
-        foreach (var capability in new[] { "observation", "actions", "location", "pointer", "keyboard", "artifacts" })
+        foreach (
+            var capability in new[]
+            {
+                "observation",
+                "actions",
+                "location",
+                "pointer",
+                "keyboard",
+                "artifacts",
+                "electron",
+            }
+        )
         {
             Assert.Contains(capability, engine.Capabilities);
         }

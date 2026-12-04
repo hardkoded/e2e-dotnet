@@ -229,6 +229,12 @@ public sealed partial class ElectronProcess
 
     private IElectronChild StartUnix(LaunchCommand command)
     {
+        // Started through `sh`, a missing binary would be exit code 127 of the shell, not a failed spawn: it is reported as Node's `spawn` reports it.
+        if (command.Executable.Contains('/', StringComparison.Ordinal) && !File.Exists(command.Executable))
+        {
+            throw new System.ComponentModel.Win32Exception($"spawn {command.Executable} ENOENT");
+        }
+
         var info = new ProcessStartInfo("/bin/sh")
         {
             WorkingDirectory = command.Cwd,
@@ -284,7 +290,7 @@ public sealed partial class ElectronProcess
         catch (Exception error) when (error is IOException or ObjectDisposedException or InvalidOperationException)
         {
             // The pipe closed under the read: the process is gone.
-            Trace.TraceInformation($"Electron stderr read ended: {error.Message}");
+            System.Diagnostics.Trace.TraceInformation($"Electron stderr read ended: {error.Message}");
         }
     }
 
@@ -314,7 +320,9 @@ public sealed partial class ElectronProcess
                 catch (Exception handlerError)
                 {
                     // A handler's failure must not stop the stderr read: the app would stall on a full pipe.
-                    Trace.TraceWarning($"A waiting-for-inspector handler failed: {handlerError.Message}");
+                    System.Diagnostics.Trace.TraceWarning(
+                        $"A waiting-for-inspector handler failed: {handlerError.Message}"
+                    );
                 }
             }
         }
@@ -406,7 +414,7 @@ public sealed partial class ElectronProcess
             when (error is InvalidOperationException or System.ComponentModel.Win32Exception or ArgumentException)
         {
             // The group is gone already.
-            Trace.TraceInformation($"Electron kill found the process gone: {error.Message}");
+            System.Diagnostics.Trace.TraceInformation($"Electron kill found the process gone: {error.Message}");
         }
     }
 
