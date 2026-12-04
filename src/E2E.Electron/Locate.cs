@@ -67,6 +67,13 @@ internal static class Locate
             throw ElectronErrors.Stale("the window has no document yet");
         }
 
+        // `documentURL` is required by the protocol: a snapshot without one is no document to check an address of, and the page's own
+        // address, which moves apart from its documents, is no stand-in for it.
+        if (snapshot.DocumentUrl == "")
+        {
+            throw ElectronErrors.Stale("the window's document has no address yet");
+        }
+
         var cssWidth = css.GetProperty("clientWidth").GetDouble();
         return new RawRead(
             window,
@@ -83,9 +90,7 @@ internal static class Locate
             snapshot.Title,
             // The address of the document the snapshot is of: the page's own address and its generation are two writes, so a read that
             // began between them, or after the main process told of a navigation the renderer has not committed, would have another's.
-            snapshot.DocumentUrl == ""
-                ? window.Page.Url()
-                : snapshot.DocumentUrl,
+            snapshot.DocumentUrl,
             snapshot.BaseUrl
         );
     }
