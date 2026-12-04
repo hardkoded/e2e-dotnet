@@ -48,6 +48,13 @@ public sealed class E2ESession : IAsyncDisposable
     private readonly List<Exception> _hookErrors = [];
     private readonly List<Exception> _secondaryErrors = [];
     private long _bodyMs;
+
+    // The members of a serial group that shared this session, each with where its records start in the session's (upstream's per-member records, run/serial.ts).
+    private readonly List<SerialMemberEntry> _serialMembers = [];
+    private int _memberStepsFrom;
+    private int _memberLogFrom;
+    private int _memberSecondaryFrom;
+    private DateTimeOffset? _memberStartedAt;
     private ExpectedFailureInfo? _expectedFailure;
     private AttemptStatus _status = AttemptStatus.Failed;
     private Lazy<Report>? _report;
@@ -1247,6 +1254,89 @@ public sealed class E2ESession : IAsyncDisposable
     /// <summary>Records a hook that failed after the body (a failed <c>[TearDown]</c>), which the report tells as an <c>afterEach</c> secondary error beside the body's error.</summary>
     internal void RecordHookFailure(Exception failure) => _hookErrors.Add(failure);
 
+    /// <summary>
+    /// Ends one member of a serial group that shares this session: takes the steps, app log, and secondary errors the member recorded since the one before it
+    /// into its own record (upstream's <c>SerialMemberRecord</c>). <paramref name="error"/> is what ended the member, and <paramref name="predecessorFailed"/> says a
+    /// failed member before it kept it from running. The session stays open for the next member.
+    /// </summary>
+    internal void FinishSerialMember(
+        string title,
+        string? method,
+        Exception? error,
+        bool predecessorFailed,
+        CancellationToken cancellationToken
+    )
+    {
+        var index = _serialMembers.Count;
+        var startedAt = _memberStartedAt ?? _scope.StartedAt;
+        var now = DateTimeOffset.UtcNow;
+        var verdict = predecessorFailed ? null : VerdictOf(error, cancellationToken);
+        var status = predecessorFailed ? AttemptStatus.Skipped : StatusOf(error, cancellationToken);
+        var failed = status is not (AttemptStatus.Passed or AttemptStatus.Skipped);
+        var steps = StepRecords.Skip(_memberStepsFrom).ToList();
+        var log = _scope.Steps.AppLog().Skip(_memberLogFrom).ToList();
+        var secondary = SecondaryErrorsSnapshot().Skip(_memberSecondaryFrom).ToList();
+        ReportSkip? skip = null;
+
+        // A failure outranks the skip; the reason stays beside it (upstream keeps the runtime skip on a failed attempt).
+        if (status == AttemptStatus.Skipped || (failed && RuntimeSkip is not null))
+        {
+            skip = predecessorFailed
+                ? Serial.PredecessorFailed(
+                    _serialMembers.FindIndex(entry =>
+                        entry.Member.Status != AttemptStatus.Passed && entry.Member.Status != AttemptStatus.Skipped
+                    )
+                )
+                : new ReportSkip(
+                    Skip.RuntimeSkipCause(RuntimeSkip?.Cause),
+                    TextRules.TruncateUtf8(
+                        TextRules.SanitizeRecordedText(
+                            _scope.Redactor.Redact(RuntimeSkip?.Reason ?? error?.Message ?? "skipped")
+                        ),
+                        TextRules.MaxSkipReasonBytes
+                    )
+                );
+        }
+
+        var testId = _scope.TestFile is { Length: > 0 } file
+            ? Ids.TestId(file, [method ?? title])
+            : AttemptReport.ResultId(null, title);
+        var member = new ReportSerialMember
+        {
+            Id = _scope.AttemptId + ":member:" + index.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            Index = index,
+            TestId = testId,
+            Status = status,
+            StartedAt = startedAt,
+            DurationMs = (long)(now - startedAt).TotalMilliseconds,
+            Steps = steps,
+            AppLog = log,
+            Error =
+                failed && verdict is not null
+                    ? ReportError.Of(
+                        ErrorSerializer.Serialize(verdict, _scope.ProjectRoot, _scope.Redactor.Redact),
+                        FailurePhase
+                    )
+                    : null,
+            Failure = failed ? _evidence : null,
+            Skip = skip,
+            SecondaryErrors =
+            [
+                .. secondary.Select(cause =>
+                    ReportError.Of(ErrorSerializer.Serialize(cause, _scope.ProjectRoot, _scope.Redactor.Redact), "body")
+                ),
+            ],
+        };
+        _serialMembers.Add(new SerialMemberEntry(title, method, member));
+
+        // A skip the member made is its own: the next member starts without it.
+        RuntimeSkip = null;
+        _memberStepsFrom += steps.Count;
+        _memberLogFrom += log.Count;
+        _memberSecondaryFrom += secondary.Count;
+        _memberStartedAt = now;
+    }
+
     private List<Exception> SecondaryErrorsSnapshot()
     {
         lock (_secondaryErrors)
@@ -2007,6 +2097,13 @@ public sealed class E2ESession : IAsyncDisposable
             // The artifacts' sizes and digests, and the hand-offs to the store, finish before the record is read.
             await SettleArtifactsAsync().ConfigureAwait(false);
 
+            // A serial group's members shared this session: the group is the report, and each member's result lists none of its own attempts.
+            if (_serialMembers.Count > 0 && _hostedClose is null)
+            {
+                await WriteSerialGroupAsync(trace).ConfigureAwait(false);
+                return;
+            }
+
             // Every attempt joins its test's report, and the run's report.json tells them all.
             var (single, id) = AttemptReport.Build(
                 _scope,
@@ -2111,6 +2208,51 @@ public sealed class E2ESession : IAsyncDisposable
                     + _scope.TestTitle
                     + ": "
                     + _scope.Redactor.Redact(ex.Message)
+            );
+        }
+    }
+
+    // The document is a courtesy too: the group's members are still told to the events when it cannot be written.
+    private async Task WriteSerialGroupAsync(TraceOutput trace)
+    {
+        var document = AttemptReport.BuildSerial(
+            _scope,
+            trace,
+            _status,
+            _bodyMs,
+            _serialMembers,
+            _evidence,
+            _cleanupErrors
+        );
+        string Redact(string text) => _scope.Redactor.Redact(text);
+        try
+        {
+            await ReportFile
+                .WriteAsync(
+                    document,
+                    ReportFile.ProjectRootOf(_scope.ProjectRoot, trace.ResultsRoot),
+                    trace.ResultsRoot,
+                    Redact,
+                    _config
+                )
+                .ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // The document is a courtesy: whatever fails in building it must not fail a test that passed.
+        catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
+        {
+            Console.Error.WriteLine(
+                "[e2e] could not write " + ReportFile.FileName + " for " + _scope.TestTitle + ": " + Redact(ex.Message)
+            );
+        }
+
+        foreach (var result in document.Run.Results)
+        {
+            _events?.Finished(
+                result,
+                trace.ResultsRoot,
+                Redact,
+                new E2E.Reports.TestIdentity(result.TitlePath, result.TestId, result.File, 0)
             );
         }
     }

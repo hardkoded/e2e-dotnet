@@ -423,6 +423,15 @@ public abstract partial class E2ETest : E2EFixture
 
         // A member that failed or errored ends the group: the later members skip, and the session commits as failed. A skip does not.
         var memberError = ErrorForCache(current.Result) ?? late;
+
+        // The member's own record in the group's attempt: its steps, app log, error, and skip. A member skipped for a failed predecessor never ran.
+        CurrentSession?.FinishSerialMember(
+            CacheTitle(current.Test),
+            current.Test.MethodName,
+            memberError,
+            _serialFailure is not null && memberError is SkipException,
+            current.CancellationToken
+        );
         if (memberError is not null and not SkipException)
         {
             _serialFailure ??= memberError;

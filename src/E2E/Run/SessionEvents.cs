@@ -61,7 +61,12 @@ internal sealed class SessionEvents
     /// The attempt ended (<c>test-finished</c>): <paramref name="result"/> is the test's result with every attempt so far, as <see cref="ReportFile"/> was given it, and
     /// <paramref name="resultsRoot"/> is the directory its artifact paths start at.
     /// </summary>
-    public void Finished(ReportResult result, string resultsRoot, Func<string, string> redact)
+    public void Finished(
+        ReportResult result,
+        string resultsRoot,
+        Func<string, string> redact,
+        TestIdentity? identity = null
+    )
     {
         if (!RunEvents.HasSubscribers)
         {
@@ -70,7 +75,7 @@ internal sealed class SessionEvents
 
         Emit(() =>
             new TestFinishedEvent(
-                EventWire.Result(result, new TestIdentity([_title], _testId, _file, 0), resultsRoot, redact)
+                EventWire.Result(result, identity ?? new TestIdentity([_title], _testId, _file, 0), resultsRoot, redact)
             )
         );
     }

@@ -250,16 +250,15 @@ internal static class ReportFile
     {
         resultsRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(resultsRoot));
         var added = report.Run.Results[0];
-        var state = StateOf(
-            resultsRoot,
-            report.Run.Id,
-            projectRoot,
-            added.Attempts.FirstOrDefault()?.StartedAt ?? DateTimeOffset.UtcNow
-        );
+        var state = StateOf(resultsRoot, report.Run.Id, projectRoot, StartOf(report));
         await state.Write.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            state.Results[added.Id] = new Entry(added) { Redact = redact };
+            // A serial group's report adds one result for each of its members.
+            foreach (var result in report.Run.Results)
+            {
+                state.Results[result.Id] = new Entry(result) { Redact = redact };
+            }
 
             // The serial groups the report holds replace those the run kept under the same ids: a group's record grows as its members finish.
             foreach (var group in report.Run.SerialGroups)
@@ -267,7 +266,7 @@ internal static class ReportFile
                 state.SerialGroups[group.Id] = (group, redact);
             }
 
-            if (added.Attempts.Select(attempt => attempt.StartedAt).Min() is { } earliest && earliest < state.StartedAt)
+            if (StartOf(report) is var earliest && earliest < state.StartedAt)
             {
                 state.StartedAt = earliest;
             }
@@ -292,6 +291,15 @@ internal static class ReportFile
             state.Write.Release();
         }
     }
+
+    // When the report's first attempt started: a member of a serial group lists none, so its group's attempt tells.
+    private static DateTimeOffset StartOf(Report1Document report) =>
+        report
+            .Run.Results.SelectMany(result => result.Attempts.Select(attempt => attempt.StartedAt))
+            .Concat(report.Run.SerialGroups.SelectMany(group => group.Attempts.Select(attempt => attempt.StartedAt)))
+            .OfType<DateTimeOffset>()
+            .DefaultIfEmpty(DateTimeOffset.UtcNow)
+            .Min();
 
     /// <summary>
     /// Adds what the test filters left out to the run whose results go to <paramref name="resultsRoot"/>, and writes the document: the skipped,
