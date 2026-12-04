@@ -131,8 +131,40 @@ export default defineConfig({
                         { label: "TesterArmy", slug: "migrate/testerarmy" },
                     ],
                 },
-                { label: "Integrations", items: [{ label: "Limrun", slug: "integrations/limrun" }, { label: "BrowserStack", slug: "integrations/browserstack" }, { label: "Revyl", slug: "integrations/revyl" }, { label: "TestMu AI", slug: "integrations/testmu" }, { label: "Pull request comments", slug: "integrations/github" }, { label: "GitLab CI/CD", slug: "integrations/gitlab" }, { label: "Vercel Previews", slug: "integrations/vercel-previews" }, { label: "AgentMail", slug: "integrations/agentmail" }, { label: "Resend", slug: "integrations/resend" }] },
                 {
+                    label: "Integrations",
+                    items: [
+                        { label: "Overview", slug: "integrations" },
+                        {
+                            label: "Browsers and devices",
+                            items: [
+                                { label: "Limrun", slug: "integrations/limrun" },
+                                { label: "BrowserStack", slug: "integrations/browserstack" },
+                                { label: "Revyl", slug: "integrations/revyl" },
+                                { label: "TestMu AI", slug: "integrations/testmu" },
+                            ],
+                        },
+                        {
+                            label: "CI",
+                            items: [
+                                { label: "Pull request comments", slug: "integrations/github" },
+                                { label: "GitLab CI/CD", slug: "integrations/gitlab" },
+                                { label: "Vercel Previews", slug: "integrations/vercel-previews" },
+                            ],
+                        },
+                        {
+                            label: "Email",
+                            items: [
+                                { label: "AgentMail", slug: "integrations/agentmail" },
+                                { label: "Resend", slug: "integrations/resend" },
+                            ],
+                        },
+                        {
+                            label: "API emulators",
+                            items: [{ label: "emulate", slug: "integrations/emulate" }],
+                        },
+                    ],
+                },                {
                     label: "Reference",
                     items: [
                         { label: "Environment variables", slug: "reference/environment" },

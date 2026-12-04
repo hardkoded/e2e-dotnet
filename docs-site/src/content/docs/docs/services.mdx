@@ -72,6 +72,10 @@ var mail = Context.Services.Get<Email>("mail");
 
 `ServiceValues` is also an `IReadOnlyDictionary<string, object>`. `Get<T>` throws `KeyNotFoundException` for a name the config does not have.
 
+## Run a local API emulator
+
+You can run any package that emulates a third-party API as a service. See [emulate](/integrations/emulate/) for an example using the Resend emulator.
+
 ## Timeouts and cancellation
 
 A service that's slow to start or stop might need more time. Pass the timeouts as `TimeSpan` arguments to `Define.DefineService`:

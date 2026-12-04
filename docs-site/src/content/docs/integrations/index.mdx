@@ -1,0 +1,38 @@
+---
+title: Integrations
+description: "Run e2e tests on hosted browsers and devices, read app emails with AgentMail and Resend, and run local API emulators with emulate."
+---
+
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+You can use e2e with hosted browsers and devices, email services, and API emulators. Plug in a hosted provider for your targets, read emails your app sends, or run local emulators for third-party APIs. This ports upstream's Integrations overview (`docs/integrations/index.mdx`). The port has the integrations listed here. Upstream's other packages are listed in [Compatibility](/compatibility/).
+
+## Browsers and devices
+
+<CardGrid>
+  <LinkCard title="BrowserStack" href="/integrations/browserstack/" description="BrowserStack App Automate real devices for the mobile engine." />
+  <LinkCard title="Limrun" href="/integrations/limrun/" description="Limrun hosted iOS simulators and Android emulators." />
+  <LinkCard title="Revyl" href="/integrations/revyl/" description="Revyl hosted devices and Chrome." />
+  <LinkCard title="TestMu AI" href="/integrations/testmu/" description="TestMu AI browsers, emulators, simulators, and real devices." />
+</CardGrid>
+
+## Email
+
+<CardGrid>
+  <LinkCard title="AgentMail" href="/integrations/agentmail/" description="A temporary AgentMail inbox per test, for reading the emails your app sends." />
+  <LinkCard title="Resend" href="/integrations/resend/" description="The emails your app sends through Resend, read from your tests." />
+</CardGrid>
+
+## API emulators
+
+<CardGrid>
+  <LinkCard title="emulate" href="/integrations/emulate/" description="Local emulators for APIs like GitHub, Stripe, and Resend, started as an e2e service, no API keys or network." />
+</CardGrid>
+
+## Use a service with no integration
+
+For a browser or device service with no integration, write a small provider in your project: a [browser provider](/reference/web/#hosted-browsers) for the web engine, or a [device provider](/get-started/mobile/) for the mobile engine. For any other dependency your app needs, write a [service](/docs/services/) yourself.
+
+## Run in CI
+
+To run e2e on a CI service, see [Pull request comments](/integrations/github/) for GitHub Actions, [GitLab CI/CD](/integrations/gitlab/), and [Vercel Previews](/integrations/vercel-previews/).

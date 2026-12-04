@@ -1,0 +1,147 @@
+---
+title: Emulate third-party APIs with emulate
+description: Run a local emulator for APIs like GitHub, Stripe, or Resend as an e2e service, and point your app at it instead of the real API.
+---
+
+This ports upstream's emulate page (`docs/integrations/emulate.mdx`, moved out of `docs/services.mdx` in tester-army/e2e#2605). [emulate](https://emulate.dev) is a Node package, and the port has no `createEmulator` to call from C#. The service below runs its `emulate` command as a child process instead.
+
+[emulate](https://emulate.dev) runs local emulators for third-party APIs like GitHub, Stripe, Google, Slack, and Resend. Each emulator keeps state like the real API and needs no API keys or network access. Start one as a [service](/docs/services/) before your app starts, then point your app at it instead of the real API.
+
+## Installation
+
+emulate needs Node. The service runs it with `npx`, so install it as a dev dependency to pin its version:
+
+```bash
+npm install --save-dev emulate
+```
+
+## Start the emulator
+
+Start an emulator in a service, and yield only what tests need (like its `Url`), not the process. If you yield the process, any test can stop the emulator for every worker.
+
+The service picks a free port, starts `npx emulate --service resend --port <port>`, waits until the port accepts connections, and stops the process tree after the `yield return`. `ArgumentList` passes each argument as is. `context.Signal` bounds the wait.
+
+```csharp
+public sealed record ResendEmulator(string Url);
+
+public static class Services
+{
+    public static Service Resend() => Define.DefineService(Start);
+
+    private static async IAsyncEnumerable<ResendEmulator> Start(ServiceStartContext context)
+    {
+        var port = FreePort();
+        var startInfo = new ProcessStartInfo("npx")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        foreach (var argument in new[] { "emulate", "--service", "resend", "--port", port.ToString(CultureInfo.InvariantCulture) })
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
+        using var process = Process.Start(startInfo)!;
+        // Read both streams so a full pipe cannot stop the emulator.
+        process.OutputDataReceived += (_, _) => { };
+        process.ErrorDataReceived += (_, _) => { };
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+
+        try
+        {
+            await WaitForPortAsync(port, TimeSpan.FromSeconds(30), context.Signal);
+
+            yield return new ResendEmulator($"http://127.0.0.1:{port}");
+        }
+        finally
+        {
+            process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync();
+        }
+    }
+
+    private static int FreePort()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
+
+    private static async Task WaitForPortAsync(int port, TimeSpan timeout, CancellationToken signal)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(signal);
+        limit.CancelAfter(timeout);
+        while (true)
+        {
+            try
+            {
+                using var client = new TcpClient();
+                await client.ConnectAsync(IPAddress.Loopback, port, limit.Token);
+                return;
+            }
+            catch (SocketException)
+            {
+                await Task.Delay(100, limit.Token);
+            }
+        }
+    }
+}
+```
+
+## Configure e2e
+
+Add the service to the config and pass the emulator's URL to your app through an `env` function. Because the app sends emails to the emulator, any API key works:
+
+```csharp
+var config = E2EConfig.Load("e2e.config.json")
+    .WithService("resend", Services.Resend())
+    .WithCommandEnv(
+        "web",
+        (services, ct) =>
+            Task.FromResult<IReadOnlyDictionary<string, string?>>(
+                new Dictionary<string, string?>
+                {
+                    ["PORT"] = "{port}",
+                    ["RESEND_API_KEY"] = "re_test",
+                    ["RESEND_BASE_URL"] = services.Get<ResendEmulator>("resend").Url,
+                }
+            )
+    );
+```
+
+The target `web` needs an `app.command` without an `env` object. See [Pass the service to the app](/docs/services/#pass-the-service-to-the-app).
+
+## Write the test
+
+Sign up with a unique address, then read the sent emails from the emulator's Resend API:
+
+```csharp title="SignupTests.cs"
+[Test]
+public async Task SigningUpSendsAWelcomeEmailThroughResend()
+{
+    var address = $"ada+{Guid.NewGuid()}@example.com";
+
+    await App.OpenAsync("/");
+    await Screen.GetByRole("textbox", "Email").FillAsync(address);
+    await Screen.GetByRole("button", "Sign up").ClickAsync();
+    await Expect.That(Screen.GetByRole("heading", "Check your inbox")).ToBeVisibleAsync();
+
+    var emulator = Context.Services.Get<ResendEmulator>("resend");
+    using var http = new HttpClient();
+    using var body = JsonDocument.Parse(await http.GetStringAsync($"{emulator.Url}/emails"));
+    var sent = body
+        .RootElement.GetProperty("data")
+        .EnumerateArray()
+        .Where(email => email.GetProperty("to").EnumerateArray().Any(to => to.GetString() == address))
+        .ToList();
+
+    Expect.That(sent.Count).ToBe(1);
+    Expect.That(sent[0].GetProperty("subject").GetString()).ToBe("Welcome");
+}
+```
+
+## Next
+
+- [Services](/docs/services/): start your app's dependencies before it runs, and use them in tests.
+- [Resend](/integrations/resend/): read emails sent through the real Resend API.
