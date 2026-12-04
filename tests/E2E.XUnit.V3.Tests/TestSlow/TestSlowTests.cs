@@ -20,7 +20,7 @@ public sealed class TestSlowTests : IDisposable
 {
     public void Dispose() => TestSlowResults.Clear();
 
-    [Fact(Skip = "Flaky on CI, see #2778")]
+    [Fact]
     public async Task Partial_Triples_the_running_attempts_timeout_from_a_body_or_beforeEach_hook_and_refuses_afterEach()
     {
         TestSlowResults.Prepare();
