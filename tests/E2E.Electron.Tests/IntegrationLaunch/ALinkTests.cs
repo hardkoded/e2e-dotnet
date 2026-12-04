@@ -1,0 +1,34 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Text.Json;
+using E2E.Electron.Tests.Support;
+
+namespace E2E.Electron.Tests.IntegrationLaunch;
+
+/// <summary>Ported from <c>describe('a link')</c> in upstream's <c>packages/electron/tests/integration/launch.test.ts</c>.</summary>
+[Trait("TestCategory", "Electron")]
+[Collection("Electron apps")]
+public sealed class ALinkTests : IAsyncLifetime
+{
+    private readonly LaunchApp _apps = new();
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public async Task DisposeAsync() => await _apps.DisposeAsync();
+
+    [Fact]
+    public async Task Reads_as_the_page_resolves_it_against_its_base_href()
+    {
+        var page = "<head><base href=\"https://example.com/help/\"></head><body><a href=\"faq\">FAQ</a></body>";
+        var launched = _apps.AppWith(Reading.HiddenWindow(page));
+        await launched.LaunchAsync();
+        var window = launched.Windows.Require();
+        var read = await Locate.ReadWindowAsync(new DevTools(), window);
+        var tree = JsonSerializer.Serialize(
+            Locate.ProjectRead(read, ProjectionMode.Tree, Reading.Projection(window)).Root
+        );
+        Assert.Contains("https://example.com/help/faq", tree);
+    }
+}
