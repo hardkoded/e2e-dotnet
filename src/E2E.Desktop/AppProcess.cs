@@ -486,18 +486,43 @@ internal sealed class AppProcess(IAppProcessHost host)
         }
 
         var current = Pid;
+        var launchToken = _token;
         _host.OnGone();
         if (current is not { } running)
         {
             return;
         }
 
-        if (
-            await RunningAsync(running).ConfigureAwait(false)
-            && !await LaunchOwnership.KilledAsync([running], deadline, signal).ConfigureAwait(false)
-        )
+        var ownedNow = new List<int>();
+        if (await RunningAsync(running).ConfigureAwait(false))
         {
-            throw new EngineException("ENGINE_FAILURE", $"the app (process {running}) did not exit", retryable: false);
+            ownedNow.Add(running);
+        }
+
+        // The processes that carry the app's launch token, as the sweep after a killed worker finds them, and their descendants: they go with the app, so none outlives the test.
+        var startedByApp = launchToken is null
+            ? []
+            : await _host.RequireDriver().ProcessesCarryingAsync(launchToken).ConfigureAwait(false)
+                ?? throw new EngineException(
+                    "ENGINE_FAILURE",
+                    $"could not tell which processes the app (process {running}) started: looking for its launch token failed; quitting tries again",
+                    retryable: false
+                );
+        foreach (var carrier in startedByApp)
+        {
+            if (!ownedNow.Contains(carrier))
+            {
+                ownedNow.Add(carrier);
+            }
+        }
+
+        if (!await LaunchOwnership.KilledAsync(ownedNow, deadline, signal).ConfigureAwait(false))
+        {
+            throw new EngineException(
+                "ENGINE_FAILURE",
+                $"the app (process {running}) or a process it started did not exit",
+                retryable: false
+            );
         }
 
         _host.Driver()?.ForgetProcess(running);
@@ -539,14 +564,14 @@ internal sealed class AppProcess(IAppProcessHost host)
         while (LaunchOwnership.Now() < until && !signal.IsCancellationRequested)
         {
             await LaunchOwnership.SleepAsync(LateAppPollMs, CancellationToken.None).ConfigureAwait(false);
-            var carriers = await _host.RequireDriver().ProcessesCarryingAsync(token).ConfigureAwait(false);
-            if (carriers is null)
+            var startedByApp = await _host.RequireDriver().ProcessesCarryingAsync(token).ConfigureAwait(false);
+            if (startedByApp is null)
             {
                 failed = true;
             }
-            else if (carriers.Count > 0)
+            else if (startedByApp.Count > 0)
             {
-                return carriers;
+                return startedByApp;
             }
         }
 
@@ -608,8 +633,8 @@ internal sealed class AppProcess(IAppProcessHost host)
             }
         }
 
-        var carriers = _token is null ? null : await driver.ProcessesCarryingAsync(_token).ConfigureAwait(false);
-        if (carriers is null)
+        var startedByApp = _token is null ? null : await driver.ProcessesCarryingAsync(_token).ConfigureAwait(false);
+        if (startedByApp is null)
         {
             throw new EngineException(
                 "ENGINE_FAILURE",
@@ -618,7 +643,7 @@ internal sealed class AppProcess(IAppProcessHost host)
             );
         }
 
-        return carriers.Contains(pid);
+        return startedByApp.Contains(pid);
     }
 
     /// <summary>Forgets the launched process, once it is gone.</summary>

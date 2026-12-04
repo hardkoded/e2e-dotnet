@@ -23,6 +23,36 @@ public sealed class DesktopSurfaceQuittingTests : SurfaceTestBase
     }
 
     [Fact]
+    public async Task Quits_the_processes_the_app_started_with_it_by_its_launch_token_and_leaves_the_token_of_another_launch_alone()
+    {
+        var (surface, fake, _) = await Launched([], new LaunchOptions { Observe = false });
+        var token = Last<LaunchRequest>(fake, "launch")!.Token;
+        var helper = StandIn();
+        fake.Carriers[helper] = token;
+        var other = StandIn();
+        fake.Carriers[other] = "another-token";
+        await surface.EndAttemptAsync(CancellationToken.None, 5_000);
+        Assert.True(await Gone(fake.Pid));
+        Assert.True(await Gone(helper));
+        Assert.False(await Gone(other, 300));
+    }
+
+    [Fact]
+    public async Task Keeps_the_app_its_own_when_the_processes_it_started_cannot_be_looked_up_and_quits_them_on_the_next_try()
+    {
+        var (surface, fake, _) = await Launched([], new LaunchOptions { Observe = false });
+        var token = Last<LaunchRequest>(fake, "launch")!.Token;
+        var helper = StandIn();
+        fake.Carriers[helper] = token;
+        fake.LookupFails = true;
+        await Rejects(surface.CloseAppAsync(Operation(timeoutMs: 5_000)), "ENGINE_FAILURE", "launch token");
+        fake.LookupFails = false;
+        await surface.CloseAppAsync(Operation(timeoutMs: 5_000));
+        Assert.True(await Gone(fake.Pid));
+        Assert.True(await Gone(helper));
+    }
+
+    [Fact]
     public async Task Closes_the_app_on_desktop_closeApp_and_opens_it_fresh_again()
     {
         var (surface, fake, _) = await Launched([], new LaunchOptions { Observe = false });
