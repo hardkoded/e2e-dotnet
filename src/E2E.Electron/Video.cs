@@ -481,6 +481,18 @@ internal sealed class FrameEncoder
             return;
         }
 
+        try
+        {
+            await FinishAsync(writing).ConfigureAwait(false);
+        }
+        finally
+        {
+            await ReleaseAsync().ConfigureAwait(false);
+        }
+    }
+
+    private async Task FinishAsync(Task writing)
+    {
         // ffmpeg never started: the saved reason is the failure to report.
         if (_failure is not null && !HasStarted())
         {
@@ -501,7 +513,6 @@ internal sealed class FrameEncoder
         }
 
         var exitCode = _process.ExitCode;
-        _process.Dispose();
         // .NET-only: a process killed by a signal reports 128 + the signal as its exit code; upstream tells the two apart.
         if (exitCode != 0)
         {
@@ -524,8 +535,15 @@ internal sealed class FrameEncoder
     public async Task AbortAsync()
     {
         KillProcess();
-        await WaitForExitAsync().ConfigureAwait(false);
-        _process.Dispose();
+        try
+        {
+            await WaitForExitAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            await ReleaseAsync().ConfigureAwait(false);
+        }
+
         File.Delete(_output);
     }
 
@@ -605,6 +623,32 @@ internal sealed class FrameEncoder
 
         await _process.WaitForExitAsync().ConfigureAwait(false);
         await _stderrRead.ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Frees the process and its redirected streams, on success and on failure alike. The process is killed first, so the stderr reader reaches
+    /// its end before it is disposed. .NET-only: upstream's streams close with the process.
+    /// </summary>
+    private async Task ReleaseAsync()
+    {
+        KillProcess();
+        try
+        {
+            await _stderrRead.ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // The reader's failure is already in the encoder's report; release goes on.
+        catch (Exception cause) when (cause is not OperationCanceledException)
+#pragma warning restore CA1031
+        {
+            Debug.WriteLine($"ffmpeg's stderr could not be read to its end: {cause.Message}");
+        }
+
+        if (HasStarted())
+        {
+            _process.StandardError.Dispose();
+        }
+
+        _process.Dispose();
     }
 
     private bool HasStarted()
