@@ -17,7 +17,8 @@ namespace E2E.Electron;
 /// <param name="Dom">The indexed snapshot.</param>
 /// <param name="Title">The document's title.</param>
 /// <param name="BaseUrl">The URL the document resolves its relative links against: its &lt;base href&gt;, else its own.</param>
-internal sealed record DocumentSnapshot(DomSnapshot Dom, string Title, string? BaseUrl);
+/// <param name="DocumentUrl">The address of the document the snapshot is of (<c>DOMSnapshot</c>'s <c>documentURL</c>). .NET-only: upstream reads the page's address after the read.</param>
+internal sealed record DocumentSnapshot(DomSnapshot Dom, string Title, string? BaseUrl, string DocumentUrl = "");
 
 /// <summary>
 /// The DevTools protocol calls on a window's nodes: the ones that run <c>in-page/</c> functions in the engine's isolated world, and the DOM
@@ -305,7 +306,8 @@ internal sealed class DevTools
         return new DocumentSnapshot(
             new DomSnapshot(document.Deserialize<SnapshotDocument>()!, strings),
             StringAt("title"),
-            baseUrl
+            baseUrl,
+            StringAt("documentURL")
         );
     }
 

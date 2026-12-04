@@ -4,9 +4,26 @@
 
 namespace E2E.Engine;
 
+/// <summary>What a <c>text</c> query reads. Upstream's <c>ResolveExpressionOptions.textQuery</c>.</summary>
+public enum TextQuery
+{
+    /// <summary>What a node shows (<see cref="ExpressionResolution.ShownText"/>): its text, or its name when it has no text of its own.</summary>
+    NameOrText,
+
+    /// <summary>
+    /// The text alone, as a browser's text query does, for a tree that carries every element's text: a field named by its label is then no
+    /// second match for the label's words, and a text query scoped to an element whose own text matches answers with that element. A
+    /// <c>filter</c>'s <c>hasText</c> reads the name, the text, and the value either way.
+    /// </summary>
+    Text,
+}
+
 /// <summary>Options for <see cref="ExpressionResolution.ResolveExpression"/>: upstream's <c>ResolveExpressionOptions</c> (<c>engine/resolve.ts</c>).</summary>
 public sealed record ResolveExpressionOptions
 {
+    /// <summary>What a <c>text</c> query reads. Default: <see cref="TextQuery.NameOrText"/>.</summary>
+    public TextQuery TextQuery { get; init; }
+
     /// <summary>
     /// Answers a <c>selector</c> expression: the nodes the platform-native selector addresses among the candidates, in document
     /// order. Without it a selector is <c>UNSUPPORTED_CAPABILITY</c>, since a semantic tree has no selector language of its own.
@@ -35,7 +52,75 @@ public static class ExpressionResolution
     {
         ArgumentNullException.ThrowIfNull(expression);
         ArgumentNullException.ThrowIfNull(nodes);
-        return LocatorResolver.ResolveExpression(expression, nodes, options?.Selector);
+        return LocatorResolver.ResolveExpression(
+            expression,
+            nodes,
+            options?.Selector,
+            options?.TextQuery == TextQuery.Text
+        );
+    }
+
+    /// <summary>
+    /// Every selector an expression holds, in the order it is first met: what an engine with a native selector language queries first, and
+    /// answers the expression from. A <c>frame</c> expression's selector is not among them: resolution refuses a frame. Upstream's
+    /// <c>expressionSelectors</c>.
+    /// </summary>
+    public static IReadOnlyList<string> ExpressionSelectors(LocatorExpression expression)
+    {
+        ArgumentNullException.ThrowIfNull(expression);
+        var found = new List<string>();
+
+        void Walk(LocatorExpression node)
+        {
+            switch (node.Kind)
+            {
+                case "selector":
+                    // The scope is resolved before the selector is asked for.
+                    if (node.Parent is not null)
+                    {
+                        Walk(node.Parent);
+                    }
+
+                    if (!found.Contains(node.Selector!))
+                    {
+                        found.Add(node.Selector!);
+                    }
+
+                    return;
+                case "frame":
+                    return;
+                case "filter":
+                    Walk(node.Source!);
+                    if (node.Has is not null)
+                    {
+                        Walk(node.Has);
+                    }
+
+                    if (node.HasNot is not null)
+                    {
+                        Walk(node.HasNot);
+                    }
+
+                    return;
+                case "index":
+                    Walk(node.Source!);
+                    return;
+                case "union":
+                    Walk(node.Left!);
+                    Walk(node.Right!);
+                    return;
+                default:
+                    if (node.Parent is not null)
+                    {
+                        Walk(node.Parent);
+                    }
+
+                    return;
+            }
+        }
+
+        Walk(expression);
+        return found;
     }
 
     /// <summary>
