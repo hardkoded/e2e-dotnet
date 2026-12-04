@@ -13,6 +13,7 @@
 - Mobile targets
 - Windows targets
 - macOS targets
+- Electron targets
 - Done when
 
 ## Requirements
@@ -356,6 +357,34 @@ the Accessibility permission (and Screen Recording, for screenshots). For the
 `Desktop` fixture, the options, and known limits, read [macos.md](macos.md).
 
 Full reference: docs/get-started/macos.mdx.
+
+## Electron targets
+
+Electron apps are driven by `ElectronEngine` in the `E2E.Electron` project,
+through the app's DevTools pipe and Chromium's accessibility tree. Install
+`E2E.Electron.NUnit`, `E2E.Electron.XUnit.V3`, or `E2E.Electron.TUnit`, declare
+the app as `"targets": [{ "platform": "electron", "app": { "appPath": "." } }]`
+(`appPath` is the app's directory or main script; a packaged app has none, and
+`ElectronOptions.ExecutablePath` names its binary instead), and derive from its
+`ElectronTest`. **Electron support is experimental**: pin the package to an
+exact version. The engine launches the project's `electron` package (a missing
+binary is downloaded with the package's `install.js`, so `node` must be on the
+`PATH`), runs on Linux and macOS (Windows: #2805), and on Linux CI needs
+`xvfb-run --auto-servernum`. The app gets a minimal environment: pass what it
+needs with `ElectronOptions.Env`. `app.url`, `app.bundleId`, and
+`app.permissions` are refused.
+
+`App.OpenAsync()` launches the app on an empty user-data directory of the
+attempt's own; `App.RestartAsync()` keeps the data, `App.ClearStateAsync()`
+empties it. The `Electron` fixture holds `UserDataDir`, `LaunchAsync`,
+`EvaluateAsync` (main-process JavaScript), `Windows()`, `ActiveWindow()`,
+`WaitForWindowAsync`, `WindowAsync`, `WaitForDownloadAsync`, `OnDialogAsync`,
+`Locator`, `Keyboard`, `Mouse`, and `WaitForURLAsync`;
+`Expect.That(Electron)` has `ToHaveURLAsync`, `ToHaveTitleAsync`, and
+`ToHaveClassAsync`. `Screen`, `Expect`, and the agent act on the active window,
+and the agent sees windows as tabs. `FullPage` screenshots work, as on the web.
+
+Full reference: docs/get-started/electron.mdx and docs/reference/electron.mdx.
 
 ## Done when
 

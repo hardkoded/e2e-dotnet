@@ -313,7 +313,7 @@ Members of `E2ETest` in every framework:
   absolute path of a redacted screenshot artifact under `screenshots/`; it
   masks secure fields only, after a `Secret` fill too, so a secret the app
   shows anywhere else is in the image. `FullPage = true` captures the whole
-  scrollable page (web only; every secure field on the page is masked) and
+  scrollable page (web and Electron; every secure field on the page is masked) and
   `Clip = new ScreenshotClip(x, y, width, height)` one rectangle in CSS pixels
   from the viewport's corner, or the page's with `FullPage`; `Expect.That(Screen).ToHaveScreenshotAsync`
   takes the same two on a `ScreenScreenshotOptions`, a locator takes neither. `StartRecordingAsync(new RecordingOptions { Name = "dialog" })`
