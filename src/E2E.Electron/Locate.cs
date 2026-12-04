@@ -44,6 +44,9 @@ internal static class Locate
     {
         var session = window.Page.Session;
         var generation = window.Page.Generation;
+        // Read with the generation, so the URL is the one of the document the read describes: a navigation after the read cannot
+        // give a tree the address of another document, which the publication check of a local file reads.
+        var url = window.Page.Url();
         // Its three parts may come from either side of a navigation: only a read of one document is a read.
         var (tree, snapshot, metrics) = await InDocumentAsync(window, generation, async () =>
             {
@@ -81,7 +84,7 @@ internal static class Locate
             ),
             generation,
             snapshot.Title,
-            window.Page.Url(),
+            url,
             snapshot.BaseUrl
         );
     }
