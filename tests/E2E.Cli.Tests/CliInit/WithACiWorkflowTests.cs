@@ -441,11 +441,7 @@ public sealed class WithACiWorkflowTests : CliInitTestBase
         var workflow = Read(Workflow);
         Assert.Contains("E2E_TARGET: web\n", workflow, StringComparison.Ordinal);
         Assert.DoesNotContain("electron", workflow, StringComparison.Ordinal);
-        Assert.Contains(
-            "No CI job runs electron: an Electron app needs a display",
-            Output,
-            StringComparison.Ordinal
-        );
+        Assert.Contains("No CI job runs electron: an Electron app needs a display", Output, StringComparison.Ordinal);
 
         var alone = Path_("alone");
         var outcome = await RunInitAsync(

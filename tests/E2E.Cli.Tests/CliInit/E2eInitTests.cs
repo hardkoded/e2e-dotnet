@@ -1075,10 +1075,7 @@ public sealed partial class E2eInitTests : CliInitTestBase
         Assert.Equal(device, Read("ExampleTests.cs").Contains("MobileAppTest", StringComparison.Ordinal));
         Assert.Equal(desktop, Read("ExampleTests.cs").Contains("DesktopTest", StringComparison.Ordinal));
         Assert.Equal(electron, Read("ExampleTests.cs").Contains("ElectronTest", StringComparison.Ordinal));
-        Assert.Equal(
-            electron,
-            Json("e2e.config.json")["targets"]?[0]?["app"]?["appPath"]?.GetValue<string>() == "."
-        );
+        Assert.Equal(electron, Json("e2e.config.json")["targets"]?[0]?["app"]?["appPath"]?.GetValue<string>() == ".");
         Assert.Equal(
             desktop,
             Json("e2e.config.json")["targets"]?[0]?["app"]?["bundleId"]?.GetValue<string>() == "com.apple.calculator"
