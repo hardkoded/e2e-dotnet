@@ -137,7 +137,7 @@ public sealed class TabsTests : IAsyncLifetime
             None
         );
         var browser = new Browser(
-            session,
+            E2E.Engine.EngineSession.Unwrap(session) as IBrowserSession,
             "web",
             _site.Url,
             Directory.GetCurrentDirectory(),

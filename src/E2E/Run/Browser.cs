@@ -30,7 +30,7 @@ public sealed class Browser
         Converters = { new SecretRefusal() },
     };
 
-    private readonly IEngineSession _session;
+    private readonly IBrowserSession? _session;
     private readonly string _platform;
     private readonly string? _baseUrl;
     private readonly string _projectRoot;
@@ -43,7 +43,7 @@ public sealed class Browser
     private readonly List<(NormalizedRoutePattern Pattern, Func<IBrowserRoute, Task> Handler)> _routes = [];
 
     internal Browser(
-        IEngineSession session,
+        IBrowserSession? session,
         string platform,
         string? baseUrl,
         string projectRoot,
@@ -842,7 +842,7 @@ public sealed class Browser
 
     internal IBrowserSession Require(string operation)
     {
-        return EngineSession.Unwrap(_session) as IBrowserSession
+        return _session
             ?? throw new EngineException(
                 "UNSUPPORTED_CAPABILITY",
                 "browser." + operation + " needs a browser engine; the " + _platform + " engine does not provide one."

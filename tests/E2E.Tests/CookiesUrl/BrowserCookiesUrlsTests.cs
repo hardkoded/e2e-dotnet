@@ -109,7 +109,7 @@ public sealed class BrowserCookiesUrlsTests
                 CancellationToken.None
             );
             var browser = new Browser(
-                session,
+                E2E.Engine.EngineSession.Unwrap(session) as IBrowserSession,
                 "web",
                 "http://app.example/",
                 Directory.GetCurrentDirectory(),

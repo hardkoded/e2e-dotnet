@@ -42,6 +42,7 @@ public static class EngineHandleAdapter
     private static EngineHandle ToHandle(IEngine engine, AttemptHolder holder, bool bound, IEngineSession? started)
     {
         var capabilities = engine.Capabilities;
+        var restarts = (capabilities & (EngineCapabilities.History | EngineCapabilities.PinnedApp)) != 0;
         // A session bound to the handle declares its own pointer actions and keyboard dismissal (.NET-only: upstream's handle declares them once).
         var pointerActions = engine.PointerActionKinds.Union(started?.PointerActionKinds ?? []).ToArray();
         var canDismissKeyboard =
@@ -101,12 +102,9 @@ public static class EngineHandleAdapter
                 CloseTab = capabilities.HasFlag(EngineCapabilities.CloseTab)
                     ? (index, op) => holder.Require().CloseTabAsync(index, op, op.Signal)
                     : null,
-                Restart = capabilities.HasFlag(EngineCapabilities.History)
-                    ? op => holder.Require().RestartAsync(op, op.Signal)
-                    : null,
-                Reset = capabilities.HasFlag(EngineCapabilities.History)
-                    ? op => holder.Require().ClearStateAsync(op, op.Signal)
-                    : null,
+                // .NET-only: a pinned-app engine (desktop, Windows, mobile) restarts and clears its app without a back stack, so it has no History.
+                Restart = restarts ? op => holder.Require().RestartAsync(op, op.Signal) : null,
+                Reset = restarts ? op => holder.Require().ClearStateAsync(op, op.Signal) : null,
             },
             State = capabilities.HasFlag(EngineCapabilities.State)
                 ? new EngineStateSpec
