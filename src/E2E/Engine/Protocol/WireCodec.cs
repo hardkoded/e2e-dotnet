@@ -27,7 +27,7 @@ internal static class WireCodec
         new(JsonSerializerDefaults.Web)
         {
             DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-            Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+            Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase), new LaunchArgumentValueConverter() },
         };
 
     internal static T Read<T>(JsonNode? node) =>
@@ -967,4 +967,66 @@ internal static class WireCodec
                     : new VideoFile { Path = Required(segment, "path"), StartedAt = Required(segment, "startedAt") }
             ),
         ];
+}
+
+/// <summary>
+/// A <see cref="LaunchArgumentValue"/> as upstream's <c>LaunchArgumentValue</c> is on the wire: a plain JSON string, number, boolean, or array of strings.
+/// .NET-only: C# has no union type, so the holder needs a converter where upstream's JSON needs none.
+/// </summary>
+internal sealed class LaunchArgumentValueConverter : JsonConverter<LaunchArgumentValue>
+{
+    public override LaunchArgumentValue Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        switch (reader.TokenType)
+        {
+            case JsonTokenType.String:
+                return reader.GetString()!;
+            case JsonTokenType.Number:
+                return reader.GetDouble();
+            case JsonTokenType.True:
+                return true;
+            case JsonTokenType.False:
+                return false;
+            case JsonTokenType.StartArray:
+                var items = new List<string>();
+                while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+                {
+                    if (reader.TokenType != JsonTokenType.String)
+                    {
+                        throw new JsonException("a launch argument list holds only strings");
+                    }
+
+                    items.Add(reader.GetString()!);
+                }
+
+                return items;
+            default:
+                throw new JsonException("a launch argument value is a string, number, boolean, or list of strings");
+        }
+    }
+
+    public override void Write(Utf8JsonWriter writer, LaunchArgumentValue value, JsonSerializerOptions options)
+    {
+        switch (value.Kind)
+        {
+            case LaunchArgumentValueKind.String:
+                writer.WriteStringValue(value.Text);
+                break;
+            case LaunchArgumentValueKind.Number:
+                writer.WriteNumberValue(value.Number!.Value);
+                break;
+            case LaunchArgumentValueKind.Boolean:
+                writer.WriteBooleanValue(value.Flag!.Value);
+                break;
+            default:
+                writer.WriteStartArray();
+                foreach (var item in value.Items!)
+                {
+                    writer.WriteStringValue(item);
+                }
+
+                writer.WriteEndArray();
+                break;
+        }
+    }
 }
