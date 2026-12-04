@@ -657,7 +657,12 @@ internal static partial class Fields
     /// </summary>
     private static ParsedUrl? ParseUrl(string value, string? baseUrl)
     {
-        var text = Snapshot.JsTrim(value);
+        // WHATWG's URL parser removes every ASCII tab and line break before it reads the scheme, not only at the ends.
+        var text = Snapshot
+            .JsTrim(value)
+            .Replace("\t", "", StringComparison.Ordinal)
+            .Replace("\n", "", StringComparison.Ordinal)
+            .Replace("\r", "", StringComparison.Ordinal);
         var scheme = SchemePrefix().Match(text);
         if (!scheme.Success)
         {
