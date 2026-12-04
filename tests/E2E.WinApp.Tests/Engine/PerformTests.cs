@@ -507,7 +507,7 @@ public sealed class PerformTests
         var list = Harness.ByTestId(observation, "benchmark-list");
         await session.PerformAsync(save, new LocatorAction.Hover(), CancellationToken.None);
         await session.PerformAsync(save, new LocatorAction.LongPress(), CancellationToken.None);
-        await session.PerformAsync(save, new LocatorAction.DragTo(list), CancellationToken.None);
+        await session.PerformAsync(save, new LocatorAction.DragTo(list.Ref), CancellationToken.None);
         await session.PerformAsync(save, new LocatorAction.SecondaryTap(), CancellationToken.None);
         Assert.Equal(
             [

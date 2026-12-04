@@ -1,6 +1,6 @@
 ---
 title: "LocatorAction.DragTo"
-description: "Drags the node onto Target, a node of the same observation."
+description: "Drags the node onto Target, a ref of the observation or locate that named the node."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public sealed record LocatorAction.DragTo : LocatorAction, IEquatable<LocatorAct
 ```
 
 
-Drags the node onto `Target`, a node of the same observation.
+Drags the node onto `Target`, a ref of the observation or locate that named the node.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [LocatorAction](/api/E2E.Engine/LocatorAction/)
 
@@ -30,23 +30,23 @@ Drags the node onto `Target`, a node of the same observation.
 ## Constructors
 
 <a id="E2E_Engine_LocatorAction_DragTo__ctor_"></a>
-<a id="E2E_Engine_LocatorAction_DragTo__ctor_E2E_Engine_SemanticNode_"></a>
+<a id="E2E_Engine_LocatorAction_DragTo__ctor_E2E_Engine_NodeRef_"></a>
 
-### DragTo(SemanticNode)
+### DragTo(NodeRef)
 
 
 ```csharp
-public DragTo(SemanticNode Target)
+public DragTo(NodeRef Target)
 ```
 
 
-Drags the node onto `Target`, a node of the same observation.
+Drags the node onto `Target`, a ref of the observation or locate that named the node.
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `Target` | [SemanticNode](/api/E2E.Engine/SemanticNode/) |  |
+| `Target` | [NodeRef](/api/E2E.Engine/NodeRef/) |  |
 
 ## Properties
 
@@ -57,8 +57,8 @@ Drags the node onto `Target`, a node of the same observation.
 
 
 ```csharp
-public SemanticNode Target { get; init; }
+public NodeRef Target { get; init; }
 ```
 
 
-**Value:** [SemanticNode](/api/E2E.Engine/SemanticNode/)
+**Value:** [NodeRef](/api/E2E.Engine/NodeRef/)

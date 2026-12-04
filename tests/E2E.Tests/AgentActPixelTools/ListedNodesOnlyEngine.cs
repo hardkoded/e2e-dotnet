@@ -57,7 +57,7 @@ internal sealed class ListedNodesOnlyEngine(string actionKind, SemanticNode[] ro
         public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)
         {
             engine.Performed.Add(
-                action is LocatorAction.DragTo drag ? $"{node.Ref.Id} onto {drag.Target.Ref.Id}" : node.Ref.Id
+                action is LocatorAction.DragTo drag ? $"{node.Ref.Id} onto {drag.Target.Id}" : node.Ref.Id
             );
             return Task.CompletedTask;
         }

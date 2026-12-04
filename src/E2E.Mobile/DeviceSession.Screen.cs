@@ -299,16 +299,23 @@ public sealed partial class DeviceSession
     internal NodeBinding Resolve(SemanticNode node)
     {
         ArgumentNullException.ThrowIfNull(node);
-        if (TryGetLocated(node.Ref.Id, out var located))
+        return Resolve(node.Ref);
+    }
+
+    /// <summary>The binding of a located node, or of a node of the newest observation, or <c>NODE_STALE</c>.</summary>
+    internal NodeBinding Resolve(NodeRef node)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        if (TryGetLocated(node.Id, out var located))
         {
             return located;
         }
 
-        return _generation.TryGetValue(node.Ref.Id, out var entry)
+        return _generation.TryGetValue(node.Id, out var entry)
             ? entry
             : throw new EngineException(
                 EngineErrorCodes.NodeStale,
-                $"node {node.Ref.Id} is not part of the newest observation",
+                $"node {node.Id} is not part of the newest observation",
                 retryable: true
             );
     }

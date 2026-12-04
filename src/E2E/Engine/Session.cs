@@ -476,6 +476,11 @@ public static class EngineSessions
             }
 
             RejectSupersededLocate(reference);
+            if (action is LocatorAction.DragTo drag)
+            {
+                RejectSupersededLocate(drag.Target);
+            }
+
             var perform = _engine?.Perform ?? throw Unsupported("actions");
             await Call("actions", () => perform(reference, action, operation)).ConfigureAwait(false);
         }

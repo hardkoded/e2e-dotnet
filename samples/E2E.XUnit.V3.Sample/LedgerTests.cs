@@ -7,7 +7,7 @@ using E2E.XUnit.V3;
 namespace E2E.XUnit.V3.Sample;
 
 /// <summary>
-/// The tests of <c>samples/E2E.Sample</c>, written for xUnit v3. They drive the Ledger demo in <c>site/server.cs</c>, which the config starts on http://localhost:5199.
+/// The tests of <c>samples/E2E.Sample</c>, written for xUnit v3. They drive the Ledger demo in <c>site/server.cs</c>, which the config starts on http://localhost:5198.
 /// The app keeps its data in memory, so the tests only read and check its structure.
 /// </summary>
 public sealed class LedgerTests : E2ETest
