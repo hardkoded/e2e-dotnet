@@ -18,9 +18,39 @@ if (args.Length != 1)
 
 var script = Path.GetFullPath(args[0]);
 var directory = Path.GetDirectoryName(script)!;
-var release = await InstallLock.HoldInstallLockAsync(InstallLock.InstallLockPath(directory), () =>
-    Console.WriteLine("waiting for another run that is downloading the Electron binary")
-);
+
+// .NET-only: unlike upstream, where the process that writes is this one, `install.js` runs in a child that this process must end and reap
+// when a cancelled run asks it to stop (SIGTERM), so no half-dead writer is left under the lock. A SIGKILL leaves the writer running.
+using var stopped = new CancellationTokenSource();
+Process? node = null;
+using var stop = OperatingSystem.IsWindows() ? null : PosixSignalRegistration.Create(PosixSignal.SIGTERM, context =>
+    {
+        context.Cancel = true;
+        stopped.Cancel();
+        try
+        {
+            node?.Kill(entireProcessTree: true);
+        }
+        catch (InvalidOperationException)
+        {
+            // Exited meanwhile.
+        }
+    });
+Action release;
+try
+{
+    release = await InstallLock.HoldInstallLockAsync(
+        InstallLock.InstallLockPath(directory),
+        () => Console.WriteLine("waiting for another run that is downloading the Electron binary"),
+        stopped.Token
+    );
+}
+catch (OperationCanceledException)
+{
+    // Stopped while waiting for another run's download: nothing was written.
+    return 143;
+}
+
 var code = 1;
 try
 {
@@ -38,25 +68,15 @@ try
         File.Delete(pathFile);
     }
 
-    // .NET-only: unlike upstream, where the process that writes is this one, `install.js` runs in a child that this process must end and reap
-    // when a cancelled run asks it to stop (SIGTERM), so no half-dead writer is left under the lock. A SIGKILL leaves the writer running.
-    Process? node = null;
-    using var stop = OperatingSystem.IsWindows() ? null : PosixSignalRegistration.Create(PosixSignal.SIGTERM, context =>
-        {
-            context.Cancel = true;
-            try
-            {
-                node?.Kill(entireProcessTree: true);
-            }
-            catch (InvalidOperationException)
-            {
-                // Exited meanwhile.
-            }
-        });
     var info = new ProcessStartInfo("node") { WorkingDirectory = directory, UseShellExecute = false };
     info.ArgumentList.Add(script);
     try
     {
+        if (stopped.IsCancellationRequested)
+        {
+            return 143;
+        }
+
         node = Process.Start(info) ?? throw new InvalidOperationException("node did not start");
         await node.WaitForExitAsync();
         code = node.ExitCode;
@@ -72,6 +92,10 @@ try
     {
         File.Delete(incomplete);
     }
+}
+catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+{
+    Console.Error.WriteLine($"could not prepare the Electron distribution: {error.Message}");
 }
 finally
 {
