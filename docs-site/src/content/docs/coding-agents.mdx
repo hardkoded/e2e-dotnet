@@ -51,7 +51,7 @@ For a subscription gateway, sign in before the first run with `e2e login <provid
 
 ## CI pipeline
 
-`--ci github-actions` or `--ci gitlab` writes a pipeline with one job for each platform the config's targets run on: web, iOS, and Android. A `macos` target gets no job: a macOS app needs a Mac runner whose CI agent has the Accessibility permission, and init says so and links the macOS guide. `--ci` with only the desktop engine writes no pipeline. `e2e init` asks for it only in a project with an engine, and not when a workflow or `.gitlab-ci.yml` already runs `dotnet test`. It preselects the service the repository's remote, `.github/` folder, or `.gitlab-ci.yml` points to. The jobs run `dotnet test` where upstream runs `e2e run`.
+`--ci github-actions` or `--ci gitlab` writes a pipeline with one job for each platform the config's targets run on: web, iOS, and Android. An `electron` target gets no job either: an Electron app needs a display, so run it under `xvfb-run` on Linux, as [the Electron guide](/get-started/electron/#run-in-ci-on-linux) shows. A `macos` target gets no job: a macOS app needs a Mac runner whose CI agent has the Accessibility permission, and init says so and links the macOS guide. `--ci` with only the Electron or the desktop engine writes no pipeline. `e2e init` asks for it only in a project with an engine, and not when a workflow or `.gitlab-ci.yml` already runs `dotnet test`. It preselects the service the repository's remote, `.github/` folder, or `.gitlab-ci.yml` points to. The jobs run `dotnet test` where upstream runs `e2e run`.
 
 | Job | GitHub Actions | GitLab CI/CD |
 | --- | --- | --- |

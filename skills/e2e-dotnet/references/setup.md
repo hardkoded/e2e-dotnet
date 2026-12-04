@@ -45,7 +45,7 @@ directory and an `ExampleTests.cs`. A flag per question overrides one default
 (`--engine`, `--gateway`, `--endpoint`, `--skills`, `--mcp`, `--ci`,
 `--framework xunit|tunit` (NUnit is the default), `--install`, `--example
 <name>`); `e2e init --help` lists the values. `--engine`, `--gateway`, and
-`--endpoint` apply to a new config only. Init leaves an existing config
+`--endpoint` apply to a new config only. `--engine electron` scaffolds an `electron` target (`app.appPath: "."`, which you point at your app) and an `ElectronTest` example; `--ci` writes no job for it, since an Electron app needs a display (`xvfb-run` on Linux). Init leaves an existing config
 alone, refreshes the skill and MCP entries on a re-run, and never writes
 through a symlink. A subscription gateway needs its sign-in before the first
 run (`e2e login <provider>`).
