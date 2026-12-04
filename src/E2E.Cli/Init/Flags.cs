@@ -25,7 +25,7 @@ internal static class InitFlags
           --ci <id>         CI pipeline that runs the tests, one job per platform: github-actions, gitlab, or none; none writes none, and --yes alone writes none
           --install         restore the packages with dotnet restore after scaffolding
           --no-install      do not restore the packages
-          --engine <ids>    engine for a new config: web, mobile, desktop, or none
+          --engine <ids>    engine for a new config: web, mobile, desktop
           --gateway <id>    model gateway for agent steps in a new config: vercel, openrouter, openai-compatible, chatgpt, copilot, opencode-console, grok, or none
           --endpoint <url>  base URL of the API for --gateway openai-compatible, which it implies
           --skills <dirs>   where to install the agent skill, comma-separated: .agents/skills, .claude/skills, or none
@@ -248,7 +248,8 @@ internal static class InitFlags
                 "--engine",
                 "engine",
                 engineList,
-                [.. Engines.GetEnginePresets().Select(preset => preset.Id)]
+                [.. Engines.GetEnginePresets().Select(preset => preset.Id)],
+                takesNone: false
             );
             if (error is null && engines!.Count > 1)
             {
@@ -258,12 +259,12 @@ internal static class InitFlags
 
         if (error is null && values.TryGetValue("skills", out var skillList))
         {
-            (skills, error) = CheckNames("--skills", "skill directory", skillList, SkillDirs);
+            (skills, error) = CheckNames("--skills", "skill directory", skillList, SkillDirs, takesNone: true);
         }
 
         if (error is null && values.TryGetValue("mcp", out var mcpList))
         {
-            (mcp, error) = CheckNames("--mcp", "MCP config file", mcpList, McpFiles);
+            (mcp, error) = CheckNames("--mcp", "MCP config file", mcpList, McpFiles, takesNone: true);
         }
 
         if (error is not null)
@@ -290,16 +291,20 @@ internal static class InitFlags
         );
     }
 
-    /// <summary>What an <c>--engine</c>, <c>--skills</c>, or <c>--mcp</c> list names: known values, each once, or none for <c>none</c> alone. Anything else is a usage error with the valid values.</summary>
+    /// <summary>
+    /// What an <c>--engine</c>, <c>--skills</c>, or <c>--mcp</c> list names: known values, each once, or none for <c>none</c> alone where
+    /// <paramref name="takesNone"/> (every target needs an engine, so <c>--engine</c> takes no <c>none</c>). Anything else is a usage error with the valid values.
+    /// </summary>
     private static (IReadOnlyList<string>? Names, string? Error) CheckNames(
         string flag,
         string noun,
         string list,
-        IReadOnlyList<string> known
+        IReadOnlyList<string> known,
+        bool takesNone
     )
     {
         var names = list.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        if (names.Contains("none"))
+        if (takesNone && names.Contains("none"))
         {
             return names.Length > 1
                 ? (null, "error: " + flag + ": none cannot be combined with other values")
@@ -320,7 +325,7 @@ internal static class InitFlags
                     + " \""
                     + unknown
                     + "\"; expected "
-                    + string.Join(", ", known.Append("none"))
+                    + string.Join(", ", takesNone ? known.Append("none") : known)
             );
         }
 

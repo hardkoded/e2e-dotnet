@@ -14,6 +14,14 @@ public sealed class DoctorV1SchemaTests
         Assert.True(Validate.IsValid(ReportSchema.ReadJson("fixtures", "doctor-v1.valid.json")));
 
     [Fact]
-    public void Rejects_the_invalid_fixture() =>
-        Assert.False(Validate.IsValid(ReportSchema.ReadJson("fixtures", "doctor-v1.invalid.json")));
+    public void Rejects_the_invalid_fixture_for_an_unknown_status_and_a_target_without_its_engine()
+    {
+        var invalid = ReportSchema.ReadJson("fixtures", "doctor-v1.invalid.json");
+
+        Assert.False(Validate.IsValid(invalid));
+        var errors = Validate.Errors(invalid);
+        Assert.Contains(("/checks/0/status", "enum"), errors);
+        Assert.Contains(("/checks/1/targets/0", "required"), errors);
+        Assert.Equal(["engine"], Validate.MissingProperties(invalid, "/checks/1/targets/0"));
+    }
 }

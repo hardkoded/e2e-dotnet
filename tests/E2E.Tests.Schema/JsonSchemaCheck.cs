@@ -54,4 +54,26 @@ public sealed class JsonSchemaCheck
             ),
         ];
     }
+
+    /// <summary>The properties a <c>required</c> failure at <paramref name="instancePath"/> names (Ajv's <c>params.missingProperty</c>), read from the validator's message.</summary>
+    public IReadOnlyList<string> MissingProperties(JsonNode? value, string instancePath)
+    {
+        var result = _schema.Evaluate(
+            System.Text.Json.JsonSerializer.SerializeToElement(value),
+            new EvaluationOptions { OutputFormat = OutputFormat.List, RequireFormatValidation = true }
+        );
+        return
+        [
+            .. (result.Details ?? [])
+                .Where(detail => detail.InstanceLocation.ToString() == instancePath)
+                .SelectMany(detail => detail.Errors ?? new Dictionary<string, string>())
+                .Where(error => error.Key == "required")
+                .SelectMany(error =>
+                    (
+                        error.Value.Split('[', ']').ElementAtOrDefault(1)?.Split(',', StringSplitOptions.TrimEntries)
+                        ?? []
+                    ).Select(name => name.Trim('"'))
+                ),
+        ];
+    }
 }

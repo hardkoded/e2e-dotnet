@@ -165,9 +165,11 @@ public string Name { get; init; }
 
 
 ```csharp
-public string? Platform { get; init; }
+public required string Platform { get; init; }
 ```
 
+
+The platform label the engine drives. Required.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
