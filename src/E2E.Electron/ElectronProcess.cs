@@ -1,0 +1,397 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Text.RegularExpressions;
+using E2E.Electron.Cdp;
+
+namespace E2E.Electron;
+
+/// <summary>What a launch starts. Upstream's <c>LaunchCommand</c> in <c>launcher.ts</c>.</summary>
+public sealed record LaunchCommand(
+    string Executable,
+    IReadOnlyList<string> Args,
+    string Cwd,
+    IReadOnlyDictionary<string, string> Env
+);
+
+/// <summary>
+/// How the app's process ended. Upstream's <c>ProcessExit</c>. .NET-only: <see cref="Signal"/> is always null, because .NET reports a
+/// process killed by a signal as the exit code <c>128 + signal</c>.
+/// </summary>
+public sealed record ProcessExit(int? Code, string? Signal);
+
+/// <summary>
+/// Starts the Electron binary and holds its process: the DevTools pipe to its windows, the address of its main process's inspector once it
+/// prints one, what it wrote to stderr, and the kill that takes its whole process tree. Port of upstream's <c>launcher.ts</c>
+/// (<c>ElectronProcess</c> and its free functions, here static members). The DevTools pipe is Unix-only for now: a .NET process cannot pass
+/// the two extra descriptors Chromium reads, so the start goes through <c>sh</c>, which maps the child's stdin and stdout to fd 3 and 4.
+/// </summary>
+public sealed partial class ElectronProcess
+{
+    /// <summary>How many of the app's last stderr lines a failed launch can quote.</summary>
+    private const int StderrLines = 50;
+
+    /// <summary>How long a process that exited gets to hand over the rest of its stderr, in milliseconds.</summary>
+    private const int StderrDrainMs = 500;
+
+    /// <summary>The apps still running, which the exit of this process kills. Upstream's <c>running</c>.</summary>
+    private static readonly ConcurrentDictionary<ElectronProcess, byte> s_running = new();
+
+    private static int s_exitHookInstalled;
+
+    private readonly List<string> _stderr = [];
+    private readonly List<Action> _waitingHandlers = [];
+    private readonly Process _child;
+    private readonly TaskCompletionSource<ProcessExit> _exited = new(
+        TaskCreationOptions.RunContinuationsAsynchronously
+    );
+    private readonly TaskCompletionSource<string> _inspector = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly object _gate = new();
+    private ProcessExit? _exit;
+
+    /// <summary>Starts <paramref name="command"/>.</summary>
+    public ElectronProcess(LaunchCommand command)
+    {
+        KillAtExit();
+        Browser = new Connection(new ClosedTransport());
+        if (OperatingSystem.IsWindows())
+        {
+            _child = new Process();
+            SpawnError = new PlatformNotSupportedException(
+                "starting an Electron app is not supported on Windows yet: the DevTools pipe needs handles a .NET process cannot pass"
+            );
+            _inspector.TrySetCanceled();
+            Finish(new ProcessExit(null, null));
+            return;
+        }
+
+        var info = new ProcessStartInfo("/bin/sh")
+        {
+            WorkingDirectory = command.Cwd,
+            UseShellExecute = false,
+            // stdin carries the engine's commands (fd 3 of the app) and stdout the browser's answers (fd 4). The app's own stdin and stdout
+            // are closed. stderr is read: an unread pipe would stall the app.
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        info.ArgumentList.Add("-c");
+        info.ArgumentList.Add("exec \"$@\" 3<&0 4>&1 0</dev/null 1>/dev/null");
+        info.ArgumentList.Add("sh");
+        info.ArgumentList.Add(command.Executable);
+        foreach (var argument in ProcessArguments(command.Args))
+        {
+            info.ArgumentList.Add(argument);
+        }
+
+        info.Environment.Clear();
+        foreach (var (name, value) in command.Env)
+        {
+            info.Environment[name] = value;
+        }
+
+        _child = new Process { StartInfo = info, EnableRaisingEvents = true };
+        try
+        {
+            _child.Start();
+        }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            SpawnError = error;
+            _child.Dispose();
+            _inspector.TrySetCanceled();
+            Finish(new ProcessExit(null, null));
+            return;
+        }
+
+        s_running[this] = 0;
+        Browser = new Connection(
+            Transports.PipeTransport(_child.StandardInput.BaseStream, _child.StandardOutput.BaseStream)
+        );
+        _child.Exited += (_, _) => OnExited();
+        _ = ReadStderrAsync();
+        if (_child.HasExited)
+        {
+            OnExited();
+        }
+    }
+
+    /// <summary>The DevTools protocol of the app's browser process, over the pipe.</summary>
+    public Connection Browser { get; private set; }
+
+    /// <summary>Completes when the process ends, however it does; a binary that cannot be started ends at once.</summary>
+    public Task<ProcessExit> Exited => _exited.Task;
+
+    /// <summary>The address of the main process's inspector, once it printed one; never completes for an app that opens none.</summary>
+    public Task<string> Inspector => _inspector.Task;
+
+    /// <summary>Why the binary could not be started at all.</summary>
+    public Exception? SpawnError { get; private set; }
+
+    /// <summary>Whether the main process printed its inspector's address.</summary>
+    public bool InspectorSeen { get; private set; }
+
+    /// <summary>How the process ended, or null while it runs. Upstream's <c>ended</c>.</summary>
+    public ProcessExit? Ended
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _exit;
+            }
+        }
+    }
+
+    /// <summary>The command line an app starts with: the engine's switches, the caller's own (the app path first), then the engine's for the OS. Upstream's <c>processArguments</c>.</summary>
+    public static List<string> ProcessArguments(IReadOnlyList<string> args, string? platform = null)
+    {
+        platform ??= NodePlatform.Current;
+        return
+        [
+            .. EngineArguments(args, platform),
+            .. args,
+            // macOS asks, in a modal alert before the app is ready, whether to reopen the windows of an app that quit uncleanly,
+            // as the engine's kills leave it: the launch would wait out its timeout. After the app's own arguments, since Electron
+            // takes the first one that is no switch as the app's path. Two arguments, both left in the app's argv, the YES no switch: macOS
+            // reads no one-argument form (`-ApplePersistenceIgnoreState=YES` sets nothing on Electron 45).
+            .. platform == "darwin" ? new[] { "-ApplePersistenceIgnoreState", "YES" } : [],
+        ];
+    }
+
+    /// <summary>The last lines the app wrote to stderr, each once, in order. Upstream's <c>stderrTail</c>.</summary>
+    public List<string> StderrTail(int count)
+    {
+        lock (_gate)
+        {
+            var distinct = _stderr.Distinct(StringComparer.Ordinal).ToList();
+            return distinct.Skip(Math.Max(0, distinct.Count - count)).ToList();
+        }
+    }
+
+    /// <summary>Runs <paramref name="handler"/> when the process is done and waits only for the inspector's client to let go. Upstream's <c>onWaitingForInspector</c>.</summary>
+    public void OnWaitingForInspector(Action handler)
+    {
+        lock (_gate)
+        {
+            _waitingHandlers.Add(handler);
+        }
+    }
+
+    /// <summary>Kills the process and every process it started, without waiting for them. Upstream's <c>killNow</c>.</summary>
+    public void KillNow()
+    {
+        if (Ended is null)
+        {
+            KillGroup();
+        }
+    }
+
+    /// <summary>The switches the engine starts every app with, before the caller's own. Upstream's <c>engineArguments</c>.</summary>
+    private static List<string> EngineArguments(IReadOnlyList<string> args, string platform) =>
+        [
+            // The main process's inspector, on a port of its own choosing, for electron.evaluate.
+            "--inspect=0",
+            // The windows' DevTools protocol on a pipe: no port, so no other process can connect.
+            "--remote-debugging-pipe",
+            // Captures in sRGB whatever the display: a wide-gamut screen would otherwise give other pixels for the same page.
+            .. args.Any(argument => argument.StartsWith("--force-color-profile", StringComparison.Ordinal))
+                ? []
+                : new[] { "--force-color-profile=srgb" },
+            // A window another one covers, or the app keeps hidden, still draws and runs its timers: Chromium would
+            // otherwise stop both, and a capture of such a window never returns. Parallel workers cover each other's windows.
+            "--disable-backgrounding-occluded-windows",
+            "--disable-renderer-backgrounding",
+            "--disable-background-timer-throttling",
+            .. args.Any(argument => argument.StartsWith("--disable-features", StringComparison.Ordinal))
+                ? []
+                : new[] { "--disable-features=CalculateNativeWinOcclusion" },
+            // Chromium's sandbox needs a setuid helper or user namespaces, which a CI container rarely has.
+            .. platform == "linux" && !args.Contains("--no-sandbox") ? new[] { "--no-sandbox" } : [],
+        ];
+
+    /// <summary>An app the runner leaves behind when it exits would keep its windows open: every one still running is killed. Upstream's <c>killAtExit</c>.</summary>
+    private static void KillAtExit()
+    {
+        if (Interlocked.Exchange(ref s_exitHookInstalled, 1) == 1)
+        {
+            return;
+        }
+
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        {
+            foreach (var launched in s_running.Keys)
+            {
+                launched.KillNow();
+            }
+        };
+    }
+
+    [GeneratedRegex(@"^Debugger listening on (ws://\S+)", RegexOptions.CultureInvariant, 2000)]
+    private static partial Regex InspectorListening();
+
+    /// <summary>What the Node inspector prints about itself, which is not the app's output.</summary>
+    [GeneratedRegex(
+        @"^(Debugger listening on |For help, see: https://nodejs\.org/|Debugger attached\.|Waiting for the debugger to disconnect)",
+        RegexOptions.CultureInvariant,
+        2000
+    )]
+    private static partial Regex InspectorNoise();
+
+    /// <summary>Printed when the process is done and only the inspector's client keeps it alive.</summary>
+    [GeneratedRegex("Waiting for the debugger to disconnect", RegexOptions.CultureInvariant, 2000)]
+    private static partial Regex InspectorWaiting();
+
+    private async Task ReadStderrAsync()
+    {
+        try
+        {
+            using var reader = _child.StandardError;
+            string? line;
+            while ((line = await reader.ReadLineAsync().ConfigureAwait(false)) is not null)
+            {
+                ReadLine(line);
+            }
+        }
+        catch (Exception error) when (error is IOException or ObjectDisposedException or InvalidOperationException)
+        {
+            // The pipe closed under the read: the process is gone.
+            Trace.TraceInformation($"Electron stderr read ended: {error.Message}");
+        }
+    }
+
+    private void ReadLine(string line)
+    {
+        var address = InspectorListening().Match(line);
+        if (address.Success)
+        {
+            InspectorSeen = true;
+            _inspector.TrySetResult(address.Groups[1].Value);
+        }
+
+        if (InspectorWaiting().IsMatch(line))
+        {
+            Action[] handlers;
+            lock (_gate)
+            {
+                handlers = [.. _waitingHandlers];
+            }
+
+            foreach (var handler in handlers)
+            {
+                try
+                {
+                    handler();
+                }
+                catch (Exception handlerError)
+                {
+                    // A handler's failure must not stop the stderr read: the app would stall on a full pipe.
+                    Trace.TraceWarning($"A waiting-for-inspector handler failed: {handlerError.Message}");
+                }
+            }
+        }
+
+        var trimmed = line.Trim();
+        if (trimmed.Length == 0 || InspectorNoise().IsMatch(line))
+        {
+            return;
+        }
+
+        lock (_gate)
+        {
+            _stderr.Add(trimmed);
+            if (_stderr.Count > StderrLines)
+            {
+                _stderr.RemoveAt(0);
+            }
+        }
+    }
+
+    private void OnExited()
+    {
+        int? code = null;
+        try
+        {
+            code = _child.ExitCode;
+        }
+        catch (InvalidOperationException)
+        {
+            // Never started, or already disposed.
+            code = null;
+        }
+
+        Finish(new ProcessExit(code, null));
+    }
+
+    private void Finish(ProcessExit exit)
+    {
+        lock (_gate)
+        {
+            if (_exit is not null)
+            {
+                return;
+            }
+
+            _exit = exit;
+        }
+
+        // A helper the app started can outlive it, holding the pipes open: the whole group goes, and the pipes with it.
+        KillGroup();
+        s_running.TryRemove(this, out _);
+        Browser.Close();
+        // What the app wrote last is still on its way: its stderr is read to the end, which the killed group cannot hold off.
+        _ = Task.Delay(StderrDrainMs)
+            .ContinueWith(
+                _ =>
+                {
+                    _child.Dispose();
+                    _exited.TrySetResult(exit);
+                },
+                TaskScheduler.Default
+            );
+    }
+
+    private void KillGroup()
+    {
+        if (SpawnError is not null)
+        {
+            return;
+        }
+
+        try
+        {
+            // .NET has no process group of its own for the child: the tree under it is walked and killed.
+            _child.Kill(entireProcessTree: true);
+        }
+        catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            // The group is gone already.
+            Trace.TraceInformation($"Electron kill found the process gone: {error.Message}");
+        }
+    }
+
+    /// <summary>The transport of a connection to a process that never started. .NET-only.</summary>
+    private sealed class ClosedTransport : ITransport
+    {
+        public void Send(string message) { }
+
+        public void OnMessage(Action<string> handler) { }
+
+        public void OnClose(Action handler) => handler();
+
+        public void Close() { }
+    }
+}
+
+/// <summary>.NET-only holder: Node's <c>process.platform</c> names, which upstream's functions take as <c>platform</c>.</summary>
+internal static class NodePlatform
+{
+    /// <summary>This process's platform in Node's names: <c>win32</c>, <c>darwin</c>, or <c>linux</c>.</summary>
+    public static string Current { get; } =
+        OperatingSystem.IsWindows() ? "win32"
+        : OperatingSystem.IsMacOS() ? "darwin"
+        : "linux";
+}
