@@ -309,7 +309,7 @@ public Func<Point, PointerAction, OperationContext, Task>? PerformAt { get; }
 
 
 ```csharp
-public string? Platform { get; }
+public string Platform { get; }
 ```
 
 

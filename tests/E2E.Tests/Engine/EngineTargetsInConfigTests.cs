@@ -15,21 +15,28 @@ public sealed class EngineTargetsInConfigTests
     private static readonly string Root = Path.Combine(Path.GetTempPath(), "e2e-engine-config");
 
     [Fact]
-    public void Rejects_an_empty_platform_declaration()
+    public void Rejects_an_engine_without_a_platform_or_with_an_empty_one_naming_the_engine()
     {
-        var error = Assert.Throws<ConfigurationException>(() =>
-            EngineManifest.DefineEngine(
-                new EngineSpec
-                {
-                    Name = "x",
-                    Version = "1",
-                    SpiVersion = 1,
-                    Platform = " ",
-                }
-            )
-        );
-        Assert.Equal("INVALID_CONFIG", error.Code);
-        Assert.Contains("platform must be a non-empty string when declared", error.Message, StringComparison.Ordinal);
+        foreach (var platform in new string?[] { " ", null })
+        {
+            var error = Assert.Throws<ConfigurationException>(() =>
+                EngineManifest.DefineEngine(
+                    new EngineSpec
+                    {
+                        Name = "x",
+                        Version = "1",
+                        SpiVersion = 1,
+                        Platform = platform,
+                    }
+                )
+            );
+            Assert.Equal("INVALID_CONFIG", error.Code);
+            Assert.Contains(
+                "engine \"x\": platform must be a non-empty string",
+                error.Message,
+                StringComparison.Ordinal
+            );
+        }
     }
 
     [Fact]
@@ -44,7 +51,7 @@ public sealed class EngineTargetsInConfigTests
     }
 
     [Fact]
-    public void Accepts_a_video_mode_on_a_target_without_an_engine_the_runner_grades_it_later()
+    public void Accepts_a_video_mode_on_a_target_whose_engine_records_none_the_runner_grades_it_later()
     {
         var config = E2EConfig.Parse("""{ "targets": [{ "name": "ios", "platform": "ios", "video": "on" }] }""", Root);
         Assert.Equal(

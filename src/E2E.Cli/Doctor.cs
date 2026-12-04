@@ -31,7 +31,7 @@ internal enum DoctorStatus
 internal sealed record DoctorModel(string Provider, string ModelId);
 
 /// <summary>One target of the <c>config</c> check.</summary>
-internal sealed record DoctorTarget(string Name, string Platform, string? Engine);
+internal sealed record DoctorTarget(string Name, string Platform, string Engine);
 
 /// <summary>One check. <see cref="Target"/> names the target an engine check is about, <see cref="Agent"/> the agent a model check is about. Upstream's <c>DoctorCheck</c>.</summary>
 internal sealed record DoctorCheck(string Id, DoctorStatus Status)
@@ -88,7 +88,7 @@ internal sealed record DoctorReport(string Version, bool Ok, IReadOnlyList<Docto
                     .. targets.Select(target =>
                     {
                         var item = new JsonObject { ["name"] = target.Name, ["platform"] = target.Platform };
-                        Add(item, "engine", target.Engine);
+                        item["engine"] = target.Engine;
                         return (JsonNode?)item;
                     }),
                 ]);
@@ -246,7 +246,9 @@ internal static partial class Doctor
                     .. loaded.Targets.Select(item => new DoctorTarget(
                         item.Target.Name,
                         item.Target.Platform,
+                        // An engine that failed to build is named after the platform that chose it; its failure is the engine check's.
                         item.Engine?.Name
+                            ?? item.Target.Platform
                     )),
                 ],
             }
@@ -321,11 +323,7 @@ internal static partial class Doctor
         if (check.Targets is not null)
         {
             parts.Add(
-                "targets: "
-                    + string.Join(
-                        ", ",
-                        check.Targets.Select(target => $"{target.Name} ({target.Engine ?? target.Platform})")
-                    )
+                "targets: " + string.Join(", ", check.Targets.Select(target => $"{target.Name} ({target.Engine})"))
             );
         }
 

@@ -223,14 +223,14 @@ public sealed partial class E2eInitTests : CliInitTestBase
             new InitOptions
             {
                 Yes = true,
-                Engines = [],
+                Engines = ["web"],
                 Gateway = "none",
                 Skills = [],
                 Mcp = [],
             }
         );
         Assert.Equal(0, outcome.ExitCode);
-        Assert.Equal("none", outcome.Engine);
+        Assert.Equal("web", outcome.Engine);
         Assert.Equal("none", outcome.Gateway);
         Assert.False(outcome.Skill);
         Assert.False(outcome.Mcp);
@@ -1017,14 +1017,13 @@ public sealed partial class E2eInitTests : CliInitTestBase
     }
 
     [Theory]
-    [InlineData("none", false)]
     [InlineData("web", true)]
     [InlineData("mobile", true)]
     [InlineData("desktop", true)]
     // Partial: the packages are PackageReference items and the config is JSON; a request to the app stands for upstream's fetch example.
     public async Task Partial_Matches_imports_and_dependencies_to_engine_ai(string engine, bool ai)
     {
-        Prompts.Engines = engine == "none" ? [] : [engine];
+        Prompts.Engines = [engine];
         Prompts.NextSelect(ai ? "openrouter" : "none");
         Prompts.NextConfirm(true, false);
         await RunInitAsync(new InitOptions());
@@ -1078,8 +1077,21 @@ public sealed partial class E2eInitTests : CliInitTestBase
             Read("ExampleTests.cs")
                 .Contains("// public async Task The_agent_adds_two_numbers()", StringComparison.Ordinal)
         );
-        Assert.Equal(engine == "none", Read("ExampleTests.cs").Contains("HttpClient", StringComparison.Ordinal));
         Assert.Contains("Next: dotnet test", Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Refuses_a_new_config_with_no_engine_and_writes_nothing()
+    {
+        var outcome = await RunInitAsync(new InitOptions { Yes = true, Engines = [] });
+        Assert.Equal(2, outcome.ExitCode);
+        Assert.Equal(InitResult.InvalidProject, outcome.Result);
+        Assert.Contains(
+            "A new config needs at least one engine: pick one, or pass --engine with web, mobile, desktop",
+            Output,
+            StringComparison.Ordinal
+        );
+        Assert.Empty(Directory.EnumerateFileSystemEntries(Dir));
     }
 
     [Fact]

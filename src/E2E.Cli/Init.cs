@@ -406,7 +406,7 @@ internal static partial class Init
                     options.Yes
                         ? Engines.DefaultEngineIds
                         : prompts.MultiSelect(
-                            "Which engines? Select none for the default target.",
+                            "Which engines?",
                             [.. presets.Select(preset => new PromptOption(preset.Id, preset.Label, preset.Hint))],
                             Engines.DefaultEngineIds
                         )
@@ -414,6 +414,15 @@ internal static partial class Init
             if (selected is null)
             {
                 return Cancel();
+            }
+
+            if (selected.Count == 0)
+            {
+                log.Error(
+                    "A new config needs at least one engine: pick one, or pass --engine with "
+                        + string.Join(", ", presets.Select(preset => preset.Id))
+                );
+                return Done(InitResult.InvalidProject, 2);
             }
 
             if (selected.Count > 1)
@@ -483,7 +492,7 @@ internal static partial class Init
                 model = new ScaffoldModel(gateway);
             }
 
-            engineFact = engines.Count == 0 ? "none" : string.Join(",", engines);
+            engineFact = string.Join(",", engines);
             gatewayFact = model?.Gateway ?? "none";
         }
 
@@ -609,13 +618,13 @@ internal static partial class Init
             }
         }
 
-        var scaffold = Scaffold.CreateScaffold(engines, model, framework, RootNamespaceOf(projectName), app);
-
-        // A config with an example test of its own keeps it; a re-run adds no second one.
-        var tests =
-            existingConfig && scaffold.Tests.Any(test => File.Exists(Path.Combine(cwd, test.Name + ".cs")))
-                ? []
-                : scaffold.Tests.Select(test => new PlannedFile(test.Name + ".cs", test.Content, false)).ToList();
+        // Only a new config has a scaffold: an existing config keeps its engines, its example tests, and where its app is.
+        var scaffold = existingConfig
+            ? null
+            : Scaffold.CreateScaffold(engines, model, framework, RootNamespaceOf(projectName), app);
+        var tests = scaffold is null
+            ? []
+            : scaffold.Tests.Select(test => new PlannedFile(test.Name + ".cs", test.Content, false)).ToList();
         var newTests = tests.Where(test => !File.Exists(Path.Combine(cwd, test.Relative))).ToList();
         if (example is null)
         {
@@ -627,7 +636,10 @@ internal static partial class Init
 
         // What the project declared before init adds the engine's packages: an existing config's engines.
         var declared = Package.DeclaredDependencies(pkg);
-        IReadOnlyList<KeyValuePair<string, string>> additions = Package.AddDependencies(pkg, scaffold.Dependencies);
+        IReadOnlyList<KeyValuePair<string, string>> additions = Package.AddDependencies(
+            pkg,
+            scaffold?.Dependencies ?? Scaffold.RunnerDependencies(framework)
+        );
         if (example is null && additions.Count > 0)
         {
             log.Info(
@@ -742,7 +754,7 @@ internal static partial class Init
                 );
             }
 
-            if (!existingConfig)
+            if (scaffold is not null)
             {
                 files.Add(new PlannedFile(E2EConfig.FileName, scaffold.Config, false));
             }
@@ -889,7 +901,7 @@ internal static partial class Init
                 model,
                 existingConfig ? File.ReadAllText(Path.Combine(cwd, E2EConfig.FileName)) : null,
                 [.. engines.Select(id => Engines.GetEnginePreset(id).Target())],
-                scaffold.StartsApp,
+                scaffold?.StartsApp == true,
                 declared,
                 junit,
                 log
@@ -955,7 +967,7 @@ internal static partial class Init
             {
                 var target =
                     app is not null ? " on " + app.App.Url
-                    : scaffold.NeedsAppUrl && !existingConfig
+                    : scaffold?.NeedsAppUrl == true
                         ? $" on {Environment.GetEnvironmentVariable("APP_URL") ?? DefaultAppUrl} (set APP_URL for another URL)"
                     : "";
                 log.Outro($"Starting {command}{target}");
@@ -963,7 +975,7 @@ internal static partial class Init
             }
 
             var appUrl =
-                scaffold.NeedsAppUrl && !existingConfig && Environment.GetEnvironmentVariable("APP_URL") is null
+                scaffold?.NeedsAppUrl == true && Environment.GetEnvironmentVariable("APP_URL") is null
                     ? $"APP_URL={DefaultAppUrl} "
                     : "";
             log.Outro("Next: " + string.Join(", then ", [.. steps, appUrl + command]));
@@ -991,11 +1003,6 @@ internal static partial class Init
         if (keys.Count > 0 && !keys.Any(key => Environment.GetEnvironmentVariable(key) is not null))
         {
             steps.Add("set " + keys[0]);
-        }
-
-        if (engines.Count == 0)
-        {
-            steps.Add($"add an engine target to {E2EConfig.FileName}");
         }
 
         steps.AddRange(engines.Select(id => Engines.GetEnginePreset(id).PointAtApp).OfType<string>());

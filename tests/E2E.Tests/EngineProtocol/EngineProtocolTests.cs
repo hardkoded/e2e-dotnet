@@ -133,6 +133,7 @@ public sealed class EngineProtocolTests
                     Name = "bad",
                     Version = "1",
                     SpiVersion = 1,
+                    Platform = "toy",
                     ReadStyle = read,
                 }
             )
@@ -985,65 +986,71 @@ public sealed class EngineProtocolTests
                 )
                 .GrantsAllPermissions
         );
+        // A manifest without a platform: the schema refuses it (the typed manifest cannot be written without one).
+        Assert.False(
+            Validate.IsValid(
+                JsonNode.Parse("""{ "name": "x", "version": "1", "spiVersion": 1, "methods": ["engine/observe"] }""")!
+            )
+        );
         foreach (
             var (refused, declared) in new (string Json, E2E.Engine.Protocol.EngineManifest Manifest)[]
             {
                 (
-                    """{ "name": "x", "version": "1", "spiVersion": 1, "methods": ["engine/observe", "engine/teleport"] }""",
-                    new("x", "1", 1, ["engine/observe", "engine/teleport"])
+                    """{ "name": "x", "version": "1", "spiVersion": 1, "platform": "x", "methods": ["engine/observe", "engine/teleport"] }""",
+                    new("x", "1", 1, ["engine/observe", "engine/teleport"]) { Platform = "x" }
                 ),
                 (
-                    """{ "name": "x", "version": "1", "spiVersion": 1, "methods": ["engine/readStyle"] }""",
-                    new("x", "1", 1, ["engine/readStyle"])
+                    """{ "name": "x", "version": "1", "spiVersion": 1, "platform": "x", "methods": ["engine/readStyle"] }""",
+                    new("x", "1", 1, ["engine/readStyle"]) { Platform = "x" }
                 ),
                 (
-                    """{ "name": "x", "version": "1", "spiVersion": 1, "methods": ["engine/observe"], "actions": ["tap"] }""",
-                    new("x", "1", 1, ["engine/observe"]) { Actions = ["tap"] }
+                    """{ "name": "x", "version": "1", "spiVersion": 1, "platform": "x", "methods": ["engine/observe"], "actions": ["tap"] }""",
+                    new("x", "1", 1, ["engine/observe"]) { Platform = "x", Actions = ["tap"] }
                 ),
                 (
-                    """{ "name": "x", "version": "1", "spiVersion": 1, "methods": ["engine/observe"], "actions": ["blur"] }""",
-                    new("x", "1", 1, ["engine/observe"]) { Actions = ["blur"] }
+                    """{ "name": "x", "version": "1", "spiVersion": 1, "platform": "x", "methods": ["engine/observe"], "actions": ["blur"] }""",
+                    new("x", "1", 1, ["engine/observe"]) { Platform = "x", Actions = ["blur"] }
                 ),
                 (
-                    """{ "name": "x", "version": "1", "spiVersion": 1, "methods": ["engine/viewportIntersection"] }""",
-                    new("x", "1", 1, ["engine/viewportIntersection"])
+                    """{ "name": "x", "version": "1", "spiVersion": 1, "platform": "x", "methods": ["engine/viewportIntersection"] }""",
+                    new("x", "1", 1, ["engine/viewportIntersection"]) { Platform = "x" }
                 ),
                 (
-                    """{ "name": "x", "version": "1", "spiVersion": 1, "methods": ["engine/observe"], "tapModifiers": true }""",
-                    new("x", "1", 1, ["engine/observe"]) { TapModifiers = true }
+                    """{ "name": "x", "version": "1", "spiVersion": 1, "platform": "x", "methods": ["engine/observe"], "tapModifiers": true }""",
+                    new("x", "1", 1, ["engine/observe"]) { Platform = "x", TapModifiers = true }
                 ),
                 (
-                    """{ "name": "x", "version": "1", "spiVersion": 1, "methods": ["engine/observe"], "fullPageScreenshots": true }""",
-                    new("x", "1", 1, ["engine/observe"]) { FullPageScreenshots = true }
+                    """{ "name": "x", "version": "1", "spiVersion": 1, "platform": "x", "methods": ["engine/observe"], "fullPageScreenshots": true }""",
+                    new("x", "1", 1, ["engine/observe"]) { Platform = "x", FullPageScreenshots = true }
                 ),
                 (
-                    """{ "name": "x", "version": "1", "spiVersion": 1, "methods": ["engine/observe"], "selectsDevice": true }""",
-                    new("x", "1", 1, ["engine/observe"]) { SelectsDevice = true }
+                    """{ "name": "x", "version": "1", "spiVersion": 1, "platform": "x", "methods": ["engine/observe"], "selectsDevice": true }""",
+                    new("x", "1", 1, ["engine/observe"]) { Platform = "x", SelectsDevice = true }
                 ),
                 // The client serves prepare for finish alone, which would drop the device it never forwards.
                 (
-                    """{ "name": "x", "version": "1", "spiVersion": 1, "methods": ["lifecycle/finish"], "selectsDevice": true }""",
-                    new("x", "1", 1, ["lifecycle/finish"]) { SelectsDevice = true }
+                    """{ "name": "x", "version": "1", "spiVersion": 1, "platform": "x", "methods": ["lifecycle/finish"], "selectsDevice": true }""",
+                    new("x", "1", 1, ["lifecycle/finish"]) { Platform = "x", SelectsDevice = true }
                 ),
                 (
-                    """{ "name": "x", "version": "1", "spiVersion": 1, "methods": ["engine/observe"], "pointerActions": ["tap"] }""",
-                    new("x", "1", 1, ["engine/observe"]) { PointerActions = ["tap"] }
+                    """{ "name": "x", "version": "1", "spiVersion": 1, "platform": "x", "methods": ["engine/observe"], "pointerActions": ["tap"] }""",
+                    new("x", "1", 1, ["engine/observe"]) { Platform = "x", PointerActions = ["tap"] }
                 ),
                 (
-                    """{ "name": "x", "version": "1", "spiVersion": 1, "methods": ["engine/locate"] }""",
-                    new("x", "1", 1, ["engine/locate"])
+                    """{ "name": "x", "version": "1", "spiVersion": 1, "platform": "x", "methods": ["engine/locate"] }""",
+                    new("x", "1", 1, ["engine/locate"]) { Platform = "x" }
                 ),
                 (
-                    """{ "name": "x", "version": "1", "spiVersion": 1, "methods": ["engine/observe", "keyboard/type"] }""",
-                    new("x", "1", 1, ["engine/observe", "keyboard/type"])
+                    """{ "name": "x", "version": "1", "spiVersion": 1, "platform": "x", "methods": ["engine/observe", "keyboard/type"] }""",
+                    new("x", "1", 1, ["engine/observe", "keyboard/type"]) { Platform = "x" }
                 ),
                 (
-                    """{ "name": "x", "version": "1", "spiVersion": 1, "methods": ["state/capture"] }""",
-                    new("x", "1", 1, ["state/capture"])
+                    """{ "name": "x", "version": "1", "spiVersion": 1, "platform": "x", "methods": ["state/capture"] }""",
+                    new("x", "1", 1, ["state/capture"]) { Platform = "x" }
                 ),
                 (
-                    """{ "name": "x", "version": "1", "spiVersion": 1, "methods": ["artifacts/screenshot", "artifacts/startVideo"] }""",
-                    new("x", "1", 1, ["artifacts/screenshot", "artifacts/startVideo"])
+                    """{ "name": "x", "version": "1", "spiVersion": 1, "platform": "x", "methods": ["artifacts/screenshot", "artifacts/startVideo"] }""",
+                    new("x", "1", 1, ["artifacts/screenshot", "artifacts/startVideo"]) { Platform = "x" }
                 ),
             }
         )
@@ -1060,7 +1067,7 @@ public sealed class EngineProtocolTests
         Assert.False(
             Validate.IsValid(
                 JsonNode.Parse(
-                    """{ "name": "x", "version": "1", "spiVersion": 1, "methods": ["engine/observe"], "grantsAllPermissions": "yes" }"""
+                    """{ "name": "x", "version": "1", "spiVersion": 1, "platform": "x", "methods": ["engine/observe"], "grantsAllPermissions": "yes" }"""
                 )!
             )
         );
@@ -1068,7 +1075,7 @@ public sealed class EngineProtocolTests
         Assert.False(
             Validate.IsValid(
                 JsonNode.Parse(
-                    """{ "name": "x", "version": "1", "spiVersion": 1, "methods": ["engine/observe"], "isolation": "attempt" }"""
+                    """{ "name": "x", "version": "1", "spiVersion": 1, "platform": "x", "methods": ["engine/observe"], "isolation": "attempt" }"""
                 )!
             )
         );
@@ -1158,23 +1165,37 @@ public sealed class EngineProtocolTests
                 }
             );
 
-        Assert.Throws<ConfigurationException>(() => Connect(new("x", "1", 1, ["engine/teleport"])));
+        Assert.Throws<ConfigurationException>(() => Connect(new("x", "1", 1, ["engine/teleport"]) { Platform = "x" }));
         Assert.Contains(
             "perform without observe",
-            Assert.Throws<ConfigurationException>(() => Connect(new("x", "1", 1, ["engine/perform"]))).Message,
+            Assert
+                .Throws<ConfigurationException>(() => Connect(new("x", "1", 1, ["engine/perform"]) { Platform = "x" }))
+                .Message,
             StringComparison.Ordinal
         );
         Assert.Contains(
             "perform without actions",
             Assert
-                .Throws<ConfigurationException>(() => Connect(new("x", "1", 1, ["engine/observe", "engine/perform"])))
+                .Throws<ConfigurationException>(() =>
+                    Connect(new("x", "1", 1, ["engine/observe", "engine/perform"]) { Platform = "x" })
+                )
                 .Message,
             StringComparison.Ordinal
         );
         Assert.Contains(
             "twice",
             Assert
-                .Throws<ConfigurationException>(() => Connect(new("x", "1", 1, ["engine/observe", "engine/observe"])))
+                .Throws<ConfigurationException>(() =>
+                    Connect(new("x", "1", 1, ["engine/observe", "engine/observe"]) { Platform = "x" })
+                )
+                .Message,
+            StringComparison.Ordinal
+        );
+        // A manifest without a platform cannot be written (the member is required); a blank one is the same refusal at runtime.
+        Assert.Contains(
+            "engine \"x\": platform must be a non-empty string",
+            Assert
+                .Throws<ConfigurationException>(() => Connect(new("x", "1", 1, ["engine/observe"]) { Platform = "" }))
                 .Message,
             StringComparison.Ordinal
         );
@@ -1184,7 +1205,10 @@ public sealed class EngineProtocolTests
             "1",
             1,
             ["engine/observe", "engine/viewportIntersection"]
-        );
+        )
+        {
+            Platform = "x",
+        };
         Assert.Contains(
             "viewportIntersection without locate",
             Assert.Throws<ConfigurationException>(() => Connect(measuring)).Message,

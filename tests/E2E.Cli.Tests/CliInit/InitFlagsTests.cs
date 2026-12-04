@@ -12,6 +12,7 @@ public sealed class InitFlagsTests : CliInitTestBase
     [InlineData("--skills=")]
     [InlineData("--mcp", " , ")]
     [InlineData("--engine", "web,mobile")]
+    [InlineData("--engine", "none")]
     [InlineData("-x")]
     [InlineData("--endpoint", "https://user:key@llm.example/v1")]
     public void Rejects_a_flag_without_a_usable_value_or_an_unknown_option(params string[] args)

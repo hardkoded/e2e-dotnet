@@ -52,6 +52,15 @@ internal sealed record RunProjectOptions
 
     /// <summary>Upstream's <c>runOptions.maxFailures</c>.</summary>
     public int? MaxFailures { get; init; }
+
+    /// <summary>The services given in code, by name (upstream's <c>config.services</c>).</summary>
+    public IReadOnlyDictionary<string, Service>? Services { get; init; }
+
+    /// <summary>Upstream's <c>runOptions.interruptSignal</c>.</summary>
+    public CancellationToken InterruptSignal { get; init; }
+
+    /// <summary>Upstream's <c>runOptions.forceSignal</c>.</summary>
+    public CancellationToken ForceSignal { get; init; }
 }
 
 /// <summary>Creates throwaway fixture projects and runs them through the runner. Upstream's <c>tests/helpers/run-project.ts</c>.</summary>
@@ -87,6 +96,9 @@ internal static class RunProject
                 Engine = options.Engine,
                 EngineFixtures = options.EngineFixtures,
                 Agents = options.Agents,
+                Services = options.Services,
+                InterruptSignal = options.InterruptSignal,
+                ForceSignal = options.ForceSignal,
             }
         );
     }

@@ -249,6 +249,9 @@ public abstract class E2EFixture
     private E2ESession Session =>
         _session ?? throw new InvalidOperationException("The E2E session is available after setup, during the test.");
 
+    /// <summary>Upstream's <c>forceSignal</c> (a second Ctrl+C): aborts the stop signal of the services the run starts. Never fires unless the run gives one.</summary>
+    protected virtual CancellationToken ForceSignal => default;
+
     /// <summary>
     /// Starts the session for one test. <paramref name="title"/> is the cache identity,
     /// <paramref name="attempt"/> is 1 for a first attempt, <paramref name="onSoftFailure"/> reports
@@ -302,7 +305,9 @@ public abstract class E2EFixture
         // A test a host runs (open_session {test}) takes the services the host holds, as upstream's test runs with the host's; it starts none of its own.
         var services = SessionHandover.HostConfig is { } host
             ? RunApps.ServicesOf(host)
-            : await RunApps.StartServicesAsync(Config, null, cancellationToken).ConfigureAwait(false);
+            : await RunApps
+                .StartServicesAsync(Config, null, cancellationToken, null, ForceSignal)
+                .ConfigureAwait(false);
         if (
             SessionHandover.HostTarget is null
             && declared.App.Command is not null

@@ -14,7 +14,8 @@ namespace E2E.Engine.Protocol;
 /// </summary>
 public sealed record EngineManifest(string Name, string Version, int SpiVersion, IReadOnlyList<string> Methods)
 {
-    public string? Platform { get; init; }
+    /// <summary>The platform label the engine drives. Required.</summary>
+    public required string Platform { get; init; }
 
     public int? Workers { get; init; }
 
