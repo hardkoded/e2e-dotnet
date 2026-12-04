@@ -437,7 +437,15 @@ More: docs/reference/test-behavior.mdx, "Actions details".
 `IsDisabledAsync`, `IsCheckedAsync`, and `BoundingBoxAsync` wait for one match
 until the action timeout, then read once with no retry for a value.
 `IsVisibleAsync`, `IsHiddenAsync`, `CountAsync`, `AllAsync`, and
-`AllTextContentsAsync` answer from the current screen at once. Use a matcher
+`AllTextContentsAsync` answer from the current screen at once.
+`ScreenshotAsync(label)` waits for one visible match, scrolls it into view, and
+returns the absolute path of the engine's screenshot cut to the part of its box
+inside the viewport (an attempt artifact under `screenshots/`, masked and at the
+same pixel density as `App.ScreenshotAsync`). Its box and the viewport must hold
+still across the capture, and a match the page moves out is scrolled back. It
+fails with `LOCATOR_NOT_FOUND` for no visible match in the action timeout,
+`LOCATOR_AMBIGUOUS` for several, and `UNSUPPORTED_CAPABILITY` when the engine
+takes no screenshots or writes a file that is not a PNG. Use a matcher
 when a value has to settle. `WaitForAsync` waits for a state (`attached`,
 `detached`, `visible`, `hidden`).
 
