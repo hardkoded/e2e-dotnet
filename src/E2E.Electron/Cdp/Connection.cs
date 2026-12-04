@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
@@ -125,7 +126,8 @@ public static class Transports
             catch (Exception error) when (error is IOException or ObjectDisposedException)
             {
                 // Either half failing ends the connection: a command the browser can no longer read has no answer coming.
-                Closed();
+                Trace.TraceWarning($"pipe write failed: {error.Message}");
+                Close();
             }
         }
 
@@ -166,22 +168,20 @@ public static class Transports
 
         public void Close()
         {
-            try
-            {
-                _write.Dispose();
-            }
-            catch (Exception error) when (error is IOException or ObjectDisposedException)
-            {
-                // Already gone.
-            }
+            DisposeQuietly(_write);
+            DisposeQuietly(_read);
+            Closed();
+        }
 
+        private static void DisposeQuietly(Stream stream)
+        {
             try
             {
-                _read.Dispose();
+                stream.Dispose();
             }
             catch (Exception error) when (error is IOException or ObjectDisposedException)
             {
-                // Already gone.
+                Trace.TraceInformation($"pipe already gone: {error.Message}");
             }
         }
 
@@ -229,7 +229,7 @@ public static class Transports
             }
             catch (Exception error) when (error is IOException or ObjectDisposedException)
             {
-                // Ends the connection below.
+                Trace.TraceInformation($"pipe read ended: {error.Message}");
             }
             finally
             {
@@ -315,14 +315,15 @@ public static class Transports
 
         public void Close()
         {
-            _lifetime.Cancel();
             try
             {
+                _lifetime.Cancel();
                 _socket.Abort();
             }
             finally
             {
                 _socket.Dispose();
+                RaiseClosed();
             }
         }
 
@@ -346,7 +347,8 @@ public static class Transports
                 when (error is WebSocketException or OperationCanceledException or ObjectDisposedException)
             {
                 // A command that cannot be written has no answer coming: the connection ends.
-                RaiseClosed();
+                Trace.TraceWarning($"websocket send failed: {error.Message}");
+                Close();
             }
         }
 
@@ -361,6 +363,20 @@ public static class Transports
                     var result = await _socket.ReceiveAsync(buffer.AsMemory(), _lifetime.Token).ConfigureAwait(false);
                     if (result.MessageType == WebSocketMessageType.Close)
                     {
+                        // The peer closed first: answer its close frame, within a bound, so it does not wait on a socket we dropped.
+                        using var reply = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                        try
+                        {
+                            await _socket
+                                .CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, reply.Token)
+                                .ConfigureAwait(false);
+                        }
+                        catch (Exception error)
+                            when (error is WebSocketException or OperationCanceledException or ObjectDisposedException)
+                        {
+                            Trace.TraceInformation($"websocket close reply failed: {error.Message}");
+                        }
+
                         break;
                     }
 
@@ -387,11 +403,11 @@ public static class Transports
             catch (Exception error)
                 when (error is WebSocketException or OperationCanceledException or ObjectDisposedException)
             {
-                // Ends the connection below.
+                Trace.TraceInformation($"websocket receive ended: {error.Message}");
             }
             finally
             {
-                RaiseClosed();
+                Close();
             }
         }
 
@@ -475,11 +491,13 @@ public sealed class Connection
         }
     }
 
-    /// <summary>Sends a command over the session <paramref name="sessionId"/> (empty for the endpoint itself).</summary>
-    public Task<JsonElement> SendAsync(string method, object? parameters, string sessionId)
+    /// <summary>Sends a command over <paramref name="session"/> (the endpoint itself has an empty id).</summary>
+    public Task<JsonElement> SendAsync(string method, object? parameters, Session session)
     {
+        var sessionId = session.Id;
         TaskCompletionSource<JsonElement> source;
         string payload;
+        long id;
         lock (_gate)
         {
             if (_closed)
@@ -487,7 +505,12 @@ public sealed class Connection
                 return Task.FromException<JsonElement>(new ProtocolError(method, "connection closed"));
             }
 
-            var id = _nextId++;
+            if (session.IsDetached)
+            {
+                return Task.FromException<JsonElement>(new ProtocolError(method, "session detached"));
+            }
+
+            id = _nextId++;
             var message = new JsonObject
             {
                 ["id"] = id,
@@ -504,7 +527,20 @@ public sealed class Connection
             _pending[id] = new Pending(source, method, sessionId);
         }
 
-        _transport.Send(payload);
+        try
+        {
+            _transport.Send(payload);
+        }
+        catch
+        {
+            lock (_gate)
+            {
+                _pending.Remove(id);
+            }
+
+            throw;
+        }
+
         return source.Task;
     }
 
@@ -643,14 +679,15 @@ public sealed class Connection
                 _pending.Remove(id);
                 failed.Add(pending);
             }
+
+            // Marked under the lock that registers commands, so none is registered for this session after the cleanup above.
+            session?.MarkDetached();
         }
 
         foreach (var pending in failed)
         {
             pending.Source.TrySetException(new ProtocolError(pending.Method, "session detached"));
         }
-
-        session?.MarkDetached();
     }
 
     private void HandleClose()
@@ -669,16 +706,16 @@ public sealed class Connection
             _pending.Clear();
             sessions = [.. _sessions.Values];
             _sessions.Clear();
+            Root.MarkDetached();
+            foreach (var session in sessions)
+            {
+                session.MarkDetached();
+            }
         }
 
         foreach (var pending in failed)
         {
             pending.Source.TrySetException(new ProtocolError(pending.Method, "connection closed"));
-        }
-
-        foreach (var session in sessions)
-        {
-            session.MarkDetached();
         }
     }
 
@@ -702,7 +739,7 @@ public sealed class Session
     private readonly Connection _connection;
     private readonly Dictionary<string, List<Action<JsonElement>>> _listeners = [];
     private readonly object _gate = new();
-    private bool _detached;
+    private volatile bool _detached;
 
     internal Session(Connection connection, string id)
     {
@@ -710,21 +747,16 @@ public sealed class Session
         Id = id;
     }
 
+    internal bool IsDetached => _detached;
+
     /// <summary>The session id (empty for the endpoint itself).</summary>
     public string Id { get; }
 
     /// <summary>Sends a protocol command; the task fails with a <see cref="ProtocolError"/> when it fails.</summary>
     public Task<JsonElement> SendAsync(string method, object? parameters = null)
     {
-        bool detached;
-        lock (_gate)
-        {
-            detached = _detached;
-        }
-
-        return detached
-            ? Task.FromException<JsonElement>(new ProtocolError(method, "session detached"))
-            : _connection.SendAsync(method, parameters, Id);
+        // The connection checks again under its own lock, where the command is registered.
+        return _connection.SendAsync(method, parameters, this);
     }
 
     /// <summary>Listens for a protocol event of this session; dispose the result to unsubscribe.</summary>
@@ -741,8 +773,14 @@ public sealed class Session
             handlers.Add(handler);
         }
 
+        var done = 0;
         return new Subscription(() =>
         {
+            if (Interlocked.Exchange(ref done, 1) == 1)
+            {
+                return;
+            }
+
             lock (_gate)
             {
                 if (_listeners.TryGetValue(eventName, out var handlers))
@@ -763,7 +801,15 @@ public sealed class Session
 
         foreach (var handler in handlers)
         {
-            handler(parameters);
+            try
+            {
+                handler(parameters);
+            }
+            catch (Exception error)
+            {
+                // One listener's failure must not stop the shared reader and fail every other command.
+                Trace.TraceError($"a listener of {eventName} threw: {error}");
+            }
         }
     }
 

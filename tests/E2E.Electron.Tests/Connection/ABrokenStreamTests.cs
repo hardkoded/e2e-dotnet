@@ -27,8 +27,10 @@ public sealed class ABrokenStreamTests
         Assert.Matches("connection closed", later.Message);
     }
 
+    // Partial: upstream sends the command, then destroys the writer while the reply is pending. A .NET stream reports a broken writer only
+    // when it is written to, so this test breaks the writer before the send; the failure after a successful send has no .NET counterpart.
     [Fact]
-    public async Task Closes_the_connection_when_the_browser_can_no_longer_be_written_to()
+    public async Task Partial_Closes_the_connection_when_the_browser_can_no_longer_be_written_to()
     {
         var write = new BrokenWriteStream();
         using var fromBrowser = new AnonymousPipeServerStream(PipeDirection.Out);

@@ -47,12 +47,10 @@ public interface IInputTarget
 /// </summary>
 public static class Input
 {
-    private const int KeypadLocation = 3;
+    internal const int KeypadLocation = 3;
 
     /// <summary>Whether the keyboard has a key by this name: a key code (<c>Enter</c>, <c>Space</c>) or a character of the US layout. Upstream's <c>hasKey</c>.</summary>
     public static bool HasKey(string key) => Keys.KeyLayout.ContainsKey(PlatformKey(key));
-
-    internal static int KeypadLocationValue => KeypadLocation;
 
     internal static bool IsModifier(string key) => TryModifier(key, out _);
 
@@ -266,7 +264,7 @@ public sealed class Keyboard(IInputTarget target, HeldInput shared)
                         unmodifiedText = description.Text,
                         autoRepeat,
                         location = description.Location,
-                        isKeypad = description.Location == Input.KeypadLocationValue,
+                        isKeypad = description.Location == Input.KeypadLocation,
                     }
                 )
                 .ConfigureAwait(false);
@@ -334,7 +332,7 @@ public sealed class Keyboard(IInputTarget target, HeldInput shared)
                     windowsVirtualKeyCode = description.KeyCodeWithoutLocation,
                     code = description.Code,
                     location = description.Location,
-                    isKeypad = description.Location == Input.KeypadLocationValue,
+                    isKeypad = description.Location == Input.KeypadLocation,
                 }
             )
             .ConfigureAwait(false);

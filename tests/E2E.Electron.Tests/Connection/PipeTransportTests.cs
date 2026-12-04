@@ -17,23 +17,22 @@ public sealed class PipeTransportTests
         using var fromBrowser = new BlockingChunkStream();
         var transport = Transports.PipeTransport(toBrowser, fromBrowser);
         var received = new List<string>();
-        var done = new TaskCompletionSource();
+        var closed = new TaskCompletionSource();
+        transport.OnClose(() => closed.TrySetResult());
         transport.OnMessage(message =>
         {
             lock (received)
             {
                 received.Add(message);
-                if (received.Count == 2)
-                {
-                    done.TrySetResult();
-                }
             }
         });
         transport.Send("{\"id\":1}");
         Assert.Equal("{\"id\":1}\0", Encoding.UTF8.GetString(toBrowser.ToArray()));
         fromBrowser.Push(Encoding.UTF8.GetBytes("{\"a\":1}\0{\"b\":"));
         fromBrowser.Push(Encoding.UTF8.GetBytes("\"é\"}\0"));
-        await done.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        // Ending the input waits for the reader to finish both chunks, so a duplicate frame would show in the list.
+        fromBrowser.Complete();
+        await closed.Task.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(["{\"a\":1}", "{\"b\":\"é\"}"], received);
         transport.Close();
     }
@@ -57,6 +56,8 @@ public sealed class PipeTransportTests
             get => throw new NotSupportedException();
             set => throw new NotSupportedException();
         }
+
+        public void Complete() => _chunks.Writer.TryComplete();
 
         public void Push(byte[] chunk) => _chunks.Writer.TryWrite(chunk);
 

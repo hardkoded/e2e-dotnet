@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using E2E.Electron.Cdp;
 using E2E.Electron.Tests.Support;
 using CdpConnection = E2E.Electron.Cdp.Connection;
@@ -20,12 +21,20 @@ public sealed class ConnectionTests
         var version = connection.Root.SendAsync("Browser.getVersion");
         var title = connection.Session("S1").SendAsync("Runtime.evaluate", new { expression = "document.title" });
         Assert.Equal(2, transport.Sent.Count);
-        Subset.AssertMatches(transport.Sent[0], """{"id":1,"method":"Browser.getVersion","params":{}}""");
-        Subset.AssertMatches(
-            transport.Sent[1],
-            """{"id":2,"method":"Runtime.evaluate","params":{"expression":"document.title"},"sessionId":"S1"}"""
+        Assert.True(
+            JsonNode.DeepEquals(
+                transport.Sent[0],
+                JsonNode.Parse("""{"id":1,"method":"Browser.getVersion","params":{}}""")
+            )
         );
-        Assert.False(transport.Sent[0].ContainsKey("sessionId"));
+        Assert.True(
+            JsonNode.DeepEquals(
+                transport.Sent[1],
+                JsonNode.Parse(
+                    """{"id":2,"method":"Runtime.evaluate","params":{"expression":"document.title"},"sessionId":"S1"}"""
+                )
+            )
+        );
         transport.Receive("""{"id":2,"result":{"result":{"type":"string","value":"Hi"}}}""");
         transport.Receive("""{"id":1,"result":{"product":"Chrome/1"}}""");
         Assert.Equal("Hi", (await title).GetProperty("result").GetProperty("value").GetString());
