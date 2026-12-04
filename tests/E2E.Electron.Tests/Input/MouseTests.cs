@@ -13,7 +13,7 @@ public sealed class MouseTests
     [Fact]
     public async Task Clicks_as_a_move_a_press_and_a_release_at_the_point_once_per_click_with_the_held_modifiers()
     {
-        var target = new Recorder();
+        var target = new InputRecorder();
         var held = new HeldInput();
         var keyboard = new Keyboard(target, held);
         var mouse = new Mouse(target, keyboard, held);
@@ -34,7 +34,7 @@ public sealed class MouseTests
     [Fact]
     public async Task Moves_with_the_button_held_and_releases_where_the_pointer_went()
     {
-        var target = new Recorder();
+        var target = new InputRecorder();
         var held = new HeldInput();
         var mouse = new Mouse(target, new Keyboard(target, held), held);
         await mouse.MoveAsync(1, 1);
