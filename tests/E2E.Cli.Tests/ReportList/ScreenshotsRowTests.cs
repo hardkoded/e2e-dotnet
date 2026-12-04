@@ -45,7 +45,11 @@ public sealed class ScreenshotsRowTests
         reporter.Handle(
             Finished(Result(ResultStatus.Passed, id: "m1", title: ["wizard", "step 1"], serialGroupId: "g1"))
         );
-        var taken = Attempt([Step("app.screenshot", "a:0"), Step("agent.assert", "a:1"), Step("locator.screenshot", "a:3")]) with
+        var taken = Attempt([
+            Step("app.screenshot", "a:0"),
+            Step("agent.assert", "a:1"),
+            Step("locator.screenshot", "a:3"),
+        ]) with
         {
             Artifacts =
             [

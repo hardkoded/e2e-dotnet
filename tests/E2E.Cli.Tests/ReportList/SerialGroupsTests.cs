@@ -104,12 +104,10 @@ public sealed class SerialGroupsTests
             SerialGroup(
                 "g1",
                 [
-                    new GroupAttempt(
-                        [
-                            SerialMember("m1", steps: [ModelStep("typesafe-ai", "jev", 2, 500, 100)]),
-                            SerialMember("m2", steps: [ModelStep("openai", "gpt-5.6-luna-fast", 1, 500, 100)]),
-                        ]
-                    ),
+                    new GroupAttempt([
+                        SerialMember("m1", steps: [ModelStep("typesafe-ai", "jev", 2, 500, 100)]),
+                        SerialMember("m2", steps: [ModelStep("openai", "gpt-5.6-luna-fast", 1, 500, 100)]),
+                    ]),
                 ]
             )
         );
@@ -183,7 +181,11 @@ public sealed class SerialGroupsTests
                 ],
                 ResultStatus.Failed,
                 [
-                    new ReportArtifact("group-attempt-0:artifact:0", "video", "chromium/wizard/attempt-0/video/video.webm"),
+                    new ReportArtifact(
+                        "group-attempt-0:artifact:0",
+                        "video",
+                        "chromium/wizard/attempt-0/video/video.webm"
+                    ),
                 ]
             )
         );

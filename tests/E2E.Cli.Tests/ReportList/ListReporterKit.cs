@@ -294,7 +294,10 @@ internal static partial class ListReporterKit
                 TitlePath = ["wizard"],
                 TargetId = "chromium",
                 Platform = "web",
-                MemberTestIds = [.. attempts.SelectMany(entry => entry.Members.Select(member => member.TestId)).Distinct()],
+                MemberTestIds =
+                [
+                    .. attempts.SelectMany(entry => entry.Members.Select(member => member.TestId)).Distinct(),
+                ],
                 Status = status,
                 Attempts =
                 [

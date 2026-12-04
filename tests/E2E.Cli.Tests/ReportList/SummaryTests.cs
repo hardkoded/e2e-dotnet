@@ -384,17 +384,25 @@ public sealed class SummaryTests
                     "g1",
                     [
                         new GroupAttempt(
-                            [SerialMember("m1", AttemptStatus.Failed, steps: [CacheStep("first", CacheWrite.Unconfirmed)])],
-                            CheckFailed
-                        ),
-                        new GroupAttempt(
                             [
                                 SerialMember(
                                     "m1",
-                                    steps: [CacheStep("retry", CacheWrite.Saved), CacheStep("trailing", CacheWrite.Unconfirmed)]
+                                    AttemptStatus.Failed,
+                                    steps: [CacheStep("first", CacheWrite.Unconfirmed)]
                                 ),
-                            ]
+                            ],
+                            CheckFailed
                         ),
+                        new GroupAttempt([
+                            SerialMember(
+                                "m1",
+                                steps:
+                                [
+                                    CacheStep("retry", CacheWrite.Saved),
+                                    CacheStep("trailing", CacheWrite.Unconfirmed),
+                                ]
+                            ),
+                        ]),
                     ],
                     ResultStatus.Flaky
                 ),
@@ -462,9 +470,10 @@ public sealed class SummaryTests
                             ],
                             CheckFailed
                         ),
-                        new GroupAttempt(
-                            [SerialMember("m1", steps: [CacheStep("retry", CacheWrite.Saved)]), SerialMember("m2")]
-                        ),
+                        new GroupAttempt([
+                            SerialMember("m1", steps: [CacheStep("retry", CacheWrite.Saved)]),
+                            SerialMember("m2"),
+                        ]),
                     ],
                     ResultStatus.Flaky
                 ),

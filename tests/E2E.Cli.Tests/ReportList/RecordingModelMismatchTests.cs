@@ -68,7 +68,10 @@ public sealed class RecordingModelMismatchTests
         reporter.Handle(
             SerialGroup(
                 "serial",
-                [new GroupAttempt([SerialMember("test-1", steps: [cached])]), new GroupAttempt([SerialMember("test-1", steps: [cached])])]
+                [
+                    new GroupAttempt([SerialMember("test-1", steps: [cached])]),
+                    new GroupAttempt([SerialMember("test-1", steps: [cached])]),
+                ]
             )
         );
         reporter.Handle(Finished(Result(ResultStatus.Passed, serialGroupId: "serial")));
@@ -76,12 +79,8 @@ public sealed class RecordingModelMismatchTests
         var notices = Notices(output);
         Assert.Single(notices);
         var at = output.Lines.IndexOf(notices[0]);
-        Assert.True(
-            at > output.Lines.FindIndex(line => line.Contains("tests/case.e2e.ts", StringComparison.Ordinal))
-        );
-        Assert.True(
-            at < output.Lines.FindIndex(line => line.Contains("tests/other.e2e.ts", StringComparison.Ordinal))
-        );
+        Assert.True(at > output.Lines.FindIndex(line => line.Contains("tests/case.e2e.ts", StringComparison.Ordinal)));
+        Assert.True(at < output.Lines.FindIndex(line => line.Contains("tests/other.e2e.ts", StringComparison.Ordinal)));
     }
 
     [Theory]
