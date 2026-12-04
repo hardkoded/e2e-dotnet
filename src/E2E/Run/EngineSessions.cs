@@ -118,7 +118,6 @@ internal sealed record LaunchedSession(
 internal sealed class EngineSessions
 {
     private readonly EngineSessionsOptions _options;
-    private readonly List<Exception> _runErrors = [];
 
     public EngineSessions(EngineSessionsOptions options)
     {
@@ -128,9 +127,6 @@ internal sealed class EngineSessions
 
     /// <summary>The target's name. Upstream's <c>target.name</c>.</summary>
     public string TargetName => _options.TargetName;
-
-    /// <summary>Run-level errors recorded so far, in order. Upstream's <c>collectedRunErrors</c>.</summary>
-    public IReadOnlyList<Exception> CollectedRunErrors() => _runErrors;
 
     /// <summary>
     /// Starts one attempt on the engine, restores the planned session, and starts the planned video. A launch that fails ends what it opened;
