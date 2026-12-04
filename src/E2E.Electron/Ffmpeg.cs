@@ -305,16 +305,23 @@ internal static class Ffmpeg
         }
         finally
         {
-            try
-            {
-                File.Delete(staged);
-            }
-            catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
-            {
-                // Best effort: a leftover temp file is harmless.
-            }
+            _ = TryDelete(staged);
         }
 
         return target;
+    }
+
+    /// <summary>Best effort: a leftover temp file is harmless. Says whether the file is gone.</summary>
+    private static bool TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+            return true;
+        }
+        catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 }
