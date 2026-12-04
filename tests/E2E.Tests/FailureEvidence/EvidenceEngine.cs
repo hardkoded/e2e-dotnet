@@ -47,7 +47,7 @@ internal sealed class EvidenceEngine(params string[] buttons) : IEngine
     public int Count(string operation) => Operations.Count(candidate => candidate == operation);
 
     public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
-        Task.FromResult<IEngineSession>(new Session(this));
+        Task.FromResult<IEngineSession>(new Session(this, options.ArtifactsDir));
 
     private void Note(string operation)
     {
@@ -57,7 +57,7 @@ internal sealed class EvidenceEngine(params string[] buttons) : IEngine
         }
     }
 
-    private sealed class Session(EvidenceEngine engine) : IEngineSession
+    private sealed class Session(EvidenceEngine engine, string? artifactsDir) : IEngineSession
     {
         public string Route => "http://127.0.0.1:4599/";
 
@@ -87,6 +87,7 @@ internal sealed class EvidenceEngine(params string[] buttons) : IEngine
             return new Observation
             {
                 Route = Route,
+                Viewport = new TraceViewport(40, 20),
                 Roots =
                 [
                     new SemanticNode(
@@ -119,6 +120,17 @@ internal sealed class EvidenceEngine(params string[] buttons) : IEngine
                     MaskedRegionCount: 0
                 )
             );
+        }
+
+        // Upstream's `artifacts.screenshot`: the masked capture as a file under the attempt's artifacts, answered as its relative path.
+        public async Task<string> ScreenshotArtifactAsync(string? label, CancellationToken cancellationToken)
+        {
+            var shot = await ScreenshotAsync(cancellationToken).ConfigureAwait(false);
+            var relative = $"screenshots/{label}.png";
+            var file = Path.Combine(artifactsDir!, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            await File.WriteAllBytesAsync(file, shot.Png, cancellationToken).ConfigureAwait(false);
+            return relative;
         }
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;

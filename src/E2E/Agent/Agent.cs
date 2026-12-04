@@ -964,11 +964,9 @@ public sealed partial class Agent
             _scope.Steps.AttachArtifact(artifacts.Sink.Register(Reports.ArtifactKind.Screenshot, relative));
             return relative;
         }
-        catch (Exception ex)
-            when (!cancellationToken.IsCancellationRequested
-                && !_scope.Token().IsCancellationRequested
-                && ex is EngineException or IOException or UnauthorizedAccessException or OperationCanceledException
-            )
+#pragma warning disable CA1031 // Evidence is best effort and never fails the step, as upstream's `catch {}`.
+        catch (Exception) when (!cancellationToken.IsCancellationRequested && !_scope.Token().IsCancellationRequested)
+#pragma warning restore CA1031
         {
             return null;
         }
