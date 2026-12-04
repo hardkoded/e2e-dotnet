@@ -130,9 +130,6 @@ internal sealed partial record FailureEvidence
             evidence = evidence with
             {
                 Url = TextRules.TruncateUtf8(options.Redactor.Redact(observation.Route), MaxUrlBytes),
-                Viewport = observation.Viewport is { } viewport
-                    ? new StepViewport(viewport.Width, viewport.Height, 1)
-                    : null,
             };
             var (lines, nodes) = Listing(observation, options.Redactor, options.AppOrigin, options.MaxObservationBytes);
             evidence = evidence with { Nodes = nodes };
@@ -150,6 +147,7 @@ internal sealed partial record FailureEvidence
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // An unwritable directory: the tree stays unrecorded.
+                evidence = evidence with { Screen = null };
             }
 
             var candidates = options.OwnStep
@@ -159,6 +157,11 @@ internal sealed partial record FailureEvidence
             {
                 evidence = evidence with { Candidates = candidates };
             }
+        }
+
+        if (observation is not null)
+        {
+            evidence = evidence with { Viewport = ViewportOf(observation) };
         }
 
         // The screenshot is a second capture nothing places, so a file app gets none: its page can leave the directory in between.
@@ -222,6 +225,10 @@ internal sealed partial record FailureEvidence
             return evidence;
         }
     }
+
+    // Upstream's `viewport: { width, height }` of the observation; the report's scale stays 1.
+    private static StepViewport? ViewportOf(Observation observation) =>
+        observation.Viewport is { } viewport ? new StepViewport(viewport.Width, viewport.Height, 1) : null;
 
     // The screen as the agent reads it, one node per line, up to the budget, ending with the marker that says it was cut. A node the page
     // does not show is left out and its children take its place, as the lines the model reads leave it out.
