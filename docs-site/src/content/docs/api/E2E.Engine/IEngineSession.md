@@ -841,6 +841,30 @@ Replaces the app's current state with one [CaptureStateAsync(CancellationToken)]
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_Engine_IEngineSession_ScreenshotArtifactAsync_"></a>
+<a id="E2E_Engine_IEngineSession_ScreenshotArtifactAsync_System_String_E2E_Engine_EngineScreenshotOptions_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
+
+### ScreenshotArtifactAsync(string?, EngineScreenshotOptions, OperationContext, CancellationToken)
+
+
+```csharp
+Task<string> ScreenshotArtifactAsync(string? label, EngineScreenshotOptions options, OperationContext context, CancellationToken cancellationToken)
+```
+
+
+`ScreenshotArtifactAsync` of the whole page, cut to the clip when there is one:
+upstream's `artifacts.screenshot` with `options`. Only an engine that declares [FullPageScreenshots](/api/E2E.Engine/IEngine/#E2E_Engine_IEngine_FullPageScreenshots) receives it.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `label` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `options` | [EngineScreenshotOptions](/api/E2E.Engine/EngineScreenshotOptions/) |  |
+| `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
 <a id="E2E_Engine_IEngineSession_ScreenshotArtifactAsync_System_String_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
 
 ### ScreenshotArtifactAsync(string?, OperationContext, CancellationToken)

@@ -221,4 +221,12 @@ public sealed record ObserveOptions
     /// (<see cref="Observation.TreeUnavailable"/>) instead of an error. The agent asks; a locator or an assertion does not.
     /// </summary>
     public bool PixelFallback { get; init; }
+
+    /// <summary>
+    /// With <see cref="Pixels"/>, the whole scrollable page rather than the viewport, with <see cref="EngineScreenshot.Scroll"/> set to where the
+    /// viewport sits in it. The engine masks every secure field on the page and counts them all in
+    /// <see cref="Observation.MaskedRegionCount"/>: the harness checks the count against the tree's secure nodes, so a tree read only to the
+    /// viewport proves nothing below it. Only an engine that declares <see cref="IEngine.FullPageScreenshots"/> receives it.
+    /// </summary>
+    public bool FullPage { get; init; }
 }

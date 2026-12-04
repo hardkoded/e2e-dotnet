@@ -174,11 +174,11 @@ public sealed class SoftScreenExpect
 
     public Task ToHaveScreenshotAsync(
         string? name = null,
-        ScreenshotOptions? options = null,
+        ScreenScreenshotOptions? options = null,
         [CallerFilePath] string? callerFile = null
     ) => _failures.KeepAsync(_expect.ToHaveScreenshotAsync(name, options, callerFile));
 
-    public Task ToHaveScreenshotAsync(ScreenshotOptions options, [CallerFilePath] string? callerFile = null) =>
+    public Task ToHaveScreenshotAsync(ScreenScreenshotOptions options, [CallerFilePath] string? callerFile = null) =>
         _failures.KeepAsync(_expect.ToHaveScreenshotAsync(options, callerFile));
 }
 

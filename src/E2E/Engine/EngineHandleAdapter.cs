@@ -54,6 +54,7 @@ public static class EngineHandleAdapter
             SpiVersion = EngineManifest.SpiVersion,
             Platform = engine.Platform,
             FileApps = engine.FileApps ? true : null,
+            FullPageScreenshots = engine.FullPageScreenshots ? true : null,
             LaunchArgumentValues = engine.LaunchArgumentValues ? true : null,
             GrantsAllPermissions = engine.GrantsAllPermissions ? true : null,
             Secrets = engine.Secrets.Count == 0 ? null : engine.Secrets,
@@ -117,10 +118,17 @@ public static class EngineHandleAdapter
             Artifacts = capabilities.HasFlag(EngineCapabilities.Screenshot)
                 ? new EngineArtifactsSpec
                 {
-                    Screenshot = (label, op) =>
-                        holder
-                            .Require()
-                            .ScreenshotArtifactAsync(label, op.Timeout ?? E2E.Internal.Time.Unbounded, op, op.Signal),
+                    Screenshot = (label, op, options) =>
+                        options is null
+                            ? holder
+                                .Require()
+                                .ScreenshotArtifactAsync(
+                                    label,
+                                    op.Timeout ?? E2E.Internal.Time.Unbounded,
+                                    op,
+                                    op.Signal
+                                )
+                            : holder.Require().ScreenshotArtifactAsync(label, options, op, op.Signal),
                     StartVideo = capabilities.HasFlag(EngineCapabilities.Video)
                         ? op => holder.Require().StartVideoAsync(op, op.Signal)
                         : null,
@@ -132,6 +140,15 @@ public static class EngineHandleAdapter
         };
         return EngineManifest.DefineEngine(spec);
     }
+
+    /// <summary>The image's size: the viewport at the image's scale, or what the image says on a capture of the whole page, which is as tall as the page.</summary>
+    private static (int Width, int Height) SizeOf(EngineScreenshot pixels, Observation observation) =>
+        pixels.Scroll is not null && E2E.Pixels.ReadPngSize(pixels.Png) is { } size
+            ? (size.Width, size.Height)
+            : (
+                (int)Math.Round((observation.Viewport?.Width ?? 0) * pixels.Scale),
+                (int)Math.Round((observation.Viewport?.Height ?? 0) * pixels.Scale)
+            );
 
     /// <summary>Maps an observation to the snapshot an engine hands the session: the roots under one root node, every ref minted from the engine's.</summary>
     internal static EngineSnapshot ToSnapshot(Observation observation, Func<SemanticNode, string> keep)
@@ -161,9 +178,10 @@ public static class EngineHandleAdapter
                 ? new ObservationPixels(
                     pixels.Png,
                     "image/png",
-                    (int)Math.Round((observation.Viewport?.Width ?? 0) * pixels.Scale),
-                    (int)Math.Round((observation.Viewport?.Height ?? 0) * pixels.Scale),
-                    pixels.Scale
+                    SizeOf(pixels, observation).Width,
+                    SizeOf(pixels, observation).Height,
+                    pixels.Scale,
+                    pixels.Scroll
                 )
                 : null,
         };

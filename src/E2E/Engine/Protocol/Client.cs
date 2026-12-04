@@ -190,6 +190,7 @@ public static partial class ProtocolClient
                 GrantsAllPermissions = manifest.GrantsAllPermissions,
                 LaunchArgumentValues = manifest.LaunchArgumentValues,
                 FileApps = manifest.FileApps,
+                FullPageScreenshots = manifest.FullPageScreenshots,
                 Isolation = manifest.Isolation,
                 Secrets = options.Secrets,
                 Fixtures = options.Fixtures,
@@ -445,13 +446,35 @@ public static partial class ProtocolClient
         }
 
         /// <summary>Sends <c>artifacts/screenshot</c>; the attempt that asked is read before the server answers, so a late answer cannot land in the next one.</summary>
-        private async Task<string> ScreenshotAsync(string? label, OperationContext operation)
+        private async Task<string> ScreenshotAsync(
+            string? label,
+            OperationContext operation,
+            EngineScreenshotOptions? options
+        )
         {
             var link = await WorkerLinkAsync().ConfigureAwait(false);
             var parameters = new JsonObject { ["operation"] = EncodeOperation(link, operation) };
             if (label is not null)
             {
                 parameters["label"] = label;
+            }
+
+            if (options is not null)
+            {
+                // Upstream's `{ fullPage: true, clip? }`: a capture of the whole page is always the one with options.
+                var wire = new JsonObject { ["fullPage"] = true };
+                if (options.Clip is { } clip)
+                {
+                    wire["clip"] = new JsonObject
+                    {
+                        ["x"] = clip.X,
+                        ["y"] = clip.Y,
+                        ["width"] = clip.Width,
+                        ["height"] = clip.Height,
+                    };
+                }
+
+                parameters["options"] = wire;
             }
 
             EngineAttemptContext? attempt;

@@ -196,7 +196,7 @@ Every row works today. For an API that is not here, check [What e2e doesn't have
 | `Expect(locator).ToHaveClassAsync(cls)` | `Expect.That(Browser).ToHaveClassAsync(locator, cls)`; a DOM fact is asserted through `Browser`; `class=""` matches an empty list and a missing attribute does not |
 | `Expect(Page).ToHaveURLAsync()`, `ToHaveTitleAsync()` | `Expect.That(Browser).ToHaveURLAsync()`, `ToHaveTitleAsync()`; `ToHaveURLAsync` takes `ignoreCase` |
 | `Expect(locator, new() { Message })`, `Expect(Page, new() { Message }).ToHaveScreenshotAsync()` | `Expect.That(locator, "message")`, `Expect.That(Screen, "message")` for the page; the message opens the failure, see [Soft assertions and evidence](/features/assertions/) |
-| `Expect(Page).ToHaveScreenshotAsync()`, `Expect(locator).ToHaveScreenshotAsync()` | `Expect.That(Screen).ToHaveScreenshotAsync(name)`, `Expect.That(locator).ToHaveScreenshotAsync()`, web only, with `Threshold`, `MaxDiffPixels`, `MaxDiffPixelRatio`, `Mask`, `MaskColor`, and `Timeout`. Set `E2E_UPDATE_SNAPSHOTS=1` to rewrite |
+| `Expect(Page).ToHaveScreenshotAsync()`, `Expect(locator).ToHaveScreenshotAsync()` | `Expect.That(Screen).ToHaveScreenshotAsync(name)`, `Expect.That(locator).ToHaveScreenshotAsync()`, web only, with `Threshold`, `MaxDiffPixels`, `MaxDiffPixelRatio`, `Mask`, `MaskColor`, and `Timeout`; the screen form is a `ScreenScreenshotOptions` and also takes `FullPage` and `Clip`. Set `E2E_UPDATE_SNAPSHOTS=1` to rewrite |
 | `Assert.That(value, ...)`, `Assert.AreEqual` | the framework's asserts, unchanged |
 | `Expect(async () => { ... }).ToPassAsync()` | `Expect.That(async () => { ... }).ToPassAsync(new PassOptions { Timeout, Intervals })`. It retries a block until it stops throwing. The timeout defaults to `toPass.timeout` of the config, else only the test deadline applies. `Expect.Poll(read).ToBeAsync(...)` retries a read instead, with a 5 s `PollOptions.Timeout` |
 | `Expect.Soft` | `Expect.Soft(locator)` and `Expect.Soft(screen)`; kept failures fail the test at its end |
@@ -211,7 +211,7 @@ Every row works today. For an API that is not here, check [What e2e doesn't have
 | `Page.Url`, `Page.TitleAsync()` | `await Browser.UrlAsync()`, `await Browser.TitleAsync()` |
 | `Page.WaitForURLAsync()` | `Browser.WaitForURLAsync()`. A string is a URL glob, as in Playwright: `*`, `**`, `{a,b}`, and a literal `?`. A relative one resolves against `app.url`, and a string with no wildcard matches that URL exactly. `Expect.That(Browser).ToHaveURLAsync` compares a string exactly and reads no glob |
 | `Page.SetViewportSizeAsync()` | `Browser.SetViewportAsync()`, before or after the first navigation |
-| `Page.ScreenshotAsync()` | `App.ScreenshotAsync(label)`: the viewport, redacted, attached to the report; no `FullPage` |
+| `Page.ScreenshotAsync(new() { FullPage, Clip })` | `App.ScreenshotAsync(label, new AppScreenshotOptions { FullPage, Clip })`: redacted, attached to the report; `FullPage` on the web engine only |
 | a fresh `IBrowserContext` per test | every test starts in a fresh context; `App.RestartAsync()` recreates it, `App.ClearStateAsync()` also clears storage. No page opens before the first `App.OpenAsync` or `Browser.GotoAsync`, where Playwright starts on `about:blank` |
 
 ### Network and browser
@@ -320,7 +320,7 @@ Planned is on the roadmap. Not yet has no date. Not planned is left out on purpo
 | `SelectOptionAsync(new[] { "a", "b" })`, `ClickAsync(new() { ClickCount })`, `HoverAsync(new() { Position })` | `Browser.EvaluateAsync` for a multi-select; `Browser.Mouse` with `BoundingBoxAsync()` |
 | `Expect(async () => { ... }).ToPassAsync()` with custom intervals | `PassOptions.Intervals`, a list of `TimeSpan` pauses whose last entry repeats. `PollOptions.Intervals` does the same for `Expect.Poll` |
 | `ToBeEmptyAsync()`, `IsEditableAsync()`, `ToHaveAccessibleDescriptionAsync()`, `ToBeCheckedAsync(new() { Indeterminate })`, `UseInnerText` | `ToHaveValueAsync("")` on a form control, `ToHaveTextAsync("")` on other elements; `ToBeEditableAsync()` for `IsEditableAsync()`; a `GetByRole` query |
-| `Locator.ScreenshotAsync()`, `ToHaveScreenshotAsync(new() { FullPage, Clip, Animations, Caret, Scale, StylePath })` | The viewport or one locator in `ToHaveScreenshotAsync`; `App.ScreenshotAsync(label)` captures the viewport |
+| `Locator.ScreenshotAsync()`, `ToHaveScreenshotAsync(new() { Animations, Caret, Scale, StylePath })` | The viewport, a clip, the whole page, or one locator in `ToHaveScreenshotAsync`; `App.ScreenshotAsync(label)` captures the viewport, the whole page, or a clip. The port has no `Locator.ScreenshotAsync()` |
 | `Expect(locator, new() { Message })` | `Expect.That(locator, "message")`; the message opens the failure. `Timeout` on each call |
 | A custom matcher | An async helper that calls `Expect.That` |
 | `Playwright.Devices["iPhone 15"]`, `IsMobile`, `HasTouch`, `DeviceScaleFactor` | `WebEngineOptions.Viewport` and `UserAgent`; a mobile target for real touch |

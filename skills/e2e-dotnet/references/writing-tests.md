@@ -299,7 +299,7 @@ Reread every file as its reviewer and fix what you find.
 Members of `E2ETest` in every framework:
 
 - `App`: `OpenAsync(path)`, `BackAsync`, `RestartAsync`, `ClearStateAsync`,
-  `ScreenshotAsync(label)`, `StartRecordingAsync`/`StopRecordingAsync`, and
+  `ScreenshotAsync(label, new AppScreenshotOptions { FullPage, Clip })`, `StartRecordingAsync`/`StopRecordingAsync`, and
   `BaseUrl` (the target URL with the run's port and no trailing slash, so
   `$"{App.BaseUrl}/api/users"` joins with one slash; null when the target
   declares no `app.url`). A path resolves against the target URL. `OpenAsync`
@@ -312,7 +312,11 @@ Members of `E2ETest` in every framework:
   attempt-scoped `Browser` provider. `ScreenshotAsync(label)` returns the
   absolute path of a redacted screenshot artifact under `screenshots/`; it
   masks secure fields only, after a `Secret` fill too, so a secret the app
-  shows anywhere else is in the image. `StartRecordingAsync(new RecordingOptions { Name = "dialog" })`
+  shows anywhere else is in the image. `FullPage = true` captures the whole
+  scrollable page (web only; every secure field on the page is masked) and
+  `Clip = new ScreenshotClip(x, y, width, height)` one rectangle in CSS pixels
+  from the viewport's corner, or the page's with `FullPage`; `Expect.That(Screen).ToHaveScreenshotAsync`
+  takes the same two on a `ScreenScreenshotOptions`, a locator takes neither. `StartRecordingAsync(new RecordingOptions { Name = "dialog" })`
   records one span of the screen and `StopRecordingAsync()` returns its videos
   (`RecordedVideoFile.Path` or `RecordedVideoLink.Url`), one per page on the
   web when the page was replaced meanwhile. One recording at a time (a second

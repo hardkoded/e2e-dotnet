@@ -14,8 +14,9 @@ namespace E2E.Tests.ScreenshotAssertions;
 /// <c>screenshot-assertions.test.ts</c>. The port polls every 100 ms like upstream, so the timings of the two capture-timeout tests are
 /// upstream's. Not ported: "reports the mismatch
 /// it saw when a later capture comes back without pixels" (an engine returns a PNG or fails), "refuses a screen
-/// scoped to a frame" (the port has no <c>browser.frameLocator</c>), and the unknown-option case of the
-/// invalid-argument table (the type forbids it). The first test is renamed because the port has no step to attach images to.
+/// scoped to a frame" (the port has no <c>browser.frameLocator</c>), and the unknown-option and not-a-boolean <c>fullPage</c> cases of the
+/// invalid-argument table (the types forbid them). The locator clip of the refusal test goes through <c>ScreenshotAssertion</c> directly,
+/// since a locator's <c>ScreenshotOptions</c> has no <c>Clip</c> to pass. The first test is renamed because the port has no step to attach images to.
 /// </summary>
 public sealed class ToHaveScreenshotTests
 {
@@ -287,6 +288,135 @@ public sealed class ToHaveScreenshotTests
     }
 
     [Fact]
+    public async Task Cuts_the_screen_to_a_clip_the_masks_painted_where_they_fall_inside_it()
+    {
+        using var project = new ScreenProject(
+            new ScreenEngine { Current = () => ScreenEngine.Shot(ScreenEngine.White, ScreenEngine.Blue, 2) }
+        );
+        await project.RunAsync("clip", "clipped", screen => Expect
+                .That(screen)
+                .ToHaveScreenshotAsync(
+                    "top",
+                    new ScreenScreenshotOptions
+                    {
+                        Clip = new ScreenshotClip(90, 0, 300, 100),
+                        Mask = [screen.GetByTestId("clock")],
+                        MaskColor = "#00ff00",
+                    }
+                ));
+        var top = ReadPng(Path.Combine(project.Snapshots("clip"), "top" + Suffix + ".png"));
+        Assert.Equal((300, 100), (top.Width, top.Height));
+        Assert.Equal(ScreenEngine.Blue, PixelAt(top, (int)ScreenEngine.Button.X - 90, (int)ScreenEngine.Button.Y));
+        Assert.Equal((0, 255, 0), PixelAt(top, 310 - 90, 15));
+        Assert.Equal(ScreenEngine.White, PixelAt(top, 0, 0));
+    }
+
+    [Fact]
+    public async Task Compares_the_whole_page_on_an_engine_that_declares_fullPageScreenshots_with_masks_moved_by_how_far_the_page_is_scrolled()
+    {
+        var engine = new ScreenEngine
+        {
+            FullPage = true,
+            Current = () => ScreenEngine.Page(ScreenEngine.Height * 3, 600),
+        };
+        using var project = new ScreenProject(engine);
+        static Task Capture(Screen screen) =>
+            Expect
+                .That(screen)
+                .ToHaveScreenshotAsync(
+                    "page",
+                    new ScreenScreenshotOptions
+                    {
+                        FullPage = true,
+                        Mask = [screen.GetByTestId("clock")],
+                        MaskColor = "#00ff00",
+                    }
+                );
+        await project.RunAsync("page", "page", async screen =>
+        {
+            await Capture(screen);
+        });
+        Assert.NotEmpty(engine.Asked);
+        Assert.All(engine.Asked, options => Assert.True(options.FullPage && options.Pixels));
+        var directory = project.Snapshots("page");
+        var page = ReadPng(Path.Combine(directory, "page" + Suffix + ".png"));
+        Assert.Equal((ScreenEngine.Width, ScreenEngine.Height * 3), (page.Width, page.Height));
+        Assert.Equal((0, 255, 0), PixelAt(page, 310, 600 + 15));
+        Assert.Equal(ScreenEngine.White, PixelAt(page, 310, 15));
+
+        // The first run stops at the first missing screenshot; the next writes the clip, kept to the part on the page.
+        await project.RunAsync("page", "page footer", screen =>
+            Expect
+                .That(screen)
+                .ToHaveScreenshotAsync(
+                    "footer",
+                    new ScreenScreenshotOptions
+                    {
+                        FullPage = true,
+                        Clip = new ScreenshotClip(0, (ScreenEngine.Height * 3) - 100, 200, 500),
+                    }
+                )
+        );
+        var footer = ReadPng(Path.Combine(directory, "footer" + Suffix + ".png"));
+        Assert.Equal((200, 100), (footer.Width, footer.Height));
+    }
+
+    [Fact]
+    public async Task Refuses_fullPage_on_an_engine_that_does_not_declare_fullPageScreenshots_and_a_clip_on_a_locator_before_it_reads_the_screen_and_a_clip_outside_the_viewport_at_once()
+    {
+        var engine = new ScreenEngine();
+        using var project = new ScreenProject(engine);
+        var noFullPage = await project.RunAsync("refused", "no full page", screen =>
+            Expect.That(screen).ToHaveScreenshotAsync("page", new ScreenScreenshotOptions { FullPage = true })
+        );
+        Assert.Equal("UNSUPPORTED_CAPABILITY", noFullPage?.Code);
+        Assert.Contains("does not declare fullPageScreenshots", noFullPage!.Message, StringComparison.Ordinal);
+
+        // The Screen's own options carry the region; a locator's ScreenshotOptions have no place for one, so a locator's call reaches the same refusal through the screen options it converts to.
+        var locatorClip = await project.RunAsync("refused", "locator clip", screen =>
+            ScreenshotAssertion.ExpectScreenshotAsync(
+                screen,
+                screen.GetByRole("button"),
+                negated: false,
+                message: null,
+                name: "button",
+                options: new ScreenScreenshotOptions { Clip = new ScreenshotClip(0, 0, 10, 10) },
+                callerFile: null,
+                cancellationToken: default
+            )
+        );
+        Assert.Equal("INVALID_ARGUMENT", locatorClip?.Code);
+        Assert.Contains(
+            "on a locator compares the match's box and takes no clip",
+            locatorClip!.Message,
+            StringComparison.Ordinal
+        );
+
+        // The viewport does not grow while the call waits, so a clip outside it fails at once, not at the timeout.
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var below = await project.RunAsync("refused", "clip below the viewport", screen =>
+            Expect
+                .That(screen)
+                .ToHaveScreenshotAsync(
+                    "below",
+                    new ScreenScreenshotOptions
+                    {
+                        Clip = new ScreenshotClip(0, ScreenEngine.Height + 10, 10, 10),
+                        Timeout = TimeSpan.FromSeconds(20),
+                    }
+                )
+        );
+        Assert.Equal("INVALID_ARGUMENT", below?.Code);
+        Assert.Contains(
+            $"is outside the {ScreenEngine.Width}x{ScreenEngine.Height} viewport",
+            below!.Message,
+            StringComparison.Ordinal
+        );
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10));
+        Assert.Single(engine.Asked);
+    }
+
+    [Fact]
     public async Task Fails_on_a_screen_of_another_size_on_a_not_that_still_matches_and_with_one_screenshot_before_the_timeout_honors_threshold()
     {
         var engine = new ScreenEngine();
@@ -468,7 +598,19 @@ public sealed class ToHaveScreenshotTests
             "at most 150 bytes"
         );
 
-    private static async Task RefusesBeforeItReadsTheScreen(string name, ScreenshotOptions options, string message)
+    [Fact]
+    public Task Refuses_an_empty_clip_before_it_reads_the_screen() =>
+        RefusesBeforeItReadsTheScreen(
+            "home",
+            new ScreenScreenshotOptions { Clip = new ScreenshotClip(0, 0, 0, 10) },
+            "clip must be { x, y, width, height }"
+        );
+
+    private static async Task RefusesBeforeItReadsTheScreen(
+        string name,
+        ScreenScreenshotOptions options,
+        string message
+    )
     {
         var engine = new ScreenEngine();
         using var project = new ScreenProject(engine);

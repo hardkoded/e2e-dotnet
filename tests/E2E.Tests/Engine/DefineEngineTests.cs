@@ -186,6 +186,28 @@ public sealed class DefineEngineTests
         Assert.Contains("tapModifiers without perform", error.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>Partial: upstream also refuses a non-boolean <c>fullPageScreenshots</c>, which a C# <c>bool?</c> cannot hold; the other rules are checked.</summary>
+    [Fact]
+    public void Partial_Carries_fullPageScreenshots_onto_the_handle_only_with_artifacts()
+    {
+        var artifacts = new EngineArtifactsSpec { Screenshot = (_, _, _) => Task.FromResult("screenshots/page.png") };
+        Assert.True(
+            EngineManifest
+                .DefineEngine(Toy() with { Artifacts = artifacts, FullPageScreenshots = true })
+                .FullPageScreenshots
+        );
+        Assert.Null(
+            EngineManifest
+                .DefineEngine(Toy() with { Artifacts = artifacts, FullPageScreenshots = false })
+                .FullPageScreenshots
+        );
+
+        var error = Assert.Throws<ConfigurationException>(() =>
+            EngineManifest.DefineEngine(Toy() with { FullPageScreenshots = true })
+        );
+        Assert.Contains("fullPageScreenshots without artifacts", error.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Keeps_the_SPI_v1_list_stable_and_accepts_an_explicitly_declared_upload_action()
     {
@@ -379,7 +401,7 @@ public sealed class DefineEngineTests
                 {
                     Artifacts = new EngineArtifactsSpec
                     {
-                        Screenshot = (_, _) => Task.FromResult("x"),
+                        Screenshot = (_, _, _) => Task.FromResult("x"),
                         StartVideo = _ => Task.CompletedTask,
                     },
                 }

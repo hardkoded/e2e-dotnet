@@ -144,13 +144,13 @@ On a device with no `app.bundleId`, throws `UNSUPPORTED_CAPABILITY` until the ta
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_App_ScreenshotAsync_"></a>
-<a id="E2E_App_ScreenshotAsync_System_String_System_Threading_CancellationToken_"></a>
+<a id="E2E_App_ScreenshotAsync_E2E_AppScreenshotOptions_System_Threading_CancellationToken_"></a>
 
-### ScreenshotAsync(string?, CancellationToken)
+### ScreenshotAsync(AppScreenshotOptions, CancellationToken)
 
 
 ```csharp
-public Task<string> ScreenshotAsync(string? label = null, CancellationToken cancellationToken = default)
+public Task<string> ScreenshotAsync(AppScreenshotOptions options, CancellationToken cancellationToken = default)
 ```
 
 
@@ -159,6 +159,53 @@ Captures a redacted evidence screenshot: secure fields are masked at the source.
 A screenshot taken while the page navigates captures the document showing.
 Throws `UNSUPPORTED_CAPABILITY` on an engine that keeps no screenshots, and `POLICY_DENIED` on iOS and Android when a
 secure field on screen has no bounds to mask.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `options` | [AppScreenshotOptions](/api/E2E/AppScreenshotOptions/) | The part of the screen to keep: the whole page with [FullPage](/api/E2E/AppScreenshotOptions/#E2E_AppScreenshotOptions_FullPage), or the rectangle [Clip](/api/E2E/AppScreenshotOptions/#E2E_AppScreenshotOptions_Clip) names. |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) | Cancels the capture. |
+
+**Returns:** [Task&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_App_ScreenshotAsync_System_String_E2E_AppScreenshotOptions_System_Threading_CancellationToken_"></a>
+
+### ScreenshotAsync(string?, AppScreenshotOptions?, CancellationToken)
+
+
+```csharp
+public Task<string> ScreenshotAsync(string? label = null, AppScreenshotOptions? options = null, CancellationToken cancellationToken = default)
+```
+
+
+Captures a redacted evidence screenshot: secure fields are masked at the source. The file is an attempt artifact under
+`screenshots/`, and the returned path is absolute (upstream's `app.screenshot`, `createApp` in `run/fixtures.ts`).
+A screenshot taken while the page navigates captures the document showing.
+Throws `UNSUPPORTED_CAPABILITY` on an engine that keeps no screenshots, and `POLICY_DENIED` on iOS and Android when a
+secure field on screen has no bounds to mask.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `label` | [string](https://learn.microsoft.com/dotnet/api/system.string) | Names the step and joins the file name. |
+| `options` | [AppScreenshotOptions](/api/E2E/AppScreenshotOptions/) | The part of the screen to keep: the whole page with [FullPage](/api/E2E/AppScreenshotOptions/#E2E_AppScreenshotOptions_FullPage), or the rectangle [Clip](/api/E2E/AppScreenshotOptions/#E2E_AppScreenshotOptions_Clip) names. |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) | Cancels the capture. |
+
+**Returns:** [Task&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_App_ScreenshotAsync_System_String_System_Threading_CancellationToken_"></a>
+
+### ScreenshotAsync(string?, CancellationToken)
+
+
+```csharp
+public Task<string> ScreenshotAsync(string? label, CancellationToken cancellationToken)
+```
+
+
+Captures a redacted evidence screenshot as `ScreenshotAsync` does, of the viewport.
 
 **Parameters**
 

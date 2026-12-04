@@ -152,6 +152,24 @@ Fixture factories, by name. A name is lower-camel and not one a universal fixtur
 
 **Value:** [IReadOnlyDictionary&lt;string, Delegate&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 
+<a id="E2E_Engine_EngineSpec_FullPageScreenshots_"></a>
+<a id="E2E_Engine_EngineSpec_FullPageScreenshots"></a>
+
+### FullPageScreenshots
+
+
+```csharp
+public bool? FullPageScreenshots { get; init; }
+```
+
+
+The engine captures the whole scrollable page: [Screenshot](/api/E2E.Engine/EngineArtifactsSpec/#E2E_Engine_EngineArtifactsSpec_Screenshot) honors [EngineScreenshotOptions](/api/E2E.Engine/EngineScreenshotOptions/) and
+`Observe` honors [FullPage](/api/E2E.Engine/ObserveOptions/#E2E_Engine_ObserveOptions_FullPage) beside [Pixels](/api/E2E.Engine/ObserveOptions/#E2E_Engine_ObserveOptions_Pixels). Requires `Artifacts`. A full-page
+capture masks every secure field on the page, not only those in the viewport. Without it the harness fails a full-page capture with
+`UNSUPPORTED_CAPABILITY` before it reaches the engine.
+
+**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_Engine_EngineSpec_GrantsAllPermissions_"></a>
 <a id="E2E_Engine_EngineSpec_GrantsAllPermissions"></a>
 

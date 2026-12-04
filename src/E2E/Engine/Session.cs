@@ -298,8 +298,27 @@ public static class EngineSessions
             }
         }
 
+        /// <summary>A full-page capture reaches only an engine that declared it, so one that predates the option never returns the viewport in its place. Upstream's <c>requireFullPage</c>.</summary>
+        private void RequireFullPage()
+        {
+            if (_engine?.FullPageScreenshots == true)
+            {
+                return;
+            }
+
+            throw new ConfigurationException(
+                "UNSUPPORTED_CAPABILITY",
+                $"target \"{_targetName}\" cannot capture the whole page: engine {_engine?.Name ?? "none"} does not declare fullPageScreenshots; capture the viewport, or a clip of it"
+            );
+        }
+
         public async Task<SessionObservation> ObserveAsync(OperationContext operation, ObserveOptions? options = null)
         {
+            if (options?.FullPage == true)
+            {
+                RequireFullPage();
+            }
+
             var observe = _engine?.Observe ?? throw Unsupported("observation");
             var snapshot = await Call("observation", () => observe(operation, options)).ConfigureAwait(false);
             var minted = $"b{_revision + 1}";
@@ -645,11 +664,24 @@ public static class EngineSessions
 
         private sealed class SessionArtifacts(EngineSession session) : ISessionArtifacts
         {
-            public Task<string> ScreenshotAsync(string? label, OperationContext operation) =>
-                session.Call<string>(
+            public Task<string> ScreenshotAsync(
+                string? label,
+                OperationContext operation,
+                EngineScreenshotOptions? options = null
+            )
+            {
+                if (options is not null)
+                {
+                    session.RequireFullPage();
+                }
+
+                return session.Call<string>(
                     "screenshots",
-                    session._engine?.Artifacts?.Screenshot is { } screenshot ? () => screenshot(label, operation) : null
+                    session._engine?.Artifacts?.Screenshot is { } screenshot
+                        ? () => screenshot(label, operation, options)
+                        : null
                 );
+            }
 
             public Func<OperationContext, Task>? StartVideo =>
                 session._engine?.Artifacts?.StartVideo is { } start

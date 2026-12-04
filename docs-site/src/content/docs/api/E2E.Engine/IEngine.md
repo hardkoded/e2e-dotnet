@@ -93,6 +93,26 @@ file `app.url` at config load. Upstream's `Engine.fileApps`.
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
+<a id="E2E_Engine_IEngine_FullPageScreenshots_"></a>
+<a id="E2E_Engine_IEngine_FullPageScreenshots"></a>
+
+### FullPageScreenshots
+
+
+```csharp
+bool FullPageScreenshots { get; }
+```
+
+
+The engine captures the whole scrollable page: `ScreenshotArtifactAsync`
+honors [EngineScreenshotOptions](/api/E2E.Engine/EngineScreenshotOptions/), and `ObserveAsync` honors
+[FullPage](/api/E2E.Engine/ObserveOptions/#E2E_Engine_ObserveOptions_FullPage) beside [Pixels](/api/E2E.Engine/ObserveOptions/#E2E_Engine_ObserveOptions_Pixels), for `App.ScreenshotAsync(new AppScreenshotOptions { FullPage = true })` and
+`ToHaveScreenshotAsync(new ScreenScreenshotOptions { FullPage = true })`. Requires [Screenshot](/api/E2E.Engine/EngineCapabilities/#E2E_Engine_EngineCapabilities_Screenshot). A full-page
+capture masks every secure field on the page, not only those in the viewport. Without it the harness fails a full-page capture with
+`UNSUPPORTED_CAPABILITY` before it reaches the engine. Upstream's `Engine.fullPageScreenshots`.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_Engine_IEngine_GrantsAllPermissions_"></a>
 <a id="E2E_Engine_IEngine_GrantsAllPermissions"></a>
 

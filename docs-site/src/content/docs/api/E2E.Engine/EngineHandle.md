@@ -151,6 +151,21 @@ public IReadOnlyDictionary<string, Delegate>? Fixtures { get; }
 
 **Value:** [IReadOnlyDictionary&lt;string, Delegate&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 
+<a id="E2E_Engine_EngineHandle_FullPageScreenshots_"></a>
+<a id="E2E_Engine_EngineHandle_FullPageScreenshots"></a>
+
+### FullPageScreenshots
+
+
+```csharp
+public bool? FullPageScreenshots { get; }
+```
+
+
+Whether the engine captures the whole page; null when the spec does not declare it.
+
+**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_Engine_EngineHandle_GrantsAllPermissions_"></a>
 <a id="E2E_Engine_EngineHandle_GrantsAllPermissions"></a>
 

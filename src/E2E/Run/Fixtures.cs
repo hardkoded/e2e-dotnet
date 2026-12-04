@@ -216,22 +216,33 @@ public class App
     /// secure field on screen has no bounds to mask.
     /// </summary>
     /// <param name="label">Names the step and joins the file name.</param>
+    /// <param name="options">The part of the screen to keep: the whole page with <see cref="AppScreenshotOptions.FullPage"/>, or the rectangle <see cref="AppScreenshotOptions.Clip"/> names.</param>
     /// <param name="cancellationToken">Cancels the capture.</param>
-    public async Task<string> ScreenshotAsync(string? label = null, CancellationToken cancellationToken = default)
+    public async Task<string> ScreenshotAsync(
+        string? label = null,
+        AppScreenshotOptions? options = null,
+        CancellationToken cancellationToken = default
+    )
     {
+        var call = AppScreenshots.ParseAppScreenshotCall(label, options);
         var path = "";
         var artifactsDir = ArtifactsDir
             ?? throw new EngineException(
                 EngineErrorCodes.InvalidState,
                 "screenshot outside an attempt: the app has no artifact directory"
             );
-        await RunStepAsync("app.screenshot", label ?? "", async () =>
+        await RunStepAsync("app.screenshot", AppScreenshots.DescribeAppScreenshot(call), async () =>
             {
                 // .NET-only hardening: the label joins the file name and the artifact path, so a secret spelled into it stops here.
-                var relative = await _session
-                    .ScreenshotArtifactAsync(
-                        label is null ? null : Redact(label),
-                        Operation("app.screenshot", OperationContext.Test),
+                var relative = await AppScreenshots
+                    .CaptureAppScreenshotAsync(
+                        _session,
+                        artifactsDir,
+                        call with
+                        {
+                            Label = label is null ? null : Redact(label),
+                        },
+                        () => Operation("app.screenshot", OperationContext.Test),
                         Token(cancellationToken)
                     )
                     .ConfigureAwait(false);
@@ -241,6 +252,18 @@ public class App
             .ConfigureAwait(false);
         return path;
     }
+
+    /// <inheritdoc cref="ScreenshotAsync(string?, AppScreenshotOptions?, CancellationToken)"/>
+    public Task<string> ScreenshotAsync(AppScreenshotOptions options, CancellationToken cancellationToken = default) =>
+        ScreenshotAsync(null, options, cancellationToken);
+
+    /// <summary>
+    /// Captures a redacted evidence screenshot as <see cref="ScreenshotAsync(string?, AppScreenshotOptions?, CancellationToken)"/> does, of the viewport.
+    /// </summary>
+    /// <param name="label">Names the step and joins the file name.</param>
+    /// <param name="cancellationToken">Cancels the capture.</param>
+    public Task<string> ScreenshotAsync(string? label, CancellationToken cancellationToken) =>
+        ScreenshotAsync(label, null, cancellationToken);
 
     /// <summary>
     /// Starts recording the screen, until <see cref="StopRecordingAsync"/>. One recording at a time, and none while the test's

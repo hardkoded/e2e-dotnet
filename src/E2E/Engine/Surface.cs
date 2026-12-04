@@ -129,8 +129,11 @@ public interface ISessionApp
 /// <summary>Upstream's <c>SessionArtifacts</c>: the screenshot, and video started and stopped together when the engine declares them.</summary>
 public interface ISessionArtifacts
 {
-    /// <summary>Captures a redacted screenshot and returns an artifact-relative path.</summary>
-    Task<string> ScreenshotAsync(string? label, OperationContext operation);
+    /// <summary>
+    /// Captures a redacted screenshot and returns an artifact-relative path; <paramref name="options"/> fails with <c>UNSUPPORTED_CAPABILITY</c>
+    /// on an engine that does not declare <see cref="EngineSpec.FullPageScreenshots"/>.
+    /// </summary>
+    Task<string> ScreenshotAsync(string? label, OperationContext operation, EngineScreenshotOptions? options = null);
 
     /// <summary>Starts video recording; null without the video hooks.</summary>
     Func<OperationContext, Task>? StartVideo { get; }

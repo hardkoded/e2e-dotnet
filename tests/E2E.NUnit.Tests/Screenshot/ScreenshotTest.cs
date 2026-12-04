@@ -81,6 +81,19 @@ public abstract class ScreenshotTest : PlaywrightTest
         File.Copy(await App.ScreenshotAsync(name), file, overwrite: true);
     }
 
+    /// <summary>Keeps the part of the screen <paramref name="options"/> names, as <c>app.screenshot</c> takes it, as the stored screenshot <paramref name="name"/> until the test ends.</summary>
+    protected async Task StoreReferenceAsync(
+        string name,
+        AppScreenshotOptions options,
+        [CallerFilePath] string callerFile = ""
+    )
+    {
+        var file = StoredPath(name, callerFile);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        _stored.Add(file);
+        File.Copy(await App.ScreenshotAsync(options), file, overwrite: true);
+    }
+
     /// <summary>Appends an iframe with <paramref name="id"/> loading <paramref name="url"/>, Playwright's <c>attachFrame</c>, once it has loaded.</summary>
     protected Task AttachFrameAsync(string id, string url) =>
         Browser.EvaluateAsync<object>(

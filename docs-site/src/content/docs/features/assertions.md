@@ -99,4 +99,22 @@ A matcher that cannot evaluate its value fails as `ASSERTION_FAILED`, like a mis
 
 ## Evidence screenshots
 
-`App.ScreenshotAsync(label)` saves a redacted screenshot under the attempt's `screenshots/` directory and returns the absolute path of the file it wrote (`<number>-<label>.png`); the report records the path relative to the artifact root. It masks secure fields only, after a `Secret` fill too, so a secret the app shows anywhere else is in the image. The screenshots a model sees (`Vision = On`, `Only`, the agent's own looks, `e2e mcp`, and `e2e explore` findings) work the same way: a generic secret filled into a plain input, or a value the app shows outside a secure field, reaches your model provider, so use test credentials. It fails with `UNSUPPORTED_CAPABILITY` only on an engine that keeps no screenshot artifact, and with `POLICY_DENIED` on iOS and Android when a secure field on screen has no bounds to mask. The web, mobile, and Windows engines keep screenshot artifacts. A secret spelled into the label is redacted before it names the file.
+`App.ScreenshotAsync(label)` saves a redacted screenshot under the attempt's `screenshots/` directory and returns the absolute path of the file it wrote (`<number>-<label>.png`); the report records the path relative to the artifact root. It captures the viewport, or with `new AppScreenshotOptions { FullPage = true, Clip = new ScreenshotClip(x, y, width, height) }` the whole page, a part of the viewport, or a part of the page (see [Whole page and clip](#whole-page-and-clip)). It masks secure fields only, after a `Secret` fill too, so a secret the app shows anywhere else is in the image. The screenshots a model sees (`Vision = On`, `Only`, the agent's own looks, `e2e mcp`, and `e2e explore` findings) work the same way: a generic secret filled into a plain input, or a value the app shows outside a secure field, reaches your model provider, so use test credentials. It fails with `UNSUPPORTED_CAPABILITY` only on an engine that keeps no screenshot artifact, and with `POLICY_DENIED` on iOS and Android when a secure field on screen has no bounds to mask. The web, mobile, and Windows engines keep screenshot artifacts. A secret spelled into the label is redacted before it names the file.
+
+
+### Whole page and clip
+
+```csharp
+var page = await App.ScreenshotAsync("receipt", new AppScreenshotOptions { FullPage = true });
+var header = await App.ScreenshotAsync(new AppScreenshotOptions { Clip = new ScreenshotClip(0, 0, 1280, 80) });
+```
+
+| Option | Type | Default |
+| --- | --- | --- |
+| `FullPage` | `bool?` | `false` |
+| `Clip` | `ScreenshotClip(X, Y, Width, Height)` | none |
+
+- `FullPage` captures the whole scrollable page. It needs an engine that declares `FullPageScreenshots` (`IEngine.FullPageScreenshots`): the web engine does, the mobile, Windows, and macOS desktop engines don't. On another engine it fails with `UNSUPPORTED_CAPABILITY` before the engine is asked. Every secure field on the page is masked, not only those in the viewport.
+- `Clip` keeps one rectangle in CSS pixels, measured from the viewport's top-left corner, or from the page's with `FullPage`. The part outside the screenshot is left out. A clip of the viewport needs no flag: the harness cuts it from the engine's screenshot at the screenshot's own density, on any engine that reports its viewport and writes PNG screenshots.
+- A `Clip` that is not finite or has a width or height of 0 or less, one with nothing inside the viewport (or the page, with `FullPage`), and one that covers less than one pixel of the screenshot are `INVALID_ARGUMENT`.
+- The step is labeled with the label, then `full page` and the clip when it has them.

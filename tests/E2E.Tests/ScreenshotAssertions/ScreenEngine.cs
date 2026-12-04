@@ -35,6 +35,11 @@ internal sealed class ScreenEngine : IEngine
 
     public bool WithSecureField { get; init; }
 
+    /// <summary>Declares <see cref="IEngine.FullPageScreenshots"/>.</summary>
+    public bool FullPage { get; init; }
+
+    bool IEngine.FullPageScreenshots => FullPage;
+
     /// <summary>How many regions the engine reports it masked; null reports as many as the screen has secure fields.</summary>
     public int? MaskedRegions { get; set; }
 
@@ -86,6 +91,19 @@ internal sealed class ScreenEngine : IEngine
         }
 
         return new EngineScreenshot(ImageOps.EncodePng(new RgbaImage(width, height, data)), scale, 0);
+    }
+
+    /// <summary>A white page <paramref name="height"/> CSS pixels tall and as wide as the viewport, at one image pixel per CSS pixel, scrolled down by <paramref name="scrollY"/>.</summary>
+    public static EngineScreenshot Page(int height, int scrollY)
+    {
+        var data = new byte[Width * height * 4];
+        Array.Fill(data, (byte)255);
+        return new EngineScreenshot(
+            ImageOps.EncodePng(new RgbaImage(Width, height, data)),
+            1,
+            0,
+            new Point(0, scrollY)
+        );
     }
 
     private sealed class Session(ScreenEngine engine) : IEngineSession

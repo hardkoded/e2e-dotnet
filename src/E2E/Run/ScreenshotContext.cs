@@ -43,8 +43,8 @@ internal sealed class ScreenshotContext
     /// <summary>Directory of the stored screenshots of the test file a call was made from.</summary>
     public Func<string?, string?> DirectoryOf { get; init; } = static file => file is null ? null : file + "-snapshots";
 
-    /// <summary>One look at the screen with its pixels, taken in a state fit for comparing (upstream's <c>observe(operation, { pixels: true, comparable: true })</c>), within the budget it is given.</summary>
-    public required Func<TimeSpan, CancellationToken, Task<Observation>> Observe { get; init; }
+    /// <summary>One look at the screen with its pixels, taken in a state fit for comparing (upstream's <c>observe(operation, { pixels: true, comparable: true, fullPage? })</c>, the options it is given), within the budget it is given.</summary>
+    public required Func<ObserveOptions, TimeSpan, CancellationToken, Task<Observation>> Observe { get; init; }
 
     public bool HasWritten(string file) => WrittenFiles.ContainsKey(file);
 

@@ -144,7 +144,7 @@ public static class Expect
         return new BrowserExpect(browser, negated: false);
     }
 
-    /// <summary>Compares the whole screen against a stored screenshot with <see cref="ScreenExpect.ToHaveScreenshotAsync(string?, ScreenshotOptions?, string?)"/>.</summary>
+    /// <summary>Compares the whole screen against a stored screenshot with <see cref="ScreenExpect.ToHaveScreenshotAsync(string?, ScreenScreenshotOptions?, string?)"/>.</summary>
     public static ScreenExpect That(Screen screen, string? message = null)
     {
         ArgumentNullException.ThrowIfNull(screen);
@@ -222,7 +222,7 @@ public sealed class LocatorExpect
     public LocatorExpect Not => new(_locator, !_negated, _message);
 
     /// <summary>
-    /// Waits for the one match to look like its stored screenshot, the box of the node cut from the screen. See <see cref="ScreenExpect.ToHaveScreenshotAsync(string?, ScreenshotOptions?, string?)"/>.
+    /// Waits for the one match to look like its stored screenshot, the box of the node cut from the screen. See <see cref="ScreenExpect.ToHaveScreenshotAsync(string?, ScreenScreenshotOptions?, string?)"/>.
     /// </summary>
     public Task ToHaveScreenshotAsync(
         string? name = null,
@@ -1176,7 +1176,7 @@ public sealed class LocatorExpect
     }
 }
 
-/// <summary>Matchers on the whole screen: <see cref="ToHaveScreenshotAsync(string?, ScreenshotOptions?, string?)"/>.</summary>
+/// <summary>Matchers on the whole screen: <see cref="ToHaveScreenshotAsync(string?, ScreenScreenshotOptions?, string?)"/>.</summary>
 public sealed class ScreenExpect
 {
     private readonly Screen _screen;
@@ -1200,7 +1200,7 @@ public sealed class ScreenExpect
     /// </summary>
     public Task ToHaveScreenshotAsync(
         string? name = null,
-        ScreenshotOptions? options = null,
+        ScreenScreenshotOptions? options = null,
         [CallerFilePath] string? callerFile = null
     ) =>
         _screen.IsScoped
@@ -1222,7 +1222,7 @@ public sealed class ScreenExpect
                 default
             );
 
-    /// <inheritdoc cref="ToHaveScreenshotAsync(string?, ScreenshotOptions?, string?)"/>
-    public Task ToHaveScreenshotAsync(ScreenshotOptions options, [CallerFilePath] string? callerFile = null) =>
+    /// <inheritdoc cref="ToHaveScreenshotAsync(string?, ScreenScreenshotOptions?, string?)"/>
+    public Task ToHaveScreenshotAsync(ScreenScreenshotOptions options, [CallerFilePath] string? callerFile = null) =>
         ToHaveScreenshotAsync(null, options, callerFile);
 }

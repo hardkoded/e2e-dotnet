@@ -58,7 +58,14 @@ public sealed record WireOperation(WireSignal Signal, double TimeoutMs, string R
 public sealed record WireCleanup(WireSignal Signal, double TimeoutMs);
 
 /// <summary>Observation pixels on the wire: <c>Data</c> is base64. Upstream's <c>WirePixels</c>.</summary>
-public sealed record WirePixels(string Data, string MediaType, int Width, int Height, double Scale);
+public sealed record WirePixels(
+    string Data,
+    string MediaType,
+    int Width,
+    int Height,
+    double Scale,
+    Point? Scroll = null
+);
 
 /// <summary>An engine snapshot on the wire: the snapshot with its pixels as base64. Upstream's <c>WireSnapshot</c>.</summary>
 public sealed record WireSnapshot(SemanticNode Root, ViewportSize Viewport)
@@ -141,7 +148,11 @@ public static class Protocol
             ["keyboard/dismiss"] = Operation("keyboard.dismiss", ["operation"]),
             ["state/capture"] = Operation("state.capture", ["operation"]),
             ["state/restore"] = Operation("state.restore", ["state", "operation"]),
-            ["artifacts/screenshot"] = Operation("artifacts.screenshot", ["label", "operation"], "screenshot"),
+            ["artifacts/screenshot"] = Operation(
+                "artifacts.screenshot",
+                ["label", "operation", "options"],
+                "screenshot"
+            ),
             ["artifacts/startVideo"] = Operation("artifacts.startVideo", ["operation"]),
             ["artifacts/stopVideo"] = Operation("artifacts.stopVideo", ["operation"]),
             ["session/open"] = Operation("session.open", ["url", "operation"]),
@@ -268,7 +279,8 @@ public static class Protocol
                     pixels.MediaType,
                     pixels.Width,
                     pixels.Height,
-                    pixels.Scale
+                    pixels.Scale,
+                    pixels.Scroll
                 )
                 : null,
         };
@@ -292,7 +304,8 @@ public static class Protocol
                     pixels.MediaType,
                     pixels.Width,
                     pixels.Height,
-                    pixels.Scale
+                    pixels.Scale,
+                    pixels.Scroll
                 )
                 : null,
         };
