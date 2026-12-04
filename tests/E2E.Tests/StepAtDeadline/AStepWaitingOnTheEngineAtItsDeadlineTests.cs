@@ -183,7 +183,7 @@ public sealed class AStepWaitingOnTheEngineAtItsDeadlineTests
                         {
                             session = current;
                             return Task.CompletedTask;
-                        }) { AfterEach = [() => NeverAsync(session!)] }],
+                        }) { Scopes = [new InMemoryScope([], []) { AfterEach = [new TestHook { Kind = "afterEach", Fn = _ => NeverAsync(session!) }] }] }],
                     Config = """{ "cleanupTimeout": 300, "retries": 0 }""",
                 }
             );
