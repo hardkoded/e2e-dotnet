@@ -51,10 +51,7 @@ public sealed class RecorderTests : IDisposable
         await Task.Delay(100);
         Assert.DoesNotContain("Page.startScreencast", two.Sent);
         Assert.False(two.Page.Recording);
-        // No frame listener is left on the window: a frame it sends is not acknowledged.
-        two.Emit("Page.screencastFrame", new JsonObject { ["data"] = "AAAA", ["sessionId"] = 1 });
-        await Task.Delay(100);
-        Assert.DoesNotContain("Page.screencastFrameAck", two.Sent);
+        Assert.Equal(0, two.Page.Session.ListenerCount("Page.screencastFrame"));
     }
 
     /// <summary>A call the test answers when it chooses.</summary>
@@ -101,9 +98,6 @@ public sealed class RecorderTests : IDisposable
             return held;
         }
 
-        public void Emit(string method, JsonNode parameters) =>
-            _transport.Receive(new JsonObject { ["method"] = method, ["params"] = parameters }.ToJsonString());
-
         private static string AnswerOf(string method) =>
             method switch
             {
@@ -130,8 +124,6 @@ public sealed class RecorderTests : IDisposable
         private sealed class HoldingTransport(Func<long, string, Action<string>, string?> answer) : ITransport
         {
             private Action<string> _onMessage = _ => { };
-
-            public void Receive(string message) => _onMessage(message);
 
             public void Send(string message)
             {
