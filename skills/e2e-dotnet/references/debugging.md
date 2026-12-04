@@ -144,7 +144,8 @@ docs/reference/errors.mdx ("Common errors"). The ones you meet most:
 - `STEP_TIMEOUT`, `STEP_BUDGET_EXHAUSTED`: split the goal, use on-screen
   wording; raise `maxSteps`, `maxModelCalls`, `StepTimeout`.
 - `MODEL_UNAVAILABLE`, `MODEL_PROVIDER_FAILED`: configure the model or key the
-  message names; never rewrite tests to get around it.
+  message names (an unset key variable is `MODEL_UNAVAILABLE`, a rejected key
+  or a network failure `MODEL_PROVIDER_FAILED`); never rewrite tests to get around it.
 - `REPLAY_STALE`: rerun once in `read-write` mode without `cache.strict`,
   commit the changed entry. A replay miss is not a failure: the step runs live
   and records again; `ActResult.Cache.Reason` says why.

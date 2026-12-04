@@ -47,7 +47,10 @@ providers and their logins):
   knows; it reaches the judges too, so keep instructions out of it.
 - No model and no replay that finishes the step is `MODEL_UNAVAILABLE`, and so
   is a model GitHub Copilot does not serve to the account, at the first call.
-  Auth failures surface on the first model call as `MODEL_PROVIDER_FAILED`.
+  A hosted model whose key variable is unset fails each model call with
+  `MODEL_UNAVAILABLE` (the message names the variable, no request is sent, and
+  only the steps that call the model fail); a rejected key is
+  `MODEL_PROVIDER_FAILED`.
 - A dense screen is cut to `maxObservationBytes` and `maxInputTokens`, and
   `maxContextBytes` caps `context` (topic: docs/features/agent-budgets.md).
 - `tools` declares command tools (docs/reference/agent.mdx, "Command tools");
