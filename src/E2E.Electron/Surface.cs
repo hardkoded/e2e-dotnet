@@ -72,6 +72,9 @@ internal sealed partial class ElectronSurface
         _windowList.OnShown = window => _recorder?.Follow(window?.Page);
     }
 
+    /// <summary>.NET-only: what a test finds windows through instead of the registry. Upstream's tests replace <c>surface.findWindow</c>.</summary>
+    internal Func<WindowMatcher, OperationContext, Task<AppWindow>>? FindWindowHook { get; set; }
+
     /// <summary>The attempt the surface runs, which a test over a launched app sets. .NET-only: upstream's integration tests assign the private field.</summary>
     internal EngineStartOptions? AttemptForTest
     {
@@ -778,6 +781,11 @@ internal sealed partial class ElectronSurface
     /// <summary><c>electron.window()</c>: the first open window <paramref name="which"/> matches, waited for until the operation's deadline. Upstream's <c>findWindow</c>.</summary>
     public async Task<AppWindow> FindWindowAsync(WindowMatcher which, OperationContext operation)
     {
+        if (FindWindowHook is { } hook)
+        {
+            return await hook(which, operation).ConfigureAwait(false);
+        }
+
         FailOnDialog();
         if (!_app.Running)
         {
