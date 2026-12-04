@@ -250,13 +250,16 @@ internal static class RunApps
                             stopFailed?.Invoke(failure);
                         },
                     };
+                    // Upstream's runner hands its interrupt signal to startServices itself: the caller's cancel stops the start at once, though the pool only
+                    // abandons a shared start after every waiter gave up.
+                    using var interrupted = CancellationTokenSource.CreateLinkedTokenSource(scope, cancellationToken);
                     var started = await RunServices
-                        .StartAsync(config.ServiceEntries, scope, force, hooks, config.Secrets)
+                        .StartAsync(config.ServiceEntries, interrupted.Token, force, hooks, config.Secrets)
                         .ConfigureAwait(false);
-                    if (scope.IsCancellationRequested)
+                    if (interrupted.IsCancellationRequested)
                     {
                         await started.StopAsync(_ => { }, force).ConfigureAwait(false);
-                        scope.ThrowIfCancellationRequested();
+                        interrupted.Token.ThrowIfCancellationRequested();
                     }
 
                     ServiceValuesByKey[key] = started.Values;

@@ -141,6 +141,15 @@ internal sealed record RunOptions
     /// </summary>
     public IReadOnlyDictionary<string, AgentOptions>? Agents { get; init; }
 
+    /// <summary>Services given in code, by name, started before the tests (.NET-only: upstream's config file is code and holds <c>services</c>, while <c>e2e.config.json</c> cannot hold a service definition).</summary>
+    public IReadOnlyDictionary<string, Service>? Services { get; init; }
+
+    /// <summary>Upstream's <c>interruptSignal</c> (the first Ctrl+C): once it fires, no test or service starts, the tests that had not run end <c>interrupted</c>, and the run finishes <see cref="RunStatus.Interrupted"/> with exit code 130.</summary>
+    public CancellationToken InterruptSignal { get; init; }
+
+    /// <summary>Upstream's <c>forceSignal</c> (the second Ctrl+C): aborts the stop signal of every started service, so stop code that waits on another service does not hold the run.</summary>
+    public CancellationToken ForceSignal { get; init; }
+
     /// <summary>The fixtures and isolation <see cref="Engine"/> declares (.NET-only: upstream's engine declares <c>fixtures</c> and <c>isolation</c> itself, and an <see cref="IEngine"/> holds neither). Null for an engine with none, whose attempts are isolated.</summary>
     public InMemoryEngineFixtures? EngineFixtures { get; init; }
 }
@@ -247,6 +256,11 @@ internal static class Runner
         );
         // The run's static values are shared with the hosts a test launches for as long as the run lasts (upstream's registerStaticSecrets keeps them for
         // the worker's life; a .NET process runs other tests side by side, so the share is withdrawn when the run ends).
+        foreach (var (name, service) in options.Services ?? new Dictionary<string, Service>())
+        {
+            config = config.WithService(name, service);
+        }
+
         var sharing = Secrecy.Share(config.AllSecrets.Select(secret => (secret.Name, secret.Value)));
         var results = new List<ReportResult>();
         var runPlatform = options.Engine?.Platform ?? config.Targets.FirstOrDefault()?.Platform ?? "web";
@@ -260,6 +274,18 @@ internal static class Runner
             nodes[skipped.Id] = node;
         }
 
+        void AddInterrupted(string title, int index) =>
+            AddSkipped(
+                new ReportResult
+                {
+                    Id = Guid.CreateVersion7().ToString(),
+                    File = options.Tests.File,
+                    TitlePath = [title],
+                    DeclarationIndex = index,
+                    Status = ResultStatus.Interrupted,
+                }
+            );
+
         ResolvedConfig? resolvedConfig = null;
         var startedAt = DateTimeOffset.UtcNow;
         Report1Document? first = null;
@@ -267,7 +293,14 @@ internal static class Runner
         var errors = new List<Exception>();
         var prepared = new PreparedEngines();
         // Cancelled once the failure limit is reached (upstream's interrupt signal): no attempt opens after it, for a hook or a worker fixture's teardown.
-        using var interrupt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using var interrupt = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken,
+            options.InterruptSignal
+        );
+        // What the attempts run under: the caller's cancel, or the run's interrupt signal (not the failure limit, which lets the attempt in hand finish).
+        using var stopped = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, options.InterruptSignal);
+        var signal = stopped.Token;
+        var interrupted = false;
         var failed = 0;
         var workerTarget = new BuiltInTarget(
             config.Targets.FirstOrDefault()?.Name ?? "default",
@@ -321,6 +354,14 @@ internal static class Runner
                 var test = options.Tests.Tests[index];
                 var following = options.Tests.Tests.Skip(index + 1).ToList();
                 cancellationToken.ThrowIfCancellationRequested();
+                if (options.InterruptSignal.IsCancellationRequested)
+                {
+                    // The run was interrupted before the test started: it ends interrupted, with no attempt.
+                    interrupted = true;
+                    AddInterrupted(test.Title, index);
+                    continue;
+                }
+
                 if (interrupt.IsCancellationRequested)
                 {
                     // The limit stopped the run: the test is left out, not run (upstream's `failure-limit` skip).
@@ -347,65 +388,74 @@ internal static class Runner
                 var attemptNodes = new List<JsonObject>();
                 Exception? error = null;
                 Exception? hookSkip = null;
-                for (var attempt = 1; attempt <= (test.Retries ?? config.Retries) + 1; attempt++)
+                try
                 {
-                    var fixture = new InMemoryFixture(config, options, options.Tests.File, prepared, test);
-                    IReadOnlyList<Exception> cleanup;
-                    // A scope's beforeAll runs once per instance of it: before the first test that sits in it, and again for a test that follows a failure.
-                    var hookFailure = await realms
-                        .EnterScopesAsync(test.Scopes, cancellationToken)
-                        .ConfigureAwait(false);
-                    if (hookFailure is not null)
+                    for (var attempt = 1; attempt <= (test.Retries ?? config.Retries) + 1; attempt++)
                     {
-                        // The failure is a run error of its scope; the tests in the scope are left out with it, and no attempt ran (upstream's `hook-failed` skip).
-                        hookSkip = hookFailure;
-                        break;
-                    }
+                        var fixture = new InMemoryFixture(config, options, options.Tests.File, prepared, test);
+                        IReadOnlyList<Exception> cleanup;
+                        // A scope's beforeAll runs once per instance of it: before the first test that sits in it, and again for a test that follows a failure.
+                        var hookFailure = await realms.EnterScopesAsync(test.Scopes, signal).ConfigureAwait(false);
+                        if (hookFailure is not null)
+                        {
+                            // The failure is a run error of its scope; the tests in the scope are left out with it, and no attempt ran (upstream's `hook-failed` skip).
+                            hookSkip = hookFailure;
+                            break;
+                        }
 
-                    (_, report, var attemptNode, var resolved, error, cleanup) = await fixture
-                        .RunAsync(test, attempt, workers, workerTarget, cancellationToken)
-                        .ConfigureAwait(false);
+                        (_, report, var attemptNode, var resolved, error, cleanup) = await fixture
+                            .RunAsync(test, attempt, workers, workerTarget, signal)
+                            .ConfigureAwait(false);
 
-                    // A session's report holds its own attempt only; the test's result holds them all, as upstream's does.
-                    attempts.AddRange(report?.Run.Results.SelectMany(result => result.Attempts) ?? []);
-                    resolvedConfig ??= resolved;
-                    if (attemptNode is not null)
-                    {
-                        attemptNodes.Add(attemptNode);
-                    }
+                        // A session's report holds its own attempt only; the test's result holds them all, as upstream's does.
+                        attempts.AddRange(report?.Run.Results.SelectMany(result => result.Attempts) ?? []);
+                        resolvedConfig ??= resolved;
+                        if (attemptNode is not null)
+                        {
+                            attemptNodes.Add(attemptNode);
+                        }
 
-                    // A body that returned while the session failed (a soft failure, a teardown) still failed the attempt.
-                    if (
-                        error is null
-                        && report?.Run.Results.SelectMany(result => result.Attempts).LastOrDefault()
-                            is {
-                                Status: not (Internal.AttemptStatus.Passed or Internal.AttemptStatus.Skipped),
-                                Error: { } sessionError
-                            }
-                    )
-                    {
-                        error = new TestException(sessionError.Code, sessionError.Message);
-                    }
-
-                    // A failed test discards the suite instance: its afterAll runs now, and the next test enters a fresh one.
-                    exitCodes.AddRange(
-                        FailureCodes(
+                        // A body that returned while the session failed (a soft failure, a teardown) still failed the attempt.
+                        if (
                             error is null
-                                ? await realms.LeaveFinishedAsync(following).ConfigureAwait(false)
-                                : await realms.LeaveAsync().ConfigureAwait(false),
-                            config
+                            && report?.Run.Results.SelectMany(result => result.Attempts).LastOrDefault()
+                                is {
+                                    Status: not (Internal.AttemptStatus.Passed or Internal.AttemptStatus.Skipped),
+                                    Error: { } sessionError
+                                }
                         )
-                    );
+                        {
+                            error = new TestException(sessionError.Code, sessionError.Message);
+                        }
 
-                    exitCodes.AddRange(
-                        cleanup.Select(failure =>
-                            ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category)
-                        )
-                    );
-                    if (error is null)
-                    {
-                        break;
+                        // A failed test discards the suite instance: its afterAll runs now, and the next test enters a fresh one.
+                        exitCodes.AddRange(
+                            FailureCodes(
+                                error is null
+                                    ? await realms.LeaveFinishedAsync(following).ConfigureAwait(false)
+                                    : await realms.LeaveAsync().ConfigureAwait(false),
+                                config
+                            )
+                        );
+
+                        exitCodes.AddRange(
+                            cleanup.Select(failure =>
+                                ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category)
+                            )
+                        );
+                        if (error is null)
+                        {
+                            break;
+                        }
                     }
+                }
+                catch (OperationCanceledException)
+                    when (options.InterruptSignal.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+                {
+                    // The interrupt cut the attempt short (a service had not started, a hook was waiting): the test ends interrupted, and the run finishes after its teardown.
+                    interrupted = true;
+                    AddInterrupted(test.Title, index);
+                    continue;
                 }
 
                 if (hookSkip is not null)
@@ -519,6 +569,15 @@ internal static class Runner
             exitCodes.AddRange(FailureCodes(await realms.LeaveAsync().ConfigureAwait(false), config));
             // The worker's fixtures end with the worker, after the last test and before what the run prepared: a failure is a cleanup failure of the run.
             await SuiteAttempt.TearDownWorkerFixturesAsync(suiteAttempts).ConfigureAwait(false);
+            // The services the run started stop with it, a second interrupt aborting their stop signals (upstream's teardown in `runner.ts`).
+            await RunApps
+                .StopAsync(
+                    config,
+                    failure =>
+                        exitCodes.Add(ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category)),
+                    options.ForceSignal
+                )
+                .ConfigureAwait(false);
             sharing.Withdraw();
             // The engines the run prepared are finished on every exit path, as upstream's run does: a failure is a cleanup failure of the run.
             await prepared
@@ -539,16 +598,24 @@ internal static class Runner
                 .ConfigureAwait(false);
         }
 
-        var cleanupFailed = exitCodes.Any(code => code != 0) && errors.Count == 0;
+        // The interrupt wins over a failure of a test, as upstream's exit code fold does (130 comes first in the precedence).
+        if (interrupted)
+        {
+            exitCodes.Add(130);
+        }
+
+        var cleanupFailed = exitCodes.Any(code => code is not (0 or 130)) && errors.Count == 0;
         var status =
-            cleanupFailed ? RunStatus.Failed
+            interrupted ? RunStatus.Interrupted
+            : cleanupFailed ? RunStatus.Failed
             : errors.Count == 0 ? RunStatus.Passed
             : errors.All(error => error is E2EException known && StatusOf(known) == RunStatus.Blocked)
                 ? RunStatus.Blocked
             : RunStatus.Failed;
         var exitCode = ErrorSerializer.CombineExitCodes(exitCodes);
         var runStatus =
-            status == RunStatus.Blocked ? E2E.ReportRunStatus.Blocked
+            status == RunStatus.Interrupted ? E2E.ReportRunStatus.Interrupted
+            : status == RunStatus.Blocked ? E2E.ReportRunStatus.Blocked
             : status == RunStatus.Passed ? E2E.ReportRunStatus.Passed
             : E2E.ReportRunStatus.Failed;
         foreach (var result in results.Where(result => !nodes.ContainsKey(result.Id)))
