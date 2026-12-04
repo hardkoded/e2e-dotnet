@@ -1,6 +1,7 @@
 # Agent steps
 
-A `when you need an option, matcher, or code this file does not show. See
+A `Full reference: <page>.` line names a page of the docs site: read it only
+when you need an option, matcher, or code this file does not show. See
 SKILL.md for where those pages live.
 
 `Agent` is a fixture member like `Screen` and the main way a test drives the
