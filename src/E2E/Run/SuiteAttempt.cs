@@ -100,7 +100,9 @@ internal sealed record SuiteAttemptContext(
 internal sealed class SuiteAttempt(SuiteAttemptContext context, ISuiteAttemptSession? shared = null) : ISuiteHookSession
 {
     /// <summary>How long a timed-out hook waits for its cancelled <c>toPass</c> retries to record their last failures before its error is reported.</summary>
-    private static readonly TimeSpan RetryRecordGrace = TimeSpan.FromMilliseconds(50);
+    private static readonly TimeSpan RetryRecordGrace = TimeSpan.FromMilliseconds(250);
+
+    private static readonly TimeSpan RetryRecordStep = TimeSpan.FromMilliseconds(10);
 
     /// <summary>The open attempt, or the launch failure, reported once as a run error, that left the pass without one.</summary>
     private Task<(ISuiteAttemptSession? Attempt, Exception? Failure)>? _opened;
@@ -245,12 +247,19 @@ internal sealed class SuiteAttempt(SuiteAttemptContext context, ISuiteAttemptSes
                 if (ex is TestException { Code: "TEST_TIMEOUT" } && hookAbort.IsCancellationRequested)
                 {
                     // Let cancelled retries record their last failures before reporting the hook error.
-                    // Upstream waits one macrotask (`setImmediate`); the port's cancelled retries finish on the thread pool, so it waits a short moment.
-                    await Task.Delay(RetryRecordGrace, CancellationToken.None).ConfigureAwait(false);
-                    string[] messages;
-                    lock (retryMessages)
+                    // Upstream waits one macrotask (`setImmediate`); the port's cancelled retries finish on the thread pool, so it waits, up to a bound, until one has recorded.
+                    string[] messages = [];
+                    for (
+                        var waited = TimeSpan.Zero;
+                        waited < RetryRecordGrace && messages.Length == 0;
+                        waited += RetryRecordStep
+                    )
                     {
-                        messages = [.. retryMessages];
+                        await Task.Delay(RetryRecordStep, CancellationToken.None).ConfigureAwait(false);
+                        lock (retryMessages)
+                        {
+                            messages = [.. retryMessages];
+                        }
                     }
 
                     if (messages.Length > 0)
