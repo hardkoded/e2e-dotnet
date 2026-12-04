@@ -9,7 +9,7 @@ sidebar:
   hidden: true
 ---
 
-<a id="E2E_Engine_EngineSessions"></a>
+<a id="E2E_Engine_EngineSessionFactory"></a>
 
 Namespace: [E2E.Engine](/api/E2E.Engine/)
 

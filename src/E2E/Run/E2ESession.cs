@@ -1555,13 +1555,14 @@ public sealed class E2ESession : IAsyncDisposable
             await _scope
                 .Debug.Time("session.close", async () =>
                 {
+                    var record = new ClosingRecord { Status = _status };
                     try
                     {
                         videoFailure = await _engineSessions
                             .CloseSessionAsync(
                                 _launched,
                                 new SessionClose(_scope.AttemptId, _video),
-                                new ClosingRecord { Status = _status },
+                                record,
                                 _scope.Artifacts?.Sink,
                                 _cleanupErrors,
                                 async () =>
@@ -1580,6 +1581,7 @@ public sealed class E2ESession : IAsyncDisposable
                     }
                     finally
                     {
+                        CleanupFailed |= record.CleanupFailed;
                         if (_video is not null)
                         {
                             Videos = _video.Kept;

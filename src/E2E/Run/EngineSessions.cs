@@ -300,28 +300,52 @@ internal sealed class EngineSessions
 
     private async Task EndAttemptAsync(EngineHandle starter, ITargetSession? session, string attemptId)
     {
+        // The engine's end runs whatever the target's close did, so one throw never leaves the engine running.
+        Exception? failure = null;
         try
         {
             if (session is not null)
             {
-                await session.CloseAsync(Operation(attemptId, CancellationToken.None, _options.CleanupTimeout)).ConfigureAwait(false);
+                await session
+                    .CloseAsync(Operation(attemptId, CancellationToken.None, _options.CleanupTimeout))
+                    .ConfigureAwait(false);
             }
+        }
+#pragma warning disable CA1031 // Rethrown once the engine has ended.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            failure = ex;
+        }
 
+        try
+        {
             if (starter.EndAttempt is { } end)
             {
                 await end(new EngineCleanupContext(CancellationToken.None, CleanupBudget())).ConfigureAwait(false);
             }
         }
-        catch (Exception ex) when (ex is TimeoutException or EngineException { Code: "CLEANUP_TIMEOUT" })
+#pragma warning disable CA1031 // The target's own failure, when there is one, is the first to report.
+        catch (Exception ex)
+#pragma warning restore CA1031
         {
-            throw new EngineException(
+            failure ??= ex;
+        }
+
+        if (failure is null)
+        {
+            return;
+        }
+
+        throw failure is TimeoutException or EngineException { Code: "CLEANUP_TIMEOUT" }
+            ? new EngineException(
                 "ENVIRONMENT_UNAVAILABLE",
                 "The engine did not shut down within the cleanup timeout ("
                     + Milliseconds(_options.CleanupTimeout)
                     + " ms).",
-                ex
-            );
-        }
+                failure
+            )
+            : ErrorSerializer.TranslateProvisioningError(failure, " while ending the attempt", CancellationToken.None);
     }
 
     /// <summary>
@@ -379,11 +403,7 @@ internal sealed class EngineSessions
 #pragma warning restore CA1031
         {
             record.CleanupFailed = true;
-            secondaryErrors.Add(
-                ex is EngineException { Code: "ENVIRONMENT_UNAVAILABLE" }
-                    ? ex
-                    : ErrorSerializer.TranslateProvisioningError(ex, " while ending the attempt", CancellationToken.None)
-            );
+            secondaryErrors.Add(ex);
             throw;
         }
 
