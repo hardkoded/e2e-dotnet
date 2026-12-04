@@ -30,10 +30,6 @@ Public types in the `E2E.Reports` namespace.
 | [FilterSetupStep](/api/E2E.Reports/FilterSetupStep/) | Upstream's { kind: 'filter' } step. |
 | [FinishedRun](/api/E2E.Reports/FinishedRun/) | What a reporter receives once the run is over and its report is on disk (upstream's FinishedRun, types.ts). |
 | [HookScope](/api/E2E.Reports/HookScope/) | The tests a hook failure leaves unverified (upstream's HookScope). |
-| [JunitReport](/api/E2E.Reports/JunitReport/) | The report-1 document as JUnit XML (.e2e/junit.xml). Upstream's report/junit.ts. A serial member answers from its group's attempts. |
-| [JunitReporter](/api/E2E.Reports/JunitReporter/) | The built-in junit reporter: the report as JUnit XML in junit.xml beside report.json, for CI test summaries. Writes nothing when the report itself was not written. Upstream's junit() (report/junit.ts); list it in reporters as junit (upstream's built-in id) or by its type name, with { "outputFile": "..." } as its options. |
-| [JunitReporterOptions](/api/E2E.Reports/JunitReporterOptions/) | Options of the built-in junit reporter (upstream's JunitReporterOptions). |
-| [JunitReportOptions](/api/E2E.Reports/JunitReportOptions/) | Options for rendering JUnit reports (upstream's JunitReportOptions). |
 | [MarkdownReport](/api/E2E.Reports/MarkdownReport/) | The Report as one markdown page, laid out for a pull request: a headline with the counts and what the run spent, the run-level errors, one block per test that failed with the step it went wrong at and the agent's last word, the flaky tests folded away with the same block each, what the run's test filters left out, folded away with each reason, and every test folded away under that as one table, a row per file with its counts and time above the rows of its tests. A green run is the headline, the folds, and the footer: nothing to read unless the reader opens it. An e2e explore run renders its record instead: the goal, every finding with its evidence, and the assessment. Upstream's report/markdown.ts. Everything a test or the agent wrote (titles, labels, error messages, findings) is untrusted text on its way into markdown a renderer trusts, so it is escaped and clipped, and the whole body never outgrows what GitHub accepts. A reporter that posts the page elsewhere (such as the GitHub comment) renders FinishedRun.Report with it; upstream's markdownReporter (the summary.md writer) is not here. |
 | [MarkdownReportOptions](/api/E2E.Reports/MarkdownReportOptions/) | What a markdown page links to and how it names itself (upstream's MarkdownReportOptions). |
 | [NoticeEvent](/api/E2E.Reports/NoticeEvent/) | Upstream's notice fact: one line of run-level progress outside any test. |
@@ -53,8 +49,6 @@ Public types in the `E2E.Reports` namespace.
 | [ReportFileRequest](/api/E2E.Reports/ReportFileRequest/) | One file a reporter's ReportFilesAsync asks the runner to write (upstream's ReportFile, types.ts; renamed since E2E.ReportFile is the port's report.json writer). The runner writes it atomically, creating its directory, and its row prints under the summary when it has a Label. |
 | [ReportFilter](/api/E2E.Reports/ReportFilter/) | One test filter the run applied, in order (upstream's ReportFilter). |
 | [ReportLimits](/api/E2E.Reports/ReportLimits/) | The limits the run ran under (upstream's ReportLimits). |
-| [ReportMerge](/api/E2E.Reports/ReportMerge/) | Source-shard provenance on a report produced by e2e merge-reports (upstream's ReportMerge). |
-| [ReportMergeShard](/api/E2E.Reports/ReportMergeShard/) | One source shard combined into a merged report, in ascending shard index order (upstream's ReportMergeShard). |
 | [ReportProject](/api/E2E.Reports/ReportProject/) | The project a run belongs to (upstream's run.project). |
 | [ReportResult](/api/E2E.Reports/ReportResult/) | One test over all its attempts (upstream's ReportResult). |
 | [ReportRun](/api/E2E.Reports/ReportRun/) | The run of a report: its id, the targets it ran on, the results, and the counts (upstream's Report1Document['run']). |
@@ -62,21 +56,20 @@ Public types in the `E2E.Reports` namespace.
 | [ReportSerialAttempt](/api/E2E.Reports/ReportSerialAttempt/) | One attempt of a serial group, with the attempt of each member in it (upstream's ReportSerialAttempt). |
 | [ReportSerialGroup](/api/E2E.Reports/ReportSerialGroup/) | A serial group over all its attempts (upstream's ReportSerialGroup). |
 | [ReportSerialMember](/api/E2E.Reports/ReportSerialMember/) | One member of a serial group in one attempt of the group (upstream's ReportSerialMember). |
-| [ReportShard](/api/E2E.Reports/ReportShard/) | One shard of a run split Total ways, Index counted from 1 (upstream's ReportShard). |
 | [ReportSource](/api/E2E.Reports/ReportSource/) | A line in a file of the project (upstream's ReportSource). |
 | [ReportStep](/api/E2E.Reports/ReportStep/) | One call of the test (upstream's ReportStep). |
 | [ReportSummary](/api/E2E.Reports/ReportSummary/) | The run's counts by result (upstream's ReportSummary). Passed, Failed (timed out included), Interrupted, Flaky, and Skipped count selected results only and add up to Selected. |
 | [ReportTarget](/api/E2E.Reports/ReportTarget/) | One target of the run (upstream's ReportTarget). |
 | [ReportUsage](/api/E2E.Reports/ReportUsage/) | What the run used, against ReportLimits (upstream's ReportUsage). |
 | [RunErrorEvent](/api/E2E.Reports/RunErrorEvent/) | Upstream's run-error fact: a run-level error, which aborts before, between, or after test execution. |
-| [RunEvent](/api/E2E.Reports/RunEvent/) | Structured run events: the run's single event spine (upstream's run/events.ts), as a Reporter sees it through OnEvent(RunEvent). The list reporter consumes the same stream (ListReporter.Handle), so no two consumers can drift. The port's test run fixtures and sessions emit them: the run's start, plan, notices, setup steps, started tests, step progress, finished tests, errors, interrupts, and end. An exploration (ExploreAsync) emits its progress as ExploreEvent. output is defined and the list reporter prints it, but nothing emits it (the test framework captures stdout). A new event type may be added, so a reporter handles the ones it knows and ignores the rest. |
+| [RunEvent](/api/E2E.Reports/RunEvent/) | Structured run events: the run's single event spine (upstream's run/events.ts), as a Reporter sees it through OnEvent(RunEvent). The list reporter consumes the same stream (ListReporter.Handle), so no two consumers can drift. The port's test run fixtures and sessions emit them: the run's start, plan, notices, setup steps, started tests, step progress, finished tests, errors, interrupts, and end. An exploration (ExploreAsync) emits its progress as ExploreEvent. output is defined and the list reporter prints it, but nothing emits it (the test framework captures stdout). Not ported: serial-group (the port has no serial groups). A new event type may be added, so a reporter handles the ones it knows and ignores the rest. |
 | [RunEventFact](/api/E2E.Reports/RunEventFact/) | One fact about the run; the emitter wraps it in the RunEvent envelope. One record per upstream event type. |
 | [RunEventResult](/api/E2E.Reports/RunEventResult/) | Upstream's RunEventResult: a test's result with its target's identity. The attempts are the report's. |
 | [RunFinishedEvent](/api/E2E.Reports/RunFinishedEvent/) | Upstream's run-finished fact. |
 | [RunInterruptedEvent](/api/E2E.Reports/RunInterruptedEvent/) | Upstream's run-interrupted fact. |
 | [RunStartedEvent](/api/E2E.Reports/RunStartedEvent/) | Upstream's run-started fact. |
 | [RunStoppedEvent](/api/E2E.Reports/RunStoppedEvent/) | Upstream's run-stopped fact: the run reached its failure limit. |
-| [SerialGroupEvent](/api/E2E.Reports/SerialGroupEvent/) | Upstream's serial-group fact: a finished serial group, emitted before its members' test-finished results. Member results carry SerialGroupId and no attempts of their own: their steps, durations, and errors live in the group record. |
+| [SerialGroupEvent](/api/E2E.Reports/SerialGroupEvent/) | Upstream's serial-group fact: a finished serial group, emitted before its members' test-finished results. |
 | [ServiceSetupStep](/api/E2E.Reports/ServiceSetupStep/) | Upstream's { kind: 'service' } step. |
 | [SetupEvent](/api/E2E.Reports/SetupEvent/) | Upstream's setup fact: the work before the tests start. Upstream has two members of one type, started and finished; here DurationMs and Outcome are set only when State is Finished. |
 | [SetupStep](/api/E2E.Reports/SetupStep/) | What one setup step is about (upstream's SetupStep, run/events.ts). collect loads the test files; filter is one test filter, by its name; prepare is one target's engine provisioning; service and app are the processes the run owns, labelled the way the runner names them (service "postgres", target "web" command). |
@@ -94,7 +87,7 @@ Public types in the `E2E.Reports` namespace.
 | [StepViewport](/api/E2E.Reports/StepViewport/) | The viewport a step ran in. |
 | [TestFinishedEvent](/api/E2E.Reports/TestFinishedEvent/) | Upstream's test-finished fact. |
 | [TestIdentity](/api/E2E.Reports/TestIdentity/) | Who a test is (upstream's TestIdentity, collect/collect.ts). |
-| [TestStartedEvent](/api/E2E.Reports/TestStartedEvent/) | Upstream's test-started fact: a test began executing. A test that runs as several agents, on several targets, or under repeat-each starts once per pair. SerialId is the test's serial group; the list reporter reads it to hold a member's group. |
+| [TestStartedEvent](/api/E2E.Reports/TestStartedEvent/) | Upstream's test-started fact: a test began executing. A test that runs as several agents, on several targets, or under repeat-each starts once per pair. SerialId is the test's serial group; the port has no serial groups, so the list reporter does not read it. |
 | [VcsInfo](/api/E2E.Reports/VcsInfo/) | Where the code under test came from (upstream's VcsInfo, internal/vcs.ts). |
 | [ViewportSize](/api/E2E.Reports/ViewportSize/) | The size of a viewport in pixels (upstream's inline FailureEvidence['viewport']). |
 

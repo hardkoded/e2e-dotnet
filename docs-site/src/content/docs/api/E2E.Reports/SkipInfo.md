@@ -57,22 +57,6 @@ The name of the test filter that left the test out; only with cause [Filtered](/
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
-<a id="E2E_Reports_SkipInfo_OtherShard_"></a>
-<a id="E2E_Reports_SkipInfo_OtherShard"></a>
-
-### OtherShard
-
-
-```csharp
-public bool? OtherShard { get; init; }
-```
-
-
-Set on an unselected test of a sharded run (`--shard`) that this run's cut gave another shard, whatever the reason says (upstream's
-`otherShard`). Null otherwise.
-
-**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
-
 <a id="E2E_Reports_SkipInfo_Reason_"></a>
 <a id="E2E_Reports_SkipInfo_Reason"></a>
 

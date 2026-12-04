@@ -73,9 +73,8 @@ Full reference: docs/features/caching.md, docs/reference/environment.mdx.
 `results/<result>/` with its `trace.md` and an `attempt-<n>/` per attempt
 (screenshots, videos, `--debug` transcripts).
 
-- The built-in `junit` reporter (`JunitReporter`, list `junit` in `reporters`)
-  writes `.e2e/junit.xml` with the run fixture. The test runner's reporters work
-  too. VSTest (NUnit and xUnit v3): `dotnet test --logger "trx;LogFileName=e2e.trx"`
+- The port writes no `junit.xml` of its own: use the test runner's reporters.
+  VSTest (NUnit and xUnit v3): `dotnet test --logger "trx;LogFileName=e2e.trx"`
   (`JunitXml.TestLogger` adds `--logger "junit"`). MTP (TUnit):
   `dotnet test --report-trx --report-trx-filename e2e.trx`.
 - With the default `trace` mode, a failed, timed-out, interrupted, or flaky

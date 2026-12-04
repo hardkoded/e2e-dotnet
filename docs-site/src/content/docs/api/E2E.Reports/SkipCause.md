@@ -31,7 +31,7 @@ The cause of a skip.
 
 
 ```csharp
-CapabilityUnavailable = 5
+CapabilityUnavailable = 4
 ```
 
 
@@ -57,7 +57,7 @@ The test called `Skip`.
 
 
 ```csharp
-FailureLimit = 10
+FailureLimit = 9
 ```
 
 
@@ -69,7 +69,7 @@ FailureLimit = 10
 
 
 ```csharp
-Filtered = 3
+Filtered = 2
 ```
 
 
@@ -95,7 +95,7 @@ The test was marked fixme (upstream's `test.fixme`); the reason is `fixme` or `f
 
 
 ```csharp
-HookFailed = 8
+HookFailed = 7
 ```
 
 
@@ -107,7 +107,7 @@ HookFailed = 8
 
 
 ```csharp
-InfrastructureUnavailable = 9
+InfrastructureUnavailable = 8
 ```
 
 
@@ -119,7 +119,7 @@ InfrastructureUnavailable = 9
 
 
 ```csharp
-PlatformUnavailable = 4
+PlatformUnavailable = 3
 ```
 
 
@@ -131,7 +131,7 @@ PlatformUnavailable = 4
 
 
 ```csharp
-SerialPredecessorFailed = 7
+SerialPredecessorFailed = 6
 ```
 
 
@@ -143,7 +143,7 @@ SerialPredecessorFailed = 7
 
 
 ```csharp
-SetupFailed = 6
+SetupFailed = 5
 ```
 
 
@@ -155,22 +155,8 @@ SetupFailed = 6
 
 
 ```csharp
-TimeLimit = 11
+TimeLimit = 10
 ```
 
-
-**Value:** [SkipCause](./)
-
-<a id="E2E_Reports_SkipCause_Todo"></a>
-
-### Todo
-
-
-```csharp
-Todo = 2
-```
-
-
-The test was declared with `test.todo` (upstream's `todo` cause): it never runs.
 
 **Value:** [SkipCause](./)

@@ -186,21 +186,6 @@ public ReportLimits Limits { get; init; }
 
 **Value:** [ReportLimits](/api/E2E.Reports/ReportLimits/)
 
-<a id="E2E_Reports_ReportRun_Merge_"></a>
-<a id="E2E_Reports_ReportRun_Merge"></a>
-
-### Merge
-
-
-```csharp
-public ReportMerge? Merge { get; init; }
-```
-
-
-Source-shard provenance on a report produced by `e2e merge-reports` (upstream's `run.merge`); null otherwise.
-
-**Value:** [ReportMerge](/api/E2E.Reports/ReportMerge/)
-
 <a id="E2E_Reports_ReportRun_Project_"></a>
 <a id="E2E_Reports_ReportRun_Project"></a>
 
@@ -254,21 +239,6 @@ public IReadOnlyList<ReportSerialGroup> SerialGroups { get; init; }
 The serial groups the run ran, with the attempts of their members (upstream's `run.serialGroups`), in report order.
 
 **Value:** [IReadOnlyList&lt;ReportSerialGroup&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
-
-<a id="E2E_Reports_ReportRun_Shard_"></a>
-<a id="E2E_Reports_ReportRun_Shard"></a>
-
-### Shard
-
-
-```csharp
-public ReportShard? Shard { get; init; }
-```
-
-
-The one shard of the selection the run ran (`--shard 2/3`); null when the run was not sharded (upstream's `run.shard`).
-
-**Value:** [ReportShard](/api/E2E.Reports/ReportShard/)
 
 <a id="E2E_Reports_ReportRun_SpecVersion_"></a>
 <a id="E2E_Reports_ReportRun_SpecVersion"></a>

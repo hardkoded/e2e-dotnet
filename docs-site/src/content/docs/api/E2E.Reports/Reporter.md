@@ -29,7 +29,7 @@ builds the reporters when the run starts, so [OnEvent(RunEvent)](#E2E_Reports_Re
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
-**Derived:** [CtrfReporter](/api/E2E.Reports/CtrfReporter/), [JunitReporter](/api/E2E.Reports/JunitReporter/)
+**Derived:** [CtrfReporter](/api/E2E.Reports/CtrfReporter/)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Report/Reporter.cs)
 

@@ -62,9 +62,7 @@ e2e-dotnet has no `{ serial: true }` groups, and it does not need them. Your tes
 
 ## JUnit reports
 
-The built-in `junit` reporter (`JunitReporter`) writes `junit.xml` beside `report.json`: one `<testsuite>` per test file and one `<testcase>` per test and target, built from the e2e report. List it in `reporters` of `e2e.config.json` as `junit`, or as `{ "type": "junit", "options": { "outputFile": "reports/junit.xml" } }`. It runs with the run fixture (`E2ERunFixture`). When a failed test recorded a failure screenshot, its `<testcase>` links it as `<system-out>[[ATTACHMENT|<path>]]</system-out>`, which GitLab CI shows in the pipeline test report; the path is relative to `$CI_PROJECT_DIR`, or to the project root when that is unset.
-
-Your test framework writes its own results as well, if you prefer them: for example the `junit` logger of the [JunitXml.TestLogger](https://github.com/spekt/junit.testlogger) package with `dotnet test --logger "junit;LogFilePath=.e2e/junit.xml"`.
+e2e-dotnet has no `junit` reporter, and it does not need one. Your test framework already writes the test results, so use its own logger or report: for example the `junit` logger of the [JunitXml.TestLogger](https://github.com/spekt/junit.testlogger) package with `dotnet test --logger "junit;LogFilePath=.e2e/junit.xml"`.
 
 ## Saved sessions
 

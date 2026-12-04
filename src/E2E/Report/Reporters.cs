@@ -67,11 +67,6 @@ internal sealed record ReporterEntry(string Name, JsonElement? Options)
             return typeof(CtrfReporter);
         }
 
-        if (name == "junit")
-        {
-            return typeof(JunitReporter);
-        }
-
         if (Type.GetType(name, throwOnError: false) is { } type)
         {
             return type;

@@ -285,7 +285,7 @@ Full reference: docs/reference/web.mdx.
 ### Reporters
 
 `reporters` in `e2e.config.json` lists `E2E.Reports.Reporter` types; they run
-after the last test with the run fixture (`E2ERunFixture`). `ctrf` and `junit` are built in;
+after the last test with the run fixture (`E2ERunFixture`). `ctrf` is built in;
 `E2E.GitHub.GitHubReporter` posts a pull request comment. Details:
 docs/reference/runner.mdx, "Reporters".
 
