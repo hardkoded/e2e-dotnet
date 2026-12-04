@@ -1061,11 +1061,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
         ArmAndNotifyAsync(_accounting.Recorder.Record(kind, point, viewport));
 
     private Task CommitAsync(string kind, PlacedPoint from, PlacedPoint to, TraceViewport viewport) =>
-        ArmAndNotifyAsync(
-            kind == "swipeAt"
-                ? _accounting.Recorder.RecordSwipe(from, to, viewport)
-                : _accounting.Recorder.Record(from, to, viewport)
-        );
+        ArmAndNotifyAsync(_accounting.Recorder.Record(from, to, viewport, kind));
 
     // Upstream's recordTrace for a typed value: one the step read off the screen (its tree, or a screenshot it was shown) or reckoned
     // from the date is this run's data, not the flow's. It is recorded as a gap so replay hands over before it rather than typing a

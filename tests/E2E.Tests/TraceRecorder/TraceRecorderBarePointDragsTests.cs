@@ -77,10 +77,11 @@ public sealed class TraceRecorderBarePointDragsTests
     public void Records_a_bare_point_swipe_with_its_start_inside_the_node_under_it_and_its_end_as_the_bare_point_and_reads_it_back()
     {
         var recorder = MakeRecorder();
-        recorder.RecordSwipe(
+        recorder.Record(
             new PlacedPoint(new Point(400, 250), Board),
             new PlacedPoint(new Point(200, 250), Board),
-            Viewport
+            Viewport,
+            "swipeAt"
         );
 
         var entry = TraceRecorderTests.Finalize(recorder, "/canvas")!;
