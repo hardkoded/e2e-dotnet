@@ -56,16 +56,20 @@ internal static class Fixtures
         IReadOnlyList<ReportAttempt>? attempts = null,
         bool selected = true,
         SkipInfo? skip = null,
-        int repeat = 0
+        int repeat = 0,
+        IReadOnlyList<string>? titlePath = null,
+        string? serialGroupId = null
     )
     {
-        var testId = $"{file}::{Uri.EscapeDataString(title)}";
+        titlePath ??= [title];
+        var testId = $"{file}::{string.Join("::", titlePath.Select(Uri.EscapeDataString))}";
         return new()
         {
             // One id per test, target, and repeat, the way the runner names a result, so a fold by id tells them apart.
             Id = $"{testId}@{target}{(repeat == 0 ? "" : $"#{repeat}")}",
             TestId = testId,
-            TitlePath = [title],
+            TitlePath = titlePath,
+            SerialGroupId = serialGroupId,
             Repeat = repeat,
             File = file,
             Source = new ReportSource
@@ -93,6 +97,7 @@ internal static class Fixtures
         ReportCarried? carried = null,
         IReadOnlyList<ReportFilter>? filters = null,
         ReportChanges? changes = null,
+        IReadOnlyList<ReportSerialGroup>? serialGroups = null,
         long? durationMs = 8_400,
         DateTimeOffset? finishedAt = null
     ) =>
@@ -117,6 +122,7 @@ internal static class Fixtures
                         Platform = "web",
                     },
                 ],
+                SerialGroups = serialGroups ?? [],
                 Results = results ?? [],
                 Errors = errors ?? [],
                 Carried = carried,

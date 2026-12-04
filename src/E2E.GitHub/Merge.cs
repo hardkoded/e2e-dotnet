@@ -10,7 +10,7 @@ namespace E2E.GitHub;
 /// A <c>--last-failed</c> rerun and the run it selected from, as one report (upstream's <c>merge.ts</c>). The rerun's document lists every test the run
 /// before it passed as unselected, so the page would show only the few tests it ran again; folding the two gives the comment the whole suite: carried
 /// results for the tests the rerun left out, the rerun's results for the rest, and a test that failed and then passed reads as flaky with both runs'
-/// attempts. Rendering only: nothing here is written back to a report file. The port has no serial groups, so the fold has none to join.
+/// attempts, and the serial groups the folded members' attempts live on. Rendering only: nothing here is written back to a report file.
 /// </summary>
 internal static class Merge
 {
@@ -28,9 +28,21 @@ internal static class Merge
     private static string TestKey(Reports.ReportResult result) =>
         string.Join('\0', result.TestId, result.TargetId, result.Agent);
 
+    /// <summary>Whether the run reached no verdict of its own for a result: it was interrupted, or skipped before it could run (upstream's <c>unreached</c>).</summary>
+    private static bool Unreached(Reports.ReportResult result) =>
+        result.Status == Reports.ResultStatus.Interrupted
+        || (
+            result.Status == Reports.ResultStatus.Skipped
+            && result.Skip is { } skip
+            && LastRun.UndeliveredSkips.Contains(skip.Cause)
+        );
+
     /// <summary>
-    /// The rerun's result with the run before's attempts in front of its own: the same test's result there, and the further repeats the rerun has no
-    /// result of its own for. A pass after a failure there is flaky; an interrupted rerun of a test that failed there keeps that failure.
+    /// The rerun's result with the run before's attempts in front of its own, numbered again from 0: the same test's result there, and the further
+    /// repeats the rerun has no result of its own for. A pass after a failure there, or after a run that was already flaky, is flaky. A rerun that
+    /// never reached the test (interrupted, or skipped by a failed setup, predecessor, or hook, or a run limit) keeps the verdict it had, failed, flaky,
+    /// or passed, and the serial group its attempts live on; a kept verdict carries no skip. A serial member's attempts live on its group, so its
+    /// result lists none, whatever it was before (upstream's <c>foldRerun</c>).
     /// </summary>
     private static Reports.ReportResult FoldRerun(
         Reports.ReportResult current,
@@ -43,19 +55,99 @@ internal static class Merge
         }
 
         var before = history.OrderBy(result => result.Repeat).ToList();
-        var attempts = before.SelectMany(result => result.Attempts).Concat(current.Attempts).ToList();
         var failure = before.LastOrDefault(result => FailedStatuses.Contains(result.Status));
+        var wasFlaky = before.Exists(result => result.Status == Reports.ResultStatus.Flaky);
+        var failedBefore = failure is not null || wasFlaky;
+        Reports.ResultStatus? kept = failure?.Status
+            ?? (
+                wasFlaky ? Reports.ResultStatus.Flaky
+                : before.Exists(result => result.Status == Reports.ResultStatus.Passed) ? Reports.ResultStatus.Passed
+                : null
+            );
+        var unreached = Unreached(current);
         var status =
-            failure is null ? current.Status
-            : current.Status == Reports.ResultStatus.Passed ? Reports.ResultStatus.Flaky
-            : current.Status == Reports.ResultStatus.Interrupted ? failure.Status
+            current.Status == Reports.ResultStatus.Passed && failedBefore ? Reports.ResultStatus.Flaky
+            : unreached && kept is { } held ? held
             : current.Status;
-        return current with { Status = status, Attempts = attempts };
+        var serialGroupId = current.SerialGroupId
+            ?? (unreached ? before.LastOrDefault(result => result.SerialGroupId is not null)?.SerialGroupId : null);
+        var attempts = serialGroupId is null
+            ?
+            [
+                .. before
+                    .SelectMany(result => result.Attempts)
+                    .Concat(current.Attempts)
+                    .Select((attempt, index) => attempt with { Index = index }),
+            ]
+            : new List<Reports.ReportAttempt>();
+        return current with
+        {
+            Status = status,
+            Attempts = attempts,
+            Skip = status == Reports.ResultStatus.Skipped ? current.Skip : null,
+            SerialGroupId = serialGroupId,
+        };
+    }
+
+    /// <summary>
+    /// A serial group the rerun ran again, with the attempts of the groups before it in front of its own: the same group in the run before, then the
+    /// groups of further repeats its members fold in. A member's history is read off its group, so the first pass's failure stays visible under a member
+    /// that passed on the rerun (upstream's <c>foldGroup</c>).
+    /// </summary>
+    private static Reports.ReportSerialGroup FoldGroup(
+        Reports.ReportSerialGroup current,
+        IReadOnlyList<Reports.ReportSerialGroup> before
+    )
+    {
+        if (before.Count == 0)
+        {
+            return current;
+        }
+
+        return current with
+        {
+            Attempts =
+            [
+                .. before
+                    .SelectMany(group => group.Attempts)
+                    .Concat(current.Attempts)
+                    .Select((attempt, index) => attempt with { Index = index }),
+            ],
+        };
+    }
+
+    /// <summary>
+    /// Rows by id, a carried row standing for a test the run left out, except where the run's own row already holds a result: a folded report's row
+    /// then has every attempt, and its carried row only the last run's (upstream's <c>rowsById</c>).
+    /// </summary>
+    private static Dictionary<string, T> RowsById<T>(
+        IEnumerable<T> own,
+        IEnumerable<T> carried,
+        Func<T, string> id,
+        Func<T, bool> selected
+    )
+    {
+        var rows = new Dictionary<string, T>(StringComparer.Ordinal);
+        foreach (var row in carried)
+        {
+            rows[id(row)] = row;
+        }
+
+        foreach (var row in own)
+        {
+            if (selected(row) || !rows.ContainsKey(id(row)))
+            {
+                rows[id(row)] = row;
+            }
+        }
+
+        return rows;
     }
 
     /// <summary>The counts the way the runner tallies them, over the folded results: the status counts are over the selected ones.</summary>
     private static Reports.ReportSummary Summarize(
         IReadOnlyList<Reports.ReportResult> results,
+        IReadOnlyList<Reports.ReportSerialGroup> serialGroups,
         Reports.ReportSummary baseSummary
     )
     {
@@ -66,9 +158,22 @@ internal static class Merge
             interrupted = 0,
             flaky = 0,
             skipped = 0;
+
+        // A member that ran its body counts as executed though its attempts live on its group's.
+        var ranMembers = new HashSet<(string Group, string TestId)>(
+            serialGroups.SelectMany(group =>
+                group
+                    .Attempts.SelectMany(attempt => attempt.Members)
+                    .Where(member => member.Ran)
+                    .Select(member => (group.Id, member.TestId))
+            )
+        );
         foreach (var result in results)
         {
-            if (result.Attempts.Count > 0)
+            if (
+                result.Attempts.Count > 0
+                || (result.SerialGroupId is { } groupId && ranMembers.Contains((groupId, result.TestId)))
+            )
             {
                 executed++;
             }
@@ -144,11 +249,12 @@ internal static class Merge
         var currentIds = new HashSet<string>(current.Run.Results.Select(result => result.Id), StringComparer.Ordinal);
 
         // The run before's own carried rows stand for the tests it left out, over their filtered rows.
-        var beforeById = new OrderedDictionary<string, Reports.ReportResult>(StringComparer.Ordinal);
-        foreach (var result in lastRun.Run.Results.Concat(lastRun.Run.Carried?.Results ?? []))
-        {
-            beforeById[result.Id] = result;
-        }
+        var beforeById = RowsById(
+            lastRun.Run.Results,
+            lastRun.Run.Carried?.Results ?? [],
+            result => result.Id,
+            result => result.Selected
+        );
 
         var leftovers = new OrderedDictionary<string, List<Reports.ReportResult>>(StringComparer.Ordinal);
         foreach (var result in beforeById.Values.Where(result => !currentIds.Contains(result.Id)))
@@ -169,12 +275,18 @@ internal static class Merge
         }
 
         var results = new List<Reports.ReportResult>();
+        var currentGroups = current.Run.SerialGroups.ToDictionary(group => group.Id, StringComparer.Ordinal);
+
+        // The groups of further repeats a serial member folds in, by the group its rerun result names.
+        var absorbed = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         foreach (var result in current.Run.Results)
         {
             beforeById.TryGetValue(result.Id, out var previous);
             if (!result.Selected)
             {
-                results.Add(carriedById.GetValueOrDefault(result.Id) ?? previous ?? result);
+                // A row the run before holds a result for has every attempt so far; a carried one only the last run's.
+                var held = previous is { Selected: true } ? previous : null;
+                results.Add(held ?? carriedById.GetValueOrDefault(result.Id) ?? previous ?? result);
                 continue;
             }
 
@@ -186,6 +298,27 @@ internal static class Merge
                 leftovers.Remove(key);
             }
 
+            if (result.SerialGroupId is { } groupId)
+            {
+                if (!absorbed.TryGetValue(groupId, out var groups))
+                {
+                    absorbed[groupId] = groups = new HashSet<string>(StringComparer.Ordinal);
+                }
+
+                foreach (var repeat in extra)
+                {
+                    if (repeat.SerialGroupId is { } other && other != groupId)
+                    {
+                        groups.Add(other);
+                    }
+                }
+
+                if (groups.Count == 0)
+                {
+                    absorbed.Remove(groupId);
+                }
+            }
+
             results.Add(FoldRerun(result, previous is null ? extra : [previous, .. extra]));
         }
 
@@ -193,6 +326,38 @@ internal static class Merge
         {
             results.AddRange(extra);
         }
+
+        var beforeGroups = RowsById(
+            lastRun.Run.SerialGroups,
+            lastRun.Run.Carried?.SerialGroups ?? [],
+            group => group.Id,
+            _ => true
+        );
+        var absorbedIds = new HashSet<string>(absorbed.Values.SelectMany(ids => ids), StringComparer.Ordinal);
+        var carriedGroups = (carried?.SerialGroups ?? []).Where(group =>
+            !currentGroups.ContainsKey(group.Id) && !beforeGroups.ContainsKey(group.Id)
+        );
+        var serialGroups = new List<Reports.ReportSerialGroup>(
+            beforeGroups
+                .Values.Where(group => !currentGroups.ContainsKey(group.Id) && !absorbedIds.Contains(group.Id))
+                .Concat(carriedGroups)
+                .Concat(
+                    current.Run.SerialGroups.Select(group =>
+                        FoldGroup(
+                            group,
+                            [
+                                .. beforeGroups.TryGetValue(group.Id, out var own)
+                                    ? new[] { own }
+                                    : Array.Empty<Reports.ReportSerialGroup>(),
+                                .. (absorbed.TryGetValue(group.Id, out var ids) ? ids : [])
+                                    .Where(beforeGroups.ContainsKey)
+                                    .Select(id => beforeGroups[id])
+                                    .OrderBy(joined => joined.Repeat ?? 0),
+                            ]
+                        )
+                    )
+                )
+        );
 
         var carriedErrors = carried?.Errors ?? [];
         var carriedFailure =
@@ -210,9 +375,10 @@ internal static class Merge
                 ExitCode = carriedFailure && current.Run.ExitCode == 0 ? 1 : current.Run.ExitCode,
                 StartedAt = lastRun.Run.StartedAt,
                 DurationMs = RunDuration(lastRun.Run) + RunDuration(current.Run),
+                SerialGroups = serialGroups,
                 Results = results,
                 Errors = [.. current.Run.Errors, .. carriedErrors],
-                Summary = Summarize(results, current.Run.Summary),
+                Summary = Summarize(results, serialGroups, current.Run.Summary),
                 Filters = lastRun.Run.Filters,
                 Changes = lastRun.Run.Changes,
             },

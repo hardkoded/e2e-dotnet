@@ -10,8 +10,10 @@ namespace E2E.GitHub.Tests.Merge;
 
 /// <summary>
 /// Upstream's <c>describe('foldLastRun')</c> (<c>packages/github/tests/unit/merge.test.ts</c>, tester-army/e2e <c>50fa7af</c>): a rerun folded into the run before it,
-/// and what the page shows for each kind of test. Not ported, since the port has no serial groups: <c>joins a rerun serial group's attempts to the run before's...</c>,
-/// <c>shows a carried serial member's group, where its attempts live</c>, and <c>counts a serial member executed when its body ran in any group attempt...</c>.
+/// and what the page shows for each kind of test. Not ported (issue "Merge: the rest of fold.ts"): <c>takes the shard from the run that chose the tests...</c>,
+/// <c>gives a failed test that became a test.todo none of its earlier attempts</c>, <c>adds up the runs' usage...</c>, <c>keeps a row the first run gave another
+/// shard as it was...</c>, and <c>explains a foreign serial failure after a later rerun filters it out</c>: the report has no shard, no <c>todo</c> skip, and the
+/// fold neither adds usage nor reads another shard's rows.
 /// </summary>
 public sealed class FoldLastRunTests
 {
@@ -75,6 +77,97 @@ public sealed class FoldLastRunTests
 
         return entries;
     }
+
+    private const string MemberTestId = "tests/example.e2e.ts::wizard::step%20one";
+
+    private static readonly SkipInfo Parked = new()
+    {
+        Cause = SkipCause.Filtered,
+        Reason = "title does not match --grep",
+    };
+
+    /// <summary>A serial group of one member, with one attempt in the given state.</summary>
+    private static ReportSerialGroup SerialGroup(string id, string memberTestId, AttemptStatus status)
+    {
+        var failed = status == AttemptStatus.Failed;
+        var error = failed
+            ? new ReportError
+            {
+                Category = ErrorCategory.Test,
+                Code = "ASSERTION_FAILED",
+                Message = "step one broke",
+            }
+            : null;
+        var started = new DateTimeOffset(2026, 7, 24, 12, 0, 0, TimeSpan.Zero);
+        return new ReportSerialGroup
+        {
+            Id = id,
+            SerialId = "wizard",
+            File = "tests/example.e2e.ts",
+            Source = new ReportSource
+            {
+                File = "tests/example.e2e.ts",
+                Line = 1,
+                Column = 1,
+            },
+            TitlePath = ["wizard"],
+            TargetId = "web",
+            Platform = "web",
+            Agent = "default",
+            Repeat = 0,
+            MemberTestIds = [memberTestId],
+            Status = failed ? ResultStatus.Failed : ResultStatus.Passed,
+            Attempts =
+            [
+                new ReportSerialAttempt
+                {
+                    Id = $"{id}:attempt",
+                    Index = 0,
+                    Status = status,
+                    StartedAt = started,
+                    DurationMs = 700,
+                    Cleanup = AttemptCleanup.Complete,
+                    Error = error,
+                    Members =
+                    [
+                        new ReportSerialMember
+                        {
+                            Id = $"{id}:member",
+                            Index = 0,
+                            TestId = memberTestId,
+                            Status = status,
+                            StartedAt = started,
+                            DurationMs = 700,
+                            Error = error,
+                        },
+                    ],
+                },
+            ],
+        };
+    }
+
+    private static ReportResult Member(
+        ResultStatus status,
+        string? group,
+        int repeat = 0,
+        SkipInfo? skip = null,
+        bool selected = true
+    ) =>
+        Result(
+            "wizard",
+            status,
+            titlePath: ["wizard", "step one"],
+            serialGroupId: group,
+            repeat: repeat,
+            skip: skip,
+            selected: selected
+        );
+
+    private static Report Failed(IReadOnlyList<ReportResult> results, IReadOnlyList<ReportSerialGroup> groups) =>
+        ReportOf(ReportRunStatus.Failed, results, serialGroups: groups);
+
+    private static Report Passed(IReadOnlyList<ReportResult> results, IReadOnlyList<ReportSerialGroup> groups) =>
+        ReportOf(results: results, serialGroups: groups);
 
     private static string Page(Report document) => MarkdownReport.RenderMarkdownReport(document);
 
@@ -188,6 +281,42 @@ public sealed class FoldLastRunTests
         Assert.Equal(1, folded.Run.Summary.Flaky);
         Assert.Equal(0, folded.Run.Summary.Failed);
         Assert.Equal(ReportRunStatus.Passed, folded.Run.Status);
+    }
+
+    [Fact]
+    public void Joins_a_rerun_serial_group_s_attempts_to_the_run_before_s_so_a_member_that_passed_after_failing_shows_its_failure()
+    {
+        var before = Failed(
+            [Member(ResultStatus.Failed, "g1")],
+            [SerialGroup("g1", MemberTestId, AttemptStatus.Failed)]
+        );
+        var after = Passed(
+            [Member(ResultStatus.Passed, "g1")],
+            [SerialGroup("g1", MemberTestId, AttemptStatus.Passed)]
+        );
+        var folded = Folding.FoldLastRun(after, before);
+        Assert.Single(folded.Run.SerialGroups);
+        Assert.Equal(
+            [(0, AttemptStatus.Failed), (1, AttemptStatus.Passed)],
+            folded.Run.SerialGroups[0].Attempts.Select(entry => (entry.Index, entry.Status))
+        );
+        Assert.Equal(ResultStatus.Flaky, folded.Run.Results[0].Status);
+        var page = Page(folded);
+        Assert.Contains("1 flaky test passed on a retry", page, StringComparison.Ordinal);
+        Assert.Contains("step one broke", page, StringComparison.Ordinal);
+
+        // A group of a repeat the rerun never had stays beside the rerun's.
+        var twoGroups = Folding.FoldLastRun(
+            after,
+            before with
+            {
+                Run = before.Run with
+                {
+                    SerialGroups = [.. before.Run.SerialGroups, SerialGroup("g2", MemberTestId, AttemptStatus.Passed)],
+                },
+            }
+        );
+        Assert.Equal(["g2", "g1"], twoGroups.Run.SerialGroups.Select(group => group.Id));
     }
 
     [Fact]
@@ -403,6 +532,24 @@ public sealed class FoldLastRunTests
     }
 
     [Fact]
+    public void Shows_a_carried_serial_member_s_group_where_its_attempts_live()
+    {
+        var member = Member(ResultStatus.Failed, "g1");
+        var group = SerialGroup("g1", MemberTestId, AttemptStatus.Failed);
+        var narrowed = ReportOf(
+            results: [member with { Status = ResultStatus.Skipped, Selected = false, Skip = Parked }],
+            carried: new ReportCarried { Results = [member], SerialGroups = [group] }
+        );
+        var folded = Folding.FoldLastRun(
+            narrowed,
+            ReportOf(results: [member with { Status = ResultStatus.Skipped, Selected = false, Skip = LeftOut }])
+        );
+        Assert.Equal([group], folded.Run.SerialGroups);
+        Assert.Equal(ReportRunStatus.Failed, folded.Run.Status);
+        Assert.Contains("step one broke", Page(folded), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Keeps_the_filters_and_the_change_of_the_run_before_beside_the_tests_its_filters_left_out_since_a_last_failed_rerun_runs_no_filter()
     {
         const string Base = "0123456789abcdef0123456789abcdef01234567";
@@ -509,10 +656,264 @@ public sealed class FoldLastRunTests
         Assert.DoesNotContain("left out by filters", page, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(SkipCause.Explicit)]
+    [InlineData(SkipCause.Fixme)]
+    public void Counts_a_serial_member_executed_when_its_body_ran_in_any_group_attempt_one_that_skipped_itself_cause_included(
+        SkipCause cause
+    )
+    {
+        string[] titles = ["one", "two", "three"];
+        var memberIds = titles.Select(title => $"tests/example.e2e.ts::wizard::{title}").ToList();
+        var blocked = new SkipInfo
+        {
+            Cause = SkipCause.SerialPredecessorFailed,
+            Reason = "member 0 failed in this group attempt",
+        };
+        var selfSkip = new SkipInfo { Cause = cause, Reason = "not here" };
+
+        // "failed", "skipped" (blocked by a predecessor), or "self-skipped".
+        Report Run(params string[] statuses)
+        {
+            var group = SerialGroup("g1", memberIds[0], AttemptStatus.Failed);
+            var members = statuses
+                .Select(
+                    (status, index) =>
+                        group.Attempts[0].Members[0] with
+                        {
+                            Id = $"g1:member:{index}",
+                            Index = index,
+                            TestId = memberIds[index],
+                            Status = status == "failed" ? AttemptStatus.Failed : AttemptStatus.Skipped,
+                            Error = status == "failed" ? group.Attempts[0].Members[0].Error : null,
+                            Skip = status switch
+                            {
+                                "failed" => null,
+                                "self-skipped" => selfSkip,
+                                _ => blocked,
+                            },
+                        }
+                )
+                .ToList();
+            return ReportOf(
+                ReportRunStatus.Failed,
+                [
+                    .. statuses.Select(
+                        (status, index) =>
+                            Result(
+                                "wizard",
+                                status == "failed" ? ResultStatus.Failed : ResultStatus.Skipped,
+                                titlePath: ["wizard", titles[index]],
+                                serialGroupId: "g1",
+                                skip: members[index].Skip
+                            )
+                    ),
+                ],
+                serialGroups:
+                [
+                    group with
+                    {
+                        MemberTestIds = memberIds,
+                        Attempts = [group.Attempts[0] with { Members = members }],
+                    },
+                ]
+            );
+        }
+
+        var folded = Folding.FoldLastRun(Run("self-skipped", "failed", "skipped"), Run("failed", "skipped", "skipped"));
+
+        // One ran in both runs and skipped itself in the rerun, two ran in the rerun, three never started.
+        Assert.Equal(3, folded.Run.Summary.Selected);
+        Assert.Equal(2, folded.Run.Summary.Executed);
+        Assert.Equal(1, folded.Run.Summary.Failed);
+        Assert.Equal(2, folded.Run.Summary.Skipped);
+
+        // Two ran only in the rerun, where it skipped itself.
+        var selfSkippedOnly = Folding.FoldLastRun(
+            Run("failed", "self-skipped", "skipped"),
+            Run("failed", "skipped", "skipped")
+        );
+        Assert.Equal(3, selfSkippedOnly.Run.Summary.Selected);
+        Assert.Equal(2, selfSkippedOnly.Run.Summary.Executed);
+        Assert.Equal(1, selfSkippedOnly.Run.Summary.Failed);
+        Assert.Equal(2, selfSkippedOnly.Run.Summary.Skipped);
+    }
+
     [Fact]
     public void Leaves_the_rerun_alone_when_the_run_before_is_another_projects()
     {
         var other = ReportOf(ReportRunStatus.Failed, FirstPass.Run.Results, projectId: "dev.example.other");
         Assert.Same(Rerun, Folding.FoldLastRun(Rerun, other));
+    }
+
+    [Fact]
+    public void Keeps_a_test_flaky_when_it_passes_again_after_a_run_that_was_already_flaky()
+    {
+        var before = ReportOf(results: [Result("wobbly", ResultStatus.Flaky, attempts: [FailedAttempt, Attempt()])]);
+        var again = ReportOf(results: [Result("wobbly", ResultStatus.Passed, attempts: [Attempt()])]);
+        var folded = ByTitle(Folding.FoldLastRun(again, before))["wobbly#0"];
+        Assert.Equal(ResultStatus.Flaky, folded.Status);
+        Assert.Equal(
+            [(AttemptStatus.Failed, 0), (AttemptStatus.Passed, 1), (AttemptStatus.Passed, 2)],
+            folded.Attempts.Select(entry => (entry.Status, entry.Index))
+        );
+    }
+
+    [Fact]
+    public void Keeps_every_attempt_of_a_test_the_run_before_holds_a_result_for_over_the_last_result_the_rerun_carries_for_it()
+    {
+        // A fold of two runs that both failed `owed`, then a rerun another filter kept it out of.
+        var history = ReportOf(
+            ReportRunStatus.Failed,
+            [Result("owed", ResultStatus.Failed, attempts: [FailedAttempt, FailedAttempt])]
+        );
+        var carriedRow = Result("owed", ResultStatus.Failed, attempts: [FailedAttempt]);
+        var leftOutRerun = ReportOf(
+            ReportRunStatus.Failed,
+            [Result("owed", ResultStatus.Skipped, selected: false, skip: Parked)],
+            carried: new ReportCarried { Results = [carriedRow] }
+        );
+        var folded = Folding.FoldLastRun(leftOutRerun, history);
+        Assert.Equal(2, ByTitle(folded)["owed#0"].Attempts.Count);
+
+        // And the next fold reads that row over the carried one too.
+        var passes = ReportOf(results: [Result("owed", ResultStatus.Passed, attempts: [Attempt()])]);
+        var next = ByTitle(Folding.FoldLastRun(passes, folded))["owed#0"];
+        Assert.Equal(ResultStatus.Flaky, next.Status);
+        Assert.Equal(3, next.Attempts.Count);
+    }
+
+    [Fact]
+    public void Folds_the_group_of_a_serial_member_s_further_repeat_into_the_group_of_the_result_a_plain_rerun_ran()
+    {
+        var firstMember = Member(ResultStatus.Passed, "g0");
+        var before = Failed(
+            [firstMember, Member(ResultStatus.Failed, "g1", repeat: 1)],
+            [
+                SerialGroup("g0", firstMember.TestId, AttemptStatus.Passed),
+                SerialGroup("g1", firstMember.TestId, AttemptStatus.Failed) with
+                {
+                    Repeat = 1,
+                },
+            ]
+        );
+        var again = Passed(
+            [Member(ResultStatus.Passed, "g0")],
+            [SerialGroup("g0", firstMember.TestId, AttemptStatus.Passed)]
+        );
+        var folded = Folding.FoldLastRun(again, before);
+        var group = Assert.Single(folded.Run.SerialGroups);
+        Assert.Equal("g0", group.Id);
+        Assert.Equal(
+            [AttemptStatus.Passed, AttemptStatus.Failed, AttemptStatus.Passed],
+            group.Attempts.Select(entry => entry.Status)
+        );
+        var row = Assert.Single(folded.Run.Results);
+        Assert.Equal((0, ResultStatus.Flaky, "g0"), (row.Repeat, row.Status, row.SerialGroupId));
+    }
+
+    [Fact]
+    public void Keeps_the_earlier_verdict_and_serial_group_of_a_test_the_rerun_never_reached_so_a_later_pass_is_flaky()
+    {
+        var first = Member(ResultStatus.Failed, "g1");
+        var failedRun = Failed([first], [SerialGroup("g1", first.TestId, AttemptStatus.Failed)]);
+
+        // A failure limit stopped the rerun before the group started: the member was never reached and names no group.
+        var stopped = ReportOf(
+            ReportRunStatus.Failed,
+            [
+                Member(
+                    ResultStatus.Skipped,
+                    null,
+                    skip: new SkipInfo
+                    {
+                        Cause = SkipCause.FailureLimit,
+                        Reason = "the run stopped at --max-failures 1",
+                    }
+                ),
+            ]
+        );
+        var unreached = Folding.FoldLastRun(stopped, failedRun);
+        var row = Assert.Single(unreached.Run.Results);
+        Assert.Equal((ResultStatus.Failed, "g1"), (row.Status, row.SerialGroupId));
+        Assert.Equal(1, unreached.Run.Summary.Executed);
+        Assert.Equal(1, unreached.Run.Summary.Failed);
+        var passes = Passed(
+            [Member(ResultStatus.Passed, "g1")],
+            [SerialGroup("g1", first.TestId, AttemptStatus.Passed)]
+        );
+        Assert.Equal(
+            [ResultStatus.Flaky],
+            Folding.FoldLastRun(passes, unreached).Run.Results.Select(entry => entry.Status)
+        );
+    }
+
+    [Fact]
+    public void Keeps_the_flaky_verdict_when_a_standalone_test_becomes_serial_and_its_earlier_attempt_cannot_be_folded()
+    {
+        var standalone = ReportOf(
+            ReportRunStatus.Failed,
+            [Result("wizard", ResultStatus.Failed, titlePath: ["wizard", "step one"], attempts: [FailedAttempt])]
+        );
+        var nowSerial = Member(ResultStatus.Passed, "g1");
+        var again = Passed([nowSerial], [SerialGroup("g1", nowSerial.TestId, AttemptStatus.Passed)]);
+        var folded = Folding.FoldLastRun(again, standalone);
+        var row = Assert.Single(folded.Run.Results);
+        Assert.Equal((ResultStatus.Flaky, 0, "g1"), (row.Status, row.Attempts.Count, row.SerialGroupId));
+        Assert.Single(folded.Run.SerialGroups[0].Attempts);
+    }
+
+    [Fact]
+    public void Partial_Counts_a_row_an_older_report_wrote_without_selected_as_selected_the_way_the_page_reads_it()
+    {
+        // Partial: the public record always has a value, so a missing `selected` is its default (true), not an absent field.
+        var older = ReportOf(
+            ReportRunStatus.Failed,
+            [
+                Result("steady", ResultStatus.Passed, attempts: [Attempt()]),
+                Result("broken", ResultStatus.Failed, attempts: [FailedAttempt]),
+            ]
+        );
+        var again = ReportOf(
+            results:
+            [
+                Result("steady", ResultStatus.Skipped, selected: false, skip: LeftOut),
+                Result("broken", ResultStatus.Passed, attempts: [Attempt()]),
+            ]
+        );
+        var summary = Folding.FoldLastRun(again, older).Run.Summary;
+        Assert.Equal(2, summary.Selected);
+        Assert.Equal(1, summary.Passed);
+        Assert.Equal(1, summary.Flaky);
+    }
+
+    [Fact]
+    public void Keeps_no_skip_on_a_row_whose_kept_verdict_is_not_skipped_and_keeps_an_earlier_pass_of_a_test_the_rerun_never_reached()
+    {
+        var limit = new SkipInfo { Cause = SkipCause.FailureLimit, Reason = "the run stopped at --max-failures 1" };
+        var before = ReportOf(
+            ReportRunStatus.Failed,
+            [
+                Result("broken", ResultStatus.Failed, attempts: [FailedAttempt]),
+                Result("steady", ResultStatus.Passed, attempts: [Attempt()]),
+            ]
+        );
+        var stopped = ReportOf(
+            ReportRunStatus.Failed,
+            [Result("broken", ResultStatus.Skipped, skip: limit), Result("steady", ResultStatus.Skipped, skip: limit)]
+        );
+        var folded = Folding.FoldLastRun(stopped, before);
+        Assert.Equal(
+            [("broken", ResultStatus.Failed, (SkipInfo?)null), ("steady", ResultStatus.Passed, null)],
+            folded.Run.Results.Select(entry => (entry.TitlePath[0], entry.Status, entry.Skip))
+        );
+
+        // A row the rerun did reach and skip keeps its skip.
+        var parked = new SkipInfo { Cause = SkipCause.Explicit, Reason = "later" };
+        var reached = ReportOf(results: [Result("steady", ResultStatus.Skipped, skip: parked)]);
+        Assert.Equal(
+            parked,
+            Folding.FoldLastRun(reached, before).Run.Results.Single(entry => entry.TitlePath[0] == "steady").Skip
+        );
     }
 }
