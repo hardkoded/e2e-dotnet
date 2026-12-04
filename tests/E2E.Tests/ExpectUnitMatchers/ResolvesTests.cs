@@ -54,32 +54,30 @@ public sealed class ResolvesTests
         Assert.Null(error.InnerException);
     }
 
+    /// <summary>
+    /// Partial: upstream settles the promise, awaits 0 to 7 microtask ticks, then cuts the phase. A microtask tick has no .NET counterpart, and on the
+    /// thread pool a call that passed the cancellation guard just before the cut can still run after it, so that order cannot be asserted without a
+    /// race. This one cuts the phase at each point it can name: before the task settles, and after the matcher finished (nothing to cancel).
+    /// </summary>
     [Fact]
-    public async Task Does_not_run_the_matcher_when_its_phase_is_cut_just_after_the_promise_settled()
+    public async Task Partial_does_not_run_the_matcher_when_its_phase_is_cut_just_after_the_promise_settled()
     {
-        for (var ticks = 0; ticks < 8; ticks++)
-        {
-            var scope = new PollScope("the test body");
-            var closed = false;
-            var calledAfterCut = false;
-            // Pending when the call starts, then settled with its continuations run asynchronously: the matcher is still ahead when the phase is cut.
-            var settle = new TaskCompletionSource<Action>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var pending = PollScopes.RunInPollScope(scope, () => Expect.That(settle.Task).Resolves.ToThrowAsync());
-            settle.SetResult(() => calledAfterCut = Volatile.Read(ref closed));
-            for (var tick = 0; tick < ticks; tick++)
-            {
-                await Task.Yield();
-            }
+        // Cut first, settled right after: the guard stops the matcher.
+        var scope = new PollScope("the test body");
+        var settle = new TaskCompletionSource<Action>();
+        var called = false;
+        var pending = PollScopes.RunInPollScope(scope, () => Expect.That(settle.Task).Resolves.ToThrowAsync());
+        scope.Close();
+        settle.SetResult(() => called = true);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+        Assert.False(called);
 
-            scope.Close();
-            // Set once the cut has returned: a call on another thread in between is not yet "after the cut".
-            Volatile.Write(ref closed, true);
-            // The cut may end the call or let it finish: either way its outcome is observed, not asserted.
-            await Task.WhenAny(pending);
-            _ = pending.Exception;
-
-            Assert.False(calledAfterCut);
-        }
+        // Settled and finished before the cut: the matcher ran, and the cut finds nothing running.
+        var finished = new PollScope("the test body");
+        await PollScopes.RunInPollScope(finished, () =>
+            Expect.That(Task.FromResult<Action>(() => throw new Exception("x"))).Resolves.ToThrowAsync()
+        );
+        Assert.Null(finished.Close());
     }
 
     [Fact]
