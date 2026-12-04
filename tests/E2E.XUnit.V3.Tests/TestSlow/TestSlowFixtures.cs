@@ -47,7 +47,7 @@ internal static class TestSlowResults
 
 /// <summary>
 /// A base for the fixtures of <c>test-slow.test.ts</c>: explicit, so a normal run never starts them. The port's clock starts before the engine launches,
-/// so every timeout is longer than upstream's (4 s for 300 ms), and each body sleeps past it.
+/// so every timeout is longer than upstream's (8 s for 300 ms), and each body sleeps past it.
 /// </summary>
 public abstract class TestSlowFixtureBase : E2ETest
 {
@@ -63,24 +63,30 @@ public abstract class TestSlowFixtureBase : E2ETest
 
     protected override string? ResultsDirectory => TestSlowResults.Of(GetType());
 
-    protected override TimeSpan TestTimeout => TimeSpan.FromSeconds(4);
+    /// <summary>
+    /// The fixture's timeout in seconds. The port's clock starts before the engine launches, so a launch that is slow (a loaded runner) uses up part of it; it
+    /// is wide enough that no launch does, and every sleep and every expected timeout is a multiple of it.
+    /// </summary>
+    public const int BaseSeconds = 8;
+
+    protected override TimeSpan TestTimeout => TimeSpan.FromSeconds(BaseSeconds);
 
     /// <summary>Sleeps, then makes a call the timeout in force can cut.</summary>
-    protected async Task SleepThenCallAsync(int seconds)
+    protected async Task SleepThenCallAsync(double seconds)
     {
         await Task.Delay(TimeSpan.FromSeconds(seconds));
         await App.OpenAsync("/");
     }
 }
 
-/// <summary>The tests of <c>describe('test.slow')</c> that run with the fixture's 4 s timeout.</summary>
+/// <summary>The tests of <c>describe('test.slow')</c> that run with the fixture's timeout (<see cref="TestSlowFixtureBase.BaseSeconds"/>).</summary>
 public sealed class SlowFixture : TestSlowFixtureBase
 {
     [Fact(Explicit = true)]
     public async Task Slow_outlasts_its_own_timeout()
     {
         Slow();
-        await SleepThenCallAsync(6);
+        await SleepThenCallAsync(BaseSeconds * 3 / 2);
     }
 
     [Fact(Explicit = true)]
@@ -88,41 +94,41 @@ public sealed class SlowFixture : TestSlowFixtureBase
     {
         Slow();
         Slow();
-        await SleepThenCallAsync(14);
+        await SleepThenCallAsync(BaseSeconds * 7 / 2);
     }
 
     [Fact(Explicit = true)]
     public async Task Slow_is_replaced_by_a_later_SetTimeout()
     {
         Slow();
-        SetTimeout(TimeSpan.FromSeconds(3));
+        SetTimeout(TimeSpan.FromSeconds(BaseSeconds * 3 / 4));
         Slow();
-        await SleepThenCallAsync(10);
+        await SleepThenCallAsync(BaseSeconds * 5 / 2);
     }
 
     [Fact(Explicit = true)]
-    public async Task Slow_times_out_without_it() => await SleepThenCallAsync(6);
+    public async Task Slow_times_out_without_it() => await SleepThenCallAsync(BaseSeconds * 3 / 2);
 
     [Fact(Explicit = true)]
     public async Task Slow_leaves_the_timeout_on_a_false_condition()
     {
         Slow(false, "only on CI");
-        await SleepThenCallAsync(6);
+        await SleepThenCallAsync(BaseSeconds * 3 / 2);
     }
 
     [Fact(Explicit = true)]
     public async Task Slow_takes_a_condition_and_a_reason()
     {
         Slow(true, "imports a large file");
-        await SleepThenCallAsync(6);
+        await SleepThenCallAsync(BaseSeconds * 3 / 2);
     }
 
     [Fact(Explicit = true)]
     public async Task Slow_triples_the_timeout_in_force()
     {
-        SetTimeout(TimeSpan.FromSeconds(3));
+        SetTimeout(TimeSpan.FromSeconds(BaseSeconds * 3 / 4));
         Slow();
-        await SleepThenCallAsync(10);
+        await SleepThenCallAsync(BaseSeconds * 5 / 2);
     }
 }
 
@@ -143,7 +149,7 @@ public sealed class SlowedFromBeforeEachFixture : TestSlowFixtureBase
     }
 
     [Fact(Explicit = true)]
-    public async Task Slow_outlasts_its_own_timeout_too() => await SleepThenCallAsync(6);
+    public async Task Slow_outlasts_its_own_timeout_too() => await SleepThenCallAsync(BaseSeconds * 3 / 2);
 }
 
 /// <summary><c>describe('slowed from beforeEach and the body')</c>.</summary>
@@ -166,7 +172,7 @@ public sealed class SlowedFromBeforeEachAndBodyFixture : TestSlowFixtureBase
     public async Task Slow_is_slowed_once()
     {
         Slow();
-        await SleepThenCallAsync(14);
+        await SleepThenCallAsync(BaseSeconds * 7 / 2);
     }
 }
 

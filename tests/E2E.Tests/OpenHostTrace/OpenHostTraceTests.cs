@@ -53,8 +53,7 @@ public sealed partial class OpenHostTraceTests : IDisposable
 
     /// <summary>
     /// <c>it.each(['failed', 'passed'])</c>. Partial: the video is the real web engine's (upstream's fake engine writes <c>fake.webm</c>
-    /// and counts <c>artifacts.startVideo</c> and <c>artifacts.stopVideo</c> calls), and the session's directory is <c>attempt-1</c> of its
-    /// test under the results directory, where upstream's is the one the host names.
+    /// and counts <c>artifacts.startVideo</c> and <c>artifacts.stopVideo</c> calls).
     /// </summary>
     [Theory]
     [InlineData(true)]
@@ -86,7 +85,7 @@ public sealed partial class OpenHostTraceTests : IDisposable
         if (failed)
         {
             var kept = Assert.IsType<VideoFile>(Assert.Single(session.Videos));
-            var video = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(tracePath)!, "attempt-1", kept.Path));
+            var video = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(tracePath)!, kept.Path));
             Assert.True(new FileInfo(video).Length > 0);
             var links = Link().Matches(trace).Select(match => Uri.UnescapeDataString(match.Groups[1].Value));
             Assert.Contains(links, link =>

@@ -202,7 +202,7 @@ if (failures.Count > 0)
 - `RunId` and `Target` are the host's run and target; `AttemptId` is unique to this attempt.
 - `Steps()` returns the steps run so far, as the report records them. Upstream's `StepRecord` is `ReportStep` here.
 - `Report()` returns the session `Report` the trace is rendered from, after close and a successful trace write; otherwise `null`. Its status describes the SDK session, not your runner's test verdict.
-- `ArtifactsDir` is the absolute directory for this attempt's screenshots and recordings. The trace is not in it: read `TracePath`.
+- `ArtifactsDir` is the absolute directory for this attempt's screenshots and recordings. For a hosted session, `trace.md` is in it too; read `TracePath` for its location.
 - `TracePath` is the absolute path to `trace.md`; attach or read it after `CloseAsync()` settles.
 
 #### `session.CloseAsync`
@@ -232,9 +232,9 @@ Soft expectation failures are collected for the session's whole lifetime. Check 
 
 A hosted session has no test body, so its steps decide the verdict. With no timeout, soft failure, or un-awaited step, the first step that did not pass (failed, `blocked`, timed out, or cancelled) makes the attempt non-passing: the trace's first line does not read `passed`, and `video: "retain-on-failure"` keeps the session's video. The session runs the executor of `agents.default` when the config you pass has one (`E2EConfig.WithExecutor`).
 
-At close, e2e writes `trace.md` to the test's directory (`<results>/<test>`, beside the attempt's directory) through the same redacted formatting reports use. A hosted session writes its trace, not `report.json`. For your runner's reporting, use `OnStep`, `Steps()`, `Report()`, and `CloseAsync()`'s failures. Your runner's test-body failures are not passed to e2e.
+At close, e2e writes `trace.md` to the test's directory (`<results>/<test>`, beside the attempt's directory) through the same redacted formatting reports use. A hosted session writes its trace, not `report.json`, into its own directory, `<results>/host/<segment>`, which is its attempt's directory too. For your runner's reporting, use `OnStep`, `Steps()`, `Report()`, and `CloseAsync()`'s failures. Your runner's test-body failures are not passed to e2e.
 
-Differences from upstream: the attempt's directory is `<results>/host/<segment>/attempt-1` and `trace.md` sits beside it, in `<results>/host/<segment>`; read `TracePath` for its location. Upstream's directory is `results/host/<segment>`. The segment is `host-<title words>-<digest>`, or `host-session-<digest>` when a secret is a provider, so a provider's value never reaches a path; the digest covers the session's own id, so two sessions with one name never share a directory; `RUNNER_BUSY` is not raised, since the port has no suite runner. See [Compatibility](/compatibility/#hosted-sessions).
+The attempt's directory is `<results>/host/<segment>`, and `trace.md` is in it; read `TracePath` for its location. Differences from upstream: the segment is `host-<title words>-<digest>`, or `host-session-<digest>` when a secret is a provider, so a provider's value never reaches a path; the digest covers the session's own id, so two sessions with one name never share a directory; `RUNNER_BUSY` is not raised, since the port has no suite runner. See [Compatibility](/compatibility/#hosted-sessions).
 
 ## Types
 

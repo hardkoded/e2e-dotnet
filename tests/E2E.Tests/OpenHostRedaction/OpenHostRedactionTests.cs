@@ -249,8 +249,7 @@ public sealed class OpenHostRedactionTests : ProviderEnvironment, IDisposable
                 var session = await host.OpenSessionAsync(
                     new OpenSessionOptions { Name = $"{plaintext} readable suffix" }
                 );
-                // The attempt is the directory's own in upstream; here the trace page sits beside the `attempt-1` directory, as for a test of a run.
-                var testDirectory = Path.GetDirectoryName(session.ArtifactsDir)!;
+                var testDirectory = session.ArtifactsDir;
                 var segment = Path.GetRelativePath(Path.Combine(_dir, ".e2e", "results", "host"), testDirectory);
                 Assert.Single(segment.Split(Path.DirectorySeparatorChar));
                 Assert.Matches(@"^host-session-[a-f0-9]+\z", segment);

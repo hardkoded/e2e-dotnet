@@ -15,20 +15,30 @@ namespace E2E;
 /// <param name="AttemptDir">The attempt's artifact directory, <c>&lt;results&gt;/&lt;test&gt;/attempt-&lt;n&gt;</c>, or <c>&lt;results&gt;/&lt;test&gt;/rerun-&lt;n&gt;/attempt-&lt;n&gt;</c> in a <c>--last-failed</c> rerun.</param>
 /// <param name="CacheDir">The replay cache directory when a <see cref="FileStepCache"/> holds the cache.</param>
 /// <param name="RerunDir">The rerun's directory inside the test's, when the run is a <c>--last-failed</c> rerun.</param>
-internal sealed record TraceOutput(Keep? Keep, string AttemptDir, string? CacheDir, string? RerunDir = null)
+/// <param name="Hosted">True for a hosted session, whose attempt directory is the page's own (<c>results/host/&lt;segment&gt;</c>), as upstream's is.</param>
+internal sealed record TraceOutput(
+    Keep? Keep,
+    string AttemptDir,
+    string? CacheDir,
+    string? RerunDir = null,
+    bool Hosted = false
+)
 {
     /// <summary>The test's directory under the results directory, where the page goes beside the attempts.</summary>
     public string TestDir =>
-        RerunDir is null
-            ? Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(AttemptDir))!
-            : Path.GetDirectoryName(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(AttemptDir))!)!;
+        Hosted ? Path.TrimEndingDirectorySeparator(AttemptDir)
+        : RerunDir is null ? Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(AttemptDir))!
+        : Path.GetDirectoryName(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(AttemptDir))!)!;
 
     /// <summary>The attempt's directory below the test's, as a report path: <c>attempt-&lt;n&gt;</c>, with the rerun's directory before it in a rerun.</summary>
     public string AttemptPath =>
-        RerunDir is null ? Path.GetFileName(AttemptDir) : RerunDir + "/" + Path.GetFileName(AttemptDir);
+        Hosted ? ""
+        : RerunDir is null ? Path.GetFileName(AttemptDir)
+        : RerunDir + "/" + Path.GetFileName(AttemptDir);
 
     /// <summary>The results directory.</summary>
-    public string ResultsRoot => Path.GetDirectoryName(TestDir)!;
+    public string ResultsRoot =>
+        Hosted ? Path.GetDirectoryName(Path.GetDirectoryName(TestDir)!)! : Path.GetDirectoryName(TestDir)!;
 }
 
 /// <summary>
@@ -72,6 +82,9 @@ internal static class AttemptReport
         return name[(name.LastIndexOfAny(['.', '+']) + 1)..];
     }
 
+    private static string AttemptFile(string directory, string attemptSegment, string file) =>
+        attemptSegment.Length == 0 ? directory + "/" + file : directory + "/" + attemptSegment + "/" + file;
+
     /// <summary>The report of the attempt that ended <paramref name="status"/> with <paramref name="error"/>.</summary>
     public static (Report1Document Report, string ResultId) Build(
         AttemptScope scope,
@@ -105,7 +118,7 @@ internal static class AttemptReport
                     new ReportArtifact(
                         screen,
                         "log",
-                        directory + "/" + attemptSegment + "/" + FailureEvidence.ScreenFile
+                        AttemptFile(directory, attemptSegment, FailureEvidence.ScreenFile)
                     ),
                 }
                 : [],
@@ -115,7 +128,7 @@ internal static class AttemptReport
                     new ReportArtifact(
                         shot,
                         "screenshot",
-                        directory + "/" + attemptSegment + "/" + FailureEvidence.ScreenshotFile
+                        AttemptFile(directory, attemptSegment, FailureEvidence.ScreenshotFile)
                     ),
                 }
                 : [],
