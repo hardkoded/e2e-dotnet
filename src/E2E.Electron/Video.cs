@@ -579,13 +579,14 @@ internal sealed class FrameEncoder
     /// <summary>Hands one frame to ffmpeg, waiting for its input to drain when full. Upstream's <c>push</c>.</summary>
     private async Task PushAsync(byte[] jpeg)
     {
-        if (_failure is not null || _process.HasExited)
-        {
-            return;
-        }
-
         try
         {
+            // Inside the handler: a write that resumes after the process was released reads a disposed process.
+            if (_failure is not null || _process.HasExited)
+            {
+                return;
+            }
+
             var stdin = _process.StandardInput.BaseStream;
             await stdin.WriteAsync(jpeg).ConfigureAwait(false);
             await stdin.FlushAsync().ConfigureAwait(false);
