@@ -62,16 +62,18 @@ public sealed class ResolvesTests
             var scope = new PollScope("the test body");
             var closed = false;
             var calledAfterCut = false;
-            var pending = PollScopes.RunInPollScope(scope, () =>
-                Expect.That(Task.FromResult<Action>(() => calledAfterCut = closed)).Resolves.ToThrowAsync()
-            );
+            // Pending when the call starts, then settled with its continuations run asynchronously: the matcher is still ahead when the phase is cut.
+            var settle = new TaskCompletionSource<Action>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var pending = PollScopes.RunInPollScope(scope, () => Expect.That(settle.Task).Resolves.ToThrowAsync());
+            settle.SetResult(() => calledAfterCut = Volatile.Read(ref closed));
             for (var tick = 0; tick < ticks; tick++)
             {
                 await Task.Yield();
             }
 
-            closed = true;
             scope.Close();
+            // Set once the cut has returned: a call on another thread in between is not yet "after the cut".
+            Volatile.Write(ref closed, true);
             // The cut may end the call or let it finish: either way its outcome is observed, not asserted.
             await Task.WhenAny(pending);
             _ = pending.Exception;
