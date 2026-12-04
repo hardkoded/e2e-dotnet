@@ -96,10 +96,13 @@ internal sealed record EngineAttemptSinks
 }
 
 /// <summary>
-/// What <see cref="EngineSessions.LaunchSessionAsync"/> opens. <see cref="Target"/> is upstream's <c>TargetSession</c>; <see cref="Engine"/> is
-/// .NET-only (#2341): the engine session the port's harness still drives beside it.
+/// What <see cref="EngineSessions.LaunchSessionAsync"/> opens. <see cref="Target"/> is upstream's <c>TargetSession</c>; <see cref="Starter"/> and
+/// <see cref="Engine"/> are .NET-only (#2341): the handle whose <c>StartAttempt</c>, <c>SettleAttempt</c> and <c>EndAttempt</c> own the attempt (the
+/// target's handle is bound to the started session, which declares its own pointer actions and keyboard dismissal), and the engine session the
+/// port's harness still drives beside the target.
 /// </summary>
 internal sealed record LaunchedSession(
+    EngineHandle Starter,
     ITargetSession Target,
     IEngineSession Engine,
     SessionRecordings Recordings,
@@ -159,7 +162,7 @@ internal sealed class EngineSessions
         }
 
         // The engine booted once per worker; the adapter is per attempt, so refs never cross attempts.
-        var handle = EngineHandleAdapter.ToHandle(
+        var starter = EngineHandleAdapter.ToHandle(
             engine,
             _options.Start,
             raw =>
@@ -172,17 +175,10 @@ internal sealed class EngineSessions
                 ),
             plan.Traced ? sinks.Screen : null
         );
-        var target = EngineSessionFactory.CreateEngineSession(
-            new EngineSessionOptions
-            {
-                Engine = handle,
-                TargetName = TargetName,
-                Traced = plan.Traced,
-            }
-        );
+        ITargetSession? target = null;
         try
         {
-            if (handle.StartAttempt is { } startAttempt)
+            if (starter.StartAttempt is { } startAttempt)
             {
                 await LaunchStep(
                         "starting an attempt on engine " + engine.Name,
@@ -205,6 +201,17 @@ internal sealed class EngineSessions
                     .ConfigureAwait(false);
             }
 
+            var started =
+                EngineHandleAdapter.StartedSession(starter)
+                ?? throw new EngineException("ENGINE_FAILURE", "the engine declared no session for the attempt.");
+            target = EngineSessionFactory.CreateEngineSession(
+                new EngineSessionOptions
+                {
+                    Engine = EngineHandleAdapter.ToHandle(engine, started),
+                    TargetName = TargetName,
+                    Traced = plan.Traced,
+                }
+            );
             if (restoring)
             {
                 var saved =
@@ -233,13 +240,7 @@ internal sealed class EngineSessions
             var video = await ExecuteVideo
                 .StartAsync(plan.Video, recordings, artifactsDir, _options.LaunchTimeout, signal)
                 .ConfigureAwait(false);
-            return new LaunchedSession(
-                target,
-                EngineHandleAdapter.StartedSession(handle)
-                    ?? throw new EngineException("ENGINE_FAILURE", "the engine declared no session for the attempt."),
-                recordings,
-                video
-            );
+            return new LaunchedSession(starter, target, started, recordings, video);
         }
         catch
         {
@@ -247,7 +248,7 @@ internal sealed class EngineSessions
             // second one.
             try
             {
-                await EndAttemptAsync(target, attemptId).ConfigureAwait(false);
+                await EndAttemptAsync(starter, target, attemptId).ConfigureAwait(false);
             }
 #pragma warning disable CA1031 // Reported to the host, which retires itself; the launch's own error is the one thrown.
             catch (Exception cleanupFailure)
@@ -265,30 +266,29 @@ internal sealed class EngineSessions
     /// its code is kept. Upstream's <c>settleAttempt</c>.
     /// </summary>
     public async Task SettleAttemptAsync(
-        ITargetSession session,
-        string attemptId,
+        LaunchedSession launched,
         CancellationToken cancellationToken = default
     )
     {
-        ArgumentNullException.ThrowIfNull(session);
-        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        if (Bounded(_options.CleanupTimeout))
+        ArgumentNullException.ThrowIfNull(launched);
+        if (launched.Starter.SettleAttempt is not { } settle)
         {
-            budget.CancelAfter(_options.CleanupTimeout);
+            return;
         }
 
+        var settling = settle(new EngineCleanupContext(cancellationToken, CleanupBudget()));
         try
         {
-            await session.SettleAsync(Operation(attemptId, budget.Token, _options.CleanupTimeout)).ConfigureAwait(false);
+            await (
+                Bounded(_options.CleanupTimeout)
+                    ? settling.WaitAsync(_options.CleanupTimeout, cancellationToken)
+                    : settling
+            ).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && budget.IsCancellationRequested)
+        catch (TimeoutException ex) when (!settling.IsCompleted)
         {
-            throw new EngineException(
-                "ENVIRONMENT_UNAVAILABLE",
-                "Settling the attempt did not finish within the cleanup timeout ("
-                    + Milliseconds(_options.CleanupTimeout)
-                    + " ms)."
-            );
+            // Only the wait timing out: a TimeoutException a handler threw (a Playwright timeout) is the engine-to-session adapter's ENGINE_FAILURE, not this.
+            throw new EngineException("CLEANUP_TIMEOUT", "settling the attempt timed out", ex);
         }
     }
 
@@ -296,12 +296,25 @@ internal sealed class EngineSessions
     /// Ends one attempt's isolation within the cleanup budget; the session's secrets are its own again from here. A close that outlives the
     /// budget fails with <c>ENVIRONMENT_UNAVAILABLE</c>. Upstream's <c>endAttempt</c>.
     /// </summary>
-    public async Task EndAttemptAsync(ITargetSession session, string attemptId)
+    public Task EndAttemptAsync(LaunchedSession launched, string attemptId)
     {
-        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(launched);
+        return EndAttemptAsync(launched.Starter, launched.Target, attemptId);
+    }
+
+    private async Task EndAttemptAsync(EngineHandle starter, ITargetSession? session, string attemptId)
+    {
         try
         {
-            await session.CloseAsync(Operation(attemptId, CancellationToken.None, _options.CleanupTimeout)).ConfigureAwait(false);
+            if (session is not null)
+            {
+                await session.CloseAsync(Operation(attemptId, CancellationToken.None, _options.CleanupTimeout)).ConfigureAwait(false);
+            }
+
+            if (starter.EndAttempt is { } end)
+            {
+                await end(new EngineCleanupContext(CancellationToken.None, CleanupBudget())).ConfigureAwait(false);
+            }
         }
         catch (Exception ex) when (ex is TimeoutException or EngineException { Code: "CLEANUP_TIMEOUT" })
         {
@@ -363,7 +376,7 @@ internal sealed class EngineSessions
 
         try
         {
-            await EndAttemptAsync(launched.Target, close.AttemptId).ConfigureAwait(false);
+            await EndAttemptAsync(launched, close.AttemptId).ConfigureAwait(false);
         }
 #pragma warning disable CA1031 // Recorded for the report, then rethrown.
         catch (Exception ex)
@@ -508,6 +521,8 @@ internal sealed class EngineSessions
             Signal = signal,
             Timeout = timeout is { } bounded && Bounded(bounded) ? bounded : null,
         };
+
+    private TimeSpan CleanupBudget() => Bounded(_options.CleanupTimeout) ? _options.CleanupTimeout : Time.Unbounded;
 
     private static bool Bounded(TimeSpan timeout) => timeout > TimeSpan.Zero && timeout != Timeout.InfiniteTimeSpan;
 

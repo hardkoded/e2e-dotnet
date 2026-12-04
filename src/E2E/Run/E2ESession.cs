@@ -826,7 +826,7 @@ public sealed class E2ESession : IAsyncDisposable
             // A launch that fails ends what it opened; onCleanupFailure hears when that fails too, and the launch's own error is still the one thrown.
             try
             {
-                await engineSessions.EndAttemptAsync(launched.Target, attemptId).ConfigureAwait(false);
+                await engineSessions.EndAttemptAsync(launched, attemptId).ConfigureAwait(false);
             }
 #pragma warning disable CA1031 // Reported to the host, which retires itself; the launch's own error is the one thrown.
             catch (Exception cleanupFailure)
@@ -1051,21 +1051,8 @@ public sealed class E2ESession : IAsyncDisposable
         await SettleOwnAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task SettleOwnAsync(CancellationToken cancellationToken)
-    {
-        var settling = _engine.SettleAttemptAsync(_scope.CleanupTimeout, OperationContext.Test, cancellationToken);
-        try
-        {
-            await (
-                Bounded(_scope.CleanupTimeout) ? settling.WaitAsync(_scope.CleanupTimeout, cancellationToken) : settling
-            ).ConfigureAwait(false);
-        }
-        catch (TimeoutException ex) when (!settling.IsCompleted)
-        {
-            // Only the wait timing out: a TimeoutException a handler threw (a Playwright timeout) is the engine-to-session adapter's ENGINE_FAILURE, not this.
-            throw new EngineException("CLEANUP_TIMEOUT", "settling the attempt timed out", ex);
-        }
-    }
+    private Task SettleOwnAsync(CancellationToken cancellationToken) =>
+        _engineSessions.SettleAttemptAsync(_launched, cancellationToken);
 
     /// <summary>
     /// Writes verified acts and evicts the unverified ones this attempt recorded or
