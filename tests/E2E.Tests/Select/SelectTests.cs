@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text;
 using System.Text.RegularExpressions;
 using static E2E.Tests.Select.SelectKit;
 
@@ -69,7 +70,7 @@ public sealed class SelectTests
 
     /// <summary>
     /// Partial: a <c>Decl</c> holds the resolved list, so the layers of a <c>describe</c> and the test (innermost wins) are not resolved here; the
-    /// port has no collector to resolve them. A grep pattern prints as its source (<c>panel</c>), not as a JavaScript literal (<c>/panel/</c>).
+    /// port has no collector to resolve them (tracked in #2883). A grep pattern prints as its source (<c>panel</c>), not as a JavaScript literal (<c>/panel/</c>).
     /// </summary>
     [Fact]
     public void Partial_Runs_a_test_only_on_the_targets_its_targets_option_names_innermost_winning()
@@ -133,7 +134,7 @@ public sealed class SelectTests
         var cfg = ConfigOf(targets: [.. names.Select(name => Web(name))]);
         var reason = Selector.Select(col, cfg, new SelectionFilters()).Pairs[0].Skip!.Reason;
         Assert.StartsWith($"test declares targets [{names[1]}, {names[2]}", reason, StringComparison.Ordinal);
-        Assert.Equal(8192, System.Text.Encoding.UTF8.GetByteCount(reason));
+        Assert.Equal(8192, Encoding.UTF8.GetByteCount(reason));
     }
 
     [Fact]
