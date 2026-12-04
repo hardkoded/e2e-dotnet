@@ -162,7 +162,7 @@ await Electron.Expect.Not.ToHaveTitleAsync("Sign in");
 
 - `ToHaveUrlAsync` and `WaitForUrlAsync` take an absolute URL or a `Regex`. An Electron app has no base URL, so a string with no scheme, such as `settings.html` or `**/settings`, is `INVALID_ARGUMENT`. A string is never a glob: use a `Regex` for a pattern.
 - `ToHaveClassAsync` takes the locator first. A string is the whole class list. An element with no `class` attribute matches no string, `""` included.
-- Every matcher takes a `timeout` (a `TimeSpan`), and `ToHaveUrlAsync` also `ignoreCase`.
+- Every matcher takes an options record with a `Timeout` (a `TimeSpan`): `ElectronExpectOptions`, or `ElectronUrlExpectOptions` for `ToHaveUrlAsync`, which also has `IgnoreCase`.
 
 `Electron.WaitForUrlAsync()` runs the same wait as a step of its own:
 

@@ -74,6 +74,12 @@ public sealed record ReportRun
 
     /// <summary>What earlier runs left unresolved that a <c>--last-failed</c> rerun did not run again. Null when nothing is carried.</summary>
     public ReportCarried? Carried { get; init; }
+
+    /// <summary>The one shard of the selection the run ran (<c>--shard 2/3</c>); null when the run was not sharded (upstream's <c>run.shard</c>).</summary>
+    public ReportShard? Shard { get; init; }
+
+    /// <summary>Source-shard provenance on a report produced by <c>e2e merge-reports</c> (upstream's <c>run.merge</c>); null otherwise.</summary>
+    public ReportMerge? Merge { get; init; }
 }
 
 /// <summary>
@@ -367,7 +373,8 @@ public sealed record ReportSerialMember
     /// skipped itself started its body (upstream's <c>memberRan</c>).
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool Ran => Status != AttemptStatus.Skipped || Skip?.Cause is SkipCause.Explicit or SkipCause.Fixme;
+    public bool Ran =>
+        Status != AttemptStatus.Skipped || Skip?.Cause is SkipCause.Explicit or SkipCause.Fixme or SkipCause.Todo;
 }
 
 /// <summary>One attempt of a serial group, with the attempt of each member in it (upstream's <c>ReportSerialAttempt</c>).</summary>
@@ -480,6 +487,12 @@ public sealed record SkipInfo
 
     /// <summary>The name of the test filter that left the test out; only with cause <see cref="SkipCause.Filtered"/>.</summary>
     public string? Filter { get; init; }
+
+    /// <summary>
+    /// Set on an unselected test of a sharded run (<c>--shard</c>) that this run's cut gave another shard, whatever the reason says (upstream's
+    /// <c>otherShard</c>). Null otherwise.
+    /// </summary>
+    public bool? OtherShard { get; init; }
 }
 
 /// <summary>The cause of a skip.</summary>
@@ -490,6 +503,9 @@ public enum SkipCause
 
     /// <summary>The test was marked fixme (upstream's <c>test.fixme</c>); the reason is <c>fixme</c> or <c>fixme: &lt;reason&gt;</c>.</summary>
     Fixme,
+
+    /// <summary>The test was declared with <c>test.todo</c> (upstream's <c>todo</c> cause): it never runs.</summary>
+    Todo,
     Filtered,
     PlatformUnavailable,
     CapabilityUnavailable,
@@ -499,6 +515,46 @@ public enum SkipCause
     InfrastructureUnavailable,
     FailureLimit,
     TimeLimit,
+}
+
+/// <summary>One shard of a run split <see cref="Total"/> ways, <see cref="Index"/> counted from 1 (upstream's <c>ReportShard</c>).</summary>
+/// <param name="Index">One-based shard index.</param>
+/// <param name="Total">How many shards the run was split into.</param>
+public sealed record ReportShard(int Index, int Total);
+
+/// <summary>One source shard combined into a merged report, in ascending shard index order (upstream's <c>ReportMergeShard</c>).</summary>
+public sealed record ReportMergeShard
+{
+    /// <summary>One-based shard index (<c>--shard index/total</c>).</summary>
+    public int Index { get; init; }
+
+    /// <summary>The source shard run's <c>run.id</c>.</summary>
+    public string Id { get; init; } = "";
+
+    /// <summary>The source shard run's final status.</summary>
+    public ReportRunStatus Status { get; init; }
+
+    /// <summary>The source shard run's exit code.</summary>
+    public int ExitCode { get; init; }
+
+    /// <summary>The source shard's <c>run.project.configDigest</c>.</summary>
+    public string ConfigDigest { get; init; } = "";
+
+    /// <summary>The source shard's <c>run.changes</c>, when present.</summary>
+    public ReportChanges? Changes { get; init; }
+
+    /// <summary>The source shard's <c>run.filters</c>, when present.</summary>
+    public IReadOnlyList<ReportFilter>? Filters { get; init; }
+}
+
+/// <summary>Source-shard provenance on a report produced by <c>e2e merge-reports</c> (upstream's <c>ReportMerge</c>).</summary>
+public sealed record ReportMerge
+{
+    /// <summary>Sum of each source shard's elapsed duration in milliseconds.</summary>
+    public long ShardDurationMs { get; init; }
+
+    /// <summary>Source shards in ascending index order.</summary>
+    public IReadOnlyList<ReportMergeShard> Shards { get; init; } = [];
 }
 
 /// <summary>One attempt of a test (upstream's <c>ReportAttempt</c>).</summary>

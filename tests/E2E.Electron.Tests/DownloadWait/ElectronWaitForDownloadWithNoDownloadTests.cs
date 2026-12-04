@@ -18,7 +18,15 @@ public sealed class ElectronWaitForDownloadWithNoDownloadTests
         var app = new AppProcess(options, windows, dialogs) { DownloadsHook = downloads };
         return new ElectronSurface(options, app, windows, dialogs)
         {
-            AttemptForTest = new EngineStartOptions { ArtifactsDir = "/nonexistent" },
+            AttemptForTest = new EngineAttemptContext
+            {
+                AttemptId = "attempt",
+                ArtifactsDir = "/nonexistent",
+                ResolveSecret = (_, _) => throw new InvalidOperationException(),
+                AppLog = _ => { },
+                Navigation = _ => { },
+                Environment = _ => { },
+            },
         };
     }
 

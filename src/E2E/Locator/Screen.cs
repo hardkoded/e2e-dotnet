@@ -2349,7 +2349,7 @@ internal static class LocatorResolver
         bool textOnly = false
     )
     {
-        var tree = new TreeIndex(nodes, selector) { TextOnly = textOnly };
+        var tree = new TreeIndex(nodes, selector, textOnly);
         return Resolve(query, tree.Whole, tree, query.IncludeHidden);
     }
 
@@ -2463,38 +2463,30 @@ internal static class LocatorResolver
                     throw UnsupportedDisplayValue();
                 }
 
-                var pool = query.Parent is null
-                    ? [within]
-                    : tree.DescendantSpans(Resolve(query.Parent, within, tree, includeHidden), within);
+                var scope = query.Parent is null ? null : Resolve(query.Parent, within, tree, includeHidden);
+                var pool = scope is null ? [within] : tree.DescendantSpans(scope, within);
                 var matches = new List<SemanticNode>();
                 var matchesQuery = CompileQueryMatcher(query, includeHidden, tree.TextOnly);
-                // An element whose text is its own content is what a browser's scoped text query answers with (upstream's `textQuery: 'text'`).
-                var ownText = tree.TextOnly && query.Kind == "text" && query.Parent is not null;
-                if (ownText)
-                {
-                    foreach (var scope in Resolve(query.Parent!, within, tree, includeHidden))
-                    {
-                        if (matchesQuery(scope))
-                        {
-                            matches.Add(scope);
-                        }
-                    }
-                }
-
                 foreach (var span in pool)
                 {
                     foreach (var node in tree.Candidates(span))
                     {
-                        if (matchesQuery(node) && (!ownText || !matches.Contains(node)))
+                        if (matchesQuery(node))
                         {
                             matches.Add(node);
                         }
                     }
                 }
 
-                if (ownText)
+                // An element whose text is its own content is what a browser's scoped text query answers with.
+                if (tree.TextOnly && query.Kind == "text" && scope is not null)
                 {
-                    matches = tree.InDocumentOrder(matches);
+                    var own = scope.Where(matchesQuery).ToList();
+                    if (own.Count > 0)
+                    {
+                        var wanted = new HashSet<SemanticNode>(own.Concat(matches), ReferenceEqualityComparer.Instance);
+                        matches = tree.Candidates(within).Where(wanted.Contains).ToList();
+                    }
                 }
 
                 return query.Kind switch
@@ -2556,7 +2548,7 @@ internal static class LocatorResolver
             case "role":
                 return node => RoleMatches(node, query, matcher, includeHidden);
             case "text":
-                return node => TextQueryMatches(node, matcher!, textOnly);
+                return node => textOnly ? matcher!(node.Text) : TextQueryMatches(node, matcher!);
             case "label":
                 return node => matcher!(node.Name);
             case "testid":
@@ -2612,8 +2604,8 @@ internal static class LocatorResolver
 
     // A text query answers to the text a node shows (ExpressionResolution.ShownText): its name only when it shows nothing. The web engine
     // resolves its own text and label queries in Locate, as Playwright's text engine does.
-    private static bool TextQueryMatches(SemanticNode node, Func<string?, bool> matches, bool textOnly) =>
-        matches(textOnly ? node.Text : ExpressionResolution.ShownText(node));
+    private static bool TextQueryMatches(SemanticNode node, Func<string?, bool> matches) =>
+        matches(ExpressionResolution.ShownText(node));
 
     // A node answers to its accessible name or its text, so a hasText filter keeps a node a text query skips.
     private static bool HasText(SemanticNode node, Func<string?, bool> matches) =>
@@ -2675,22 +2667,20 @@ internal static class LocatorResolver
 
         public TreeIndex(
             IEnumerable<SemanticNode> roots,
-            Func<string, IReadOnlyList<SemanticNode>, IReadOnlyList<SemanticNode>>? selector = null
+            Func<string, IReadOnlyList<SemanticNode>, IReadOnlyList<SemanticNode>>? selector = null,
+            bool textOnly = false
         )
         {
             Selector = selector;
+            TextOnly = textOnly;
             foreach (var root in roots)
             {
                 Add(root, -1);
             }
         }
 
-        /// <summary>Whether a <c>text</c> query reads a node's <c>text</c> alone (upstream's <c>textQuery: 'text'</c>), where the default reads its text, or else its name.</summary>
-        public bool TextOnly { get; init; }
-
-        /// <summary>The nodes in the tree's document order.</summary>
-        public List<SemanticNode> InDocumentOrder(List<SemanticNode> nodes) =>
-            [.. nodes.OrderBy(node => _enters.GetValueOrDefault(node, int.MaxValue))];
+        /// <summary>Whether a <c>text</c> query reads the text alone (<see cref="TextQuery.Text"/>).</summary>
+        public bool TextOnly { get; }
 
         /// <summary>Every node of the tree.</summary>
         public Span Whole => new(0, _all.Count, int.MaxValue);

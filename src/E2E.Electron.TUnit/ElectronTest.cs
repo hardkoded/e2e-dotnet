@@ -16,7 +16,7 @@ namespace E2E.Electron.TUnit;
 /// </summary>
 public abstract class ElectronTest : E2ETest
 {
-    private ElectronEngine? _engine;
+    private ElectronEngineAdapter? _engine;
 
     /// <summary>The <c>electron</c> fixture of the test's session: the app's windows, its main process, input to the active window.</summary>
     protected Electron Electron =>
@@ -27,6 +27,6 @@ public abstract class ElectronTest : E2ETest
     /// <summary>The options of the engine: the executable, the environment, the working directory, the test id attribute, how long to settle.</summary>
     protected virtual ElectronOptions CreateElectronOptions() => new();
 
-    /// <summary>An <see cref="ElectronEngine"/> over the app the target names.</summary>
-    protected override IEngine CreateEngine() => _engine = new ElectronEngine(CreateElectronOptions());
+    /// <summary>An <see cref="ElectronEngineAdapter"/> over the app the target names.</summary>
+    protected override IEngine CreateEngine() => _engine = new ElectronEngineAdapter(CreateElectronOptions());
 }

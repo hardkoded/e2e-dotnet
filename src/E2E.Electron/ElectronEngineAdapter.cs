@@ -7,21 +7,21 @@ using E2E.Engine;
 namespace E2E.Electron;
 
 /// <summary>
-/// The Electron engine for e2e: an Electron app's body that implements the core engine contract, validated by the same rules and graded by the
-/// same capabilities as any other engine. It speaks the DevTools protocol itself: the engine starts the binary and drives its windows with no
-/// automation library between. It contributes the <see cref="Electron"/> fixture the way the web engine contributes <c>Browser</c>. A test
-/// launches the app with <c>app.open()</c>, on an empty user-data directory of its attempt's own; <c>app.restart()</c> relaunches it on the same
-/// data, <c>app.clearState()</c> on empty data, and every test ends with the app quit. Its windows are the tabs the agent and a window's
-/// <see cref="ElectronWindow.ActivateAsync"/> switch between. Port of upstream's <c>electron()</c> in <c>@e2e-dev/electron</c> (<c>engine.ts</c>);
-/// the session each attempt gets is <see cref="ElectronSession"/>.
+/// .NET-only (removed with <see cref="IEngine"/>, #2341 and #2790): the Electron engine as the in-tree <see cref="IEngine"/> contract the test
+/// base classes (<c>ElectronTest</c>) run, over the same <see cref="ElectronSurface"/> that <see cref="ElectronEngine.Create"/> hands to the
+/// handle. Upstream has the handle only: its harness calls the surface's methods and the <c>electron</c> fixture factory itself. It contributes
+/// the <see cref="Electron"/> fixture the way the web engine contributes <c>Browser</c>. A test launches the app with <c>app.open()</c>, on an
+/// empty user-data directory of its attempt's own; <c>app.restart()</c> relaunches it on the same data, <c>app.clearState()</c> on empty data,
+/// and every test ends with the app quit. Its windows are the tabs the agent and a window's <see cref="ElectronWindow.ActivateAsync"/> switch
+/// between. The session each attempt gets is <see cref="ElectronSession"/>.
 /// </summary>
-public sealed class ElectronEngine : IEngine<ElectronFixtures>, IDoctorEngine, IPreparableEngine
+public sealed class ElectronEngineAdapter : IEngine<ElectronFixtures>, IDoctorEngine, IPreparableEngine
 {
     /// <summary>The version of the engine. Upstream's <c>version</c>, read from its <c>package.json</c>.</summary>
-    public const string EngineVersion = "0.0.1";
+    public const string EngineVersion = ElectronEngine.EngineVersion;
 
     /// <summary>The platform the engine declares. Upstream's <c>platform: 'electron'</c>.</summary>
-    public const string PlatformName = "electron";
+    public const string PlatformName = ElectronEngine.Platform;
 
     private static readonly string[] s_actions =
     [
@@ -33,8 +33,8 @@ public sealed class ElectronEngine : IEngine<ElectronFixtures>, IDoctorEngine, I
 
     private readonly List<ElectronSession> _sessions = [];
 
-    /// <summary>Creates the engine. Upstream's <c>electron(options)</c>.</summary>
-    public ElectronEngine(ElectronOptions? options = null)
+    /// <summary>Creates the engine. Upstream's <c>electron(options)</c>, which is <see cref="ElectronEngine.Create"/> here.</summary>
+    public ElectronEngineAdapter(ElectronOptions? options = null)
     {
         Options = ElectronOptionsResolver.Resolve(options);
     }
@@ -55,7 +55,7 @@ public sealed class ElectronEngine : IEngine<ElectronFixtures>, IDoctorEngine, I
     }
 
     /// <inheritdoc />
-    public string Name => "electron";
+    public string Name => ElectronEngine.Name;
 
     /// <inheritdoc />
     public string Platform => PlatformName;
@@ -99,58 +99,15 @@ public sealed class ElectronEngine : IEngine<ElectronFixtures>, IDoctorEngine, I
     /// An Electron target names the app the Electron binary runs, <c>app.appPath</c> (its directory or main script), unless
     /// <c>ExecutablePath</c> names a packaged app that knows its own. It has no URL: the app loads its own pages. Upstream's <c>validateApp</c>.
     /// </summary>
-    void IEngine.ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info)
-    {
-        ArgumentNullException.ThrowIfNull(app);
-        ArgumentNullException.ThrowIfNull(info);
-        var where = $"target \"{info.TargetName}\"";
-        if (app.Url is not null)
-        {
-            throw new ConfigurationException(
-                "INVALID_CONFIG",
-                $"{where} declares app.url, but an electron() target launches an app that loads its own pages; name the app with app.appPath, its directory or main script"
-            );
-        }
-
-        if (app.BundleId is not null)
-        {
-            throw new ConfigurationException(
-                "INVALID_CONFIG",
-                $"{where} declares app.bundleId, which an electron() target cannot launch; name the app with app.appPath"
-            );
-        }
-
-        if (app.Permissions is not null || app.AllPermissions)
-        {
-            throw new ConfigurationException(
-                "INVALID_CONFIG",
-                $"{where} declares app.permissions, which an electron() target cannot set"
-            );
-        }
-
-        var owned = app
-            .LaunchArguments?.Select(argument => ElectronOptionsResolver.OwnedArgument(argument))
-            .FirstOrDefault(reason => reason is not null);
-        if (owned is not null)
-        {
-            throw new ConfigurationException("INVALID_CONFIG", $"{where} app.launchArguments {owned}");
-        }
-
-        if (app.AppPath is null && Options.ExecutablePath is null)
-        {
-            throw new ConfigurationException(
-                "INVALID_CONFIG",
-                $"{where} needs app.appPath, the Electron app's directory or main script, such as app: {{ appPath: '.' }}; or name a packaged app with electron({{ executablePath }})"
-            );
-        }
-    }
+    void IEngine.ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info) =>
+        ElectronEngine.ValidateApp(app, info, Options.ExecutablePath);
 
     /// <summary>Downloads the project's Electron binary once in the runner, so a missing one fails before any test starts. Upstream's <c>prepare</c>.</summary>
     public async Task<EnginePrepareResult> PrepareAsync(EnginePrepareInfo info, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(info);
-        await NewSurface().PrepareAsync(info, cancellationToken).ConfigureAwait(false);
-        return new EnginePrepareResult();
+        var result = await NewSurface().PrepareAsync(info with { Signal = cancellationToken }).ConfigureAwait(false);
+        return result ?? new EnginePrepareResult();
     }
 
     /// <summary>Nothing outlives an attempt on this engine: each session quits its app and removes its data directory. .NET-only: upstream's engine has no <c>finish</c>, and <see cref="IPreparableEngine"/> declares it.</summary>
@@ -163,7 +120,7 @@ public sealed class ElectronEngine : IEngine<ElectronFixtures>, IDoctorEngine, I
     )
     {
         ArgumentNullException.ThrowIfNull(info);
-        return Task.FromResult(NewSurface().Doctor(info));
+        return NewSurface().DoctorAsync(info);
     }
 
     /// <summary>Starts one attempt: a session over a surface of its own. The app is launched by <c>app.open()</c>. Upstream's <c>init</c> and <c>startAttempt</c>.</summary>
@@ -171,34 +128,68 @@ public sealed class ElectronEngine : IEngine<ElectronFixtures>, IDoctorEngine, I
     {
         ArgumentNullException.ThrowIfNull(options);
         var surface = NewSurface();
-        var cleanup = E2EDefaults.CleanupTimeout;
+        var cleanup = new EngineCleanupContext(CancellationToken.None, E2EDefaults.CleanupTimeout);
         try
         {
-            surface.Init(
-                options.ProjectRoot ?? Directory.GetCurrentDirectory(),
-                new EngineAppInfo
-                {
-                    AppPath = options.AppPath,
-                    LaunchArguments = options.LaunchArguments,
-                    LaunchArgumentValues = options.LaunchArgumentValues,
-                },
-                options.Env ?? EnvironmentVariables()
-            );
-            surface.StartAttempt(options);
+            await surface
+                .InitAsync(
+                    new EngineInitInfo
+                    {
+                        RunId = options.RunId ?? "",
+                        TargetName = options.TargetName ?? "",
+                        WorkerSlot = 0,
+                        Env = options.Env ?? EnvironmentVariables(),
+                        Headed = options.Headed,
+                        ProjectRoot = options.ProjectRoot ?? Directory.GetCurrentDirectory(),
+                        App = new EngineAppInfo
+                        {
+                            AppPath = options.AppPath,
+                            LaunchArguments = options.LaunchArguments,
+                            LaunchArgumentValues = options.LaunchArgumentValues,
+                        },
+                        Log = _ => { },
+                        Signal = cancellationToken,
+                    }
+                )
+                .ConfigureAwait(false);
+            await surface.StartAttemptAsync(AttemptOf(options, out var ownedDirectory)).ConfigureAwait(false);
+            var session = new ElectronSession(this, surface, options.ActionTimeout, ownedDirectory);
+            lock (_sessions)
+            {
+                _sessions.Add(session);
+            }
+
+            return session;
         }
         catch
         {
-            await surface.DisposeAsync(cleanup, CancellationToken.None).ConfigureAwait(false);
+            await surface
+                .DisposeAsync(new EngineDisposeContext { CleanupTimeout = cleanup.Timeout })
+                .ConfigureAwait(false);
             throw;
         }
+    }
 
-        var session = new ElectronSession(this, surface, options.ActionTimeout);
-        lock (_sessions)
+    /// <summary>
+    /// The attempt the surface runs, from the start options. .NET-only: the start options may name no artifacts directory, so the attempt then
+    /// gets one of its own, which its session removes; the screen sink hands the trace a <see cref="Observation"/> where upstream's is the snapshot.
+    /// </summary>
+    private static EngineAttemptContext AttemptOf(EngineStartOptions options, out string? ownedDirectory)
+    {
+        ownedDirectory = options.ArtifactsDir is null
+            ? Directory.CreateTempSubdirectory("e2e-electron-artifacts-").FullName
+            : null;
+        return new EngineAttemptContext
         {
-            _sessions.Add(session);
-        }
-
-        return session;
+            AttemptId = options.AttemptId ?? "",
+            ArtifactsDir = options.ArtifactsDir ?? ownedDirectory!,
+            ResolveSecret = options.ResolveSecret
+                ?? ((_, _) => throw new ConfigurationException("POLICY_DENIED", "an electron engine holds no secrets")),
+            AppLog = options.AppLog ?? (_ => { }),
+            Navigation = options.Navigation ?? (_ => { }),
+            Environment = options.Environment ?? (_ => { }),
+            Screen = options.Screen is { } sink ? snapshot => sink(ElectronSession.ToObservation(snapshot)) : null,
+        };
     }
 
     /// <summary>The fixtures of a session on this engine: its <see cref="Electron"/>. A session no Electron engine started is a <c>WORKER_PROTOCOL</c> failure.</summary>

@@ -54,8 +54,11 @@ internal sealed class LaunchApp : IAsyncDisposable
         var app = new AppProcess(ElectronOptionsResolver.Resolve(null), windows, dialogs);
         _apps.Add(app);
         var logs = new List<string>();
-        var attempt = new EngineStartOptions
+        var attempt = new EngineAttemptContext
         {
+            AttemptId = "attempt",
+            ArtifactsDir = Path.Combine(directory, "artifacts"),
+            ResolveSecret = (_, _) => throw new InvalidOperationException("no secrets in these tests"),
             AppLog = entry =>
             {
                 lock (logs)

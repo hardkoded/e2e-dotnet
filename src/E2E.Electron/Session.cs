@@ -14,19 +14,26 @@ namespace E2E.Electron;
 /// </summary>
 public sealed class ElectronSession : IEngineSession, IEngineFixtureHost
 {
-    private readonly ElectronEngine _engine;
+    private readonly ElectronEngineAdapter _engine;
     private readonly ElectronSurface _surface;
     private readonly TimeSpan _actionTimeout;
     private EngineFixtureContext? _fixtureContext;
     private Electron? _electron;
     private readonly List<CancellationTokenSource> _linked = [];
+    private readonly string? _ownedArtifactsDir;
     private int _disposed;
 
-    internal ElectronSession(ElectronEngine engine, ElectronSurface surface, TimeSpan actionTimeout)
+    internal ElectronSession(
+        ElectronEngineAdapter engine,
+        ElectronSurface surface,
+        TimeSpan actionTimeout,
+        string? ownedArtifactsDir
+    )
     {
         _engine = engine;
         _surface = surface;
         _actionTimeout = actionTimeout;
+        _ownedArtifactsDir = ownedArtifactsDir;
     }
 
     /// <summary>The <c>electron</c> fixture of this session.</summary>
@@ -152,7 +159,7 @@ public sealed class ElectronSession : IEngineSession, IEngineFixtureHost
         var snapshot = await _surface
             .ObserveAsync(Operation(context, timeout, cancellationToken), options)
             .ConfigureAwait(false);
-        var observation = ElectronSurface.ToObservation(snapshot);
+        var observation = ToObservation(snapshot);
         Route = observation.Route;
         return observation;
     }
@@ -366,11 +373,11 @@ public sealed class ElectronSession : IEngineSession, IEngineFixtureHost
 
     /// <inheritdoc />
     public Task SettleAttemptAsync(TimeSpan timeout, CancellationToken cancellationToken) =>
-        _surface.SettleAttemptAsync(timeout);
+        _surface.SettleAttemptAsync(new EngineCleanupContext(cancellationToken, timeout));
 
     /// <inheritdoc />
     public Task SettleAttemptAsync(TimeSpan timeout, OperationContext context, CancellationToken cancellationToken) =>
-        _surface.SettleAttemptAsync(timeout);
+        _surface.SettleAttemptAsync(new EngineCleanupContext(cancellationToken, timeout));
 
     /// <summary>Ends this attempt: the app the attempt launched is quit, and its data removed. Upstream's <c>endAttempt</c> then <c>dispose</c>.</summary>
     public async ValueTask DisposeAsync()
@@ -387,16 +394,31 @@ public sealed class ElectronSession : IEngineSession, IEngineFixtureHost
             using var ending = new CancellationTokenSource(E2EDefaults.CleanupTimeout);
             try
             {
-                await _surface.EndAttemptAsync(E2EDefaults.CleanupTimeout, ending.Token).ConfigureAwait(false);
+                await _surface
+                    .EndAttemptAsync(new EngineCleanupContext(ending.Token, E2EDefaults.CleanupTimeout))
+                    .ConfigureAwait(false);
             }
             finally
             {
                 using var disposing = new CancellationTokenSource(E2EDefaults.CleanupTimeout);
-                await _surface.DisposeAsync(E2EDefaults.CleanupTimeout, disposing.Token).ConfigureAwait(false);
+                await _surface
+                    .DisposeAsync(
+                        new EngineDisposeContext
+                        {
+                            CleanupTimeout = E2EDefaults.CleanupTimeout,
+                            Signal = disposing.Token,
+                        }
+                    )
+                    .ConfigureAwait(false);
             }
         }
         finally
         {
+            if (_ownedArtifactsDir is not null)
+            {
+                RemoveOwnedDirectory(_ownedArtifactsDir);
+            }
+
             lock (_linked)
             {
                 foreach (var linked in _linked)
@@ -406,6 +428,38 @@ public sealed class ElectronSession : IEngineSession, IEngineFixtureHost
 
                 _linked.Clear();
             }
+        }
+    }
+
+    /// <summary>The observation the session returns for a snapshot: .NET-only adapter, the port's session speaks <see cref="Observation"/> where upstream's engine returns the snapshot.</summary>
+    internal static Observation ToObservation(EngineSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        return new Observation
+        {
+            Route = snapshot.Location ?? "",
+            Location = snapshot.Location,
+            Tabs = snapshot.Tabs,
+            Roots = [snapshot.Root],
+            Truncated = snapshot.Truncated,
+            KeyboardVisible = snapshot.KeyboardVisible,
+            Viewport = new TraceViewport(snapshot.Viewport.Width, snapshot.Viewport.Height),
+            Pixels = snapshot.Pixels is { } pixels
+                ? new EngineScreenshot(pixels.Data, pixels.Scale, snapshot.MaskedRegionCount, pixels.Scroll)
+                : null,
+            MaskedRegionCount = snapshot.Pixels is null ? snapshot.MaskedRegionCount : null,
+        };
+    }
+
+    private static void RemoveOwnedDirectory(string directory)
+    {
+        try
+        {
+            Directory.Delete(directory, true);
+        }
+        catch (Exception cause) when (cause is IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Trace.TraceInformation($"Electron artifacts directory not removed: {cause.Message}");
         }
     }
 }

@@ -32,7 +32,7 @@ public sealed class SettingsTests : ElectronTest
 
 ### Options
 
-`new ElectronEngine(new ElectronOptions { ... })` sets how the engine starts Electron and reads its windows. An `ElectronTest` returns the options from `CreateElectronOptions()`. The app itself is the target's `app`; see [The app under test](#the-app-under-test).
+`ElectronEngine.Create(new ElectronOptions { ... })` sets how the engine starts Electron and reads its windows. An `ElectronTest` returns the options from `CreateElectronOptions()`. The app itself is the target's `app`; see [The app under test](#the-app-under-test).
 
 ```csharp
 new ElectronOptions
@@ -205,13 +205,13 @@ public async Task Opens_on_saved_settings()
 | [`ActiveWindow`](#activewindow) | `ElectronWindow` |
 | [`WaitForWindowAsync`](#waitforwindowasync) | `Task<ElectronWindow>` |
 | [`WindowAsync`](#windowasync) | `Task<ElectronWindow>` |
-| [`WaitForDownloadAsync`](#waitfordownloadasync) | `Task<DownloadedFile>` |
+| [`WaitForDownloadAsync`](#waitfordownloadasync) | `Task<ElectronDownload>` |
 | [`OnDialogAsync`](#ondialogasync) | `Task<Func<Task>>` |
 | [`Locator`](#locator) | `Locator` |
 | [`Keyboard`](#keyboard) | `ElectronKeyboard` |
 | [`Mouse`](#mouse) | `ElectronMouse` |
 | [`WaitForUrlAsync`](#waitforurlasync) | `Task` |
-| [`Electron.Expect`](#window-matchers) | `ElectronExpectation` |
+| [`Electron.Expect`](#window-matchers) | `IElectronExpectation`, `ElectronExpectOptions`, `ElectronUrlExpectOptions` |
 
 Every async member is a recorded step named `electron.<method>`. The [config](/reference/config/) sets each member's budget:
 
@@ -373,7 +373,7 @@ var docs = await Electron.WindowAsync(new WindowMatcher { Url = new Regex("/docs
 #### `WaitForDownloadAsync`
 
 ```csharp
-Task<DownloadedFile> WaitForDownloadAsync(Func<Task> trigger, TimeSpan? timeout = null, CancellationToken cancellationToken = default);
+Task<ElectronDownload> WaitForDownloadAsync(Func<Task> trigger, TimeSpan? timeout = null, CancellationToken cancellationToken = default);
 ```
 
 ```csharp
@@ -530,9 +530,9 @@ await Electron.Expect.Not.ToHaveTitleAsync("Sign in");
 
 | Matcher | Asserts |
 | --- | --- |
-| `ToHaveUrlAsync(expected, ignoreCase, timeout)` | The active window's URL, by the rules of [`WaitForUrlAsync`](#waitforurlasync). `ignoreCase` compares without regard to case |
-| `ToHaveTitleAsync(expected, timeout)` | The window's title: the document's, or the OS window's when the document has none |
-| `ToHaveClassAsync(target, expected, timeout)` | The `class` attribute of the one node `target` matches |
+| `ToHaveUrlAsync(expected, options)` | The active window's URL, by the rules of [`WaitForUrlAsync`](#waitforurlasync). `ignoreCase` compares without regard to case |
+| `ToHaveTitleAsync(expected, options)` | The window's title: the document's, or the OS window's when the document has none |
+| `ToHaveClassAsync(target, expected, options)` | The `class` attribute of the one node `target` matches |
 | `Not` | The same matchers, negated |
 
 - Each matcher is a recorded `expect.<matcher>` step that polls until the assertion timeout, or its own `timeout`.
@@ -625,7 +625,7 @@ See [COMPATIBILITY.md](/compatibility/) for the full list.
 
 ## Types
 
-`ElectronEngine`, `ElectronOptions`, `Electron`, `ElectronFixtures`, `ElectronWindow`, `ElectronKeyboard`, `ElectronMouse`, `ElectronExpectation`, `ElectronLaunchOptions`, `WindowMatcher`, `Dialog`, and `DialogHandler` are in the `E2E.Electron` namespace. The test base classes are `ElectronTest` in `E2E.Electron.NUnit`, `E2E.Electron.XUnit.V3`, and `E2E.Electron.TUnit`. Upstream's `ElectronMainModule`, the type of the `electron` module a main-process function receives, has no C# counterpart: the function is JavaScript text.
+`ElectronEngine`, `ElectronOptions`, `Electron`, `ElectronFixtures`, `ElectronWindow`, `ElectronKeyboard`, `ElectronMouse`, `IElectronExpectation`, `ElectronExpectOptions`, `ElectronUrlExpectOptions`, `ElectronLaunchOptions`, `WindowMatcher`, `Dialog`, and `DialogHandler` are in the `E2E.Electron` namespace. The test base classes are `ElectronTest` in `E2E.Electron.NUnit`, `E2E.Electron.XUnit.V3`, and `E2E.Electron.TUnit`. Upstream's `ElectronMainModule`, the type of the `electron` module a main-process function receives, has no C# counterpart: the function is JavaScript text.
 
 ```csharp
 public sealed class ElectronWindow

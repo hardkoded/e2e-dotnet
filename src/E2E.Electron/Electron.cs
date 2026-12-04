@@ -324,7 +324,6 @@ internal enum ElectronDefault
 public sealed class Electron
 {
     private readonly Func<EngineFixtureContext?> _context;
-    private readonly WindowConditions _conditions;
 
     /// <summary>One handle per window, so the same window is the same object for as long as the app runs.</summary>
     private readonly ConditionalWeakTable<AppWindow, ElectronWindow> _handles = new();
@@ -334,13 +333,26 @@ public sealed class Electron
         Surface = surface;
         _context = context;
         ActionTimeout = actionTimeout;
-        _conditions = new WindowConditions(this);
         Keyboard = new ElectronKeyboard(this);
         Mouse = new ElectronMouse(this);
-        Expect = _conditions.Expectation();
+        Expect = new RecordedExpectation(this, false);
     }
 
+    /// <summary>The poll of <c>expect(electron)</c> and <c>waitForURL</c>, under <paramref name="signal"/>. Upstream's <c>WindowConditions</c> over the fixture's context.</summary>
+    internal WindowConditions Conditions(CancellationToken signal) =>
+        new(Surface, E2EDefaults.AssertionTimeout, signal, timeout =>
+            Operation(Context?.Operation() ?? OperationContext.Test, timeout, ElectronDefault.Assertion, signal)
+        );
+
     internal ElectronSurface Surface { get; }
+
+    /// <summary>Runs one matcher of <c>expect(electron)</c> as a recorded assertion step. Upstream's <c>EXPECTATION_OPERATIONS</c>, each of kind <c>assertion</c> with its own deadline.</summary>
+    internal Task RunAssertionAsync(string api, string label, Func<Task> body) =>
+        Context is { } context ? context.RunOperationAsync(StepKind.Assertion, api, label, async () =>
+            {
+                await body().ConfigureAwait(false);
+                return true;
+            }) : body();
 
     internal TimeSpan ActionTimeout { get; }
 
@@ -350,7 +362,7 @@ public sealed class Electron
     /// The matchers of <c>expect(electron)</c>: the active window's URL, title, and one node's class, each polled until the assertion timeout.
     /// Upstream's <c>expect(electron)</c>; the port has no <c>expect</c> to extend, so the matchers are a member of the fixture.
     /// </summary>
-    public ElectronExpectation Expect { get; }
+    public IElectronExpectation Expect { get; }
 
     /// <summary>
     /// The directory the app keeps its data in for this test, empty until the app writes to it. It exists before the app is launched, so a test
@@ -398,7 +410,20 @@ public sealed class Electron
         TextMatch url,
         TimeSpan? timeout = null,
         CancellationToken cancellationToken = default
-    ) => _conditions.WaitForUrlAsync(url, timeout, cancellationToken);
+    ) =>
+        RunAsync(
+            "waitForURL",
+            url.ToString(),
+            timeout,
+            ElectronDefault.Assertion,
+            cancellationToken,
+            async operation =>
+            {
+                await Conditions(operation.Signal).WaitForUrlAsync(url, timeout).ConfigureAwait(false);
+                return true;
+            },
+            ownsTimeout: true
+        );
 
     /// <summary>
     /// Runs <paramref name="fn"/> in the app's main process and returns what it returns, which must be serializable. <paramref name="fn"/> is the
@@ -482,9 +507,9 @@ public sealed class Electron
 
     /// <summary>
     /// Runs <paramref name="trigger"/> and waits for the download it starts to finish, up to <paramref name="timeout"/> or else the action
-    /// timeout. The file is copied into the attempt's artifacts: <see cref="DownloadedFile.Path"/> is relative to them. Upstream's <c>waitForDownload</c>.
+    /// timeout. The file is copied into the attempt's artifacts: <see cref="ElectronDownload.Path"/> is relative to them. Upstream's <c>waitForDownload</c>.
     /// </summary>
-    public Task<DownloadedFile> WaitForDownloadAsync(
+    public Task<ElectronDownload> WaitForDownloadAsync(
         Func<Task> trigger,
         TimeSpan? timeout = null,
         CancellationToken cancellationToken = default
@@ -636,5 +661,33 @@ public sealed class Electron
         var inheritedTimeout = ownsTimeout || fallback != ElectronDefault.Action ? null : inherited.Timeout;
         var budget = timeout is { } own ? (own == TimeSpan.Zero ? Time.Unbounded : own) : inheritedTimeout ?? defaulted;
         return inherited with { Timeout = budget, Signal = signal };
+    }
+}
+
+/// <summary>
+/// <c>expect(electron)</c> with each matcher recorded as an <c>expect.&lt;matcher&gt;</c> assertion step. Upstream declares these in
+/// <c>EXPECTATION_OPERATIONS</c> and the harness wraps <c>conditions.expectation()</c>; the port's fixture wraps it itself.
+/// </summary>
+internal sealed class RecordedExpectation(Electron electron, bool negated) : IElectronExpectation
+{
+    public IElectronExpectation Not => new RecordedExpectation(electron, !negated);
+
+    public Task ToHaveUrlAsync(TextMatch expected, ElectronUrlExpectOptions? options = null) =>
+        Run("toHaveURL", expected, expectation => expectation.ToHaveUrlAsync(expected, options));
+
+    public Task ToHaveTitleAsync(TextMatch expected, ElectronExpectOptions? options = null) =>
+        Run("toHaveTitle", expected, expectation => expectation.ToHaveTitleAsync(expected, options));
+
+    public Task ToHaveClassAsync(Locator target, TextMatch expected, ElectronExpectOptions? options = null) =>
+        Run("toHaveClass", expected, expectation => expectation.ToHaveClassAsync(target, expected, options));
+
+    private Task Run(string matcher, TextMatch expected, Func<IElectronExpectation, Task> call)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        return electron.RunAssertionAsync($"expect.{(negated ? "not." : "")}{matcher}", expected.ToString(), () =>
+            call(
+                electron.Conditions(electron.Context?.Operation().Signal ?? CancellationToken.None).Expectation(negated)
+            )
+        );
     }
 }

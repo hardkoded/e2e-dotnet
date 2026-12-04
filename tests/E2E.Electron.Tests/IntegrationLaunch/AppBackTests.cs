@@ -41,7 +41,7 @@ public sealed class AppBackTests : IAsyncDisposable
         var operation = Operation(5000);
         await surface.BackAsync(operation);
         Assert.Matches(@"a\.html$", launched.Windows.Require().Page.Url());
-        Assert.Matches(@"a\.html$", (await surface.ObserveAsync(operation)).Location);
+        Assert.Matches(@"a\.html$", (await surface.ObserveAsync(operation, null)).Location);
     }
 
     [Fact]
@@ -342,19 +342,8 @@ public sealed class AppBackTests : IAsyncDisposable
     }
 
     /// <summary>Upstream's <c>Object.assign(surface, { app, windowList: windows, dialogs })</c>: a surface over the launched app's own parts.</summary>
-    private static ElectronSurface SurfaceOver(LaunchApp.Launched launched)
-    {
-        var surface = new ElectronSurface(ElectronOptionsResolver.Resolve(null));
-        Set(surface, "_app", launched.App);
-        Set(surface, "_windowList", launched.Windows);
-        Set(surface, "_dialogs", launched.Dialogs);
-        return surface;
-    }
-
-    private static void Set(ElectronSurface surface, string field, object value) =>
-        typeof(ElectronSurface)
-            .GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!
-            .SetValue(surface, value);
+    private static ElectronSurface SurfaceOver(LaunchApp.Launched launched) =>
+        new(ElectronOptionsResolver.Resolve(null), launched.App, launched.Windows, launched.Dialogs);
 
     private static OperationContext Operation(int timeoutMs) =>
         new(OperationOrigin.Test)

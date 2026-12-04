@@ -73,7 +73,7 @@ public static partial class ElectronOptionsResolver
     /// </summary>
     public static string? OwnedArgument(string argument, bool? windows = null)
     {
-        // On Windows Chromium also reads `/` as a switch prefix and trims U+0085 (NEXT LINE), which `Trim()` keeps; elsewhere `/...` is a path.
+        // On Windows Chromium also reads `/` as a switch prefix and trims U+0085 (NEXT LINE), which JavaScript's `String.prototype.trim` keeps; elsewhere `/...` is a path.
         var trimmed = windows ?? OperatingSystem.IsWindows() ? WindowsTrim(argument) : TrimJs(argument);
         if (UserDataDir().IsMatch(trimmed))
         {
@@ -220,8 +220,41 @@ public static partial class ElectronOptionsResolver
         }
     }
 
-    /// <summary>JavaScript's <c>String.prototype.trim</c>: Unicode white space, which .NET's <c>Trim</c> also removes except U+0085 (it keeps none).</summary>
-    private static string TrimJs(string value) => Snapshot.JsTrim(value);
+    /// <summary>
+    /// JavaScript's <c>String.prototype.trim</c>: the white space and line terminators of ECMAScript. .NET's <c>Trim</c> also removes U+0085
+    /// (NEXT LINE), which JavaScript keeps, and keeps U+FEFF, which JavaScript removes.
+    /// </summary>
+    private static string TrimJs(string value) => value.Trim(s_jsWhiteSpace);
+
+    /// <summary>The white space and line terminators ECMAScript trims.</summary>
+    private static readonly char[] s_jsWhiteSpace =
+    [
+        '\t',
+        '\n',
+        '\v',
+        '\f',
+        '\r',
+        ' ',
+        '\u00A0',
+        '\u1680',
+        '\u2000',
+        '\u2001',
+        '\u2002',
+        '\u2003',
+        '\u2004',
+        '\u2005',
+        '\u2006',
+        '\u2007',
+        '\u2008',
+        '\u2009',
+        '\u200A',
+        '\u2028',
+        '\u2029',
+        '\u202F',
+        '\u205F',
+        '\u3000',
+        '\uFEFF',
+    ];
 
     private static string WindowsTrim(string value)
     {

@@ -24,7 +24,15 @@ public sealed class ElectronWaitForDownloadTests : IAsyncDisposable
         await app.LaunchAsync();
         var surface = new ElectronSurface(ElectronOptionsResolver.Resolve(null), app.App, app.Windows, app.Dialogs)
         {
-            AttemptForTest = new EngineStartOptions { ArtifactsDir = Path.Combine(app.Directory, "artifacts") },
+            AttemptForTest = new EngineAttemptContext
+            {
+                AttemptId = "attempt",
+                ArtifactsDir = Path.Combine(app.Directory, "artifacts"),
+                ResolveSecret = (_, _) => throw new InvalidOperationException(),
+                AppLog = _ => { },
+                Navigation = _ => { },
+                Environment = _ => { },
+            },
         };
         return (app, surface);
     }

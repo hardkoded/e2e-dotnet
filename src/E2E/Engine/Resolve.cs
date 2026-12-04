@@ -4,20 +4,31 @@
 
 namespace E2E.Engine;
 
+/// <summary>What a <c>text</c> query reads. Upstream's <c>ResolveExpressionOptions.textQuery</c>.</summary>
+public enum TextQuery
+{
+    /// <summary>What a node shows (<see cref="ExpressionResolution.ShownText"/>): its text, or its name when it has no text of its own.</summary>
+    NameOrText,
+
+    /// <summary>
+    /// The text alone, as a browser's text query does, for a tree that carries every element's text: a field named by its label is then no
+    /// second match for the label's words, and a text query scoped to an element whose own text matches answers with that element. A
+    /// <c>filter</c>'s <c>hasText</c> reads the name, the text, and the value either way.
+    /// </summary>
+    Text,
+}
+
 /// <summary>Options for <see cref="ExpressionResolution.ResolveExpression"/>: upstream's <c>ResolveExpressionOptions</c> (<c>engine/resolve.ts</c>).</summary>
 public sealed record ResolveExpressionOptions
 {
+    /// <summary>What a <c>text</c> query reads. Default: <see cref="TextQuery.NameOrText"/>.</summary>
+    public TextQuery TextQuery { get; init; }
+
     /// <summary>
     /// Answers a <c>selector</c> expression: the nodes the platform-native selector addresses among the candidates, in document
     /// order. Without it a selector is <c>UNSUPPORTED_CAPABILITY</c>, since a semantic tree has no selector language of its own.
     /// </summary>
     public Func<string, IReadOnlyList<SemanticNode>, IReadOnlyList<SemanticNode>>? Selector { get; init; }
-
-    /// <summary>
-    /// Reads a <c>text</c> query by the node's <c>text</c> alone, where the default reads its text, or else its name. Upstream's
-    /// <c>textQuery: 'text'</c> (the default is <c>'nameOrText'</c>), for a tree that carries every element's text, as a browser's does.
-    /// </summary>
-    public bool TextQueryText { get; init; }
 }
 
 /// <summary>
@@ -41,13 +52,18 @@ public static class ExpressionResolution
     {
         ArgumentNullException.ThrowIfNull(expression);
         ArgumentNullException.ThrowIfNull(nodes);
-        return LocatorResolver.ResolveExpression(expression, nodes, options?.Selector, options?.TextQueryText ?? false);
+        return LocatorResolver.ResolveExpression(
+            expression,
+            nodes,
+            options?.Selector,
+            options?.TextQuery == TextQuery.Text
+        );
     }
 
     /// <summary>
-    /// Every selector the expression's <c>selector</c> queries name, each once, so an engine can query them all first and answer a
-    /// <c>selector</c> from what it read. A <c>frame</c> expression's selector is not among them: <see cref="ResolveExpression"/> refuses a frame.
-    /// Upstream's <c>expressionSelectors</c> (<c>engine/resolve.ts</c>).
+    /// Every selector an expression holds, in the order it is first met: what an engine with a native selector language queries first, and
+    /// answers the expression from. A <c>frame</c> expression's selector is not among them: resolution refuses a frame. Upstream's
+    /// <c>expressionSelectors</c>.
     /// </summary>
     public static IReadOnlyList<string> ExpressionSelectors(LocatorExpression expression)
     {
@@ -59,11 +75,19 @@ public static class ExpressionResolution
             switch (node.Kind)
             {
                 case "selector":
-                    if (node.Selector is not null && !found.Contains(node.Selector))
+                    // The scope is resolved before the selector is asked for.
+                    if (node.Parent is not null)
                     {
-                        found.Add(node.Selector);
+                        Walk(node.Parent);
                     }
 
+                    if (!found.Contains(node.Selector!))
+                    {
+                        found.Add(node.Selector!);
+                    }
+
+                    return;
+                case "frame":
                     return;
                 case "filter":
                     Walk(node.Source!);
@@ -81,14 +105,11 @@ public static class ExpressionResolution
                 case "index":
                     Walk(node.Source!);
                     return;
-                case "frame":
-                    return;
                 case "union":
                     Walk(node.Left!);
                     Walk(node.Right!);
                     return;
                 default:
-                    // A query: its scope, when it has one.
                     if (node.Parent is not null)
                     {
                         Walk(node.Parent);
