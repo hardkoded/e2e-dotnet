@@ -143,35 +143,26 @@ public sealed class LaunchArgumentsTests
             }
         );
         Assert.Equal(2, seen.Count);
-        Assert.All(
-            seen,
-            declaration =>
-            {
-                Assert.Equal("dev.shop.app", declaration!.BundleId);
-                Assert.Null(declaration.LaunchArguments);
-                Assert.Equal(
-                    ["AppleLocale", "AppleLanguages", "e2e", "retries"],
-                    declaration.LaunchArgumentValues!.Keys
-                );
-                Assert.Equal("fr_FR", declaration.LaunchArgumentValues["AppleLocale"].Text);
-                Assert.Equal(["fr"], declaration.LaunchArgumentValues["AppleLanguages"].Items);
-                Assert.True(declaration.LaunchArgumentValues["e2e"].Flag);
-                Assert.Equal(3, declaration.LaunchArgumentValues["retries"].Number);
-            }
-        );
+        Assert.All(seen, declaration =>
+        {
+            Assert.Equal("dev.shop.app", declaration!.BundleId);
+            Assert.Null(declaration.LaunchArguments);
+            Assert.Equal(["AppleLocale", "AppleLanguages", "e2e", "retries"], declaration.LaunchArgumentValues!.Keys);
+            Assert.Equal("fr_FR", declaration.LaunchArgumentValues["AppleLocale"].Text);
+            Assert.Equal(["fr"], declaration.LaunchArgumentValues["AppleLanguages"].Items);
+            Assert.True(declaration.LaunchArgumentValues["e2e"].Flag);
+            Assert.Equal(3, declaration.LaunchArgumentValues["retries"].Number);
+        });
 
         seen.Clear();
         await PrepareAsync(new AppConfig { BundleId = "dev.shop.app", LaunchArguments = ["-e2e", "YES"] });
         Assert.Equal(2, seen.Count);
-        Assert.All(
-            seen,
-            declaration =>
-            {
-                Assert.Equal("dev.shop.app", declaration!.BundleId);
-                Assert.Equal(["-e2e", "YES"], declaration.LaunchArguments);
-                Assert.Null(declaration.LaunchArgumentValues);
-            }
-        );
+        Assert.All(seen, declaration =>
+        {
+            Assert.Equal("dev.shop.app", declaration!.BundleId);
+            Assert.Equal(["-e2e", "YES"], declaration.LaunchArguments);
+            Assert.Null(declaration.LaunchArgumentValues);
+        });
     }
 
     [Fact]

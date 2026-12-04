@@ -27,7 +27,11 @@ internal static class WireCodec
         new(JsonSerializerDefaults.Web)
         {
             DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-            Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase), new LaunchArgumentValueConverter() },
+            Converters =
+            {
+                new JsonStringEnumConverter(JsonNamingPolicy.CamelCase),
+                new LaunchArgumentValueConverter(),
+            },
         };
 
     internal static T Read<T>(JsonNode? node) =>
@@ -975,7 +979,11 @@ internal static class WireCodec
 /// </summary>
 internal sealed class LaunchArgumentValueConverter : JsonConverter<LaunchArgumentValue>
 {
-    public override LaunchArgumentValue Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    public override LaunchArgumentValue Read(
+        ref Utf8JsonReader reader,
+        Type typeToConvert,
+        JsonSerializerOptions options
+    )
     {
         switch (reader.TokenType)
         {
