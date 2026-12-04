@@ -1,0 +1,32 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using E2E.Engine;
+using E2E.NUnit;
+
+namespace E2E.Electron.NUnit;
+
+/// <summary>
+/// Base class for a test that drives an Electron app through the Electron engine. The app comes from <c>targets[0]</c> of <c>e2e.config.json</c>:
+/// <c>{ "app": { "appPath": "." } }</c>, the app's directory or main script, unless <see cref="CreateElectronOptions"/> names a packaged app with
+/// <see cref="ElectronOptions.ExecutablePath"/>. A test launches it with <c>App.OpenAsync()</c> on an empty user-data directory of its own, and every
+/// test ends with the app quit. Upstream's <c>test</c> of <c>@e2e-dev/electron</c> is <c>e2e</c>'s <c>test</c> extended with the <c>electron</c>
+/// fixture; the port's form is this base class.
+/// </summary>
+public abstract class ElectronTest : E2ETest
+{
+    private ElectronEngine? _engine;
+
+    /// <summary>The <c>electron</c> fixture of the test's session: the app's windows, its main process, input to the active window.</summary>
+    protected Electron Electron =>
+        (_engine ?? throw new InvalidOperationException("The engine starts with the test session."))
+            .ActiveSessions.Single()
+            .Electron;
+
+    /// <summary>The options of the engine: the executable, the environment, the working directory, the test id attribute, how long to settle.</summary>
+    protected virtual ElectronOptions CreateElectronOptions() => new();
+
+    /// <summary>An <see cref="ElectronEngine"/> over the app the target names.</summary>
+    protected override IEngine CreateEngine() => _engine = new ElectronEngine(CreateElectronOptions());
+}

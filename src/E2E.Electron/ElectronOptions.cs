@@ -221,7 +221,7 @@ public static partial class ElectronOptionsResolver
     }
 
     /// <summary>JavaScript's <c>String.prototype.trim</c>: Unicode white space, which .NET's <c>Trim</c> also removes except U+0085 (it keeps none).</summary>
-    private static string TrimJs(string value) => value.Trim();
+    private static string TrimJs(string value) => Snapshot.JsTrim(value);
 
     private static string WindowsTrim(string value)
     {

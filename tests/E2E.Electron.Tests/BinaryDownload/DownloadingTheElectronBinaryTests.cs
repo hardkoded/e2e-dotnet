@@ -248,7 +248,7 @@ public sealed class DownloadingTheElectronBinaryTests : IDisposable
         var downloading = EnsureAsync(f.Projects[0], ProcessEnv(), _ => { }, CancellationToken.None);
         Assert.True(await Eventually(f.Binary));
         KillPid(f.Writer());
-        var failure = await Assert.ThrowsAsync<EngineException>(() => downloading);
+        var failure = await Assert.ThrowsAsync<InfrastructureException>(() => downloading);
         Assert.Matches(@"install\.js was killed \(SIGKILL\)\z", failure.Message);
     }
 
@@ -417,7 +417,7 @@ public sealed class DownloadingTheElectronBinaryTests : IDisposable
             process.exit(1);
             """
         );
-        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+        var failure = await Assert.ThrowsAsync<InfrastructureException>(() =>
             EnsureAsync(f.Projects[0], ProcessEnv(), _ => { }, CancellationToken.None)
         );
         Assert.Equal("ELECTRON_INSTALL_FAILED", failure.Code);
@@ -524,7 +524,7 @@ public sealed class DownloadingTheElectronBinaryTests : IDisposable
         var downloading = EnsureAsync(f.Projects[0], ProcessEnv(), _ => { }, cancel.Token);
         Assert.True(await Eventually(f.Binary));
         cancel.Cancel();
-        var failure = await Assert.ThrowsAsync<EngineException>(() => downloading);
+        var failure = await Assert.ThrowsAsync<InfrastructureException>(() => downloading);
         Assert.Equal("ELECTRON_INSTALL_FAILED", failure.Code);
         f.Finish();
         await EnsureAsync(f.Projects[1], ProcessEnv(), _ => { }, CancellationToken.None);
@@ -560,7 +560,7 @@ public sealed class DownloadingTheElectronBinaryTests : IDisposable
             .ContinueWith(task => task.Exception?.InnerException, TaskScheduler.Default);
         Assert.True(await Eventually(() => lines.Contains(Waits)));
         cancel.Cancel();
-        var failure = Assert.IsType<EngineException>(await outcome);
+        var failure = Assert.IsType<InfrastructureException>(await outcome);
         Assert.Equal("ELECTRON_INSTALL_FAILED", failure.Code);
         f.Finish();
         Assert.Equal("prepared", await first.Exited());

@@ -1,0 +1,627 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Collections;
+using System.Runtime.CompilerServices;
+using E2E.Electron.Cdp;
+using E2E.Engine;
+using E2E.Internal;
+
+namespace E2E.Electron;
+
+/// <summary>
+/// One window of the running app: a <c>BrowserWindow</c>, a <c>WebContentsView</c>, or a <c>&lt;webview&gt;</c> guest. The same window is the same
+/// object for as long as the app runs. Each call is recorded as an <c>electron.window.&lt;method&gt;</c> step. Upstream's <c>ElectronWindow</c>
+/// (<c>fixtures.ts</c>); its <c>electron.ts</c> builds the handle.
+/// </summary>
+public sealed class ElectronWindow
+{
+    private readonly Electron _electron;
+    private readonly AppWindow _window;
+
+    internal ElectronWindow(Electron electron, AppWindow window)
+    {
+        _electron = electron;
+        _window = window;
+    }
+
+    /// <summary>The document's current title, or the OS window's when the document has none. Upstream's <c>title()</c>.</summary>
+    public Task<string> TitleAsync(CancellationToken cancellationToken = default) =>
+        _electron.RunAsync("window.title", "", null, ElectronDefault.Action, cancellationToken, operation =>
+            _electron.Surface.WindowTitleAsync(_window, operation)
+        );
+
+    /// <summary>The page's current URL. Upstream's <c>url()</c>.</summary>
+    public Task<string> UrlAsync(CancellationToken cancellationToken = default) =>
+        _electron.RunAsync("window.url", "", null, ElectronDefault.Action, cancellationToken, _ =>
+            Task.FromResult(_window.Page.Url())
+        );
+
+    /// <summary>Whether this is the active window, the one <c>screen</c>, <c>expect</c>, and the agent act on. Upstream's <c>isActive()</c>.</summary>
+    public bool IsActive => _electron.Surface.IsActiveWindow(_window);
+
+    /// <summary>Whether the window has closed. Upstream's <c>isClosed()</c>.</summary>
+    public bool IsClosed => _window.Page.IsClosed();
+
+    /// <summary>
+    /// Runs <paramref name="function"/> in the window's page, with the app's own globals, and returns what it returns, which must be JSON.
+    /// <paramref name="function"/> is the source of a function expression, <c>(arg) =&gt; ...</c>: it cannot close over the test's variables, so
+    /// pass them as <paramref name="arg"/>. Upstream's <c>evaluate(fn, arg)</c>, whose <c>fn</c> is sent as source text too; C# cannot print a
+    /// function's source, so the source is the parameter.
+    /// </summary>
+    public Task<object?> EvaluateAsync(
+        string function,
+        object? arg = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(function);
+        return _electron.RunAsync("window.evaluate", "", null, ElectronDefault.Action, cancellationToken, operation =>
+        {
+            if (Electron.HoldsSecret(arg))
+            {
+                throw new ConfigurationException(
+                    "POLICY_DENIED",
+                    "window.evaluate cannot take a secret as its argument: fill it into a field with locator.fill"
+                );
+            }
+
+            return _electron.Surface.EvaluateInWindowAsync(_window, function, arg, operation);
+        });
+    }
+
+    /// <summary>Reloads the window's document and completes once it has loaded again. Upstream's <c>reload()</c>.</summary>
+    public Task ReloadAsync(CancellationToken cancellationToken = default) =>
+        _electron.RunAsync("window.reload", "", null, ElectronDefault.Action, cancellationToken, async operation =>
+        {
+            await _electron.Surface.ReloadWindowAsync(_window, operation).ConfigureAwait(false);
+            return true;
+        });
+
+    /// <summary>Makes this the active window. Throws <c>ACTION_FAILED</c> when it has closed. Upstream's <c>activate()</c>.</summary>
+    public Task ActivateAsync(CancellationToken cancellationToken = default) =>
+        _electron.RunAsync("window.activate", "", null, ElectronDefault.Action, cancellationToken, async operation =>
+        {
+            await _electron.Surface.ActivateWindowAsync(_window, operation).ConfigureAwait(false);
+            return true;
+        });
+
+    /// <summary>
+    /// Closes the window, past any <c>beforeunload</c> guard. When it was the active window, the window that opened it is active again, else the
+    /// one active before it. Upstream's <c>close()</c>.
+    /// </summary>
+    public Task CloseAsync(CancellationToken cancellationToken = default) =>
+        _electron.RunAsync("window.close", "", null, ElectronDefault.Action, cancellationToken, async operation =>
+        {
+            await _electron.Surface.CloseWindowAsync(_window, operation).ConfigureAwait(false);
+            return true;
+        });
+}
+
+/// <summary>Keyboard input to the active window, for whatever holds focus there. Upstream's <c>ElectronKeyboard</c>.</summary>
+public sealed class ElectronKeyboard
+{
+    private readonly Electron _electron;
+
+    internal ElectronKeyboard(Electron electron) => _electron = electron;
+
+    /// <summary>Presses one key, with its modifiers: <c>Escape</c>, <c>ControlOrMeta+A</c>, <c>Shift+Tab</c>. Upstream's <c>press</c>.</summary>
+    public Task PressAsync(string key, CancellationToken cancellationToken = default)
+    {
+        var name = PlainText(key, "press");
+        return _electron.RunAsync(
+            "keyboard.press",
+            name,
+            null,
+            ElectronDefault.Action,
+            cancellationToken,
+            async operation =>
+            {
+                await _electron.Surface.PressKeyAsync(name, operation).ConfigureAwait(false);
+                return true;
+            }
+        );
+    }
+
+    /// <summary>Holds one key until <see cref="UpAsync"/>; a held modifier applies to the keys and mouse events after it. Upstream's <c>down</c>.</summary>
+    public Task DownAsync(string key, CancellationToken cancellationToken = default) =>
+        HoldAsync("down", key, cancellationToken);
+
+    /// <summary>Releases a held key. Upstream's <c>up</c>.</summary>
+    public Task UpAsync(string key, CancellationToken cancellationToken = default) =>
+        HoldAsync("up", key, cancellationToken);
+
+    /// <summary>Types plain text key by key, <paramref name="delay"/> apart. Upstream's <c>type</c>.</summary>
+    public Task TypeAsync(string text, TimeSpan? delay = null, CancellationToken cancellationToken = default)
+    {
+        var pause = delay ?? TimeSpan.Zero;
+        if (pause < TimeSpan.Zero)
+        {
+            throw new TestException(
+                "INVALID_ARGUMENT",
+                "electron.keyboard.type({ delay }) takes a number of milliseconds"
+            );
+        }
+
+        var typed = PlainText(text, "type");
+        var length = typed.EnumerateRunes().Count();
+        // One budget for the whole text: the action timeout, and the time its delays ask on top.
+        return _electron.RunAsync(
+            "keyboard.type",
+            $"{length} chars",
+            null,
+            ElectronDefault.Action,
+            cancellationToken,
+            async operation =>
+            {
+                var withDelays = operation with
+                {
+                    Timeout = (operation.Timeout ?? _electron.ActionTimeout) + (pause * length),
+                };
+                await _electron
+                    .Surface.InputAsync(
+                        "keyboard.type",
+                        (window, budget) => Actions.TypeKeysAsync(window, typed, pause, budget),
+                        withDelays
+                    )
+                    .ConfigureAwait(false);
+                return true;
+            },
+            ownsTimeout: true
+        );
+    }
+
+    /// <summary>Inserts text as an input method's commit would: input events and no key events. Upstream's <c>insertText</c>.</summary>
+    public Task InsertTextAsync(string text, CancellationToken cancellationToken = default)
+    {
+        var inserted = PlainText(text, "insertText");
+        return _electron.RunAsync(
+            "keyboard.insertText",
+            $"{inserted.EnumerateRunes().Count()} chars",
+            null,
+            ElectronDefault.Action,
+            cancellationToken,
+            async operation =>
+            {
+                await _electron
+                    .Surface.InputAsync(
+                        "keyboard.insertText",
+                        (window, budget) => budget.SendAsync(() => window.Page.Keyboard.InsertTextAsync(inserted)),
+                        operation
+                    )
+                    .ConfigureAwait(false);
+                return true;
+            }
+        );
+    }
+
+    private Task HoldAsync(string direction, string key, CancellationToken cancellationToken)
+    {
+        var name = PlainText(key, direction);
+        if (!Input.HasKey(name))
+        {
+            throw ElectronErrors.Unsupported(
+                $"the keyboard has no key {System.Text.Json.JsonSerializer.Serialize(name)}: name a key such as \"Shift\" or \"Enter\", or a character of a US keyboard"
+            );
+        }
+
+        return _electron.RunAsync(
+            $"keyboard.{direction}",
+            name,
+            null,
+            ElectronDefault.Action,
+            cancellationToken,
+            async operation =>
+            {
+                await _electron
+                    .Surface.InputAsync(
+                        $"keyboard.{direction}",
+                        (window, budget) =>
+                            budget.SendAsync(() =>
+                                direction == "down"
+                                    ? window.Page.Keyboard.DownAsync(name)
+                                    : window.Page.Keyboard.UpAsync(name)
+                            ),
+                        operation
+                    )
+                    .ConfigureAwait(false);
+                return true;
+            }
+        );
+    }
+
+    private static string PlainText(string? value, string method) =>
+        value ?? throw new TestException("INVALID_ARGUMENT", $"electron.keyboard.{method} takes a string");
+}
+
+/// <summary>Pointer input to the active window, in viewport CSS pixels. Upstream's <c>ElectronMouse</c>.</summary>
+public sealed class ElectronMouse
+{
+    private readonly Electron _electron;
+
+    internal ElectronMouse(Electron electron) => _electron = electron;
+
+    /// <summary>Moves the pointer to a point of the viewport. Upstream's <c>move</c>.</summary>
+    public Task MoveAsync(double x, double y, CancellationToken cancellationToken = default)
+    {
+        Numbers("move(x, y)", x, y);
+        return RunAsync("mouse.move", cancellationToken, (window, budget) =>
+            budget.SendAsync(() => window.Page.Mouse.MoveAsync(x, y))
+        );
+    }
+
+    /// <summary>Presses a button where the pointer is; the left one by default. Upstream's <c>down</c>.</summary>
+    public Task DownAsync(MouseButton button = MouseButton.Left, CancellationToken cancellationToken = default)
+    {
+        var pressed = Button(button);
+        return RunAsync("mouse.down", cancellationToken, (window, budget) =>
+            budget.SendAsync(() => window.Page.Mouse.DownAsync(pressed))
+        );
+    }
+
+    /// <summary>Releases a button where the pointer is; the left one by default. Upstream's <c>up</c>.</summary>
+    public Task UpAsync(MouseButton button = MouseButton.Left, CancellationToken cancellationToken = default)
+    {
+        var released = Button(button);
+        return RunAsync("mouse.up", cancellationToken, (window, budget) =>
+            budget.SendAsync(() => window.Page.Mouse.UpAsync(released))
+        );
+    }
+
+    /// <summary>Scrolls by a wheel turn where the pointer is. Upstream's <c>wheel</c>.</summary>
+    public Task WheelAsync(double deltaX, double deltaY, CancellationToken cancellationToken = default)
+    {
+        Numbers("wheel(deltaX, deltaY)", deltaX, deltaY);
+        return RunAsync("mouse.wheel", cancellationToken, (window, budget) =>
+            budget.SendAsync(() => window.Page.Mouse.WheelAsync(deltaX, deltaY))
+        );
+    }
+
+    private Task RunAsync(string label, CancellationToken cancellationToken, Func<AppWindow, Budget, Task> send) =>
+        _electron.RunAsync(label, "", null, ElectronDefault.Action, cancellationToken, async operation =>
+        {
+            await _electron.Surface.InputAsync(label, send, operation).ConfigureAwait(false);
+            return true;
+        });
+
+    private static MouseButton Button(MouseButton button) =>
+        Enum.IsDefined(button)
+            ? button
+            : throw new TestException(
+                "INVALID_ARGUMENT",
+                "electron.mouse takes { button: 'left' | 'right' | 'middle' }"
+            );
+
+    private static void Numbers(string call, params double[] values)
+    {
+        if (values.Any(value => !double.IsFinite(value)))
+        {
+            throw new TestException("INVALID_ARGUMENT", $"electron.mouse.{call} takes two numbers");
+        }
+    }
+}
+
+/// <summary>Which timeout a fixture call falls back to when its own and the harness's are unset. Upstream's fixture operations pick the action, the assertion, or the test timeout.</summary>
+internal enum ElectronDefault
+{
+    /// <summary>The action timeout.</summary>
+    Action,
+
+    /// <summary>The assertion timeout.</summary>
+    Assertion,
+
+    /// <summary>The test timeout.</summary>
+    Test,
+}
+
+/// <summary>
+/// The <c>electron</c> fixture: what a test asks of the Electron app itself rather than of a control in a window. Each call is recorded as an
+/// <c>electron.&lt;method&gt;</c> step bounded by the action timeout. Upstream's <c>Electron</c> interface (<c>fixtures.ts</c>) and
+/// <c>createElectronFixture</c> (<c>electron.ts</c>); the port's fixture is a class, and each method reads the cancellation token of its own call,
+/// so a fixture follows a harness from the test body into its teardown.
+/// </summary>
+public sealed class Electron
+{
+    private readonly Func<EngineFixtureContext?> _context;
+    private readonly WindowConditions _conditions;
+
+    /// <summary>One handle per window, so the same window is the same object for as long as the app runs.</summary>
+    private readonly ConditionalWeakTable<AppWindow, ElectronWindow> _handles = new();
+
+    internal Electron(ElectronSurface surface, Func<EngineFixtureContext?> context, TimeSpan actionTimeout)
+    {
+        Surface = surface;
+        _context = context;
+        ActionTimeout = actionTimeout;
+        _conditions = new WindowConditions(this);
+        Keyboard = new ElectronKeyboard(this);
+        Mouse = new ElectronMouse(this);
+        Expect = _conditions.Expectation();
+    }
+
+    internal ElectronSurface Surface { get; }
+
+    internal TimeSpan ActionTimeout { get; }
+
+    internal EngineFixtureContext? Context => _context();
+
+    /// <summary>
+    /// The matchers of <c>expect(electron)</c>: the active window's URL, title, and one node's class, each polled until the assertion timeout.
+    /// Upstream's <c>expect(electron)</c>; the port has no <c>expect</c> to extend, so the matchers are a member of the fixture.
+    /// </summary>
+    public ElectronExpectation Expect { get; }
+
+    /// <summary>
+    /// The directory the app keeps its data in for this test, empty until the app writes to it. It exists before the app is launched, so a test
+    /// can put data in it first, or pass it on with <see cref="LaunchAsync"/>'s <c>Env</c>. Upstream's <c>userDataDir</c>.
+    /// </summary>
+    public string UserDataDir => Surface.DataDirectory();
+
+    /// <summary>Keyboard input to the active window.</summary>
+    public ElectronKeyboard Keyboard { get; }
+
+    /// <summary>Pointer input to the active window.</summary>
+    public ElectronMouse Mouse { get; }
+
+    /// <summary>
+    /// Launches the app fresh, as <c>app.open()</c> does, with arguments and variables of this test's own added to the target's. They stay for
+    /// the rest of the test: <c>app.open()</c>, <c>app.restart()</c>, and <c>app.clearState()</c> launch with them too. Another launch replaces
+    /// them; it does not add to them. Upstream's <c>launch</c>.
+    /// </summary>
+    public Task LaunchAsync(ElectronLaunchOptions? options = null, CancellationToken cancellationToken = default) =>
+        RunAsync("launch", "", options?.Timeout, ElectronDefault.Test, cancellationToken, async operation =>
+        {
+            var checkedOptions = ElectronOptionsResolver.CheckLaunchOptions(
+                options?.LaunchArguments,
+                options?.Env,
+                options?.Cwd,
+                Surface.Root
+            );
+            await Surface
+                .LaunchWithAsync(
+                    new LaunchExtra(checkedOptions.Args, checkedOptions.Env, checkedOptions.Cwd),
+                    operation
+                )
+                .ConfigureAwait(false);
+            return true;
+        });
+
+    /// <summary>The active window, the one <c>screen</c>, <c>expect</c>, and the agent act on. Throws <c>INVALID_STATE</c> when the app has no open window. Upstream's <c>activeWindow()</c>.</summary>
+    public ElectronWindow ActiveWindow() => Handle(Surface.ShownWindow());
+
+    /// <summary>
+    /// Waits for the active window's URL to match: a string is an absolute URL, never a glob or a path; a <see cref="System.Text.RegularExpressions.Regex"/>
+    /// is tested against it. Throws <c>ASSERTION_FAILED</c> after <paramref name="timeout"/>, or else the assertion timeout. Upstream's <c>waitForURL</c>.
+    /// </summary>
+    public Task WaitForUrlAsync(
+        TextMatch url,
+        TimeSpan? timeout = null,
+        CancellationToken cancellationToken = default
+    ) => _conditions.WaitForUrlAsync(url, timeout, cancellationToken);
+
+    /// <summary>
+    /// Runs <paramref name="fn"/> in the app's main process and returns what it returns, which must be serializable. <paramref name="fn"/> is the
+    /// source of a function expression, <c>(electron, arg) =&gt; ...</c>, taking the main process's <c>electron</c> module: it cannot close over the
+    /// test's variables, so pass them as <paramref name="arg"/>. Code with the main process's full authority, as trusted as the test itself.
+    /// Upstream's <c>evaluate</c>, whose function is sent as source text too; C# cannot print a function's source, so the source is the parameter
+    /// (upstream's <c>ElectronMainModule</c> type has no C# counterpart).
+    /// </summary>
+    public Task<object?> EvaluateAsync(string fn, object? arg = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(fn);
+        return RunAsync("evaluate", "", null, ElectronDefault.Action, cancellationToken, operation =>
+        {
+            // A secret handle would reach the main process as its name and purpose, never its value: refused, as every JSON sink refuses one.
+            if (HoldsSecret(arg))
+            {
+                throw new ConfigurationException(
+                    "POLICY_DENIED",
+                    "electron.evaluate cannot take a secret as its argument: resolve the value in the test and pass a string, or keep it out of the main process"
+                );
+            }
+
+            return Surface.EvaluateAsync(fn, arg, operation);
+        });
+    }
+
+    /// <summary>
+    /// The app's open windows, in the order the engine registered them: each once it has a renderer, after it started loading its first page.
+    /// This is not strictly load-start order: two windows that start loading at about the same time can come in either order. Upstream's <c>windows()</c>.
+    /// </summary>
+    public IReadOnlyList<ElectronWindow> Windows() => [.. Surface.OpenWindows().Select(Handle)];
+
+    /// <summary>
+    /// Runs a trigger and waits for the window it opens, then returns that window once it is the active one. Throws <c>ACTION_FAILED</c> when no
+    /// window opens within <paramref name="timeout"/>, or else the action timeout. Upstream's <c>waitForWindow</c>.
+    /// </summary>
+    public Task<ElectronWindow> WaitForWindowAsync(
+        Func<Task> trigger,
+        TimeSpan? timeout = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (trigger is null)
+        {
+            throw new TestException(
+                "INVALID_ARGUMENT",
+                "electron.waitForWindow() takes the function that opens the window"
+            );
+        }
+
+        return RunAsync("waitForWindow", "", timeout, ElectronDefault.Action, cancellationToken, async operation =>
+            Handle(await Surface.WaitForWindowAsync(trigger, operation).ConfigureAwait(false))
+        );
+    }
+
+    /// <summary>
+    /// The first open window whose title or URL matches, waiting for it to open up to <paramref name="timeout"/> or else the action timeout: for
+    /// a window the app opens on its own. It does not become active; call <see cref="ElectronWindow.ActivateAsync"/>. Upstream's <c>window</c>.
+    /// </summary>
+    public Task<ElectronWindow> WindowAsync(
+        WindowMatcher which,
+        TimeSpan? timeout = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (which is null || (which.Title is null && which.Url is null))
+        {
+            throw new TestException(
+                "INVALID_ARGUMENT",
+                "electron.window() takes { title } or { url }; electron.windows() lists every window"
+            );
+        }
+
+        var label = System.Text.Json.JsonSerializer.Serialize(
+            new { title = which.Title?.ToString(), url = which.Url?.ToString() }
+        );
+        return RunAsync("window", label, timeout, ElectronDefault.Action, cancellationToken, async operation =>
+            Handle(await Surface.FindWindowAsync(which, operation).ConfigureAwait(false))
+        );
+    }
+
+    /// <summary>
+    /// Runs <paramref name="trigger"/> and waits for the download it starts to finish, up to <paramref name="timeout"/> or else the action
+    /// timeout. The file is copied into the attempt's artifacts: <see cref="DownloadedFile.Path"/> is relative to them. Upstream's <c>waitForDownload</c>.
+    /// </summary>
+    public Task<DownloadedFile> WaitForDownloadAsync(
+        Func<Task> trigger,
+        TimeSpan? timeout = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (trigger is null)
+        {
+            throw new TestException(
+                "INVALID_ARGUMENT",
+                "electron.waitForDownload() takes the function that starts the download"
+            );
+        }
+
+        return RunAsync("waitForDownload", "", timeout, ElectronDefault.Action, cancellationToken, operation =>
+            Surface.WaitForDownloadAsync(trigger, operation)
+        );
+    }
+
+    /// <summary>
+    /// Answers the <c>alert</c> and <c>confirm</c> dialogs the app opens from now on: <see cref="DialogHandler.Accept"/>,
+    /// <see cref="DialogHandler.Dismiss"/>, or a function that must call <c>AcceptAsync</c> or <c>DismissAsync</c>. The newest handler wins.
+    /// Returns what removes it. A dialog no handler takes is dismissed and fails the test's next step. Upstream's <c>onDialog</c>.
+    /// </summary>
+    public Task<Func<Task>> OnDialogAsync(DialogHandler handler, CancellationToken cancellationToken = default)
+    {
+        if (handler is null)
+        {
+            throw new TestException(
+                "INVALID_ARGUMENT",
+                "electron.onDialog() takes 'accept', 'dismiss', or a function that answers the dialog"
+            );
+        }
+
+        return RunAsync("onDialog", "", null, ElectronDefault.Action, cancellationToken, _ =>
+        {
+            var off = Surface.OnDialog(handler);
+            return Task.FromResult<Func<Task>>(() =>
+            {
+                off();
+                return Task.CompletedTask;
+            });
+        });
+    }
+
+    /// <summary>
+    /// A locator for a CSS selector in the window <c>screen</c> reads, for an element no role, label, text, or test id names. It matches in the
+    /// window's document and in each open shadow root, one root at a time, and never enters a frame. Upstream's <c>locator</c>.
+    /// </summary>
+    public Locator Locator(string selector)
+    {
+        if (string.IsNullOrWhiteSpace(selector))
+        {
+            throw new TestException("INVALID_ARGUMENT", "electron.locator() takes a CSS selector string");
+        }
+
+        var context = _context()
+            ?? throw new InvalidOperationException(
+                "electron.locator() reads the attempt's screen: it has no harness here."
+            );
+        return context.Locator(new LocatorExpression { Kind = "selector", Selector = selector });
+    }
+
+    /// <summary>Whether a value is a secret handle or holds one in a list or a dictionary, at any depth. Upstream's <c>holdsSecret</c>.</summary>
+    internal static bool HoldsSecret(object? value, HashSet<object>? seen = null)
+    {
+        if (value is Secret)
+        {
+            return true;
+        }
+
+        if (value is null or string || value.GetType().IsPrimitive)
+        {
+            return false;
+        }
+
+        seen ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
+        if (!seen.Add(value))
+        {
+            return false;
+        }
+
+        return value switch
+        {
+            IDictionary dictionary => dictionary.Values.Cast<object?>().Any(item => HoldsSecret(item, seen)),
+            IEnumerable list => list.Cast<object?>().Any(item => HoldsSecret(item, seen)),
+            _ => false,
+        };
+    }
+
+    internal ElectronWindow Handle(AppWindow window) => _handles.GetValue(window, key => new ElectronWindow(this, key));
+
+    /// <summary>
+    /// Runs one fixture call as a recorded <c>resource</c> step of the attempt, or as it is for a session no test harness started.
+    /// <paramref name="ownsTimeout"/> is for a call that sets the budget of its own (upstream's <c>timeout: false</c> operations).
+    /// </summary>
+    internal Task<T> RunAsync<T>(
+        string api,
+        string label,
+        TimeSpan? timeout,
+        ElectronDefault fallback,
+        CancellationToken cancellationToken,
+        Func<OperationContext, Task<T>> body,
+        bool ownsTimeout = false
+    )
+    {
+        var name = $"electron.{api}";
+        Time.CheckStepTimeout(timeout, name);
+        var context = _context();
+        Task<T> Run()
+        {
+            var inherited = context?.Operation() ?? OperationContext.Test;
+            return body(Operation(inherited, timeout, fallback, cancellationToken, ownsTimeout));
+        }
+
+        return context is null ? Run() : context.RunOperationAsync(StepKind.Resource, name, label, Run);
+    }
+
+    /// <summary>The operation of one fixture call: the call's own timeout (0 is none), else the harness's, else the fallback of the call.</summary>
+    internal OperationContext Operation(
+        OperationContext inherited,
+        TimeSpan? timeout,
+        ElectronDefault fallback,
+        CancellationToken cancellationToken,
+        bool ownsTimeout = false
+    )
+    {
+        var signal =
+            inherited.Signal.CanBeCanceled && !cancellationToken.CanBeCanceled ? inherited.Signal : cancellationToken;
+        var defaulted = fallback switch
+        {
+            ElectronDefault.Assertion => E2EDefaults.AssertionTimeout,
+            ElectronDefault.Test => E2EDefaults.TestTimeout,
+            _ => ActionTimeout,
+        };
+        // A call that owns its timeout (a wait, a launch) takes the harness's only for the action default, as upstream's `context.operation()` does.
+        var inheritedTimeout = ownsTimeout || fallback != ElectronDefault.Action ? null : inherited.Timeout;
+        var budget = timeout is { } own ? (own == TimeSpan.Zero ? Time.Unbounded : own) : inheritedTimeout ?? defaulted;
+        return inherited with { Timeout = budget, Signal = signal };
+    }
+}

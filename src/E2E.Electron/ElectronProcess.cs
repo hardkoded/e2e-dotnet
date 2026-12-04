@@ -259,7 +259,7 @@ public sealed partial class ElectronProcess
         catch (Exception error) when (error is IOException or ObjectDisposedException or InvalidOperationException)
         {
             // The pipe closed under the read: the process is gone.
-            Trace.TraceInformation($"Electron stderr read ended: {error.Message}");
+            System.Diagnostics.Trace.TraceInformation($"Electron stderr read ended: {error.Message}");
         }
     }
 
@@ -289,7 +289,9 @@ public sealed partial class ElectronProcess
                 catch (Exception handlerError)
                 {
                     // A handler's failure must not stop the stderr read: the app would stall on a full pipe.
-                    Trace.TraceWarning($"A waiting-for-inspector handler failed: {handlerError.Message}");
+                    System.Diagnostics.Trace.TraceWarning(
+                        $"A waiting-for-inspector handler failed: {handlerError.Message}"
+                    );
                 }
             }
         }
@@ -369,7 +371,7 @@ public sealed partial class ElectronProcess
         catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             // The group is gone already.
-            Trace.TraceInformation($"Electron kill found the process gone: {error.Message}");
+            System.Diagnostics.Trace.TraceInformation($"Electron kill found the process gone: {error.Message}");
         }
     }
 

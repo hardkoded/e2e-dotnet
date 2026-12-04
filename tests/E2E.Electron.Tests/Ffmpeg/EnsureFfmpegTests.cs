@@ -38,7 +38,7 @@ public sealed class EnsureFfmpegTests : IDisposable
         var env = new Dictionary<string, string?> { ["E2E_BROWSERS_PATH"] = _cache };
         for (var attempt = 0; attempt < 2; attempt++)
         {
-            var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            var failure = await Assert.ThrowsAsync<InfrastructureException>(() =>
                 E2E.Electron.Ffmpeg.EnsureFfmpegAsync(env, CancellationToken.None)
             );
             Assert.Equal("ELECTRON_INSTALL_FAILED", failure.Code);

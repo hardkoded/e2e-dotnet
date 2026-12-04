@@ -17,8 +17,9 @@ public sealed class TranslateTests
         var invalid = new TestException("INVALID_ARGUMENT", "no file");
         Assert.Same(denied, ElectronErrors.Translate(denied, "screenshot", true));
         Assert.Same(invalid, ElectronErrors.Translate(invalid, "setInputFiles", true));
-        // Not ported: upstream's third case, an InfrastructureError('ELECTRON_INSTALL_FAILED') that keeps its code. The port has no
-        // InfrastructureException (every other E2EException passes through here instead); tracked by the follow-up issues of #2675.
+        // The machine's failure, a download of ffmpeg, keeps its code.
+        var download = new InfrastructureException("ELECTRON_INSTALL_FAILED", "downloading ffmpeg failed: HTTP 500");
+        Assert.Same(download, ElectronErrors.Translate(download, "video start", false));
     }
 
     [Fact]
