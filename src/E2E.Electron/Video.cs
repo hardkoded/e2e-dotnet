@@ -481,6 +481,12 @@ internal sealed class FrameEncoder
             return;
         }
 
+        // ffmpeg never started: the saved reason is the failure to report.
+        if (_failure is not null && !HasStarted())
+        {
+            throw new InvalidOperationException($"ffmpeg failed: {_failure.Message}", _failure);
+        }
+
         using var timer = new Timer(_ => KillProcess(), null, Recorder.CloseTimeout, Timeout.InfiniteTimeSpan);
         if (!_process.HasExited)
         {
@@ -494,12 +500,14 @@ internal sealed class FrameEncoder
             throw new InvalidOperationException($"ffmpeg failed: {_failure.Message}", _failure);
         }
 
+        var exitCode = _process.ExitCode;
+        _process.Dispose();
         // .NET-only: a process killed by a signal reports 128 + the signal as its exit code; upstream tells the two apart.
-        if (_process.ExitCode != 0)
+        if (exitCode != 0)
         {
             var tail = _stderr.Trim();
             throw new InvalidOperationException(
-                $"ffmpeg exited with {_process.ExitCode.ToString(CultureInfo.InvariantCulture)}{(tail == "" ? "" : $": {tail}")}"
+                $"ffmpeg exited with {exitCode.ToString(CultureInfo.InvariantCulture)}{(tail == "" ? "" : $": {tail}")}"
             );
         }
     }
@@ -517,6 +525,7 @@ internal sealed class FrameEncoder
     {
         KillProcess();
         await WaitForExitAsync().ConfigureAwait(false);
+        _process.Dispose();
         File.Delete(_output);
     }
 

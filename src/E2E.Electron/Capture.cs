@@ -127,7 +127,18 @@ internal static partial class Capture
         var relative = $"screenshots/{name}";
         var absolute = Path.Combine(artifactsDir, "screenshots", name);
         Directory.CreateDirectory(Path.GetDirectoryName(absolute)!);
-        await File.WriteAllBytesAsync(absolute, capture.Shot!.Image).ConfigureAwait(false);
+        // .NET-only: written through a unique temporary name, then moved, so a failed write leaves no partial PNG at the final path.
+        var temporary = $"{absolute}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            await File.WriteAllBytesAsync(temporary, capture.Shot!.Image).ConfigureAwait(false);
+            File.Move(temporary, absolute, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(temporary);
+        }
+
         return relative;
     }
 
