@@ -593,10 +593,18 @@ public sealed class Electron
         var name = $"electron.{api}";
         Time.CheckStepTimeout(timeout, name);
         var context = _context();
-        Task<T> Run()
+        async Task<T> Run()
         {
             var inherited = context?.Operation() ?? OperationContext.Test;
-            return body(Operation(inherited, timeout, fallback, cancellationToken, ownsTimeout));
+            // The harness's signal and the caller's both end the call; the linked source lives as long as the call does.
+            using var linked =
+                inherited.Signal.CanBeCanceled
+                && cancellationToken.CanBeCanceled
+                && inherited.Signal != cancellationToken
+                    ? CancellationTokenSource.CreateLinkedTokenSource(inherited.Signal, cancellationToken)
+                    : null;
+            return await body(Operation(inherited, timeout, fallback, cancellationToken, ownsTimeout, linked))
+                .ConfigureAwait(false);
         }
 
         return context is null ? Run() : context.RunOperationAsync(StepKind.Resource, name, label, Run);
@@ -608,11 +616,16 @@ public sealed class Electron
         TimeSpan? timeout,
         ElectronDefault fallback,
         CancellationToken cancellationToken,
-        bool ownsTimeout = false
+        bool ownsTimeout = false,
+        CancellationTokenSource? linked = null
     )
     {
-        var signal =
-            inherited.Signal.CanBeCanceled && !cancellationToken.CanBeCanceled ? inherited.Signal : cancellationToken;
+        var signal = linked?.Token
+            ?? (
+                inherited.Signal.CanBeCanceled && !cancellationToken.CanBeCanceled
+                    ? inherited.Signal
+                    : cancellationToken
+            );
         var defaulted = fallback switch
         {
             ElectronDefault.Assertion => E2EDefaults.AssertionTimeout,

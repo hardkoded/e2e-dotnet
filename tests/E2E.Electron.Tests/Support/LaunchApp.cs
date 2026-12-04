@@ -133,7 +133,7 @@ internal sealed class LaunchApp : IAsyncDisposable
             {
                 return;
             }
-            catch (IOException) when (attempt < 5)
+            catch (Exception cause) when (cause is IOException or UnauthorizedAccessException && attempt < 5)
             {
                 Thread.Sleep(100);
             }
@@ -145,16 +145,40 @@ internal sealed class LaunchApp : IAsyncDisposable
     {
         var apps = _apps.ToArray();
         _apps.Clear();
-        foreach (var app in apps)
-        {
-            await app.QuitAsync(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1)).ConfigureAwait(false);
-        }
-
         var directories = _directories.ToArray();
         _directories.Clear();
+        List<Exception>? failures = null;
+        foreach (var app in apps)
+        {
+            try
+            {
+                await app.QuitAsync(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1)).ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // One app that fails to quit must not keep the rest, or the directories, from being cleaned up.
+            catch (Exception cause)
+#pragma warning restore CA1031
+            {
+                (failures ??= []).Add(cause);
+            }
+        }
+
         foreach (var directory in directories)
         {
-            RemoveDirectory(directory);
+            try
+            {
+                RemoveDirectory(directory);
+            }
+#pragma warning disable CA1031
+            catch (Exception cause)
+#pragma warning restore CA1031
+            {
+                (failures ??= []).Add(cause);
+            }
+        }
+
+        if (failures is not null)
+        {
+            throw new AggregateException(failures);
         }
     }
 

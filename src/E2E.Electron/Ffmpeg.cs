@@ -271,7 +271,7 @@ internal static class Ffmpeg
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
 
         // Written beside the target and renamed over it, so another worker never runs half a file.
-        var staged = $"{target}.{Environment.ProcessId.ToString(CultureInfo.InvariantCulture)}.tmp";
+        var staged = $"{target}.{Environment.ProcessId.ToString(CultureInfo.InvariantCulture)}.{Guid.NewGuid():N}.tmp";
         try
         {
             using (var input = new GZipStream(new MemoryStream(archive), CompressionMode.Decompress))

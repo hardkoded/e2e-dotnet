@@ -200,28 +200,28 @@ public async Task Opens_on_saved_settings()
 | --- | --- |
 | [`UserDataDir`](#userdatadir) | `string` |
 | [`LaunchAsync`](#launchasync) | `Task` |
-| [`EvaluateAsync`](#evaluateasync) | `Task<T>` |
+| [`EvaluateAsync`](#evaluateasync) | `Task<object?>` |
 | [`Windows`](#windows) | `IReadOnlyList<ElectronWindow>` |
 | [`ActiveWindow`](#activewindow) | `ElectronWindow` |
 | [`WaitForWindowAsync`](#waitforwindowasync) | `Task<ElectronWindow>` |
 | [`WindowAsync`](#windowasync) | `Task<ElectronWindow>` |
-| [`WaitForDownloadAsync`](#waitfordownloadasync) | `Task<ElectronDownload>` |
+| [`WaitForDownloadAsync`](#waitfordownloadasync) | `Task<DownloadedFile>` |
 | [`OnDialogAsync`](#ondialogasync) | `Task<Func<Task>>` |
 | [`Locator`](#locator) | `Locator` |
 | [`Keyboard`](#keyboard) | `ElectronKeyboard` |
 | [`Mouse`](#mouse) | `ElectronMouse` |
-| [`WaitForURLAsync`](#waitforurlasync) | `Task` |
-| [`Expect.That(Electron)`](#window-matchers) | `ElectronExpectation` |
+| [`WaitForUrlAsync`](#waitforurlasync) | `Task` |
+| [`Electron.Expect`](#window-matchers) | `ElectronExpectation` |
 
 Every async member is a recorded step named `electron.<method>`. The [config](/reference/config/) sets each member's budget:
 
 - `LaunchAsync`: the test's timeout, or its own `Timeout`.
-- `WaitForWindowAsync`, `WindowAsync`, and `WaitForDownloadAsync`: the action timeout, or their own `Timeout`.
-- `Keyboard.TypeAsync`: the action timeout plus `Delay` for each character.
-- `WaitForURLAsync`: the assertion timeout, or its own `Timeout`.
+- `WaitForWindowAsync`, `WindowAsync`, and `WaitForDownloadAsync`: the action timeout, or their own `timeout`.
+- `Keyboard.TypeAsync`: the action timeout plus `delay` for each character.
+- `WaitForUrlAsync`: the assertion timeout, or its own `timeout`.
 - Every other async member: the action timeout.
 - `UserDataDir`, `Windows`, `ActiveWindow`, and `Locator` are not steps.
-- Every `Timeout` is in milliseconds.
+- Every timeout is a `TimeSpan`; `TimeSpan.Zero` means no limit where the member takes one.
 
 The types the entries use are under [Types](#types).
 
@@ -229,7 +229,7 @@ The types the entries use are under [Types](#types).
 | --- | --- |
 | `APP_NOT_OPEN` | The app is not running, has no open window, or quit on its own. Open it with `App.OpenAsync()`. |
 | `APP_NOT_OPEN` | The step follows a dialog that no handler answered. See [`OnDialogAsync`](#ondialogasync). |
-| `ACTION_FAILED` | The member's budget expired. `WaitForURLAsync` throws `ASSERTION_FAILED` instead. |
+| `ACTION_FAILED` | The member's budget expired. `WaitForUrlAsync` throws `ASSERTION_FAILED` instead. |
 
 #### `UserDataDir`
 
@@ -264,7 +264,7 @@ await Electron.LaunchAsync(new ElectronLaunchOptions
 | `LaunchArguments` | `IReadOnlyList<string>?` | none |
 | `Env` | `IReadOnlyDictionary<string, string>?` | none |
 | `Cwd` | `string?` | the engine's `Cwd` |
-| `Timeout` | `int?` | the test's timeout |
+| `Timeout` | `TimeSpan?` | the test's timeout |
 
 - `LaunchArguments` go after the target's `app.launchArguments`.
 - `Env` goes over the engine's [`Env`](#env). `Cwd` replaces the engine's [`Cwd`](#cwd), absolute or relative to the project root.
@@ -283,11 +283,11 @@ A launch that fails throws what `App.OpenAsync()` does; see [The app under test]
 #### `EvaluateAsync`
 
 ```csharp
-Task<T> EvaluateAsync<T>(string function, object? argument = null, CancellationToken cancellationToken = default);
+Task<object?> EvaluateAsync(string function, object? argument = null, CancellationToken cancellationToken = default);
 ```
 
 ```csharp
-var userData = await Electron.EvaluateAsync<string>("({ app }) => app.getPath('userData')");
+var userData = (string?)await Electron.EvaluateAsync("({ app }) => app.getPath('userData')");
 await Electron.EvaluateAsync(
     "({ dialog }, filePath) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] }); }",
     "/tmp/report.csv");
@@ -332,7 +332,7 @@ var window = Electron.ActiveWindow();
 #### `WaitForWindowAsync`
 
 ```csharp
-Task<ElectronWindow> WaitForWindowAsync(Func<Task> trigger, int? timeout = null, CancellationToken cancellationToken = default);
+Task<ElectronWindow> WaitForWindowAsync(Func<Task> trigger, TimeSpan? timeout = null, CancellationToken cancellationToken = default);
 ```
 
 ```csharp
@@ -351,7 +351,7 @@ var settings = await Electron.WaitForWindowAsync(() =>
 #### `WindowAsync`
 
 ```csharp
-Task<ElectronWindow> WindowAsync(WindowMatcher which, int? timeout = null, CancellationToken cancellationToken = default);
+Task<ElectronWindow> WindowAsync(WindowMatcher which, TimeSpan? timeout = null, CancellationToken cancellationToken = default);
 ```
 
 ```csharp
@@ -373,7 +373,7 @@ var docs = await Electron.WindowAsync(new WindowMatcher { Url = new Regex("/docs
 #### `WaitForDownloadAsync`
 
 ```csharp
-Task<ElectronDownload> WaitForDownloadAsync(Func<Task> trigger, int? timeout = null, CancellationToken cancellationToken = default);
+Task<DownloadedFile> WaitForDownloadAsync(Func<Task> trigger, TimeSpan? timeout = null, CancellationToken cancellationToken = default);
 ```
 
 ```csharp
@@ -454,7 +454,7 @@ await Electron.Locator(".toolbar [data-action=\"export\"]").TapAsync();
 ```csharp
 await Electron.Keyboard.PressAsync("Escape");
 await Electron.Keyboard.PressAsync("ControlOrMeta+P");
-await Electron.Keyboard.TypeAsync("hello", new() { Delay = 20 });
+await Electron.Keyboard.TypeAsync("hello", TimeSpan.FromMilliseconds(20));
 ```
 
 | Method | Returns |
@@ -462,18 +462,17 @@ await Electron.Keyboard.TypeAsync("hello", new() { Delay = 20 });
 | `PressAsync(key)` | `Task` |
 | `DownAsync(key)` | `Task` |
 | `UpAsync(key)` | `Task` |
-| `TypeAsync(text, options)` | `Task` |
+| `TypeAsync(text, delay)` | `Task` |
 | `InsertTextAsync(text)` | `Task` |
 
 - Input goes to whatever holds focus in the active window. Prefer a locator's `PressAsync()` and `FillAsync()` when there is an element to name.
 - `PressAsync` takes one key with its modifiers. `DownAsync` holds one key until `UpAsync` releases it; each takes one key without modifiers, and a held modifier applies to the keys and mouse events after it, across windows too. `UpAsync` sends its key-up event to the active window, and closing or crashing every window where a key went down releases it. One keyboard serves every window: pressing a key that is held releases it, in whichever window. Releasing `ShiftLeft` keeps `Shift` held while `ShiftRight` is, and releasing the plain `Shift` releases both. A held `Shift` does not shift a character passed to `PressAsync` or `TypeAsync`: pass `"A"` or `"!"`, not `"a"` or `"1"`.
-- `TypeAsync` types plain text key by key, `Delay` milliseconds apart (default `0`). `InsertTextAsync` sends input events and no key events, as an input method's commit does.
+- `TypeAsync` types plain text key by key, `delay` apart (default none). `InsertTextAsync` sends input events and no key events, as an input method's commit does.
 - A shortcut the page handles works. A menu accelerator does not, and `before-input-event` never receives the keys. Trigger a menu item with [`EvaluateAsync`](#evaluateasync).
 
 | Throws | When |
 | --- | --- |
-| `POLICY_DENIED` | A secret. Fill one with a locator's `FillAsync()`. |
-| `INVALID_ARGUMENT` | The key or text is null, or `Delay` is negative. |
+| `INVALID_ARGUMENT` | The key or text is null, or `delay` is negative. |
 | `UNSUPPORTED_CAPABILITY` | The keyboard has no such key: only named keys and the characters of a US keyboard have one. |
 
 #### `Mouse`
@@ -488,25 +487,25 @@ await Electron.Mouse.UpAsync();
 | Method | Returns |
 | --- | --- |
 | `MoveAsync(x, y)` | `Task` |
-| `DownAsync(options)` | `Task` |
-| `UpAsync(options)` | `Task` |
+| `DownAsync(button)` | `Task` |
+| `UpAsync(button)` | `Task` |
 | `WheelAsync(deltaX, deltaY)` | `Task` |
 
 - Points are in viewport CSS pixels. `DownAsync`, `UpAsync`, and `WheelAsync` act where the pointer is. A held button applies across windows until `UpAsync` sends its release event to the active window, or until every window where it went down closes or crashes. An `UpAsync` whose window closes before its event is sent still releases. One mouse serves every window: a tap, a long press, a drag, or another action that clicks releases the button it presses when that button is held, in whichever window.
-- `Button` is `Left`, `Right`, or `Middle`. Default: `Left`.
+- `button` is a `MouseButton`: `Left`, `Right`, or `Middle`. Default: `Left`.
 
 | Throws | When |
 | --- | --- |
-| `INVALID_ARGUMENT` | `MoveAsync` or `WheelAsync` is given a number that is not finite, or `Button` is not one of the three. |
+| `INVALID_ARGUMENT` | `MoveAsync` or `WheelAsync` is given a number that is not finite, or `button` is not one of the three. |
 
-#### `WaitForURLAsync`
+#### `WaitForUrlAsync`
 
 ```csharp
-Task WaitForURLAsync(TextMatch url, int? timeout = null, CancellationToken cancellationToken = default);
+Task WaitForUrlAsync(TextMatch url, TimeSpan? timeout = null, CancellationToken cancellationToken = default);
 ```
 
 ```csharp
-await Electron.WaitForURLAsync(new Regex(@"/workspace/[^/]+/debug$"));
+await Electron.WaitForUrlAsync(new Regex(@"/workspace/[^/]+/debug$"));
 ```
 
 - Waits for the active window's URL, polling until `Timeout` or else the assertion timeout.
@@ -520,23 +519,23 @@ await Electron.WaitForURLAsync(new Regex(@"/workspace/[^/]+/debug$"));
 
 #### Window matchers
 
-`Expect.That(Electron)` asserts on the active window.
+`Electron.Expect` asserts on the active window.
 
 ```csharp
-await Expect.That(Electron).ToHaveURLAsync(new Regex("/settings$"));
-await Expect.That(Electron).ToHaveTitleAsync("Settings");
-await Expect.That(Electron).ToHaveClassAsync(Screen.GetByRole("row", new() { Name = "Draft" }), new Regex("selected"));
-await Expect.That(Electron).Not.ToHaveTitleAsync("Sign in");
+await Electron.Expect.ToHaveUrlAsync(new Regex("/settings$"));
+await Electron.Expect.ToHaveTitleAsync("Settings");
+await Electron.Expect.ToHaveClassAsync(Screen.GetByRole("row", new() { Name = "Draft" }), new Regex("selected"));
+await Electron.Expect.Not.ToHaveTitleAsync("Sign in");
 ```
 
 | Matcher | Asserts |
 | --- | --- |
-| `ToHaveURLAsync(expected, options)` | The active window's URL, by the rules of [`WaitForURLAsync`](#waitforurlasync). `IgnoreCase` compares without regard to case |
-| `ToHaveTitleAsync(expected, options)` | The window's title: the document's, or the OS window's when the document has none |
-| `ToHaveClassAsync(target, expected, options)` | The `class` attribute of the one node `target` matches |
+| `ToHaveUrlAsync(expected, ignoreCase, timeout)` | The active window's URL, by the rules of [`WaitForUrlAsync`](#waitforurlasync). `ignoreCase` compares without regard to case |
+| `ToHaveTitleAsync(expected, timeout)` | The window's title: the document's, or the OS window's when the document has none |
+| `ToHaveClassAsync(target, expected, timeout)` | The `class` attribute of the one node `target` matches |
 | `Not` | The same matchers, negated |
 
-- Each matcher is a recorded `expect.<matcher>` step that polls until the assertion timeout, or its own `Timeout`.
+- Each matcher is a recorded `expect.<matcher>` step that polls until the assertion timeout, or its own `timeout`.
 - For `ToHaveClassAsync`, a string is the whole class list with its white space collapsed, and a `Regex` is tested against that list. An element with no `class` attribute matches no string, `""` included.
 - A `target` that matches nothing yet is one more poll.
 
@@ -554,7 +553,7 @@ Windows work like [tabs in a browser test](/reference/web/). `Screen`, `Expect`,
 
 ```csharp
 var window = Electron.ActiveWindow();
-var theme = await window.EvaluateAsync<string?>("(key) => localStorage.getItem(key)", "theme");
+var theme = (string?)await window.EvaluateAsync("(key) => localStorage.getItem(key)", "theme");
 await window.ReloadAsync();
 ```
 
@@ -562,10 +561,10 @@ await window.ReloadAsync();
 | --- | --- |
 | `TitleAsync()` | `Task<string>` |
 | `UrlAsync()` | `Task<string>` |
-| `IsActive()` | `bool` |
-| `IsClosed()` | `bool` |
+| `IsActive` | `bool` |
+| `IsClosed` | `bool` |
 | `ActivateAsync()` | `Task` |
-| `EvaluateAsync(function, argument)` | `Task<T>` |
+| `EvaluateAsync(function, argument)` | `Task<object?>` |
 | `ReloadAsync()` | `Task` |
 | `CloseAsync()` | `Task` |
 
@@ -622,7 +621,7 @@ See [COMPATIBILITY.md](/compatibility/) for the full list.
 - **Password fields:** password values can't be read and are painted black in screenshots, below the window's edge too in a `FullPage` one. If a password field sits inside a closed shadow root where masks can't reach, screenshots of that window are withheld with `POLICY_DENIED`.
 - **Local file boundary:** if a window navigates to a `file:` path outside your app's directory, the agent gets no observation and screenshots and video frames of it are refused. The app's directory is what the main process reports, else `app.appPath`, else the directory or `.asar` archive of the first local page the app showed. When `app.appPath` names a main script, it is the script's package inside the project. When none is known, every `file:` page is outside.
 - **Inspector port:** window automation runs over a private pipe, while the main process listens on an unauthenticated loopback port for [`EvaluateAsync`](#evaluateasync) during each test.
-- **Secrets:** `LaunchAsync`, `EvaluateAsync`, `Keyboard`, and a window's `EvaluateAsync` refuse a secret with `POLICY_DENIED`. Fill one into a field with a locator's `FillAsync()`.
+- **Secrets:** `LaunchAsync`, `EvaluateAsync`, and a window's `EvaluateAsync` refuse an argument that is or holds a secret with `POLICY_DENIED`. The keyboard takes plain strings, which a `Secret` is not: fill one into a field with a locator's `FillAsync()`.
 
 ## Types
 
@@ -633,10 +632,10 @@ public sealed class ElectronWindow
 {
     public Task<string> TitleAsync();
     public Task<string> UrlAsync();
-    public bool IsActive();
-    public bool IsClosed();
+    public bool IsActive { get; }
+    public bool IsClosed { get; }
     public Task ActivateAsync();
-    public Task<T> EvaluateAsync<T>(string function, object? argument = null);
+    public Task<object?> EvaluateAsync(string function, object? argument = null);
     public Task ReloadAsync();
     public Task CloseAsync();
 }
@@ -652,7 +651,7 @@ public sealed record ElectronLaunchOptions
     public IReadOnlyList<string>? LaunchArguments { get; init; }
     public IReadOnlyDictionary<string, string>? Env { get; init; }
     public string? Cwd { get; init; }
-    public int? Timeout { get; init; }
+    public TimeSpan? Timeout { get; init; }
 }
 
 public sealed class Dialog

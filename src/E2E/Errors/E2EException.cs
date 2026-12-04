@@ -213,7 +213,6 @@ public static class EngineErrorCodes
     }
 }
 
-/// <summary>Thrown by <see cref="TestContext.Skip"/> when a test stops early and is reported skipped.</summary>
 /// <summary>
 /// A failure of the machine or the environment rather than of the test or the engine's contract: a download that failed, an app nothing answers
 /// at. Upstream's <c>InfrastructureError</c>. Reported in the <c>infrastructure</c> category.
@@ -229,6 +228,7 @@ public sealed class InfrastructureException : E2EException
         : base(code, message, inner) { }
 }
 
+/// <summary>Thrown by <see cref="TestContext.Skip"/> when a test stops early and is reported skipped.</summary>
 public sealed class SkipException : E2EException
 {
     public SkipException(string reason)

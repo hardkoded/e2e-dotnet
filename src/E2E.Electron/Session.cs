@@ -19,6 +19,7 @@ public sealed class ElectronSession : IEngineSession, IEngineFixtureHost
     private readonly TimeSpan _actionTimeout;
     private EngineFixtureContext? _fixtureContext;
     private Electron? _electron;
+    private readonly List<CancellationTokenSource> _linked = [];
     private int _disposed;
 
     internal ElectronSession(ElectronEngine engine, ElectronSurface surface, TimeSpan actionTimeout)
@@ -57,9 +58,33 @@ public sealed class ElectronSession : IEngineSession, IEngineFixtureHost
         context with
         {
             Timeout = timeout ?? context.Timeout ?? _actionTimeout,
-            Signal =
-                context.Signal.CanBeCanceled && !cancellationToken.CanBeCanceled ? context.Signal : cancellationToken,
+            Signal = Link(context.Signal, cancellationToken),
         };
+
+    /// <summary>
+    /// The signal of a call: the harness's and the caller's both end it. The source of a linked pair lives until the session ends, as the
+    /// operation that carries its token outlives the call that built it.
+    /// </summary>
+    private CancellationToken Link(CancellationToken harness, CancellationToken caller)
+    {
+        if (!harness.CanBeCanceled || harness == caller)
+        {
+            return caller;
+        }
+
+        if (!caller.CanBeCanceled)
+        {
+            return harness;
+        }
+
+        var linked = CancellationTokenSource.CreateLinkedTokenSource(harness, caller);
+        lock (_linked)
+        {
+            _linked.Add(linked);
+        }
+
+        return linked.Token;
+    }
 
     private OperationContext Operation(OperationContext context, CancellationToken cancellationToken) =>
         Operation(context, null, cancellationToken);
@@ -356,14 +381,31 @@ public sealed class ElectronSession : IEngineSession, IEngineFixtureHost
         }
 
         _engine.Unregister(this);
-        using var budget = new CancellationTokenSource(E2EDefaults.CleanupTimeout);
         try
         {
-            await _surface.EndAttemptAsync(E2EDefaults.CleanupTimeout, budget.Token).ConfigureAwait(false);
+            // Each step has a budget of its own: a quit that used all of its time must not leave the next with a token already cancelled.
+            using var ending = new CancellationTokenSource(E2EDefaults.CleanupTimeout);
+            try
+            {
+                await _surface.EndAttemptAsync(E2EDefaults.CleanupTimeout, ending.Token).ConfigureAwait(false);
+            }
+            finally
+            {
+                using var disposing = new CancellationTokenSource(E2EDefaults.CleanupTimeout);
+                await _surface.DisposeAsync(E2EDefaults.CleanupTimeout, disposing.Token).ConfigureAwait(false);
+            }
         }
         finally
         {
-            await _surface.DisposeAsync(E2EDefaults.CleanupTimeout, budget.Token).ConfigureAwait(false);
+            lock (_linked)
+            {
+                foreach (var linked in _linked)
+                {
+                    linked.Dispose();
+                }
+
+                _linked.Clear();
+            }
         }
     }
 }

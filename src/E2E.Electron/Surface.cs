@@ -46,6 +46,7 @@ internal sealed partial class ElectronSurface
     /// <summary>What <c>electron.launch()</c> added to this attempt's launches.</summary>
     private LaunchExtra _launchExtra = s_noExtra;
 
+    private string? _ownedArtifactsDir;
     private int _artifactCounter;
     private Recorder? _recorder;
 
@@ -147,12 +148,16 @@ internal sealed partial class ElectronSurface
     public void StartAttempt(EngineStartOptions attempt)
     {
         _attempt = attempt;
-        _artifactCounter = 0;
-        _recordings = 0;
+        Interlocked.Exchange(ref _artifactCounter, 0);
+        Interlocked.Exchange(ref _recordings, 0);
         _dialogs.Reset();
         _launchExtra = s_noExtra;
         // The app's data lives here for the whole attempt: `app.restart()` keeps it, `app.clearState()` empties it.
         _userDataDir = Directory.CreateTempSubdirectory("e2e-electron-").FullName;
+        // .NET-only: the start options may name no artifacts directory; the attempt then gets one of its own, removed when it ends.
+        _ownedArtifactsDir = attempt.ArtifactsDir is null
+            ? Directory.CreateTempSubdirectory("e2e-electron-artifacts-").FullName
+            : null;
     }
 
     /// <summary>Ends an attempt: the recording not collected is abandoned, the app quit, its data removed. Upstream's <c>endAttempt</c>.</summary>
@@ -174,21 +179,35 @@ internal sealed partial class ElectronSurface
             }
         }
 
-        await _app.SerializedAsync(async () =>
-            {
-                await _app.QuitAsync(timeout, AppProcess.DiscardCloseTime).ConfigureAwait(false);
-                return true;
-            })
-            .ConfigureAwait(false);
-        var userDataDir = _userDataDir;
-        _userDataDir = null;
-        _attempt = null;
-        // settleAttempt reported what the attempt's dialogs left; its handlers go with it.
-        _dialogs.Reset();
-        // Retried: Chromium's helper processes can still be closing their files in it.
-        if (userDataDir is not null)
+        try
         {
-            await RemoveDirectoryAsync(userDataDir, signal).ConfigureAwait(false);
+            await _app.SerializedAsync(async () =>
+                {
+                    await _app.QuitAsync(timeout, AppProcess.DiscardCloseTime).ConfigureAwait(false);
+                    return true;
+                })
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            var userDataDir = _userDataDir;
+            var artifactsDir = _ownedArtifactsDir;
+            _userDataDir = null;
+            _ownedArtifactsDir = null;
+            _attempt = null;
+            // settleAttempt reported what the attempt's dialogs left; its handlers go with it.
+            _dialogs.Reset();
+            // Retried: Chromium's helper processes can still be closing their files in it. Not bound to the quit's token: a quit that
+            // used the whole cleanup time must not leave the directories behind.
+            if (userDataDir is not null)
+            {
+                await RemoveDirectoryAsync(userDataDir, CancellationToken.None).ConfigureAwait(false);
+            }
+
+            if (artifactsDir is not null)
+            {
+                await RemoveDirectoryAsync(artifactsDir, CancellationToken.None).ConfigureAwait(false);
+            }
         }
     }
 
@@ -1181,11 +1200,11 @@ internal sealed partial class ElectronSurface
             );
         }
 
-        _artifactCounter++;
+        var artifactNumber = Interlocked.Increment(ref _artifactCounter);
         var safeName = SafeName().Replace(System.IO.Path.GetFileName(download.Filename), "-");
         var relative = string.Create(
             CultureInfo.InvariantCulture,
-            $"downloads/{_artifactCounter:D3}-{(safeName.Length == 0 ? "download" : safeName)}"
+            $"downloads/{artifactNumber:D3}-{(safeName.Length == 0 ? "download" : safeName)}"
         );
         var absolute = System.IO.Path.Combine(ArtifactsDirOf(attempt), relative);
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(absolute)!);
@@ -1207,13 +1226,13 @@ internal sealed partial class ElectronSurface
         return await Budgets
             .WithBudgetAsync(operation, "screenshot", async _ =>
             {
-                _artifactCounter++;
+                var artifactNumber = Interlocked.Increment(ref _artifactCounter);
                 return await Capture
                     .ScreenshotFileAsync(
                         _devtools,
                         window,
                         ArtifactsDirOf(attempt),
-                        Capture.ScreenshotName(_artifactCounter, label),
+                        Capture.ScreenshotName(artifactNumber, label),
                         () => LeftApp(window),
                         options
                     )
@@ -1236,8 +1255,8 @@ internal sealed partial class ElectronSurface
         var ffmpeg = await Budgets
             .WithBudgetAsync(operation, "video start", _ => Ffmpeg.EnsureFfmpegAsync(_runEnv, operation.Signal))
             .ConfigureAwait(false);
-        _recordings++;
-        var name = _recordings == 1 ? "video" : $"video-part{_recordings}";
+        var recordingNumber = Interlocked.Increment(ref _recordings);
+        var name = recordingNumber == 1 ? "video" : $"video-part{recordingNumber}";
         // Never pixels of a local file outside the app's directory, as no screenshot is.
         var recorder = new Recorder(ffmpeg, ArtifactsDirOf(attempt), $"video/{name}.webm", page =>
             FileBound.OutsideApp(page.Url(), _app.AppDirectory) is null
@@ -1276,9 +1295,11 @@ internal sealed partial class ElectronSurface
         };
     }
 
-    /// <summary>Where the attempt's artifacts go: its own directory, else one under the temporary directory. .NET-only: the start options may name none.</summary>
-    private static string ArtifactsDirOf(EngineStartOptions attempt) =>
-        attempt.ArtifactsDir ?? Path.Combine(Path.GetTempPath(), "e2e-electron-artifacts");
+    /// <summary>Where the attempt's artifacts go: its own directory, else one the surface made for the attempt. .NET-only: the start options may name none.</summary>
+    private string ArtifactsDirOf(EngineStartOptions attempt) =>
+        attempt.ArtifactsDir
+        ?? _ownedArtifactsDir
+        ?? throw ElectronErrors.InvalidState("the attempt has no artifacts directory: no attempt is running");
 
     private static EngineDoctorStatus Status(string status) =>
         status switch

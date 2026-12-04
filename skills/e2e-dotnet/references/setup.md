@@ -379,8 +379,8 @@ attempt's own; `App.RestartAsync()` keeps the data, `App.ClearStateAsync()`
 empties it. The `Electron` fixture holds `UserDataDir`, `LaunchAsync`,
 `EvaluateAsync` (main-process JavaScript), `Windows()`, `ActiveWindow()`,
 `WaitForWindowAsync`, `WindowAsync`, `WaitForDownloadAsync`, `OnDialogAsync`,
-`Locator`, `Keyboard`, `Mouse`, and `WaitForURLAsync`;
-`Expect.That(Electron)` has `ToHaveURLAsync`, `ToHaveTitleAsync`, and
+`Locator`, `Keyboard`, `Mouse`, and `WaitForUrlAsync`;
+`Electron.Expect` has `ToHaveUrlAsync`, `ToHaveTitleAsync`, and
 `ToHaveClassAsync`. `Screen`, `Expect`, and the agent act on the active window,
 and the agent sees windows as tabs. `FullPage` screenshots work, as on the web.
 

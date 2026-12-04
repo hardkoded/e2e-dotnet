@@ -69,7 +69,7 @@ public sealed class SignInTests : ElectronTest
             Screen.GetByRole("button", new() { Name = "Open settings" }).TapAsync());
         await Expect.That(Screen.GetByRole("heading", new() { Name = "Settings" })).ToBeVisibleAsync();
 
-        var userData = await Electron.EvaluateAsync<string>("({ app }) => app.getPath('userData')");
+        var userData = (string?)await Electron.EvaluateAsync("({ app }) => app.getPath('userData')");
         Assert.That(userData, Does.Contain("e2e-electron-"));
     }
 }
@@ -145,29 +145,29 @@ The function is JavaScript sent as text, so it can't close over variables from t
 
 ```csharp
 var window = Electron.ActiveWindow();
-var theme = await window.EvaluateAsync<string?>("(key) => localStorage.getItem(key)", "theme");
+var theme = (string?)await window.EvaluateAsync("(key) => localStorage.getItem(key)", "theme");
 await window.ReloadAsync();
 ```
 
 ## Wait and assert on the window
 
-`Expect.That(Electron)` asserts on the active window and retries until the assertion timeout, as `Expect.That(Browser)` does on the web:
+`Electron.Expect` asserts on the active window and retries until the assertion timeout, as `Expect.That(Browser)` does on the web:
 
 ```csharp
-await Expect.That(Electron).ToHaveURLAsync(new Regex("/settings$"));
-await Expect.That(Electron).ToHaveTitleAsync("Settings");
-await Expect.That(Electron).ToHaveClassAsync(Screen.GetByRole("row", new() { Name = "Draft" }), new Regex("selected"));
-await Expect.That(Electron).Not.ToHaveTitleAsync("Sign in");
+await Electron.Expect.ToHaveUrlAsync(new Regex("/settings$"));
+await Electron.Expect.ToHaveTitleAsync("Settings");
+await Electron.Expect.ToHaveClassAsync(Screen.GetByRole("row", new() { Name = "Draft" }), new Regex("selected"));
+await Electron.Expect.Not.ToHaveTitleAsync("Sign in");
 ```
 
-- `ToHaveURLAsync` and `WaitForURLAsync` take an absolute URL or a `Regex`. An Electron app has no base URL, so a string with no scheme, such as `settings.html` or `**/settings`, is `INVALID_ARGUMENT`. A string is never a glob: use a `Regex` for a pattern.
+- `ToHaveUrlAsync` and `WaitForUrlAsync` take an absolute URL or a `Regex`. An Electron app has no base URL, so a string with no scheme, such as `settings.html` or `**/settings`, is `INVALID_ARGUMENT`. A string is never a glob: use a `Regex` for a pattern.
 - `ToHaveClassAsync` takes the locator first. A string is the whole class list. An element with no `class` attribute matches no string, `""` included.
-- Every matcher takes a `Timeout`, and `ToHaveURLAsync` also `IgnoreCase`.
+- Every matcher takes a `timeout` (a `TimeSpan`), and `ToHaveUrlAsync` also `ignoreCase`.
 
-`Electron.WaitForURLAsync()` runs the same wait as a step of its own:
+`Electron.WaitForUrlAsync()` runs the same wait as a step of its own:
 
 ```csharp
-await Electron.WaitForURLAsync(new Regex(@"/workspace/[^/]+/debug$"));
+await Electron.WaitForUrlAsync(new Regex(@"/workspace/[^/]+/debug$"));
 ```
 
 For any other condition of the page, such as a computed style, poll [`window.EvaluateAsync()`](#run-code-in-a-window) with `Expect.PollAsync`.
@@ -179,13 +179,13 @@ For any other condition of the page, such as a computed style, poll [`window.Eva
 ```csharp
 await Electron.Keyboard.PressAsync("Escape");
 await Electron.Keyboard.PressAsync("ControlOrMeta+P");
-await Electron.Keyboard.TypeAsync("hello", new() { Delay = 20 });
+await Electron.Keyboard.TypeAsync("hello", TimeSpan.FromMilliseconds(20));
 await Electron.Mouse.MoveAsync(0, 0);
 ```
 
 - `Keyboard` has `PressAsync`, `DownAsync`, `UpAsync`, `TypeAsync`, and `InsertTextAsync`. `Mouse` has `MoveAsync`, `DownAsync`, `UpAsync`, and `WheelAsync`. See [`Keyboard`](/reference/electron/#keyboard) and [`Mouse`](/reference/electron/#mouse).
 - A shortcut the page handles works. A menu accelerator doesn't: see [Limits](#limits).
-- `TypeAsync` never takes a secret. Fill one with `FillAsync()`.
+- `TypeAsync` takes plain text, never a `Secret`. Fill one with `FillAsync()`.
 
 ## Handle alert and confirm dialogs
 
