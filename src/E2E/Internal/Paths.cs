@@ -24,15 +24,15 @@ internal static class Paths
     public static string? RelativeToProjectRoot(string projectRoot, string target)
     {
         var relative = Path.GetRelativePath(OnDiskPath(projectRoot), OnDiskPath(target));
-        var inside =
-            relative.Length > 0
-            && relative != "."
-            && relative != ".."
-            && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
-            && !relative.StartsWith(".." + Path.AltDirectorySeparatorChar, StringComparison.Ordinal)
-            && !Path.IsPathRooted(relative);
-        return inside ? relative : null;
+        return StrictlyRelative(relative);
     }
+
+    /// <summary>
+    /// Whether <paramref name="target"/> is a path strictly below <paramref name="directory"/> (upstream's <c>isStrictlyInside</c>). A
+    /// name that merely starts with <c>..</c> is an ordinary entry, not a way out.
+    /// </summary>
+    public static bool IsStrictlyInside(string directory, string target) =>
+        StrictlyRelative(Path.GetRelativePath(directory, target)) is not null;
 
     /// <summary>
     /// <paramref name="target"/> with the symlinks of its deepest existing ancestor resolved and the missing tail appended as written
@@ -48,6 +48,18 @@ internal static class Paths
     /// <summary>Whether <paramref name="target"/> is a path strictly below the project root; see <see cref="RelativeToProjectRoot"/>.</summary>
     public static bool InsideProjectRoot(string projectRoot, string target) =>
         RelativeToProjectRoot(projectRoot, target) is not null;
+
+    private static string? StrictlyRelative(string relative)
+    {
+        var inside =
+            relative.Length > 0
+            && relative != "."
+            && relative != ".."
+            && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            && !relative.StartsWith(".." + Path.AltDirectorySeparatorChar, StringComparison.Ordinal)
+            && !Path.IsPathRooted(relative);
+        return inside ? relative : null;
+    }
 
     private static string RealPathOfExisting(string target, int hops)
     {
