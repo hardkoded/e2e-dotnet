@@ -645,6 +645,8 @@ internal sealed class FrameEncoder
 
         if (HasStarted())
         {
+            // The process does not close a stream the encoder reached for: its input and error reader go with it.
+            CloseInput();
             _process.StandardError.Dispose();
         }
 
