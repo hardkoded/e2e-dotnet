@@ -165,9 +165,11 @@ internal sealed partial class ElectronSurface
                 await uncollected.AbandonAsync().ConfigureAwait(false);
             }
 #pragma warning disable CA1031 // A recording nobody collects is thrown away: its failure never fails the attempt's end.
-            catch (Exception)
+            catch (Exception cause) when (cause is not OperationCanceledException)
 #pragma warning restore CA1031
-            { }
+            {
+                Ignored(cause);
+            }
         }
 
         try
@@ -423,7 +425,9 @@ internal sealed partial class ElectronSurface
 #pragma warning disable CA1031 // The trace is evidence; a sink that throws never fails the step.
                         catch (Exception cause) when (cause is not OperationCanceledException)
 #pragma warning restore CA1031
-                        { }
+                        {
+                            Ignored(cause);
+                        }
                     }
 
                     try
@@ -591,7 +595,9 @@ internal sealed partial class ElectronSurface
 #pragma warning disable CA1031 // Upstream ignores a window that cannot be raised.
                 catch (Exception cause) when (cause is not OperationCanceledException)
 #pragma warning restore CA1031
-                { }
+                {
+                    Ignored(cause);
+                }
 
                 budget.Check();
                 _windows.Activate(window);
@@ -1131,6 +1137,9 @@ internal sealed partial class ElectronSurface
     [GeneratedRegex("[^A-Za-z0-9._-]+")]
     private static partial Regex UnsafeFilenameRun();
 
+    /// <summary>The failure of work that is evidence or cleanup only: shown to a debugger, never to the step.</summary>
+    private static void Ignored(Exception cause) => System.Diagnostics.Debug.WriteLine(cause.Message);
+
     private static Exception Crashed() =>
         ElectronErrors.InvalidState(
             "the window's renderer crashed: reload it from the main process with electron.evaluate, or restart the app"
@@ -1344,6 +1353,8 @@ internal sealed partial class ElectronSurface
 #pragma warning disable CA1031 // The trace is evidence; a read that fails or a sink that throws never fails the step.
         catch (Exception cause) when (cause is not OperationCanceledException)
 #pragma warning restore CA1031
-        { }
+        {
+            Ignored(cause);
+        }
     }
 }
