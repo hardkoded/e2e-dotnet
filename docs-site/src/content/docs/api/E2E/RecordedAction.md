@@ -83,7 +83,7 @@ public RecordedPointEnd? From { get; set; }
 ```
 
 
-The start of a `dragAt`, placed the way a point action's one point is.
+The start of a `dragAt` or `swipeAt`, placed the way a point action's one point is.
 
 **Value:** [RecordedPointEnd](/api/E2E/RecordedPointEnd/)
 
@@ -385,7 +385,7 @@ public RecordedPointEnd? To { get; set; }
 ```
 
 
-The end of a `dragAt`.
+The end of a `dragAt`, or of a `swipeAt` (which keeps its path from the start and holds no node at the end).
 
 **Value:** [RecordedPointEnd](/api/E2E/RecordedPointEnd/)
 
