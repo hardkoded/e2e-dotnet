@@ -250,7 +250,7 @@ public abstract class E2EFixture
         _session ?? throw new InvalidOperationException("The E2E session is available after setup, during the test.");
 
     /// <summary>Upstream's <c>forceSignal</c> (a second Ctrl+C): aborts the stop signal of the services the run starts. Never fires unless the run gives one.</summary>
-    protected virtual CancellationToken ForceSignal => default;
+    internal virtual CancellationToken ForceSignal => default;
 
     /// <summary>
     /// Starts the session for one test. <paramref name="title"/> is the cache identity,

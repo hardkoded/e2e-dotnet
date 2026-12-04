@@ -274,7 +274,7 @@ internal static class Runner
             nodes[skipped.Id] = node;
         }
 
-        void AddInterrupted(string title, int index) =>
+        void AddInterrupted(string title, int index, IReadOnlyList<ReportAttempt>? ran = null) =>
             AddSkipped(
                 new ReportResult
                 {
@@ -283,6 +283,7 @@ internal static class Runner
                     TitlePath = [title],
                     DeclarationIndex = index,
                     Status = ResultStatus.Interrupted,
+                    Attempts = ran ?? [],
                 }
             );
 
@@ -454,7 +455,14 @@ internal static class Runner
                 {
                     // The interrupt cut the attempt short (a service had not started, a hook was waiting): the test ends interrupted, and the run finishes after its teardown.
                     interrupted = true;
-                    AddInterrupted(test.Title, index);
+                    // The attempts that ran before the interrupt stay in the result, and a failure among them still counts.
+                    if (error is not null)
+                    {
+                        errors.Add(error);
+                        failed += 1;
+                    }
+
+                    AddInterrupted(test.Title, index, attempts);
                     continue;
                 }
 
