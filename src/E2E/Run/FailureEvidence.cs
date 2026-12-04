@@ -197,6 +197,13 @@ internal sealed partial record FailureEvidence
             var file = Path.GetFullPath(
                 Path.Combine(options.AttemptDir, ScreenshotFile.Replace('/', Path.DirectorySeparatorChar))
             );
+            var root =
+                Path.GetFullPath(options.AttemptDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            if (!taken.StartsWith(root, StringComparison.Ordinal))
+            {
+                return evidence;
+            }
+
             if (!string.Equals(taken, file, StringComparison.Ordinal))
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(file)!);
