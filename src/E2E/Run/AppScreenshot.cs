@@ -48,7 +48,7 @@ internal static class AppScreenshots
     /// <c>captureAppScreenshot</c>. <paramref name="operation"/> gives each engine call the budget a plain screenshot has.
     /// </summary>
     public static async Task<string> CaptureAppScreenshotAsync(
-        IEngineSession session,
+        ITargetSession session,
         string artifactsDir,
         AppScreenshotCall call,
         Func<OperationContext> operation,
@@ -59,17 +59,28 @@ internal static class AppScreenshots
         if (fullPage)
         {
             return await session
-                .ScreenshotArtifactAsync(label, new EngineScreenshotOptions(clip), operation(), cancellationToken)
+                .Artifacts.ScreenshotAsync(
+                    label,
+                    operation() with
+                    {
+                        Signal = cancellationToken,
+                    },
+                    new EngineScreenshotOptions(clip)
+                )
                 .ConfigureAwait(false);
         }
 
         if (clip is not { } box)
         {
-            return await session.ScreenshotArtifactAsync(label, operation(), cancellationToken).ConfigureAwait(false);
+            return await session
+                .Artifacts.ScreenshotAsync(label, operation() with { Signal = cancellationToken })
+                .ConfigureAwait(false);
         }
 
         // The viewport read and the capture each get the budget a plain screenshot has, so a slow read on a heavy page does not starve the capture.
-        var observation = await session.ObserveAsync(operation(), cancellationToken).ConfigureAwait(false);
+        var observation = await session
+            .ObserveAsync(operation() with { Signal = cancellationToken })
+            .ConfigureAwait(false);
         var viewport = observation.Viewport is { Width: > 0, Height: > 0 } reported
             ? reported
             : throw new ConfigurationException(
@@ -82,7 +93,7 @@ internal static class AppScreenshots
         }
 
         var relative = await session
-            .ScreenshotArtifactAsync(label, operation(), cancellationToken)
+            .Artifacts.ScreenshotAsync(label, operation() with { Signal = cancellationToken })
             .ConfigureAwait(false);
         var file = Path.Combine(artifactsDir, relative);
         var kept = false;

@@ -436,7 +436,7 @@ public sealed class AttemptSessionTests
             })
             .StartAsync(Start(), None);
         var clock = new Browser(
-            first,
+            E2E.Engine.EngineSession.Unwrap(first) as IBrowserSession,
             "web",
             Url,
             Directory.GetCurrentDirectory(),

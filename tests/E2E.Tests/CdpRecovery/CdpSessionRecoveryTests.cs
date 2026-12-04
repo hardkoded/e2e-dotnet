@@ -391,7 +391,7 @@ public sealed class CdpSessionRecoveryTests
         await using var remote = await RemoteChrome.LaunchAsync();
         await using var session = await StartAsync(app, Fixed(remote));
         var browser = new Browser(
-            session,
+            E2E.Engine.EngineSession.Unwrap(session) as IBrowserSession,
             "web",
             app.Url,
             Directory.GetCurrentDirectory(),

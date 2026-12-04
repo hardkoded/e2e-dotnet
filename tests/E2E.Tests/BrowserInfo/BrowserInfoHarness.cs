@@ -27,7 +27,7 @@ internal static class BrowserInfoHarness
     /// <summary>The <c>browser</c> fixture of the session; <paramref name="ended"/> is the token of that attempt's harness (upstream's <c>fixtureOf</c>).</summary>
     public static Browser FixtureOf(IEngineSession session, string baseUrl, CancellationToken ended) =>
         new(
-            session,
+            E2E.Engine.EngineSession.Unwrap(session) as IBrowserSession,
             "web",
             baseUrl,
             Directory.GetCurrentDirectory(),
