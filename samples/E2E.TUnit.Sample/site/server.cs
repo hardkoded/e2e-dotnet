@@ -5,7 +5,7 @@
 #:sdk Microsoft.NET.Sdk.Web
 
 // The Ledger demo the sample tests drive: a small personal finance app served from memory, so the tests need no network.
-// Start it with `dotnet run site/server.cs --urls http://localhost:5199`; the sample's e2e.config.json does that for you.
+// Start it with `dotnet run site/server.cs --urls http://localhost:5197`; the sample's e2e.config.json does that for you.
 var app = WebApplication.CreateBuilder(args).Build();
 
 const string Style = """
