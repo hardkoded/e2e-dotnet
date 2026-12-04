@@ -749,6 +749,18 @@ public sealed class Session
 
     internal bool IsDetached => _detached;
 
+    /// <summary>
+    /// How many listeners are subscribed to <paramref name="eventName"/>. .NET-only: lets a test assert that a listener was removed, where
+    /// upstream's test double counts its own <c>on</c> calls.
+    /// </summary>
+    internal int ListenerCount(string eventName)
+    {
+        lock (_gate)
+        {
+            return _listeners.TryGetValue(eventName, out var handlers) ? handlers.Count : 0;
+        }
+    }
+
     /// <summary>The session id (empty for the endpoint itself).</summary>
     public string Id { get; }
 
