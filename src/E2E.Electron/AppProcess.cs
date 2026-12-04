@@ -18,7 +18,7 @@ namespace E2E.Electron;
 /// <param name="App">The app the target declares.</param>
 /// <param name="Env">The run's environment, of which the app gets a few variables.</param>
 /// <param name="UserDataDir">The attempt's own user-data directory.</param>
-/// <param name="Attempt">The attempt the app logs to. .NET-only type: upstream's <c>EngineAttemptContext</c> is the start options here.</param>
+/// <param name="Attempt">The attempt the app logs to.</param>
 /// <param name="Extra">What <c>electron.launch()</c> added for this attempt, over the target's arguments and the engine's <c>env</c>.</param>
 public sealed record LaunchSetup(
     string Executable,
@@ -26,7 +26,7 @@ public sealed record LaunchSetup(
     EngineAppInfo App,
     IReadOnlyDictionary<string, string?> Env,
     string UserDataDir,
-    EngineStartOptions Attempt,
+    EngineAttemptContext Attempt,
     LaunchExtra? Extra = null
 );
 
@@ -1028,7 +1028,7 @@ internal sealed partial class AppProcess
     /// launched it, and its own quit noticed. Its logs stop once another launch replaced it, so an app slow to die never writes into a later
     /// attempt; what it logs while it quits still arrives.
     /// </summary>
-    private void Watch(RunningApp app, EngineStartOptions attempt)
+    private void Watch(RunningApp app, EngineAttemptContext attempt)
     {
         var root = app.Process.Browser.Root;
         bool Current() => ReferenceEquals(App, app);
