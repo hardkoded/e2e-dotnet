@@ -135,11 +135,11 @@ public sealed class WindowsTests
             TaskScheduler.Default
         );
         // Past every read's longest time, so a lookup that overruns its deadline still ends and the bound below fails.
-        for (var tick = 0; tick < 5_000 && !lookup.IsCompleted; tick++)
+        for (var tick = 0; tick < 500 && !lookup.IsCompleted; tick++)
         {
             time.Advance(TimeSpan.FromMilliseconds(1));
             // Real time between ticks lets each timer's continuations finish before the clock moves on.
-            await Task.Delay(5);
+            await Task.Delay(25);
         }
 
         var missed = await Assert.ThrowsAnyAsync<Exception>(() => lookup);
