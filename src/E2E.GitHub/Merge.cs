@@ -42,14 +42,15 @@ internal static class Merge
     /// repeats the rerun has no result of its own for. A pass after a failure there, or after a run that was already flaky, is flaky. A rerun that
     /// never reached the test (interrupted, or skipped by a failed setup, predecessor, or hook, or a run limit) keeps the verdict it had, failed, flaky,
     /// or passed, and the serial group its attempts live on; a kept verdict carries no skip. A serial member's attempts live on its group, so its
-    /// result lists none, whatever it was before (upstream's <c>foldRerun</c>).
+    /// result lists none, whatever it was before. A <c>test.todo</c> never runs, so a test that became one keeps none of its earlier attempts
+    /// (upstream's <c>foldRerun</c>).
     /// </summary>
     private static Reports.ReportResult FoldRerun(
         Reports.ReportResult current,
         IReadOnlyList<Reports.ReportResult> history
     )
     {
-        if (history.Count == 0)
+        if (history.Count == 0 || current.Skip?.Cause == Reports.SkipCause.Todo)
         {
             return current;
         }
@@ -113,6 +114,33 @@ internal static class Merge
                     .Concat(current.Attempts)
                     .Select((attempt, index) => attempt with { Index = index }),
             ],
+        };
+    }
+
+    /// <summary>The usage of two runs as one: their totals added, their per-step maxima the larger of the two, and the results counted again (upstream's <c>combineReportUsage</c>).</summary>
+    internal static Reports.ReportUsage CombineReportUsage(
+        Reports.ReportUsage a,
+        Reports.ReportUsage b,
+        int discoveredResults
+    )
+    {
+        static T? Optional<T>(T? x, T? y, Func<T, T, T> add)
+            where T : struct => x is null && y is null ? null : add(x ?? default, y ?? default);
+
+        return new Reports.ReportUsage
+        {
+            DiscoveredResults = discoveredResults,
+            MaxAgentContextBytes = Math.Max(a.MaxAgentContextBytes, b.MaxAgentContextBytes),
+            MaxLedgerBytes = Math.Max(a.MaxLedgerBytes, b.MaxLedgerBytes),
+            MaxObservationBytes = Math.Max(a.MaxObservationBytes, b.MaxObservationBytes),
+            ArtifactBytes = a.ArtifactBytes + b.ArtifactBytes,
+            Downloads = a.Downloads + b.Downloads,
+            Events = a.Events + b.Events,
+            ModelTokens = a.ModelTokens + b.ModelTokens,
+            MaxModelCallsInStep = Math.Max(a.MaxModelCallsInStep, b.MaxModelCallsInStep),
+            MaxActionStepsInStep = Math.Max(a.MaxActionStepsInStep, b.MaxActionStepsInStep),
+            ModelCachedTokens = Optional(a.ModelCachedTokens, b.ModelCachedTokens, (x, y) => x + y),
+            EstimatedCostUsd = Optional(a.EstimatedCostUsd, b.EstimatedCostUsd, (x, y) => x + y),
         };
     }
 
@@ -226,7 +254,9 @@ internal static class Merge
     /// or a suite hook failure whose scope it did not run again (<c>run.carried</c>). Then the page is red, since the suite is not known to pass. A carried
     /// test the first pass interrupted reached no verdict: it leaves the outcome alone and the page reads interrupted, not green. The start is the run
     /// before's, so the footer's duration spans both. The rerun takes the run before's filter records and the change they judged, since the rows those
-    /// filters left out are the run before's too. An <c>e2e explore</c> run before leaves the rerun as it is.
+    /// filters left out are the run before's too. An <c>e2e explore</c> run before leaves the rerun as it is. The run before's shard (or that it had none) and
+    /// merge provenance are kept, and so is each row that run gave another shard; a failure of one of those tests the rerun ran appears as a run error. The
+    /// usage adds up both runs.
     /// </summary>
     public static Report FoldLastRun(Report current, Report lastRun)
     {
@@ -249,9 +279,15 @@ internal static class Merge
         var currentIds = new HashSet<string>(current.Run.Results.Select(result => result.Id), StringComparer.Ordinal);
 
         // The run before's own carried rows stand for the tests it left out, over their filtered rows.
+        // Sharding happens before --repeat-each, so ownership is independent of a repeat's result id.
+        var otherShardKeys = new HashSet<string>(
+            lastRun.Run.Results.Where(row => row.Skip?.OtherShard == true).Select(TestKey),
+            StringComparer.Ordinal
+        );
+        bool BelongsToOtherShard(Reports.ReportResult row) => otherShardKeys.Contains(TestKey(row));
         var beforeById = RowsById(
             lastRun.Run.Results,
-            lastRun.Run.Carried?.Results ?? [],
+            (lastRun.Run.Carried?.Results ?? []).Where(row => !BelongsToOtherShard(row)),
             result => result.Id,
             result => result.Selected
         );
@@ -275,6 +311,14 @@ internal static class Merge
         }
 
         var results = new List<Reports.ReportResult>();
+        var otherShardFailures = new List<Reports.ReportError>();
+        var otherShardGroupIds = new HashSet<string?>(
+            (lastRun.Run.Carried?.Results ?? [])
+                .Concat(carriedById.Values)
+                .Where(BelongsToOtherShard)
+                .Select(row => row.SerialGroupId),
+            StringComparer.Ordinal
+        );
         var currentGroups = current.Run.SerialGroups.ToDictionary(group => group.Id, StringComparer.Ordinal);
 
         // The groups of further repeats a serial member folds in, by the group its rerun result names.
@@ -282,6 +326,26 @@ internal static class Merge
         foreach (var result in current.Run.Results)
         {
             beforeById.TryGetValue(result.Id, out var previous);
+            if (BelongsToOtherShard(result))
+            {
+                if (result.SerialGroupId is not null)
+                {
+                    otherShardGroupIds.Add(result.SerialGroupId);
+                }
+
+                if (previous?.Skip?.OtherShard == true)
+                {
+                    results.Add(previous);
+                }
+
+                if (result.Selected && FailedStatuses.Contains(result.Status))
+                {
+                    otherShardFailures.Add(OtherShardFailure(result, currentGroups));
+                }
+
+                continue;
+            }
+
             if (!result.Selected)
             {
                 // A row the run before holds a result for has every attempt so far; a carried one only the last run's.
@@ -327,6 +391,10 @@ internal static class Merge
             results.AddRange(extra);
         }
 
+        var referencedGroups = new HashSet<string?>(
+            results.Select(result => result.SerialGroupId),
+            StringComparer.Ordinal
+        );
         var beforeGroups = RowsById(
             lastRun.Run.SerialGroups,
             lastRun.Run.Carried?.SerialGroups ?? [],
@@ -357,7 +425,18 @@ internal static class Merge
                         )
                     )
                 )
+                .Where(group => !otherShardGroupIds.Contains(group.Id) || referencedGroups.Contains(group.Id))
         );
+
+        // A later rerun can leave a previously widened consumer owed through a filter.
+        var carriedGroupMap = (carried?.SerialGroups ?? []).ToDictionary(group => group.Id, StringComparer.Ordinal);
+        foreach (var row in carriedById.Values)
+        {
+            if (BelongsToOtherShard(row) && FailedStatuses.Contains(row.Status))
+            {
+                otherShardFailures.Add(OtherShardFailure(row, carriedGroupMap));
+            }
+        }
 
         var carriedErrors = carried?.Errors ?? [];
         var carriedFailure =
@@ -377,10 +456,15 @@ internal static class Merge
                 DurationMs = RunDuration(lastRun.Run) + RunDuration(current.Run),
                 SerialGroups = serialGroups,
                 Results = results,
-                Errors = [.. current.Run.Errors, .. carriedErrors],
+                Errors = [.. current.Run.Errors, .. carriedErrors, .. otherShardFailures],
                 Summary = Summarize(results, serialGroups, current.Run.Summary),
                 Filters = lastRun.Run.Filters,
                 Changes = lastRun.Run.Changes,
+                Usage = CombineReportUsage(lastRun.Run.Usage, current.Run.Usage, results.Count),
+
+                // The run that chose the tests decides the shard and merge provenance, so the rerun's own are dropped.
+                Shard = lastRun.Run.Shard,
+                Merge = lastRun.Run.Merge,
             },
         };
     }
@@ -388,4 +472,23 @@ internal static class Merge
     /// <summary>Reads the duration of a pass. Wall time is used for older reports (upstream's <c>runDuration</c>).</summary>
     private static long RunDuration(Reports.ReportRun run) =>
         run.DurationMs ?? (long)(((run.FinishedAt ?? run.StartedAt) - run.StartedAt).TotalMilliseconds);
+
+    /// <summary>Show a failure that affected the rerun without adding the test to this shard's totals (upstream's <c>otherShardFailure</c>).</summary>
+    private static Reports.ReportError OtherShardFailure(
+        Reports.ReportResult result,
+        IReadOnlyDictionary<string, Reports.ReportSerialGroup> groups
+    )
+    {
+        var error = Reports.Outcome.Of(result, groups).Verdict.Error;
+        var detail = error is null ? Reports.FailureText.KebabName(result.Status) : error.Message;
+        var name = string.Join(" › ", result.TitlePath);
+        return new Reports.ReportError
+        {
+            Category = error?.Category ?? Reports.ErrorCategory.Test,
+            Code = error?.Code ?? "ERROR",
+            Message = $"Rerun test assigned to another shard ({name}, repeat {result.Repeat + 1}): {detail}",
+            Phase = Reports.ErrorPhase.Report,
+            Source = error?.Source,
+        };
+    }
 }

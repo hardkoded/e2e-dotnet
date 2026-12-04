@@ -9,11 +9,8 @@ using Folding = E2E.GitHub.Merge;
 namespace E2E.GitHub.Tests.Merge;
 
 /// <summary>
-/// Upstream's <c>describe('foldLastRun')</c> (<c>packages/github/tests/unit/merge.test.ts</c>, tester-army/e2e <c>50fa7af</c>): a rerun folded into the run before it,
-/// and what the page shows for each kind of test. Not ported (issue "Merge: the rest of fold.ts"): <c>takes the shard from the run that chose the tests...</c>,
-/// <c>gives a failed test that became a test.todo none of its earlier attempts</c>, <c>adds up the runs' usage...</c>, <c>keeps a row the first run gave another
-/// shard as it was...</c>, and <c>explains a foreign serial failure after a later rerun filters it out</c>: the report has no shard, no <c>todo</c> skip, and the
-/// fold neither adds usage nor reads another shard's rows.
+/// Upstream's <c>describe('foldLastRun')</c> (<c>packages/github/tests/unit/fold.test.ts</c>): a rerun folded into the run before it,
+/// and what the page shows for each kind of test.
 /// </summary>
 public sealed class FoldLastRunTests
 {
@@ -915,5 +912,144 @@ public sealed class FoldLastRunTests
             parked,
             Folding.FoldLastRun(reached, before).Run.Results.Single(entry => entry.TitlePath[0] == "steady").Skip
         );
+    }
+
+    [Fact]
+    public void Gives_a_failed_test_that_became_a_test_todo_none_of_its_earlier_attempts()
+    {
+        var before = ReportOf(
+            ReportRunStatus.Failed,
+            [Result("later", ResultStatus.Failed, attempts: [FailedAttempt])]
+        );
+        var todo = new SkipInfo { Cause = SkipCause.Todo, Reason = "todo" };
+        var again = ReportOf(results: [Result("later", ResultStatus.Skipped, skip: todo, attempts: [])]);
+        var folded = ByTitle(Folding.FoldLastRun(again, before))["later#0"];
+        Assert.Equal(ResultStatus.Skipped, folded.Status);
+        Assert.Equal(todo, folded.Skip);
+        Assert.Empty(folded.Attempts);
+    }
+
+    [Fact]
+    public void Takes_the_shard_from_the_run_that_chose_the_tests_and_none_when_it_was_not_sharded()
+    {
+        var whole = ReportOf(ReportRunStatus.Failed, [Result("owed", ResultStatus.Failed, attempts: [FailedAttempt])]);
+        var sharded = Rerun with { Run = Rerun.Run with { Shard = new ReportShard(1, 2) } };
+        Assert.Null(Folding.FoldLastRun(sharded, whole).Run.Shard);
+        var firstShard = whole with { Run = whole.Run with { Shard = new ReportShard(3, 4) } };
+        Assert.Equal(new ReportShard(3, 4), Folding.FoldLastRun(Rerun, firstShard).Run.Shard);
+        Assert.Equal(new ReportShard(3, 4), Folding.FoldLastRun(sharded, firstShard).Run.Shard);
+    }
+
+    [Fact]
+    public void Adds_up_the_runs_usage_and_keeps_the_larger_of_each_per_step_maximum_guard()
+    {
+        static ReportUsage Usage(int n, long? cachedTokens = null, double? cost = null) =>
+            new()
+            {
+                DiscoveredResults = 9,
+                MaxAgentContextBytes = n,
+                MaxLedgerBytes = n,
+                MaxObservationBytes = n,
+                ArtifactBytes = n,
+                Downloads = n,
+                Events = n,
+                ModelTokens = n,
+                MaxModelCallsInStep = n,
+                MaxActionStepsInStep = n,
+                ModelCachedTokens = cachedTokens,
+                EstimatedCostUsd = cost,
+            };
+
+        var before = FirstPass with { Run = FirstPass.Run with { Usage = Usage(5, 2, 0.25) } };
+        var after = Rerun with { Run = Rerun.Run with { Usage = Usage(3) } };
+        Assert.Equal(
+            new ReportUsage
+            {
+                DiscoveredResults = 5,
+                MaxAgentContextBytes = 5,
+                MaxLedgerBytes = 5,
+                MaxObservationBytes = 5,
+                ArtifactBytes = 8,
+                Downloads = 8,
+                Events = 8,
+                ModelTokens = 8,
+                MaxModelCallsInStep = 5,
+                MaxActionStepsInStep = 5,
+                ModelCachedTokens = 2,
+                EstimatedCostUsd = 0.25,
+            },
+            Folding.FoldLastRun(after, before).Run.Usage
+        );
+    }
+
+    [Fact]
+    public void Keeps_a_row_the_first_run_gave_another_shard_as_it_was_whatever_the_rerun_ran()
+    {
+        var otherShards = new SkipInfo
+        {
+            Cause = SkipCause.Filtered,
+            Reason = "outside the shard",
+            OtherShard = true,
+        };
+        var shard = ReportOf(
+            ReportRunStatus.Failed,
+            [
+                Result("theirs", ResultStatus.Skipped, selected: false, skip: otherShards),
+                Result("ours", ResultStatus.Failed, attempts: [FailedAttempt]),
+            ],
+            shard: new ReportShard(2, 2)
+        );
+
+        // A failed setup widened the rerun to every consumer, the other shard's too.
+        var widened = ReportOf(
+            results:
+            [
+                Result("theirs", ResultStatus.Passed, attempts: [Attempt()]),
+                Result("ours", ResultStatus.Passed, attempts: [Attempt()]),
+            ]
+        );
+        var folded = Folding.FoldLastRun(widened, shard);
+        Assert.Equal(
+            [("theirs", false, ResultStatus.Skipped, (bool?)true), ("ours", true, ResultStatus.Flaky, null)],
+            folded.Run.Results.Select(entry =>
+                (entry.TitlePath[0], entry.Selected, entry.Status, entry.Skip?.OtherShard)
+            )
+        );
+        Assert.Equal(1, folded.Run.Summary.Selected);
+        Assert.Equal(1, folded.Run.Summary.Flaky);
+        Assert.Equal(0, folded.Run.Summary.Passed);
+    }
+
+    [Fact]
+    public void Explains_a_foreign_serial_failure_after_a_later_rerun_filters_it_out()
+    {
+        var foreign = Result("foreign", ResultStatus.Failed, serialGroupId: "outside");
+        var group = SerialGroup("outside", foreign.TestId, AttemptStatus.Failed);
+        var initial = ReportOf(
+            results:
+            [
+                Result("foreign", ResultStatus.Skipped, selected: false, skip: LeftOut with { OtherShard = true }),
+            ]
+        );
+        var widened = ReportOf(ReportRunStatus.Failed, [foreign], serialGroups: [group]);
+        var firstFold = Folding.FoldLastRun(widened, initial);
+        Assert.Contains("step one broke", Assert.Single(firstFold.Run.Errors).Message);
+        Assert.Empty(firstFold.Run.SerialGroups);
+
+        var filtered = ReportOf(
+            results: [Result("foreign", ResultStatus.Skipped, selected: false, skip: LeftOut)],
+            carried: new ReportCarried { Results = [foreign], SerialGroups = [group] }
+        );
+        var folded = Folding.FoldLastRun(filtered, firstFold);
+        Assert.Equal(ReportRunStatus.Failed, folded.Run.Status);
+        var row = Assert.Single(folded.Run.Results);
+        Assert.False(row.Selected);
+        Assert.True(row.Skip?.OtherShard);
+        Assert.Empty(folded.Run.SerialGroups);
+        Assert.Contains("step one broke", Assert.Single(folded.Run.Errors).Message);
+
+        var again = Folding.FoldLastRun(widened, folded);
+        Assert.Equal(folded.Run.Results, again.Run.Results);
+        Assert.Empty(again.Run.SerialGroups);
     }
 }
