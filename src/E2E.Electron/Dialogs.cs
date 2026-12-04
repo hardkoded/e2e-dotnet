@@ -183,15 +183,17 @@ internal sealed class DialogRouter
     /// <summary>An error a handler threw that already says what failed: a failed <c>expect</c>, a refusal. Upstream's <c>classified</c>.</summary>
     private static bool Classified(Exception cause) => cause is E2EException;
 
-    private static async Task QuietlyAsync(Func<bool, Task> answer, bool accept)
+    /// <summary>Upstream's <c>.catch(() =&gt; undefined)</c>: a dialog that is already gone cannot be answered. Says whether it was.</summary>
+    private static async Task<bool> QuietlyAsync(Func<bool, Task> answer, bool accept)
     {
         try
         {
             await answer(accept).ConfigureAwait(false);
+            return true;
         }
         catch (Exception)
         {
-            // Upstream's .catch(() => undefined): a dialog that is already gone cannot be answered.
+            return false;
         }
     }
 
