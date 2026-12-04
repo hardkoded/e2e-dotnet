@@ -158,7 +158,7 @@ public sealed class PromisedValueExpectation
     /// <inheritdoc cref="ToThrowAsync()"/>
     public Task ToThrowAsync(AsymmetricMatcher expected) => RunAsync("toThrow", value => value.ToThrow(expected));
 
-    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: returns the schema's output, or <c>null</c> after a kept failure or when negated.</summary>
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: returns the schema's output, or <c>default(TOutput)</c> (<c>null</c> for a reference type, <c>0</c> for an int) after a kept failure or when negated.</summary>
     public Task<TOutput?> ToMatchSchemaAsync<TOutput>(StandardSchemaV1<TOutput> schema) =>
         RunAsync("toMatchSchema", value => value.ToMatchSchema(schema));
 

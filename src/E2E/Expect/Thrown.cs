@@ -23,7 +23,8 @@ internal static class Thrown
     /// <summary>Whether two exceptions have the same message and the same <c>InnerException</c> chain. A chain that came back to a pair already compared is the same loop.</summary>
     private static bool SameError(Exception wanted, Exception got)
     {
-        var compared = new HashSet<(Exception, Exception)>();
+        // Pairs are compared by reference: an exception class may override Equals.
+        var compared = new List<(Exception, Exception)>();
         Exception? left = wanted;
         Exception? right = got;
         while (true)
@@ -38,10 +39,17 @@ internal static class Thrown
                 return left.InnerException is null && right.InnerException is null;
             }
 
-            if (!compared.Add((left.InnerException, right.InnerException)))
+            if (
+                compared.Any(pair =>
+                    ReferenceEquals(pair.Item1, left.InnerException)
+                    && ReferenceEquals(pair.Item2, right.InnerException)
+                )
+            )
             {
                 return true;
             }
+
+            compared.Add((left.InnerException, right.InnerException));
 
             left = left.InnerException;
             right = right.InnerException;

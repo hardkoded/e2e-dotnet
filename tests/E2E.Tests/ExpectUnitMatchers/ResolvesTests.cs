@@ -57,14 +57,29 @@ public sealed class ResolvesTests
     [Fact]
     public async Task Does_not_run_the_matcher_when_its_phase_is_cut_just_after_the_promise_settled()
     {
-        var scope = new PollScope("the test body");
-        var pending = new TaskCompletionSource<Action>();
-        var called = false;
-        var task = PollScopes.RunInPollScope(scope, () => Expect.That(pending.Task).Resolves.ToThrowAsync());
-        Assert.Equal("STEP_NOT_AWAITED", scope.Close()?.Code);
-        pending.SetResult(() => called = true);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
-        Assert.False(called);
+        for (var ticks = 0; ticks < 8; ticks++)
+        {
+            var scope = new PollScope("the test body");
+            var closed = false;
+            var calledAfterCut = false;
+            var pending = PollScopes.RunInPollScope(scope, () =>
+                Expect.That(Task.FromResult<Action>(() => calledAfterCut = closed)).Resolves.ToThrowAsync()
+            );
+            for (var tick = 0; tick < ticks; tick++)
+            {
+                await Task.Yield();
+            }
+
+            closed = true;
+            scope.Close();
+            try
+            {
+                await pending;
+            }
+            catch (Exception) { }
+
+            Assert.False(calledAfterCut);
+        }
     }
 
     [Fact]

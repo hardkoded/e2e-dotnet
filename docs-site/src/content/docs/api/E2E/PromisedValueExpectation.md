@@ -533,7 +533,7 @@ public Task<TOutput?> ToMatchSchemaAsync<TOutput>(StandardSchemaV1<TOutput> sche
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: returns the schema's output, or `null` after a kept failure or when negated.
+The matcher of the same name on `ValueExpectation&lt;T&gt;`: returns the schema's output, or `default(TOutput)` (`null` for a reference type, `0` for an int) after a kept failure or when negated.
 
 **Type parameters**
 

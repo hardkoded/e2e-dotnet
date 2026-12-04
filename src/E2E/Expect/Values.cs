@@ -734,14 +734,15 @@ internal static class ValueFormat
 
             if (value is IEnumerable items)
             {
-                return "["
-                    + string.Join(
-                        ',',
-                        items
-                            .Cast<object?>()
-                            .Select(item => item is UndefinedValue && !strict ? "null" : Of(item, seen, strict))
-                    )
-                    + "]";
+                // A lazy source may never end: print at most 100 of its items, as a preview.
+                var lazy = items is not ICollection;
+                var shown = items
+                    .Cast<object?>()
+                    .Take(lazy ? 101 : int.MaxValue)
+                    .Select(item => item is UndefinedValue && !strict ? "null" : Of(item, seen, strict))
+                    .ToList();
+                var more = lazy && shown.Count > 100;
+                return "[" + string.Join(',', more ? shown.Take(100) : shown) + (more ? ",..." : "") + "]";
             }
 
             var members = ValueEquality
@@ -760,8 +761,18 @@ internal static class ValueFormat
     private static string Named(object value, bool strict)
     {
         var type = value.GetType();
-        return strict && !type.Name.StartsWith('<') && !type.IsGenericType && value is not IDictionary
-            ? type.Name + " "
-            : "";
+        if (!strict || type.Name.StartsWith('<') || value is IDictionary)
+        {
+            return "";
+        }
+
+        // A closed generic keeps its arguments: A<Int32> and B<Int32> must not print alike.
+        var name = type.IsGenericType
+            ? type.Name[..type.Name.IndexOf('`')]
+                + "<"
+                + string.Join(",", type.GetGenericArguments().Select(a => a.Name))
+                + ">"
+            : type.Name;
+        return name + " ";
     }
 }
