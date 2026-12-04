@@ -44,7 +44,7 @@ internal interface IArtifactSink
 /// </summary>
 public class App
 {
-    private readonly IEngineSession _session;
+    private readonly ITargetSession _session;
     private readonly string? _baseUrl;
     private readonly Func<CancellationToken> _token;
 
@@ -60,7 +60,7 @@ public class App
     private readonly string? _linkBase;
 
     internal App(
-        IEngineSession session,
+        ITargetSession session,
         string? baseUrl,
         Func<CancellationToken> token,
         StepRecorder? steps,
@@ -145,7 +145,13 @@ public class App
                 }
 
                 await _session
-                    .OpenLinkAsync(link, Lifecycle(OperationContext.Test), Token(cancellationToken))
+                    .App.OpenLinkAsync(
+                        link,
+                        Lifecycle(OperationContext.Test) with
+                        {
+                            Signal = Token(cancellationToken),
+                        }
+                    )
                     .ConfigureAwait(false);
                 return;
             }
@@ -163,7 +169,7 @@ public class App
             }
 
             await _session
-                .RestartAsync(Lifecycle(OperationContext.Test), Token(cancellationToken))
+                .App.RestartAsync(Lifecycle(OperationContext.Test) with { Signal = Token(cancellationToken) })
                 .ConfigureAwait(false);
         });
     }
@@ -172,7 +178,12 @@ public class App
     public Task BackAsync(CancellationToken cancellationToken = default)
     {
         return RunStepAsync("app.back", "", () =>
-            _session.BackAsync(Operation("app.back", OperationContext.Test), Token(cancellationToken))
+            _session.App.BackAsync(
+                Operation("app.back", OperationContext.Test) with
+                {
+                    Signal = Token(cancellationToken),
+                }
+            )
         );
     }
 
@@ -186,7 +197,7 @@ public class App
         return RunStepAsync("app.restart", "", () =>
             SteerAsync(
                 "app.restart",
-                (context, token) => _session.RestartAsync(context, token),
+                (context, token) => _session.App.RestartAsync(context with { Signal = token }),
                 Token(cancellationToken)
             )
         );
@@ -202,7 +213,7 @@ public class App
         return RunStepAsync("app.clearState", "", () =>
             SteerAsync(
                 "app.clearState",
-                (context, token) => _session.ClearStateAsync(context, token),
+                (context, token) => _session.App.ResetAsync(context with { Signal = token }),
                 Token(cancellationToken)
             )
         );
@@ -415,7 +426,7 @@ public class App
         try
         {
             await _session
-                .OpenAsync(resolved, Lifecycle(OperationContext.Test), cancellationToken)
+                .App.OpenAsync(resolved, Lifecycle(OperationContext.Test) with { Signal = cancellationToken })
                 .ConfigureAwait(false);
         }
         catch (Exception cause)

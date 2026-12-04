@@ -587,10 +587,20 @@ public sealed class E2ESession : IAsyncDisposable
                 }
             }
 
+            // The attempt's target session over the started engine: the app's, the artifacts' and the recordings' hooks go through it.
+            var target = EngineSessions.CreateEngineSession(
+                new EngineSessionOptions
+                {
+                    Engine = EngineHandleAdapter.ToHandle(options.Engine, engine),
+                    TargetName = string.IsNullOrWhiteSpace(options.TargetName)
+                        ? options.Engine.Platform
+                        : options.TargetName,
+                    Traced = screens.Traced,
+                }
+            );
             var recordings = Recordings.SessionRecordings(
-                engine,
-                string.IsNullOrWhiteSpace(options.TargetName) ? options.Engine.Platform : options.TargetName,
-                (options.Engine.Capabilities & EngineCapabilities.Video) != 0
+                target,
+                string.IsNullOrWhiteSpace(options.TargetName) ? options.Engine.Platform : options.TargetName
             );
             var video = await ExecuteVideo
                 .StartAsync(recording, recordings, attemptDir, options.LaunchTimeout, timeout.Token)
@@ -628,16 +638,7 @@ public sealed class E2ESession : IAsyncDisposable
                 OnProgress = events is null ? options.OnProgress : events.Progress(options.OnProgress),
                 Mirror = options.Mirror,
                 ArtifactStore = options.ArtifactStore,
-                Target = EngineSessions.CreateEngineSession(
-                    new EngineSessionOptions
-                    {
-                        Engine = EngineHandleAdapter.ToHandle(options.Engine, engine),
-                        TargetName = string.IsNullOrWhiteSpace(options.TargetName)
-                            ? options.Engine.Platform
-                            : options.TargetName,
-                        Traced = screens.Traced,
-                    }
-                ),
+                Target = target,
                 Screens = screens,
                 Environment = environment,
                 Debug = debug,
@@ -742,7 +743,7 @@ public sealed class E2ESession : IAsyncDisposable
             appLog.Route((appEvent, at) => scope.Steps.RecordAppEvent(appEvent, at));
 
             var app = new App(
-                engine,
+                target,
                 baseUrl,
                 () => budget.Token,
                 scope.Steps,
@@ -758,7 +759,7 @@ public sealed class E2ESession : IAsyncDisposable
                 SinkOf = () => scope.Artifacts?.Sink,
             };
             var browser = new Browser(
-                engine,
+                EngineSession.Unwrap(engine) as IBrowserSession,
                 options.Engine.Platform,
                 baseUrl,
                 projectRoot,

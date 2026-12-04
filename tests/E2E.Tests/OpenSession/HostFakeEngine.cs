@@ -90,8 +90,11 @@ internal sealed class HostFakeEngine : IEngine, IPreparableEngine, IDisposableEn
 
     public EngineCapabilities Capabilities =>
         Video
-            ? EngineCapabilities.Observation | EngineCapabilities.Actions | EngineCapabilities.Video
-            : EngineCapabilities.Observation | EngineCapabilities.Actions;
+            ? EngineCapabilities.Observation
+                | EngineCapabilities.Actions
+                | EngineCapabilities.Screenshot
+                | EngineCapabilities.Video
+            : EngineCapabilities.Observation | EngineCapabilities.Actions | EngineCapabilities.Screenshot;
 
     public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
     {

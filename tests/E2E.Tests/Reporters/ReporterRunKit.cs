@@ -110,7 +110,10 @@ internal sealed class ReporterRunKit : IDisposable
         public string Version => "test";
 
         public EngineCapabilities Capabilities =>
-            EngineCapabilities.Observation | EngineCapabilities.Actions | EngineCapabilities.Location;
+            EngineCapabilities.Observation
+            | EngineCapabilities.Actions
+            | EngineCapabilities.Location
+            | EngineCapabilities.Screenshot;
 
         public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
             Task.FromResult<IEngineSession>(new Session(options.ArtifactsDir!));

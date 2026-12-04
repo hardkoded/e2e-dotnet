@@ -131,7 +131,7 @@ public sealed class DownloadsThroughAProviderTests : IAsyncLifetime
         );
         var attached = new List<string>();
         var browser = new Browser(
-            _session,
+            E2E.Engine.EngineSession.Unwrap(_session) as IBrowserSession,
             "web",
             app.Url,
             artifactsDir,
@@ -243,7 +243,7 @@ public sealed class DownloadsThroughAProviderTests : IAsyncLifetime
         );
         var attached = new List<string>();
         var browser = new Browser(
-            _session,
+            E2E.Engine.EngineSession.Unwrap(_session) as IBrowserSession,
             "web",
             app.Url,
             artifactsDir,
