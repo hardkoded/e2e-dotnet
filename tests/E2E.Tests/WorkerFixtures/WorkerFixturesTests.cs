@@ -323,7 +323,10 @@ public sealed class WorkerFixturesTests
                             [
                                 new InMemoryScope([], [])
                                 {
-                                    BeforeEach = [new TestHook { Kind = "beforeEach", Fn = _ => LeaveRunning(engine.Gadget) }],
+                                    BeforeEach =
+                                    [
+                                        new TestHook { Kind = "beforeEach", Fn = _ => LeaveRunning(engine.Gadget) },
+                                    ],
                                 },
                             ],
                         },
