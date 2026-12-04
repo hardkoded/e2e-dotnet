@@ -62,6 +62,67 @@ internal sealed record InMemoryScope(
     string? Title = null
 );
 
+/// <summary>
+/// What an in-memory run registers for its realm (.NET-only: a closure has no module for upstream's <c>collectModule</c> to evaluate, so the scopes and tests the run was given
+/// are laid out as the registration the collector would have produced). Each titled scope is a <see cref="GroupNode"/> of its own, nested in the scope before it in a test's chain;
+/// an untitled scope is a group with an empty title (a closure has one file's scope of its own, not the realm's file scope), which names no title path.
+/// </summary>
+internal static class InMemoryRegistration
+{
+    /// <summary>The registration of <paramref name="tests"/> and, by position, the <see cref="RegisteredTest"/> of each.</summary>
+    public static (ModuleRegistration Registration, IReadOnlyList<RegisteredTest> Tests) Build(
+        IReadOnlyList<InMemoryTest> tests
+    )
+    {
+        var groups = new Dictionary<InMemoryScope, GroupNode?>(ReferenceEqualityComparer.Instance);
+        var hooks = new List<RegisteredHook>();
+        var registered = new List<RegisteredTest>();
+        for (var index = 0; index < tests.Count; index++)
+        {
+            GroupNode? parent = null;
+            foreach (var scope in tests[index].Scopes)
+            {
+                if (!groups.TryGetValue(scope, out var group))
+                {
+                    group = new GroupNode(scope.Title ?? "") { Parent = parent };
+                    groups[scope] = group;
+                    hooks.AddRange(scope.BeforeAll.Select(hook => Placed(hook, group, hooks.Count)));
+                    hooks.AddRange(scope.AfterAll.Select(hook => Placed(hook, group, hooks.Count)));
+                }
+
+                parent = group;
+            }
+
+            var chain = parent;
+            registered.Add(
+                new RegisteredTest
+                {
+                    Kind = "test",
+                    Title = tests[index].Title,
+                    TitlePath = [.. Registry.GroupTitles(chain).Where(title => title.Length > 0), tests[index].Title],
+                    DeclarationIndex = index,
+                    Group = chain,
+                    Fn = _ => Task.CompletedTask,
+                }
+            );
+        }
+
+        return (new ModuleRegistration { Tests = registered, Hooks = hooks }, registered);
+    }
+
+    private static SuiteHook Placed(SuiteHook hook, GroupNode? group, int index) =>
+        new()
+        {
+            Kind = hook.Kind,
+            Fn = hook.Fn,
+            Names = hook.Names,
+            Fixtures = hook.Fixtures,
+            Source = hook.Source,
+            Group = group,
+            DeclarationIndex = index,
+        };
+}
+
 /// <summary>The attempt a pass of suite hooks runs in, over a session of its own (.NET-only: the port's host builds the attempt from its session).</summary>
 internal sealed class InMemorySuiteSession(E2ESession session, BuiltInReader builtIns) : ISuiteAttemptSession
 {
@@ -350,18 +411,19 @@ internal static class Runner
             config.Timeout,
             config.CleanupTimeout,
             suiteAttempts.Host,
-            options.Tests.File,
             Redactor.For(config.AllSecrets).Redact,
             suiteRunErrors,
             config.AssertionTimeout,
             config.ToPass
         );
+        var (registration, registeredTests) = InMemoryRegistration.Build(options.Tests.Tests);
+        var realm = realms.Adopt(registration, options.Tests.File);
         try
         {
             for (var index = 0; index < options.Tests.Tests.Count; index++)
             {
                 var test = options.Tests.Tests[index];
-                var following = options.Tests.Tests.Skip(index + 1).ToList();
+                var following = registeredTests.Skip(index + 1).ToList();
                 cancellationToken.ThrowIfCancellationRequested();
                 if (options.InterruptSignal.IsCancellationRequested)
                 {
@@ -410,7 +472,9 @@ internal static class Runner
                         );
                         IReadOnlyList<Exception> cleanup;
                         // A scope's beforeAll runs once per instance of it: before the first test that sits in it, and again for a test that follows a failure.
-                        var hookFailure = await realms.EnterScopesAsync(test.Scopes, signal).ConfigureAwait(false);
+                        var hookFailure = await realms
+                            .EnterScopesAsync(realm, registeredTests[index], signal)
+                            .ConfigureAwait(false);
                         if (hookFailure is not null)
                         {
                             // The failure is a run error of its scope; the tests in the scope are left out with it, and no attempt ran (upstream's `hook-failed` skip).
@@ -447,8 +511,8 @@ internal static class Runner
                         exitCodes.AddRange(
                             FailureCodes(
                                 error is null
-                                    ? await realms.LeaveFinishedAsync(following).ConfigureAwait(false)
-                                    : await realms.LeaveAsync().ConfigureAwait(false),
+                                    ? await realms.LeaveFinishedAsync(realm, following).ConfigureAwait(false)
+                                    : await realms.LeaveAsync(realm).ConfigureAwait(false),
                                 config
                             )
                         );
@@ -492,7 +556,7 @@ internal static class Runner
                     exitCodes.Add(ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(hookSkip).Category));
                     // The skipped test leaves its scopes too, so an afterAll no remaining test needs runs now.
                     exitCodes.AddRange(
-                        FailureCodes(await realms.LeaveFinishedAsync(following).ConfigureAwait(false), config)
+                        FailureCodes(await realms.LeaveFinishedAsync(realm, following).ConfigureAwait(false), config)
                     );
                     // An attempt that failed before its retry's beforeAll did still counts toward the limit.
                     if (error is not null)
@@ -581,7 +645,7 @@ internal static class Runner
         finally
         {
             // A scope still entered ends with the run, before the worker's fixtures its hooks may name.
-            exitCodes.AddRange(FailureCodes(await realms.LeaveAsync().ConfigureAwait(false), config));
+            exitCodes.AddRange(FailureCodes(await realms.LeaveAsync(realm).ConfigureAwait(false), config));
             // The worker's fixtures end with the worker, after the last test and before what the run prepared: a failure is a cleanup failure of the run.
             await SuiteAttempt.TearDownWorkerFixturesAsync(suiteAttempts).ConfigureAwait(false);
             // The services the run started stop with it, a second interrupt aborting their stop signals (upstream's teardown in `runner.ts`).
@@ -672,14 +736,16 @@ internal static class Runner
         public void Dispose() => restore();
     }
 
-    /// <summary>The exit code of each failure of a suite hook that ended a scope, noted on stderr as a worker fixture's teardown failure is.</summary>
-    private static IEnumerable<int> FailureCodes(IReadOnlyList<Exception> failures, E2EConfig config)
+    /// <summary>The exit code of the first failure of a suite hook that ended a scope, noted on stderr as a worker fixture's teardown failure is.</summary>
+    private static IEnumerable<int> FailureCodes(Exception? failure, E2EConfig config)
     {
-        foreach (var failure in failures)
+        if (failure is null)
         {
-            Console.Error.WriteLine($"e2e: afterAll failed: {Redactor.For(config.AllSecrets).Redact(failure.Message)}");
-            yield return ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category);
+            yield break;
         }
+
+        Console.Error.WriteLine($"e2e: afterAll failed: {Redactor.For(config.AllSecrets).Redact(failure.Message)}");
+        yield return ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category);
     }
 
     /// <summary>

@@ -6,8 +6,40 @@ using E2E.Internal;
 
 namespace E2E;
 
+/// <summary>One test module's registration and the scopes entered in it (upstream's <c>Realm</c>, <c>run/realm.ts</c>).</summary>
+internal sealed class Realm(
+    string file,
+    ModuleRegistration registration,
+    IReadOnlyDictionary<string, RegisteredTest> testsByKey
+)
+{
+    /// <summary>The project-relative test file, which a hook failure names so a rerun can find its scope's tests.</summary>
+    public string File => file;
+
+    /// <summary>What the module registered.</summary>
+    public ModuleRegistration Registration => registration;
+
+    /// <summary>Registered tests by title-path key, for per-attempt lookup.</summary>
+    public IReadOnlyDictionary<string, RegisteredTest> TestsByKey => testsByKey;
+
+    /// <summary>The scopes whose <c>beforeAll</c> ran in this realm, in entry order (outermost first), each with the failure that ended its <c>beforeAll</c> if one did. A scope leaves the list when its <c>afterAll</c> has run (upstream's <c>entered</c>).</summary>
+    public List<EnteredScope> Entered { get; } = [];
+
+    internal static string TitlePathKey(IReadOnlyList<string> titlePath) => string.Join("\u0000", titlePath);
+}
+
+/// <summary>A scope a realm entered, and the failure that ended its <c>beforeAll</c>, when one did.</summary>
+internal sealed class EnteredScope(GroupNode? scope)
+{
+    /// <summary>The group, or null for the file scope.</summary>
+    public GroupNode? Scope => scope;
+
+    /// <summary>The failure of the scope's <c>beforeAll</c>: a test that follows it in the scope is left out with it.</summary>
+    public Exception? Failed { get; set; }
+}
+
 /// <summary>
-/// The scopes a run has entered, in order (upstream's <c>RealmManager</c>, <c>run/realm.ts</c>, for the one worker of an in-memory run: a scope is its realm's suite instance).
+/// Runs suite-scope hooks with per-realm entry tracking (upstream's <c>RealmManager</c>, <c>run/realm.ts</c>, for the one worker of an in-memory run).
 /// A suite hook runs with the worker fixtures it names, on the attempt <see cref="SuiteAttempt"/> gives it (<c>openSuiteHooks</c>).
 /// </summary>
 internal sealed class RealmManager(
@@ -16,7 +48,6 @@ internal sealed class RealmManager(
     TimeSpan? timeout = null,
     TimeSpan? cleanupTimeout = null,
     ISuiteAttemptHost? host = null,
-    string file = "",
     Func<string, string>? redact = null,
     List<ReportError>? runErrors = null,
     TimeSpan? assertionTimeout = null,
@@ -33,38 +64,74 @@ internal sealed class RealmManager(
     private readonly TimeSpan _timeout = timeout ?? E2EDefaults.TestTimeout;
     private readonly TimeSpan _cleanupTimeout = cleanupTimeout ?? E2EDefaults.CleanupTimeout;
 
-    private readonly List<InMemoryScope> _entered = [];
-
-    /// <summary>The failure of the <c>beforeAll</c> of each scope whose hooks failed: a test that follows it in the scope is left out with it (upstream's <c>entered.failed</c>).</summary>
-    private readonly Dictionary<InMemoryScope, Exception> _failed = [];
-
     /// <summary>The suite hook failures of the run, which no test result carries (upstream's <c>runErrors</c>).</summary>
     public List<ReportError> RunErrors { get; } = runErrors ?? [];
 
-    /// <summary>Enters, outermost first, each of <paramref name="scopes"/> not entered yet and runs its <c>beforeAll</c> hooks (upstream's <c>enterScopes</c>). Returns the failure of the first hook that failed, or null.</summary>
+    /// <summary>
+    /// Wraps a registration no realm holds as a realm (upstream's <c>adopt</c>). A test is found by its title path, so two tests of one file must not share one
+    /// (a later one replaces the earlier, as upstream's map does).
+    /// </summary>
+    public Realm Adopt(ModuleRegistration registration, string file)
+    {
+        var testsByKey = new Dictionary<string, RegisteredTest>();
+        foreach (var test in registration.Tests)
+        {
+            testsByKey[Realm.TitlePathKey(test.TitlePath)] = test;
+        }
+
+        return new Realm(file, registration, testsByKey);
+    }
+
+    /// <summary>Finds a registered test in a realm by its exact title path (upstream's <c>findRegistered</c>).</summary>
+    public static RegisteredTest? FindRegistered(Realm realm, IReadOnlyList<string> titlePath) =>
+        realm.TestsByKey.GetValueOrDefault(Realm.TitlePathKey(titlePath));
+
+    /// <summary>
+    /// A test's hooks of one kind in execution order (upstream's <c>hooksFor</c>). <c>beforeEach</c> runs outer scope to inner, each scope's hooks in declaration
+    /// order, wherever in the file a scope's hooks were declared relative to the test or to nested groups. <c>afterEach</c> mirrors it: inner scope to outer, each
+    /// scope's hooks in reverse declaration order.
+    /// </summary>
+    public IReadOnlyList<TestHook> HooksFor(Realm realm, RegisteredTest test, string kind)
+    {
+        var ordered = Registry
+            .HooksFor(realm.Registration, test)
+            .OfType<TestHook>()
+            .Where(hook => hook.Kind == kind)
+            .ToList();
+        if (kind != "beforeEach")
+        {
+            ordered.Reverse();
+        }
+
+        return ordered;
+    }
+
+    /// <summary>Enters, outermost first, each of the scopes <paramref name="test"/> sits in that the realm has not entered yet and runs its <c>beforeAll</c> hooks (upstream's <c>enterScopes</c>). Returns the failure of the first hook that failed, or null.</summary>
     public async Task<Exception?> EnterScopesAsync(
-        IReadOnlyList<InMemoryScope> scopes,
+        Realm realm,
+        RegisteredTest test,
         CancellationToken cancellationToken
     )
     {
         var hooks = new SuiteAttempt(_suiteAttempts);
         try
         {
-            foreach (var scope in scopes)
+            foreach (var scope in Registry.ScopeChain(test))
             {
-                if (_entered.Contains(scope))
+                if (realm.Entered.Find(entered => entered.Scope == scope) is { } already)
                 {
-                    if (_failed.TryGetValue(scope, out var earlier))
+                    if (already.Failed is not null)
                     {
-                        return earlier;
+                        return already.Failed;
                     }
 
                     continue;
                 }
 
                 // The scope counts as entered once its first hook started: its afterAll runs even when a hook fails.
-                _entered.Add(scope);
-                foreach (var hook in scope.BeforeAll)
+                var enteredScope = new EnteredScope(scope);
+                realm.Entered.Add(enteredScope);
+                foreach (var hook in ScopeHooks(realm, scope, "beforeAll"))
                 {
                     try
                     {
@@ -73,8 +140,8 @@ internal sealed class RealmManager(
                     catch (Exception ex)
                         when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                     {
-                        _failed[scope] = ex;
-                        RunErrors.Add(HookFailed(scope, "beforeAll", ex));
+                        enteredScope.Failed = ex;
+                        RunErrors.Add(HookFailed(realm, scope, "beforeAll", ex));
                         return ex;
                     }
                 }
@@ -88,24 +155,35 @@ internal sealed class RealmManager(
         }
     }
 
-    /// <summary>Leaves each entered scope no test of <paramref name="remaining"/> sits in, so a scope's <c>afterAll</c> runs as soon as its last test is done (upstream's <c>leaveFinished</c>). Returns the failures of the hooks that failed.</summary>
-    public Task<IReadOnlyList<Exception>> LeaveFinishedAsync(IEnumerable<InMemoryTest> remaining) =>
-        LeaveScopesAsync(remaining.SelectMany(test => test.Scopes).ToList());
+    /// <summary>
+    /// Closes every entered scope that none of <paramref name="remaining"/> (the tests still to run in this realm) sits in, innermost first, running its <c>afterAll</c> hooks in
+    /// reverse declaration order (upstream's <c>leaveFinished</c>), so a scope's <c>afterAll</c> runs when its last runnable member leaves it, not when the file ends. Returns the first
+    /// <c>afterAll</c> failure. Every failure is a run error, and the remaining hooks and scopes still run.
+    /// </summary>
+    public Task<Exception?> LeaveFinishedAsync(Realm realm, IEnumerable<IReadOnlyList<string>> remaining) =>
+        // A test the realm cannot find never runs here, so it holds nothing open.
+        LeaveFinishedAsync(
+            realm,
+            remaining.Select(titlePath => FindRegistered(realm, titlePath)).OfType<RegisteredTest>()
+        );
 
-    /// <summary>Leaves every entered scope, innermost first: the suite instance is discarded (upstream's <c>leave</c>). Returns the failures of the hooks that failed.</summary>
-    public Task<IReadOnlyList<Exception>> LeaveAsync() => LeaveScopesAsync([]);
-
-    private async Task<IReadOnlyList<Exception>> LeaveScopesAsync(IReadOnlyList<InMemoryScope> keep)
+    /// <summary><see cref="LeaveFinishedAsync(Realm, IEnumerable{IReadOnlyList{string}})"/> for the tests themselves (.NET-only: an in-memory run keeps the tests it registered, whose titles need not be unique).</summary>
+    public async Task<Exception?> LeaveFinishedAsync(Realm realm, IEnumerable<RegisteredTest> remaining)
     {
-        var failures = new List<Exception>();
+        var needed = remaining.SelectMany(Registry.ScopeChain).ToHashSet();
+        var failure = default(Exception);
         var hooks = new SuiteAttempt(_suiteAttempts);
         try
         {
-            foreach (var scope in Enumerable.Reverse(_entered.ToList()).Where(scope => !keep.Contains(scope)))
+            foreach (var entered in Enumerable.Reverse(realm.Entered.ToList()))
             {
-                _entered.Remove(scope);
-                _failed.Remove(scope);
-                foreach (var hook in Enumerable.Reverse(scope.AfterAll))
+                if (needed.Contains(entered.Scope))
+                {
+                    continue;
+                }
+
+                realm.Entered.Remove(entered);
+                foreach (var hook in Enumerable.Reverse(ScopeHooks(realm, entered.Scope, "afterAll")))
                 {
                     try
                     {
@@ -113,8 +191,8 @@ internal sealed class RealmManager(
                     }
                     catch (Exception ex)
                     {
-                        failures.Add(ex);
-                        RunErrors.Add(HookFailed(scope, "afterAll", ex));
+                        RunErrors.Add(HookFailed(realm, entered.Scope, "afterAll", ex));
+                        failure ??= ex;
                     }
                 }
             }
@@ -124,26 +202,38 @@ internal sealed class RealmManager(
             await hooks.CloseAsync().ConfigureAwait(false);
         }
 
-        return failures;
+        return failure;
     }
 
+    /// <summary>Closes every entered scope: the realm ends here (upstream's <c>leave</c>).</summary>
+    public async Task<Exception?> LeaveAsync(Realm realm) =>
+        await LeaveFinishedAsync(realm, Array.Empty<RegisteredTest>()).ConfigureAwait(false);
+
+    /// <summary>One scope's hooks of one kind, in declaration order (upstream's <c>scopeHooks</c>).</summary>
+    private static List<SuiteHook> ScopeHooks(Realm realm, GroupNode? scope, string kind) =>
+        [.. realm.Registration.Hooks.OfType<SuiteHook>().Where(hook => hook.Kind == kind && hook.Group == scope)];
+
     /// <summary>A suite hook failure as a run error (upstream's <c>hookFailed</c>); the run's file and target name the scope, as results do.</summary>
-    private ReportError HookFailed(InMemoryScope scope, string phase, Exception cause) =>
-        new(
+    private ReportError HookFailed(Realm realm, GroupNode? scope, string phase, Exception cause)
+    {
+        // A group with an empty title is an in-memory run's file scope: it names no title path.
+        var titlePath = Registry.GroupTitles(scope).Where(title => title.Length > 0).ToList();
+        return new(
             "HOOK_FAILED",
             (redact ?? (text => text))($"{phase} failed: {ErrorSerializer.Classify(cause).Message}"),
             phase
         )
         {
             Category = "test",
-            ScopeId = scope.Title is { Length: > 0 } title ? title : "file",
+            ScopeId = titlePath.Count == 0 ? "file" : string.Join(" \u203a ", titlePath),
             Scope = new E2E.Reports.HookScope
             {
-                File = file,
+                File = realm.File,
                 TargetId = target.Name,
-                TitlePath = scope.Title is { Length: > 0 } path ? [path] : [],
+                TitlePath = titlePath,
             },
         };
+    }
 
     /// <summary>
     /// Runs one hook within its budget (upstream's <c>runHook</c>, <c>run/realm.ts</c>): one that overruns fails with <c>TEST_TIMEOUT</c> naming <paramref name="label"/>, and

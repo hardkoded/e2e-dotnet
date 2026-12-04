@@ -155,3 +155,43 @@ internal sealed class TestHook : RegisteredHook;
 
 /// <summary>A suite hook (upstream's <c>SuiteHook</c>): runs once per scope instance with worker fixtures only. Its <see cref="FixtureUser.Kind"/> is <c>beforeAll</c> or <c>afterAll</c>.</summary>
 internal sealed class SuiteHook : RegisteredHook;
+
+/// <summary>What a test module registered (upstream's <c>ModuleRegistration</c>, <c>collect/registry.ts</c>), without the file scope's <c>parallel</c>.</summary>
+internal sealed class ModuleRegistration
+{
+    /// <summary>The tests, in declaration order.</summary>
+    public IReadOnlyList<RegisteredTest> Tests { get; init; } = [];
+
+    /// <summary>The hooks of every kind, in declaration order.</summary>
+    public IReadOnlyList<RegisteredHook> Hooks { get; init; } = [];
+}
+
+/// <summary>The functions of upstream's <c>collect/registry.ts</c> that read a registration.</summary>
+internal static class Registry
+{
+    /// <summary>The groups around a node and the node itself, outermost first (upstream's <c>groupChain</c>).</summary>
+    public static IReadOnlyList<GroupNode> GroupChain(GroupNode? group)
+    {
+        var chain = new List<GroupNode>();
+        for (var node = group; node is not null; node = node.Parent)
+        {
+            chain.Insert(0, node);
+        }
+
+        return chain;
+    }
+
+    /// <summary>The group titles along the chain, outermost first (upstream's <c>groupTitles</c>).</summary>
+    public static IReadOnlyList<string> GroupTitles(GroupNode? group) =>
+        [.. GroupChain(group).Select(node => node.Title)];
+
+    /// <summary>The suite scopes <paramref name="test"/> is in, outermost first: the file scope (null), then each describe group around it (upstream's <c>scopeChain</c>).</summary>
+    public static IReadOnlyList<GroupNode?> ScopeChain(RegisteredTest test) => [null, .. GroupChain(test.Group)];
+
+    /// <summary>
+    /// The hooks that apply to <paramref name="test"/>, of every kind: those of each scope it is in, outermost scope first, each scope's in declaration order,
+    /// wherever in the file a scope's hooks were declared relative to the test (upstream's <c>hooksFor</c>).
+    /// </summary>
+    public static IReadOnlyList<RegisteredHook> HooksFor(ModuleRegistration registration, RegisteredTest test) =>
+        [.. ScopeChain(test).SelectMany(scope => registration.Hooks.Where(hook => hook.Group == scope))];
+}

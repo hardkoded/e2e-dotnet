@@ -19,8 +19,18 @@ internal enum TestMode
     Fixme,
 }
 
-/// <summary>A <c>describe</c> group; the selection reads its title to name a serial group (upstream's <c>GroupNode</c>, <c>collect/registry.ts</c>, which also holds the group's options and parent).</summary>
-internal sealed record GroupNode(string Title);
+/// <summary>
+/// A <c>describe</c> group (upstream's <c>GroupNode</c>, <c>collect/registry.ts</c>, which also holds the group's options). The selection reads its title to name a serial group.
+/// A group is its own identity, as in upstream: two groups with one title are two scopes.
+/// </summary>
+internal sealed class GroupNode(string title)
+{
+    /// <summary>The group's title.</summary>
+    public string Title { get; } = title;
+
+    /// <summary>The group around it, when it is nested.</summary>
+    public GroupNode? Parent { get; init; }
+}
 
 /// <summary>
 /// A test as collection names it (upstream's <c>CollectedTest</c>, <c>collect/collect.ts</c>, with its <c>TestIdentity</c> and
