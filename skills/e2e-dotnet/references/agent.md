@@ -1,7 +1,6 @@
 # Agent steps
 
-A `Full reference: <page>.` line names a page of the docs site: read it only
-when you need an option, matcher, or code this file does not show. See
+A `when you need an option, matcher, or code this file does not show. See
 SKILL.md for where those pages live.
 
 `Agent` is a fixture member like `Screen` and the main way a test drives the
@@ -59,8 +58,6 @@ A custom `IAgentModel` reads `ModelMessage.Images`, answers a judgment as
 structured output, honors `ModelRequest.ToolChoice`, and reports `Usage`
 (docs/reference/agent.mdx, "Custom models").
 
-Full reference: docs/get-started/core-concepts.md, docs/api/E2E/AgentConfig.md, docs/api/E2E/ModelRequest.md.
-
 ### Choose an agent
 
 Tests use `agents.default`. Pin another to a test or a class, or name one on
@@ -89,9 +86,6 @@ It takes one name; a pin is never replaced. An unknown name is
 that runs one test once per persona. Each agent records its own replay
 entries, keyed by its name and context.
 
-
-Full reference: docs/api/E2E/AgentAttribute.md, docs/api/E2E/AgentContextAttribute.md, docs/reference/environment.mdx.
-
 ## ActAsync: one goal per test
 
 ```csharp
@@ -119,8 +113,6 @@ reads `agent.act failed: <summary>` or `agent.act blocked: <summary>` and whose
 `STEP_NO_CONCLUSION` (the turns ran out without `complete_step`),
 `MODEL_OUTPUT_INVALID` / `MODEL_REFUSED` (the model).
 
-Full reference: docs/reference/errors.mdx.
-
 `ActOptions`:
 
 - `Params`: values the instruction names as `{placeholders}`. The runner fills
@@ -137,15 +129,11 @@ Full reference: docs/reference/errors.mdx.
 - No `Schema` (use `ExtractAsync`) and no `Vision`: the model decides when it
   needs pixels.
 
-Full reference: docs/api/E2E/ActOptions.md, docs/api/E2E/ActionEvent.md, docs/api/E2E/BeforeActionEvent.md.
-
 Name the target as the screen names it; the agent picks the verb from its
 tools, and a step that needs a verb its engine lacks is
 `AUTOMATION_UNSUPPORTED`: do that part with `Screen` actions instead. Verbs,
 `upload`, `press`, `check`, tabs, and the commit rule: docs/reference/agent.mdx,
 "Action tools".
-
-Full reference: docs/get-started/web.mdx, docs/reference/engine.mdx, docs/api/E2E/DefaultAgent.md.
 
 ## AssertAsync, WaitForAsync, ExtractAsync: one question
 
@@ -169,7 +157,6 @@ public sealed record TodoSummary(IReadOnlyList<string> Titles, int Remaining);
 - `Vision`: `VisionMode.Off` (default) is the text snapshot, `On` adds a
   masked screenshot, `Only` sends the screenshot alone (docs/reference/agent.mdx,
   "Vision and agreement").
-  than the snapshot has secure fields.
 - `WaitForAsync` judges when the screen or its location changes, up to
   `Timeout` (default `judgmentTimeout`, 30 s), then `STEP_TIMEOUT`. It needs a
   model (or a custom executor that answers it itself, `IStepExecutor.Answers`), is never cached, and spends judgments
@@ -195,7 +182,7 @@ public sealed record TodoSummary(IReadOnlyList<string> Titles, int Remaining);
 - Never sleep for a fixed time to let the app settle; use
   `WaitForAsync` (or `Expect.Poll` for off-screen state).
 
-Full reference: docs/features/assertions.md, docs/api/E2E/AssertOptions.md, docs/api/E2E/WaitForOptions.md, docs/api/E2E/ExtractOptions.md.
+Full reference: docs/features/assertions.md.
 
 ## Write instructions the model can execute
 
@@ -242,8 +229,6 @@ Pixels reach `act` through `screenshot` and the point tools, and a judgment
 gets pixels only with `Vision`. The loop guards against stuck steps
 (docs/reference/agent.mdx, "Pixels and loop guards").
 
-Full reference: docs/api/E2E/DefaultAgent.md, docs/get-started/web.mdx, docs/reference/security.mdx.
-
 ## Budgets and cost
 
 | Call | Model calls | Default timeout |
@@ -282,7 +267,7 @@ continues from the current screen when the app no longer matches.
   `.e2e/cache/` to share replays with CI (`REPLAY_STALE` under `cache.strict`).
   Details: docs/reference/agent.mdx, "Replay keys and misses".
 
-Full reference: docs/features/caching.md, docs/api/E2E/CacheInfo.md.
+Full reference: docs/features/caching.md.
 
 ## Make the agent yours
 
@@ -307,7 +292,7 @@ tool that changes state: it takes a slot of the action budget and the replay
 cache cannot replay it. Outside a fixture, `AgentOptions.Tools` and
 `E2ESession.AgentTools` take the same dictionary.
 
-Full reference: docs/features/project-tools.md, docs/api/E2E/AgentTool.md, docs/api/E2E/AgentToolContext.md, docs/docs/decision-models.mdx, docs/get-started/mobile.mdx.
+Full reference: docs/features/project-tools.md.
 
 ## Custom executors
 
@@ -318,7 +303,7 @@ steps through a coding agent the user already signs in to. Set it as
 `AgentOptions.Executor`, `E2ESessionOptions.AgentExecutor`, or override
 `AgentExecutor` in the fixture.
 
-Full reference: docs/features/custom-executors.md, docs/api/E2E/ToolLoop.md, docs/features/acp.mdx.
+Full reference: docs/features/custom-executors.md, docs/features/acp.mdx.
 
 ## In CI
 
