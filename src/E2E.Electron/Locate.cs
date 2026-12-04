@@ -61,6 +61,12 @@ internal static class Locate
                 );
             })
             .ConfigureAwait(false);
+        // The address and the generation are two writes: a read that began between them has the address of another document.
+        if (WithoutFragment(window.Page.Url()) != WithoutFragment(url))
+        {
+            throw ElectronErrors.Stale("the window navigated while it was read");
+        }
+
         // The visual viewport's sizes are exact; the layout viewport's are whole pixels, which under a page zoom such as 1.5
         // give a scale a little off, and an error that grows down the document.
         var css = metrics.GetProperty("cssVisualViewport");
@@ -87,6 +93,12 @@ internal static class Locate
             url,
             snapshot.BaseUrl
         );
+    }
+
+    private static string WithoutFragment(string url)
+    {
+        var hash = url.IndexOf('#', StringComparison.Ordinal);
+        return hash < 0 ? url : url[..hash];
     }
 
     /// <summary>

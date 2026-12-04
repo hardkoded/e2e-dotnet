@@ -1268,9 +1268,11 @@ internal sealed partial class AppProcess
             }
 
             mainFrame = frame.GetProperty("id").GetString();
-            page.DocumentChanged();
             var fragment = frame.TryGetProperty("urlFragment", out var f) ? f.GetString() : null;
+            // The address first: a read that sees the new generation sees the new address too, so a tree is never checked against the
+            // address of the document before it.
             NavigatedTo((frame.GetProperty("url").GetString() ?? "") + fragment);
+            page.DocumentChanged();
         });
         session.On("Page.navigatedWithinDocument", @event =>
         {
