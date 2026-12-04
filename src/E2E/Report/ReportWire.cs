@@ -709,17 +709,16 @@ internal static partial class ReportWire
         return result;
     }
 
+    // The schema takes an id as a SHA-256 hex digest; an id of another shape (a test fixture's) is hashed, the same way wherever it is named.
+    private static string WireId(string id) =>
+        Sha256Pattern().IsMatch(id) ? id : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(id)));
+
     /// <summary>Upstream's <c>serializeSerialGroup</c>. The group's source is its file, at line 1, column 1.</summary>
     public static JsonObject SerialGroup(ReportSerialGroup group, string resultsRoot)
     {
         var file = RelativePath(group.File);
         var wire = Compose(
-            (
-                "id",
-                Sha256Pattern().IsMatch(group.Id)
-                    ? group.Id
-                    : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(group.Id)))
-            ),
+            ("id", WireId(group.Id)),
             ("serialId", group.SerialId),
             ("declarationIndex", Math.Max(0, group.DeclarationIndex)),
             ("file", file),
@@ -801,7 +800,8 @@ internal static partial class ReportWire
             wire["expectedFailure"] = Compose(("reason", Clip(mark.Reason, 8192)));
         }
 
-        Put(wire, "serialGroupId", result.SerialGroupId);
+        // The group's own id goes through WireId, so a member names its group by the id the group is written under.
+        Put(wire, "serialGroupId", result.SerialGroupId is null ? null : WireId(result.SerialGroupId));
         wire["attempts"] = new JsonArray([
             .. (result.SerialGroupId is null ? result.Attempts : []).Select(
                 (attempt, index) => (JsonNode?)Attempt(attempt, index, resultsRoot)

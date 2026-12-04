@@ -9,8 +9,7 @@ using P = E2E.Reports;
 namespace E2E.Tests.ReportCtrf;
 
 /// <summary>
-/// Upstream's <c>describe('renderCtrfReport')</c> (<c>tests/unit/report-ctrf.test.ts</c>), without its nested <c>describe</c>s (their own classes) and without
-/// the <c>serial group members</c> ones, since the port has no serial groups.
+/// Upstream's <c>describe('renderCtrfReport')</c> (<c>tests/unit/report-ctrf.test.ts</c>), without its nested <c>describe</c>s (their own classes).
 /// </summary>
 public sealed class RenderCtrfReportTests
 {

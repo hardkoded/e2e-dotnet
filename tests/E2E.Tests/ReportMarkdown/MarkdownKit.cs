@@ -31,7 +31,8 @@ internal static class MarkdownKit
         DateTimeOffset? finishedAt = null,
         long? durationMs = null,
         ReportUsage? usage = null,
-        ReportExplore? explore = null
+        ReportExplore? explore = null,
+        IReadOnlyList<ReportSerialGroup>? serialGroups = null
     ) =>
         new(
             new ReportRun("run-1", "0.9.0", targets ?? [Target()], results ?? [], explore)
@@ -45,6 +46,7 @@ internal static class MarkdownKit
                 Filters = filters ?? [],
                 Changes = changes,
                 Usage = usage,
+                SerialGroups = serialGroups ?? [],
             }
         );
 
@@ -56,7 +58,8 @@ internal static class MarkdownKit
         int line = 3,
         string target = "web",
         IReadOnlyList<ReportAttempt>? attempts = null,
-        ReportSkip? skip = null
+        ReportSkip? skip = null,
+        string? serialGroupId = null
     ) =>
         new()
         {
@@ -68,6 +71,7 @@ internal static class MarkdownKit
             Status = status,
             Attempts = attempts ?? [],
             Skip = skip,
+            SerialGroupId = serialGroupId,
         };
 
     public static ReportResult Named(
@@ -77,8 +81,9 @@ internal static class MarkdownKit
         int line = 3,
         string target = "web",
         IReadOnlyList<ReportAttempt>? attempts = null,
-        ReportSkip? skip = null
-    ) => Named([title], status, file, line, target, attempts, skip);
+        ReportSkip? skip = null,
+        string? serialGroupId = null
+    ) => Named([title], status, file, line, target, attempts, skip, serialGroupId);
 
     /// <summary>An attempt of <paramref name="status"/>; its artifacts are named by kind, as upstream's fixture does.</summary>
     public static ReportAttempt Attempt(

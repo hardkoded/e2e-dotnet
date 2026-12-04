@@ -805,6 +805,166 @@ public sealed class RenderMarkdownReportTests
         Assert.Contains("and 5 more\n</details>", body);
     }
 
+    private static ReportSerialGroup SerialGroup(ReportResult member, params ReportSerialAttempt[] attempts) =>
+        new()
+        {
+            Id = "g1",
+            SerialId = "g1",
+            DeclarationIndex = 0,
+            File = member.File,
+            TitlePath = ["group"],
+            TargetId = "web",
+            Platform = "web",
+            Agent = "default",
+            Repeat = 0,
+            MemberTestIds = [member.TestId],
+            Status = ResultStatus.Failed,
+            Attempts = attempts,
+        };
+
+    private static ReportSerialAttempt SerialAttempt(
+        AttemptStatus status,
+        IReadOnlyList<string>? artifacts = null,
+        ReportError? error = null,
+        bool cutRetry = false,
+        params ReportSerialMember[] members
+    ) =>
+        new()
+        {
+            Id = "attempt-1",
+            Status = status,
+            CutRetry = cutRetry,
+            StartedAt = ReportBuilders.ReportAt,
+            DurationMs = 1_200,
+            Error = error,
+            Members = members,
+            Artifacts =
+            [
+                .. (artifacts ?? []).Select(
+                    (kind, index) =>
+                        new ReportArtifact(
+                            "attempt-1:artifact:" + index,
+                            kind,
+                            "t/attempt-0/" + kind + "-" + index + ".bin"
+                        )
+                ),
+            ],
+        };
+
+    [Fact]
+    public void Reads_a_serial_member_from_its_group_error_steps_failure_evidence_and_the_artifacts_of_the_attempt_that_failed()
+    {
+        var member = Named("step two", ResultStatus.Failed, serialGroupId: "g1");
+        var group = SerialGroup(
+            member,
+            SerialAttempt(AttemptStatus.Failed, ["video"]),
+            SerialAttempt(
+                AttemptStatus.Failed,
+                ["screenshot"],
+                members:
+                [
+                    new ReportSerialMember
+                    {
+                        Id = "m",
+                        Index = 0,
+                        TestId = member.TestId,
+                        Status = AttemptStatus.Failed,
+                        StartedAt = At,
+                        DurationMs = 40,
+                        Steps =
+                        [
+                            Step(
+                                0,
+                                "tap Next",
+                                status: StepStatus.Failed,
+                                error: ReportBuilders.Error(message: "nope")
+                            ),
+                        ],
+                        Error = ReportBuilders.Error("ASSERTION_FAILED", "nope"),
+                        Failure = new global::E2E.FailureEvidence
+                        {
+                            Url = "http://app.test/wizard",
+                            Candidates = ["#n3 button \"Next step\""],
+                        },
+                    },
+                ]
+            )
+        );
+
+        var body = Render(Page(ReportRunStatus.Failed, [member], serialGroups: [group]));
+
+        // The evidence is the failing group attempt's own, not an earlier attempt's video.
+        Assert.Contains(
+            "**ASSERTION_FAILED** at step 1 of 1: `screen.tap tap Next`, after 900ms\n\n> nope\n\n- Screen: `http://app.test/wizard`\n- Closest to the locator: `#n3 button \"Next step\"`\n\nEvidence: screenshot",
+            body
+        );
+        // A member whose group is missing renders what it has rather than an inspection of nothing.
+        Assert.Contains(
+            "**🔴 step two**  \n`tests/example.e2e.ts:3`\n\n**failed**\n",
+            Render(Page(ReportRunStatus.Failed, [member]))
+        );
+    }
+
+    [Theory]
+    [InlineData("interrupted")]
+    [InlineData("failed")]
+    public void Tells_a_serial_member_from_its_verdict_when_a_retry_was_cut(string retryStatus)
+    {
+        var status = retryStatus == "interrupted" ? AttemptStatus.Interrupted : AttemptStatus.Failed;
+        var member = Named("step two", ResultStatus.Failed, serialGroupId: "g1");
+        ReportSerialMember MemberRecord(AttemptStatus memberStatus) =>
+            new()
+            {
+                Id = "m-" + memberStatus,
+                Index = 0,
+                TestId = member.TestId,
+                Status = memberStatus,
+                StartedAt = At,
+                DurationMs = 40,
+                Steps =
+                [
+                    .. memberStatus == AttemptStatus.Failed
+                        ? [Step(0, "tap Next", status: StepStatus.Failed, error: ReportBuilders.Error(message: "nope"))]
+                        : Array.Empty<StepRecord>(),
+                ],
+                Error = memberStatus == AttemptStatus.Failed ? ReportBuilders.Error("ASSERTION_FAILED", "nope") : null,
+                Skip =
+                    memberStatus == AttemptStatus.Failed
+                        ? null
+                        : new ReportSkip("serial-predecessor-failed", "group attempt did not reach this member"),
+            };
+        var interrupted = ReportBuilders.Error("INTERRUPTED", "retry could not finish");
+        var group = SerialGroup(
+            member,
+            SerialAttempt(AttemptStatus.Failed, members: [MemberRecord(AttemptStatus.Failed)]),
+            SerialAttempt(
+                status,
+                error: interrupted,
+                cutRetry: true,
+                members:
+                [
+                    MemberRecord(status == AttemptStatus.Failed ? AttemptStatus.Failed : AttemptStatus.Skipped) with
+                    {
+                        Error = interrupted,
+                        Steps = [],
+                    },
+                ]
+            )
+        );
+
+        var body = Render(Page(ReportRunStatus.Interrupted, [member], serialGroups: [group]));
+
+        Assert.Contains("**ASSERTION_FAILED** at step 1 of 1: `screen.tap tap Next`", body);
+        if (status == AttemptStatus.Interrupted)
+        {
+            Assert.DoesNotContain("INTERRUPTED", body);
+        }
+        else
+        {
+            Assert.Contains("then **INTERRUPTED**", body);
+        }
+    }
+
     [Fact]
     public void Partial_Tolerates_a_document_written_before_results_carried_repeat_or_one_giving_a_flaky_test_a_single_attempt()
     {
