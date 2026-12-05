@@ -1244,11 +1244,14 @@ public sealed class E2ESession : IAsyncDisposable
     {
         var abort = _budget.Enter(interrupt);
         var cleanup = _scope.CleanupTimeout;
+
+        // The timeout's clock starts before the deadline the engine calls are capped with: an engine call that ends on that deadline must find this
+        // timeout due (`AttemptTimeout.TimeOutIfDue`), which a deadline made first, under load, can end more than a millisecond ahead of.
+        var timeout = new AttemptTimeout(abort, cleanup, TimeProvider.System, (_, _) => { });
         var deadline = Bounded(cleanup) ? new Deadline(cleanup, TimeProvider.System) : null;
         _budget.Deadline = deadline;
         Screen.BudgetDeadline = deadline;
         Browser.BudgetDeadline = deadline;
-        var timeout = new AttemptTimeout(abort, cleanup, TimeProvider.System, (_, _) => { });
         var timed = _scope.Steps.TimedBy(timeout);
         if (Bounded(cleanup))
         {
