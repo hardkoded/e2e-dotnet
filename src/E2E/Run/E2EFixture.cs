@@ -407,7 +407,7 @@ public abstract class E2EFixture
         if (handle is not null)
         {
             await Prepared
-                .InitAsync(
+                .InitEngineOnceAsync(
                     handle,
                     TargetName,
                     prepareScope,

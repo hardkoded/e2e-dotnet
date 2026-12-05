@@ -183,7 +183,7 @@ internal sealed class PreparedEngines
     /// Initializes the worker of an engine handle once, with the environment prepare left it. A later call waits for the first call's result; a
     /// failed init is not kept, so the next call runs the hook again. Upstream's <c>initEngineOnce</c> (<c>run/engine-sessions.ts</c>).
     /// </summary>
-    public Task InitAsync(
+    public Task InitEngineOnceAsync(
         EngineHandle engine,
         string targetName,
         PrepareScope scope,

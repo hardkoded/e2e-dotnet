@@ -311,7 +311,7 @@ internal sealed class StandaloneHost
         if (_options.EngineHandle is { } initialized)
         {
             await _engines
-                .InitAsync(initialized, _options.TargetName, scope, _workerEnv ?? _env, _options.App, _signal)
+                .InitEngineOnceAsync(initialized, _options.TargetName, scope, _workerEnv ?? _env, _options.App, _signal)
                 .ConfigureAwait(false);
         }
 
