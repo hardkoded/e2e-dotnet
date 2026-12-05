@@ -187,6 +187,15 @@ public class Session : IAsyncDisposable
             errors.AddRange(await _attempt.CloseAsync().ConfigureAwait(false));
             try
             {
+                await _guest.SettleScreenshotsAsync().ConfigureAwait(false);
+            }
+            catch (Exception cause)
+            {
+                errors.Add(cause);
+            }
+
+            try
+            {
                 await _guest.VideosAsync(_attempt.Videos()).ConfigureAwait(false);
             }
             catch (Exception cause)
@@ -535,6 +544,7 @@ public sealed class Host : IAsyncDisposable
             RetainSteps = Launch.RetainedSteps,
             OnProgress = failures.OnProgress,
             Mirror = guest.Mirror,
+            OnScreenshot = guest.Screenshot,
             // A test that keeps videos keeps one of each session it opens too, when the engine can record it; a program's own session records none.
             VideoRecording = guest.RecordsVideo ? new VideoRecording(Keep.Always, VideoPolicy.BestEffort) : null,
             State = restored,
