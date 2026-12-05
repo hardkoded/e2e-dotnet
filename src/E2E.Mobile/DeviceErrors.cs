@@ -2,6 +2,9 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using E2E.Engine;
 
@@ -68,6 +71,12 @@ public static partial class DeviceErrors
     /// <c>COMMAND_FAILED</c>, but nothing was sent and the backend cannot do it.
     /// </summary>
     private const string RuntimeMissingReason = "generic-route-runtime-missing";
+
+    /// <summary>
+    /// The <c>details.reason</c> agent-device refuses a gesture with, before anything is sent, when a point of its path leaves the viewport
+    /// it checks against: the rect in <c>details.viewport</c>, the refused point in <c>details.sample.point</c>. Upstream's <c>OUT_OF_BOUNDS_REASON</c>.
+    /// </summary>
+    private const string OutOfBoundsReason = "GESTURE_TRAJECTORY_OUT_OF_BOUNDS";
 
     private static readonly HashSet<string> UnsupportedCodes =
     [
@@ -343,6 +352,101 @@ public static partial class DeviceErrors
 
         return TranslateError(cause, operation, where);
     }
+
+    /// <summary>
+    /// A <c>screen.swipe({ from, to })</c> agent-device refused for a path outside its viewport: <c>NOT_ACTIONABLE</c>, since nothing was
+    /// sent and the device is fine. The keyboard hint shows only when the keyboard is what refused it. A test is told to pass
+    /// <c>duration</c>; the agent, whose swipe takes none, is told to dismiss the keyboard or end the swipe above it. The keyboard refused
+    /// it for an untimed swipe whose refused point lies inside the screen (<paramref name="screen"/>, read fresh, with agent-device's
+    /// 1-point inset) but below the viewport's cut bottom edge, the only point a timed pan would take. Any other refusal keeps
+    /// agent-device's own hint (an edge point, screenshot pixels), and an error with another reason is returned unchanged.
+    /// </summary>
+    public static async Task<Exception> RefusedSwipePathAsync(
+        Exception cause,
+        string operation,
+        bool timed,
+        OperationOrigin origin,
+        Func<Task<ViewportSize>> screen
+    )
+    {
+        ArgumentNullException.ThrowIfNull(cause);
+        ArgumentNullException.ThrowIfNull(screen);
+        var details = Details(cause);
+        if (details.GetValueOrDefault("reason") is not string reason || reason != OutOfBoundsReason)
+        {
+            return cause;
+        }
+
+        var checkedRect = RectIn(details.GetValueOrDefault("viewport"));
+        double? x = null;
+        double? y = null;
+        if (details.GetValueOrDefault("sample") is JsonObject sample && sample["point"] is JsonObject point)
+        {
+            x = NumberIn(point["x"]);
+            y = NumberIn(point["y"]);
+        }
+
+        var belowCut =
+            !timed
+            && checkedRect is { } rect
+            && x is { } px
+            && y is { } py
+            && px >= rect.X + 1
+            && px <= rect.X + rect.Width
+            && py > rect.Y + rect.Height;
+        ViewportSize? size = null;
+        if (belowCut)
+        {
+            try
+            {
+                size = await screen().ConfigureAwait(false);
+            }
+            catch (Exception read) when (read is not OperationCanceledException)
+            {
+                size = null;
+            }
+        }
+
+        var keyboardCut =
+            size is { } screenSize
+            && checkedRect is { } cut
+            && y is { } cutY
+            && cut.Width == screenSize.Width
+            && cut.Height < screenSize.Height
+            && cutY <= screenSize.Height - 1;
+        var text = keyboardCut
+            ? $"{Message(cause)} Hint: Nothing was sent. The open soft keyboard cuts the {size!.Value.Height}-point screen to that viewport for a swipe with no duration; {(origin == OperationOrigin.Agent ? "dismiss the keyboard first, or end the swipe above it" : "pass duration to send the path as given, across the keyboard")}."
+            : WithHint(cause, Message(cause));
+        return new EngineException(
+            EngineErrorCodes.NotActionable,
+            $"{operation} failed: {text}",
+            retryable: false,
+            cause
+        );
+    }
+
+    private static (double X, double Y, double Width, double Height)? RectIn(object? value)
+    {
+        if (value is not JsonObject node)
+        {
+            return null;
+        }
+
+        return
+            NumberIn(node["x"]) is { } x
+            && NumberIn(node["y"]) is { } y
+            && NumberIn(node["width"]) is { } width
+            && NumberIn(node["height"]) is { } height
+            ? (x, y, width, height)
+            : null;
+    }
+
+    private static double? NumberIn(JsonNode? node) =>
+        node is JsonValue value
+        && value.GetValueKind() == JsonValueKind.Number
+        && double.TryParse(value.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
+            ? number
+            : null;
 
     /// <summary>
     /// True for an error that already carries its classification: an engine, test, or configuration error.
