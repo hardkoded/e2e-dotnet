@@ -71,7 +71,10 @@ public sealed class PreviousFileDurationsTests : IDisposable
             ("file", "tests/serial.e2e.ts"),
             ("targetId", "web"),
             ("status", "passed"),
-            ("attempts", new JsonArray(Result(("durationMs", 300), ("artifacts", new JsonArray()), ("members", new JsonArray()))))
+            (
+                "attempts",
+                new JsonArray(Result(("durationMs", 300), ("artifacts", new JsonArray()), ("members", new JsonArray())))
+            )
         );
         var durations = await Last.PreviousFileDurationsAsync(
             ReportFile(

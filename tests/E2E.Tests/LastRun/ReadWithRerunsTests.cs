@@ -65,10 +65,7 @@ public sealed class ReadWithRerunsTests : IDisposable
     public async Task Reads_the_whole_run_only_when_it_is_a_report_of_the_same_run_as_report_json()
     {
         var lastRun = LastRunReport();
-        var same = ReportFile(
-            _roots,
-            ReportText([Row("a", "failed"), Row("b", "passed")], [], Foldable())
-        );
+        var same = ReportFile(_roots, ReportText([Row("a", "failed"), Row("b", "passed")], [], Foldable()));
         var read = await Last.ReadWithRerunsAsync(same, lastRun);
         Assert.Equal(["a", "b"], read!.Run.Results.Select(result => result.TestId));
 
@@ -90,7 +87,10 @@ public sealed class ReadWithRerunsTests : IDisposable
         Assert.Null(await Last.ReadWithRerunsAsync(ReportFile(_roots, "{ not json"), lastRun));
         Assert.Null(
             await Last.ReadWithRerunsAsync(
-                ReportFile(_roots, new JsonObject { ["schemaVersion"] = "report-1", ["run"] = Result(("id", "run-2")) }.ToJsonString()),
+                ReportFile(
+                    _roots,
+                    new JsonObject { ["schemaVersion"] = "report-1", ["run"] = Result(("id", "run-2")) }.ToJsonString()
+                ),
                 lastRun
             )
         );
@@ -98,11 +98,7 @@ public sealed class ReadWithRerunsTests : IDisposable
         // A serial group whose attempt lists no members, which the tally reads.
         var memberless = Foldable();
         memberless["serialGroups"] = new JsonArray(
-            Result(
-                ("id", "g"),
-                ("repeat", 0),
-                ("attempts", new JsonArray(Result(("artifacts", new JsonArray()))))
-            )
+            Result(("id", "g"), ("repeat", 0), ("attempts", new JsonArray(Result(("artifacts", new JsonArray())))))
         );
         Assert.Null(
             await Last.ReadWithRerunsAsync(

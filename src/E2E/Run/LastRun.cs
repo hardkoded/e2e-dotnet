@@ -238,7 +238,8 @@ internal static class LastRun
         catch (Exception ex)
             when (ex is not OperationCanceledException
                 && (
-                    ex is IOException
+                    ex
+                    is IOException
                         or UnauthorizedAccessException
                         or JsonException
                         or InvalidOperationException
