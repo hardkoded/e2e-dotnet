@@ -2265,20 +2265,22 @@ public sealed record LocatorExpression
         }
 
         var visible = Visible ? ", visible: true" : "";
+        var exact = Value is { Pattern: null } && !Exact ? ", exact: false" : "";
         var core = Kind switch
         {
             "role" => "getByRole(\""
                 + Role
                 + "\""
                 + (Value is null ? "" : ", " + Value)
+                + exact
                 + RoleOptions()
                 + visible
                 + ")",
-            "text" => "getByText(" + Value + visible + ")",
-            "label" => "getByLabel(" + Value + visible + ")",
-            "testid" => "getByTestId(" + Value + visible + ")",
-            "placeholder" => "getByPlaceholder(" + Value + visible + ")",
-            "displayValue" => "getByDisplayValue(" + Value + visible + ")",
+            "text" => "getByText(" + Value + exact + visible + ")",
+            "label" => "getByLabel(" + Value + exact + visible + ")",
+            "testid" => "getByTestId(" + Value + exact + visible + ")",
+            "placeholder" => "getByPlaceholder(" + Value + exact + visible + ")",
+            "displayValue" => "getByDisplayValue(" + Value + exact + visible + ")",
             "selector" => "locator(" + Quoted(Selector) + ")",
             _ => Kind,
         };
