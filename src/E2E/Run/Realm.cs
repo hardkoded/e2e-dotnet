@@ -310,8 +310,14 @@ internal sealed class RealmManager(
                 )
                 {
                     await Task.WhenAny(cancelled.Task, Task.Delay(TimerGrace)).ConfigureAwait(false);
-                    // Still the timeout's only when the caller did not cancel in the meantime.
-                    if (timedOut.IsCancellationRequested && timeoutElapsed?.Invoke() == true)
+                    // Still the timeout's only when the caller did not cancel in the meantime; a caller's cancel stays a cancellation, whatever
+                    // error the cut call ended with.
+                    if (timeoutElapsed?.Invoke() != true)
+                    {
+                        throw new OperationCanceledException();
+                    }
+
+                    if (timedOut.IsCancellationRequested)
                     {
                         throw expired();
                     }
