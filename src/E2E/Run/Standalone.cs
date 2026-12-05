@@ -117,6 +117,7 @@ internal static class Standalone
                             : options.ProjectRoot
                     ),
                     CleanupTimeout = options.CleanupTimeout,
+                    LaunchTimeout = options.LaunchTimeout,
                     CancellationToken = cancellationToken,
                 }
             )

@@ -77,4 +77,36 @@ public sealed class HostEngineHandleTests : IDisposable
         );
         Assert.Equal("INVALID_CONFIG", error.Code);
     }
+
+    [Fact]
+    public async Task Fails_an_engine_handle_whose_init_outlives_the_launch_timeout()
+    {
+        var hang = EngineManifest.DefineEngine(
+            new EngineSpec
+            {
+                Name = "hanging",
+                Version = "1.0.0",
+                SpiVersion = 1,
+                Platform = "web",
+                Init = _ => new TaskCompletionSource().Task,
+            }
+        );
+        var config = E2EConfig
+            .Parse(
+                """{ "launchTimeout": 500, "targets": [{ "name": "kiosk", "platform": "web", "app": { "url": "http://127.0.0.1:4173/" } }] }""",
+                _dir
+            )
+            .WithTarget("kiosk", hang);
+        var error = await Assert.ThrowsAsync<EngineException>(() =>
+            E2EHost.OpenAsync(
+                new OpenHostOptions
+                {
+                    Cwd = _dir,
+                    Config = config,
+                    Env = new Dictionary<string, string?>(),
+                }
+            )
+        );
+        Assert.Equal("ENVIRONMENT_UNAVAILABLE", error.Code);
+    }
 }
