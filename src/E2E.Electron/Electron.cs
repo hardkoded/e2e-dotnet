@@ -197,16 +197,13 @@ public sealed class ElectronKeyboard
     }
 
     /// <summary>Refused: a secret never reaches the keyboard. Fill it into a field with <c>locator.FillAsync</c>. Upstream's <c>plainText</c> refusal of <c>press</c>.</summary>
-    public Task PressAsync(Secret key, CancellationToken cancellationToken = default) =>
-        throw SecretRefused("press");
+    public Task PressAsync(Secret key, CancellationToken cancellationToken = default) => throw SecretRefused("press");
 
     /// <summary>Refused: a secret never reaches the keyboard. Upstream's <c>plainText</c> refusal of <c>down</c>.</summary>
-    public Task DownAsync(Secret key, CancellationToken cancellationToken = default) =>
-        throw SecretRefused("down");
+    public Task DownAsync(Secret key, CancellationToken cancellationToken = default) => throw SecretRefused("down");
 
     /// <summary>Refused: a secret never reaches the keyboard. Upstream's <c>plainText</c> refusal of <c>up</c>.</summary>
-    public Task UpAsync(Secret key, CancellationToken cancellationToken = default) =>
-        throw SecretRefused("up");
+    public Task UpAsync(Secret key, CancellationToken cancellationToken = default) => throw SecretRefused("up");
 
     /// <summary>Refused: a secret never reaches the keyboard. Upstream's <c>plainText</c> refusal of <c>type</c>.</summary>
     public Task TypeAsync(Secret text, TimeSpan? delay = null, CancellationToken cancellationToken = default) =>
