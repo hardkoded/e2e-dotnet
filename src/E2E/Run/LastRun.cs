@@ -100,7 +100,7 @@ internal sealed record PreviousRun(Report Report, JsonObject Document)
 /// <summary>
 /// What <c>--last-failed</c> reads back from the previous run's report (upstream's <c>run/last-run.ts</c>). A
 /// carried block's <c>serialGroups</c> are the groups its carried results' attempts live on, and <see cref="ReportArtifactPaths"/> reads their attempts too.
-/// Not ported: <c>previousFileDurations</c> and <c>fileDurationKey</c> (they order the files of a parallel run, and the test framework owns that order here).
+/// <see cref="FileDurationsOf"/>, <see cref="PreviousFileDurationsAsync"/> and <see cref="FileDurationKey"/> read how long each file took (upstream's timings history); the port has no scheduler, since the test framework owns the order of files, so nothing in the run calls them yet. <see cref="ReadWithRerunsAsync"/> is uncalled too: the port writes no <c>report-with-reruns.json</c>.
 /// </summary>
 internal static class LastRun
 {
@@ -211,6 +211,172 @@ internal static class LastRun
             throw NoLastRun(holdsSomethingElse, ex);
         }
     }
+
+    /// <summary>
+    /// The runs before a <c>--last-failed</c> rerun, folded into one: the <c>report-with-reruns.json</c> the last run wrote when it was a rerun itself, and
+    /// null when there is none, or it is not a report of the same run as <paramref name="lastRun"/> (<c>report.json</c>): a run that stopped part way, or a
+    /// file left by another tool. Like the timings history the file only adds to the report, so one that cannot be read is no history.
+    /// </summary>
+    public static async Task<Report?> ReadWithRerunsAsync(
+        string filePath,
+        Report lastRun,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(lastRun);
+        try
+        {
+            var text = await File.ReadAllTextAsync(filePath, cancellationToken).ConfigureAwait(false);
+            if (JsonNode.Parse(text) is not JsonObject root || !IsReport(root) || !IsFoldable(root))
+            {
+                return null;
+            }
+
+            var document = ReportSerializer.Read(root);
+            return document.Run.Id == lastRun.Run.Id ? document : null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    // The usage totals the fold adds up, each a number in a report-1 document.
+    private static readonly string[] UsageFields =
+    [
+        "maxAgentContextBytes",
+        "maxLedgerBytes",
+        "maxObservationBytes",
+        "artifactBytes",
+        "downloads",
+        "events",
+        "modelTokens",
+        "maxModelCallsInStep",
+        "maxActionStepsInStep",
+    ];
+
+    // Whether a report holds what the fold reads beyond what IsReport checks: the run's project, start, and usage, each result's test, target, agent, and
+    // repeat, and each serial group's id, repeat, and members. A history file without them is no history, rather than a fold that throws part way.
+    private static bool IsFoldable(JsonObject document)
+    {
+        var run = (JsonObject)document["run"]!;
+        var carried = run["carried"] as JsonObject;
+        var results = ((JsonArray)run["results"]!).Concat((carried?["results"] as JsonArray) ?? []);
+        var groups = ((JsonArray)run["serialGroups"]!).Concat((carried?["serialGroups"] as JsonArray) ?? []);
+        return Text(run, "id") is not null
+            && run["project"] is JsonObject project
+            && Text(project, "id") is not null
+            && Text(run, "startedAt") is not null
+            && (IsNumber(run["durationMs"]) || Text(run, "finishedAt") is not null)
+            && run["usage"] is JsonObject usage
+            && UsageFields.All(field => IsNumber(usage[field]))
+            && results.All(result =>
+                result is JsonObject row
+                && Text(row, "testId") is not null
+                && Text(row, "targetId") is not null
+                && Text(row, "agent") is not null
+                && IsNumber(row["repeat"])
+            )
+            && groups.All(group => group is JsonObject row && IsFoldableGroup(row));
+    }
+
+    // Whether a serial group has the id, repeat, and attempt members the fold and the tally read.
+    private static bool IsFoldableGroup(JsonObject group) =>
+        Text(group, "id") is not null
+        && IsNumber(group["repeat"])
+        && group["attempts"] is JsonArray attempts
+        && attempts.All(attempt =>
+            attempt is JsonObject row
+            && row["members"] is JsonArray members
+            && members.All(member =>
+                member is JsonObject m && Text(m, "testId") is not null && Text(m, "status") is not null
+            )
+        );
+
+    private static bool IsNumber(JsonNode? node) => node is JsonValue value && value.TryGetValue<double>(out _);
+
+    // Whether a result stands for a test its run did not carry out whole: left out by a filter, never reached, or with an attempt cut short, which a retry
+    // after a failure leaves under the earlier verdict. A test its platforms or targets list keeps off the target is not left out: no run of that target
+    // would ever carry it out, so it does not make its file partial.
+    private static bool LeftUnmeasured(ReportResult result) =>
+        (!result.Selected && result.Skip?.Cause is not (SkipCause.PlatformUnavailable or SkipCause.TargetUnavailable))
+        || result.Status == ResultStatus.Interrupted
+        || result.Attempts.Any(attempt => attempt.Status == AttemptStatus.Interrupted)
+        || (result.Skip is { } skip && UndeliveredSkips.Contains(skip.Cause));
+
+    /// <summary>
+    /// How long each file took for each target in a report, keyed by <c>target::file</c>: every attempt of every result and serial group summed. A file has
+    /// an entry only when the run carried out all of it, once: a file with a test a filter or <c>--last-failed</c> left out, or one an interrupt or a limit
+    /// cut short, would read as faster than it is, and a repeat past the first would read as slower. A file with no attempt has none either.
+    /// </summary>
+    public static IReadOnlyDictionary<string, long> FileDurationsOf(Report report)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        var cutShort = report.Run.SerialGroups.Where(group =>
+            group.Attempts.Any(attempt => attempt.Status == AttemptStatus.Interrupted)
+        );
+        var partial = report
+            .Run.Results.Where(LeftUnmeasured)
+            .Select(result => FileDurationKey(result.TargetId, result.File))
+            .Concat(cutShort.Select(group => FileDurationKey(group.TargetId, group.File)))
+            .ToHashSet();
+        var durations = new Dictionary<string, long>();
+        foreach (var (key, attempts, repeat) in Units(report))
+        {
+            if (attempts.Count == 0 || repeat > 0 || partial.Contains(key))
+            {
+                continue;
+            }
+
+            durations[key] = durations.GetValueOrDefault(key) + attempts.Sum(attempt => attempt);
+        }
+
+        return durations;
+    }
+
+    // Every result and serial group as its duration key, the durations of its attempts, and its repeat.
+    private static IEnumerable<(string Key, IReadOnlyList<long> Attempts, int Repeat)> Units(Report report)
+    {
+        foreach (var result in report.Run.Results)
+        {
+            yield return (
+                FileDurationKey(result.TargetId, result.File),
+                [.. result.Attempts.Select(attempt => attempt.DurationMs)],
+                result.Repeat
+            );
+        }
+
+        foreach (var group in report.Run.SerialGroups)
+        {
+            yield return (
+                FileDurationKey(group.TargetId, group.File),
+                [.. group.Attempts.Select(attempt => attempt.DurationMs)],
+                group.Repeat ?? 0
+            );
+        }
+    }
+
+    /// <summary>
+    /// How long each file took for each target in the previous run, read from its report (see <see cref="FileDurationsOf"/>). No readable report is no
+    /// history, never an error.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<string, long>> PreviousFileDurationsAsync(
+        string reportPath,
+        CancellationToken cancellationToken = default
+    )
+    {
+        try
+        {
+            return FileDurationsOf(await ReadLastRunAsync(reportPath, cancellationToken).ConfigureAwait(false));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return new Dictionary<string, long>();
+        }
+    }
+
+    /// <summary>The key <see cref="FileDurationsOf"/> files one target's file under.</summary>
+    public static string FileDurationKey(string targetName, string file) => $"{targetName}::{file}";
 
     /// <summary>
     /// The result ids of a report's tests that did not pass: failed, timed out, interrupted, or skipped because a setup, a serial predecessor, a hook, the
