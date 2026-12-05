@@ -155,8 +155,11 @@ session has. Gotchas:
   line: set the size in a test with `Browser.SetViewportAsync`, switch with
   `Browser.Tabs()[tab - 1].ActivateAsync()`. The point tools (`tap_at`,
   `type_at`, ... in the latest `screenshot`'s pixels, a last resort for a canvas
-  or a map) print the listed control under the point, or the bare
-  `Screen.TapAtAsync` / `Screen.SwipeAsync` call (see Test lines).
+  or a map) print the listed control under the point (`type_at`, `press_at`,
+  and `select_at` always act on that control), or the bare
+  `Screen.TapAtAsync` / `Screen.SwipeAsync` call where the engine takes the
+  bare point; before the first screenshot they print nothing (see Test
+  lines).
 - `locate {role? name? text? label? placeholder? testId? exact?}` tries a
   locator (see Workflow). `upload {target, files}` takes project-relative or
   `sample:<name>` files. `start_recording` and `stop_recording` save video
@@ -188,17 +191,21 @@ recording into tests, one behavior each with its checks at the end (topic
 - A fill names `Credentials.User(name).Username`, `.Password`, or
   `Secrets.Get(name)`, never a value. A `navigate` on the app's origin is
   `App.OpenAsync("/settings")`; `back` is `App.BackAsync()`.
-- A point tool prints the line of the listed control under its point, where
-  the engine cannot take the bare point: `tap_at` and `hover_at` as
-  `TapAsync()` and `HoverAsync()`, `drag_at` as `DragToAsync(...)`,
+- A point tool prints the line of the listed control under its point:
+  `tap_at` and `hover_at` as `TapAsync()` and `HoverAsync()` and `drag_at`
+  as `DragToAsync(...)` where the engine cannot take the bare point, and
   `type_at` as `FillAsync(...)`, `press_at` as `PressAsync(key)`, and
-  `select_at` as `SelectOptionAsync(...)`. A bare `tap_at` prints
-  `Screen.TapAtAsync(new Point(x, y))` in CSS pixels, and a `swipe_at`
-  prints `Screen.SwipeAsync(new SwipePathOptions { From = ..., To = ... })`,
+  `select_at` as `SelectOptionAsync(...)` whatever the engine's bare-point
+  support, since they always act on that control. A bare `tap_at` prints
+  `Screen.TapAtAsync(new Point(x, y))` in CSS pixels (even on nothing
+  listed, on an engine that takes the bare tap, such as web), and a
+  `swipe_at` prints `Screen.SwipeAsync(new SwipePathOptions { From = ..., To = ... })`,
   each with a comment that a bare point holds only while the layout does.
-  A bare hover or drag, and a point on nothing listed, prints no line and
-  says why. A bare point line names `Point` from `E2E.Engine`, so the test
-  file needs that `using`.
+  A bare hover or drag prints no line and says why, as does a point on
+  nothing listed for a verb that needs a listed control and a `type_at`
+  the node took through the keyboard; before the first screenshot a point
+  tool prints nothing. A bare point line names `Point` from `E2E.Engine`,
+  so the test file needs that `using`.
 - No line: `type` or `press` with no target, a click with
   `modifiers`, a `drag` whose either end has no locator, `scroll`, and
   `scroll_to` a text.

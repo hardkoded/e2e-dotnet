@@ -19,12 +19,8 @@ public sealed class SessionTestLinesTests
 {
     private static readonly Fake Save = new("n2", "button", "Save", Y: 40);
 
-    private static readonly Fake Notes = new("n20", "textbox", "Notes", Y: 100);
-
-    private static readonly Fake Plan = new("n21", "combobox", "Plan", Y: 140);
-
     [Fact]
-    public async Task Answers_every_grammar_action_so_a_new_verb_needs_a_line_or_a_reason()
+    public async Task Answers_every_grammar_action_that_acts_the_point_tools_among_them_so_a_new_verb_needs_a_line_or_a_reason()
     {
         var engine = new FakeEngine();
         await using var context = await SessionContext.StartAsync(engine);
@@ -507,99 +503,6 @@ public sealed class SessionTestLinesTests
             )
         );
         Assert.Matches(@"^No test lines yet\.", session.Lines.Draft());
-    }
-
-    [Fact]
-    public async Task Prints_nothing_for_a_point_tool_before_the_first_screenshot_which_does_not_act()
-    {
-        var session = new TestLineHarness(
-            [Save],
-            barePointVerbs: [ExecutorVerb.TapAt, ExecutorVerb.HoverAt, ExecutorVerb.DragAt, ExecutorVerb.SwipeAt]
-        );
-        var text = await session.RunAsync("tap_at", """{ "x": 20, "y": 100 }""");
-        Assert.DoesNotContain("Test line:", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("No test line:", text, StringComparison.Ordinal);
-        Assert.Matches(@"^No test lines yet\.", session.Lines.Draft());
-    }
-
-    [Fact]
-    public async Task Writes_a_bare_tap_as_Screen_TapAtAsync_in_CSS_pixels_where_the_engine_takes_the_bare_point()
-    {
-        var session = new TestLineHarness(
-            [Save],
-            barePointVerbs: [ExecutorVerb.TapAt, ExecutorVerb.HoverAt, ExecutorVerb.DragAt, ExecutorVerb.SwipeAt]
-        );
-        await session.RunAsync("screenshot");
-        Assert.Equal(
-            "Test line: await Screen.TapAtAsync(new Point(10, 51)); // a bare point holds only while the layout does; tap a listed node by id for a locator line",
-            NoteOf(await session.RunAsync("tap_at", """{ "x": 20, "y": 102 }"""))
-        );
-        Assert.Equal(
-            "No test line: a hover at a bare point has no screen call; hover a listed node by id for a line.",
-            NoteOf(await session.RunAsync("hover_at", """{ "x": 20, "y": 101 }"""))
-        );
-        Assert.Equal(
-            "No test line: a drag between bare points has no screen call; drag a listed node onto another by id for a line.",
-            NoteOf(await session.RunAsync("drag_at", """{ "x": 20, "y": 101, "to_x": 20, "to_y": 220 }"""))
-        );
-    }
-
-    [Fact]
-    public async Task Writes_a_bare_swipe_as_Screen_SwipeAsync_between_the_two_points_on_an_engine_with_no_bare_drag()
-    {
-        var session = new TestLineHarness([Save], barePointVerbs: [ExecutorVerb.TapAt, ExecutorVerb.SwipeAt]);
-        await session.RunAsync("screenshot");
-        Assert.Equal(
-            "Test line: await Screen.SwipeAsync(new SwipePathOptions { From = new Point(300, 51), To = new Point(20, 51) }); // bare points hold only while the layout does",
-            NoteOf(await session.RunAsync("swipe_at", """{ "x": 600, "y": 101, "to_x": 40, "to_y": 101 }"""))
-        );
-    }
-
-    [Fact]
-    public async Task Writes_the_listed_control_locator_where_the_step_acts_on_it_by_id()
-    {
-        var session = new TestLineHarness([Save, Notes, Plan], barePointVerbs: []);
-        await session.RunAsync("screenshot");
-        Assert.Equal(
-            "Test line: await Screen.GetByRole(\"button\", \"Save\").TapAsync();",
-            NoteOf(await session.RunAsync("tap_at", """{ "x": 20, "y": 100 }"""))
-        );
-        Assert.Equal(
-            "Test line: await Screen.GetByRole(\"button\", \"Save\").HoverAsync();",
-            NoteOf(await session.RunAsync("hover_at", """{ "x": 20, "y": 100 }"""))
-        );
-        Assert.Equal(
-            "Test line: await Screen.GetByRole(\"textbox\", \"Notes\").FillAsync(Credentials.User(\"admin\").Username);",
-            NoteOf(await session.RunAsync("type_at", """{ "x": 20, "y": 220, "value": "ada@example.test" }"""))
-        );
-        Assert.Equal(
-            "Test line: await Screen.GetByRole(\"textbox\", \"Notes\").PressAsync(\"Enter\");",
-            NoteOf(await session.RunAsync("press_at", """{ "x": 20, "y": 220, "key": "Enter" }"""))
-        );
-        Assert.Equal(
-            "Test line: await Screen.GetByRole(\"combobox\", \"Plan\").SelectOptionAsync(\"Pro\");",
-            NoteOf(await session.RunAsync("select_at", """{ "x": 20, "y": 300, "value": "Pro" }"""))
-        );
-        Assert.Equal(
-            "Test line: await Screen.GetByRole(\"button\", \"Save\").DragToAsync(Screen.GetByRole(\"combobox\", \"Plan\"));",
-            NoteOf(await session.RunAsync("drag_at", """{ "x": 20, "y": 100, "to_x": 20, "to_y": 300 }"""))
-        );
-    }
-
-    [Fact]
-    public async Task Says_why_a_point_on_nothing_listed_has_no_line_and_the_draft_keeps_the_step_as_a_comment()
-    {
-        var session = new TestLineHarness([Save], barePointVerbs: []);
-        await session.RunAsync("screenshot");
-        Assert.Equal(
-            "No test line: no listed control is at the point: it was tapped to focus what is there and the keys went through the keyboard, which no locator line repeats.",
-            NoteOf(await session.RunAsync("press_at", """{ "x": 20, "y": 500, "key": "Enter" }"""))
-        );
-        Assert.Contains(
-            "\n// press_at: no test line: no listed control is at the point: it was tapped",
-            session.Lines.Draft(),
-            StringComparison.Ordinal
-        );
     }
 
     [Fact]

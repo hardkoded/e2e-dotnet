@@ -551,7 +551,7 @@ internal sealed class SessionTestLines(TestLineOptions options)
         }
 
         var tap = name == "tap_at";
-        if (TakesBarePoint(tap ? ExecutorVerb.TapAt : ExecutorVerb.HoverAt))
+        if (_options.BarePointVerbs?.Contains(tap ? ExecutorVerb.TapAt : ExecutorVerb.HoverAt) == true)
         {
             if (!tap)
             {
@@ -605,7 +605,7 @@ internal sealed class SessionTestLines(TestLineOptions options)
             return null;
         }
 
-        if (TakesBarePoint(ExecutorVerb.DragAt))
+        if (_options.BarePointVerbs?.Contains(ExecutorVerb.DragAt) == true)
         {
             return LinePlan.None(
                 "a drag between bare points has no screen call; drag a listed node onto another by id for a line"
@@ -741,9 +741,6 @@ internal sealed class SessionTestLines(TestLineOptions options)
         var hit = await _options.HitTest(point, token).ConfigureAwait(false);
         return (new PointAt(hit.Point, hit.Control?.Id), null);
     }
-
-    /// <summary>Whether the engine takes a bare point for a verb (upstream's <c>target.verbs.has(...)</c>).</summary>
-    private bool TakesBarePoint(ExecutorVerb verb) => _options.BarePointVerbs?.Contains(verb) == true;
 
     /// <summary>A viewport point as a test writes it, to the hundredth of a pixel (upstream's <c>pointCode</c>).</summary>
     private static string PointCode(Point point) =>
