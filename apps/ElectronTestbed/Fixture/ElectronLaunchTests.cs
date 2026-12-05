@@ -58,7 +58,7 @@ public sealed class ElectronLaunchTests : TestbedTest
         var cwd = System.Text.Json.JsonSerializer.Deserialize<string>(
             Json(await Electron.EvaluateAsync("() => process.cwd()"))
         );
-        Assert.Matches(new Regex(@"ElectronTestbed[\\/]app$"), cwd);
+        Assert.Matches(new Regex(@"ElectronTestbed[\\/]app\z"), cwd);
     }
 
     [Fact]

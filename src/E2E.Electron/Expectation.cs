@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.RegularExpressions;
 using E2E.Engine;
 using E2E.Internal;
 
@@ -18,7 +19,7 @@ namespace E2E.Electron;
 /// <param name="assertionTimeout">How long a condition polls unless its call names a timeout.</param>
 /// <param name="signal">Cancels a poll.</param>
 /// <param name="operation">Makes the operation a read runs under, with the timeout a call was given.</param>
-internal sealed class WindowConditions(
+internal sealed partial class WindowConditions(
     ElectronSurface surface,
     TimeSpan assertionTimeout,
     CancellationToken signal,
@@ -104,16 +105,7 @@ internal sealed class WindowConditions(
         {
             // A `file:` URL with no slash after the scheme is the URL it parses to alone (`file:index.html` is `file:///index.html`), never a path
             // under the window's own; .NET's `Uri` refuses it.
-            if (
-                text is not null
-                && System.Text.RegularExpressions.Regex.IsMatch(
-                    text,
-                    @"^file:(?![/\\])",
-                    System.Text.RegularExpressions.RegexOptions.CultureInvariant
-                        | System.Text.RegularExpressions.RegexOptions.IgnoreCase,
-                    TimeSpan.FromSeconds(1)
-                )
-            )
+            if (text is not null && SlashlessFile().IsMatch(text))
             {
                 text = "file:///" + text[5..];
             }
@@ -145,6 +137,9 @@ internal sealed class WindowConditions(
             timeout
         );
     }
+
+    [GeneratedRegex(@"^file:(?![/\\])", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, 1000)]
+    private static partial Regex SlashlessFile();
 
     /// <summary>Whether a text starts with a URL scheme: on Unix <c>Uri</c> reads <c>/page</c> as a file path, where upstream's <c>URL.canParse</c> refuses it.</summary>
     private static bool HasScheme(string text) =>

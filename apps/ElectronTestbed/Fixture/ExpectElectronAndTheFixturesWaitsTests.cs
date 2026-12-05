@@ -29,16 +29,16 @@ public sealed class ExpectElectronAndTheFixturesWaitsTests : TestbedTest
     {
         var here = await Electron.ActiveWindow().UrlAsync();
         var controls = Regex.Replace(here, @"index\.html\z", "controls.html");
-        await Electron.Expect.ToHaveUrlAsync(new Regex(@"app/index\.html$"));
+        await Electron.Expect.ToHaveUrlAsync(new Regex(@"app/index\.html\z"));
         await Electron.Expect.ToHaveUrlAsync(here);
         await Electron.Expect.Not.ToHaveUrlAsync(controls);
         // A string with a scheme and no host is the URL it parses to alone, never a path under the window's own.
         await Electron.Expect.Not.ToHaveUrlAsync("file:index.html");
         await Electron.Expect.ToHaveUrlAsync(
-            new Regex(@"APP/INDEX\.HTML$"),
+            new Regex(@"APP/INDEX\.HTML\z"),
             new ElectronUrlExpectOptions { IgnoreCase = true }
         );
-        await Electron.Expect.Not.ToHaveUrlAsync(new Regex(@"APP/INDEX\.HTML$"));
+        await Electron.Expect.Not.ToHaveUrlAsync(new Regex(@"APP/INDEX\.HTML\z"));
         await Electron.Expect.ToHaveTitleAsync("Sign In");
         // A string is the whole title, not a part of it.
         await Electron.Expect.Not.ToHaveTitleAsync("Sign");
@@ -191,19 +191,19 @@ public sealed class ExpectElectronAndTheFixturesWaitsTests : TestbedTest
         await Electron.ActiveWindow().EvaluateAsync("() => { setTimeout(() => globalThis.confirm('Sure?'), 0); }");
         await Expect
             .Poll(async () =>
-                (await RefusedAsync(() => Electron.Expect.ToHaveUrlAsync(new Regex(@"index\.html$")))).ToString()
+                (await RefusedAsync(() => Electron.Expect.ToHaveUrlAsync(new Regex(@"index\.html\z")))).ToString()
             )
             .ToSatisfyAsync(
                 text => text.Contains("unhandled confirm dialog: Sure?", StringComparison.Ordinal),
                 "containing the unhandled dialog"
             );
-        await Electron.Expect.ToHaveUrlAsync(new Regex(@"index\.html$"));
+        await Electron.Expect.ToHaveUrlAsync(new Regex(@"index\.html\z"));
     }
 
     [Fact]
     public async Task Waits_through_the_window_closing_while_the_app_opens_another()
     {
-        var waiting = Electron.WaitForUrlAsync(new Regex(@"controls\.html$"), TimeSpan.FromSeconds(5));
+        var waiting = Electron.WaitForUrlAsync(new Regex(@"controls\.html\z"), TimeSpan.FromSeconds(5));
         await Electron.EvaluateAsync(
             """
             ({ app, BrowserWindow }) => {
@@ -293,7 +293,7 @@ public sealed class ExpectElectronAndTheFixturesWaitsTests : TestbedTest
     {
         var started = Stopwatch.StartNew();
         var waiting = RefusedAsync(() =>
-            Electron.WaitForUrlAsync(new Regex(@"never\.html$"), TimeSpan.FromSeconds(20))
+            Electron.WaitForUrlAsync(new Regex(@"never\.html\z"), TimeSpan.FromSeconds(20))
         );
         await FailureAsync(() => Electron.EvaluateAsync("({ app }) => app.quit()"));
         Assert.Equal("APP_NOT_OPEN", (await waiting).Code);

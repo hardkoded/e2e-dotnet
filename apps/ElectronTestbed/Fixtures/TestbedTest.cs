@@ -43,8 +43,12 @@ public abstract class TestbedTest : ElectronTest
     }
 
     /// <summary>What a step that must fail threw: <see cref="FailureAsync"/>, failing the test when the step passed.</summary>
-    protected static async Task<E2EException> RefusedAsync(Func<Task> step) =>
-        await FailureAsync(step) ?? throw new Xunit.Sdk.XunitException("the step did not fail");
+    protected static async Task<E2EException> RefusedAsync(Func<Task> step)
+    {
+        var error = await FailureAsync(step);
+        Assert.NotNull(error);
+        return error;
+    }
 
     /// <summary>A result of <c>evaluate</c> as JSON text, so a test compares it as vitest's <c>toEqual</c> does.</summary>
     protected static string Json(object? value) => JsonSerializer.Serialize(value);
