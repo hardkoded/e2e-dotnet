@@ -422,7 +422,8 @@ public sealed class Electron
                 await Conditions(operation.Signal).WaitForUrlAsync(url, timeout).ConfigureAwait(false);
                 return true;
             },
-            ownsTimeout: true
+            ownsTimeout: true,
+            verifies: true
         );
 
     /// <summary>
@@ -604,6 +605,7 @@ public sealed class Electron
     /// <summary>
     /// Runs one fixture call as a recorded <c>resource</c> step of the attempt, or as it is for a session no test harness started.
     /// <paramref name="ownsTimeout"/> is for a call that sets the budget of its own (upstream's <c>timeout: false</c> operations).
+    /// <paramref name="verifies"/> is upstream's <c>verifies: true</c>: a pass verifies the previous <c>agent.act</c>.
     /// </summary>
     internal Task<T> RunAsync<T>(
         string api,
@@ -612,7 +614,8 @@ public sealed class Electron
         ElectronDefault fallback,
         CancellationToken cancellationToken,
         Func<OperationContext, Task<T>> body,
-        bool ownsTimeout = false
+        bool ownsTimeout = false,
+        bool verifies = false
     )
     {
         var name = $"electron.{api}";
@@ -632,7 +635,7 @@ public sealed class Electron
                 .ConfigureAwait(false);
         }
 
-        return context is null ? Run() : context.RunOperationAsync(StepKind.Resource, name, label, Run);
+        return context is null ? Run() : context.RunOperationAsync(StepKind.Resource, name, label, Run, verifies);
     }
 
     /// <summary>The operation of one fixture call: the call's own timeout (0 is none), else the harness's, else the fallback of the call.</summary>
