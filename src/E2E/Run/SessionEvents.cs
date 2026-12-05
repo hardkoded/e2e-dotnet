@@ -24,14 +24,15 @@ internal sealed class SessionEvents
     private readonly string _target;
     private readonly string? _serialId;
 
-    private SessionEvents(string file, string title, string agent, string target, string? serialId)
+    private SessionEvents(string file, string title, string agent, string target, string? serialId, string? method)
     {
         _serialId = serialId;
         _file = file;
         _title = title;
         _agent = agent;
         _target = target;
-        _testId = Ids.TestId(file, [title]);
+        // A serial member is reported under its method, as the group's report names it.
+        _testId = Ids.TestId(file, [serialId is null ? title : method ?? title]);
     }
 
     /// <summary>The events of the session <paramref name="options"/> starts on <paramref name="target"/>; null for a session that does not emit them.</summary>
@@ -44,7 +45,8 @@ internal sealed class SessionEvents
                 target,
                 options.SerialGroup
                     ? AttemptReport.SerialIdOf(string.IsNullOrEmpty(options.TestFile) ? UnknownFile : options.TestFile)
-                    : null
+                    : null,
+                options.TestMethod
             )
             : null;
 

@@ -371,10 +371,10 @@ internal static class AttemptReport
         );
     }
 
-    // The group is named by its class: a .NET serial group is a [Serial] fixture, which upstream's describe.serial is.
     /// <summary>The id of the serial group of the test file <paramref name="file"/>, which holds one group (upstream's <c>serialId</c>).</summary>
     public static string SerialIdOf(string file) => "serial::" + Ids.TestId(file, [GroupTitle(file)]);
 
+    // The group is named by its class: a .NET serial group is a [Serial] fixture, which upstream's describe.serial is.
     private static string GroupTitle(string file) => SimpleName(file);
 
     // The size of a file the attempt kept, which the run's usage adds up; null for a link and for a file that cannot be read.

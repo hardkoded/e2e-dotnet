@@ -38,7 +38,8 @@ internal sealed class ReporterRunKit : IDisposable
         string? file = "E2E.Tests.Reporters.ReporterRun",
         bool emitRunEvents = true,
         ResolvedConfig? config = null,
-        bool serialGroup = false
+        bool serialGroup = false,
+        string? method = null
     ) =>
         await E2ESession.StartAsync(
             new E2ESessionOptions
@@ -55,6 +56,7 @@ internal sealed class ReporterRunKit : IDisposable
                 EmitRunEvents = emitRunEvents,
                 Config = config,
                 SerialGroup = serialGroup,
+                TestMethod = method,
             }
         );
 

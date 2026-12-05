@@ -66,9 +66,9 @@ public sealed class SessionEventsTests : IDisposable
                 }
             }));
 
-        await using (var session = await _kit.StartAsync(Title, serialGroup: true))
+        await using (var session = await _kit.StartAsync(Title, serialGroup: true, method: "first"))
         {
-            session.StartSerialMember("second", "second");
+            session.StartSerialMember("cart > second", "second");
             session.Complete();
         }
 
@@ -76,7 +76,7 @@ public sealed class SessionEventsTests : IDisposable
         Assert.Equal(
             [
                 new TestStartedEvent(
-                    E2E.Internal.Ids.TestId(File, [Title]),
+                    E2E.Internal.Ids.TestId(File, ["first"]),
                     "default",
                     0,
                     Title,
@@ -88,7 +88,7 @@ public sealed class SessionEventsTests : IDisposable
                     E2E.Internal.Ids.TestId(File, ["second"]),
                     "default",
                     0,
-                    "second",
+                    "cart > second",
                     File,
                     serialId,
                     "document"
