@@ -335,7 +335,8 @@ internal static class Replay
                                     .ConfigureAwait(false);
                                 if (list.Node is null)
                                 {
-                                    if (!FilledTheScreen(action))
+                                    // A list refused as the twin of the recorded one is not lost: scrolling the screen would scroll the twin.
+                                    if (list.TwinLeft || !FilledTheScreen(action))
                                     {
                                         return Stop(list.Failure, Partial());
                                     }
