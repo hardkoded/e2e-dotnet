@@ -1,6 +1,6 @@
 ---
 title: "SerialGroupEvent"
-description: "Upstream's serial-group fact: a finished serial group, emitted before its members' test-finished results."
+description: "Upstream's serial-group fact: a finished serial group, emitted before its members' test-finished results. Member results carry SerialGroupId and no attempts..."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,8 @@ public sealed record SerialGroupEvent : RunEventFact, IEquatable<RunEventFact>, 
 ```
 
 
-Upstream's `serial-group` fact: a finished serial group, emitted before its members' `test-finished` results. Member results carry `SerialGroupId` and no attempts of their own: their steps, durations, and errors live in the group record.
+Upstream's `serial-group` fact: a finished serial group, emitted before its members' `test-finished` results. Member results carry
+`SerialGroupId` and no attempts of their own: their steps, durations, and errors live in the group record.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [RunEventFact](/api/E2E.Reports/RunEventFact/)
 
@@ -40,7 +41,8 @@ public SerialGroupEvent(ReportSerialGroup Group)
 ```
 
 
-Upstream's `serial-group` fact: a finished serial group, emitted before its members' `test-finished` results. Member results carry `SerialGroupId` and no attempts of their own: their steps, durations, and errors live in the group record.
+Upstream's `serial-group` fact: a finished serial group, emitted before its members' `test-finished` results. Member results carry
+`SerialGroupId` and no attempts of their own: their steps, durations, and errors live in the group record.
 
 **Parameters**
 

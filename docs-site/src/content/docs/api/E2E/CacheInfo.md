@@ -1,6 +1,6 @@
 ---
 title: "CacheInfo"
-description: "CacheInfo in E2E."
+description: "How the trace cache participated in one act (upstream's StepCacheInfo). self-finalized: the full trace replayed with zero model calls. agent-concluded: a rep..."
 editUrl: false
 prev: false
 next: false
@@ -18,6 +18,10 @@ Namespace: [E2E](/api/E2E/)
 public sealed class CacheInfo
 ```
 
+
+How the trace cache participated in one act (upstream's `StepCacheInfo`). `self-finalized`: the full trace replayed with zero model calls.
+`agent-concluded`: a replayed prefix handed the step to the executor. `missed`: the executor ran the step from the top, or under
+`cache.strict` the step failed without reaching the executor ([ReplayedActions](#E2E_CacheInfo_ReplayedActions) says how far a replay got).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 

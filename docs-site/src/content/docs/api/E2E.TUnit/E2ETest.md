@@ -112,6 +112,30 @@ can be changed by an attribute or shortened for long arguments.
 
 **Returns:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_TUnit_E2ETest_FinishE2ESerialGroupAsync_"></a>
+<a id="E2E_TUnit_E2ETest_FinishE2ESerialGroupAsync_TUnit_Core_ClassHookContext_System_Threading_CancellationToken_"></a>
+
+### FinishE2ESerialGroupAsync(ClassHookContext, CancellationToken)
+
+
+```csharp
+[After(HookType.Class)]
+public static Task FinishE2ESerialGroupAsync(ClassHookContext context, CancellationToken cancellationToken)
+```
+
+
+Ends the serial group: completes the session the members shared with the first failure of the group, if any, and disposes it. TUnit runs this
+hook once for each class, after its last member.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `context` | `ClassHookContext` |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_TUnit_E2ETest_FinishE2ESessionAsync_"></a>
 <a id="E2E_TUnit_E2ETest_FinishE2ESessionAsync_TUnit_Core_TestContext_System_Threading_CancellationToken_"></a>
 
