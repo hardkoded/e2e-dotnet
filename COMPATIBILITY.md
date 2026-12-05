@@ -126,7 +126,7 @@ Names are C# versions of the JavaScript API: `agent.act` is `ActAsync`, `screen.
 | Test timeout (`timeout`) | 120 s | Same |
 | `launchTimeout` | 60 s | Same |
 | `actionTimeout` | 30 s | Same |
-| `assertionTimeout` | 5 s | Same |
+| `expect.timeout` (`assertionTimeout`) | 5 s | Same |
 | `cleanupTimeout` | 30 s | Same |
 | `maxModelCalls` | 25 | Same |
 | `maxSteps` (actions per `act`) | 25 | Same |
@@ -931,7 +931,7 @@ The run's event spine of upstream's `run/events.ts` (`bd7f45f`) is public, in `E
 
 ## Config
 
-`E2ETest` loads the nearest `e2e.config.json` above the test assembly directory, then above the working directory, once per run. Supported keys: `targets` (one entry with `name`, `platform`, and `app` with `url`, `command`, and `readyUrl`), `timeout`, `launchTimeout`, `actionTimeout`, `assertionTimeout`, `cleanupTimeout`, `retries`, `agents`, `cache` (`mode`, `dir`, `strict`), `secrets`, and `testAssembly` (.NET-only, for `e2e mcp`'s `open_session {test}`). Defaults, the CI cache demotion to `read-only`, `E2E_SECRET_<NAME>` overrides, the 6 code point secret minimum, and `INVALID_CONFIG` for unknown keys follow upstream.
+`E2ETest` loads the nearest `e2e.config.json` above the test assembly directory, then above the working directory, once per run. Supported keys: `targets` (one entry with `name`, `platform`, and `app` with `url`, `command`, and `readyUrl`), `timeout`, `launchTimeout`, `actionTimeout`, `assertionTimeout` or `expect.timeout`, `toPass` or `expect.toPass` (the matcher defaults under one `expect` key, tester-army/e2e#2676 `70184a9`, #2919: setting a default under both spellings is `INVALID_CONFIG`, a default digests as its top-level spelling, and `expect.toHaveScreenshot` is refused until #2920 ports the config screenshot tolerance), `cleanupTimeout`, `retries`, `agents`, `cache` (`mode`, `dir`, `strict`), `secrets`, and `testAssembly` (.NET-only, for `e2e mcp`'s `open_session {test}`). Defaults, the CI cache demotion to `read-only`, `E2E_SECRET_<NAME>` overrides, the 6 code point secret minimum, and `INVALID_CONFIG` for unknown keys follow upstream.
 
 `app.url` is normalized as upstream does, with `System.Uri` instead of WHATWG: a missing scheme becomes `https://`, or `http://` for a loopback host. Userinfo, a query, a fragment, a scheme other than http(s), and plain HTTP on a non-loopback host are `INVALID_APP_URL`, with upstream's messages. A base URL set in code (`E2EFixture.BaseUrl`, `E2ESessionOptions.BaseUrl`) follows the same rule. Port `0` on `127.0.0.1` or `[::1]` asks for a free port and needs an `app.command` to start the app on it (`INVALID_CONFIG` without one, or with `reuseExisting`); any other host with port `0` is `INVALID_APP_URL`. A base URL set in code with port `0` is `INVALID_CONFIG`, since only `app.command` starts an app on a free port. Keys of the old .NET shape (`app`, `engine`, `agent`, `timeouts`) fail with a hint to the upstream key.
 
