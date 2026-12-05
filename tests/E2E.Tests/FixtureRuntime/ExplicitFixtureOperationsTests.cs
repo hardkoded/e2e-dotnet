@@ -72,6 +72,37 @@ public sealed class ExplicitFixtureOperationsTests
         Assert.Equal("plain failure", plain.Message);
     }
 
+    // Partial: upstream's `verifies contributed assertions` declares the fixture through context.fixture; the port's fixture passes `verifies` itself.
+    [Fact]
+    public async Task Partial_A_passing_assertion_or_a_verifies_operation_verifies_the_steps_before_it_and_a_resource_does_not()
+    {
+        var engine = new GadgetEngine();
+        await using var session = await E2ESession.StartAsync(
+            new E2ESessionOptions
+            {
+                Engine = engine,
+                BaseUrl = "https://gadget.test",
+                TestTitle = "gadget",
+                CacheEnabled = false,
+            }
+        );
+        var context = engine.Context!;
+        var steps = session.Recorder;
+
+        await context.RunOperationAsync(StepKind.Resource, "gadget.attach", "", () => Task.FromResult(true));
+        Assert.Equal(-1, steps.LastVerifiedStepIndex);
+
+        await context.RunOperationAsync(StepKind.Assertion, "gadget.toBeReady", "", () => Task.FromResult(true));
+        var afterAssertion = steps.LastVerifiedStepIndex;
+        Assert.True(afterAssertion >= 0);
+
+        await context.RunOperationAsync(StepKind.Resource, "gadget.wait", "", () => Task.FromResult(true));
+        Assert.Equal(afterAssertion, steps.LastVerifiedStepIndex);
+
+        await context.RunOperationAsync(StepKind.Resource, "gadget.waitForURL", "", () => Task.FromResult(true), true);
+        Assert.True(steps.LastVerifiedStepIndex > afterAssertion);
+    }
+
     // .NET-only: upstream's `app` fixture goes through the same recorder as a contributed fixture; the port's App records its steps itself.
     [Fact]
     public async Task App_steps_map_the_engine_error_the_session_throws_with_the_operation_in_the_message()
