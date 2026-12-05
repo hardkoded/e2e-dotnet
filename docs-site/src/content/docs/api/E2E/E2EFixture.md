@@ -358,6 +358,22 @@ Upstream's `forceSignal` (a second Ctrl+C): aborts the stop signal of the servic
 
 **Value:** [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken)
 
+<a id="E2E_E2EFixture_IgnoreSnapshots_"></a>
+<a id="E2E_E2EFixture_IgnoreSnapshots"></a>
+
+### IgnoreSnapshots
+
+
+```csharp
+protected virtual bool IgnoreSnapshots { get; }
+```
+
+
+`ignoreSnapshots` (or `E2E_IGNORE_SNAPSHOTS=1`, upstream's `--ignore-snapshots`): every `ToHaveScreenshotAsync` passes without
+reading the screen or a stored screenshot, and writes nothing, [UpdateSnapshots](#E2E_E2EFixture_UpdateSnapshots) too.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_E2EFixture_JudgmentTimeout_"></a>
 <a id="E2E_E2EFixture_JudgmentTimeout"></a>
 
