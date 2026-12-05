@@ -8,7 +8,7 @@ namespace E2E.NUnit.Tests.StepAtDeadline;
 
 /// <summary>
 /// <c>ONE</c> of <c>step-at-deadline.test.ts</c>: a test that waits on a locate the app never answers, past its timeout. Upstream's timeout is 300 ms; the port's
-/// clock starts before the engine launches, so the timeout here is 5 s, as the other fixtures a session runs.
+/// clock once started before the engine launched (it now starts after it, as upstream's does), so the timeout here is 5 s, as the other fixtures a session runs.
 /// </summary>
 [Explicit("Run by AStepWaitingOnTheEngineAtItsDeadlineTests")]
 public sealed class WaitsPastItsTimeoutFixture : E2ETest
