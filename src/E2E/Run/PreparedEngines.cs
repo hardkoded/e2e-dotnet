@@ -8,7 +8,7 @@ using E2E.Engine;
 
 namespace E2E;
 
-/// <summary>What <see cref="PreparedEngines.PrepareAsync"/> is given: the run it provisions for. Upstream's <c>PrepareScope</c> (<c>run/provision.ts</c>).</summary>
+/// <summary>What <see cref="PreparedEngines.PrepareAsync(IEngine, string, int, PrepareScope, CancellationToken, bool)"/> is given: the run it provisions for. Upstream's <c>PrepareScope</c> (<c>run/provision.ts</c>).</summary>
 internal sealed record PrepareScope
 {
     public required string RunId { get; init; }
@@ -55,11 +55,15 @@ internal sealed record FinishScope
 /// </summary>
 internal sealed class PreparedEngines
 {
-    private readonly List<(IEngine Engine, string TargetName)> _targets = [];
+    // The key is an IEngine or an EngineHandle: both are prepared and finished by identity.
+    private readonly List<(object Engine, string TargetName)> _targets = [];
 
-    private readonly Dictionary<IEngine, Lazy<Task<EnginePrepareResult?>>> _prepared = new(
+    private readonly Dictionary<object, Lazy<Task<EnginePrepareResult?>>> _prepared = new(
         ReferenceEqualityComparer.Instance
     );
+
+    // The handles whose worker init ran or is running, so a handle serves one worker per run (upstream's initEngineOnce).
+    private readonly Dictionary<EngineHandle, Lazy<Task>> _initialized = new(ReferenceEqualityComparer.Instance);
 
     // Cancels the shared prepares still running when the run ends. Upstream's prepare is cancelled by an interrupt of the run, which is the one caller there is.
     private readonly CancellationTokenSource _runEnd = new();
@@ -106,40 +110,166 @@ internal sealed class PreparedEngines
             return Task.FromResult<EnginePrepareResult?>(null);
         }
 
+        return PrepareCoreAsync(
+            engine,
+            engine.Platform,
+            targetName,
+            token => PrepareOneAsync(preparable, targetName, slots, scope, token),
+            shared,
+            cancellationToken
+        );
+    }
+
+    /// <summary>
+    /// <see cref="PrepareAsync(IEngine, string, int, PrepareScope, CancellationToken, bool)"/> for an engine handle: its <c>prepare</c> hook, once per
+    /// handle, and the registration that owes it its <c>dispose</c> and <c>finish</c>. Null when the handle declares no hook. <paramref name="app"/> is
+    /// what the hook is told about the target's app. Upstream's <c>prepareEngine</c> (<c>run/provision.ts</c>).
+    /// </summary>
+    public Task<EnginePrepareResult?> PrepareAsync(
+        EngineHandle engine,
+        string targetName,
+        int slots,
+        PrepareScope scope,
+        EngineAppInfo? app,
+        CancellationToken cancellationToken,
+        bool shared = false
+    )
+    {
+        ArgumentNullException.ThrowIfNull(engine);
+        ArgumentNullException.ThrowIfNull(scope);
+        if (engine.Prepare is not { } prepare)
+        {
+            // A handle with only a finish or dispose hook has nothing to prepare, but its release is still owed at the end of the run.
+            if (engine.Finish is not null || engine.Dispose is not null)
+            {
+                lock (_targets)
+                {
+                    if (!_targets.Any(target => ReferenceEquals(target.Engine, engine)))
+                    {
+                        _targets.Add((engine, targetName));
+                    }
+                }
+            }
+
+            return Task.FromResult<EnginePrepareResult?>(null);
+        }
+
+        return PrepareCoreAsync(
+            engine,
+            engine.Platform,
+            targetName,
+            token =>
+                prepare(
+                    new EnginePrepareInfo
+                    {
+                        RunId = scope.RunId,
+                        TargetName = targetName,
+                        HostId = scope.HostId,
+                        ProjectRoot = scope.ProjectRoot,
+                        Slots = slots,
+                        Env = scope.Env,
+                        App = app,
+                        Headed = scope.Headed,
+                        Log = line => scope.Notice(targetName, line),
+                        Signal = token,
+                    }
+                ),
+            shared,
+            cancellationToken
+        );
+    }
+
+    /// <summary>
+    /// Initializes the worker of an engine handle once, with the environment prepare left it. A later call waits for the first call's result; a
+    /// failed init is not kept, so the next call runs the hook again. Upstream's <c>initEngineOnce</c> (<c>run/engine-sessions.ts</c>).
+    /// </summary>
+    public Task InitAsync(
+        EngineHandle engine,
+        string targetName,
+        PrepareScope scope,
+        IReadOnlyDictionary<string, string?> env,
+        EngineAppInfo? app,
+        CancellationToken cancellationToken
+    )
+    {
+        ArgumentNullException.ThrowIfNull(engine);
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(env);
+        if (engine.Init is not { } init)
+        {
+            return Task.CompletedTask;
+        }
+
+        Lazy<Task> once;
+        lock (_targets)
+        {
+            if (
+                !_initialized.TryGetValue(engine, out once!)
+                || (once.IsValueCreated && (once.Value.IsFaulted || once.Value.IsCanceled))
+            )
+            {
+                once = new Lazy<Task>(
+                    () =>
+                        init(
+                            new EngineInitInfo
+                            {
+                                RunId = scope.RunId,
+                                TargetName = targetName,
+                                HostId = scope.HostId,
+                                WorkerSlot = 0,
+                                Env = env,
+                                Headed = scope.Headed,
+                                ProjectRoot = scope.ProjectRoot,
+                                App = app,
+                                Log = line => scope.Notice(targetName, line),
+                                Signal = cancellationToken,
+                            }
+                        ),
+                    LazyThreadSafetyMode.ExecutionAndPublication
+                );
+                _initialized[engine] = once;
+            }
+        }
+
+        return once.Value.WaitAsync(cancellationToken);
+    }
+
+    private Task<EnginePrepareResult?> PrepareCoreAsync(
+        object key,
+        string platform,
+        string targetName,
+        Func<CancellationToken, Task<EnginePrepareResult?>> run,
+        bool shared,
+        CancellationToken cancellationToken
+    )
+    {
         Lazy<Task<EnginePrepareResult?>>? joined = null;
         Lazy<Task<EnginePrepareResult?>>? started = null;
         lock (_targets)
         {
-            if (_prepared.TryGetValue(engine, out var existing) && !IsFailed(existing))
+            if (_prepared.TryGetValue(key, out var existing) && !IsFailed(existing))
             {
                 joined = existing;
             }
             else
             {
-                if (!_targets.Any(target => ReferenceEquals(target.Engine, preparable)))
+                if (!_targets.Any(target => ReferenceEquals(target.Engine, key)))
                 {
-                    _targets.Add((preparable, targetName));
+                    _targets.Add((key, targetName));
                 }
 
                 // The hook starts when its value is first read, which is after the lock is released: a hook that does work before its first await does not hold the lock.
                 started = new Lazy<Task<EnginePrepareResult?>>(
-                    () =>
-                        PrepareOneAsync(
-                            preparable,
-                            targetName,
-                            slots,
-                            scope,
-                            shared ? _runEnd.Token : cancellationToken
-                        ),
+                    () => run(shared ? _runEnd.Token : cancellationToken),
                     LazyThreadSafetyMode.ExecutionAndPublication
                 );
-                _prepared[engine] = started;
+                _prepared[key] = started;
             }
         }
 
         if (joined is not null)
         {
-            return AwaitAsync(joined.Value, engine, targetName, cancellationToken);
+            return AwaitAsync(joined.Value, platform, targetName, cancellationToken);
         }
 
         var preparing = started!.Value;
@@ -152,9 +282,9 @@ internal sealed class PreparedEngines
                 lock (_targets)
                 {
                     // Only this prepare's own entry: a finish may have cleared it and a newer prepare taken its place.
-                    if (_prepared.TryGetValue(engine, out var current) && ReferenceEquals(current, started))
+                    if (_prepared.TryGetValue(key, out var current) && ReferenceEquals(current, started))
                     {
-                        _prepared.Remove(engine);
+                        _prepared.Remove(key);
                     }
                 }
             },
@@ -162,7 +292,7 @@ internal sealed class PreparedEngines
             TaskContinuationOptions.NotOnRanToCompletion | TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default
         );
-        return AwaitAsync(preparing, engine, targetName, cancellationToken);
+        return AwaitAsync(preparing, platform, targetName, cancellationToken);
     }
 
     /// <summary>A memoized prepare that has already faulted or been cancelled: a caller starts the hook again rather than share the failure.</summary>
@@ -175,7 +305,7 @@ internal sealed class PreparedEngines
     /// </summary>
     private static async Task<EnginePrepareResult?> AwaitAsync(
         Task<EnginePrepareResult?> preparing,
-        IEngine engine,
+        string platform,
         string targetName,
         CancellationToken cancellationToken
     )
@@ -188,7 +318,7 @@ internal sealed class PreparedEngines
         {
             var translated = ErrorSerializer.TranslateProvisioningError(
                 cause,
-                $" while preparing engine {engine.Platform} for target \"{targetName}\"",
+                $" while preparing engine {platform} for target \"{targetName}\"",
                 cancellationToken
             );
             if (ReferenceEquals(translated, cause))
@@ -234,7 +364,7 @@ internal sealed class PreparedEngines
     public async Task FinishAsync(FinishScope scope)
     {
         ArgumentNullException.ThrowIfNull(scope);
-        (IEngine Engine, string TargetName)[] targets;
+        (object Engine, string TargetName)[] targets;
         lock (_targets)
         {
             targets = [.. _targets];
@@ -242,6 +372,10 @@ internal sealed class PreparedEngines
             foreach (var target in targets)
             {
                 _prepared.Remove(target.Engine);
+                if (target.Engine is EngineHandle handle)
+                {
+                    _initialized.Remove(handle);
+                }
             }
         }
 
@@ -286,9 +420,10 @@ internal sealed class PreparedEngines
         return env;
     }
 
-    private static async Task FinishOneAsync(IEngine engine, string targetName, FinishScope scope, Stopwatch clock)
+    private static async Task FinishOneAsync(object engine, string targetName, FinishScope scope, Stopwatch clock)
     {
-        var label = $"finishing engine {engine.Platform} for target \"{targetName}\"";
+        var platform = engine is EngineHandle handle ? handle.Platform : ((IEngine)engine).Platform;
+        var label = $"finishing engine {platform} for target \"{targetName}\"";
         var bounded = scope.CleanupTimeout > TimeSpan.Zero && scope.CleanupTimeout != Timeout.InfiniteTimeSpan;
         TimeSpan Left() =>
             bounded
@@ -297,14 +432,26 @@ internal sealed class PreparedEngines
                 )
                 : Timeout.InfiniteTimeSpan;
 
-        if (engine is IDisposableEngine disposable)
+        Func<EngineDisposeContext, CancellationToken, Task>? dispose = engine switch
+        {
+            IDisposableEngine disposable => disposable.DisposeAsync,
+            EngineHandle { Dispose: { } hook } => (context, _) => hook(context),
+            _ => null,
+        };
+        if (dispose is not null)
         {
             // Half the remaining budget, so the finish keeps the other half whatever the dispose does.
             var disposeBudget = bounded ? TimeSpan.FromTicks(Left().Ticks / 2) : Timeout.InfiniteTimeSpan;
-            await DisposeOneAsync(disposable, targetName, scope, disposeBudget).ConfigureAwait(false);
+            await DisposeOneAsync(dispose, platform, targetName, scope, disposeBudget).ConfigureAwait(false);
         }
 
-        if (engine is not IPreparableEngine preparable)
+        Func<EngineFinishInfo, CancellationToken, Task>? finish = engine switch
+        {
+            IPreparableEngine preparable => preparable.FinishAsync,
+            EngineHandle { Finish: { } hook } => (info, _) => hook(info),
+            _ => null,
+        };
+        if (finish is null)
         {
             return;
         }
@@ -314,7 +461,7 @@ internal sealed class PreparedEngines
         Task? finishing = null;
         try
         {
-            finishing = preparable.FinishAsync(
+            finishing = finish(
                 new EngineFinishInfo
                 {
                     RunId = scope.RunId,
@@ -323,6 +470,7 @@ internal sealed class PreparedEngines
                     Env = scope.Env,
                     CleanupTimeout = bounded ? remaining : scope.CleanupTimeout,
                     Log = line => scope.Notice(targetName, line),
+                    Signal = budget.Token,
                 },
                 budget.Token
             );
@@ -357,19 +505,25 @@ internal sealed class PreparedEngines
     /// to <see cref="FinishScope.OnFailure"/>, and the caller goes on to the finish either way.
     /// </summary>
     private static async Task DisposeOneAsync(
-        IDisposableEngine engine,
+        Func<EngineDisposeContext, CancellationToken, Task> dispose,
+        string platform,
         string targetName,
         FinishScope scope,
         TimeSpan budget
     )
     {
-        var label = $"disposing engine {engine.Platform} for target \"{targetName}\"";
+        var label = $"disposing engine {platform} for target \"{targetName}\"";
         using var cancel = new CancellationTokenSource(budget);
         Task? disposing = null;
         try
         {
-            disposing = engine.DisposeAsync(
-                new EngineDisposeContext { CleanupTimeout = budget, ReuseSignal = null },
+            disposing = dispose(
+                new EngineDisposeContext
+                {
+                    CleanupTimeout = budget,
+                    Signal = cancel.Token,
+                    ReuseSignal = null,
+                },
                 cancel.Token
             );
             await disposing.WaitAsync(budget).ConfigureAwait(false);

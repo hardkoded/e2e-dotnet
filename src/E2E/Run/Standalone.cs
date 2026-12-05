@@ -10,9 +10,16 @@ namespace E2E;
 /// <summary>What <see cref="Standalone.OpenWorkerAsync"/> is given. Upstream's <c>StandaloneHostOptions</c> (<c>run/standalone.ts</c>).</summary>
 internal sealed record StandaloneHostOptions
 {
-    public required IEngine Engine { get; init; }
+    /// <summary>The target's engine; set this or <see cref="EngineHandle"/>.</summary>
+    public IEngine? Engine { get; init; }
+
+    /// <summary>The target's engine when it is an engine handle (upstream's <c>target.engine</c>).</summary>
+    public EngineHandle? EngineHandle { get; init; }
 
     public required string TargetName { get; init; }
+
+    /// <summary>What a handle's hooks are told about the target's app. Upstream's <c>engineAppInfo(target.app)</c>.</summary>
+    public EngineAppInfo? App { get; init; }
 
     public required string ProjectRoot { get; init; }
 
@@ -93,12 +100,13 @@ internal static class Standalone
     )
     {
         ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(options.Engine);
-        var target = string.IsNullOrWhiteSpace(options.TargetName) ? options.Engine.Platform : options.TargetName;
+        options.CheckEngine();
+        var target = string.IsNullOrWhiteSpace(options.TargetName) ? options.EnginePlatform : options.TargetName;
         var host = await OpenWorkerAsync(
                 new StandaloneHostOptions
                 {
                     Engine = options.Engine,
+                    EngineHandle = options.EngineHandle,
                     TargetName = target,
                     ProjectRoot = Path.GetFullPath(
                         string.IsNullOrEmpty(options.ProjectRoot)
@@ -131,7 +139,11 @@ internal static class Standalone
     internal static async Task<StandaloneHost> OpenWorkerAsync(StandaloneHostOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(options.Engine);
+        if ((options.Engine is null) == (options.EngineHandle is null))
+        {
+            throw new ArgumentException("Set exactly one of Engine and EngineHandle.", nameof(options));
+        }
+
         var host = new StandaloneHost(options);
         try
         {
@@ -274,27 +286,33 @@ internal sealed class StandaloneHost
             AppDomain.CurrentDomain.ProcessExit += _exit;
         }
 
-        var prepared = await _engines
-            .PrepareAsync(
-                _options.Engine,
-                _options.TargetName,
-                1,
-                new PrepareScope
-                {
-                    RunId = _runId,
-                    HostId = _options.HostId,
-                    ProjectRoot = _options.ProjectRoot,
-                    Env = _env,
-                    Notice = Notice,
-                    Headed = _options.Headed,
-                },
-                _signal
-            )
-            .ConfigureAwait(false);
+        var scope = new PrepareScope
+        {
+            RunId = _runId,
+            HostId = _options.HostId,
+            ProjectRoot = _options.ProjectRoot,
+            Env = _env,
+            Notice = Notice,
+            Headed = _options.Headed,
+        };
+        var prepared = _options.EngineHandle is { } handle
+            ? await _engines
+                .PrepareAsync(handle, _options.TargetName, 1, scope, _options.App, _signal)
+                .ConfigureAwait(false)
+            : await _engines
+                .PrepareAsync(_options.Engine!, _options.TargetName, 1, scope, _signal)
+                .ConfigureAwait(false);
         if (prepared is not null)
         {
             // What prepare left is the worker's environment; the run's own variables are never overwritten.
             _workerEnv = PreparedEngines.MergeWorkerEnv(_env, prepared.Env);
+        }
+
+        if (_options.EngineHandle is { } initialized)
+        {
+            await _engines
+                .InitAsync(initialized, _options.TargetName, scope, _workerEnv ?? _env, _options.App, _signal)
+                .ConfigureAwait(false);
         }
 
         if (_signal.IsCancellationRequested)

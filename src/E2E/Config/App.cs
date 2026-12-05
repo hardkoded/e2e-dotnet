@@ -136,6 +136,27 @@ internal static partial class TargetApps
         );
     }
 
+    /// <summary><see cref="CheckFileAppUrl(EngineAppDeclaration, IEngine, string)"/> for an engine handle, which declares <see cref="EngineHandle.FileApps"/>.</summary>
+    public static void CheckFileAppUrl(EngineAppDeclaration app, EngineHandle engine, string targetName)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        ArgumentNullException.ThrowIfNull(engine);
+        if (app.Url is not { } url || !Urls.NamesFile(url))
+        {
+            return;
+        }
+
+        if (engine.FileApps != true)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                $"target \"{targetName}\" app.url is a file, and engine \"{engine.Name}\" does not declare that it opens one from this machine's disk: use an engine version that does, or serve the app over http(s)"
+            );
+        }
+
+        engine.ValidateApp?.Invoke(app, new EngineAppCheckInfo { TargetName = targetName, FileApp = true });
+    }
+
     /// <summary>
     /// A <c>file:</c> app URL against the engine that will open it, for a session started with a base URL and no target config: the engine
     /// must declare <see cref="IEngine.FileApps"/>, and its own <see cref="IEngine.ValidateApp"/> is told <see cref="EngineAppCheckInfo.FileApp"/>.
