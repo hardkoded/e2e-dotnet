@@ -234,7 +234,9 @@ public static class EngineHandleAdapter
     private sealed class AttemptHolder(IEngine engine, EngineAppInfo? app, IEngineSession? started)
     {
         private readonly ConcurrentDictionary<string, SemanticNode> _nodes = new(StringComparer.Ordinal);
-        private readonly Queue<string> _locatedOrder = new();
+        private readonly Queue<(string Id, long Sequence)> _locatedOrder = new();
+        private readonly Dictionary<string, long> _locatedSequence = new(StringComparer.Ordinal);
+        private long _locatedCounter;
         private Task? _disposal;
         private int _generation;
         private int _observationGeneration;
@@ -263,7 +265,12 @@ public static class EngineHandleAdapter
             }
 
             _nodes.Clear();
-            _locatedOrder.Clear();
+            lock (_locatedOrder)
+            {
+                _locatedOrder.Clear();
+                _locatedSequence.Clear();
+            }
+
             _observationGeneration = 0;
             var started = await engine.StartAsync(StartOptions(context), context.Signal).ConfigureAwait(false);
             Session = Wrap is null ? started : Wrap(started);
@@ -379,7 +386,9 @@ public static class EngineHandleAdapter
                 .ConfigureAwait(false);
 
             var generation = NextGeneration();
-            return [.. matches.Select(node => Rekey(node, found => KeepLocated(generation, found)))];
+            var kept = matches.Select(node => Rekey(node, found => KeepLocated(generation, found))).ToArray();
+            PruneLocated(kept.Length);
+            return kept;
         }
 
         internal Task PerformAsync(NodeRef reference, LocatorAction action, OperationContext operation)
@@ -445,20 +454,42 @@ public static class EngineHandleAdapter
             return id;
         }
 
-        // Located refs outlive an observation, as upstream's do, but only the newest MaxLocatedRefs stay, so a polling wait cannot grow the map.
+        // Located refs outlive an observation, as upstream's do, but only the newest MaxLocatedRefs stay (never fewer than one resolution returned),
+        // so a polling wait cannot grow the map. A ref located again keeps its newest place only, as a Map's delete-then-set does.
         private string KeepLocated(int generation, SemanticNode node)
         {
             var id = Keep(generation, node);
             lock (_locatedOrder)
             {
-                _locatedOrder.Enqueue(id);
-                while (_locatedOrder.Count > EngineSessionFactory.MaxLocatedRefs)
-                {
-                    _nodes.TryRemove(_locatedOrder.Dequeue(), out _);
-                }
+                _locatedSequence[id] = ++_locatedCounter;
+                _locatedOrder.Enqueue((id, _locatedCounter));
             }
 
             return id;
+        }
+
+        private void PruneLocated(int returned)
+        {
+            var keep = Math.Max(EngineSessionFactory.MaxLocatedRefs, returned);
+            lock (_locatedOrder)
+            {
+                while (_locatedOrder.Count > 0)
+                {
+                    var (id, sequence) = _locatedOrder.Peek();
+                    var superseded = _locatedSequence.TryGetValue(id, out var latest) && latest != sequence;
+                    if (!superseded && _locatedSequence.Count <= keep)
+                    {
+                        break;
+                    }
+
+                    _locatedOrder.Dequeue();
+                    if (!superseded)
+                    {
+                        _locatedSequence.Remove(id);
+                        _nodes.TryRemove(id, out _);
+                    }
+                }
+            }
         }
 
         private void RetireObservation(int generation)

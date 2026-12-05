@@ -197,7 +197,15 @@ public static class EngineSessionFactory
         private readonly string _targetName;
         private readonly TimeProvider _clock;
         private readonly Dictionary<string, SemanticNode> _located = new(StringComparer.Ordinal);
-        private readonly List<string> _locatedOrder = [];
+
+        // Upstream's `located` is a Map, whose insertion order is the age of an entry and which delete-then-set moves to the end. The port keeps each id's
+        // latest sequence number, so an older entry for an id that was located again is skipped when it reaches the head.
+        private readonly Dictionary<string, long> _locatedSequence = new(StringComparer.Ordinal);
+        private readonly Queue<(string Id, long Sequence)> _locatedOrder = new();
+        private long _locatedCounter;
+
+        // Overlapping lookups reach the located refs from several threads: minting a revision and recording its nodes is one step, as the legacy session's was.
+        private readonly object _locatedGate = new();
         private int _revision;
         private int _locateRevision;
         private bool _ended;
@@ -355,8 +363,13 @@ public static class EngineSessionFactory
                     );
                 }
 
-                _located.Clear();
-                _locatedOrder.Clear();
+                lock (_locatedGate)
+                {
+                    _located.Clear();
+                    _locatedSequence.Clear();
+                    _locatedOrder.Clear();
+                }
+
                 _revision++;
                 _root = root;
                 return new SessionObservation
@@ -408,24 +421,38 @@ public static class EngineSessionFactory
             var nodes = (await Call("locators (screen)", () => locate(expression, operation)).ConfigureAwait(false))
                 .Where(node => !(expression.Visible && node.States?.Hidden == true))
                 .ToList();
-            _locateRevision++;
-            var locateRev = $"l{_locateRevision}";
             var refs = new List<NodeRef>(nodes.Count);
-            foreach (var node in nodes)
+            lock (_locatedGate)
             {
-                var stamped = StampRevision(node, locateRev);
-                _located.Remove(stamped.Ref.Id);
-                _located[stamped.Ref.Id] = stamped;
-                _locatedOrder.Add(stamped.Ref.Id);
-                refs.Add(stamped.Ref);
-            }
+                _locateRevision++;
+                var locateRev = $"l{_locateRevision}";
+                foreach (var node in nodes)
+                {
+                    var stamped = StampRevision(node, locateRev);
+                    _located[stamped.Ref.Id] = stamped;
+                    _locatedSequence[stamped.Ref.Id] = ++_locatedCounter;
+                    _locatedOrder.Enqueue((stamped.Ref.Id, _locatedCounter));
+                    refs.Add(stamped.Ref);
+                }
 
-            // Pruned oldest-first: the order list holds one entry per located id, so the oldest entries are the first that are still mapped.
-            while (_located.Count > MaxLocatedRefs && _locatedOrder.Count > 0)
-            {
-                var oldest = _locatedOrder[0];
-                _locatedOrder.RemoveAt(0);
-                _located.Remove(oldest);
+                // Pruned oldest-first, but never below what this one resolution returned: a locator matching more than the bound still reads every match.
+                var keep = Math.Max(MaxLocatedRefs, refs.Count);
+                while (_locatedOrder.Count > 0)
+                {
+                    var (id, sequence) = _locatedOrder.Peek();
+                    var superseded = _locatedSequence.TryGetValue(id, out var latest) && latest != sequence;
+                    if (!superseded && _located.Count <= keep)
+                    {
+                        break;
+                    }
+
+                    _locatedOrder.Dequeue();
+                    if (!superseded)
+                    {
+                        _located.Remove(id);
+                        _locatedSequence.Remove(id);
+                    }
+                }
             }
 
             return refs;
@@ -438,7 +465,13 @@ public static class EngineSessionFactory
                 throw Unsupported("locators (screen)");
             }
 
-            if (!_located.TryGetValue(reference.Id, out var node) || node.Ref.Revision != reference.Revision)
+            SemanticNode? node;
+            lock (_locatedGate)
+            {
+                _located.TryGetValue(reference.Id, out node);
+            }
+
+            if (node is null || node.Ref.Revision != reference.Revision)
             {
                 throw Stale(reference);
             }
@@ -618,7 +651,13 @@ public static class EngineSessionFactory
                 return;
             }
 
-            if (_located.TryGetValue(reference.Id, out var known) && known.Ref.Revision != reference.Revision)
+            SemanticNode? known;
+            lock (_locatedGate)
+            {
+                _located.TryGetValue(reference.Id, out known);
+            }
+
+            if (known is not null && known.Ref.Revision != reference.Revision)
             {
                 throw Stale(reference);
             }
