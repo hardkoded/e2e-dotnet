@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
+using E2E.Engine.Protocol;
 using E2E.Internal;
 
 namespace E2E;
@@ -15,7 +16,7 @@ public sealed record OpenHostOptions
 
     /// <summary>
     /// The config as a value, which the host uses instead of a file; its <see cref="E2EConfig.ProjectRoot"/> is the project root. Upstream's
-    /// <c>config</c> when it is an object. A value cannot hold a live engine here (see <see cref="EngineFactory"/>).
+    /// <c>config</c> when it is an object. An engine handle target (<see cref="E2EConfig.WithTarget(string, EngineHandle)"/>) holds a live engine; an in-tree engine comes from <see cref="EngineFactory"/>.
     /// </summary>
     public E2EConfig? Config { get; init; }
 
@@ -81,7 +82,8 @@ public sealed class E2EHost : IAsyncDisposable
     private readonly E2EConfig _config;
     private readonly TargetConfig _declared;
     private readonly TargetConfig _target;
-    private readonly IEngine _engine;
+    private readonly IEngine? _engine;
+    private readonly EngineHandle? _handle;
     private readonly IAppProcesses _apps;
     private readonly Action _release;
     private readonly TimeProvider _clock;
@@ -92,7 +94,8 @@ public sealed class E2EHost : IAsyncDisposable
         E2EConfig config,
         TargetConfig declared,
         TargetConfig target,
-        IEngine engine,
+        IEngine? engine,
+        EngineHandle? handle,
         IAppProcesses apps,
         Action release,
         TimeProvider clock
@@ -104,6 +107,7 @@ public sealed class E2EHost : IAsyncDisposable
         _declared = declared;
         _target = target;
         _engine = engine;
+        _handle = handle;
         _apps = apps;
         _release = release;
         _closing = new Lazy<Task<IReadOnlyList<Exception>>>(CloseOnceAsync);
@@ -139,11 +143,34 @@ public sealed class E2EHost : IAsyncDisposable
             // .NET process runs hosts side by side. A test's own launch host shares its secrets (Launch.LaunchAsync).
             OpenSession.SeedProcess(config.AllSecrets);
             var declared = SelectTarget.Select(config.Targets, options.Target, "pass `Target` to E2EHost.OpenAsync");
-            var engine = options.EngineFactory?.Invoke(declared)
-                ?? TargetEngines.Create(declared, options.Headed ? false : null, null);
-            TargetApps.CheckLinkBase(declared.App.LinkBase, engine, $"target \"{declared.Name}\" app");
-            TargetApps.CheckLaunchArgumentsFor(declared.App, engine, $"target \"{declared.Name}\" app");
-            TargetApps.CheckAllPermissions(declared.App.AllPermissions, engine, $"target \"{declared.Name}\" app");
+            // A target that declares an engine handle runs it as it is, served over the protocol (upstream's target.engine is always a handle).
+            if (options.EngineFactory is not null && declared.EngineHandle is not null)
+            {
+                throw new ConfigurationException(
+                    "INVALID_CONFIG",
+                    $"target \"{declared.Name}\" declares an engine handle, so OpenHostOptions.EngineFactory cannot replace it: set one"
+                );
+            }
+
+            var handle = declared.EngineHandle is { } declaredHandle
+                ? ProtocolClient.ProtocolEngine(declaredHandle)
+                : null;
+            var engine = handle is null
+                ? options.EngineFactory?.Invoke(declared)
+                    ?? TargetEngines.Create(declared, options.Headed ? false : null, null)
+                : null;
+            var where = $"target \"{declared.Name}\" app";
+            if (handle is not null)
+            {
+                TargetApps.CheckTargetApp(declared, handle);
+            }
+            else
+            {
+                TargetApps.CheckLinkBase(declared.App.LinkBase, engine, where);
+                TargetApps.CheckLaunchArgumentsFor(declared.App, engine!, where);
+                TargetApps.CheckAllPermissions(declared.App.AllPermissions, engine!, where);
+            }
+
             Action<string>? notice = options.OnNotice is { } onNotice
                 ? line => OpenSession.Notify(onNotice, declared.Name, line)
                 : null;
@@ -158,6 +185,14 @@ public sealed class E2EHost : IAsyncDisposable
                     new StandaloneHostOptions
                     {
                         Engine = engine,
+                        EngineHandle = handle,
+                        Headed = options.Headed,
+                        LaunchTimeout = config.LaunchTimeout,
+                        App = handle is null
+                            ? null
+                            : TargetApps.EngineAppInfoOf(
+                                TargetApps.ResolveTargetApp(target.Name, target.App, config.ProjectRoot)
+                            ),
                         TargetName = target.Name,
                         ProjectRoot = config.ProjectRoot,
                         Env = options.Env,
@@ -170,7 +205,7 @@ public sealed class E2EHost : IAsyncDisposable
                     }
                 )
                 .ConfigureAwait(false);
-            return new E2EHost(host, config, declared, target, engine, apps, release, options.Clock);
+            return new E2EHost(host, config, declared, target, engine, handle, apps, release, options.Clock);
         }
         catch
         {
@@ -296,17 +331,16 @@ public sealed class E2EHost : IAsyncDisposable
     {
         var agent = _config.Agent;
         var cacheMode = _config.Cache.Mode;
-        var identity = Sessions
-            .TargetIdentity(
-                _target.Name,
-                _declared.Platform,
-                _engine,
-                TargetApps.ResolveTargetApp(_target.Name, _declared.App, _config.ProjectRoot)
-            )
-            .AppIdentity;
+        var resolvedApp = TargetApps.ResolveTargetApp(_target.Name, _declared.App, _config.ProjectRoot);
+        var identity = (
+            _handle is null
+                ? Sessions.TargetIdentity(_target.Name, _declared.Platform, _engine!, resolvedApp)
+                : Sessions.TargetIdentity(_target.Name, _declared.Platform, _handle, resolvedApp)
+        ).AppIdentity;
         return new E2ESessionOptions
         {
             Engine = _engine,
+            EngineHandle = _handle,
             Services = RunApps.ServicesOf(_config),
             Registry = _config.Secrets,
             Config = HostTestFilters.Resolve(_config, [], target: _target),

@@ -16,7 +16,13 @@ namespace E2E;
 internal sealed record EngineSessionsOptions
 {
     /// <summary>The target's engine. Upstream's <c>target.engine</c>.</summary>
-    public required IEngine Engine { get; init; }
+    public IEngine? Engine { get; init; }
+
+    /// <summary>
+    /// The target's engine when it is an <see cref="EngineHandle"/> (served over the protocol, as <c>ProtocolClient.ProtocolEngine</c> does). Set
+    /// this or <see cref="Engine"/>. Upstream's <c>target.engine</c>, which is always a handle.
+    /// </summary>
+    public EngineHandle? Handle { get; init; }
 
     /// <summary>The target's name. Upstream's <c>target.name</c>.</summary>
     public required string TargetName { get; init; }
@@ -104,7 +110,7 @@ internal sealed record EngineAttemptSinks
 internal sealed record LaunchedSession(
     EngineHandle Starter,
     ITargetSession Target,
-    IEngineSession Engine,
+    IEngineSession? Engine,
     SessionRecordings Recordings,
     ExecuteVideo? Video
 );
@@ -145,11 +151,20 @@ internal sealed class EngineSessions
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(sinks);
         var engine = _options.Engine;
+        var handle = _options.Handle;
+        if ((engine is null) == (handle is null))
+        {
+            throw new ArgumentException("Set exactly one of Engine and Handle.", nameof(_options));
+        }
 
         // Session restore rides the engine's neutral state capability. Checked before any per-attempt isolation opens, so a misconfigured
         // session never orphans a started attempt.
         var restoring = plan.State is not null || plan.Session is not null;
-        if (restoring && (engine.Capabilities & EngineCapabilities.State) == 0)
+        var engineName = engine?.Name ?? handle!.Name;
+        if (
+            restoring
+            && ((engine?.Capabilities ?? EngineHandleCapabilities.Of(handle!)) & EngineCapabilities.State) == 0
+        )
         {
             throw new ConfigurationException(
                 "UNSUPPORTED_CAPABILITY",
@@ -158,25 +173,26 @@ internal sealed class EngineSessions
         }
 
         // The engine booted once per worker; the adapter is per attempt, so refs never cross attempts.
-        var starter = EngineHandleAdapter.ToHandle(
-            engine,
-            _options.Start,
-            raw =>
-                EngineSession.Create(
-                    raw,
-                    _options.RunId,
-                    attemptId,
-                    engine.Name,
-                    engine.FullPageScreenshots ? null : EngineSession.FullPageRefusal(TargetName, engine.Name)
-                ),
-            plan.Traced ? sinks.Screen : null
-        );
+        var starter = handle
+            ?? EngineHandleAdapter.ToHandle(
+                engine!,
+                _options.Start,
+                raw =>
+                    EngineSession.Create(
+                        raw,
+                        _options.RunId,
+                        attemptId,
+                        engine!.Name,
+                        engine.FullPageScreenshots ? null : EngineSession.FullPageRefusal(TargetName, engine.Name)
+                    ),
+                plan.Traced ? sinks.Screen : null
+            );
         ITargetSession? target = null;
         try
         {
             if (starter.StartAttempt is { } startAttempt)
             {
-                await LaunchStep("starting an attempt on engine " + engine.Name, signal, launchSignal => startAttempt(
+                await LaunchStep("starting an attempt on engine " + engineName, signal, launchSignal => startAttempt(
                             new EngineAttemptContext
                             {
                                 AttemptId = attemptId,
@@ -187,17 +203,25 @@ internal sealed class EngineSessions
                                 AppLog = sinks.AppLog,
                                 Navigation = sinks.Navigation,
                                 Environment = sinks.Environment,
+                                // A handle's screens go to the target's route, which exists once the attempt has started; an in-tree engine's go through its own sink.
+                                Screen =
+                                    plan.Traced && handle is not null
+                                        ? snapshot => target?.Screens.Push(snapshot)
+                                        : null,
                             }
                         ))
                     .ConfigureAwait(false);
             }
 
-            var started = EngineHandleAdapter.StartedSession(starter)
-                ?? throw new EngineException("ENGINE_FAILURE", "the engine declared no session for the attempt.");
+            // A handle starts its own attempt and is the target's engine as it is; an in-tree engine's started session is bound to its handle.
+            var started = handle is null
+                ? EngineHandleAdapter.StartedSession(starter)
+                    ?? throw new EngineException("ENGINE_FAILURE", "the engine declared no session for the attempt.")
+                : null;
             target = EngineSessionFactory.CreateEngineSession(
                 new EngineSessionOptions
                 {
-                    Engine = EngineHandleAdapter.ToHandle(engine, started),
+                    Engine = started is null ? starter : EngineHandleAdapter.ToHandle(engine!, started),
                     TargetName = TargetName,
                     Traced = plan.Traced,
                 }
@@ -460,15 +484,17 @@ internal sealed class EngineSessions
     )
     {
         var engine = _options.Engine;
+        var engineName = engine?.Name ?? _options.Handle!.Name;
+        IReadOnlyList<Secret> declaredSecrets = engine?.Secrets ?? _options.Handle!.Secrets ?? [];
         if (
             secret is null
-            || !engine.Secrets.Any(declared => string.Equals(declared.Name, secret.Name, StringComparison.Ordinal))
+            || !declaredSecrets.Any(declared => string.Equals(declared.Name, secret.Name, StringComparison.Ordinal))
         )
         {
             var asked = secret is null ? "a value that is not a Secrets.Get handle" : "\"" + secret.Name + "\"";
             throw new ConfigurationException(
                 "SECRET_UNAVAILABLE",
-                "engine " + engine.Name + " asked for secret " + asked + ", which it did not declare in its secrets"
+                "engine " + engineName + " asked for secret " + asked + ", which it did not declare in its secrets"
             );
         }
 
