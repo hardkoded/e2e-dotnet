@@ -9,11 +9,7 @@ using AttemptStatus = E2E.Internal.AttemptStatus;
 
 namespace E2E.Cli.Tests.ReportList;
 
-/// <summary>
-/// Upstream: packages/e2e/tests/unit/report-list.test.ts, describe('serial groups'). Not ported (#2857): <c>keeps a serial member's steps from earlier group attempts when it starts again</c>, <c>shows one serial member at a time in the live
-/// window and follows each member's steps</c> and <c>keeps a serial member in the live window while another %s of its group starts</c>, since the
-/// port's live window does not track a serial group's executing member (#2857).
-/// </summary>
+/// <summary>Upstream: packages/e2e/tests/unit/report-list.test.ts, describe('serial groups'). All its <c>it</c> are ported.</summary>
 public sealed class SerialGroupsTests
 {
     private static readonly ReportError MemberError = new("ASSERTION_FAILED", "plan step failed");
@@ -220,5 +216,117 @@ public sealed class SerialGroupsTests
         reporter.Handle(RunFinished(reportPath: "r.json"));
         Assert.Equal(" ✓ |chromium| tests/case.e2e.ts (1 test)", output.Lines[1]);
         Assert.Contains("Tests  1 passed (1)", string.Join('\n', output.Lines));
+    }
+
+    private static StepProgressEvent LocatorStart(string testId, string api, string label, string agent = "default") =>
+        new(
+            testId,
+            agent,
+            0,
+            "chromium",
+            StepProgressWire.Public(
+                new StepProgress
+                {
+                    Phase = StepProgressPhase.Start,
+                    Kind = StepKind.Locator,
+                    Api = api,
+                    Label = label,
+                }
+            )
+        );
+
+    [Fact]
+    public void Keeps_a_serial_members_steps_from_earlier_group_attempts_when_it_starts_again()
+    {
+        var output = new Capture { Raw = _ => { } };
+        var reporter = PlainReporter(output, live: true);
+        reporter.Handle(Plan(("tests/case.e2e.ts", 1)));
+        void End(StepStatus status) =>
+            reporter.Handle(
+                Step(
+                    "m1",
+                    new StepProgress
+                    {
+                        Phase = StepProgressPhase.End,
+                        Kind = StepKind.Agent,
+                        Api = "agent.act",
+                        Label = "fill the form",
+                        Status = status,
+                        DurationMs = 4_200,
+                        ModelCalls = 3,
+                    }
+                )
+            );
+        reporter.Handle(TestStarted("m1", "step 1", "chromium", "tests/case.e2e.ts", serialId: "wizard"));
+        End(StepStatus.Failed);
+        reporter.Handle(TestStarted("m1", "step 1", "chromium", "tests/case.e2e.ts", serialId: "wizard"));
+        End(StepStatus.Passed);
+        reporter.Handle(
+            SerialGroup(
+                "g1",
+                [
+                    new GroupAttempt([SerialMember("m1", AttemptStatus.Failed, 200)], MemberError),
+                    new GroupAttempt([SerialMember("m1", durationMs: 100)]),
+                ]
+            )
+        );
+        reporter.Handle(
+            Finished(Result(ResultStatus.Flaky, id: "m1", title: ["wizard", "step 1"], serialGroupId: "g1"))
+        );
+        Assert.Equal(
+            [
+                " ✓ |chromium| tests/case.e2e.ts (1 test | 1 flaky) 300ms",
+                "   ✓ wizard > step 1 (flaky) 300ms",
+                "     × agent.act \"fill the form\" 4.20s · 3 model calls failed",
+                "     ✓ agent.act \"fill the form\" 4.20s · 3 model calls",
+            ],
+            output.Lines
+        );
+    }
+
+    [Fact]
+    public void Shows_one_serial_member_at_a_time_in_the_live_window_and_follows_each_members_steps()
+    {
+        var output = new LiveCapture();
+        var reporter = PlainReporter(output, live: true);
+        reporter.Handle(RunStarted());
+        reporter.Handle(Plan(("tests/case.e2e.ts", 2)));
+        reporter.Handle(TestStarted("m1", "step 1", "chromium", "tests/case.e2e.ts", serialId: "wizard"));
+        reporter.Handle(LocatorStart("m1", "app.open", "/wizard"));
+        Assert.Contains("step 1", StripAnsi(output.Chunks[^1]), StringComparison.Ordinal);
+        reporter.Handle(TestStarted("m2", "step 2", "chromium", "tests/case.e2e.ts", serialId: "wizard"));
+        reporter.Handle(LocatorStart("m2", "locator.fill", "Plan"));
+        var window = StripAnsi(output.Chunks[^1]);
+        Assert.Contains("step 2", window, StringComparison.Ordinal);
+        Assert.Contains("locator.fill \"Plan\"", window, StringComparison.Ordinal);
+        Assert.DoesNotContain("step 1", window, StringComparison.Ordinal);
+        Assert.DoesNotContain("app.open", window, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("repeat", "default", 1)]
+    [InlineData("agent", "second", 0)]
+    public void Keeps_a_serial_member_in_the_live_window_while_another_of_its_group_starts(
+        string what,
+        string agent,
+        int repeat
+    )
+    {
+        Assert.NotEmpty(what);
+        var output = new LiveCapture();
+        var reporter = PlainReporter(output, live: true);
+        reporter.Handle(RunStarted());
+        reporter.Handle(Plan(("tests/case.e2e.ts", 2)));
+        reporter.Handle(TestStarted("m1", "step 1", "chromium", "tests/case.e2e.ts", serialId: "wizard"));
+        reporter.Handle(
+            new TestStartedEvent("m1", agent, repeat, "step 1 again", "tests/case.e2e.ts", "wizard", "chromium")
+        );
+        var window = StripAnsi(output.Chunks[^1]);
+        Assert.Contains("step 1 again", window, StringComparison.Ordinal);
+        Assert.Contains(
+            "step 1",
+            window.Replace("step 1 again", string.Empty, StringComparison.Ordinal),
+            StringComparison.Ordinal
+        );
     }
 }
