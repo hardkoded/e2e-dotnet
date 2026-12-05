@@ -288,7 +288,7 @@ internal static class Server
             Name = spec.Name,
             Description = spec.Description,
             InputSchema = spec.InputSchema,
-            Annotations = new ToolAnnotations { ReadOnlyHint = spec.ReadOnly, OpenWorldHint = false },
+            Annotations = new ToolAnnotations { ReadOnlyHint = spec.ReadOnly, OpenWorldHint = spec.OpenWorld },
         };
     }
 
