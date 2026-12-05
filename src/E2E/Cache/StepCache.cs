@@ -242,6 +242,19 @@ public sealed class RecordedAction
     /// </summary>
     public TracePosition? Position { get; set; }
 
+    /// <summary>
+    /// Upstream's <c>twinsWithoutTestId</c> of the target descriptor: set only on a target recorded by its test id when its other fields matched
+    /// other controls too. Replay falls back to those fields once the test id is gone; this tells it a lone match there is as likely a twin, so it
+    /// diverges instead. A target recorded before this field existed lacks it and is matched as it was.
+    /// </summary>
+    public bool? TwinsWithoutTestId { get; set; }
+
+    /// <summary>
+    /// Upstream's <c>countedOnEarlierLook</c> of the target descriptor: set when <see cref="Position"/> or <see cref="TwinsWithoutTestId"/> was
+    /// counted on the look an earlier action of the same step had already run from, so replay does not stop on a lone match for that count.
+    /// </summary>
+    public bool? CountedOnEarlierLook { get; set; }
+
     /// <summary>Whether <see cref="Position"/>, and the position of every other target the action holds, is well formed: absent, or two integers with the index below the count. Upstream's <c>readPosition</c>.</summary>
     internal bool HasValidPosition() =>
         (Position?.IsValid() ?? true)
@@ -573,6 +586,19 @@ public sealed class RecordedTarget
     /// <summary>Upstream's <c>position</c>: where the target stood among the controls its own description matched. See <see cref="RecordedAction.Position"/>.</summary>
     public TracePosition? Position { get; set; }
 
+    /// <summary>
+    /// Upstream's <c>twinsWithoutTestId</c> of the target descriptor: set only on a target recorded by its test id when its other fields matched
+    /// other controls too. Replay falls back to those fields once the test id is gone; this tells it a lone match there is as likely a twin, so it
+    /// diverges instead. A target recorded before this field existed lacks it and is matched as it was.
+    /// </summary>
+    public bool? TwinsWithoutTestId { get; set; }
+
+    /// <summary>
+    /// Upstream's <c>countedOnEarlierLook</c> of the target descriptor: set when <see cref="Position"/> or <see cref="TwinsWithoutTestId"/> was
+    /// counted on the look an earlier action of the same step had already run from, so replay does not stop on a lone match for that count.
+    /// </summary>
+    public bool? CountedOnEarlierLook { get; set; }
+
     /// <summary>An anchor's <c>checked</c>, <c>expanded</c>, <c>pressed</c>, and <c>selected</c> states that are on. Null for none.</summary>
     public List<string>? States { get; set; }
 
@@ -586,7 +612,20 @@ public sealed class RecordedTarget
         && TextFields.All(field => field is not { Length: > Trace.MaxTraceDescriptorChars })
         && Selector is not { Length: > Trace.MaxTraceDescriptorChars }
         && (Position?.IsValid() ?? true)
+        && HasValidFlags()
         && HasValidStates();
+
+    /// <summary>
+    /// Whether the placement flags are well formed. Upstream's <c>readDescriptor</c>: <see cref="TwinsWithoutTestId"/> is <c>true</c> and rides on a
+    /// target with a test id; <see cref="CountedOnEarlierLook"/> is <c>true</c> and qualifies a count (<see cref="Position"/> or
+    /// <see cref="TwinsWithoutTestId"/>).
+    /// </summary>
+    internal bool HasValidFlags() =>
+        (TwinsWithoutTestId is null || (TwinsWithoutTestId == true && TestId is not null))
+        && (
+            CountedOnEarlierLook is null
+            || (CountedOnEarlierLook == true && (Position is not null || TwinsWithoutTestId is not null))
+        );
 
     private IEnumerable<string?> TextFields => [Role, Name, TestId, Within, Text, Placeholder, InputPurpose, Value];
 

@@ -296,7 +296,8 @@ internal sealed class RealmManager(
         string label,
         Func<Task> run,
         CancellationToken timedOut,
-        Action? onTimeout = null
+        Action? onTimeout = null,
+        Func<bool>? timeoutElapsed = null
     ) =>
         RunHookAsync(
             label,
@@ -310,10 +311,49 @@ internal sealed class RealmManager(
                     throw expired();
                 }
 
+                // The attempt's budget and the hook's timer are two timers on one timeout. A call the budget cut at its deadline can fail a moment before the
+                // timer fires; that cancellation is the timeout's, so wait (bounded) for the timer rather than report "operation cancelled".
+                if (
+                    timeoutElapsed?.Invoke() == true
+                    && !timedOut.IsCancellationRequested
+                    && await CancelledAsync(work).ConfigureAwait(false)
+                )
+                {
+                    await Task.WhenAny(cancelled.Task, Task.Delay(TimerGrace)).ConfigureAwait(false);
+                    // Still the timeout's only when the caller did not cancel in the meantime; a caller's cancel stays a cancellation, whatever
+                    // error the cut call ended with.
+                    if (timeoutElapsed?.Invoke() != true)
+                    {
+                        throw new OperationCanceledException();
+                    }
+
+                    if (timedOut.IsCancellationRequested)
+                    {
+                        throw expired();
+                    }
+                }
+
                 await work.ConfigureAwait(false);
             },
             onTimeout
         );
+
+    // How long a hook whose call a timeout cut waits for the timeout's own timer to fire.
+    private static readonly TimeSpan TimerGrace = TimeSpan.FromSeconds(1);
+
+    // Whether a finished task ended as cancelled: a cancellation, or the cancelled error a step records for a call the timeout cut.
+    private static async Task<bool> CancelledAsync(Task work)
+    {
+        try
+        {
+            await work.ConfigureAwait(false);
+            return false;
+        }
+        catch (Exception ex)
+        {
+            return ex is OperationCanceledException or TestException { Code: ErrorSerializer.Cancelled };
+        }
+    }
 
     private static async Task RunHookAsync(
         string label,
