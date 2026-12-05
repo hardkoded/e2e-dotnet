@@ -752,6 +752,8 @@ internal static class Replay
             Selector = action.Selector,
             InputPurpose = action.InputPurpose,
             Position = action.Position,
+            TwinsWithoutTestId = action.TwinsWithoutTestId,
+            CountedOnEarlierLook = action.CountedOnEarlierLook,
         };
 
     /// <summary>
@@ -782,7 +784,7 @@ internal static class Replay
             if (result is RelocationResult.Failed failed)
             {
                 last = Failure(failed, observation);
-                if (!Retryable(last.Failure, descriptor))
+                if (!Retryable(failed, descriptor))
                 {
                     return last;
                 }
@@ -815,11 +817,13 @@ internal static class Replay
     /// <summary>
     /// Upstream's <c>retryable</c>: whether a failed relocation is worth another look. A missing target is: the screen may still be settling.
     /// So is ambiguity for a descriptor that recorded its position among twins: a form still rendering shows fewer of them than the recording
-    /// counted, and the count catches up. Ambiguity for a descriptor without a position never is: two matching nodes will not become one by
-    /// waiting, and acting on either would be a guess.
+    /// counted, and the count catches up. So is a named match refused as a twin of the recorded node (<see cref="RelocationResult.Failed.TwinLeft"/>):
+    /// the recorded test id may come back, or the count catch up, as for two of three. A count that catches up picks by order, so a twin that
+    /// rendered ahead of the recorded node takes its place; that is the price of not failing a form that renders in steps. Other ambiguity never
+    /// is: two matching nodes will not become one by waiting, and acting on either would be a guess.
     /// </summary>
-    private static bool Retryable(ReplayHandOffReason failure, RecordedTarget descriptor) =>
-        failure == ReplayHandOffReason.TargetNotFound || descriptor.Position is not null;
+    private static bool Retryable(RelocationResult.Failed result, RecordedTarget descriptor) =>
+        result.Failure == RelocationFailure.TargetNotFound || result.TwinLeft || descriptor.Position is not null;
 
     // A relocation that keeps the look-alikes it found with the screen they are on, for a replay that needs boxes.
     private readonly record struct Relocated(
@@ -938,7 +942,7 @@ internal static class Replay
             if ((from as RelocationResult.Failed ?? to as RelocationResult.Failed) is { } failed)
             {
                 last = Failure(failed, observation).Failure;
-                if (!Retryable(last, from is RelocationResult.Failed ? source : destination))
+                if (!Retryable(failed, from is RelocationResult.Failed ? source : destination))
                 {
                     return (null, null, last);
                 }

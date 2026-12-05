@@ -59,10 +59,15 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
         string? value = null,
         string? key = null,
         string? within = null,
-        TracePosition? position = null
+        TracePosition? position = null,
+        bool twinsWithoutTestId = false,
+        bool countedOnEarlierLook = false
     )
     {
-        var action = ActionOf(kind, DescribeTarget(node, redactor(), within, position));
+        var action = ActionOf(
+            kind,
+            DescribeTarget(node, redactor(), within, position, twinsWithoutTestId, countedOnEarlierLook)
+        );
         action.Value = value;
         action.Key = key;
         return Record(action);
@@ -109,7 +114,16 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
 
     /// <summary>Upstream's <c>describePlaced</c> for a point: the listed node that held it, described whether or not a replay could re-find it, for the summary alone.</summary>
     private RecordedTarget? DescribePlaced(PlacedPoint placed) =>
-        placed.Under is null ? null : DescribeTarget(placed.Under, redactor(), placed.Within, placed.Position);
+        placed.Under is null
+            ? null
+            : DescribeTarget(
+                placed.Under,
+                redactor(),
+                placed.Within,
+                placed.Position,
+                placed.TwinsWithoutTestId,
+                placed.CountedOnEarlierLook
+            );
 
     /// <summary>
     /// Upstream's <c>withinOf</c>: a bare point's place inside the box of the listed node that contained it. The point replays as given on a
@@ -124,7 +138,14 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
             return null;
         }
 
-        var target = DescribeTarget(under, redactor(), placed.Within, placed.Position);
+        var target = DescribeTarget(
+            under,
+            redactor(),
+            placed.Within,
+            placed.Position,
+            placed.TwinsWithoutTestId,
+            placed.CountedOnEarlierLook
+        );
         if (target.Name is null && target.TestId is null)
         {
             return null;
@@ -159,6 +180,8 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
             Selector = target.Selector,
             InputPurpose = target.InputPurpose,
             Position = target.Position,
+            TwinsWithoutTestId = target.TwinsWithoutTestId,
+            CountedOnEarlierLook = target.CountedOnEarlierLook,
         };
 
     /// <summary>Records one committed grammar action as given, replayed ones included. Returns it.</summary>
@@ -264,6 +287,8 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
             Selector = action.Selector,
             InputPurpose = action.InputPurpose,
             Position = action.Position,
+            TwinsWithoutTestId = action.TwinsWithoutTestId,
+            CountedOnEarlierLook = action.CountedOnEarlierLook,
         };
 
     /// <summary>Upstream's <c>require</c>: poisons the trace when <paramref name="descriptor"/> is missing or is one no replay could re-find a node by.</summary>
@@ -483,7 +508,9 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
         SemanticNode node,
         Redactor redactor,
         string? within = null,
-        TracePosition? position = null
+        TracePosition? position = null,
+        bool twinsWithoutTestId = false,
+        bool countedOnEarlierLook = false
     )
     {
         ArgumentNullException.ThrowIfNull(node);
@@ -492,8 +519,8 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
         // The label of a node with no name is its text (upstream records that text as the name's absence and a text), so a text is a second
         // field only beside a name of its own, and only when it says something else. "Says something else" is compared before the bound, so two
         // texts that agree in their first characters are still two fields.
-        var label = RedactLabel(node, redactor);
-        var text = node.Name is null ? null : NonEmpty(RedactField(node.Text, ObservationLimits.Text, redactor));
+        var label = RedactField(node.Name, ObservationLimits.Name, redactor);
+        var text = NonEmpty(RedactField(node.Text, ObservationLimits.Text, redactor));
         return new RecordedTarget
         {
             Role = node.Role is null
@@ -511,6 +538,8 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
             InputPurpose = node.InputPurpose is null or "none" or "" ? null : node.InputPurpose,
             Within = within is null ? null : TextRules.Bound(redactor.Redact(within), AgentActions.MaxWithinChars),
             Position = position,
+            TwinsWithoutTestId = twinsWithoutTestId ? true : null,
+            CountedOnEarlierLook = countedOnEarlierLook ? true : null,
         };
     }
 

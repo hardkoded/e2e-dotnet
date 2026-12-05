@@ -256,7 +256,14 @@ internal sealed partial class ActionDispatcher
         }
 
         var placement = PlacementOf(under);
-        return new PlacedPoint(point, under, placement.Within, placement.Position);
+        return new PlacedPoint(
+            point,
+            under,
+            placement.Within,
+            placement.Position,
+            placement.TwinsWithoutTestId,
+            placement.CountedOnEarlierLook
+        );
     }
 
     private static string Num(double value) => value.ToString("R", CultureInfo.InvariantCulture);

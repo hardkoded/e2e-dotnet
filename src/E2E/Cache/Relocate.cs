@@ -30,8 +30,12 @@ internal abstract record RelocationResult
     /// <summary>
     /// No node matched (<see cref="RelocationFailure.TargetNotFound"/>), or several share the matched identity
     /// (<see cref="RelocationFailure.TargetAmbiguous"/>, with their ids): a caller with other evidence (a recorded point) may still tell them apart.
+    /// <paramref name="TwinLeft"/> (upstream's <c>twinLeft</c>) marks named matches refused as twins of the recorded node: one match where the
+    /// recording saw twins of it, or one or more once the test id an earlier look found the node by is gone. Each is as likely a twin, so no other
+    /// evidence settles it and no candidate may be picked. A replay that looks again keeps the mark on later looks of that relocation.
     /// </summary>
-    public sealed record Failed(string Failure, IReadOnlyList<string>? Candidates = null) : RelocationResult;
+    public sealed record Failed(string Failure, IReadOnlyList<string>? Candidates = null, bool TwinLeft = false)
+        : RelocationResult;
 }
 
 /// <summary>The fields of a descriptor a tier compares. Upstream's <c>DescriptorField</c>, which names them by key.</summary>
@@ -291,7 +295,7 @@ internal static class Relocate
         return observation.Nodes.GetValueOrDefault(id);
     }
 
-    /// <summary>Projects every node of an observation the way the recorder described its targets, once per observation and redactor. Hidden nodes are not candidates.</summary>
+    /// <summary>Projects every node of an observation the way the recorder described its targets, once per observation and redactor. Hidden nodes are candidates too, as upstream's <c>describeNodes</c> keeps them.</summary>
     private static Projection Project(PreparedObservation observation, Redactor redactor)
     {
         if (Projections.TryGetValue(observation, out var cached) && ReferenceEquals(cached.Redactor, redactor))
@@ -302,11 +306,6 @@ internal static class Relocate
         var described = new List<DescribedNode>();
         foreach (var node in LocatorResolver.Walk(observation.Tree))
         {
-            if (node.States?.Hidden == true)
-            {
-                continue;
-            }
-
             var descriptor = TraceRecorder.DescribeTarget(node, redactor);
             if (NamesAnything(descriptor))
             {
@@ -341,16 +340,45 @@ internal static class Relocate
         }
 
         var position = descriptor.Position;
-        // A lone match is the node for a tier with an identity. One that matches by place has only the count: one twin where the recording
-        // counted two is as likely the other one.
-        if (matches.Count == 1 && (!MatchesByPlace(tier) || position?.Of == 1))
+        // A lone match is the node only where the recording saw no twin on the tier that matched: one twin where it counted two is as likely
+        // the other one. A tier that matches by place has only its count. The strict tier has twins when the recording counted a position on it
+        // (one counted by place belongs to the shape tier, DescribePosition), and the semantic tier when the fields beside the test id matched
+        // other controls; a count taken on the strict tier says nothing about the semantic one. A count taken on a look an earlier action of the
+        // step changed proves nothing. The strict tier of a nameless target with a test id ignores its text, so its count may cover controls the
+        // text tells apart: a lone match showing the recorded text is the node, unless the recording saw that text twice.
+        var toldByText =
+            matches.Count == 1
+            && descriptor.Name is null
+            && descriptor.TestId is not null
+            && descriptor.Text is not null
+            && descriptor.TwinsWithoutTestId != true
+            && Project(observation, redactor).Described.FirstOrDefault(candidate => candidate.Node.Ref.Id == matches[0])
+                is { } told
+            && string.Equals(told.Descriptor.Text, descriptor.Text, StringComparison.Ordinal);
+        var countedNamed =
+            tier.Kind == DescriptorTierKind.Strict
+            && position is { Of: > 1 }
+            && !toldByText
+            && !DescriptorTiers(descriptor).Any(MatchesByPlace);
+        var twinned =
+            descriptor.CountedOnEarlierLook != true
+            && (countedNamed || (tier.Kind == DescriptorTierKind.Semantic && descriptor.TwinsWithoutTestId == true));
+        var alone = MatchesByPlace(tier) ? position?.Of == 1 : !twinned;
+        if (matches.Count == 1 && alone)
         {
             return new RelocationResult.Found(matches[0]);
         }
 
-        return position is { } place && place.Of == matches.Count && place.Index >= 0 && place.Index < matches.Count
-            ? new RelocationResult.Found(matches[place.Index])
-            : new RelocationResult.Failed(RelocationFailure.TargetAmbiguous, matches);
+        if (position is { } place && place.Of == matches.Count && place.Index >= 0 && place.Index < matches.Count)
+        {
+            return new RelocationResult.Found(matches[place.Index]);
+        }
+
+        return new RelocationResult.Failed(
+            RelocationFailure.TargetAmbiguous,
+            matches,
+            matches.Count == 1 && twinned
+        );
     }
 
     /// <summary>
@@ -426,6 +454,30 @@ internal static class Relocate
                 )
                 .Select(candidate => candidate.Node.Ref.Id),
         ];
+    }
+
+    /// <summary>
+    /// Whether a node its test id tells apart has twins once the test id is set aside: other controls in its container that its semantic tier
+    /// (<see cref="DescriptorTiers"/>) also matches on the screen it was acted on. Replay falls back to that tier when the test id is gone, and a
+    /// lone match there is then as likely one of them. False for a node with no semantic tier. Upstream takes a map of redacted nodes; the port takes
+    /// the prepared observation and the redactor its nodes are read through.
+    /// </summary>
+    public static bool HasTwinsWithoutTestId(
+        SemanticNode node,
+        string? within,
+        PreparedObservation observation,
+        Redactor redactor
+    )
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        var described = TraceRecorder.DescribeTarget(node, redactor);
+        if (!NamesAnything(described))
+        {
+            return false;
+        }
+
+        var semantic = DescriptorTiers(described).FirstOrDefault(tier => tier.Kind == DescriptorTierKind.Semantic);
+        return semantic is not null && TierMatches(semantic, CandidatesWithin(within, observation, redactor)).Count > 1;
     }
 
     /// <summary>

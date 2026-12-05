@@ -18,14 +18,23 @@ internal sealed record PlacedPoint(
     Point Point,
     SemanticNode? Under = null,
     string? Within = null,
-    TracePosition? Position = null
+    TracePosition? Position = null,
+    bool TwinsWithoutTestId = false,
+    bool CountedOnEarlierLook = false
 );
 
 /// <summary>
 /// Upstream's <c>Placement</c>: where a node sat when it was acted on, for the trace. The container it sat in, and its place among the
-/// controls its own description matched.
+/// controls its own description matched. <paramref name="TwinsWithoutTestId"/>: other controls matched the node's fields apart from its test id
+/// (<see cref="RecordedTarget.TwinsWithoutTestId"/>). <paramref name="CountedOnEarlierLook"/>: the count was taken on a look an earlier action of the
+/// step ran from (<see cref="RecordedTarget.CountedOnEarlierLook"/>).
 /// </summary>
-internal readonly record struct Placement(string? Within, TracePosition? Position);
+internal readonly record struct Placement(
+    string? Within,
+    TracePosition? Position,
+    bool TwinsWithoutTestId = false,
+    bool CountedOnEarlierLook = false
+);
 
 /// <summary>
 /// Upstream's <c>agent/actions.ts</c>, the part that names the container a node sits in: the key a trace records with an action

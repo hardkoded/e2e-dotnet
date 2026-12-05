@@ -51,6 +51,9 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     // (upstream describes the committed action, not what the trace holds).
     private RecordedAction? _committed;
 
+    // Upstream's actedFrom: the look the last action of the step ran from. A count a later action takes on it may be stale (CountedOnEarlierLook).
+    private PreparedObservation? _actedFrom;
+
     // Upstream's MAX_TYPED_RUN: how many typed values in a row are judged joined: room for a code typed one character per box, and few
     // enough that judging every join after each value stays cheap.
     private const int MaxTypedRun = 12;
@@ -1025,7 +1028,14 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     private RecordedTarget DescribePlaced(SemanticNode node) => DescribePlaced(node, PlacementOf(node));
 
     private RecordedTarget DescribePlaced(SemanticNode node, Placement placement) =>
-        TraceRecorder.DescribeTarget(node, _scope.Redactor, placement.Within, placement.Position);
+        TraceRecorder.DescribeTarget(
+            node,
+            _scope.Redactor,
+            placement.Within,
+            placement.Position,
+            placement.TwinsWithoutTestId,
+            placement.CountedOnEarlierLook
+        );
 
     // Upstream's placementOf: where a node sat when it was acted on, for the trace. The container it sits in is what tells this row's "Delete"
     // from the next row's when the flow replays; when the description still matches several controls, its position among them lets a replay
@@ -1043,7 +1053,11 @@ internal sealed partial class ActionDispatcher : IExecutorActions
             AgentActions.ParentsOf(seen.Observation.Tree),
             _scope.Redactor
         );
-        return new Placement(within, Relocate.DescribePosition(seen.Node, within, seen.Observation, _scope.Redactor));
+        var position = Relocate.DescribePosition(seen.Node, within, seen.Observation, _scope.Redactor);
+        var twinned = Relocate.HasTwinsWithoutTestId(seen.Node, within, seen.Observation, _scope.Redactor);
+        // A count taken on a look an earlier action of the step ran from is marked: that action may have changed the twins.
+        var earlier = (position is not null || twinned) && ReferenceEquals(seen.Observation, _actedFrom);
+        return new Placement(within, position, twinned, earlier);
     }
 
     // Upstream's commitTargeted: the action is the step's own once it ran, so it is recorded and arms the next look.
@@ -1051,7 +1065,16 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     {
         var placement = PlacementOf(node);
         return ArmAndNotifyAsync(
-            _accounting.Recorder.Record(kind, node, value, key, placement.Within, placement.Position)
+            _accounting.Recorder.Record(
+                kind,
+                node,
+                value,
+                key,
+                placement.Within,
+                placement.Position,
+                placement.TwinsWithoutTestId,
+                placement.CountedOnEarlierLook
+            )
         );
     }
 
@@ -1132,6 +1155,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
         }
 
         _committed = recorded;
+        _actedFrom = _feed.Latest;
         _feed.ArmAfter(recorded);
         return NotifyAsync(recorded, ActionSource.Model);
     }
