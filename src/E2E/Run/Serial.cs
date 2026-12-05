@@ -138,6 +138,13 @@ internal interface ISerialHost
         List<Exception> secondaryErrors
     );
 
+    /// <summary>
+    /// The attempt a serial group's suite hooks run on, built over the group's session (.NET-only: upstream passes <c>shared.session</c>, a
+    /// <c>TargetSession</c>, to <c>RealmManager</c>; the port's suite hooks read an <see cref="ISuiteAttemptSession"/>, which the host builds from its
+    /// session). Null runs the hooks as they run for a test, on the host's own attempt.
+    /// </summary>
+    ISuiteAttemptSession? SuiteAttemptFor(LaunchedSession session);
+
     Task<ReportAttempt> RunAttemptAsync(
         TestTargetPair pair,
         RegisteredTest registered,
@@ -459,6 +466,7 @@ internal static class Serial
         }
 
         var shared = new SharedSerialSession(launched, attemptId, artifactSegments, [], []);
+        var hookSession = host.SuiteAttemptFor(launched);
         var secondaryErrors = new List<Exception>();
         var closed = false;
         try
@@ -505,7 +513,7 @@ internal static class Serial
                 // Suite scopes enter per member, exactly as for ordinary tests: a beforeAll failure skips this member and, since later members
                 // build on its screen, every member after it.
                 if (
-                    await host.Realms.EnterScopesAsync(realm, registered, host.InterruptSignal).ConfigureAwait(false) is
+                    await host.Realms.EnterScopesAsync(realm, registered, host.InterruptSignal, hookSession).ConfigureAwait(false) is
                     { } enterFailure
                 )
                 {
@@ -559,7 +567,11 @@ internal static class Serial
                 // Nested scopes close when their last member is done, as for ordinary tests. A failed afterAll discards the suite instance, and
                 // the group attempt is that instance: remaining members skip, as after a failed beforeAll, and the attempt fails without a retry.
                 var teardownFailure = await host
-                    .Realms.LeaveFinishedAsync(realm, members.Skip(memberIndex + 1).Select(each => each.Test.TitlePath))
+                    .Realms.LeaveFinishedAsync(
+                        realm,
+                        members.Skip(memberIndex + 1).Select(each => each.Test.TitlePath),
+                        hookSession
+                    )
                     .ConfigureAwait(false);
                 if (teardownFailure is not null && skipRemaining is null)
                 {
@@ -569,7 +581,7 @@ internal static class Serial
             }
 
             // Suite hooks run on the group's session while it is open: an engine runs one attempt at a time.
-            await host.Realms.LeaveAsync(realm).ConfigureAwait(false);
+            await host.Realms.LeaveAsync(realm, hookSession).ConfigureAwait(false);
 
             // The group's verdict is reached before its session closes: the close reads it to decide what the shared recording is worth.
             var failedMember = record.Members.Find(member =>
@@ -607,7 +619,7 @@ internal static class Serial
                 record.Status = AttemptStatus.Failed;
                 try
                 {
-                    await host.Realms.LeaveAsync(realm).ConfigureAwait(false);
+                    await host.Realms.LeaveAsync(realm, hookSession).ConfigureAwait(false);
                 }
 #pragma warning disable CA1031 // The failure that got us here is the one thrown; the rest of the cleanup goes on.
                 catch (Exception leaveFailure)

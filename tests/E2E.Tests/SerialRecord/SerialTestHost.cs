@@ -59,6 +59,8 @@ internal sealed class SerialTestHost(
         Task<ReportAttempt>
     > OnRunAttempt { get; init; }
 
+    public ISuiteAttemptSession? SuiteAttemptFor(LaunchedSession session) => null;
+
     public required Action<ReportResult> OnEmit { get; init; }
 
     public required Action<ReportSerialGroup> OnEmitSerialGroup { get; init; }
