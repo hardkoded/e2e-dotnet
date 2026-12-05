@@ -145,10 +145,14 @@ public sealed class HeldInputSharedAcrossWindowsTests
     {
         var one = new ControlledPage("1");
         await one.Keyboard.DownAsync("Shift");
-        var pending = Enumerable
-            .Range(0, releases)
-            .Select(n => ControlledPage.Settled(Closing($"doomed{n}", one).Keyboard.UpAsync("Shift")))
-            .ToArray();
+        var doomed = Enumerable.Range(0, releases).Select(n => Pending($"doomed{n}", one)).ToArray();
+        // Every release is in flight before any of them is rejected.
+        var pending = doomed.Select(page => ControlledPage.Settled(page.Keyboard.UpAsync("Shift"))).ToArray();
+        foreach (var page in doomed)
+        {
+            page.Transport.RejectAll();
+        }
+
         Assert.Equal(Enumerable.Repeat("rejected", releases), await Task.WhenAll(pending));
         Assert.False(one.Keyboard.Holds("Shift"));
     }

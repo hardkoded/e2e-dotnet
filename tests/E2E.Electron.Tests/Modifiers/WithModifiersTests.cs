@@ -106,9 +106,7 @@ public sealed class WithModifiersTests
         );
         // The caller stops waiting while the modifier is unanswered; its answer arrives afterwards.
         await cancel.CancelAsync();
-        page.Transport.AnswerNext();
-        await Task.Delay(5);
-        page.Transport.AnswerNext();
+        using var answering = page.Transport.Answering();
         var error = Assert.IsType<EngineException>(await pressed);
         Assert.Equal(EngineErrorCodes.Cancelled, error.Code);
         Assert.Equal(["rawKeyDown Meta", "keyUp Meta"], events());
