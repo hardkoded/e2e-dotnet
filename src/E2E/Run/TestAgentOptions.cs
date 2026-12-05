@@ -28,7 +28,7 @@ internal static class TestAgentOptions
     }
 
     // Outermost first: each enclosing class with its base classes, then the test class, then the method.
-    private static IEnumerable<MemberInfo> Layers(Type type, MethodBase? method)
+    internal static IEnumerable<MemberInfo> Layers(Type type, MethodBase? method)
     {
         var enclosing = new List<Type>();
         for (var current = type; current is not null; current = current.DeclaringType)

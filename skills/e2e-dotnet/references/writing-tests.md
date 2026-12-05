@@ -12,6 +12,7 @@
 - Sign-in
 - Start near the screen under test
 - The browser fixture
+- Scope a test to targets
 - Habits
 
 ## Pick your framework
@@ -504,6 +505,27 @@ a browser has.
 More: docs/reference/test-behavior.mdx, "The browser fixture details".
 
 Full reference: docs/api/E2E/Browser.md, docs/reference/web.mdx.
+
+## Scope a test to targets
+
+Name the config's targets a test runs on with `[Targets("chromium")]`, and the
+platforms with `[Platforms("ios")]` (upstream's `targets` and `platforms` test
+options), on a test method or a class. Other targets skip the test with the
+cause `target-unavailable` (`platform-unavailable` for a platform). The closest
+attribute wins: the method, then the class, then an enclosing or base class.
+Use `[Targets]` when platforms cannot tell two targets apart, such as two
+browsers or two builds of one app, instead of reading the viewport in a setup.
+With both, the test runs on the targets that match both. It does not change
+the fixture types.
+
+```csharp
+[Targets("chromium")]
+public async Task TwoUsers() { /* ... */ }
+```
+
+`COLLECTION_ERROR`: an empty list, a repeated name, a name the config does not
+declare, or either attribute on a test or a class inside a `[Serial]` class (set
+it on the serial class, or one around it).
 
 ## Habits
 
