@@ -317,7 +317,8 @@ internal sealed class SuiteAttempt(SuiteAttemptContext context, ISuiteAttemptSes
             return;
         }
 
-        if ((await _opened.ConfigureAwait(false)).Attempt is { } attempt)
+        // An attempt passed in as shared stays open: its owner (a serial group) closes it (upstream's close skips it when shared is set).
+        if ((await _opened.ConfigureAwait(false)).Attempt is { } attempt && !ReferenceEquals(attempt, shared))
         {
             await attempt.CloseAsync().ConfigureAwait(false);
         }
