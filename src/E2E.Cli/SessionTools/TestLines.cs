@@ -35,6 +35,18 @@ internal sealed class TestLineOptions
     /// <summary>The attempt's secret ledger, for what a node says before it goes into a line.</summary>
     public required Func<string, string> Redact { get; init; }
 
+    /// <summary>
+    /// A point in the latest screenshot's pixels, as the point tools take it, in the viewport pixels a hit test takes; null before
+    /// the session's first screenshot, when a point tool does nothing. Upstream's <c>pointOf</c>.
+    /// </summary>
+    public Func<double, double, Point?>? PointOf { get; init; }
+
+    /// <summary>What the newest observation lists at a viewport point, through the step's own hit test. Upstream's <c>context.actions.hitTest</c>.</summary>
+    public Func<Point, CancellationToken, Task<PointHit>>? HitTest { get; init; }
+
+    /// <summary>The bare-point verbs the session's engine takes (upstream's <c>target.verbs</c> <c>tapAt</c>, <c>hoverAt</c>, <c>dragAt</c>, and <c>swipeAt</c>).</summary>
+    public IReadOnlySet<ExecutorVerb>? BarePointVerbs { get; init; }
+
     /// <summary>The app's base URL, which a navigation line is made relative to.</summary>
     public Uri? AppBase { get; init; }
 
@@ -55,7 +67,9 @@ internal sealed class TestLineOptions
 /// before the action runs, since the action may remove it. It is tried in the order the skill recommends (role and name,
 /// label, placeholder, text, test id) against the live screen, as <c>locate</c> tries one: a locator that matches the target
 /// and nothing else is printed, one that matches its twins too is narrowed (to the nodes that render, under a container, or
-/// by position, in that order), and otherwise the result says why there is no line. The session keeps the lines in order, and
+/// by position, in that order), and otherwise the result says why there is no line. The point tools print the line of the
+/// listed control they act on by id, or <c>Screen.TapAtAsync</c> for a bare tap, and say why there is none otherwise. The
+/// session keeps the lines in order, and
 /// <c>test_lines</c> returns them as a draft test body or lines that continue a resumed test. Upstream's <c>session-tools/test-lines.ts</c>.
 /// </summary>
 internal sealed class SessionTestLines(TestLineOptions options)
@@ -158,6 +172,13 @@ internal sealed class SessionTestLines(TestLineOptions options)
             "switch_tab",
             "close_tab",
             "dismiss_keyboard",
+            "tap_at",
+            "hover_at",
+            "drag_at",
+            "swipe_at",
+            "type_at",
+            "press_at",
+            "select_at",
         ],
         StringComparer.Ordinal
     );
@@ -334,11 +355,16 @@ internal sealed class SessionTestLines(TestLineOptions options)
         return "await App.OpenAsync(" + SessionCatalog.Quote(url) + ");";
     }
 
-    /// <summary>Records a performed action's line and puts it after the result's lead.</summary>
-    private string Annotate(string tool, string text, LinePlan plan)
+    /// <summary>Records a performed action's line and puts it after the result's lead; a call that did not act (a point tool before any screenshot) prints and records nothing.</summary>
+    private string Annotate(string tool, string text, LinePlan? plan)
     {
+        if (plan is null)
+        {
+            return text;
+        }
+
         // A type whose node took the value through the keyboard has no line, whatever the plan found (upstream's annotate).
-        if (tool == "type" && ActTools.TypedThroughKeyboard(text))
+        if ((tool is "type" or "type_at") && ActTools.TypedThroughKeyboard(text))
         {
             plan = LinePlan.None(
                 "the node is not an input and took the value through the keyboard, which no locator line repeats"
@@ -351,8 +377,8 @@ internal sealed class SessionTestLines(TestLineOptions options)
         return cut < 0 ? text + "\n" + note : text[..cut] + "\n" + note + text[cut..];
     }
 
-    /// <summary>The line an action will print, worked out before it runs, while its target is still on screen.</summary>
-    private async Task<LinePlan> PlanAsync(string name, JsonElement args, CancellationToken token)
+    /// <summary>The line an action will print, worked out before it runs, while its target is still on screen; null for a call that does not act.</summary>
+    private async Task<LinePlan?> PlanAsync(string name, JsonElement args, CancellationToken token)
     {
         try
         {
@@ -366,7 +392,7 @@ internal sealed class SessionTestLines(TestLineOptions options)
         }
     }
 
-    private async Task<LinePlan> BuildAsync(string name, JsonElement args, CancellationToken token)
+    private async Task<LinePlan?> BuildAsync(string name, JsonElement args, CancellationToken token)
     {
         var target = Field(args, "target");
         if (NodeMethods.TryGetValue(name, out var method))
@@ -491,10 +517,237 @@ internal sealed class SessionTestLines(TestLineOptions options)
                 return LinePlan.None("show tab " + Side(args, "tab") + " with the engine fixture's tab call");
             case "close_tab":
                 return LinePlan.None("close tab " + Side(args, "tab") + " with the engine fixture's tab call");
+            case "tap_at":
+            case "hover_at":
+                return await PointVerbAsync(name, args, token).ConfigureAwait(false);
+            case "drag_at":
+                return await PointDragAsync(args, token).ConfigureAwait(false);
+            case "swipe_at":
+                return await PointSwipeAsync(args, token).ConfigureAwait(false);
+            case "type_at":
+            case "press_at":
+            case "select_at":
+                return await PointControlAsync(name, args, token).ConfigureAwait(false);
             default:
                 return LinePlan.None(name + " has no test line");
         }
     }
+
+    /// <summary>
+    /// A point tap or hover: <c>Screen.TapAtAsync</c> where the engine takes the bare point, as the step then does, else the line of
+    /// the listed control under the point, which the step acts on by id (upstream's <c>pointVerb</c>).
+    /// </summary>
+    private async Task<LinePlan?> PointVerbAsync(string name, JsonElement args, CancellationToken token)
+    {
+        var (hit, reason) = await HitAtAsync(args, "x", "y", token).ConfigureAwait(false);
+        if (reason is not null)
+        {
+            return LinePlan.None(reason);
+        }
+
+        if (hit is null)
+        {
+            return null;
+        }
+
+        var tap = name == "tap_at";
+        if (_options.BarePointVerbs?.Contains(tap ? ExecutorVerb.TapAt : ExecutorVerb.HoverAt) == true)
+        {
+            if (!tap)
+            {
+                return LinePlan.None(
+                    "a hover at a bare point has no screen call; hover a listed node by id for a line"
+                );
+            }
+
+            return LinePlan.Of(
+                "await Screen.TapAtAsync("
+                    + PointCode(hit.Point)
+                    + "); // a bare point holds only while the layout does; tap a listed node by id for a locator line"
+            );
+        }
+
+        if (hit.ControlId is null)
+        {
+            return LinePlan.None("no listed control is at the point");
+        }
+
+        return await OnTargetAsync(
+                hit.ControlId,
+                locator => locator + "." + (tap ? "TapAsync" : "HoverAsync") + "()",
+                token
+            )
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>A point drag: the line of the two listed controls the step drags between by id; a drag between bare points has no screen call (upstream's <c>pointDrag</c>).</summary>
+    private async Task<LinePlan?> PointDragAsync(JsonElement args, CancellationToken token)
+    {
+        var (from, fromReason) = await HitAtAsync(args, "x", "y", token).ConfigureAwait(false);
+        if (fromReason is not null)
+        {
+            return LinePlan.None(fromReason);
+        }
+
+        if (from is null)
+        {
+            return null;
+        }
+
+        var (to, toReason) = await HitAtAsync(args, "to_x", "to_y", token).ConfigureAwait(false);
+        if (toReason is not null)
+        {
+            return LinePlan.None(toReason);
+        }
+
+        if (to is null)
+        {
+            return null;
+        }
+
+        if (_options.BarePointVerbs?.Contains(ExecutorVerb.DragAt) == true)
+        {
+            return LinePlan.None(
+                "a drag between bare points has no screen call; drag a listed node onto another by id for a line"
+            );
+        }
+
+        if (from.ControlId is null || to.ControlId is null || from.ControlId == to.ControlId)
+        {
+            return LinePlan.None("the points are not on two different listed controls");
+        }
+
+        return await DragAsync(from.ControlId, to.ControlId, token).ConfigureAwait(false);
+    }
+
+    /// <summary>A point swipe: <c>Screen.SwipeAsync</c> between the two points, the call the step's engine runs it through (upstream's <c>pointSwipe</c>).</summary>
+    private async Task<LinePlan?> PointSwipeAsync(JsonElement args, CancellationToken token)
+    {
+        var (from, fromReason) = await HitAtAsync(args, "x", "y", token).ConfigureAwait(false);
+        if (fromReason is not null)
+        {
+            return LinePlan.None(fromReason);
+        }
+
+        if (from is null)
+        {
+            return null;
+        }
+
+        var (to, toReason) = await HitAtAsync(args, "to_x", "to_y", token).ConfigureAwait(false);
+        if (toReason is not null)
+        {
+            return LinePlan.None(toReason);
+        }
+
+        if (to is null)
+        {
+            return null;
+        }
+
+        return LinePlan.Of(
+            "await Screen.SwipeAsync(new SwipePathOptions { From = "
+                + PointCode(from.Point)
+                + ", To = "
+                + PointCode(to.Point)
+                + " }); // bare points hold only while the layout does"
+        );
+    }
+
+    /// <summary>
+    /// A point type, key press, or select: the line of the listed control under the point, which the step acts on by id. A point on
+    /// nothing listed was tapped and given the keys, which no locator line repeats (upstream's <c>pointControl</c>).
+    /// </summary>
+    private async Task<LinePlan?> PointControlAsync(string name, JsonElement args, CancellationToken token)
+    {
+        var (hit, reason) = await HitAtAsync(args, "x", "y", token).ConfigureAwait(false);
+        if (reason is not null)
+        {
+            return LinePlan.None(reason);
+        }
+
+        if (hit is null)
+        {
+            return null;
+        }
+
+        if (hit.ControlId is null)
+        {
+            return LinePlan.None(
+                name == "select_at"
+                    ? "no listed control is at the point"
+                    : "no listed control is at the point: it was tapped to focus what is there and the keys went through the keyboard, which no locator line repeats"
+            );
+        }
+
+        var value = Field(args, "value") ?? "";
+        if (name == "type_at")
+        {
+            // As the type case: a value the ledger rewrites is a secret, and the line would fill the placeholder, not the secret.
+            if (_options.Redact(value) != value)
+            {
+                return LinePlan.None("the text holds a secret value; fill it with type_secret for a line");
+            }
+
+            return await OnTargetAsync(hit.ControlId, locator => locator + ".FillAsync(" + Typed(value) + ")", token)
+                .ConfigureAwait(false);
+        }
+
+        if (name == "select_at")
+        {
+            return await OnTargetAsync(
+                    hit.ControlId,
+                    locator => locator + ".SelectOptionAsync(" + SessionCatalog.Quote(value) + ")",
+                    token
+                )
+                .ConfigureAwait(false);
+        }
+
+        return await OnTargetAsync(
+                hit.ControlId,
+                locator => locator + ".PressAsync(" + SessionCatalog.Quote(Field(args, "key") ?? "") + ")",
+                token
+            )
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// What the newest screen lists at a point tool's point, through the step's own hit test, which the tool's action resolves its
+    /// target through too; neither a point nor a reason before the session's first screenshot, when the tool does nothing
+    /// (upstream's <c>hitAt</c>).
+    /// </summary>
+    private async Task<(PointAt? At, string? Reason)> HitAtAsync(
+        JsonElement args,
+        string xKey,
+        string yKey,
+        CancellationToken token
+    )
+    {
+        if (Number(args, xKey) is not { } x || Number(args, yKey) is not { } y)
+        {
+            return (null, "the point is not two numbers");
+        }
+
+        if (_options.PointOf is null || _options.HitTest is null)
+        {
+            return (null, "this session does not place points");
+        }
+
+        if (_options.PointOf(x, y) is not { } point)
+        {
+            return (null, null);
+        }
+
+        var hit = await _options.HitTest(point, token).ConfigureAwait(false);
+        return (new PointAt(hit.Point, hit.Control?.Id), null);
+    }
+
+    /// <summary>A viewport point as a test writes it, to the hundredth of a pixel (upstream's <c>pointCode</c>).</summary>
+    private static string PointCode(Point point) =>
+        "new Point(" + Coordinate(point.X) + ", " + Coordinate(point.Y) + ")";
+
+    private static string Coordinate(double value) =>
+        (Math.Round(value * 100) / 100).ToString("0.##", CultureInfo.InvariantCulture);
 
     /// <summary>A drag's line: both ends need a locator (upstream's <c>drag</c>).</summary>
     private async Task<LinePlan> DragAsync(string? source, string? destination, CancellationToken token)
@@ -1005,6 +1258,13 @@ internal sealed class SessionTestLines(TestLineOptions options)
             ? value.GetString()
             : null;
 
+    private static double? Number(JsonElement args, string name) =>
+        args.ValueKind == JsonValueKind.Object
+        && args.TryGetProperty(name, out var value)
+        && value.ValueKind == JsonValueKind.Number
+            ? value.GetDouble()
+            : null;
+
     // The string items of a list field, as upload's files: the ones that are not strings are left out, as the policy never sees them.
     private static List<string> Strings(JsonElement args, string name) =>
         args.ValueKind == JsonValueKind.Object
@@ -1041,6 +1301,9 @@ internal sealed class SessionTestLines(TestLineOptions options)
     {
         public static Located Of(LocateQuery query) => new(query.Query, query.Code);
     }
+
+    /// <summary>What a hit test found at a point tool's point: the viewport point, and the listed control under it by id, if any.</summary>
+    private sealed record PointAt(Point Point, string? ControlId);
 
     /// <summary>What a locator search found: the locator and how the line comments on it, or why there is none.</summary>
     private sealed record Found(Located? Located, string? Comment, string? Reason)

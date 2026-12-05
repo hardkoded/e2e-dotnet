@@ -41,18 +41,23 @@ internal sealed record Fake(
 
 /// <summary>
 /// A session's test lines over one screen: the nodes the newest observation listed and the nodes the live look reads, resolved by the
-/// port's own locator resolver, as upstream's <c>harness</c> resolves them from a table of what each locator matches.
+/// port's own locator resolver, as upstream's <c>harness</c> resolves them from a table of what each locator matches. A point maps
+/// through a screenshot at twice the CSS pixels, as upstream's harness presenter holds one, once a <c>screenshot</c> ran; the hit test
+/// finds the first listed node whose box holds the point's height, as upstream's point-tools stub does.
 /// </summary>
 internal sealed class TestLineHarness
 {
     private int _resolves;
+
+    private bool _screenshotTaken;
 
     public TestLineHarness(
         IReadOnlyList<Fake> screen,
         IReadOnlyList<Fake>? live = null,
         bool observed = true,
         string? testRan = null,
-        bool hasAgent = false
+        bool hasAgent = false,
+        IReadOnlyCollection<ExecutorVerb>? barePointVerbs = null
     )
     {
         var listed = new Fake("root", "document", "Page", Children: [.. screen]).ToNode();
@@ -73,6 +78,27 @@ internal sealed class TestLineHarness
                 ),
                 TestRan = testRan,
                 HasAgent = hasAgent,
+                PointOf = (x, y) =>
+                    _screenshotTaken
+                        ? PointTap.ImagePointToViewport(
+                            new Point(x, y),
+                            new ExecutorPixels([], "image/png", 1600, 1200, 2, 0),
+                            new TraceViewport(800, 600)
+                        )
+                        : null,
+                HitTest = (point, _) =>
+                {
+                    var control = screen.FirstOrDefault(fake => point.Y >= fake.Y && point.Y <= fake.Y + 20);
+                    return Task.FromResult(
+                        new PointHit(
+                            point,
+                            control is null ? null : new ExecutorTarget(control.Id),
+                            null,
+                            control?.Id ?? "nothing the screen lists is there"
+                        )
+                    );
+                },
+                BarePointVerbs = barePointVerbs?.ToHashSet(),
                 Resolve = () =>
                     (expression, _) =>
                     {
@@ -91,6 +117,11 @@ internal sealed class TestLineHarness
     /// <summary>Runs one grammar tool through the session's wrapping and returns its text.</summary>
     public async Task<string> RunAsync(string tool, string args = "{}", Func<Task<string>>? action = null)
     {
+        if (tool == "screenshot")
+        {
+            _screenshotTaken = true;
+        }
+
         var inner = new CatalogTool
         {
             InputSchema = JsonDocument.Parse("{}").RootElement,
