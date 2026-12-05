@@ -27,7 +27,7 @@ internal static class TargetEngines
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
-                $"target \"{target.Name}\" holds an engine handle, which explore, mcp, and doctor do not drive yet (they drive an IEngine until #2341); the runner, E2EFixture, and E2EHost.OpenAsync run it"
+                $"target \"{target.Name}\" holds an engine handle, which explore, mcp, and doctor do not drive yet (e2e mcp drives an IEngine until #2341); the runner, E2EFixture, and E2EHost.OpenAsync run it"
             );
         }
 
@@ -76,6 +76,14 @@ internal static class TargetEngines
     /// engine pins an app, as a device does. Explore and an MCP session launch it before their first observation, the way a test does.
     /// Upstream's <c>launchesPinnedApp</c> in <c>config/targets.ts</c>; the port takes the engine too, because its config names a platform and holds no engine handle.
     /// </summary>
+    public static bool LaunchesPinnedApp(TargetConfig target, EngineHandle engine)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(engine);
+        return string.IsNullOrWhiteSpace(target.App.Url) && engine.Session is { Restart: not null, Open: null };
+    }
+
+    /// <summary><see cref="LaunchesPinnedApp(TargetConfig, EngineHandle)"/> for an in-tree engine.</summary>
     public static bool LaunchesPinnedApp(TargetConfig target, IEngine engine)
     {
         ArgumentNullException.ThrowIfNull(target);
