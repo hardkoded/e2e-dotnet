@@ -246,7 +246,15 @@ public sealed partial class ElectronProcess
             RedirectStandardError = true,
         };
         info.ArgumentList.Add("-c");
-        info.ArgumentList.Add("exec \"$@\" 3<&0 4>&1 0</dev/null 1>/dev/null");
+        // The app gets a process group of its own (a session, as upstream's `detached: true` makes one), so the kill reaches every helper
+        // Chromium starts. `setsid` execs in place here, since the shell is no group leader, and the pid stays the app's. macOS has no
+        // `setsid` command: perl, which it ships, makes the same call. Neither found: the app starts in the runner's group and the kill
+        // walks its tree.
+        info.ArgumentList.Add(
+            "if command -v setsid >/dev/null 2>&1; then exec setsid \"$@\" 3<&0 4>&1 0</dev/null 1>/dev/null; "
+                + "elif command -v perl >/dev/null 2>&1; then exec perl -e 'use POSIX (); POSIX::setsid(); exec @ARGV or die \"exec: $!\"' \"$@\" 3<&0 4>&1 0</dev/null 1>/dev/null; "
+                + "else exec \"$@\" 3<&0 4>&1 0</dev/null 1>/dev/null; fi"
+        );
         info.ArgumentList.Add("sh");
         info.ArgumentList.Add(command.Executable);
         foreach (var argument in ProcessArguments(command.Args))
@@ -407,7 +415,6 @@ public sealed partial class ElectronProcess
 
         try
         {
-            // .NET has no process group of its own for the child: the tree under it is walked and killed.
             _child.Kill();
         }
         catch (Exception error)
@@ -449,9 +456,35 @@ public sealed partial class ElectronProcess
 
         public bool HasExited => process.HasExited;
 
-        public void Kill() => process.Kill(entireProcessTree: true);
+        public void Kill()
+        {
+            // The app leads a process group of its own (see StartUnix): the group gets SIGKILL, as upstream's `process.kill(-pid, 'SIGKILL')`.
+            // Where that fails, the group was never the app's own or is gone: the process and its tree are killed.
+            if (KillProcessGroup(process.Id, 9) == 0)
+            {
+                return;
+            }
+
+            process.Kill(entireProcessTree: true);
+        }
 
         public void Dispose() => process.Dispose();
+    }
+
+    /// <summary>libc's <c>kill</c>: a negative <paramref name="pid"/> names a process group. Returns 0 on success.</summary>
+    [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "kill", SetLastError = true)]
+    private static extern int KillRaw(int pid, int signal);
+
+    private static int KillProcessGroup(int processGroup, int signal)
+    {
+        try
+        {
+            return KillRaw(-processGroup, signal);
+        }
+        catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException)
+        {
+            return -1;
+        }
     }
 
     /// <summary>The transport of a connection to a process that never started. .NET-only.</summary>

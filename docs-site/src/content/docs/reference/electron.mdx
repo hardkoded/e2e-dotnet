@@ -609,7 +609,7 @@ These hold on an Electron target and differ from a web target.
 
 ### Not in the port
 
-- Process group: on Linux and macOS the app is not started in a process group of its own (#2855), so a helper process that outlives the app's main process is not killed with it.
+- Process group: on Linux and macOS the app starts in a process group of its own and the kill signals the whole group, so a helper process that outlives the app's main process is killed with it. This needs `setsid` or `perl` on the `PATH`; without both, only the app's process tree is killed.
 - The engine does not load an engine package named by the agent: `open_session` runs only the built-in engines.
 - Telemetry: the port sends none.
 
