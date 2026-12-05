@@ -24,7 +24,11 @@ public interface IStepExecutor
     /// <summary>The version this executor reports. Upstream's <c>version</c>.</summary>
     string? Version => null;
 
-    /// <summary>How the executor takes part in the step cache. Upstream's <c>cache</c>.</summary>
+    /// <summary>
+    /// How the executor takes part in the step cache. Upstream's <c>cache</c>. <see cref="ExecutorCache.Off"/> never replays a cached
+    /// recording for the executor's steps and records none, so every step reaches it. Under <c>cache.strict</c> its <c>act</c> steps fail with
+    /// <c>REPLAY_MISSING</c> instead: strict runs no step live.
+    /// </summary>
     ExecutorCache Cache => ExecutorCache.Inherit;
 
     /// <summary>
@@ -960,6 +964,7 @@ public static class StepExecutors
                 "ASSERTION_FAILED",
                 "ASSERTION_INCONCLUSIVE",
                 "REPLAY_STALE",
+                "REPLAY_MISSING",
             ],
             StringComparer.Ordinal
         );

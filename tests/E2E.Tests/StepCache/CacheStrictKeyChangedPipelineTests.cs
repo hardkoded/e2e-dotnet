@@ -76,7 +76,7 @@ public sealed class CacheStrictKeyChangedPipelineTests
     }
 
     [Fact]
-    public async Task Runs_live_against_an_entry_recorded_before_the_occurrence_fields_were_which_could_be_another_call_of_the_instruction_through_the_pipeline()
+    public async Task Reads_as_missing_against_an_entry_recorded_before_the_occurrence_fields_were_which_could_be_another_call_of_the_instruction_through_the_pipeline()
     {
         var directory = ConfigTests.TempCache();
         await RecordAsync(directory);
@@ -88,7 +88,7 @@ public sealed class CacheStrictKeyChangedPipelineTests
             entry.Agent = null;
         });
 
-        await AssertRunsLiveAsync(directory);
+        await AssertReadsAsMissingAsync(directory);
     }
 
     [Theory]
@@ -98,7 +98,7 @@ public sealed class CacheStrictKeyChangedPipelineTests
     [InlineData("agent")]
     [InlineData("test")]
     [InlineData("engine")]
-    public async Task Runs_live_a_step_the_store_holds_no_recording_of_another_instruction_params_occurrence_agent_test_or_target_through_the_pipeline(
+    public async Task Reads_as_missing_a_step_the_store_holds_no_recording_of_another_instruction_params_occurrence_agent_test_or_target_through_the_pipeline(
         string change
     )
     {
@@ -129,11 +129,11 @@ public sealed class CacheStrictKeyChangedPipelineTests
             }
         });
 
-        await AssertRunsLiveAsync(directory);
+        await AssertReadsAsMissingAsync(directory);
     }
 
     [Fact]
-    public async Task Runs_live_when_the_only_recording_is_truncated_or_records_no_step_through_the_pipeline()
+    public async Task Reads_as_missing_when_the_only_recording_is_truncated_or_records_no_step_through_the_pipeline()
     {
         Action<CacheEntry>[] changes =
         [
@@ -154,7 +154,7 @@ public sealed class CacheStrictKeyChangedPipelineTests
             var directory = ConfigTests.TempCache();
             await RecordAsync(directory);
             Rekey(directory, change);
-            await AssertRunsLiveAsync(directory);
+            await AssertReadsAsMissingAsync(directory);
         }
     }
 

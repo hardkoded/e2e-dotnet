@@ -41,8 +41,8 @@ internal static class RekeyedCache
         cache.Delete(key);
     }
 
-    // Runs the upgrade step under strict mode and asserts that it ran live.
-    public static async Task AssertRunsLiveAsync(string directory)
+    // Runs the upgrade step under strict mode and asserts that it failed with REPLAY_MISSING without reaching the model.
+    public static async Task AssertReadsAsMissingAsync(string directory)
     {
         var calls = 0;
         await using (
@@ -55,11 +55,15 @@ internal static class RekeyedCache
             )
         )
         {
-            await ConfigTests.UpgradeAsync(session);
+            await session.App.OpenAsync("/settings/billing");
+            var error = await Assert.ThrowsAsync<AgentException>(() =>
+                session.Agent.ActAsync("upgrade the workspace to the Pro plan")
+            );
+            Assert.Equal("REPLAY_MISSING", error.Code);
             Assert.Equal(1, session.Missed);
-            session.Complete();
+            session.Complete(error);
         }
 
-        Assert.True(calls > 0);
+        Assert.Equal(0, calls);
     }
 }

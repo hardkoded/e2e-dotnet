@@ -83,6 +83,7 @@ public bool Strict { get; init; }
 ```
 
 
-Replays only: a recording that no longer replays fails its step with `REPLAY_STALE` instead of calling the model, and nothing is written.
+Replays only: `act` never calls the model. A recording that no longer replays fails its step with `REPLAY_STALE`, a step with no
+replayable recording with `REPLAY_MISSING`, and nothing is written.
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)

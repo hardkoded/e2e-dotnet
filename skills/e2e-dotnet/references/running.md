@@ -61,8 +61,10 @@ Entries live under `cache.dir` (`.e2e/cache/`). `e2e cache ls`, `stats`, and
 `clear` manage them; `E2E_NO_CACHE=1` runs with the cache off. Topic `agent`
 explains what is recorded.
 
-`cache.strict` fails a step whose committed recording no longer replays
-(`REPLAY_STALE`). Secret values never enter entries. The key, upgrades, and
+With `cache.strict`, `ActAsync` never calls the model: a recording that no
+longer replays fails (`REPLAY_STALE`), and so does a step with no replayable
+recording (`REPLAY_MISSING`). `cache.strict` with the cache `off` is
+`INVALID_CONFIG`. Secret values never enter entries. The key, upgrades, and
 re-recording: docs/features/caching.md, "Cache keys and strict mode".
 
 Full reference: docs/features/caching.md, docs/reference/environment.mdx.

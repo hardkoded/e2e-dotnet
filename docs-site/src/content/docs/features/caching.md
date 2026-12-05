@@ -7,7 +7,7 @@ sidebar:
 
 ## Cache mode
 
-`cache.mode` is `off`, `read-only`, or `read-write`. Unset, it is `read-write` locally and `read-only` when `CI` is set. `cache.strict` fails a recording that no longer matches with `REPLAY_STALE` instead of running the step live. Under `cache.strict`, retries replay too, and the run never writes the cache. `cache.dir` resolves against the config file's directory. `E2E_CACHE_DIR` replaces it, so checkouts and worktrees of one project can share a replay cache without editing the config; the mode stays as configured. `E2E_CACHE_DIR_OVERRIDE` is upstream's `--cache-dir` for one run and wins over both (.NET-only name; the flag itself is on `e2e cache`). `E2E_NO_CACHE=1` (or `true`) is upstream's `--no-cache`: for that run the cache is `off` whatever the config says, in CI too and beside a `cache.store`, so each step still runs and calls the model instead of replaying cached actions, and nothing is recorded or evicted. Use it to evaluate a new model, or to run a test once live after it passes. A replay cache of your own (upstream's `cache.store`, an `IStepCache`) replaces the file store: it is code, so set it with `E2EConfig.WithCacheStore(store)`, not in `e2e.config.json`. An `IStepCache` has `Writable` (upstream's `CacheStore.writable`: false when the store never writes or deletes), `Read`, `Delete`, and `Write`, which returns the entry's size in bytes, or `null` when it did not write (upstream's `{ bytes } | undefined`); a confirmed recording whose `Write` returns `null` is reported as not written, not saved. A store written against the older `void Write` and with no `Writable` no longer compiles: add `Writable`, and return the bytes or `null` from `Write`. A store has no directory, so it ignores `E2E_CACHE_DIR`, and CI does not turn an unset mode into `read-only` (the store states its own trust). The file store (`FileStepCache`) takes upstream's `maxBytes` and `writable` as `new FileStepCache(directory, maxBytes, writable)`: an entry over the byte cap (at most 1 MiB, `FileStepCache.MaxCacheWireBytes`) is not written and reads as invalid, and a store that is not writable never writes or deletes (its `Write` returns `null`). Parallel runs can share the directory: each write replaces its entry file atomically, and two writers on one key leave the last write. On Windows, a write the file system refuses while another write replaces the same entry, or while a reader holds it open, is retried for a moment before the step reports it as not written.
+`cache.mode` is `off`, `read-only`, or `read-write`. Unset, it is `read-write` locally and `read-only` when `CI` is set. With `cache.strict`, `ActAsync` never calls a model: it replays its recording or fails. A recording that no longer matches fails with `REPLAY_STALE`, and a step with no recording that replays whole fails with `REPLAY_MISSING`. Under `cache.strict`, retries replay too, and the run never writes the cache. `cache.strict` with `cache.mode` `off` is `INVALID_CONFIG`; `E2E_NO_CACHE=1` still overrides a config that sets it. `cache.dir` resolves against the config file's directory. `E2E_CACHE_DIR` replaces it, so checkouts and worktrees of one project can share a replay cache without editing the config; the mode stays as configured. `E2E_CACHE_DIR_OVERRIDE` is upstream's `--cache-dir` for one run and wins over both (.NET-only name; the flag itself is on `e2e cache`). `E2E_NO_CACHE=1` (or `true`) is upstream's `--no-cache`: for that run the cache is `off` whatever the config says, in CI too and beside a `cache.store`, so each step still runs and calls the model instead of replaying cached actions, and nothing is recorded or evicted. Use it to evaluate a new model, or to run a test once live after it passes. A replay cache of your own (upstream's `cache.store`, an `IStepCache`) replaces the file store: it is code, so set it with `E2EConfig.WithCacheStore(store)`, not in `e2e.config.json`. An `IStepCache` has `Writable` (upstream's `CacheStore.writable`: false when the store never writes or deletes), `Read`, `Delete`, and `Write`, which returns the entry's size in bytes, or `null` when it did not write (upstream's `{ bytes } | undefined`); a confirmed recording whose `Write` returns `null` is reported as not written, not saved. A store written against the older `void Write` and with no `Writable` no longer compiles: add `Writable`, and return the bytes or `null` from `Write`. A store has no directory, so it ignores `E2E_CACHE_DIR`, and CI does not turn an unset mode into `read-only` (the store states its own trust). The file store (`FileStepCache`) takes upstream's `maxBytes` and `writable` as `new FileStepCache(directory, maxBytes, writable)`: an entry over the byte cap (at most 1 MiB, `FileStepCache.MaxCacheWireBytes`) is not written and reads as invalid, and a store that is not writable never writes or deletes (its `Write` returns `null`). Parallel runs can share the directory: each write replaces its entry file atomically, and two writers on one key leave the last write. On Windows, a write the file system refuses while another write replaces the same entry, or while a reader holds it open, is retried for a moment before the step reports it as not written.
 
 A step that changes nothing on screen or in the route records nothing (`no-change`), and so does a step whose only change is inside a frame from another site: the agent's observation leaves that frame out, so such a step runs live on every run.
 
@@ -88,9 +88,9 @@ When no model answered, the entry stays as it is, unless a failure on the app im
 
 The agent heals toward the goal in the instruction, not toward the recorded clicks. If the discount button moved, the agent finds it. If discounts stop working, the step or the check after it fails. A goal can still pass in a way you didn't intend, for example with a different discount, so follow each `ActAsync` with a deterministic check of the result, such as the `ToHaveTextAsync("10% off")` above. That check runs on every run, replayed or healed.
 
-In CI (`CI` set and `cache.mode` unset), the cache is `read-only`, so a healed step isn't saved back to disk and will hand off (and pay for model calls) on every CI run until you update it. Rerun locally in `read-write` mode and commit `.e2e/cache/`. If you'd rather fail CI immediately instead of calling a model, run CI with `cache.strict`. A step whose recording no longer replays fails with `REPLAY_STALE` and makes no model call. The message ends with how to re-record it: a `read-write` run with `cache.strict` set to false, then commit the changed entry under the cache directory (`.e2e/cache`, `cache.dir`, or `E2E_CACHE_DIR`, relative to the project). A cache directory outside the project is named by its absolute path with no commit to ask for, and a custom `cache.store` is named as the place the run writes the new entry. An entry keeps the test id, target name, and agent name cut to 300 characters, and when one of them is longer it also stores `IdentityDigest`, the SHA-256 of the whole redacted names, which the strict check compares, so two steps whose names agree in their first 299 characters stay apart. A step whose test id (the `testId` in `report.json`), target name, or agent name is over 300 characters still runs live under `cache.strict` when an earlier version recorded it under another key, until a `read-write` run of this version replays it and writes the digest in.
+In CI (`CI` set and `cache.mode` unset), the cache is `read-only`, so a healed step isn't saved back to disk and will hand off (and pay for model calls) on every CI run until you update it. Rerun locally in `read-write` mode and commit `.e2e/cache/`. If you'd rather fail CI immediately instead of calling a model, run CI with `cache.strict`. A step whose recording no longer replays fails with `REPLAY_STALE`, and a step with no recording fails with `REPLAY_MISSING`; neither makes a model call. The message ends with how to re-record it (`REPLAY_MISSING` says to record it, and to commit the new entry): a `read-write` run with `cache.strict` set to false, then commit the changed entry under the cache directory (`.e2e/cache`, `cache.dir`, or `E2E_CACHE_DIR`, relative to the project). A cache directory outside the project is named by its absolute path with no commit to ask for, and a custom `cache.store` is named as the place the run writes the new entry. An entry keeps the test id, target name, and agent name cut to 300 characters, and when one of them is longer it also stores `IdentityDigest`, the SHA-256 of the whole redacted names, which the strict check compares, so two steps whose names agree in their first 299 characters stay apart. A step whose test id (the `testId` in `report.json`), target name, or agent name is over 300 characters reads as missing (`REPLAY_MISSING`) under `cache.strict` when an earlier version recorded it under another key, until a `read-write` run of this version replays it and writes the digest in.
 
-A step recorded by an earlier release also runs live under `cache.strict`, with the reason `no-entry`, when the path to one of its `Values.Unique(...)` values contains `|` or `}}`, or ends in `}`: strict mode can't tell that its cache key changed. In a placeholder, `|` is spelled `~2` and a `}` that could begin the closing `}}` is spelled `~3`, so such paths round-trip and a replay fills the current value. Refresh the recording with a `read-write` run with `cache.strict` set to false, then commit the changed entry.
+A step recorded by an earlier release also fails under `cache.strict` with `REPLAY_MISSING` and the reason `no-entry` when the path to one of its `Values.Unique(...)` values contains `|` or `}}`, or ends in `}`: strict mode can't tell that its cache key changed. In a placeholder, `|` is spelled `~2` and a `}` that could begin the closing `}}` is spelled `~3`, so such paths round-trip and a replay fills the current value. Refresh the recording with a `read-write` run with `cache.strict` set to false, then commit the changed entry.
 
 ## Rerun a test while you fix it
 
@@ -137,7 +137,9 @@ A fixture overrides any value with the matching property, such as `BaseUrl`, `Ca
   whatever reason (`action-failed` and `action-uncertain` included), is a
   miss, not a hand-off: outside `cache.strict` the goal runs live from the top
   with no notice, and under `cache.strict` it fails with `REPLAY_STALE`
-  (except for `gap`). A `truncated` recording never replays, and no later run
+  (`REPLAY_MISSING` for a `gap` or `truncated` recording). A replay that
+  `cache.strict` stopped partway reads `missed` with `ReplayedActions` set, since no
+  agent took over. A `truncated` recording never replays, and no later run
   ends that miss, so the list reporter ends the step's line with
   `not replayed: truncated` on every run until the step changes; the `End`
   progress (`StepProgress.Cache`, a `StepProgressCache` with `Mode` and
@@ -208,12 +210,30 @@ A fixture overrides any value with the matching property, such as `BaseUrl`, `Ca
 
 ## Cache keys and strict mode
 
-- `cache.strict` fails a step whose committed recording no longer replays
-  (`REPLAY_STALE`) instead of handing it to the agent. A step never recorded (a
-  new or edited instruction or params) and a retry still run live. To re-record,
-  run `read-write` with `cache.strict` off, commit the changed entry, and delete
-  the old file once nothing replays it. A custom `IStepCache` is not checked
-  this way.
+- With `cache.strict`, `ActAsync` never calls a model: it replays its
+  recording or fails, and a retry replays too.
+
+  | The step's recording | Result |
+  | --- | --- |
+  | Replays whole | Passes, no model call. |
+  | Stopped matching the app, or its cache key changed | Fails with `REPLAY_STALE`. |
+  | Doesn't exist (a new or edited instruction or params), or the store can't be read | Fails with `REPLAY_MISSING`. |
+  | Has a `gap` or is `truncated` | Fails with `REPLAY_MISSING`. |
+
+  Both failures are configuration errors, and a strict run never writes or
+  deletes an entry. To record a missing step or re-record a stale one, run
+  `read-write` with `cache.strict` off, commit the new or changed entry, and
+  delete the old file once nothing replays it. A step with a `gap` or
+  `truncated` recording can't run under strict mode however often you record
+  it: pass the value it types through `Params`, split it into smaller goals,
+  or drive that part with `Screen` calls. Only the built-in file store can tell
+  a changed cache key apart: with a custom `IStepCache`, that step fails as
+  missing, and so does a step whose cache directory can't be listed (the
+  message says the store could not be read). An executor with
+  `Cache = ExecutorCache.Off` fails its `ActAsync` steps with `REPLAY_MISSING`.
+  `cache.strict` with the cache off is `INVALID_CONFIG`.
+  `AssertAsync`, `WaitForAsync`, and `ExtractAsync` are never recorded, so they
+  call their model under strict mode too.
 - Secret values never enter cache entries: a secret an act received in
   `Params` that shows in a control's name, text, value, placeholder, or test id
   is stored as `<secret:name>`.
@@ -229,4 +249,4 @@ A fixture overrides any value with the matching property, such as `BaseUrl`, `Ca
 - Upgrading from a version before this key invalidates every recording.
   Re-record in a `read-write` run without `cache.strict`, commit the new
   entries, and delete the old files. Under `cache.strict`, a step whose only
-  recording is an old one runs live; it does not fail as `REPLAY_STALE`.
+  recording is an old one fails as `REPLAY_MISSING`, not `REPLAY_STALE`.

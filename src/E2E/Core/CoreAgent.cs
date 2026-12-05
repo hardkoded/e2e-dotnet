@@ -18,7 +18,10 @@ public sealed class AgentCacheOptions
     /// <summary>A custom store in place of the file store, the seam a shared cache plugs into.</summary>
     public IStepCache? Store { get; init; }
 
-    /// <summary>Replays only: a recording that no longer replays fails its step with <c>REPLAY_STALE</c> instead of calling the model, and nothing is written.</summary>
+    /// <summary>
+    /// Replays only: <c>act</c> never calls the model. A recording that no longer replays fails its step with <c>REPLAY_STALE</c>, a step with no
+    /// replayable recording with <c>REPLAY_MISSING</c>, and nothing is written.
+    /// </summary>
     public bool Strict { get; init; }
 }
 

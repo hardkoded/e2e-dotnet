@@ -247,11 +247,8 @@ public sealed partial class Agent
         try
         {
             // An act is cacheable unless its executor opted out. An assert must not change the app, so its recording would be empty.
-            if (
-                spec.Kind == ExecutorStepKind.Act
-                && executor.Cache != ExecutorCache.Off
-                && (_binding is null ? _scope.ActCache() : _binding.Cache) is { } cache
-            )
+            var actCache = _binding is null ? _scope.ActCache() : _binding.Cache;
+            if (spec.Kind == ExecutorStepKind.Act && executor.Cache != ExecutorCache.Off && actCache is { } cache)
             {
                 var claimed = cache.ClaimKey(instruction, spec.Params, _scope.IdentityOf(agent));
                 session = new StepTraceSession(
@@ -263,6 +260,7 @@ public sealed partial class Agent
                         Write = cache.Mode == CacheMode.ReadWrite,
                         Strict = cache.Strict is not null,
                         StrictAdvice = cache.Strict?.Advice ?? "",
+                        RecordAdvice = cache.Strict?.RecordAdvice ?? "",
                         ReplayEligible = cache.ReplayEligible,
                         Claim = new ClaimedKey(
                             claimed.Key,
@@ -304,6 +302,16 @@ public sealed partial class Agent
             {
                 // A screen the session cannot read (UNSUPPORTED_CAPABILITY) ends the step as the agent's own look at it does.
                 throw ToAgentException(ex, budget);
+            }
+
+            // Upstream's dispatchStep: reached under strict only by a step with no cache session, since the session fails every step it
+            // does not finish.
+            if (session is null && spec.Kind == ExecutorStepKind.Act && actCache?.Strict is not null)
+            {
+                throw new AgentException(
+                    "REPLAY_MISSING",
+                    $"executor \"{executor.Name}\" declares cache: 'off', so this step has no recording, and cache.strict hands no step to the agent; run this executor without cache.strict, or use one that records"
+                );
             }
 
             var recorder = budget.Recorder;

@@ -47,7 +47,7 @@ same dictionary. A config file cannot declare one as code.
 - `mutates: true` marks a tool that changes state. The call takes a slot of
   the step's action budget, and the replay cache cannot replay it: the
   recording stops at the tool (`Cache.Reason` `gap`; under `cache.strict` that
-  is not `REPLAY_STALE`), and the recording keeps the tool's name, never its
+  is `REPLAY_MISSING`, not `REPLAY_STALE`), and the recording keeps the tool's name, never its
   arguments. `mutates: false` is the only kind an exploring `AssertAsync`
   offers.
 - `platforms: ["ios", "android"]` offers the tool only on those platforms;

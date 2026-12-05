@@ -38,6 +38,8 @@ internal static class AgentError
             ["ASSERTION_FAILED"] = "test",
             ["ASSERTION_INCONCLUSIVE"] = "test",
             ["REPLAY_STALE"] = "configuration",
+            // A step the committed cache does not cover: recorded or rewritten, never retried into passing.
+            ["REPLAY_MISSING"] = "configuration",
         };
 
     /// <summary>The codes that mean no model answered (upstream's <c>MODEL_UNREACHABLE_CODES</c>, derived from <c>AGENT_CODE_TABLE</c>).</summary>

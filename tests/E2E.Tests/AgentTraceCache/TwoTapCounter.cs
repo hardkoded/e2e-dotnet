@@ -30,7 +30,7 @@ internal static class TwoTapCounter
     /// Upstream's <c>twoTapExecutor</c>: taps Increment until the counter reads 2, resuming after any replayed prefix rather than redoing it.
     /// No model.
     /// </summary>
-    public static IStepExecutor Executor(ExecutorRecord record)
+    public static IStepExecutor Executor(ExecutorRecord record, ExecutorCache cache = ExecutorCache.Inherit)
     {
         return new TestExecutor("two-tap-executor", async (context, cancellationToken) =>
         {
@@ -53,7 +53,7 @@ internal static class TwoTapCounter
             )
                 ? ExecutorKit.Passed("the counter shows 2")
                 : ExecutorKit.Failed("the counter did not reach 2");
-        }) { Version = "test" };
+        }) { Version = "test", Cache = cache };
     }
 
     /// <summary>The fixture suite: upstream's <c>SUITE</c>, one test that opens the app, acts, and expects the counter to read 2.</summary>

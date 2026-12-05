@@ -186,6 +186,40 @@ public sealed class CacheConfigResolutionTests
         );
     }
 
+    [Fact]
+    public void Rejects_strict_with_the_cache_off_except_no_cache_over_a_config_that_sets_strict()
+    {
+        Assert.Contains(
+            "cache.strict replays recordings, so it needs the replay cache: cache mode is 'off'",
+            Assert
+                .Throws<ConfigurationException>(() => Parse("""{ "cache": { "mode": "off", "strict": true } }"""))
+                .Message,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "--strict-cache replays recordings, so it needs the replay cache: cache mode is 'off'",
+            Assert
+                .Throws<ConfigurationException>(() =>
+                    Parse("""{ "cache": { "mode": "off" } }""", cli: new CliOverrides { CacheStrict = true })
+                )
+                .Message,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "--strict-cache replays recordings, so it needs the replay cache: drop --no-cache",
+            Assert
+                .Throws<ConfigurationException>(() =>
+                    Parse("{}", cli: new CliOverrides { CacheStrict = true, NoCache = true })
+                )
+                .Message,
+            StringComparison.Ordinal
+        );
+        Assert.Equal(
+            CacheMode.Off,
+            Parse("""{ "cache": { "strict": true } }""", cli: new CliOverrides { NoCache = true }).Cache.Mode
+        );
+    }
+
     // Partial: a store is code, so a JSON file cannot hold a non-store value; the port refuses the key itself, and a store of another type does not compile.
     [Fact]
     public void Partial_Rejects_unknown_modes_unknown_keys_and_non_store_store_values()

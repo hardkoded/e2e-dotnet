@@ -777,10 +777,12 @@ public sealed class FileStepCache : IStepCache
     /// than <paramref name="key"/>, with the key context it recorded, or null. Only an entry that records the whole step counts: one
     /// written before the engine, params, repeat, and agent were stored could be another call of
     /// the same instruction. Strict mode uses it to tell a step whose key changed under its
-    /// recording from a step that was never recorded.
+    /// recording from a step that was never recorded. <paramref name="unlisted"/> is true when the cache directory could not be listed, so
+    /// nothing says whether the step was ever recorded (upstream's <c>'unlisted'</c>).
     /// </summary>
-    internal (string Key, TraceKeyContext? KeyedBy)? UnderAnotherKey(string key, CacheEntry step)
+    internal (string Key, TraceKeyContext? KeyedBy)? UnderAnotherKey(string key, CacheEntry step, out bool unlisted)
     {
+        unlisted = false;
         var stepKey = StepKey(step);
         if (stepKey is null)
         {
@@ -793,6 +795,7 @@ public sealed class FileStepCache : IStepCache
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            unlisted = true;
             return null;
         }
 
