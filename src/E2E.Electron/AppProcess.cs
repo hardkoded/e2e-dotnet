@@ -115,6 +115,12 @@ internal sealed partial class AppProcess
         _dialogs = dialogs;
     }
 
+    /// <summary>.NET-only: what a test quits the app with instead of the real quit. Upstream's tests assign <c>app.quit</c> a mock.</summary>
+    internal Func<TimeSpan, TimeSpan, Task>? QuitOverride { get; set; }
+
+    /// <summary>.NET-only: what a test launches the app with instead of the real launch. Upstream's tests assign <c>app.launch</c> a mock.</summary>
+    internal Func<LaunchSetup, OperationContext, Budget, Task>? LaunchOverride { get; set; }
+
     /// <summary>Whether an app is running.</summary>
     public bool Running => App is not null;
 
@@ -247,6 +253,12 @@ internal sealed partial class AppProcess
     /// <param name="exitWait">How long a killed app gets to exit. Default: two seconds.</param>
     public async Task QuitAsync(TimeSpan budget, TimeSpan grace, TimeSpan? exitWait = null)
     {
+        if (QuitOverride is { } quit)
+        {
+            await quit(budget, grace).ConfigureAwait(false);
+            return;
+        }
+
         var wait = exitWait ?? ExitWaitTime;
         // A failed launch waited only briefly for the app it killed: its files in the user-data directory, removed after
         // this quit, are let go of first.
@@ -292,6 +304,12 @@ internal sealed partial class AppProcess
         ArgumentNullException.ThrowIfNull(setup);
         ArgumentNullException.ThrowIfNull(operation);
         budget ??= new Budget(operation, "app.open");
+        if (LaunchOverride is { } launch)
+        {
+            await launch(setup, operation, budget).ConfigureAwait(false);
+            return;
+        }
+
         // One budget for the whole launch, ending a little before the operation does so the launch reports why it failed
         // rather than the operation timing out; each phase gets what the ones before it left.
         // An operation cancelled, or out of time after the quit before it, starts no app.
