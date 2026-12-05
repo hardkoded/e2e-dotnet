@@ -120,7 +120,27 @@ internal static class ExpectRetry
     )
     {
         var scope = PollScopes.CurrentPollScope() ?? Attempts.CurrentAttempt()?.Polls;
-        return scope is null ? work(CancellationToken.None) : scope.Track(label, stack, work);
+        // Work started inside a poll read ends with that read: a read the poll gave up on must leave nothing running in the phase.
+        var readSignal = PollScopes.PollReadSignal();
+        if (scope is null)
+        {
+            return work(readSignal ?? CancellationToken.None);
+        }
+
+        if (readSignal is not { } reading)
+        {
+            return scope.Track(label, stack, work);
+        }
+
+        return scope.Track(
+            label,
+            stack,
+            async scopeToken =>
+            {
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(scopeToken, reading);
+                return await work(linked.Token).ConfigureAwait(false);
+            }
+        );
     }
 
     private static async Task<object?> RunAsync(
@@ -216,7 +236,7 @@ internal static class ExpectRetry
                     using (var attempt = CancellationTokenSource.CreateLinkedTokenSource(token))
                     {
                         var tryStarted = clock.GetUtcNow();
-                        var work = PollScopes.PollReadAsync(() => TryAsync(read, attempt.Token, token));
+                        var work = PollScopes.PollReadAsync(() => TryAsync(read, attempt.Token, token), attempt.Token);
                         // The wait on one read (upstream's `sample`): a deadline that moves while the read runs is waited for on the same read.
                         var cutAt = deadline;
                         var cut = false;

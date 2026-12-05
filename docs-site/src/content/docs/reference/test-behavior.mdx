@@ -254,7 +254,8 @@ your shell's. `open_session {test}` opens with how the test ended: `HOOK_FAILED 
   did not await is cancelled when the body returns, and the test fails with
   `STEP_NOT_AWAITED` at the line of the call, whether or not it would have
   passed. `await` every matcher.
-- `Expect.Poll(read)` retries any value: `ToBeAsync`, `ToSatisfyAsync`, and,
+- `Expect.Poll(read)` retries any value: `ToBeAsync`, `ToSatisfyAsync`,
+  `ToStrictEqualAsync`, `ToContainEqualAsync`, `ToBeInstanceOfAsync`, `ToThrowAsync`, and,
   in `E2E.NUnit`, `ToMatchAsync` with any NUnit constraint. A read that throws
   is one failing sample, not the end of the poll.
 - `await Expect.That(block, message?).ToPassAsync(new PassOptions { Timeout, Intervals })`
