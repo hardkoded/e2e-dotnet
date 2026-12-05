@@ -25,6 +25,22 @@ public sealed class RecordedAction
 
 ## Properties
 
+<a id="E2E_RecordedAction_CountedOnEarlierLook_"></a>
+<a id="E2E_RecordedAction_CountedOnEarlierLook"></a>
+
+### CountedOnEarlierLook
+
+
+```csharp
+public bool? CountedOnEarlierLook { get; set; }
+```
+
+
+Upstream's `countedOnEarlierLook` of the target descriptor: set when [Position](#E2E_RecordedAction_Position) or [TwinsWithoutTestId](#E2E_RecordedAction_TwinsWithoutTestId) was
+counted on the look an earlier action of the same step had already run from, so replay does not stop on a lone match for that count.
+
+**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_RecordedAction_Derived_"></a>
 <a id="E2E_RecordedAction_Derived"></a>
 
@@ -388,6 +404,23 @@ public RecordedPointEnd? To { get; set; }
 The end of a `dragAt`, or of a `swipeAt` (which keeps its path from the start and holds no node at the end).
 
 **Value:** [RecordedPointEnd](/api/E2E/RecordedPointEnd/)
+
+<a id="E2E_RecordedAction_TwinsWithoutTestId_"></a>
+<a id="E2E_RecordedAction_TwinsWithoutTestId"></a>
+
+### TwinsWithoutTestId
+
+
+```csharp
+public bool? TwinsWithoutTestId { get; set; }
+```
+
+
+Upstream's `twinsWithoutTestId` of the target descriptor: set only on a target recorded by its test id when its other fields matched
+other controls too. Replay falls back to those fields once the test id is gone; this tells it a lone match there is as likely a twin, so it
+diverges instead. A target recorded before this field existed lacks it and is matched as it was.
+
+**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
 
 <a id="E2E_RecordedAction_Under_"></a>
 <a id="E2E_RecordedAction_Under"></a>

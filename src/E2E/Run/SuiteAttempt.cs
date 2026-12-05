@@ -237,7 +237,7 @@ internal sealed class SuiteAttempt(SuiteAttemptContext context, ISuiteAttemptSes
                             () => body(builtIns, Owns, linked.Token),
                             timedOut.Token,
                             () => hookAbort.Cancel(),
-                            () => attemptTimeout.Expired
+                            () => attemptTimeout.Expired && !cancellationToken.IsCancellationRequested
                         )
                     )
                     .ConfigureAwait(false);

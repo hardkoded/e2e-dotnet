@@ -843,7 +843,8 @@ internal static class Replay
                         .Select(id => RelocateRules.NodeOf(observation, id))
                         .OfType<SemanticNode>(),
                 ],
-                observation
+                observation,
+                failed.TwinLeft
             )
             : new Relocated(null, ReplayHandOffReason.TargetNotFound, [], null);
 
@@ -863,7 +864,8 @@ internal static class Replay
         SemanticNode? Node,
         ReplayHandOffReason Failure,
         IReadOnlyList<SemanticNode> Candidates,
-        PreparedObservation? Screen
+        PreparedObservation? Screen,
+        bool TwinLeft = false
     );
 
     /// <summary>Whether a recorded action acts on a bare viewport point, which takes its own look and reads its viewport.</summary>
@@ -1010,11 +1012,14 @@ internal static class Replay
 
         if (relocated.Node is { } node)
         {
-            return Usable(node.Rect) is { } box ? Inside(box) : null;
+            // A hidden node is no place to put a point (upstream's visibleBox): the hit test skips it.
+            return node.States?.Hidden != true && Usable(node.Rect) is { } box ? Inside(box) : null;
         }
 
+        // A named match refused as a twin of the recorded node is no choice to settle: the point may sit on the twin.
         if (
             relocated.Failure != ReplayHandOffReason.TargetAmbiguous
+            || relocated.TwinLeft
             || relocated.Screen?.Viewport is not { } live
             || live.Width != viewport.Width
             || live.Height != viewport.Height
