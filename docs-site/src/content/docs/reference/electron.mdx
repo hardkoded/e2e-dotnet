@@ -53,7 +53,7 @@ new ElectronOptions
 | Throws | When |
 | --- | --- |
 | `INVALID_CONFIG` | `ExecutablePath` is empty. |
-| `INVALID_CONFIG` | `Env` has an empty variable name or one containing `=`, or sets `ELECTRON_RUN_AS_NODE` or `NODE_OPTIONS`, in any letter case. |
+| `INVALID_CONFIG` | `Env` has a `null` value, an empty variable name or one containing `=`, or sets `ELECTRON_RUN_AS_NODE` or `NODE_OPTIONS`, in any letter case. |
 | `INVALID_CONFIG` | `Cwd` is empty, or, when the worker starts, names a path that is not a directory. |
 | `INVALID_CONFIG` | `TestIdAttribute` is not an attribute name such as `data-testid`. |
 | `INVALID_CONFIG` | `SettleMilliseconds` is negative. |
@@ -275,7 +275,7 @@ await Electron.LaunchAsync(new ElectronLaunchOptions
 | --- | --- |
 | `POLICY_DENIED` | A secret anywhere in the options. |
 | `INVALID_ARGUMENT` | `LaunchArguments` sets a switch the engine owns (see [Launch arguments](#launch-arguments)). |
-| `INVALID_ARGUMENT` | `Env` has an empty variable name or one containing `=`, or sets `ELECTRON_RUN_AS_NODE` or `NODE_OPTIONS`, in any letter case. |
+| `INVALID_ARGUMENT` | `Env` has a `null` value, an empty variable name or one containing `=`, or sets `ELECTRON_RUN_AS_NODE` or `NODE_OPTIONS`, in any letter case. |
 | `INVALID_ARGUMENT` | `Cwd` is empty, or names a path that is not a directory. |
 
 A launch that fails throws what `App.OpenAsync()` does; see [The app under test](#the-app-under-test).
