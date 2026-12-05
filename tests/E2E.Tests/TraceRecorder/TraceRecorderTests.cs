@@ -256,6 +256,50 @@ public sealed class TraceRecorderTests
     }
 
     [Fact]
+    public void Keeps_apart_two_scrolls_on_one_list_when_only_the_second_saw_twins_beside_its_test_id()
+    {
+        var list = new SemanticNode(new NodeRef("l1", "r1"), Role: "list", Name: "Rows", TestId: "rows");
+        var recorder = MakeRecorder();
+        recorder.RecordScroll(Scroll(list));
+        recorder.RecordScroll(Scroll(list, twinsWithoutTestId: true));
+
+        var actions = Finalize(recorder)!.Actions;
+
+        Assert.Equal(
+            [("list", "Rows", "rows", (bool?)null), ("list", "Rows", "rows", true)],
+            actions.Select(action => (action.Role, action.Name, action.TestId, action.TwinsWithoutTestId))
+        );
+    }
+
+    [Fact]
+    public void Keeps_apart_two_scrolls_on_one_list_when_only_the_second_counted_on_an_earlier_look()
+    {
+        var list = new SemanticNode(new NodeRef("l1", "r1"), Role: "list", Name: "Rows");
+        var position = new TracePosition { Index = 0, Of = 2 };
+        var recorder = MakeRecorder();
+        recorder.RecordScroll(Scroll(list, position));
+        recorder.RecordScroll(Scroll(list, position, countedOnEarlierLook: true));
+
+        Assert.Equal(2, Finalize(recorder)!.Actions.Count);
+    }
+
+    // A live scroll on a list as the dispatcher records it: the descriptor with its placement, flat on the action.
+    private static RecordedAction Scroll(
+        SemanticNode list,
+        TracePosition? position = null,
+        bool twinsWithoutTestId = false,
+        bool countedOnEarlierLook = false
+    )
+    {
+        var scroll = E2E.Cache.TraceRecorder.ActionOf(
+            "scroll",
+            E2E.Cache.TraceRecorder.DescribeTarget(list, Redactor.None, null, position, twinsWithoutTestId, countedOnEarlierLook)
+        );
+        scroll.Direction = "down";
+        return scroll;
+    }
+
+    [Fact]
     public void Keeps_the_smallest_coverage_when_folding_scrolls_and_none_when_a_repeat_lacks_one()
     {
         var recorder = MakeRecorder();

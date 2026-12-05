@@ -344,9 +344,7 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
             _actions.Count > 0
             && _actions[^1] is { Kind: "scroll" } last
             && string.Equals(last.Direction, scroll.Direction, StringComparison.Ordinal)
-            && string.Equals(last.Role, scroll.Role, StringComparison.Ordinal)
-            && string.Equals(last.Name, scroll.Name, StringComparison.Ordinal)
-            && string.Equals(last.TestId, scroll.TestId, StringComparison.Ordinal)
+            && SameTarget(last, scroll)
         )
         {
             // The smallest coverage of the repeats decides the viewport fallback, so a list that shrank on the way is never
@@ -362,6 +360,24 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
         Push(scroll);
         _lastActionAtMs = _time.GetUtcNow().ToUnixTimeMilliseconds();
     }
+
+    /// <summary>
+    /// Upstream's <c>sameTarget</c>: two recorded scrolls name the same target when every descriptor field, the place among twins, and the flags
+    /// that qualify it agree. A scroll that saw twins beside its test id, or counted on an earlier look, is not the one before it.
+    /// </summary>
+    private static bool SameTarget(RecordedAction a, RecordedAction b) =>
+        string.Equals(a.Role, b.Role, StringComparison.Ordinal)
+        && string.Equals(a.Name, b.Name, StringComparison.Ordinal)
+        && string.Equals(a.TestId, b.TestId, StringComparison.Ordinal)
+        && string.Equals(a.Within, b.Within, StringComparison.Ordinal)
+        && string.Equals(a.Text, b.Text, StringComparison.Ordinal)
+        && string.Equals(a.Placeholder, b.Placeholder, StringComparison.Ordinal)
+        && string.Equals(a.Selector, b.Selector, StringComparison.Ordinal)
+        && string.Equals(a.InputPurpose, b.InputPurpose, StringComparison.Ordinal)
+        && a.Position?.Index == b.Position?.Index
+        && a.Position?.Of == b.Position?.Of
+        && a.TwinsWithoutTestId == b.TwinsWithoutTestId
+        && a.CountedOnEarlierLook == b.CountedOnEarlierLook;
 
     /// <summary>
     /// Records one mutating project-tool call as a gap. Replay ends here rather than skipping it: the grammar cannot reproduce the
@@ -519,8 +535,8 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
         // The label of a node with no name is its text (upstream records that text as the name's absence and a text), so a text is a second
         // field only beside a name of its own, and only when it says something else. "Says something else" is compared before the bound, so two
         // texts that agree in their first characters are still two fields.
-        var label = RedactField(node.Name, ObservationLimits.Name, redactor);
-        var text = NonEmpty(RedactField(node.Text, ObservationLimits.Text, redactor));
+        var label = RedactLabel(node, redactor);
+        var text = node.Name is null ? null : NonEmpty(RedactField(node.Text, ObservationLimits.Text, redactor));
         return new RecordedTarget
         {
             Role = node.Role is null
