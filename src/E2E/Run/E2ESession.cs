@@ -351,28 +351,11 @@ public sealed class E2ESession : IAsyncDisposable
             }
         };
         AttemptTimeout NewAttemptTimeout() => new(timeout, options.TestTimeout, options.Clock, onMoved, budget);
-        var attemptTimeout = NewAttemptTimeout();
-
-        // The attempt's timeout starts before the timer is armed, so it has elapsed whenever the timer has fired (a close reads it).
-        if (options.TestTimeout > TimeSpan.Zero && options.TestTimeout != Timeout.InfiniteTimeSpan)
-        {
-            try
-            {
-                timeout.CancelAfter(options.TestTimeout);
-                budgetDeadline = new Deadline(options.TestTimeout, options.Clock);
-                budget.Deadline = budgetDeadline;
-            }
-            catch
-            {
-                // An out-of-range timeout throws before the session owns the source.
-                timeout.Dispose();
-                throw;
-            }
-        }
+        AttemptTimeout? attemptTimeout = null;
 
         // The reason the test's own timeout aborts with, one error every step it cuts shares (upstream's signal.reason).
         var timedOut = new Lazy<TestException>(() =>
-            TimeoutFailure(attemptTimeout.Timeout, null, options.PublishesAttempt)
+            TimeoutFailure(attemptTimeout!.Timeout, null, options.PublishesAttempt)
         );
 
         Func<TestException?> reason = () =>
@@ -460,6 +443,16 @@ public sealed class E2ESession : IAsyncDisposable
         AttemptScope? created = null;
         try
         {
+            attemptTimeout = NewAttemptTimeout();
+
+            // The attempt's timeout starts after the launch (upstream's `new Deadline(pair.options.timeout)` follows `launchSession`), and before the timer is armed, so it has elapsed whenever the timer has fired (a close reads it).
+            if (options.TestTimeout > TimeSpan.Zero && options.TestTimeout != Timeout.InfiniteTimeSpan)
+            {
+                timeout.CancelAfter(options.TestTimeout);
+                budgetDeadline = new Deadline(options.TestTimeout, options.Clock);
+                budget.Deadline = budgetDeadline;
+            }
+
             // The attempt's target session, its recordings and its video came up with the engine (EngineSessions.LaunchSessionAsync).
             var target = launched.Target;
             var recordings = launched.Recordings;
@@ -800,6 +793,7 @@ public sealed class E2ESession : IAsyncDisposable
                         ToPass = options.Config?.ToPass,
                         AssertionTimeout = options.AssertionTimeout,
                         RecordSecondaryError = session.RecordSecondaryError,
+                        IsRuntimeSkip = session.IsSkipOfTest,
                         Budget = budget,
                         Polls =
                             options.OffersGuests ? new PollScope("the test body")
@@ -839,6 +833,9 @@ public sealed class E2ESession : IAsyncDisposable
         }
     }
 
+    /// <summary>Whether an exception is the skip of the running test: the one this session recorded, or the host's own (upstream's <c>isRuntimeSkip</c>).</summary>
+    private bool IsSkipOfTest(Exception thrown) => RuntimeSkip is not null || IsRuntimeSkip?.Invoke(thrown) == true;
+
     /// <summary>
     /// <c>Step</c> for this attempt, which records on its steps. A skip thrown inside a step leaves the step passed, and the step is cut with the
     /// phase it runs in, since its body may wait on something no engine call cuts. Upstream's <c>attemptStep</c> (<c>internal/skip.ts</c>).
@@ -847,11 +844,7 @@ public sealed class E2ESession : IAsyncDisposable
         _scope.Steps.GroupAsync(
             title,
             body,
-            new StepGroupOptions
-            {
-                PassesThrough = thrown => RuntimeSkip is not null || IsRuntimeSkip?.Invoke(thrown) == true,
-                Signal = _budget.Token,
-            }
+            new StepGroupOptions { PassesThrough = IsSkipOfTest, Signal = _budget.Token }
         );
 
     /// <summary>

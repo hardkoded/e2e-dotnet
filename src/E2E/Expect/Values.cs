@@ -350,6 +350,12 @@ public sealed class ValueExpectation<T>
             }
             catch (System.Reflection.TargetInvocationException call) when (call.InnerException is not null)
             {
+                // A skip of the test inside the function skips the test; it is not an error the function threw.
+                if (Skip.IsRuntimeSkip(call.InnerException))
+                {
+                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(call.InnerException).Throw();
+                }
+
                 (didThrow, thrown) = (true, call.InnerException);
             }
         }
