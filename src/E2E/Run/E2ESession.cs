@@ -851,11 +851,7 @@ public sealed class E2ESession : IAsyncDisposable
         _scope.Steps.GroupAsync(
             title,
             body,
-            new StepGroupOptions
-            {
-                PassesThrough = IsSkipOfTest,
-                Signal = _budget.Token,
-            }
+            new StepGroupOptions { PassesThrough = IsSkipOfTest, Signal = _budget.Token }
         );
 
     /// <summary>
