@@ -11,7 +11,7 @@ namespace WebBenchmark.E2ETests.TestsAgent.Scenarios;
 /// </summary>
 public sealed class ScenariosTests : TestsAgentTest
 {
-    [Test, Category("shadow-dom-form")]
+    [Test, Category("shadow-dom-form"), Category(Recordings.Live)]
     public Task Act_completes_shadow_dom_form() =>
         CompleteAsync(
             "shadow-dom-form",
@@ -19,7 +19,7 @@ public sealed class ScenariosTests : TestsAgentTest
             "Access granted"
         );
 
-    [Test, Category("lying-labels")]
+    [Test, Category("lying-labels"), Category(Recordings.Live)]
     public Task Act_completes_lying_labels() =>
         CompleteAsync(
             "lying-labels",
@@ -27,7 +27,7 @@ public sealed class ScenariosTests : TestsAgentTest
             "Payment sent"
         );
 
-    [Test, Category("iframe-form")]
+    [Test, Category("iframe-form"), Category(Recordings.Live)]
     public Task Act_completes_iframe_form() =>
         CompleteAsync(
             "iframe-form",
@@ -65,7 +65,7 @@ public sealed class ScenariosTests : TestsAgentTest
     public Task Act_completes_sticky_chrome() =>
         CompleteAsync("sticky-chrome", "scroll down to the accept button and accept the terms", "Terms accepted");
 
-    [Test, Category("async-states")]
+    [Test, Category("async-states"), Category(Recordings.Live)]
     public Task Act_completes_async_states() =>
         CompleteAsync(
             "async-states",
@@ -161,7 +161,7 @@ public sealed class ScenariosTests : TestsAgentTest
             "Order confirmed"
         );
 
-    [Test, Category("new-tab-flow")]
+    [Test, Category("new-tab-flow"), Category(Recordings.Live)]
     public Task Act_completes_new_tab_flow() =>
         CompleteAsync(
             "new-tab-flow",
