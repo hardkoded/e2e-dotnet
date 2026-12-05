@@ -1,15 +1,17 @@
 ---
 title: Emulate third-party APIs with emulate
-description: Run a local emulator for APIs like GitHub, Stripe, or Resend as an e2e service, and point your app at it instead of the real API.
+description: Run local emulators for third-party APIs as e2e services and point your app at them instead of the real API.
 ---
 
-This ports upstream's emulate page (`docs/integrations/emulate.mdx`, moved out of `docs/services.mdx` in tester-army/e2e#2605). [emulate](https://emulate.dev) is a Node package, and the port has no `createEmulator` to call from C#. The service below runs its `emulate` command as a child process instead.
+import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-[emulate](https://emulate.dev) runs local emulators for third-party APIs like GitHub, Stripe, Google, Slack, and Resend. Each emulator keeps state like the real API and needs no API keys or network access. Start one as a [service](/docs/services/) before your app starts, then point your app at it instead of the real API.
+This ports upstream's emulate page (`docs/integrations/emulate.mdx`, moved out of `docs/services.mdx` in tester-army/e2e#2605, with the examples of tester-army/e2e#2609). [emulate](https://emulate.dev) is a Node package, and the port has no `createEmulator` to call from C#. The services below run its `emulate` command as a child process instead.
+
+[emulate](https://emulate.dev) runs local emulators for third-party APIs, including Resend, GitHub, Stripe, Google, Twilio, Slack, and AI providers. Each one keeps state like the real API and doesn't need an account or network access. Start an emulator as a [service](/docs/services/) before your app starts, then point your app at it instead of the real API.
 
 ## Installation
 
-emulate needs Node. The service runs it with `npx`, so install it as a dev dependency to pin its version:
+emulate needs Node. The services run it with `npx`, so install it as a dev dependency to pin its version:
 
 ```bash
 npm install --save-dev emulate
@@ -17,47 +19,77 @@ npm install --save-dev emulate
 
 ## Start the emulator
 
-Start an emulator in a service, and yield only what tests need (like its `Url`), not the process. If you yield the process, any test can stop the emulator for every worker.
-
-The service picks a free port, starts `npx emulate --service resend --port <port>`, waits until the port accepts connections, and stops the process tree after the `yield return`. `ArgumentList` passes each argument as is. `context.Signal` bounds the wait.
+All the services below share one helper. It picks a free port, starts `npx emulate --service <name> --port <port>` (with `--seed <file>` when the emulator needs data), waits until the port accepts connections, and stops the process tree when it is disposed. `ArgumentList` passes each argument as is. `signal` bounds the wait.
 
 ```csharp
-public sealed record ResendEmulator(string Url);
-
-public static class Services
+public sealed class EmulateProcess : IAsyncDisposable
 {
-    public static Service Resend() => Define.DefineService(Start);
+    private readonly Process _process;
+    private readonly string? _seedFile;
 
-    private static async IAsyncEnumerable<ResendEmulator> Start(ServiceStartContext context)
+    private EmulateProcess(Process process, string url, string? seedFile)
+    {
+        _process = process;
+        Url = url;
+        _seedFile = seedFile;
+    }
+
+    public string Url { get; }
+
+    public static async Task<EmulateProcess> StartAsync(string service, object? seed, CancellationToken signal)
     {
         var port = FreePort();
+        string? seedFile = null;
         var startInfo = new ProcessStartInfo("npx")
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
-        foreach (var argument in new[] { "emulate", "--service", "resend", "--port", port.ToString(CultureInfo.InvariantCulture) })
+        foreach (var argument in new[] { "emulate", "--service", service, "--port", port.ToString(CultureInfo.InvariantCulture) })
         {
             startInfo.ArgumentList.Add(argument);
         }
 
-        using var process = Process.Start(startInfo)!;
+        if (seed is not null)
+        {
+            seedFile = Path.Combine(Path.GetTempPath(), $"emulate-{Guid.NewGuid():N}.json");
+            await File.WriteAllTextAsync(seedFile, JsonSerializer.Serialize(seed), signal);
+            startInfo.ArgumentList.Add("--seed");
+            startInfo.ArgumentList.Add(seedFile);
+        }
+
+        var process = Process.Start(startInfo)!;
         // Read both streams so a full pipe cannot stop the emulator.
         process.OutputDataReceived += (_, _) => { };
         process.ErrorDataReceived += (_, _) => { };
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
 
+        var emulator = new EmulateProcess(process, $"http://127.0.0.1:{port}", seedFile);
         try
         {
-            await WaitForPortAsync(port, TimeSpan.FromSeconds(30), context.Signal);
-
-            yield return new ResendEmulator($"http://127.0.0.1:{port}");
+            await WaitForPortAsync(port, TimeSpan.FromSeconds(30), signal);
+            return emulator;
         }
-        finally
+        catch
         {
-            process.Kill(entireProcessTree: true);
-            await process.WaitForExitAsync();
+            await emulator.DisposeAsync();
+            throw;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (!_process.HasExited)
+        {
+            _process.Kill(entireProcessTree: true);
+        }
+
+        await _process.WaitForExitAsync();
+        _process.Dispose();
+        if (_seedFile is not null)
+        {
+            File.Delete(_seedFile);
         }
     }
 
@@ -89,9 +121,213 @@ public static class Services
 }
 ```
 
+Start the emulator in a service, and yield what your tests need, such as its `Url`:
+
+<Tabs syncKey="emulator">
+  <TabItem label="Resend">
+
+Emulates sending email, domains, API keys, audiences, and contacts, and keeps an inbox of every email sent.
+
+```csharp title="Services.cs"
+public sealed record ResendEmulator(string Url);
+
+public static class Services
+{
+    public static Service Resend() => Define.DefineService(Start);
+
+    private static async IAsyncEnumerable<ResendEmulator> Start(ServiceStartContext context)
+    {
+        await using var emulator = await EmulateProcess.StartAsync("resend", null, context.Signal);
+
+        yield return new ResendEmulator(emulator.Url);
+    }
+}
+```
+
+See [Resend](https://emulate.dev/docs/resend) in the emulate docs.
+
+  </TabItem>
+  <TabItem label="GitHub">
+
+Emulates the REST API (repositories, issues, pull requests, Actions, checks, and webhooks), OAuth apps, and GitHub Apps. The seed adds a user, a repository, and a token for that user.
+
+```csharp title="Services.cs"
+public sealed record GitHubEmulator(string Url, string Token);
+
+public static class Services
+{
+    public static Service GitHub() => Define.DefineService(Start);
+
+    private static async IAsyncEnumerable<GitHubEmulator> Start(ServiceStartContext context)
+    {
+        var seed = new
+        {
+            tokens = new Dictionary<string, object> { ["gh_test"] = new { login = "octocat", scopes = new[] { "repo" } } },
+            github = new
+            {
+                users = new[] { new { login = "octocat" } },
+                repos = new[] { new { owner = "octocat", name = "hello-world" } },
+            },
+        };
+        await using var emulator = await EmulateProcess.StartAsync("github", seed, context.Signal);
+
+        yield return new GitHubEmulator(emulator.Url, "gh_test");
+    }
+}
+```
+
+See [GitHub](https://emulate.dev/docs/github) in the emulate docs.
+
+  </TabItem>
+  <TabItem label="Stripe">
+
+Emulates customers, payment methods, payment intents, charges, products, prices, Checkout sessions with a hosted page, and signed webhooks.
+
+```csharp title="Services.cs"
+public sealed record StripeEmulator(string Url);
+
+public static class Services
+{
+    public static Service Stripe() => Define.DefineService(Start);
+
+    private static async IAsyncEnumerable<StripeEmulator> Start(ServiceStartContext context)
+    {
+        await using var emulator = await EmulateProcess.StartAsync("stripe", null, context.Signal);
+
+        yield return new StripeEmulator(emulator.Url);
+    }
+}
+```
+
+See [Stripe](https://emulate.dev/docs/stripe) in the emulate docs.
+
+  </TabItem>
+  <TabItem label="Google">
+
+Emulates Google sign-in (OAuth 2.0 and OpenID Connect) and the Gmail, Calendar, and Drive APIs. The seed adds a user, who appears on the emulator's sign-in page.
+
+```csharp title="Services.cs"
+public sealed record GoogleEmulator(string Url);
+
+public static class Services
+{
+    public static Service Google() => Define.DefineService(Start);
+
+    private static async IAsyncEnumerable<GoogleEmulator> Start(ServiceStartContext context)
+    {
+        var seed = new
+        {
+            google = new { users = new[] { new { email = "ada@example.com", name = "Ada Lovelace" } } },
+        };
+        await using var emulator = await EmulateProcess.StartAsync("google", seed, context.Signal);
+
+        yield return new GoogleEmulator(emulator.Url);
+    }
+}
+```
+
+See [Google](https://emulate.dev/docs/google) in the emulate docs.
+
+  </TabItem>
+  <TabItem label="Twilio">
+
+Emulates Programmable Messaging, Verify, Voice calls, Conversations, and signed webhooks. It comes with a test account and a Verify service, so it needs no seed, and the service yields their credentials.
+
+```csharp title="Services.cs"
+public sealed record TwilioEmulator(string Url, string AccountSid, string AuthToken, string VerifyServiceSid);
+
+public static class Services
+{
+    public static Service Twilio() => Define.DefineService(Start);
+
+    private static async IAsyncEnumerable<TwilioEmulator> Start(ServiceStartContext context)
+    {
+        await using var emulator = await EmulateProcess.StartAsync("twilio", null, context.Signal);
+
+        yield return new TwilioEmulator(
+            emulator.Url,
+            "AC00000000000000000000000000000000",
+            "twilio_test_auth_token",
+            "VA00000000000000000000000000000000"
+        );
+    }
+}
+```
+
+See [Twilio](https://emulate.dev/docs/twilio) in the emulate docs.
+
+  </TabItem>
+  <TabItem label="Slack">
+
+Emulates the Web API, OAuth, incoming webhooks, interactivity, and Events API callbacks. The seed adds a `#feedback` channel.
+
+```csharp title="Services.cs"
+public sealed record SlackEmulator(string Url);
+
+public static class Services
+{
+    public static Service Slack() => Define.DefineService(Start);
+
+    private static async IAsyncEnumerable<SlackEmulator> Start(ServiceStartContext context)
+    {
+        var seed = new { slack = new { channels = new[] { new { name = "feedback" } } } };
+        await using var emulator = await EmulateProcess.StartAsync("slack", seed, context.Signal);
+
+        yield return new SlackEmulator(emulator.Url);
+    }
+}
+```
+
+See [Slack](https://emulate.dev/docs/slack) in the emulate docs.
+
+  </TabItem>
+  <TabItem label="AI providers">
+
+Emulates the OpenAI, Anthropic, and Gemini APIs and the Vercel AI Gateway. Replies come from rules, so every run gets the same output. The seed adds one rule that answers every request.
+
+```csharp title="Services.cs"
+public sealed record AiEmulator(string Url);
+
+public static class Services
+{
+    public static Service Ai() => Define.DefineService(Start);
+
+    private static async IAsyncEnumerable<AiEmulator> Start(ServiceStartContext context)
+    {
+        var seed = new
+        {
+            ai = new
+            {
+                rules = new[]
+                {
+                    new
+                    {
+                        id = "summary",
+                        reply = new[] { new { type = "text", text = "A short summary of the article." } },
+                    },
+                },
+            },
+        };
+        await using var emulator = await EmulateProcess.StartAsync("ai", seed, context.Signal);
+
+        yield return new AiEmulator(emulator.Url);
+    }
+}
+```
+
+See [AI providers](https://emulate.dev/docs/ai) in the emulate docs.
+
+  </TabItem>
+</Tabs>
+
+Don't yield the process or the `EmulateProcess`. Any test could then stop the emulator for every worker.
+
 ## Configure e2e
 
-Add the service to the config and pass the emulator's URL to your app through an `env` function. Because the app sends emails to the emulator, any API key works:
+Add the service to the config, then pass the emulator's URL to your app through an `env` function:
+
+<Tabs syncKey="emulator">
+  <TabItem label="Resend">
 
 ```csharp
 var config = E2EConfig.Load("e2e.config.json")
@@ -110,11 +346,154 @@ var config = E2EConfig.Load("e2e.config.json")
     );
 ```
 
+Point your app's Resend client at `RESEND_BASE_URL` instead of `https://api.resend.com`. Any API key works.
+
+  </TabItem>
+  <TabItem label="GitHub">
+
+```csharp
+var config = E2EConfig.Load("e2e.config.json")
+    .WithService("github", Services.GitHub())
+    .WithCommandEnv(
+        "web",
+        (services, ct) =>
+            Task.FromResult<IReadOnlyDictionary<string, string?>>(
+                new Dictionary<string, string?>
+                {
+                    ["PORT"] = "{port}",
+                    ["GITHUB_TOKEN"] = services.Get<GitHubEmulator>("github").Token,
+                    ["GITHUB_API_URL"] = services.Get<GitHubEmulator>("github").Url,
+                }
+            )
+    );
+```
+
+Point your app's GitHub client at `GITHUB_API_URL` instead of `https://api.github.com`, and give it the seeded token from `GITHUB_TOKEN`.
+
+  </TabItem>
+  <TabItem label="Stripe">
+
+```csharp
+var config = E2EConfig.Load("e2e.config.json")
+    .WithService("stripe", Services.Stripe())
+    .WithCommandEnv(
+        "web",
+        (services, ct) =>
+            Task.FromResult<IReadOnlyDictionary<string, string?>>(
+                new Dictionary<string, string?>
+                {
+                    ["PORT"] = "{port}",
+                    ["STRIPE_SECRET_KEY"] = "sk_test_123",
+                    ["STRIPE_API_URL"] = services.Get<StripeEmulator>("stripe").Url,
+                }
+            )
+    );
+```
+
+Point your app's Stripe client at `STRIPE_API_URL` instead of `https://api.stripe.com`. Any secret key works.
+
+  </TabItem>
+  <TabItem label="Google">
+
+```csharp
+var config = E2EConfig.Load("e2e.config.json")
+    .WithService("google", Services.Google())
+    .WithCommandEnv(
+        "web",
+        (services, ct) =>
+            Task.FromResult<IReadOnlyDictionary<string, string?>>(
+                new Dictionary<string, string?>
+                {
+                    ["PORT"] = "{port}",
+                    ["GOOGLE_CLIENT_ID"] = "test-client-id",
+                    ["GOOGLE_CLIENT_SECRET"] = "test-client-secret",
+                    ["GOOGLE_ISSUER"] = services.Get<GoogleEmulator>("google").Url,
+                }
+            )
+    );
+```
+
+Point your app's sign-in client at `GOOGLE_ISSUER` instead of `https://accounts.google.com`. It finds the endpoints in the emulator's `/.well-known/openid-configuration` document. The seed adds no OAuth clients, so any client ID and secret work.
+
+  </TabItem>
+  <TabItem label="Twilio">
+
+```csharp
+var config = E2EConfig.Load("e2e.config.json")
+    .WithService("twilio", Services.Twilio())
+    .WithCommandEnv(
+        "web",
+        (services, ct) =>
+            Task.FromResult<IReadOnlyDictionary<string, string?>>(
+                new Dictionary<string, string?>
+                {
+                    ["PORT"] = "{port}",
+                    ["TWILIO_ACCOUNT_SID"] = services.Get<TwilioEmulator>("twilio").AccountSid,
+                    ["TWILIO_AUTH_TOKEN"] = services.Get<TwilioEmulator>("twilio").AuthToken,
+                    ["TWILIO_VERIFY_SERVICE_SID"] = services.Get<TwilioEmulator>("twilio").VerifyServiceSid,
+                    ["TWILIO_API_URL"] = services.Get<TwilioEmulator>("twilio").Url,
+                }
+            )
+    );
+```
+
+Point your app's Twilio client at `TWILIO_API_URL` instead of `https://api.twilio.com`. The emulator serves Verify under `/verify`, so send Verify requests to `${TWILIO_API_URL}/verify` instead of `https://verify.twilio.com`.
+
+  </TabItem>
+  <TabItem label="Slack">
+
+```csharp
+var config = E2EConfig.Load("e2e.config.json")
+    .WithService("slack", Services.Slack())
+    .WithCommandEnv(
+        "web",
+        (services, ct) =>
+            Task.FromResult<IReadOnlyDictionary<string, string?>>(
+                new Dictionary<string, string?>
+                {
+                    ["PORT"] = "{port}",
+                    ["SLACK_BOT_TOKEN"] = "xoxb-test",
+                    ["SLACK_API_URL"] = $"{services.Get<SlackEmulator>("slack").Url}/api",
+                }
+            )
+    );
+```
+
+Point your app's Slack client at `SLACK_API_URL` instead of `https://slack.com/api`. Any token works. The emulator finds a channel by its name without the `#`, such as `feedback`, or by its ID.
+
+  </TabItem>
+  <TabItem label="AI providers">
+
+```csharp
+var config = E2EConfig.Load("e2e.config.json")
+    .WithService("ai", Services.Ai())
+    .WithCommandEnv(
+        "web",
+        (services, ct) =>
+            Task.FromResult<IReadOnlyDictionary<string, string?>>(
+                new Dictionary<string, string?>
+                {
+                    ["PORT"] = "{port}",
+                    ["OPENAI_API_KEY"] = "test",
+                    ["OPENAI_BASE_URL"] = $"{services.Get<AiEmulator>("ai").Url}/v1",
+                }
+            )
+    );
+```
+
+The OpenAI SDK reads `OPENAI_BASE_URL` and `OPENAI_API_KEY` on its own. Any API key works.
+
+  </TabItem>
+</Tabs>
+
 The target `web` needs an `app.command` without an `env` object. See [Pass the service to the app](/docs/services/#pass-the-service-to-the-app).
 
 ## Write the test
 
-Sign up with a unique address, then read the sent emails from the emulator's Resend API:
+<Tabs syncKey="emulator">
+  <TabItem label="Resend">
+
+Sign up with a unique email address, then check the emulator's Resend API for the welcome email:
 
 ```csharp title="SignupTests.cs"
 [Test]
@@ -140,6 +519,177 @@ public async Task SigningUpSendsAWelcomeEmailThroughResend()
     Expect.That(sent[0].GetProperty("subject").GetString()).ToBe("Welcome");
 }
 ```
+
+  </TabItem>
+  <TabItem label="GitHub">
+
+Report a bug, then check the emulator's GitHub API for the new issue:
+
+```csharp title="ReportBugTests.cs"
+[Test]
+public async Task ReportingABugOpensAGitHubIssue()
+{
+    var title = $"Checkout fails {Guid.NewGuid()}";
+
+    await App.OpenAsync("/");
+    await Screen.GetByRole("textbox", "Title").FillAsync(title);
+    await Screen.GetByRole("button", "Report bug").ClickAsync();
+    await Expect.That(Screen.GetByRole("heading", "Thanks for the report")).ToBeVisibleAsync();
+
+    var emulator = Context.Services.Get<GitHubEmulator>("github");
+    using var http = new HttpClient();
+    using var request = new HttpRequestMessage(HttpMethod.Get, $"{emulator.Url}/repos/octocat/hello-world/issues");
+    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", emulator.Token);
+    using var response = await http.SendAsync(request);
+    using var issues = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+    var titles = issues.RootElement.EnumerateArray().Select(issue => issue.GetProperty("title").GetString()).ToList();
+
+    Expect.That(titles).ToContain(title);
+}
+```
+
+  </TabItem>
+  <TabItem label="Stripe">
+
+Subscribe with a unique email address, then look up the customer in the emulator's Stripe API:
+
+```csharp title="SubscribeTests.cs"
+[Test]
+public async Task SubscribingCreatesAStripeCustomer()
+{
+    var email = $"ada+{Guid.NewGuid()}@example.com";
+
+    await App.OpenAsync("/");
+    await Screen.GetByRole("textbox", "Email").FillAsync(email);
+    await Screen.GetByRole("button", "Subscribe").ClickAsync();
+    await Expect.That(Screen.GetByRole("heading", "You are subscribed")).ToBeVisibleAsync();
+
+    var emulator = Context.Services.Get<StripeEmulator>("stripe");
+    using var http = new HttpClient();
+    using var request = new HttpRequestMessage(
+        HttpMethod.Get,
+        $"{emulator.Url}/v1/customers?email={Uri.EscapeDataString(email)}"
+    );
+    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "sk_test_123");
+    using var response = await http.SendAsync(request);
+    using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+    var customers = body.RootElement.GetProperty("data").EnumerateArray().ToList();
+
+    Expect.That(customers.Count).ToBe(1);
+    Expect.That(customers[0].GetProperty("email").GetString()).ToBe(email);
+}
+```
+
+  </TabItem>
+  <TabItem label="Google">
+
+Sign in as the seeded user on the emulator's sign-in page, then check that the app shows their name:
+
+```csharp title="SignInTests.cs"
+[Test]
+public async Task SigningInWithGoogleShowsTheAccountName()
+{
+    await App.OpenAsync("/");
+    await Screen.GetByRole("link", "Sign in with Google").ClickAsync();
+    await Screen.GetByRole("button", new Regex(@"ada@example\.com")).ClickAsync();
+
+    await Expect.That(Screen.GetByRole("heading", "Signed in as Ada Lovelace")).ToBeVisibleAsync();
+}
+```
+
+  </TabItem>
+  <TabItem label="Twilio">
+
+Request a code for a phone number, read it from the emulator, then enter it in the app:
+
+```csharp title="VerifyPhoneTests.cs"
+[Test]
+public async Task VerifyingAPhoneNumberChecksTheCodeTwilioSent()
+{
+    var phone = "+15550002222";
+
+    await App.OpenAsync("/");
+    await Screen.GetByRole("textbox", "Phone number").FillAsync(phone);
+    await Screen.GetByRole("button", "Send code").ClickAsync();
+    await Expect.That(Screen.GetByRole("textbox", "Code")).ToBeVisibleAsync();
+
+    var twilio = Context.Services.Get<TwilioEmulator>("twilio");
+    var credentials = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{twilio.AccountSid}:{twilio.AuthToken}"));
+    using var http = new HttpClient();
+    using var request = new HttpRequestMessage(
+        HttpMethod.Get,
+        $"{twilio.Url}/_twilio/simulate/verification-code?To={Uri.EscapeDataString(phone)}"
+    );
+    request.Headers.Authorization = new AuthenticationHeaderValue("Basic", credentials);
+    using var response = await http.SendAsync(request);
+    using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+    var code = body.RootElement.GetProperty("code").GetString()!;
+
+    await Screen.GetByRole("textbox", "Code").FillAsync(code);
+    await Screen.GetByRole("button", "Verify").ClickAsync();
+    await Expect.That(Screen.GetByRole("heading", "Phone verified")).ToBeVisibleAsync();
+}
+```
+
+  </TabItem>
+  <TabItem label="Slack">
+
+Send feedback, then check the emulator's Slack API for the message in `#feedback`:
+
+```csharp title="SendFeedbackTests.cs"
+[Test]
+public async Task SendingFeedbackPostsItToFeedback()
+{
+    var feedback = $"The new search is great {Guid.NewGuid()}";
+
+    await App.OpenAsync("/");
+    await Screen.GetByRole("textbox", "Feedback").FillAsync(feedback);
+    await Screen.GetByRole("button", "Send").ClickAsync();
+    await Expect.That(Screen.GetByRole("heading", "Thanks for your feedback")).ToBeVisibleAsync();
+
+    var emulator = Context.Services.Get<SlackEmulator>("slack");
+    using var http = new HttpClient();
+
+    async Task<JsonElement> SlackAsync(string method, object body)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{emulator.Url}/api/{method}")
+        {
+            Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "xoxb-test");
+        using var response = await http.SendAsync(request);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return document.RootElement.Clone();
+    }
+
+    var list = await SlackAsync("conversations.list", new { });
+    var channel = list.GetProperty("channels").EnumerateArray().First(entry => entry.GetProperty("name").GetString() == "feedback");
+    var history = await SlackAsync("conversations.history", new { channel = channel.GetProperty("id").GetString() });
+    var texts = history.GetProperty("messages").EnumerateArray().Select(message => message.GetProperty("text").GetString()).ToList();
+
+    Expect.That(texts).ToContain(feedback);
+}
+```
+
+  </TabItem>
+  <TabItem label="AI providers">
+
+Summarize an article, then check that the page shows the seeded rule's reply:
+
+```csharp title="SummarizeTests.cs"
+[Test]
+public async Task SummarizingAnArticleShowsTheModelsReply()
+{
+    await App.OpenAsync("/");
+    await Screen.GetByRole("textbox", "Article").FillAsync("A long article about local testing.");
+    await Screen.GetByRole("button", "Summarize").ClickAsync();
+
+    await Expect.That(Screen.GetByText("A short summary of the article.")).ToBeVisibleAsync();
+}
+```
+
+  </TabItem>
+</Tabs>
 
 ## Next
 
