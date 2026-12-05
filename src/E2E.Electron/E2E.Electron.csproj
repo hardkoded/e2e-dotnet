@@ -45,6 +45,10 @@
       />
       <None Include="@(_InstallProcessFile)" Pack="true" PackagePath="build\install-process\%(Filename)%(Extension)" />
     </ItemGroup>
+    <Error
+      Condition="'@(_InstallProcessFile)' == ''"
+      Text="E2E.Electron.InstallProcess is not built: build the solution before packing with --no-build."
+    />
   </Target>
   <Target Name="BuildInstallProcess">
     <MSBuild
