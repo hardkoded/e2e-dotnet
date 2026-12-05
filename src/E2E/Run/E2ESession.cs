@@ -800,6 +800,7 @@ public sealed class E2ESession : IAsyncDisposable
                         ToPass = options.Config?.ToPass,
                         AssertionTimeout = options.AssertionTimeout,
                         RecordSecondaryError = session.RecordSecondaryError,
+                        IsRuntimeSkip = session.IsSkipOfTest,
                         Budget = budget,
                         Polls =
                             options.OffersGuests ? new PollScope("the test body")
@@ -839,6 +840,9 @@ public sealed class E2ESession : IAsyncDisposable
         }
     }
 
+    /// <summary>Whether an exception is the skip of the running test: the one this session recorded, or the host's own (upstream's <c>isRuntimeSkip</c>).</summary>
+    private bool IsSkipOfTest(Exception thrown) => RuntimeSkip is not null || IsRuntimeSkip?.Invoke(thrown) == true;
+
     /// <summary>
     /// <c>Step</c> for this attempt, which records on its steps. A skip thrown inside a step leaves the step passed, and the step is cut with the
     /// phase it runs in, since its body may wait on something no engine call cuts. Upstream's <c>attemptStep</c> (<c>internal/skip.ts</c>).
@@ -847,11 +851,7 @@ public sealed class E2ESession : IAsyncDisposable
         _scope.Steps.GroupAsync(
             title,
             body,
-            new StepGroupOptions
-            {
-                PassesThrough = thrown => RuntimeSkip is not null || IsRuntimeSkip?.Invoke(thrown) == true,
-                Signal = _budget.Token,
-            }
+            new StepGroupOptions { PassesThrough = IsSkipOfTest, Signal = _budget.Token }
         );
 
     /// <summary>
