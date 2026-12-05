@@ -59,6 +59,7 @@ public sealed class ProcessGroupKillTests
             catch (Exception error) when (error is IOException or ArgumentException or InvalidOperationException)
             {
                 // The helper is gone already.
+                System.Diagnostics.Trace.TraceInformation($"Helper cleanup found nothing to kill: {error.Message}");
             }
             finally
             {
