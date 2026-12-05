@@ -49,7 +49,12 @@ public sealed class WhatAnAttemptOffersTheHostsAndSessionsATestOpensTests : IDis
 
     private sealed class RecordingSink(string dir) : IArtifactSink
     {
-        public List<(E2E.Reports.ArtifactKind Kind, string RelativePath, string? Actor, string? StepId)> Registered { get; } = [];
+        public List<(
+            E2E.Reports.ArtifactKind Kind,
+            string RelativePath,
+            string? Actor,
+            string? StepId
+        )> Registered { get; } = [];
 
         public string Dir { get; } = dir;
 
@@ -60,7 +65,8 @@ public sealed class WhatAnAttemptOffersTheHostsAndSessionsATestOpensTests : IDis
         )
         {
             Registered.Add((kind, relativePath, registration?.Actor, registration?.StepId));
-            return "test-attempt:artifact:" + (Registered.Count - 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return "test-attempt:artifact:"
+                + (Registered.Count - 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
         public string Link(string url, ArtifactLink link) => "artifact";
@@ -207,28 +213,51 @@ public sealed class WhatAnAttemptOffersTheHostsAndSessionsATestOpensTests : IDis
                 var theirs = new StepRecorder("guest-attempt", new StepRecorderOptions { Mirror = guest.Progress });
                 await theirs.RunAsync(StepKind.App, "app.screenshot", "first", async () =>
                 {
-                    await guest.ScreenshotAsync(new SessionScreenshot(png, "screenshots/fake.png", theirs.CurrentStepId));
+                    await guest.ScreenshotAsync(
+                        new SessionScreenshot(png, "screenshots/fake.png", theirs.CurrentStepId)
+                    );
                 });
                 await File.WriteAllTextAsync(png, "png-two");
                 await theirs.RunAsync(StepKind.App, "app.screenshot", "second", async () =>
                 {
-                    await guest.ScreenshotAsync(new SessionScreenshot(png, "screenshots/fake.png", theirs.CurrentStepId));
+                    await guest.ScreenshotAsync(
+                        new SessionScreenshot(png, "screenshots/fake.png", theirs.CurrentStepId)
+                    );
                 });
 
                 Assert.Empty(await guests.SettleAsync(AttemptStatus.Passed));
                 Assert.Equal(
                     [
-                        (E2E.Reports.ArtifactKind.Screenshot, "screenshots/launch-1-fake.png", (string?)"launch-1", (string?)"test-attempt:0"),
-                        (E2E.Reports.ArtifactKind.Screenshot, "screenshots/launch-1-fake-2.png", "launch-1", "test-attempt:1"),
+                        (
+                            E2E.Reports.ArtifactKind.Screenshot,
+                            "screenshots/launch-1-fake.png",
+                            (string?)"launch-1",
+                            (string?)"test-attempt:0"
+                        ),
+                        (
+                            E2E.Reports.ArtifactKind.Screenshot,
+                            "screenshots/launch-1-fake-2.png",
+                            "launch-1",
+                            "test-attempt:1"
+                        ),
                     ],
                     sink.Registered
                 );
                 Assert.Equal(
-                    [["test-attempt:artifact:0"], ["test-attempt:artifact:1"]],
+                    [
+                        ["test-attempt:artifact:0"],
+                        ["test-attempt:artifact:1"],
+                    ],
                     steps.All().Select(step => step.Artifacts.ToList())
                 );
-                Assert.Equal("png-one", await File.ReadAllTextAsync(Path.Combine(sink.Dir, "screenshots/launch-1-fake.png")));
-                Assert.Equal("png-two", await File.ReadAllTextAsync(Path.Combine(sink.Dir, "screenshots/launch-1-fake-2.png")));
+                Assert.Equal(
+                    "png-one",
+                    await File.ReadAllTextAsync(Path.Combine(sink.Dir, "screenshots/launch-1-fake.png"))
+                );
+                Assert.Equal(
+                    "png-two",
+                    await File.ReadAllTextAsync(Path.Combine(sink.Dir, "screenshots/launch-1-fake-2.png"))
+                );
             }
             finally
             {

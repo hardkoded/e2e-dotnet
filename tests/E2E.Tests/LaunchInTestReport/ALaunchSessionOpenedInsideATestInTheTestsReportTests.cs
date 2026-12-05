@@ -525,10 +525,7 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
                     "uses the session opened at the top of the file",
                     new (string?, string)[] { (null, "/"), ("launch-1", "/visit"), ("launch-1", "visiting") }
                 ),
-                (
-                    "uses that session again",
-                    new (string?, string)[] { (null, "/"), ("launch-1", "/visit-again") }
-                ),
+                ("uses that session again", new (string?, string)[] { (null, "/"), ("launch-1", "/visit-again") }),
             }
         )
         {
@@ -678,12 +675,20 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
             Assert.True(File.Exists(Path.Combine(Results, shot.Path!)));
         }
 
-        var secondSteps = attempt.Steps.Where(step => step.Actor == "launch-1" && step.Api == "app.screenshot").ToList();
+        var secondSteps = attempt
+            .Steps.Where(step => step.Actor == "launch-1" && step.Api == "app.screenshot")
+            .ToList();
         Assert.Equal(2, secondSteps.Count);
         Assert.Equal([shots[1].Id], secondSteps[0].Artifacts);
         Assert.Equal([shots[2].Id], secondSteps[1].Artifacts);
-        Assert.Equal(new R.ArtifactProducer { Kind = R.ArtifactProducerKind.Step, StepId = secondSteps[0].Id }, shots[1].Producer);
-        Assert.Equal(new R.ArtifactProducer { Kind = R.ArtifactProducerKind.Step, StepId = secondSteps[1].Id }, shots[2].Producer);
+        Assert.Equal(
+            new R.ArtifactProducer { Kind = R.ArtifactProducerKind.Step, StepId = secondSteps[0].Id },
+            shots[1].Producer
+        );
+        Assert.Equal(
+            new R.ArtifactProducer { Kind = R.ArtifactProducerKind.Step, StepId = secondSteps[1].Id },
+            shots[2].Producer
+        );
     }
 
     [Fact]
@@ -692,9 +697,8 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
         var attempt = AttemptOf("screenshots from a second session are attached when artifactsDir is set");
 
         Assert.Equal(R.AttemptStatus.Passed, attempt.Status);
-        var shot = Assert.Single(
-            attempt.Artifacts,
-            artifact => artifact.Kind == R.ArtifactKind.Screenshot && artifact.Actor == "launch-1"
+        var shot = Assert.Single(attempt.Artifacts, artifact =>
+            artifact.Kind == R.ArtifactKind.Screenshot && artifact.Actor == "launch-1"
         );
         Assert.True(File.Exists(Path.Combine(Results, shot.Path!)));
         Assert.True(File.Exists(_customScreenshot!));
@@ -706,9 +710,8 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
         var attempt = AttemptOf("screenshots from an unclosed second session are attached");
 
         Assert.Equal(R.AttemptStatus.Passed, attempt.Status);
-        var shot = Assert.Single(
-            attempt.Artifacts,
-            artifact => artifact.Kind == R.ArtifactKind.Screenshot && artifact.Actor == "launch-1"
+        var shot = Assert.Single(attempt.Artifacts, artifact =>
+            artifact.Kind == R.ArtifactKind.Screenshot && artifact.Actor == "launch-1"
         );
         Assert.True(File.Exists(Path.Combine(Results, shot.Path!)));
     }

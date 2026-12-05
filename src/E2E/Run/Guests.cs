@@ -574,11 +574,7 @@ internal sealed class AttemptGuestSessions
         var stem = safeBase.EndsWith(extension, StringComparison.Ordinal) ? safeBase[..^extension.Length] : safeBase;
         var prefix = _options.VideoPrefix + actor + "-" + stem;
         var file = ScreenshotDir + "/" + prefix + extension;
-        for (
-            var n = 2;
-            _screenshots.Contains(file) || File.Exists(Path.Combine(dir, file));
-            n++
-        )
+        for (var n = 2; _screenshots.Contains(file) || File.Exists(Path.Combine(dir, file)); n++)
         {
             file = ScreenshotDir + "/" + prefix + "-" + n.ToString(CultureInfo.InvariantCulture) + extension;
         }
