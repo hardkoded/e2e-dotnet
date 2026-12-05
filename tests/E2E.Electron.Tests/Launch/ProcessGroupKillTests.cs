@@ -51,7 +51,11 @@ public sealed class ProcessGroupKillTests
             try
             {
                 // A helper the kill missed would run for 300 s: it goes here, whatever failed above.
-                if (File.Exists(pidFile) && int.TryParse(File.ReadAllText(pidFile).Trim(), out var left) && IsRunning(left))
+                if (
+                    File.Exists(pidFile)
+                    && int.TryParse(File.ReadAllText(pidFile).Trim(), out var left)
+                    && IsRunning(left)
+                )
                 {
                     System.Diagnostics.Process.GetProcessById(left).Kill();
                 }
