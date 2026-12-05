@@ -249,6 +249,7 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
             {
                 AdoptSession(open);
                 HandOverAttempt();
+                open.StartSerialMember(CacheTitle(test), test.TestCase.TestMethodName);
                 Running[test.UniqueID] = this;
                 return default;
             }
@@ -264,6 +265,8 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
     }
 
     private int _serialCounted;
+
+    internal override bool InSerialGroup => IsSerial;
 
     private bool IsSerial => GetType().IsDefined(typeof(SerialAttribute), true);
 

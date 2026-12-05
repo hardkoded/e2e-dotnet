@@ -55,6 +55,50 @@ public sealed class SessionEventsTests : IDisposable
     }
 
     [Fact]
+    public async Task Tells_a_start_for_each_member_of_a_serial_group_with_the_groups_id()
+    {
+        var starts = new List<TestStartedEvent>();
+        using var listening = E2E.RunEvents.Subscribe(new RunEventSubscriber("test", runEvent =>
+            {
+                if (runEvent.Fact is TestStartedEvent started)
+                {
+                    starts.Add(started);
+                }
+            }));
+
+        await using (var session = await _kit.StartAsync(Title, serialGroup: true))
+        {
+            session.StartSerialMember("second", "second");
+            session.Complete();
+        }
+
+        var serialId = AttemptReport.SerialIdOf(File);
+        Assert.Equal(
+            [
+                new TestStartedEvent(
+                    E2E.Internal.Ids.TestId(File, [Title]),
+                    "default",
+                    0,
+                    Title,
+                    File,
+                    serialId,
+                    "document"
+                ),
+                new TestStartedEvent(
+                    E2E.Internal.Ids.TestId(File, ["second"]),
+                    "default",
+                    0,
+                    "second",
+                    File,
+                    serialId,
+                    "document"
+                ),
+            ],
+            starts
+        );
+    }
+
+    [Fact]
     public async Task Tells_each_attempt_of_a_retried_test_with_every_attempt_so_far()
     {
         var finished = new List<RunEventResult>();

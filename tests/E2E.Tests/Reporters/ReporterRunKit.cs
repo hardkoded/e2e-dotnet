@@ -37,7 +37,8 @@ internal sealed class ReporterRunKit : IDisposable
         RecordingMode trace = RecordingMode.On,
         string? file = "E2E.Tests.Reporters.ReporterRun",
         bool emitRunEvents = true,
-        ResolvedConfig? config = null
+        ResolvedConfig? config = null,
+        bool serialGroup = false
     ) =>
         await E2ESession.StartAsync(
             new E2ESessionOptions
@@ -53,6 +54,7 @@ internal sealed class ReporterRunKit : IDisposable
                 Attempt = attempt,
                 EmitRunEvents = emitRunEvents,
                 Config = config,
+                SerialGroup = serialGroup,
             }
         );
 
