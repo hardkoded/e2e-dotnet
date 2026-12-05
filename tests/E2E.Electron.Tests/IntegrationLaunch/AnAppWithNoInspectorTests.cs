@@ -2,11 +2,12 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Runtime.Versioning;
 using E2E.Engine;
 
 namespace E2E.Electron.Tests.IntegrationLaunch;
 
-/// <summary>Upstream's <c>describe('an app with no inspector')</c> of <c>tests/integration/launch.test.ts</c>. Each test returns at once on Windows, as upstream's <c>it.skipIf(process.platform === 'win32')</c> skips it.</summary>
+/// <summary>Upstream's <c>describe('an app with no inspector')</c> of <c>tests/integration/launch.test.ts</c>. Each test is skipped on Windows, as upstream's <c>it.skipIf(process.platform === 'win32')</c> skips it.</summary>
 [Trait("TestCategory", "RealModel")]
 [Trait("TestCategory", "Electron")]
 public sealed class AnAppWithNoInspectorTests : IAsyncDisposable
@@ -15,14 +16,10 @@ public sealed class AnAppWithNoInspectorTests : IAsyncDisposable
 
     public ValueTask DisposeAsync() => _apps.DisposeAsync();
 
-    [Fact]
+    [FactSkipOnWindows]
+    [UnsupportedOSPlatform("windows")]
     public async Task Opens_and_saves_a_download_inside_the_attempt()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
         var launched = _apps.AppWith(
             """
             app.whenReady().then(() => {
@@ -66,14 +63,10 @@ public sealed class AnAppWithNoInspectorTests : IAsyncDisposable
         );
     }
 
-    [Fact]
+    [FactSkipOnWindows]
+    [UnsupportedOSPlatform("windows")]
     public async Task Takes_its_own_directory_from_the_window_the_launch_ends_on_when_the_splash_it_waited_for_closes_during_setup()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
         var launched = _apps.AppWith(
             """
             app.on('window-all-closed', () => {}); app.whenReady().then(() => {
