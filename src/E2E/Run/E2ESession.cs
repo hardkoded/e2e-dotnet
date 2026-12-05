@@ -496,6 +496,7 @@ public sealed class E2ESession : IAsyncDisposable
                 RerunDir = options.RerunDir,
                 OnProgress = events is null ? options.OnProgress : events.Progress(options.OnProgress),
                 Mirror = options.Mirror,
+                OnScreenshot = options.OnScreenshot,
                 ArtifactStore = options.ArtifactStore,
                 Target = target,
                 Screens = screens,
@@ -2394,6 +2395,9 @@ public sealed class E2ESessionOptions
 
     /// <summary>Takes each progress of the session's steps with the record it is of, for a session whose steps a test's recorder mirrors (<see cref="GuestSteps"/>). Upstream's <c>mirror</c> of <c>StandaloneSessionOptions</c>.</summary>
     internal Action<StepProgress, StepRecord>? Mirror { get; init; }
+
+    /// <summary>Called when a screenshot artifact is registered in this session, while its file is on disk. Upstream's <c>onScreenshot</c> of <c>StandaloneSessionOptions</c>.</summary>
+    internal Action<SessionScreenshot>? OnScreenshot { get; init; }
 
     /// <summary>The video this session records, in place of what the target's mode says. Upstream's <c>video</c> of <c>StandaloneSessionOptions</c>.</summary>
     internal VideoRecording? VideoRecording { get; init; }

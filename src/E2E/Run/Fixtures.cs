@@ -17,6 +17,9 @@ internal sealed record ArtifactRegistration
 
     /// <summary>The session that produced it when it is not the test's own; see <see cref="StepRecord.Actor"/>.</summary>
     public string? Actor { get; init; }
+
+    /// <summary>The step that produced it, when not the recorder's currently running own step.</summary>
+    public string? StepId { get; init; }
 }
 
 /// <summary>A provider-hosted recording (upstream's <c>ArtifactSink.link</c> argument).</summary>

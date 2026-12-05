@@ -15,7 +15,7 @@ namespace E2E.Tests.SerialRecord;
 /// </summary>
 public sealed class SerialAttemptRecordProvenanceTests
 {
-    private static readonly ResolvedTestOptions Options = new(null, [], [], null, ["default"], null, false);
+    private static readonly ResolvedTestOptions Options = new(null, null, [], null, ["default"], null, false);
 
     private static ReportAttempt FailedAttempt(int index, long durationMs) =>
         new()
