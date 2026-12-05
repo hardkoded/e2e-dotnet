@@ -17,12 +17,8 @@ public sealed class ElectronEvaluateTests : IAsyncDisposable
 
     public ValueTask DisposeAsync() => _apps.DisposeAsync();
 
-    /// <summary>
-    /// Partial: upstream also hands <c>{ id: 1, extra: undefined }</c>, which C# has no value for (a null is JSON's own null and is sent as it is),
-    /// so that argument is not checked.
-    /// </summary>
     [Fact]
-    public async Task Returns_a_number_JSON_has_no_word_for_and_refuses_an_argument_that_is_not_JSON_as_the_tests_own_mistake_Partial_no_undefined_argument()
+    public async Task Returns_a_number_JSON_has_no_word_for_and_refuses_an_argument_that_is_not_JSON_as_the_tests_own_mistake()
     {
         var launched = _apps.AppWith($"app.whenReady().then(() => {{ {LaunchApp.Loaded}; }});");
         await launched.LaunchAsync();
@@ -52,6 +48,11 @@ public sealed class ElectronEvaluateTests : IAsyncDisposable
         Assert.Equal(
             "INVALID_ARGUMENT",
             (await RefusedAsync(app, new Dictionary<string, object?> { ["value"] = double.PositiveInfinity })).Code
+        );
+        // Upstream's `{ id: 1, extra: undefined }`: C# has no undefined, so a test passes `Expect.Undefined`.
+        Assert.Equal(
+            "INVALID_ARGUMENT",
+            (await RefusedAsync(app, new Dictionary<string, object?> { ["id"] = 1, ["extra"] = Expect.Undefined })).Code
         );
         Assert.Equal(
             "INVALID_ARGUMENT",
