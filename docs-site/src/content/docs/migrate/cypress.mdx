@@ -106,6 +106,7 @@ For xUnit v3, use `E2E.XUnit.V3`, `[Fact]`, and `[Trait("TestCategory", "RealMod
 | `cy.contains('text')`, `cy.contains('li', 'text')` | `Screen.GetByText("text", exact: false)`, `Screen.GetByRole("listitem").Filter("text")` |
 | `.click()`, `.dblclick()`, `.clear()`, `.check()`, `.uncheck()`, `.focus()`, `.blur()`, `.first()`, `.last()`, `.scrollIntoView()` | `.TapAsync()` (or `.ClickAsync()`), `.DoubleTapAsync()` (or `.DblClickAsync()`), `.ClearAsync()`, `.CheckAsync()`, `.UncheckAsync()`, `.FocusAsync()`, `.BlurAsync()`, `.First()`, `.Last()`, `.ScrollIntoViewAsync()` |
 | `.rightclick()`, `.eq(n)`, `.selectFile(path)` | `.SecondaryTapAsync()`, `.Nth(n)`, `.SetInputFilesAsync(path)` |
+| `.selectFile({ contents: Cypress.Buffer.from('...'), fileName, mimeType })` | `.SetInputFilesAsync(new FilePayload(fileName, mimeType, buffer))`. `name` and `mimeType` are required, and `lastModified` is not offered |
 | `cy.scrollTo('bottom')`, `cy.get('.feed').scrollTo('right')` | `Screen.ScrollToAsync(ScrollEdge.Bottom)`, `Screen.GetByTestId("feed").ScrollToAsync(ScrollEdge.Right)`. An edge only: for a position such as `cy.scrollTo(0, 500)`, use `Browser.EvaluateAsync<object?>("() => { scrollTo(0, 500); return null; }")` |
 | `.type('text')`, `.type('{enter}')`, `.clear().type('text')` | `.PressSequentiallyAsync("text")` appends with key events, `.PressAsync("Enter")`, `.FillAsync("text")` |
 | `.select('Pro')` | `.SelectOptionAsync("Pro")` matches the label; a value or an index needs the option object |
@@ -151,6 +152,7 @@ Planned gaps are on the roadmap, and Not yet gaps have no date. Not planned gaps
 | `cypress run --record --parallel`, Cypress Cloud | The framework's parallelism and its CI test logger; the port has no `--shard` |
 | `cy.visit()` failing on a 4xx or 5xx page | `App.OpenAsync` ignores the status. Assert on the page content |
 | `cy.stub()`, `cy.spy()`, `cy.clearLocalStorage()` | Wrap the function in `Browser.AddInitScriptAsync`; read calls or clear storage with `Browser.EvaluateAsync<T>` |
+| `.selectFile(file, { action: 'drag-drop' })` | `.SetInputFilesAsync(path)`, or the in-memory form, on the dropzone's file input or on the control that opens the file chooser. This skips the drop handlers: to test the drop itself, or a dropzone with neither, leave the test in Cypress |
 
 ### Not planned
 

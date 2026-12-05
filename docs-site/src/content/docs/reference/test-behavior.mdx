@@ -438,7 +438,10 @@ params. A setup's run-unique value in a goal's `Params` goes in as
   aims at it; locators still find it.
 - **Network:** `WaitForResponseAsync(pattern | predicate, timeout?)` returns a
   `PageResponse` (`Url`, `Status`, `Headers`, `BodyAsync()`, `TextAsync()`,
-  `JsonAsync<T>()`); `WaitForRequestAsync` resolves when the page sends the
+  `JsonAsync<T>()`). If the body can't be read, `BodyAsync`, `TextAsync`, and
+  `JsonAsync` fail with `ACTION_FAILED`; `WaitForResponseAsync` can return
+  before the body finishes, so they may still wait for it. `JsonAsync` throws
+  `JsonException` if the body isn't valid JSON. `WaitForRequestAsync` resolves when the page sends the
   request. Start either wait before the triggering action, and await it after.
   Nothing matching in time is `ACTION_FAILED`, and a relative pattern with no
   base URL is `APP_URL_REQUIRED`.
