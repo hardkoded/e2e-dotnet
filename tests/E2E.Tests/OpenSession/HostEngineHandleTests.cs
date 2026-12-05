@@ -53,4 +53,28 @@ public sealed class HostEngineHandleTests : IDisposable
             await host.CloseAsync();
         }
     }
+
+    [Fact]
+    public async Task Refuses_an_engine_factory_beside_a_target_that_declares_an_engine_handle()
+    {
+        var fake = new HostFakeEngine();
+        var config = E2EConfig
+            .Parse(
+                """{ "targets": [{ "name": "kiosk", "platform": "web", "app": { "url": "http://127.0.0.1:4173/" } }] }""",
+                _dir
+            )
+            .WithTarget("kiosk", EngineHandleAdapter.ToHandle(fake));
+        var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            E2EHost.OpenAsync(
+                new OpenHostOptions
+                {
+                    Cwd = _dir,
+                    Config = config,
+                    Env = new Dictionary<string, string?>(),
+                    EngineFactory = _ => fake,
+                }
+            )
+        );
+        Assert.Equal("INVALID_CONFIG", error.Code);
+    }
 }

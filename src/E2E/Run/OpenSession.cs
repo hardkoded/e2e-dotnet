@@ -144,10 +144,17 @@ public sealed class E2EHost : IAsyncDisposable
             OpenSession.SeedProcess(config.AllSecrets);
             var declared = SelectTarget.Select(config.Targets, options.Target, "pass `Target` to E2EHost.OpenAsync");
             // A target that declares an engine handle runs it as it is, served over the protocol (upstream's target.engine is always a handle).
-            var handle =
-                options.EngineFactory is null && declared.EngineHandle is { } declaredHandle
-                    ? ProtocolClient.ProtocolEngine(declaredHandle)
-                    : null;
+            if (options.EngineFactory is not null && declared.EngineHandle is not null)
+            {
+                throw new ConfigurationException(
+                    "INVALID_CONFIG",
+                    $"target \"{declared.Name}\" declares an engine handle, so OpenHostOptions.EngineFactory cannot replace it: set one"
+                );
+            }
+
+            var handle = declared.EngineHandle is { } declaredHandle
+                ? ProtocolClient.ProtocolEngine(declaredHandle)
+                : null;
             var engine = handle is null
                 ? options.EngineFactory?.Invoke(declared)
                     ?? TargetEngines.Create(declared, options.Headed ? false : null, null)
