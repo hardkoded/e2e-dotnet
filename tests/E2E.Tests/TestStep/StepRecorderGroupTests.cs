@@ -396,6 +396,13 @@ public sealed class StepRecorderGroupTests
                 }
             }));
         cut.Cancel();
+        // The body starts the cleanup call from its catch, on a thread-pool thread a loaded runner may not run within a fixed delay.
+        using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        while (Volatile.Read(ref cleanup) is null)
+        {
+            await Task.Delay(5, wait.Token);
+        }
+
         await Task.Delay(50);
         Assert.False(pending.IsCompleted);
         cleanup!.End(new GuestResult(StepStatus.Passed, 1));
