@@ -4,7 +4,7 @@
 
 namespace E2E.Electron.Tests.IntegrationLaunch;
 
-/// <summary>Upstream's <c>describe('downloads')</c> of <c>tests/integration/launch.test.ts</c>. Each test returns at once on Windows, as upstream's <c>it.skipIf(process.platform === 'win32')</c> skips it.</summary>
+/// <summary>Upstream's <c>describe('downloads')</c> of <c>tests/integration/launch.test.ts</c>. Each test is skipped on Windows, as upstream's <c>it.skipIf(process.platform === 'win32')</c> skips it.</summary>
 [Trait("TestCategory", "RealModel")]
 [Trait("TestCategory", "Electron")]
 public sealed class DownloadsTests : IAsyncDisposable
@@ -16,14 +16,9 @@ public sealed class DownloadsTests : IAsyncDisposable
 
     public ValueTask DisposeAsync() => _apps.DisposeAsync();
 
-    [Fact]
+    [FactSkipOnWindows]
     public async Task Saves_inside_the_attempt_a_download_from_a_session_the_app_made_before_any_window_used_it()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
         var launched = _apps.AppWith(
             """
             app.setPath('downloads', require('node:path').join(__dirname, 'outside'));
@@ -53,14 +48,9 @@ public sealed class DownloadsTests : IAsyncDisposable
         Assert.False(File.Exists(Path.Combine(launched.Directory, "outside", "later.txt")));
     }
 
-    [Fact]
+    [FactSkipOnWindows]
     public async Task Numbers_a_download_whose_name_the_app_took_itself_by_a_download_or_a_file_written_after_launch()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
         var launched = _apps.AppWith(
             """
             let first = true;
@@ -100,14 +90,9 @@ public sealed class DownloadsTests : IAsyncDisposable
         Assert.Equal("the app's own", File.ReadAllText(Path.Combine(downloads, "notes.txt")));
     }
 
-    [Fact]
+    [FactSkipOnWindows]
     public async Task Numbers_a_download_whose_name_the_app_took_for_one_still_downloading_with_no_file_of_that_name_on_disk()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
         var launched = _apps.AppWith(
             """
             let first = true;
@@ -149,14 +134,9 @@ public sealed class DownloadsTests : IAsyncDisposable
         Assert.Equal("now", File.ReadAllText(Path.Combine(downloads, "report (1).txt")));
     }
 
-    [Fact]
+    [FactSkipOnWindows]
     public async Task Gives_a_download_the_name_of_one_the_app_saved_in_a_folder_of_its_own()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
         var launched = _apps.AppWith(
             """
             let first = true;

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics;
+using System.Runtime.Versioning;
 using System.Text.Json;
 using E2E.Engine;
 using AppWindows = E2E.Electron.Windows;
@@ -145,14 +146,10 @@ public sealed class VideoTests : IAsyncLifetime
         Assert.Contains(frames, frame => frame.Red < 80 && frame.Blue > 180);
     }
 
-    [Fact]
+    [FactSkipOnWindows]
+    [UnsupportedOSPlatform("windows")]
     public async Task Fails_and_keeps_no_file_when_the_encoder_fails_before_it_writes_any_video()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return; // Upstream: it.skipIf(process.platform === 'win32').
-        }
-
         var (_, windows, directory, _) = await TwoWindowsAsync();
         // An encoder that opens its output, as ffmpeg does before it reads a frame, and then fails.
         var failing = Path.Combine(directory, "failing-ffmpeg.sh");
@@ -170,14 +167,10 @@ public sealed class VideoTests : IAsyncLifetime
         Assert.False(File.Exists(Path.Combine(directory, "video", "failed.webm")));
     }
 
-    [Fact]
+    [FactSkipOnWindows]
+    [UnsupportedOSPlatform("windows")]
     public async Task Ends_in_its_close_time_a_recording_whose_encoder_stopped_reading()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return; // Upstream: it.skipIf(process.platform === 'win32').
-        }
-
         // Noise, redrawn every frame: each JPEG is large, so the encoder's input pipe fills in a moment.
         var launched = _apps.AppWith(
             $$"""
