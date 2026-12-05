@@ -125,20 +125,37 @@ internal sealed class SessionCatalog
         ArgumentNullException.ThrowIfNull(projectRoot);
         ArgumentNullException.ThrowIfNull(attemptDir);
         var kinds = actionKinds ?? [];
+        // The presenter also holds the latest screenshot the session showed its coding agent, which a point tool reads its coordinates against.
+        var screen = Tools.SessionScreen();
+        // The verbs the engine's declarations unlock (upstream's declaredVerbs): a tool whose verb they leave out is not in the catalog.
+        var verbs = ActContext.VerbsOf(capabilities, kinds, pointerKinds ?? [], canDismissKeyboard);
         var lines = new SessionTestLines(
             new TestLineOptions
             {
                 Newest = () => context.Session.Agent.Feed.Latest?.Tree.ToList(),
                 Resolve = () => LineResolver(context.Session.Engine),
                 Redact = context.Session.Redactor.Redact,
+                // The point tools read their points off the screenshot the presenter last sent, scaled as the step scales them.
+                PointOf = (x, y) =>
+                    screen.LatestScreenshot is { Pixels: var shot, Viewport: { } viewport }
+                        ? PointTap.ImagePointToViewport(new Point(x, y), shot, viewport)
+                        : null,
+                HitTest = (point, token) => context.Session.Agent.HitTestAsync(point, token),
+                BarePointVerbs = verbs
+                    .Where(verb =>
+                        verb
+                            is ExecutorVerb.TapAt
+                                or ExecutorVerb.HoverAt
+                                or ExecutorVerb.DragAt
+                                or ExecutorVerb.SwipeAt
+                    )
+                    .ToHashSet(),
                 AppBase = appBase,
                 Fills = fills ?? new TestLineFills([], secrets),
                 TestRan = testRan,
                 HasAgent = hasAgent,
             }
         );
-        // The presenter also holds the latest screenshot the session showed its coding agent, which a point tool reads its coordinates against.
-        var screen = Tools.SessionScreen();
         var tools = new List<KeyValuePair<string, CatalogTool>>();
         void Add(string name, CatalogTool tool) => tools.Add(new(name, lines.Wrap(name, tool)));
 
@@ -146,8 +163,6 @@ internal sealed class SessionCatalog
         var holdable = capabilities.HasFlag(EngineCapabilities.TapModifiers)
             ? new (string Name, JsonNode Schema, bool Required)[] { ("modifiers", AgentTools.ModifiersSchema(), false) }
             : [];
-        // The verbs the engine's declarations unlock (upstream's declaredVerbs): a tool whose verb they leave out is not in the catalog.
-        var verbs = ActContext.VerbsOf(capabilities, kinds, pointerKinds ?? [], canDismissKeyboard);
         if (verbs.Contains(ExecutorVerb.Tap))
         {
             Add(

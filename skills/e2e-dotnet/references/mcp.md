@@ -151,10 +151,12 @@ session has. Gotchas:
   `POLICY_DENIED`. `screenshot {path?}` masks secure fields; `path` must be a
   `.png` inside the project, not hidden.
 - `resize_viewport` (200 to 4096 per side), `switch_tab {tab}` and `close_tab`
-  (numbered from 1; the last tab stays), `dismiss_keyboard`, and the point
-  tools (`tap_at`, `type_at`, ... in the latest `screenshot`'s pixels, a last
-  resort for a canvas or a map) print no test line: set the size in a test with
-  `Browser.SetViewportAsync`, switch with `Browser.Tabs()[tab - 1].ActivateAsync()`.
+  (numbered from 1; the last tab stays), and `dismiss_keyboard` print no test
+  line: set the size in a test with `Browser.SetViewportAsync`, switch with
+  `Browser.Tabs()[tab - 1].ActivateAsync()`. The point tools (`tap_at`,
+  `type_at`, ... in the latest `screenshot`'s pixels, a last resort for a canvas
+  or a map) print the listed control under the point, or the bare
+  `Screen.TapAtAsync` / `Screen.SwipeAsync` call (see Test lines).
 - `locate {role? name? text? label? placeholder? testId? exact?}` tries a
   locator (see Workflow). `upload {target, files}` takes project-relative or
   `sample:<name>` files. `start_recording` and `stop_recording` save video
@@ -186,7 +188,18 @@ recording into tests, one behavior each with its checks at the end (topic
 - A fill names `Credentials.User(name).Username`, `.Password`, or
   `Secrets.Get(name)`, never a value. A `navigate` on the app's origin is
   `App.OpenAsync("/settings")`; `back` is `App.BackAsync()`.
-- No line: `type` or `press` with no target, the point tools, a click with
+- A point tool prints the line of the listed control under its point, where
+  the engine cannot take the bare point: `tap_at` and `hover_at` as
+  `TapAsync()` and `HoverAsync()`, `drag_at` as `DragToAsync(...)`,
+  `type_at` as `FillAsync(...)`, `press_at` as `PressAsync(key)`, and
+  `select_at` as `SelectOptionAsync(...)`. A bare `tap_at` prints
+  `Screen.TapAtAsync(new Point(x, y))` in CSS pixels, and a `swipe_at`
+  prints `Screen.SwipeAsync(new SwipePathOptions { From = ..., To = ... })`,
+  each with a comment that a bare point holds only while the layout does.
+  A bare hover or drag, and a point on nothing listed, prints no line and
+  says why. A bare point line names `Point` from `E2E.Engine`, so the test
+  file needs that `using`.
+- No line: `type` or `press` with no target, a click with
   `modifiers`, a `drag` whose either end has no locator, `scroll`, and
   `scroll_to` a text.
 

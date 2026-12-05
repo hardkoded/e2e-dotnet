@@ -53,6 +53,7 @@ internal static class DraftedTestRun
             Path.Combine(projectDirectory, "DraftTests.cs"),
             $$"""
             using E2E;
+            using E2E.Engine;
             using E2E.NUnit;
 
             public sealed class DraftTests : E2ETest

@@ -1126,6 +1126,18 @@ public sealed partial class Agent
         return _scope.Track(_feed.ReadAsync(target, options, token));
     }
 
+    /// <summary>
+    /// What the newest observation lists at one viewport point, for a session's test lines over MCP (upstream's catalog
+    /// <c>context.actions.hitTest</c>, which the step's own point verbs resolve their targets through too). It costs no action: a
+    /// fresh dispatcher reads the newest observation, as <see cref="RunToolAsync"/> builds one per tool call.
+    /// </summary>
+    internal Task<PointHit> HitTestAsync(Point point, CancellationToken token) =>
+        _scope.Track(
+            new ActionDispatcher(_scope, _feed, new StepAccounting(int.MaxValue, int.MaxValue), () =>
+                _scope.Secrets
+            ).HitTestAsync(point, token)
+        );
+
     /// <summary>The screen a session is on, as its coding agent would see it, without presenting it (upstream's catalog <c>context.observe</c>).</summary>
     internal Task<ExecutorObservation> ObserveScreenAsync(CancellationToken token) =>
         _scope.Track(ObserveViewAsync(token));
