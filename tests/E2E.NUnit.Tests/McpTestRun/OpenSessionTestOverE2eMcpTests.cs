@@ -21,7 +21,7 @@ namespace E2E.NUnit.Tests.McpTestRun;
 /// checks the outcome (no session, <c>HOOK_FAILED</c>, phase <c>beforeAll</c>, nothing to end), and not <c>0 steps ran</c> or <c>No screen to show</c>;
 /// "fails a test on a promise it left rejected, and keeps serving" checks the failure, the close's report, and the operator's warning of the
 /// seam's <see cref="StrayRejections"/>, and not the opening text; "keeps a body its timeout cut short from driving the session" runs a fixture with a
-/// 5 s timeout (upstream's is 1 s, and the port's clock starts before the engine launches, so the first page must open inside it). It checks the
+/// 5 s timeout (upstream's is 1 s, and the port's clock once started before the engine launched (it now starts after it, as upstream's does), so the first page must open inside it). It checks the
 /// <c>TEST_TIMEOUT</c> failure, the step count, and the screen the session observes after its body timed out, but not the opening text; NUnit awaits the body, so the outcome
 /// lands after it, and not at the timeout. "runs the test files as they are now when the session opens again" is <c>Partial_</c>: it loads the test assembly twice through
 /// <c>SessionTests.Load</c> and checks the second load is a new one, not the server's open twice (an assembly loads once per server; hardkoded/e2e-dotnet#1411). It also checks, through <see cref="SessionHost"/> in process, the
@@ -752,7 +752,7 @@ public sealed class TimedOutSessionFixture : E2ETest
 
     protected override string? BaseUrl => E2E.Playground.Testbed.Url;
 
-    // The port's clock starts before the engine launches, so the timeout is longer than upstream's 1 s: the first page still opens inside it.
+    // The port's clock once started before the engine launched (it now starts after it, as upstream's does), so the timeout is longer than upstream's 1 s: the first page still opens inside it.
     protected override TimeSpan TestTimeout => TimeSpan.FromSeconds(5);
 
     [Test]
@@ -764,7 +764,7 @@ public sealed class TimedOutSessionFixture : E2ETest
     }
 }
 
-/// <summary>The "lowers its timeout" and "raises its timeout" tests of <c>sloppy.e2e.ts</c> (the port's clock starts before the engine launches, so the timeouts are longer than upstream's).</summary>
+/// <summary>The "lowers its timeout" and "raises its timeout" tests of <c>sloppy.e2e.ts</c> (the port's clock once started before the engine launched (it now starts after it, as upstream's does), so the timeouts are longer than upstream's).</summary>
 [Explicit("Run by OpenSessionTestOverE2eMcpTests")]
 public sealed class LoweredTimeoutSessionFixture : E2ETest
 {

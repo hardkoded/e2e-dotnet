@@ -151,7 +151,8 @@ public sealed class SupportHelpersTests
             command,
             TimeSpan.FromMilliseconds(100),
             static _ => { },
-            signal: CancellationToken.None
+            new FrozenStartTimeProvider(),
+            CancellationToken.None
         );
         if (command == "press")
         {
@@ -288,4 +289,13 @@ public sealed class SupportHelpersTests
         Assert.Equal("artifact", DeviceSupport.SanitizeFilename(""));
         Assert.Equal(64, DeviceSupport.SanitizeFilename(new string('x', 100)).Length);
     }
+}
+
+/// <summary>
+/// .NET-only: real timers with a clock that never advances for <c>InputBudget.Remaining</c>. Upstream's test runs in one JS turn, so the 100 ms budget cannot
+/// lapse between building it and sending; on a slow .NET runner the gap before the first send can exceed it, which would refuse the press unsent.
+/// </summary>
+internal sealed class FrozenStartTimeProvider : TimeProvider
+{
+    public override long GetTimestamp() => 0;
 }

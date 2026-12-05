@@ -351,28 +351,11 @@ public sealed class E2ESession : IAsyncDisposable
             }
         };
         AttemptTimeout NewAttemptTimeout() => new(timeout, options.TestTimeout, options.Clock, onMoved, budget);
-        var attemptTimeout = NewAttemptTimeout();
-
-        // The attempt's timeout starts before the timer is armed, so it has elapsed whenever the timer has fired (a close reads it).
-        if (options.TestTimeout > TimeSpan.Zero && options.TestTimeout != Timeout.InfiniteTimeSpan)
-        {
-            try
-            {
-                timeout.CancelAfter(options.TestTimeout);
-                budgetDeadline = new Deadline(options.TestTimeout, options.Clock);
-                budget.Deadline = budgetDeadline;
-            }
-            catch
-            {
-                // An out-of-range timeout throws before the session owns the source.
-                timeout.Dispose();
-                throw;
-            }
-        }
+        AttemptTimeout? attemptTimeout = null;
 
         // The reason the test's own timeout aborts with, one error every step it cuts shares (upstream's signal.reason).
         var timedOut = new Lazy<TestException>(() =>
-            TimeoutFailure(attemptTimeout.Timeout, null, options.PublishesAttempt)
+            TimeoutFailure(attemptTimeout!.Timeout, null, options.PublishesAttempt)
         );
 
         Func<TestException?> reason = () =>
@@ -460,6 +443,16 @@ public sealed class E2ESession : IAsyncDisposable
         AttemptScope? created = null;
         try
         {
+        attemptTimeout = NewAttemptTimeout();
+
+        // The attempt's timeout starts after the launch (upstream's `new Deadline(pair.options.timeout)` follows `launchSession`), and before the timer is armed, so it has elapsed whenever the timer has fired (a close reads it).
+        if (options.TestTimeout > TimeSpan.Zero && options.TestTimeout != Timeout.InfiniteTimeSpan)
+        {
+            timeout.CancelAfter(options.TestTimeout);
+            budgetDeadline = new Deadline(options.TestTimeout, options.Clock);
+            budget.Deadline = budgetDeadline;
+        }
+
             // The attempt's target session, its recordings and its video came up with the engine (EngineSessions.LaunchSessionAsync).
             var target = launched.Target;
             var recordings = launched.Recordings;

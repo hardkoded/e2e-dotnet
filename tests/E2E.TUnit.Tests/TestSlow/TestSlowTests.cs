@@ -9,7 +9,7 @@ namespace E2E.TUnit.Tests.TestSlow;
 
 /// <summary>
 /// <c>describe('test.slow')</c> of upstream's <c>tests/integration/test-slow.test.ts</c> (tester-army/e2e#2381). Upstream runs the CLI over a project; these
-/// run each fixture class in a test process of its own and read each result. The port's clock starts before the engine launches, so the timeouts are longer
+/// run each fixture class in a test process of its own and read each result. The port's clock once started before the engine launched (it now starts after it, as upstream's does), so the timeouts are longer
 /// than upstream's (4 s for 300 ms) and the bodies sleep past them. The first <c>it</c> is <c>Partial_</c>: it leaves out the <c>beforeAll</c> and <c>afterAll</c>
 /// hooks (the port has no suite hooks that <c>E2E</c> times: #2567, #2586); the retries are read from the run's <c>report.json</c>, and each other timeout
 /// from the failure message. The <c>rejects %s at collection</c> <c>it</c> is <c>Partial_</c> as well: the port throws <see cref="InvalidOperationException"/>
