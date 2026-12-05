@@ -456,7 +456,9 @@ internal static class Actions
         await Actionability.WaitReadyAsync(control, NodeOps.CheckEditable).ConfigureAwait(false);
         // A date, time, color, or range input takes no typed text: its value is set, as a browser's own picker does.
         var set = await budget
-            .SendAsync(() => devtools.CallOnAsync<Readiness?>(window.Page, backendNodeId, NodeOps.SetValue, value))
+            .SendAsync(() =>
+                devtools.CallOnAsync<InPage.Readiness?>(window.Page, backendNodeId, NodeOps.SetValue, value)
+            )
             .ConfigureAwait(false);
         if (set is not null)
         {
@@ -723,7 +725,12 @@ internal static class Actions
         await Actionability.WaitReadyAsync(step, NodeOps.CheckSelect, option).ConfigureAwait(false);
         var outcome = await step
             .Budget.SendAsync(() =>
-                step.DevTools.CallOnAsync<Readiness>(step.Window.Page, step.BackendNodeId, NodeOps.SelectOption, option)
+                step.DevTools.CallOnAsync<InPage.Readiness>(
+                    step.Window.Page,
+                    step.BackendNodeId,
+                    NodeOps.SelectOption,
+                    option
+                )
             )
             .ConfigureAwait(false);
         if (!outcome!.Ok)
@@ -858,7 +865,7 @@ internal static class Actions
 
         await Actionability.WaitReadyAsync(step, NodeOps.CheckFileInput).ConfigureAwait(false);
         var takes = await step
-            .DevTools.CallOnAsync<Readiness>(step.Window.Page, step.BackendNodeId, NodeOps.TakesFiles, count)
+            .DevTools.CallOnAsync<InPage.Readiness>(step.Window.Page, step.BackendNodeId, NodeOps.TakesFiles, count)
             .ConfigureAwait(false);
         if (!takes!.Ok)
         {

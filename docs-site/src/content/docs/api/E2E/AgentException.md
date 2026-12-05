@@ -146,7 +146,7 @@ public string? Screenshot { get; init; }
 ```
 
 
-Where a failed `AssertAsync` kept its redacted screenshot, relative to the project root. Null when none was taken:
+Where a failed `AssertAsync` kept its redacted screenshot, relative to the attempt's artifacts directory (upstream's `artifacts.screenshot` path). Null when none was taken:
 `Screenshot = false` or the engine captures no pixels.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)

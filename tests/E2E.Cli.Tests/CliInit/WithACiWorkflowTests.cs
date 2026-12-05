@@ -228,11 +228,11 @@ public sealed class WithACiWorkflowTests : CliInitTestBase
     }
 
     [Fact]
-    // Partial: the project lists E2E packages in the .csproj, and the port has no Electron engine, so the desktop engine stands for the one no pipeline runs.
+    // Partial: the project lists E2E packages in the .csproj.
     public async Task Partial_Asks_nothing_for_a_new_config_whose_engines_no_pipeline_runs_whatever_the_project_still_lists()
     {
         await File.WriteAllTextAsync(Path_(ProjectFile()), EngineProject);
-        Prompts.Engines = ["desktop"];
+        Prompts.Engines = ["electron"];
         Prompts.NextConfirm(true, false);
         var outcome = await RunInitAsync(
             new InitOptions
@@ -262,14 +262,13 @@ public sealed class WithACiWorkflowTests : CliInitTestBase
     }
 
     [Fact]
-    // Partial: the port has no Electron engine; the desktop engine, which no pipeline runs either, stands for it.
-    public async Task Partial_Writes_no_pipeline_for_a_project_whose_only_engine_is_desktop()
+    public async Task Writes_no_pipeline_for_a_project_whose_only_engine_is_Electron()
     {
         var outcome = await RunInitAsync(
             new InitOptions
             {
                 Yes = true,
-                Engines = ["desktop"],
+                Engines = ["electron"],
                 Ci = "github-actions",
             }
         );
@@ -430,7 +429,42 @@ public sealed class WithACiWorkflowTests : CliInitTestBase
     }
 
     [Fact]
-    // Partial: the scaffold writes one target, so the config with both comes from an existing one; the Electron half is not ported.
+    // Partial: the scaffold writes one target, so the config with both comes from an existing one.
+    public async Task Partial_Leaves_an_Electron_target_out_of_the_pipeline_and_says_so_and_writes_none_for_Electron_alone()
+    {
+        await File.WriteAllTextAsync(Path_(ProjectFile()), EngineProject);
+        await File.WriteAllTextAsync(
+            Path_("e2e.config.json"),
+            """{ "targets": [{ "platform": "web" }, { "name": "electron", "platform": "electron" }] }"""
+        );
+        Assert.Equal("github-actions", (await RunInitAsync(new InitOptions { Yes = true, Ci = "github-actions" })).Ci);
+        var workflow = Read(Workflow);
+        Assert.Contains("E2E_TARGET: web\n", workflow, StringComparison.Ordinal);
+        Assert.DoesNotContain("electron", workflow, StringComparison.Ordinal);
+        Assert.Contains("No CI job runs electron: an Electron app needs a display", Output, StringComparison.Ordinal);
+
+        var alone = Path_("alone");
+        var outcome = await RunInitAsync(
+            new InitOptions
+            {
+                Yes = true,
+                Engines = ["electron"],
+                Ci = "github-actions",
+            },
+            alone
+        );
+        Assert.Equal(0, outcome.ExitCode);
+        Assert.Null(outcome.Ci);
+        Assert.False(Directory.Exists(Path.Combine(alone, ".github")));
+        Assert.Contains(
+            "Ignoring --ci: init writes a pipeline for web, iOS, and Android targets, and the project has none",
+            Output,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    // Partial: the scaffold writes one target, so the config with both comes from an existing one; the Electron half is its own test.
     public async Task Partial_Leaves_a_macOS_target_out_of_the_pipeline_and_says_so_and_writes_none_for_the_desktop_engine_alone()
     {
         await File.WriteAllTextAsync(Path_(ProjectFile()), EngineProject);
@@ -475,15 +509,19 @@ public sealed class WithACiWorkflowTests : CliInitTestBase
         );
     }
 
-    [Fact]
+    [Theory]
+    [InlineData("E2E.Electron.NUnit")]
+    [InlineData("E2E.Desktop.NUnit")]
     // Partial: the port reads its JSON config without running it, so the config that fails is one that is not JSON.
-    public async Task Partial_Writes_no_pipeline_when_an_existing_web_and_desktop_config_does_not_read_rather_than_run_that_target_in_the_web_job()
+    public async Task Partial_Writes_no_pipeline_when_an_existing_web_and_engine_config_does_not_read_rather_than_run_that_target_in_the_web_job(
+        string engine
+    )
     {
         await File.WriteAllTextAsync(
             Path_(ProjectFile()),
             EngineProject.Replace(
                 "<PackageReference Include=\"E2E.NUnit\" Version=\"*\" />",
-                "<PackageReference Include=\"E2E.NUnit\" Version=\"*\" /><PackageReference Include=\"E2E.Desktop.NUnit\" Version=\"*\" />",
+                $"<PackageReference Include=\"E2E.NUnit\" Version=\"*\" /><PackageReference Include=\"{engine}\" Version=\"*\" />",
                 StringComparison.Ordinal
             )
         );

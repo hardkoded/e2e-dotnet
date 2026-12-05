@@ -30,7 +30,7 @@ public sealed class Browser
         Converters = { new SecretRefusal() },
     };
 
-    private readonly IEngineSession _session;
+    private readonly IBrowserSession? _session;
     private readonly string _platform;
     private readonly string? _baseUrl;
     private readonly string _projectRoot;
@@ -43,7 +43,7 @@ public sealed class Browser
     private readonly List<(NormalizedRoutePattern Pattern, Func<IBrowserRoute, Task> Handler)> _routes = [];
 
     internal Browser(
-        IEngineSession session,
+        IBrowserSession? session,
         string platform,
         string? baseUrl,
         string projectRoot,
@@ -842,7 +842,7 @@ public sealed class Browser
 
     internal IBrowserSession Require(string operation)
     {
-        return EngineSession.Unwrap(_session) as IBrowserSession
+        return _session
             ?? throw new EngineException(
                 "UNSUPPORTED_CAPABILITY",
                 "browser." + operation + " needs a browser engine; the " + _platform + " engine does not provide one."
@@ -1203,7 +1203,11 @@ public sealed record RouteMatcher
     public Regex? UrlRegex { get; init; }
 }
 
-/// <summary>A response <see cref="Browser.WaitForResponseAsync(string, TimeSpan?, CancellationToken)"/> matched.</summary>
+/// <summary>
+/// An HTTP response: what <see cref="Browser.WaitForResponseAsync(string, TimeSpan?, CancellationToken)"/> and a route's <c>FetchAsync</c> return.
+/// A body reader fails with <c>ACTION_FAILED</c> if the body cannot be read. <c>WaitForResponseAsync</c> can return before the body
+/// finishes, so its readers may wait for it.
+/// </summary>
 public class WebResponse
 {
     private readonly Task<string> _body;
@@ -1234,8 +1238,8 @@ public class WebResponse
     public IReadOnlyDictionary<string, string> Headers { get; }
 
     /// <summary>
-    /// Waits for the body, up to the action timeout, and returns its bytes (upstream's <c>body()</c>), a copy on every call. Fails with
-    /// <c>ACTION_FAILED</c> when the body could not be read or did not finish in time.
+    /// Returns the body bytes (upstream's <c>body()</c>), a copy on every call. Fails with <c>ACTION_FAILED</c> if the body cannot be
+    /// read or does not finish within the action timeout.
     /// </summary>
     public async Task<byte[]> BodyAsync(CancellationToken cancellationToken = default) =>
         _bytes is null
@@ -1243,8 +1247,8 @@ public class WebResponse
             : (byte[])(await WaitForAsync(_bytes, cancellationToken).ConfigureAwait(false)).Clone();
 
     /// <summary>
-    /// Waits for the body, up to the action timeout, and reads it as text. Fails with
-    /// <c>ACTION_FAILED</c> when the body could not be read or did not finish in time.
+    /// Decodes the body as UTF-8 text. Fails with <c>ACTION_FAILED</c> if the body cannot be read or does not finish within the action
+    /// timeout.
     /// </summary>
     public Task<string> TextAsync(CancellationToken cancellationToken = default) =>
         WaitForAsync(_body, cancellationToken);
@@ -1277,7 +1281,10 @@ public class WebResponse
         }
     }
 
-    /// <summary>Waits for the body as <see cref="TextAsync"/> does and deserializes it as JSON.</summary>
+    /// <summary>
+    /// Parses the body as JSON. Throws <see cref="JsonException"/> (upstream's <c>SyntaxError</c>) if the body is not valid JSON, or
+    /// fails with <c>ACTION_FAILED</c> if the body cannot be read, as <see cref="TextAsync"/> does.
+    /// </summary>
     public async Task<T?> JsonAsync<T>(CancellationToken cancellationToken = default) =>
         JsonSerializer.Deserialize<T>(await TextAsync(cancellationToken).ConfigureAwait(false), JsonDefaults.Options);
 }

@@ -2,15 +2,18 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Buffers.Binary;
+using System.Globalization;
 using E2E.Cli.Tests.Helpers;
+using E2E.Engine;
 
 namespace E2E.Cli.Tests.McpTestLines;
 
 /// <summary>
 /// Test lines end to end: the built <c>e2e mcp</c> server on a fixture page, driven by a real MCP client. Every action
 /// answers with the line that repeats it, a password by its credential and never its value, a button repeated per row scoped under
-/// its row (the web engine names a list item from its content, so the row is found by that name), twins in plain divs by their order, a shadow root's twin by its place among the matches, and an icon button by its test
-/// id; <c>test_lines</c> returns them in order. Pasted into a test class, that draft passes a run.
+/// its row (the web engine names a list item from its content, so the row is found by that name), twins in plain divs by their order, a shadow root's twin by its place among the matches, an icon button by its test
+/// id, and a bare tap at a point as <c>Screen.TapAtAsync</c>; <c>test_lines</c> returns them in order. Pasted into a test class, that draft passes a run.
 /// </summary>
 public sealed class E2EMcpTestLinesTests : IAsyncLifetime
 {
@@ -88,6 +91,9 @@ public sealed class E2EMcpTestLinesTests : IAsyncLifetime
                 new() { ["target"] = ServedCli.RefOf(screen, "checkbox \"Accept terms\"") },
                 "await Screen.GetByRole(\"checkbox\", \"Accept terms\").CheckAsync();"
             ),
+            // Tapped twice more at its point with tap_at, a bare point on the web, which prints Screen.TapAtAsync: off, then on.
+            ("tap_at", new() { ["name"] = "Accept terms" }, ""),
+            ("tap_at", new() { ["name"] = "Accept terms" }, ""),
             (
                 "tap",
                 new() { ["target"] = ServedCli.RefOf(afterOfferB, "button \"Reserve\"") },
@@ -114,12 +120,20 @@ public sealed class E2EMcpTestLinesTests : IAsyncLifetime
                 "await Screen.GetByRole(\"button\", \"Sign in\").TapAsync();"
             ),
         ];
+        var lines = new List<string> { "await App.OpenAsync();", "await App.OpenAsync(\"/test-lines\");" };
         foreach (var (tool, args, line) in steps)
         {
+            if (tool == "tap_at")
+            {
+                lines.AddRange(await TapAtPointAsync((string)args["name"]!));
+                continue;
+            }
+
             var result = await _cli.CallAsync(tool, args);
             Assert.False(result.IsError, result.Text);
             Assert.Equal("Test line: " + line, result.Text.Split('\n')[1]);
             Assert.DoesNotContain(Password, result.Text, StringComparison.Ordinal);
+            lines.Add(line);
         }
 
         Assert.Contains(
@@ -141,10 +155,7 @@ public sealed class E2EMcpTestLinesTests : IAsyncLifetime
                     || line.StartsWith("// ", StringComparison.Ordinal)
                 ),
         ];
-        Assert.Equal(
-            ["await App.OpenAsync();", "await App.OpenAsync(\"/test-lines\");", .. steps.Select(step => step.Line)],
-            body
-        );
+        Assert.Equal(lines, body);
         await _cli.InvokeAsync("close_session");
 
         // The real proof: the draft, pasted as is, replays the flow in a run.
@@ -154,5 +165,69 @@ public sealed class E2EMcpTestLinesTests : IAsyncLifetime
             "await Expect.That(Screen.GetByRole(\"status\", \"Summary\")).ToHaveTextAsync(\"user=ada@example.test password=set plan=Pro terms=true offer=B kept=shadow picked=2 starred=true\");"
         );
         Assert.True(run.Code == 0, run.Output);
+    }
+
+    /// <summary>
+    /// Taps a checkbox at its point in the screenshot with <c>tap_at</c>, as the bare point it is on the web, and returns the lines
+    /// that printed: a probe at the screenshot's corner first, whose landing point gives the image's scale. Upstream reads the box
+    /// through <c>run_code</c>, which the port has no tool for, so a session of this process reads it instead, on the same page and
+    /// the web engine's default viewport the MCP session's engine uses.
+    /// </summary>
+    private async Task<string[]> TapAtPointAsync(string name)
+    {
+        var direct = await E2ESession.StartAsync(
+            new E2ESessionOptions
+            {
+                Engine = new WebEngine(new WebEngineOptions { Headless = true }),
+                TestTitle = "test lines point tap",
+                CacheEnabled = false,
+                CacheMode = CacheMode.Off,
+            }
+        );
+        BoundingBox box;
+        try
+        {
+            await direct.App.OpenAsync(_app.Url + "/test-lines");
+            box = await direct.Screen.GetByRole("checkbox", name).BoundingBoxAsync()
+                ?? throw new InvalidOperationException("the checkbox has no box");
+        }
+        finally
+        {
+            direct.Complete();
+            await direct.DisposeAsync();
+        }
+
+        var shot = await _cli.CallAsync("screenshot", new() { ["path"] = "point-shot.png" });
+        Assert.False(shot.IsError, shot.Text);
+        var png = await File.ReadAllBytesAsync(Path.Combine(_project.Directory, "point-shot.png"));
+        var width = BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(16, 4));
+        var height = BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(20, 4));
+        var probe = await _cli.CallAsync("tap_at", new() { ["x"] = width - 1, ["y"] = height - 1 });
+        var landed = LandedPoint(probe.Text);
+        var scale = (width - 1) / landed;
+        var tapped = await _cli.CallAsync(
+            "tap_at",
+            new() { ["x"] = (box.X + box.Width / 2) * scale, ["y"] = (box.Y + box.Height / 2) * scale }
+        );
+        return new[] { probe, tapped }
+            .Select(result =>
+            {
+                Assert.False(result.IsError, result.Text);
+                var line = result.Text.Split('\n')[1];
+                Assert.Matches(
+                    @"^Test line: await Screen\.TapAtAsync\(new Point\([\d.]+, [\d.]+\)\); // a bare point holds only while the layout does",
+                    line
+                );
+                return line["Test line: ".Length..];
+            })
+            .ToArray();
+    }
+
+    private static double LandedPoint(string text)
+    {
+        var at = text.IndexOf("the point (", StringComparison.Ordinal);
+        Assert.True(at >= 0, text);
+        var comma = text.IndexOf(',', at);
+        return double.Parse(text[(at + "the point (".Length)..comma], CultureInfo.InvariantCulture);
     }
 }

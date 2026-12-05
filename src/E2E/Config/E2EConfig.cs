@@ -1551,6 +1551,7 @@ public sealed class E2EConfig
         var noCache = cli.NoCache || IsFlagOn(environment("E2E_NO_CACHE"));
         if (raw is null)
         {
+            RejectStrictWithoutCache(noCache ? CacheMode.Off : CacheMode.ReadWrite, false, cli, noCache);
             return new CacheConfig
             {
                 Mode =
@@ -1612,6 +1613,7 @@ public sealed class E2EConfig
             };
         }
 
+        RejectStrictWithoutCache(noCache ? CacheMode.Off : mode, strict, cli, noCache);
         return new CacheConfig
         {
             Mode = noCache ? CacheMode.Off : mode,
@@ -1621,6 +1623,24 @@ public sealed class E2EConfig
             Store = store,
             DirectorySource = sharedDirectory is null ? "cache.dir" : sharedSource,
         };
+    }
+
+    /// <summary>
+    /// Upstream's check in <c>resolveCacheConfig</c>: strict promises a run that spends nothing on <c>act</c>, which a run with no cache cannot
+    /// keep. <c>--no-cache</c> over a config's <c>strict</c> is the one-run override it always was.
+    /// </summary>
+    private static void RejectStrictWithoutCache(CacheMode mode, bool strict, CliOverrides cli, bool noCache)
+    {
+        if (mode != CacheMode.Off || !(cli.CacheStrict || (strict && !noCache)))
+        {
+            return;
+        }
+
+        throw Invalid(
+            (cli.CacheStrict ? "--strict-cache" : "cache.strict")
+                + " replays recordings, so it needs the replay cache: "
+                + (noCache ? (cli.NoCache ? "drop --no-cache" : "unset E2E_NO_CACHE") : "cache mode is 'off'")
+        );
     }
 
     /// <summary>The value with a leading <c>~</c> or <c>~/</c> read as the home directory, which no shell expands in an env file.</summary>
@@ -2506,6 +2526,7 @@ public sealed class AgentConfig
                     Model = model,
                     BaseUrl = BaseUrl ?? "https://api.openai.com/v1",
                     ApiKeyEnv = ApiKeyEnv ?? "OPENAI_API_KEY",
+                    RequireApiKey = true,
                 }
             ),
             "azure" => new OpenAiResponsesModel(
@@ -2515,6 +2536,7 @@ public sealed class AgentConfig
                     BaseUrl = BaseUrl ?? AzureBaseUrl(),
                     Provider = "azure",
                     ApiKeyEnv = ApiKeyEnv ?? "AZURE_API_KEY",
+                    RequireApiKey = true,
                     ApiKeyHeader = "api-key",
                     QueryParameters = new Dictionary<string, string>(StringComparer.Ordinal) { ["api-version"] = "v1" },
                 }
@@ -2525,6 +2547,7 @@ public sealed class AgentConfig
                     Model = model,
                     BaseUrl = BaseUrl ?? "https://api.anthropic.com/v1",
                     ApiKeyEnv = ApiKeyEnv ?? "ANTHROPIC_API_KEY",
+                    RequireApiKey = true,
                 }
             ),
             "google" => new GoogleModel(
@@ -2533,6 +2556,7 @@ public sealed class AgentConfig
                     Model = model,
                     BaseUrl = BaseUrl ?? "https://generativelanguage.googleapis.com/v1beta",
                     ApiKeyEnv = ApiKeyEnv ?? "GOOGLE_GENERATIVE_AI_API_KEY",
+                    RequireApiKey = true,
                 }
             ),
             "bedrock" => new BedrockModel(
@@ -2557,7 +2581,8 @@ public sealed class AgentConfig
                 "http://127.0.0.1:11434/v1",
                 "openai-compatible",
                 "LLM_API_KEY",
-                null
+                null,
+                false
             ),
             "chatgpt" => OAuth.Subscriptions.ChatGpt(model),
             "copilot" => OAuth.Subscriptions.Copilot(model),
@@ -2572,7 +2597,8 @@ public sealed class AgentConfig
         string baseUrl,
         string provider,
         string apiKeyEnv,
-        string? fallbackEnv
+        string? fallbackEnv,
+        bool requireApiKey = true
     )
     {
         return new OpenAiCompatibleModel(
@@ -2583,6 +2609,7 @@ public sealed class AgentConfig
                 Provider = provider,
                 ApiKeyEnv = ApiKeyEnv ?? apiKeyEnv,
                 ApiKeyFallbackEnv = ApiKeyEnv is null ? fallbackEnv : null,
+                RequireApiKey = requireApiKey,
             }
         );
     }
@@ -2632,7 +2659,10 @@ public sealed class CacheConfig
     /// <summary>Absolute cache directory. <c>cache.dir</c> resolves against the config directory; the default is <c>.e2e/cache</c>. <c>--cache-dir</c> (the environment variable <c>E2E_CACHE_DIR_OVERRIDE</c>), else a non-blank <c>E2E_CACHE_DIR</c>, replaces both.</summary>
     public string Directory { get; init; } = Path.Combine(".e2e", "cache");
 
-    /// <summary>When true, a recording that no longer matches fails with <c>REPLAY_STALE</c> instead of running live.</summary>
+    /// <summary>
+    /// When true, an <c>act</c> the cache does not replay whole fails (<c>REPLAY_STALE</c>, <c>REPLAY_MISSING</c>) instead of running live. Needs the
+    /// replay cache: strict with the cache off is <c>INVALID_CONFIG</c>.
+    /// </summary>
     public bool Strict { get; init; }
 
     /// <summary>

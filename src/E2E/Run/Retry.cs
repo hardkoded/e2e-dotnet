@@ -13,8 +13,8 @@ namespace E2E;
 internal sealed record RetryAttempt(AttemptStatus Status, SerializedError? Error = null);
 
 /// <summary>
-/// The retry policy of a test (upstream's <c>run/retry.ts</c>). The port has only <see cref="RetryVerdict"/>: it has no
-/// <c>runWithRetries</c>, <c>isRetryEligible</c>, because a test framework runs each retry.
+/// The retry policy of a test (upstream's <c>run/retry.ts</c>). A test framework runs the retries of an ordinary test, so only a serial group the
+/// runner runs itself (<see cref="Serial.RunSerialUnitAsync"/>) loops through <see cref="RunWithRetriesAsync"/>.
 /// </summary>
 internal static class Retry
 {
@@ -24,6 +24,63 @@ internal static class Retry
     /// </summary>
     public static bool IsCutSerialRetry(E2E.Reports.AttemptStatus status, int index, bool reachedMembers) =>
         index > 0 && (status == E2E.Reports.AttemptStatus.Interrupted || !reachedMembers);
+
+    /// <summary><see cref="IsCutSerialRetry(E2E.Reports.AttemptStatus, int, bool)"/> for the report records' status.</summary>
+    public static bool IsCutSerialRetry(AttemptStatus status, int index, bool reachedMembers) =>
+        index > 0 && (status == AttemptStatus.Interrupted || !reachedMembers);
+
+    /// <summary>
+    /// Whether a failed attempt consumes retry budget (upstream's <c>isRetryEligible</c>): a test or infrastructure failure and every timeout
+    /// do, an unexpected pass of a <c>test.fail</c> test included. A configuration failure fails the same way on every attempt, and an internal
+    /// one is a runner bug a later pass must not hide.
+    /// </summary>
+    public static bool IsRetryEligible(RetryAttempt attempt) =>
+        attempt.Status == AttemptStatus.TimedOut || attempt.Error?.Category is "test" or "infrastructure";
+
+    /// <summary>
+    /// Runs up to <paramref name="maxAttempts"/> attempts, stopping on pass, interrupt, a failure that does not consume retry budget, or once
+    /// <paramref name="canRetry"/> says another attempt could not end differently (upstream's <c>runWithRetries</c>). <paramref name="runOnce"/>
+    /// returns the finished attempt, or null when the attempt could not start (the loop stops and the last observed status stands). An
+    /// interrupt during a retry keeps the verdict the failed attempt before it reached.
+    /// </summary>
+    public static async Task<ResultStatus> RunWithRetriesAsync(
+        int maxAttempts,
+        CancellationToken interruptSignal,
+        Func<int, Task<RetryAttempt?>> runOnce,
+        Func<bool>? canRetry = null
+    )
+    {
+        ArgumentNullException.ThrowIfNull(runOnce);
+        List<RetryAttempt> attempts = [];
+        for (var attemptIndex = 0; attemptIndex < maxAttempts; attemptIndex++)
+        {
+            if (interruptSignal.IsCancellationRequested)
+            {
+                break;
+            }
+
+            var attempt = await runOnce(attemptIndex).ConfigureAwait(false);
+            if (attempt is null)
+            {
+                break;
+            }
+
+            attempts.Add(attempt);
+
+            // A body that skipped itself has decided; a retry would only ask again.
+            if (attempt.Status is AttemptStatus.Passed or AttemptStatus.Interrupted or AttemptStatus.Skipped)
+            {
+                break;
+            }
+
+            if (!IsRetryEligible(attempt) || !(canRetry?.Invoke() ?? true))
+            {
+                break;
+            }
+        }
+
+        return RetryVerdict(attempts);
+    }
 
     /// <summary>
     /// Upstream's <c>retryVerdict</c>: the verdict a sequence of finished attempts reaches. A pass is <c>flaky</c> after an attempt before it, an interrupt

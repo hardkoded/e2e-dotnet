@@ -234,7 +234,7 @@ public sealed class AcpTests : IDisposable
     }
 
     [Fact]
-    public async Task Partial_Refuses_screen_changes_on_an_assertion_that_follows_an_act_in_the_same_session_and_hints_read_only_tools()
+    public async Task Partial_Refuses_screen_changes_on_an_assertion_that_follows_an_act_in_the_same_session_and_hints_read_only_and_closed_world_tools()
     {
         // Partial: upstream's assertion also calls hover; the document engine has no pointer.
         var page = new TodoPage();
@@ -251,6 +251,8 @@ public sealed class AcpTests : IDisposable
             ["complete_step", "observe", "screenshot", "scroll", "scroll_to"],
             served["readOnly"]!.AsArray().Select(name => name!.GetValue<string>()).Order(StringComparer.Ordinal)
         );
+        // Every tool but the verdict reaches the app and returns what it shows.
+        Assert.Equal(["complete_step"], served["closedWorld"]!.AsArray().Select(name => name!.GetValue<string>()));
     }
 
     [Fact]

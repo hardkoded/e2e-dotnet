@@ -118,7 +118,8 @@ public sealed class AppSteeringHooksTests
 
         public string Version => "1";
 
-        public EngineCapabilities Capabilities => device ? EngineCapabilities.PinnedApp : EngineCapabilities.None;
+        public EngineCapabilities Capabilities =>
+            device ? EngineCapabilities.PinnedApp | EngineCapabilities.History : EngineCapabilities.History;
 
         public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
             Task.FromResult<IEngineSession>(new SteerableSession(calls, restartFailure));

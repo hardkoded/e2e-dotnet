@@ -97,10 +97,12 @@ public sealed class ToBeInViewportTests
     [Fact]
     public async Task Polls_until_the_node_enters_the_viewport()
     {
-        var inside = false;
-        _ = Task.Delay(25).ContinueWith(_ => inside = true, TaskScheduler.Default);
+        // Upstream flips the node inside after 25 ms. A loaded runner can run that timer late, so the node enters after the first measurement instead.
+        var measured = 0;
         var screen = await ScreenMeasuringAsync(_ =>
-            inside ? new E2E.Engine.ViewportIntersection(true, 1) : new E2E.Engine.ViewportIntersection(false, 0)
+            Interlocked.Increment(ref measured) > 1
+                ? new E2E.Engine.ViewportIntersection(true, 1)
+                : new E2E.Engine.ViewportIntersection(false, 0)
         );
 
         await Expect.That(screen.GetByTestId("target")).ToBeInViewportAsync(timeout: TimeSpan.FromMilliseconds(200));

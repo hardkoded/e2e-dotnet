@@ -25,7 +25,7 @@ internal static class InitFlags
           --ci <id>         CI pipeline that runs the tests, one job per platform: github-actions, gitlab, or none; none writes none, and --yes alone writes none
           --install         restore the packages with dotnet restore after scaffolding
           --no-install      do not restore the packages
-          --engine <ids>    engine for a new config: web, mobile, desktop
+          --engine <ids>    engine for a new config: web, mobile, electron, desktop
           --gateway <id>    model gateway for agent steps in a new config: vercel, openrouter, openai-compatible, chatgpt, copilot, opencode-console, grok, or none
           --endpoint <url>  base URL of the API for --gateway openai-compatible, which it implies
           --skills <dirs>   where to install the agent skill, comma-separated: .agents/skills, .claude/skills, or none

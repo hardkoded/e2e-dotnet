@@ -9,7 +9,7 @@ using E2E.Internal;
 
 namespace E2E;
 
-// The point verbs of upstream's action dispatcher (agent/action-dispatcher.ts): tapAt, hoverAt, dragAt, and hitTest.
+// The point verbs of upstream's action dispatcher (agent/action-dispatcher.ts): tapAt, hoverAt, dragAt, swipeAt, and hitTest.
 internal sealed partial class ActionDispatcher
 {
     public Task<PointHit> HitTestAsync(Point point, CancellationToken cancellationToken = default)
@@ -111,13 +111,20 @@ internal sealed partial class ActionDispatcher
         });
     }
 
-    public Task<PointDragResult> DragAtAsync(Point from, Point to, CancellationToken cancellationToken = default)
+    public Task<PointDragResult> DragAtAsync(Point from, Point to, CancellationToken cancellationToken = default) =>
+        PointPathAsync("dragAt", from, to, cancellationToken);
+
+    public Task<PointDragResult> SwipeAtAsync(Point from, Point to, CancellationToken cancellationToken = default) =>
+        PointPathAsync("swipeAt", from, to, cancellationToken);
+
+    // Upstream's pointPath: drags or swipes between two points in queue order against the newest observation, the way a point verb taps one.
+    // The engine gets the bare points through its dragTo or swipeTo pointer kind, where the model aimed, and the trace keeps each inside the
+    // node under it. A drag on an engine that takes no bare drag gets the two different listed, enabled controls holding the ends, joined by
+    // id like drag; a swipe has no node form. Both points are clamped to the viewport first.
+    private Task<PointDragResult> PointPathAsync(string verb, Point from, Point to, CancellationToken cancellationToken)
     {
-        Geometry.RequireFinitePoint(from, "dragAt");
-        Geometry.RequireFinitePoint(to, "dragAt");
-        // Upstream's pointDrag: drags between two points in queue order against the newest observation, the way a point verb taps one. The
-        // engine gets the bare points through its dragTo pointer kind, where the model aimed, and the trace keeps each inside the node
-        // under it. Both points are clamped to the viewport first.
+        Geometry.RequireFinitePoint(from, verb);
+        Geometry.RequireFinitePoint(to, verb);
         return _accounting.Queue.RunAsync(async () =>
         {
             var observation = RequireLatest();
@@ -129,12 +136,14 @@ internal sealed partial class ActionDispatcher
             // A drag by id runs between the controls' centers, not where the model aimed: only an engine without the bare drag gets it, and
             // only between two different controls, since a node dragged onto itself does nothing.
             var byId =
-                !TakesBarePoint("dragAt")
+                verb == "dragAt"
+                && !TakesBarePoint("dragAt")
                 && TakesNodeVerb("drag")
                 && fromHit.Control is not null
                 && toHit.Control is not null
                 && fromHit.Control.Ref.Id != toHit.Control.Ref.Id;
             var summary = PointTap.DescribePointDrag(
+                verb == "dragAt" ? "Dragged" : "Swiped",
                 start,
                 end,
                 fromHit.Control,
@@ -153,36 +162,36 @@ internal sealed partial class ActionDispatcher
                 return new PointDragResult(start, end, source, destination, summary);
             }
 
-            if (!TakesBarePoint("dragAt"))
+            if (!TakesBarePoint(verb))
             {
+                var path =
+                    "from (" + Num(start.X) + ", " + Num(start.Y) + ") to (" + Num(end.X) + ", " + Num(end.Y) + ")";
                 throw new TestException(
                     "UNSUPPORTED_CAPABILITY",
-                    "the drag from ("
-                        + Num(start.X)
-                        + ", "
-                        + Num(start.Y)
-                        + ") to ("
-                        + Num(end.X)
-                        + ", "
-                        + Num(end.Y)
-                        + ") does not join two different controls the screen lists and this engine drags listed nodes only; drag a node onto another by id instead"
+                    verb == "dragAt"
+                        ? "the drag "
+                            + path
+                            + " does not join two different controls the screen lists and this engine drags listed nodes only; drag a node onto another by id instead"
+                        : "this engine takes no swipe between two points, so the swipe "
+                            + path
+                            + " was not sent; scroll the viewport or a listed node instead"
                 );
             }
 
             var placedFrom = Placed(observation, fromHit.Under, start);
             var placedTo = Placed(observation, toHit.Under, end);
             await RunNowAsync(
-                    "dragAt",
+                    verb,
                     async token =>
                     {
                         await _scope
                             .Target.PerformAtAsync(
                                 start,
-                                new PointerAction.DragTo(end),
+                                verb == "dragAt" ? new PointerAction.DragTo(end) : new PointerAction.SwipeTo(end),
                                 _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout, token)
                             )
                             .ConfigureAwait(false);
-                        await CommitAsync(placedFrom, placedTo, viewport).ConfigureAwait(false);
+                        await CommitAsync(verb, placedFrom, placedTo, viewport).ConfigureAwait(false);
                     },
                     cancellationToken
                 )
@@ -215,13 +224,14 @@ internal sealed partial class ActionDispatcher
     private bool TakesNodeVerb(string nodeVerb) =>
         _scope.ActionKinds?.Contains(nodeVerb == "drag" ? "dragTo" : nodeVerb) == true;
 
-    // Whether the engine declared the pointer kind a point verb needs: upstream's `verbs.has('tapAt')`, `hoverAt`, and `dragAt`.
+    // Whether the engine declared the pointer kind a point verb needs: upstream's `verbs.has('tapAt')`, `hoverAt`, `dragAt`, and `swipeAt`.
     private bool TakesBarePoint(string verb)
     {
         var kind = verb switch
         {
             "tapAt" => "tap",
             "hoverAt" => "hover",
+            "swipeAt" => "swipeTo",
             _ => "dragTo",
         };
         return _scope.Target.PointerActions.Contains(kind);

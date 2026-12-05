@@ -62,6 +62,46 @@ public sealed class LocatorExpressionsTests
         );
     }
 
+    /// <summary>The port prints a role's name unprefixed and its states and level inside braces, so the expected strings use its own format.</summary>
+    [Fact]
+    public void Partial_Renders_level_states_and_exact_false_so_locators_that_differ_by_one_option_read_apart()
+    {
+        Assert.Equal(
+            "getByRole(\"heading\", { level: 2 })",
+            _screen.GetByRole("heading", new RoleOptions { Level = 2 }).Query.Describe()
+        );
+        Assert.Equal(
+            "getByRole(\"checkbox\", \"Agree\", { checked: false })",
+            _screen.GetByRole("checkbox", "Agree", new RoleOptions { Checked = false }).Query.Describe()
+        );
+        Assert.Equal(
+            "getByRole(\"button\", \"Save\", exact: false, { disabled: false, pressed: true })",
+            _screen
+                .GetByRole(
+                    "button",
+                    "Save",
+                    new RoleOptions
+                    {
+                        Exact = false,
+                        Pressed = true,
+                        Disabled = false,
+                    }
+                )
+                .Query.Describe()
+        );
+        Assert.Equal(
+            "getByText(\"Pro\", exact: false)",
+            _screen.GetByText("Pro", new TextMatchOptions { Exact = false }).Query.Describe()
+        );
+        Assert.Equal(
+            "getByText(/pro/i)",
+            _screen
+                .GetByText(new Regex("pro", RegexOptions.IgnoreCase), new TextMatchOptions { Exact = false })
+                .Query.Describe()
+        );
+        Assert.Equal("getByRole(\"button\", \"Save\")", _screen.GetByRole("button", "Save").Query.Describe());
+    }
+
     [Fact]
     public void Scopes_queries_under_a_parent_expression()
     {

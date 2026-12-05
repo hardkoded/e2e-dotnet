@@ -132,7 +132,8 @@ public sealed class Dashboard : E2ETest
   `Assert.EnterMultipleScope`. The test body runs on, and the test fails
   when it ends, with every failure listed.
 - `Expect.That(value, "message")` checks a plain value at once (`ToBeGreaterThanOrEqual`, `ToBeCloseTo`,
-  `ToEqual`, and the rest, as upstream's `expect(value)`), and `Expect.Soft(Screen, value)` keeps its failure
+  `ToEqual`, `ToStrictEqual`, `ToContainEqual`, `ToBeInstanceOf`, `ToThrow`, and the rest, as upstream's `expect(value)`;
+  `Expect.CloseTo` for a number inside `ToEqual`; `await Expect.That(task).Rejects.ToThrowAsync()` and `.Resolves` run them on a `Task`), and `Expect.Soft(Screen, value)` keeps its failure
   as `Expect.Soft(locator)` does. Topic `writing-tests` lists the matchers.
 - `Expect.Poll(read)` retries a value. `E2E.NUnit` adds `ToMatchAsync` with
   any NUnit constraint: `await Expect.Poll(() => ReadCountAsync()).ToMatchAsync(Is.GreaterThan(3));`.

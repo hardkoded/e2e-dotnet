@@ -127,7 +127,8 @@ public sealed class ArtifactStorePutLinkTests : IDisposable
 
         public string Version => "test";
 
-        public EngineCapabilities Capabilities => EngineCapabilities.Observation | EngineCapabilities.Video;
+        public EngineCapabilities Capabilities =>
+            EngineCapabilities.Observation | EngineCapabilities.Screenshot | EngineCapabilities.Video;
 
         public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
         {

@@ -390,7 +390,7 @@ internal static class AttemptReport
     }
 
     // The kept file or link, as the sink registered it: its path already starts at the results directory, as upstream's records do.
-    private static ReportArtifact Artifact(ArtifactRecord record) =>
+    internal static ReportArtifact Artifact(ArtifactRecord record) =>
         new(
             record.Id,
             record.Kind.ToString().ToLowerInvariant(),

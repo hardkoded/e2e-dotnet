@@ -18,5 +18,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\E2E.Electron\E2E.Electron.csproj" />
+    <!-- Upstream's tests/unit/helpers/prepare-run.ts: a run's prepare step as a process of its own. -->
+    <ProjectReference Include="..\E2E.Electron.Tests.PrepareRun\E2E.Electron.Tests.PrepareRun.csproj" />
   </ItemGroup>
 </Project>

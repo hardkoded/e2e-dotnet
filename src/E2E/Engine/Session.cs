@@ -24,9 +24,9 @@ public sealed record EngineSessionOptions
 /// <see cref="ITargetSession"/> over the engine contract, and is the single seam every engine call crosses. A capability the engine does not
 /// declare fails loud with <c>UNSUPPORTED_CAPABILITY</c> at the moment of use, a <c>press</c> key outside the grammar fails with
 /// <c>INVALID_ARGUMENT</c> before any engine sees it, and anything an engine throws that is not an <c>EngineException</c> is normalized to a
-/// non-retryable <c>ENGINE_FAILURE</c>. .NET-only holder name: C# has no free functions.
+/// non-retryable <c>ENGINE_FAILURE</c>. .NET-only holder name: C# has no free functions, and <c>EngineSessions</c> is the worker class of <c>run/engine-sessions.ts</c>.
 /// </summary>
-public static class EngineSessions
+public static class EngineSessionFactory
 {
     /// <summary>Located nodes are pruned oldest-first past this bound, so the map cannot grow unboundedly.</summary>
     public const int MaxLocatedRefs = 2048;
@@ -121,6 +121,11 @@ public static class EngineSessions
             verbs.Add("dragAt");
         }
 
+        if (pointer.Contains("swipeTo"))
+        {
+            verbs.Add("swipeAt");
+        }
+
         if (engine?.Session?.Back is not null)
         {
             verbs.Add("back");
@@ -192,7 +197,15 @@ public static class EngineSessions
         private readonly string _targetName;
         private readonly TimeProvider _clock;
         private readonly Dictionary<string, SemanticNode> _located = new(StringComparer.Ordinal);
-        private readonly List<string> _locatedOrder = [];
+
+        // Upstream's `located` is a Map, whose insertion order is the age of an entry and which delete-then-set moves to the end. The port keeps each id's
+        // latest sequence number, so an older entry for an id that was located again is skipped when it reaches the head.
+        private readonly Dictionary<string, long> _locatedSequence = new(StringComparer.Ordinal);
+        private readonly Queue<(string Id, long Sequence)> _locatedOrder = new();
+        private long _locatedCounter;
+
+        // Overlapping lookups reach the located refs from several threads: minting a revision and recording its nodes is one step, as the legacy session's was.
+        private readonly object _locatedGate = new();
         private int _revision;
         private int _locateRevision;
         private bool _ended;
@@ -233,6 +246,8 @@ public static class EngineSessions
         public IReadOnlySet<string> PointerActions { get; }
 
         public bool TapModifiers { get; }
+
+        public bool MeasuresViewport => _engine?.ViewportIntersection is not null;
 
         public ISessionKeyboard Keyboard { get; }
 
@@ -348,8 +363,13 @@ public static class EngineSessions
                     );
                 }
 
-                _located.Clear();
-                _locatedOrder.Clear();
+                lock (_locatedGate)
+                {
+                    _located.Clear();
+                    _locatedSequence.Clear();
+                    _locatedOrder.Clear();
+                }
+
                 _revision++;
                 _root = root;
                 return new SessionObservation
@@ -401,24 +421,53 @@ public static class EngineSessions
             var nodes = (await Call("locators (screen)", () => locate(expression, operation)).ConfigureAwait(false))
                 .Where(node => !(expression.Visible && node.States?.Hidden == true))
                 .ToList();
-            _locateRevision++;
-            var locateRev = $"l{_locateRevision}";
             var refs = new List<NodeRef>(nodes.Count);
-            foreach (var node in nodes)
+            lock (_locatedGate)
             {
-                var stamped = StampRevision(node, locateRev);
-                _located.Remove(stamped.Ref.Id);
-                _located[stamped.Ref.Id] = stamped;
-                _locatedOrder.Add(stamped.Ref.Id);
-                refs.Add(stamped.Ref);
-            }
+                _locateRevision++;
+                var locateRev = $"l{_locateRevision}";
+                foreach (var node in nodes)
+                {
+                    var stamped = StampRevision(node, locateRev);
+                    _located[stamped.Ref.Id] = stamped;
+                    _locatedSequence[stamped.Ref.Id] = ++_locatedCounter;
+                    _locatedOrder.Enqueue((stamped.Ref.Id, _locatedCounter));
+                    refs.Add(stamped.Ref);
+                }
 
-            // Pruned oldest-first: the order list holds one entry per located id, so the oldest entries are the first that are still mapped.
-            while (_located.Count > MaxLocatedRefs && _locatedOrder.Count > 0)
-            {
-                var oldest = _locatedOrder[0];
-                _locatedOrder.RemoveAt(0);
-                _located.Remove(oldest);
+                // Pruned oldest-first, but never below what this one resolution returned: a locator matching more than the bound still reads every match.
+                var keep = Math.Max(MaxLocatedRefs, refs.Count);
+                // Entries of a ref located again behind a live head are dropped once they outnumber the live ones, so the queue stays bounded.
+                if (_locatedOrder.Count > 2 * keep)
+                {
+                    var live = _locatedOrder
+                        .Where(entry =>
+                            _locatedSequence.TryGetValue(entry.Id, out var latest) && latest == entry.Sequence
+                        )
+                        .ToArray();
+                    _locatedOrder.Clear();
+                    foreach (var entry in live)
+                    {
+                        _locatedOrder.Enqueue(entry);
+                    }
+                }
+
+                while (_locatedOrder.Count > 0)
+                {
+                    var (id, sequence) = _locatedOrder.Peek();
+                    var superseded = _locatedSequence.TryGetValue(id, out var latest) && latest != sequence;
+                    if (!superseded && _located.Count <= keep)
+                    {
+                        break;
+                    }
+
+                    _locatedOrder.Dequeue();
+                    if (!superseded)
+                    {
+                        _located.Remove(id);
+                        _locatedSequence.Remove(id);
+                    }
+                }
             }
 
             return refs;
@@ -431,7 +480,13 @@ public static class EngineSessions
                 throw Unsupported("locators (screen)");
             }
 
-            if (!_located.TryGetValue(reference.Id, out var node) || node.Ref.Revision != reference.Revision)
+            SemanticNode? node;
+            lock (_locatedGate)
+            {
+                _located.TryGetValue(reference.Id, out node);
+            }
+
+            if (node is null || node.Ref.Revision != reference.Revision)
             {
                 throw Stale(reference);
             }
@@ -448,6 +503,38 @@ public static class EngineSessions
             var readStyle = _engine?.ReadStyle ?? throw Unsupported("computed styles");
             return await Call("computed styles", () => readStyle(reference, properties, operation))
                 .ConfigureAwait(false);
+        }
+
+        public async Task<ViewportIntersection> ViewportIntersectionAsync(NodeRef reference, OperationContext operation)
+        {
+            var measure = _engine?.ViewportIntersection ?? throw Unsupported("viewport geometry (toBeInViewport)");
+            RejectSupersededLocate(reference);
+            return CheckIntersection(
+                await Call("viewport geometry (toBeInViewport)", () => measure(reference, operation))
+                    .ConfigureAwait(false),
+                _engine.Name
+            );
+        }
+
+        /// <summary>
+        /// The engine's measure, held to the contract (upstream's <c>checkIntersection</c>): a matcher must never pass on a ratio outside 0 to 1, a
+        /// missing verdict, or a ratio that contradicts the verdict (<c>{ intersects: false, ratio: 1 }</c>).
+        /// </summary>
+        private static ViewportIntersection CheckIntersection(ViewportIntersection? value, string engineName)
+        {
+            var valid =
+                value is not null
+                && (
+                    value.Ratio is not { } ratio
+                    || (ratio >= 0 && ratio <= 1 && !double.IsNaN(ratio) && (ratio > 0) == value.Intersects)
+                );
+            return valid
+                ? value!
+                : throw new EngineException(
+                    EngineErrorCodes.EngineFailure,
+                    $"engine {engineName} returned an invalid viewport intersection: intersects must be a boolean, and ratio a number from 0 to 1 that is above 0 exactly when intersects is true",
+                    retryable: false
+                );
         }
 
         public async Task PerformAsync(NodeRef reference, LocatorAction action, OperationContext operation)
@@ -579,7 +666,13 @@ public static class EngineSessions
                 return;
             }
 
-            if (_located.TryGetValue(reference.Id, out var known) && known.Ref.Revision != reference.Revision)
+            SemanticNode? known;
+            lock (_locatedGate)
+            {
+                _located.TryGetValue(reference.Id, out known);
+            }
+
+            if (known is not null && known.Ref.Revision != reference.Revision)
             {
                 throw Stale(reference);
             }

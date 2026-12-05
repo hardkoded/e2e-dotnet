@@ -44,3 +44,18 @@ Answers a `selector` expression: the nodes the platform-native selector addresse
 order. Without it a selector is `UNSUPPORTED_CAPABILITY`, since a semantic tree has no selector language of its own.
 
 **Value:** [Func&lt;string, IReadOnlyList&lt;SemanticNode&gt;, IReadOnlyList&lt;SemanticNode&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+
+<a id="E2E_Engine_ResolveExpressionOptions_TextQuery_"></a>
+<a id="E2E_Engine_ResolveExpressionOptions_TextQuery"></a>
+
+### TextQuery
+
+
+```csharp
+public TextQuery TextQuery { get; init; }
+```
+
+
+What a `text` query reads. Default: [NameOrText](/api/E2E.Engine/TextQuery/#E2E_Engine_TextQuery_NameOrText).
+
+**Value:** [TextQuery](/api/E2E.Engine/TextQuery/)

@@ -166,6 +166,7 @@ Every row works today. For an API that is not here, check [What e2e doesn't have
 | `ScrollIntoViewIfNeededAsync()` | `ScrollIntoViewAsync()` |
 | `InnerTextAsync()` | `TextContentAsync()`, whitespace collapsed to single spaces |
 | `TextContentAsync()` | the rendered text, what `InnerTextAsync()` reads, see [What differs on purpose](#what-differs-on-purpose) |
+| `Locator.ScreenshotAsync()` | `Locator.ScreenshotAsync(label)`, the part of the match inside the viewport, attached to the report |
 | `GetAttributeAsync()`, `IsVisibleAsync()`, `IsHiddenAsync()`, `IsEnabledAsync()`, `IsDisabledAsync()`, `IsCheckedAsync()`, `BoundingBoxAsync()` | the same |
 | `InputValueAsync()` | the same, and reads a `contenteditable` editor, where Playwright throws. A checkbox or radio reads its value attribute, `on` when it has none |
 | `WaitForAsync(new() { State = WaitForSelectorState.Visible })`, `Hidden`, `Attached`, `Detached` | `WaitForAsync` takes the same four states |
@@ -249,7 +250,7 @@ Every row works today. For an API that is not here, check [What e2e doesn't have
 | `[Ignore]`, `Assert.Ignore` | the same |
 | `[Explicit]`, `[Category("smoke")]` | the same NUnit attributes; for xUnit, `[Fact(Explicit = true)]` and `[Trait("TestCategory", "smoke")]` |
 | `[Parallelizable(ParallelScope.Self)]` | a test class with `ParallelScope.Children` or `All` fails at setup unless it also has `[FixtureLifeCycle(LifeCycle.InstancePerTestCase)]`; xUnit runs classes in parallel |
-| `test.describe.configure({ mode: 'serial' })` (members share a page) | `[Serial]` on an NUnit test class: its members share one session, in the order of `[DependsOnTest]`, and a failure skips the rest. xUnit has no counterpart |
+| `test.describe.configure({ mode: 'serial' })` (members share a page) | `[Serial]` on an NUnit test class: its members share one session, in the order of `[DependsOnTest]`, and a failure skips the rest. `[Serial]` on an xUnit v3 or TUnit `E2ETest` class does the same (xUnit: order with a `[TestMethodOrderer]`; TUnit: `[NotInParallel]` and `[DependsOn]`) |
 | `test.describe.only()`, `test.only()` | `[Only]` on a fixture class or a test method (NUnit, xUnit v3 and TUnit). The run executes the focused tests and reports every other test as `filtered`; a CI run refuses it with `ONLY_IN_CI` |
 | `[Retry(n)]` | the same on NUnit: the first attempt can replay the cache, and a retry runs every agent step live. xUnit has no retry attribute |
 | `ContextOptions()` override | per target in the config, or `CreateEngine()` on the test class; `Browser.SetViewportAsync` at runtime |
@@ -320,7 +321,7 @@ Planned is on the roadmap. Not yet has no date. Not planned is left out on purpo
 | `SelectOptionAsync(new[] { "a", "b" })`, `ClickAsync(new() { ClickCount })`, `HoverAsync(new() { Position })` | `Browser.EvaluateAsync` for a multi-select; `Browser.Mouse` with `BoundingBoxAsync()` |
 | `Expect(async () => { ... }).ToPassAsync()` with custom intervals | `PassOptions.Intervals`, a list of `TimeSpan` pauses whose last entry repeats. `PollOptions.Intervals` does the same for `Expect.Poll` |
 | `ToBeEmptyAsync()`, `IsEditableAsync()`, `ToHaveAccessibleDescriptionAsync()`, `ToBeCheckedAsync(new() { Indeterminate })`, `UseInnerText` | `ToHaveValueAsync("")` on a form control, `ToHaveTextAsync("")` on other elements; `ToBeEditableAsync()` for `IsEditableAsync()`; a `GetByRole` query |
-| `Locator.ScreenshotAsync()`, `ToHaveScreenshotAsync(new() { Animations, Caret, Scale, StylePath })` | The viewport, a clip, the whole page, or one locator in `ToHaveScreenshotAsync`; `App.ScreenshotAsync(label)` captures the viewport, the whole page, or a clip. The port has no `Locator.ScreenshotAsync()` |
+| `ToHaveScreenshotAsync(new() { Animations, Caret, Scale, StylePath })` | The viewport, a clip, the whole page, or one locator in `ToHaveScreenshotAsync`; `App.ScreenshotAsync(label)` captures the viewport, the whole page, or a clip |
 | `Expect(locator, new() { Message })` | `Expect.That(locator, "message")`; the message opens the failure. `Timeout` on each call |
 | A custom matcher | An async helper that calls `Expect.That` |
 | `Playwright.Devices["iPhone 15"]`, `IsMobile`, `HasTouch`, `DeviceScaleFactor` | `WebEngineOptions.Viewport` and `UserAgent`; a mobile target for real touch |

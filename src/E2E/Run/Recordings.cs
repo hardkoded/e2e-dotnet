@@ -60,7 +60,7 @@ internal sealed partial class SessionRecordings
 
     private static readonly object AttemptHolder = new();
 
-    private readonly IEngineSession _session;
+    private readonly ITargetSession _session;
     private readonly string _targetName;
     private readonly bool _recordsVideo;
 
@@ -70,16 +70,35 @@ internal sealed partial class SessionRecordings
 
     /// <param name="session">The session whose recorder this is.</param>
     /// <param name="targetName">The target, named in the refusal of an engine that records no video.</param>
-    /// <param name="recordsVideo">
-    /// Whether the engine declares <see cref="EngineCapabilities.Video"/>. .NET-only: upstream tests that the session's
-    /// <c>artifacts</c> has <c>startVideo</c> and <c>stopVideo</c>; the port's session always has both methods.
-    /// </param>
-    public SessionRecordings(IEngineSession session, string targetName, bool recordsVideo)
+    public SessionRecordings(ITargetSession session, string targetName)
     {
         _session = session;
         _targetName = targetName;
-        _recordsVideo = recordsVideo;
+        _recordsVideo = session.Artifacts.StartVideo is not null && session.Artifacts.StopVideo is not null;
     }
+
+    /// <summary>The session's <c>artifacts.startVideo</c> under the caller's cancellation; <c>UNSUPPORTED_CAPABILITY</c> without the video hooks.</summary>
+    private Task StartVideoAsync(OperationContext context, CancellationToken cancellationToken) =>
+        (
+            _session.Artifacts.StartVideo
+            ?? throw new ConfigurationException(
+                "UNSUPPORTED_CAPABILITY",
+                $"target \"{_targetName}\" has no engine capability for video recording: its engine does not implement it"
+            )
+        )(context with { Signal = cancellationToken });
+
+    /// <summary>The session's <c>artifacts.stopVideo</c> under the caller's cancellation; <c>UNSUPPORTED_CAPABILITY</c> without the video hooks.</summary>
+    private Task<IReadOnlyList<VideoSegment>> StopVideoAsync(
+        OperationContext context,
+        CancellationToken cancellationToken
+    ) =>
+        (
+            _session.Artifacts.StopVideo
+            ?? throw new ConfigurationException(
+                "UNSUPPORTED_CAPABILITY",
+                $"target \"{_targetName}\" has no engine capability for video recording: its engine does not implement it"
+            )
+        )(context with { Signal = cancellationToken });
 
     // A window that is unbounded (zero or infinite) gives the call no timeout of its own.
     private static TimeSpan? Bounded(TimeSpan timeout) =>
@@ -95,7 +114,7 @@ internal sealed partial class SessionRecordings
     public Task StartAttemptVideoAsync(TimeSpan timeout, CancellationToken cancellationToken)
     {
         _holder = AttemptHolder;
-        return _session.StartVideoAsync(OperationContext.Test with { Timeout = Bounded(timeout) }, cancellationToken);
+        return StartVideoAsync(OperationContext.Test with { Timeout = Bounded(timeout) }, cancellationToken);
     }
 
     /// <summary>Stops the attempt's video and returns its segments.</summary>
@@ -109,7 +128,7 @@ internal sealed partial class SessionRecordings
             _holder = null;
         }
 
-        return _session.StopVideoAsync(OperationContext.Test with { Timeout = Bounded(timeout) }, cancellationToken);
+        return StopVideoAsync(OperationContext.Test with { Timeout = Bounded(timeout) }, cancellationToken);
     }
 
     /// <summary>
@@ -151,7 +170,7 @@ internal sealed partial class SessionRecordings
         _holder = span;
         try
         {
-            await _session.StartVideoAsync(context, cancellationToken).ConfigureAwait(false);
+            await StartVideoAsync(context, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception)
         {
@@ -159,9 +178,7 @@ internal sealed partial class SessionRecordings
 
             // The engine may still have come up, so it is stopped within the cleanup budget: whatever that does, the start's own failure is the one to tell.
             using var budget = new CancellationTokenSource(E2EDefaults.CleanupTimeout);
-            await ((Task)_session.StopVideoAsync(context, budget.Token)).ConfigureAwait(
-                ConfigureAwaitOptions.SuppressThrowing
-            );
+            await ((Task)StopVideoAsync(context, budget.Token)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             throw;
         }
 
@@ -191,7 +208,7 @@ internal sealed partial class SessionRecordings
         }
 
         _holder = null;
-        var segments = await _session.StopVideoAsync(context, cancellationToken).ConfigureAwait(false);
+        var segments = await StopVideoAsync(context, cancellationToken).ConfigureAwait(false);
         var ids = new List<string>();
         var videos = new List<RecordedVideo>();
         var directory = Path.GetFullPath(sink.Dir);
@@ -277,12 +294,12 @@ internal sealed partial class SessionRecordings
 /// <summary>The recorder state of the sessions (upstream's <c>sessionRecordings</c>, <c>run/recordings.ts</c>).</summary>
 internal static class Recordings
 {
-    private static readonly ConditionalWeakTable<IEngineSession, SessionRecordings> BySession = [];
+    private static readonly ConditionalWeakTable<ITargetSession, SessionRecordings> BySession = [];
 
     /// <summary>
-    /// The recorder state of one session, created on first use and shared by everyone who borrows the session.
-    /// <paramref name="recordsVideo"/> is only read when the state is created.
+    /// The recorder state of one session, created on first use and shared by everyone who borrows the target session (upstream keys it by the session the same way).
+    /// <paramref name="targetName"/> is only read when the state is created.
     /// </summary>
-    public static SessionRecordings SessionRecordings(IEngineSession session, string targetName, bool recordsVideo) =>
-        BySession.GetValue(session, key => new SessionRecordings(key, targetName, recordsVideo));
+    public static SessionRecordings SessionRecordings(ITargetSession session, string targetName) =>
+        BySession.GetValue(session, key => new SessionRecordings(key, targetName));
 }

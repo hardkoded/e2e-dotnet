@@ -26,6 +26,42 @@ public sealed class TheStepsOnATracePageTests : TracePageKit
         Assert.Equal(["expect gave up after 50 reads in 5.0s: text \"$10\" (1 match) x50"], StepLines(page.Text, 2));
     }
 
+    [Fact]
+    public async Task Say_a_replay_that_cache_strict_stopped_partway_got_no_hand_off_to_the_agent()
+    {
+        var step = Step(
+            0,
+            StepKind.Agent,
+            "agent.act",
+            "add the coupon",
+            StepStatus.Failed,
+            cache: new CacheInfo
+            {
+                Mode = "missed",
+                Reason = "target-not-found",
+                ReplayedActions = 1,
+                TotalActions = 2,
+                Entry = Entry,
+            },
+            error: new SerializedError("configuration", "REPLAY_STALE", "the replay stopped", false, null, null)
+        );
+
+        var page = Assert.Single(
+            await PagesOfAsync(
+                Result(
+                    id: "cccccccc3strict000",
+                    status: ResultStatus.Failed,
+                    attempts: [Attempt(AttemptStatus.Failed, steps: [step])]
+                )
+            )
+        );
+
+        Assert.Equal(
+            $"cache: replayed 1 of 2 recorded actions, then stopped with no hand-off to the agent: a recorded target is not on the screen (`.e2e/cache/{Entry}.json`)",
+            StepLines(page.Text, 1)[0]
+        );
+    }
+
     /// <summary>.NET-only: upstream's fixture carries no <c>recordedBy</c>, so no <c>it</c> of its page tests names the model line.</summary>
     [Fact]
     public async Task Name_the_model_that_recorded_a_replayed_step_and_what_became_of_its_recording()

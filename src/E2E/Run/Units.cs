@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Internal;
+
 namespace E2E;
 
 /// <summary>
@@ -131,6 +133,52 @@ internal static class Units
     /// <summary>The skip of a test whose session-producing setup test did not pass (upstream's <c>setupFailedSkip</c>).</summary>
     public static SkipInfo SetupFailedSkip(string session, string setupTestId) =>
         new("setup-failed", $"setup for session \"{session}\" failed", setupTestId);
+
+    /// <summary>Skip info for runnable work an interrupt cancelled before it started (upstream's <c>INTERRUPTED_BEFORE_START</c>).</summary>
+    public static readonly SkipInfo InterruptedBeforeStart = new(
+        "infrastructure-unavailable",
+        "run interrupted before execution"
+    );
+
+    /// <summary>
+    /// Why work an interrupt cut off did not run (upstream's <c>interruptedSkip</c>): the limit that stopped the run when the interrupt carried
+    /// one, else <paramref name="fallback"/>, else the plain interrupt. A <see cref="CancellationToken"/> has no reason, so <paramref name="reason"/>
+    /// is the one the host holds beside it (.NET-only).
+    /// </summary>
+    public static SkipInfo InterruptedSkip(
+        CancellationToken signal,
+        SkipInfo? fallback = null,
+        SkipInfo? reason = null
+    ) => signal.IsCancellationRequested && reason is not null ? reason : fallback ?? InterruptedBeforeStart;
+
+    /// <summary>
+    /// Builds a result for one pair from its test's identity, so no test function or realm state reaches a record (upstream's <c>pairResult</c>).
+    /// </summary>
+    public static ReportResult PairResult(
+        TestTargetPair pair,
+        ResultStatus status,
+        ReportSkip? skip = null,
+        IReadOnlyList<ReportAttempt>? attempts = null,
+        string? serialGroupId = null
+    ) =>
+        new()
+        {
+            Id = Ids.ResultId(pair.Test.Id, pair.Target.Name, pair.Agent, pair.Repeat),
+            File = pair.Test.File,
+            TitlePath = pair.Test.TitlePath,
+            TargetId = pair.Target.Name,
+            Platform = pair.Target.Platform,
+            Agent = pair.Agent,
+            Repeat = pair.Repeat,
+            DeclarationIndex = pair.Test.DeclarationIndex,
+            Tags = pair.Test.Tags,
+            Selected = true,
+            Status = status,
+            Skip = skip,
+            Attempts = attempts ?? [],
+            SerialGroupId = serialGroupId,
+            TestId = pair.Test.Id,
+        };
 
     /// <summary>The relevance band of a score: how many of the edges it reaches (upstream's <c>relevanceBand</c>).</summary>
     public static int RelevanceBand(double score) => RelevanceEdges.Count(edge => score >= edge);

@@ -46,6 +46,16 @@ internal static class EventWire
         };
     }
 
+    /// <summary>The <c>serial-group</c> event of <paramref name="group"/>, redacted by <paramref name="redact"/>.</summary>
+    public static SerialGroupEvent Group(ReportSerialGroup group, string resultsRoot, Func<string, string> redact)
+    {
+        var node = ReportWire.SerialGroup(group, resultsRoot);
+        ReportWire.Redact(node, redact);
+        var wire = node.Deserialize<Reports.ReportSerialGroup>(ReportSerializer.Options)
+            ?? throw new InvalidOperationException("The serial group is empty.");
+        return new SerialGroupEvent(wire) { Recorded = group };
+    }
+
     /// <summary>The error of a <c>run-error</c> event, as the report tells an error.</summary>
     public static Reports.ReportError Error(ReportError error)
     {

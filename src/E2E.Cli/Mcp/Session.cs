@@ -1109,6 +1109,7 @@ internal sealed class SessionHost : IDisposable
             Description = spec.Description,
             InputSchema = spec.InputSchema,
             ReadOnly = spec.ReadOnly,
+            OpenWorld = spec.OpenWorld,
             Call = async (args, token) =>
             {
                 CallToolResult result;
@@ -1139,6 +1140,7 @@ internal sealed class SessionHost : IDisposable
                 "Open a live session on one target of an e2e project. The reply has the session ID and its tools. The target's config decides the engine, the app URL or pinned app, and any app command. In a project without an e2e config file, pass engine and app: {engine: \"@e2e-dev/web\", app: {url: \"http://localhost:3000\"}}. Pass path to open on one page of the app URL. Pass test to run one test first; the session opens on the screen where it passed or failed, and a failure and its line lead the reply.",
             InputSchema = OpenSchema,
             ReadOnly = false,
+            OpenWorld = true,
             Call = async (args, token) =>
                 Tools.TextResult(
                     await OpenAsync(
@@ -1187,6 +1189,7 @@ internal sealed class SessionHost : IDisposable
                 "List the tools a session runs through call, one line each. With tool, shows that tool's full description and the JSON Schema of its arguments.",
             InputSchema = CatalogSchema,
             ReadOnly = true,
+            OpenWorld = false,
             Call = (args, _) =>
                 Task.FromResult(Tools.TextResult(Catalog(String(args, "session"), String(args, "tool")))),
         };
@@ -1201,6 +1204,7 @@ internal sealed class SessionHost : IDisposable
                 "Run one tool of a session by name, with its arguments as an object: call {tool: \"tap\", args: {target: \"n42\"}, session: \"<id>\"}. open_session and tools name the tools and their arguments.",
             InputSchema = CallSchema,
             ReadOnly = false,
+            OpenWorld = true,
             Call = (args, token) =>
                 CallAsync(
                     String(args, "session"),
@@ -1220,6 +1224,7 @@ internal sealed class SessionHost : IDisposable
                 "Close a session: saves a running recording and stops the engine and the app processes started for it.",
             InputSchema = CloseSchema,
             ReadOnly = false,
+            OpenWorld = true,
             Call = async (args, _) =>
                 Tools.TextResult(
                     await CloseAsync("closed by the agent", String(args, "session")).ConfigureAwait(false)

@@ -61,7 +61,9 @@ ExecutorCache Cache { get; }
 ```
 
 
-How the executor takes part in the step cache. Upstream's `cache`.
+How the executor takes part in the step cache. Upstream's `cache`. [Off](/api/E2E/ExecutorCache/#E2E_ExecutorCache_Off) never replays a cached
+recording for the executor's steps and records none, so every step reaches it. Under `cache.strict` its `act` steps fail with
+`REPLAY_MISSING` instead: strict runs no step live.
 
 **Value:** [ExecutorCache](/api/E2E/ExecutorCache/)
 

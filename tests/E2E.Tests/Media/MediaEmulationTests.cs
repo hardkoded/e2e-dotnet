@@ -151,7 +151,7 @@ public sealed class MediaEmulationTests
 
     private static Browser BrowserOf(IEngineSession session, TinySite app) =>
         new(
-            session,
+            E2E.Engine.EngineSession.Unwrap(session) as IBrowserSession,
             "web",
             app.Url,
             Directory.GetCurrentDirectory(),

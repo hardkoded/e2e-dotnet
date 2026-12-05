@@ -30,15 +30,35 @@ public sealed partial class DeviceSession
         var before = _latestScreen;
         await CommandAsync(
                 $"{PointerLabel(action)} at point",
-                (client, token) =>
-                    DeviceActions.PointerInteractionAsync(
-                        client,
-                        point,
-                        action,
-                        ActionSettle(context),
-                        GestureStabilization(context),
-                        input
-                    ),
+                async (client, token) =>
+                {
+                    try
+                    {
+                        return await DeviceActions
+                            .PointerInteractionAsync(
+                                client,
+                                point,
+                                action,
+                                ActionSettle(context),
+                                GestureStabilization(context),
+                                input
+                            )
+                            .ConfigureAwait(false);
+                    }
+                    catch (Exception cause)
+                        when (action is PointerAction.SwipeTo swipe && cause is not OperationCanceledException)
+                    {
+                        throw await DeviceErrors
+                            .RefusedSwipePathAsync(
+                                cause,
+                                $"{PointerLabel(action)} at point",
+                                swipe.Duration is not null,
+                                context.Origin,
+                                () => ViewportAsync(ActionTimeout, token)
+                            )
+                            .ConfigureAwait(false);
+                    }
+                },
                 cancellationToken
             )
             .ConfigureAwait(false);

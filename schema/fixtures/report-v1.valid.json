@@ -548,6 +548,33 @@
           "reason": "the diff reaches none of its tags",
           "filter": "areas"
         }
+      },
+      {
+        "id": "abababababababababababababababababababababababababababababababab",
+        "testId": "tests/example.e2e.ts::opens%20the%20developer%20tools",
+        "kind": "test",
+        "tags": [],
+        "declarationIndex": 4,
+        "titlePath": [
+          "opens the developer tools"
+        ],
+        "file": "tests/example.e2e.ts",
+        "source": {
+          "file": "tests/example.e2e.ts",
+          "line": 30,
+          "column": 1
+        },
+        "targetId": "web",
+        "platform": "web",
+        "agent": "default",
+        "repeat": 0,
+        "selected": false,
+        "status": "skipped",
+        "attempts": [],
+        "skip": {
+          "cause": "target-unavailable",
+          "reason": "test declares targets [devtools]"
+        }
       }
     ],
     "errors": [
@@ -566,7 +593,7 @@
       }
     ],
     "summary": {
-      "discovered": 4,
+      "discovered": 5,
       "selected": 3,
       "executed": 3,
       "passed": 1,

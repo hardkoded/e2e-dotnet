@@ -22,7 +22,7 @@ internal sealed class ScreenshotArtifactEngine(string artifact) : IEngine
 
     public string Version => "1";
 
-    public EngineCapabilities Capabilities => EngineCapabilities.None;
+    public EngineCapabilities Capabilities => EngineCapabilities.Screenshot;
 
     public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
         Task.FromResult<IEngineSession>(new Session(this, options.ArtifactsDir, artifact));

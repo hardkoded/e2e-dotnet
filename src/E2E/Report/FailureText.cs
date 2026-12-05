@@ -628,6 +628,12 @@ internal static partial class FailureText
                 + Plural(cache.TotalActions, "recorded action")
                 + ", then the agent took over: "
                 + Reason(cache.Reason, CacheMissReason.ActionFailed),
+            _ when cache.ReplayedActions > 0 => "replayed "
+                + cache.ReplayedActions.ToString(CultureInfo.InvariantCulture)
+                + " of "
+                + Plural(cache.TotalActions, "recorded action")
+                + ", then stopped with no hand-off to the agent: "
+                + Reason(cache.Reason, CacheMissReason.ActionFailed),
             _ => "no replay: " + Reason(cache.Reason, CacheMissReason.NoEntry),
         };
         List<string> parts = ["cache: " + how];

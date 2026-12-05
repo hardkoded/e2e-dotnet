@@ -138,6 +138,52 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
         RunSelection.SkipIfLeftOut(GetType(), details.MethodName);
         RunSelection.SkipIfSetupRan(GetType(), details.MethodName);
 
+        var serial = IsSerial ? Serial.GroupOf(GetType(), () => 0) : null;
+        if (serial is not null)
+        {
+            try
+            {
+                RejectSerialMember(details);
+            }
+            catch (TestException refused)
+            {
+                // A refused member is the group's failure: the later members skip.
+                lock (serial.Gate)
+                {
+                    serial.Failure ??= refused;
+                }
+
+                throw;
+            }
+
+            Exception? predecessor;
+            lock (serial.Gate)
+            {
+                predecessor = serial.Failure;
+            }
+
+            if (predecessor is not null)
+            {
+                // A member skipped for a failed predecessor never ran: the group's attempt still records it.
+                serial.Session?.FinishSerialMember(
+                    CacheTitle(context),
+                    details.MethodName,
+                    new SkipException("a previous test of the serial group failed"),
+                    true,
+                    cancellationToken
+                );
+                Skip.Test("a previous test of the serial group failed");
+            }
+
+            if (serial.Session is { } open)
+            {
+                AdoptSession(open);
+                HandOverAttempt();
+                context.AddAsyncLocalValues();
+                return;
+            }
+        }
+
         // A test registered with [Fixme] that the run fixture did not collect (an [Explicit] fixture runs alone) is reported here, and skips before its session starts.
         if (TestMethodOf(details)?.GetCustomAttribute<FixmeAttribute>(true) is { } fixme)
         {
@@ -175,6 +221,59 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
             // The setup test that saves the session this test restores failed: the test is reported skipped, as upstream's scheduler does.
             await SkipSetupFailedAsync(failure, details, cancellationToken).ConfigureAwait(false);
         }
+        catch (Exception ex) when (serial is not null && ex is not OperationCanceledException)
+        {
+            // The group has no session: its first member failed, so the later ones skip.
+            lock (serial.Gate)
+            {
+                serial.Failure ??= ex;
+            }
+
+            throw;
+        }
+
+        if (serial is not null)
+        {
+            // The session is the group's: the first member's instance lets go of it when the member ends.
+            lock (serial.Gate)
+            {
+                serial.Session ??= CurrentSession;
+            }
+        }
+    }
+
+    private bool IsSerial => GetType().IsDefined(typeof(SerialAttribute), true);
+
+    // Upstream refuses a skip inside a serial group at collection (COLLECTION_ERROR); an unfiltered run does not collect, so it is refused here.
+    private void RejectSerialMember(TestDetails details)
+    {
+        var method = TestMethodOf(details);
+        if (method?.IsDefined(typeof(FixmeAttribute), true) == true)
+        {
+            throw new TestException(
+                "COLLECTION_ERROR",
+                "[Fixme] cannot be used inside a serial group, which skips as one unit; set skip on the serial class instead"
+            );
+        }
+
+        if (details.TestMethodArguments.Length > 0 || method?.IsDefined(typeof(RetryAttribute), true) == true)
+        {
+            throw new TestException(
+                "COLLECTION_ERROR",
+                $"{GetType().Name} is [Serial], so its members run once each: a member with data rows or [Retry] would run its hooks again inside the group"
+            );
+        }
+    }
+
+    /// <summary>
+    /// Ends the serial group: completes the session the members shared with the first failure of the group, if any, and disposes it. TUnit runs this
+    /// hook once for each class, after its last member.
+    /// </summary>
+    [After(HookType.Class)]
+    public static Task FinishE2ESerialGroupAsync(ClassHookContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return Serial.Take(context.ClassType)?.EndAsync(cancellationToken) ?? Task.CompletedTask;
     }
 
     // TUnit's own skip: Skip.Test (upstream's isRuntimeSkip).
@@ -215,7 +314,12 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
         }
 
         // From here the session is released by OnTestEnd, whatever this hook does.
-        var pending = _pending = new Pending(session, cancellationToken);
+        var pending = _pending = new Pending(session, cancellationToken)
+        {
+            Group = IsSerial ? Serial.GroupOf(GetType(), () => 0) : null,
+            Title = CacheTitle(context),
+            Method = context.Metadata.TestDetails.MethodName,
+        };
         pending.Outcome = LooksBeforeTeardownExecutor.OutcomeOf(context);
         pending.Soft = pending.Outcome?.Soft ?? session.CloseSoftFailures();
 
@@ -289,6 +393,31 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
             return;
         }
 
+        if (pending.Group is { } group)
+        {
+            // A member of a serial group settles its own attempt and leaves the session open for the next member; the first failure of the group
+            // is the verdict, and the class hook ends the group.
+            CompletedWith = ErrorForCache(pending.Outcome, pending.Soft, result, pending.Session.RuntimeSkip)
+                ?? pending.Late;
+            pending.Session.FinishSerialMember(
+                pending.Title,
+                pending.Method,
+                CompletedWith,
+                false,
+                pending.CancellationToken
+            );
+            lock (group.Gate)
+            {
+                group.Session ??= pending.Session;
+                if (CompletedWith is not null and not SkipException)
+                {
+                    group.Failure ??= CompletedWith;
+                }
+            }
+
+            return;
+        }
+
         try
         {
             CompletedWith = ErrorForCache(pending.Outcome, pending.Soft, result, pending.Session.RuntimeSkip)
@@ -317,6 +446,12 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
         public TestOutcome? Outcome { get; set; }
 
         public Exception? Late { get; set; }
+
+        public SerialGroupState? Group { get; init; }
+
+        public string Title { get; init; } = "";
+
+        public string? Method { get; init; }
     }
 
     // TUnit hands out its own method metadata, so the reflection method is found by name and parameter types.

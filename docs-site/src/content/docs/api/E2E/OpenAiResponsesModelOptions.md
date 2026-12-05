@@ -152,6 +152,23 @@ public IReadOnlyDictionary<string, string>? QueryParameters { get; init; }
 
 **Value:** [IReadOnlyDictionary&lt;string, string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 
+<a id="E2E_OpenAiResponsesModelOptions_RequireApiKey_"></a>
+<a id="E2E_OpenAiResponsesModelOptions_RequireApiKey"></a>
+
+### RequireApiKey
+
+
+```csharp
+public bool RequireApiKey { get; init; }
+```
+
+
+.NET-only: whether a call with no key configured fails with `MODEL_UNAVAILABLE` naming the unset variable, before any request is
+sent (upstream's `withMissingCredentialNamed`, whose AI SDK providers require a key). Off by default, so a client of a local
+server that needs none sends no key. [ModelProviders](/api/E2E/ModelProviders/) and a config provider turn it on for the hosted providers.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_OpenAiResponsesModelOptions_SessionId_"></a>
 <a id="E2E_OpenAiResponsesModelOptions_SessionId"></a>
 

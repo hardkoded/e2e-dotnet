@@ -562,6 +562,31 @@ Task SelectAsync(ExecutorTarget target, string value, CancellationToken cancella
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
+<a id="E2E_IExecutorActions_SwipeAtAsync_"></a>
+<a id="E2E_IExecutorActions_SwipeAtAsync_E2E_Engine_Point_E2E_Engine_Point_System_Threading_CancellationToken_"></a>
+
+### SwipeAtAsync(Point, Point, CancellationToken)
+
+
+```csharp
+Task<PointDragResult> SwipeAtAsync(Point from, Point to, CancellationToken cancellationToken = default)
+```
+
+
+Swipes from one viewport point to another through the engine's `swipeTo` pointer kind ([SwipeAt](/api/E2E/ExecutorVerb/#E2E_ExecutorVerb_SwipeAt)): a
+finger moved across the screen, for a row action, a card, or a sheet. Recorded with the start's place inside the node under it; a
+replay starts there and keeps the path. An engine without the kind fails with `UNSUPPORTED_CAPABILITY`. Upstream's `swipeAt`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `from` | [Point](/api/E2E.Engine/Point/) |  |
+| `to` | [Point](/api/E2E.Engine/Point/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task&lt;PointDragResult&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
 <a id="E2E_IExecutorActions_SwitchTabAsync_"></a>
 <a id="E2E_IExecutorActions_SwitchTabAsync_System_Int32_System_Threading_CancellationToken_"></a>
 

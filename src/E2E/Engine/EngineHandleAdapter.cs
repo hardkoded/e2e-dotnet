@@ -9,7 +9,7 @@ namespace E2E.Engine;
 
 /// <summary>
 /// .NET-only (#2410): expresses an in-tree <see cref="IEngine"/> as an <see cref="EngineHandle"/>, so
-/// <see cref="EngineSessions.CreateEngineSession(EngineSessionOptions)"/> has an input before #2341 defines the engines as handles. Upstream's engines
+/// <see cref="EngineSessionFactory.CreateEngineSession(EngineSessionOptions)"/> has an input before #2341 defines the engines as handles. Upstream's engines
 /// are handles; this adapter is removed with <see cref="IEngine"/>. The handle serves one attempt at a time, as one worker does. The pointer actions and the keyboard dismissal an <see cref="IEngineSession"/> declares per session are declared on the <see cref="IEngine"/> up front (<see cref="IEngine.PointerActionKinds"/>, <see cref="IEngine.CanDismissKeyboard"/>), as a handle declares them. Each node an
 /// observation or a locate returns is minted a <see cref="NodeRef"/> whose id is the engine's own <see cref="SemanticNode.Ref"/>, and the
 /// adapter keeps the nodes by id so a <c>Perform</c> or <c>ReadStyle</c> on a ref reaches the engine with the node it minted. A locator an
@@ -39,10 +39,46 @@ public static class EngineHandleAdapter
         return ToHandle(engine, new AttemptHolder(engine, null, started), true, started);
     }
 
+    /// <summary>
+    /// <see cref="ToHandle(IEngine, EngineAppInfo?)"/> whose <c>StartAttempt</c> starts the attempt on <paramref name="start"/>, the target's start options
+    /// as the caller built them, and keeps the session <paramref name="wrap"/> returns. .NET-only until #2341 makes the engines handles that take
+    /// their app from <see cref="EngineAppInfo"/> and read the worker's environment in <c>Init</c>: the port's engines take both on the attempt's start.
+    /// <see cref="StartedSession(EngineHandle)"/> reads the session back.
+    /// </summary>
+    internal static EngineHandle ToHandle(
+        IEngine engine,
+        EngineStartOptions start,
+        Func<IEngineSession, IEngineSession>? wrap = null,
+        Action<Observation>? screen = null
+    )
+    {
+        ArgumentNullException.ThrowIfNull(engine);
+        ArgumentNullException.ThrowIfNull(start);
+        var holder = new AttemptHolder(engine, null, null)
+        {
+            Template = start,
+            Wrap = wrap,
+            Screen = screen,
+        };
+        var handle = ToHandle(engine, holder, false, null);
+        Holders.Add(handle, holder);
+        return handle;
+    }
+
+    /// <summary>The engine session a handle made by <see cref="ToHandle(IEngine, EngineStartOptions, Func{IEngineSession, IEngineSession}, Action{Observation})"/> started for its attempt; null before <c>StartAttempt</c> and after <c>EndAttempt</c>. .NET-only: the port's harness still drives an <see cref="IEngineSession"/> beside the target session.</summary>
+    internal static IEngineSession? StartedSession(EngineHandle handle) =>
+        Holders.TryGetValue(handle, out var holder) ? holder.Session : null;
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<EngineHandle, AttemptHolder> Holders =
+        new();
+
     private static EngineHandle ToHandle(IEngine engine, AttemptHolder holder, bool bound, IEngineSession? started)
     {
         var capabilities = engine.Capabilities;
+        var restarts = (capabilities & (EngineCapabilities.History | EngineCapabilities.PinnedApp)) != 0;
         // A session bound to the handle declares its own pointer actions and keyboard dismissal (.NET-only: upstream's handle declares them once).
+        // A bound session declares its own action kinds too, as the port's engines narrow them per session (.NET-only: upstream's handle declares them once).
+        var actionKinds = started?.ActionKinds ?? engine.ActionKinds;
         var pointerActions = engine.PointerActionKinds.Union(started?.PointerActionKinds ?? []).ToArray();
         var canDismissKeyboard =
             capabilities.HasFlag(EngineCapabilities.Keyboard)
@@ -65,8 +101,8 @@ public static class EngineHandleAdapter
             Observe = holder.ObserveAsync,
             Locate = holder.LocateAsync,
             // An engine that lists no action kinds is observation-only: it declares neither perform nor actions.
-            Perform = engine.ActionKinds.Count == 0 ? null : holder.PerformAsync,
-            Actions = engine.ActionKinds.Count == 0 ? null : [.. engine.ActionKinds],
+            Perform = actionKinds.Count == 0 ? null : holder.PerformAsync,
+            Actions = actionKinds.Count == 0 ? null : [.. actionKinds],
             TapModifiers = capabilities.HasFlag(EngineCapabilities.TapModifiers) ? true : null,
             ReadStyle = capabilities.HasFlag(EngineCapabilities.ComputedStyle) ? holder.ReadStyleAsync : null,
             ViewportIntersection = capabilities.HasFlag(EngineCapabilities.ViewportIntersection)
@@ -101,12 +137,9 @@ public static class EngineHandleAdapter
                 CloseTab = capabilities.HasFlag(EngineCapabilities.CloseTab)
                     ? (index, op) => holder.Require().CloseTabAsync(index, op, op.Signal)
                     : null,
-                Restart = capabilities.HasFlag(EngineCapabilities.History)
-                    ? op => holder.Require().RestartAsync(op, op.Signal)
-                    : null,
-                Reset = capabilities.HasFlag(EngineCapabilities.History)
-                    ? op => holder.Require().ClearStateAsync(op, op.Signal)
-                    : null,
+                // .NET-only: a pinned-app engine (desktop, Windows, mobile) restarts and clears its app without a back stack, so it has no History.
+                Restart = restarts ? op => holder.Require().RestartAsync(op, op.Signal) : null,
+                Reset = restarts ? op => holder.Require().ClearStateAsync(op, op.Signal) : null,
             },
             State = capabilities.HasFlag(EngineCapabilities.State)
                 ? new EngineStateSpec
@@ -201,7 +234,9 @@ public static class EngineHandleAdapter
     private sealed class AttemptHolder(IEngine engine, EngineAppInfo? app, IEngineSession? started)
     {
         private readonly ConcurrentDictionary<string, SemanticNode> _nodes = new(StringComparer.Ordinal);
-        private readonly Queue<string> _locatedOrder = new();
+        private readonly Queue<(string Id, long Sequence)> _locatedOrder = new();
+        private readonly Dictionary<string, long> _locatedSequence = new(StringComparer.Ordinal);
+        private long _locatedCounter;
         private Task? _disposal;
         private int _generation;
         private int _observationGeneration;
@@ -209,6 +244,15 @@ public static class EngineHandleAdapter
         private readonly bool _bound = started is not null;
 
         internal IEngineSession? Session { get; private set; } = started;
+
+        /// <summary>The start options of the target, when the caller built them (<see cref="ToHandle(IEngine, EngineStartOptions, Func{IEngineSession, IEngineSession}, Action{Observation})"/>).</summary>
+        internal EngineStartOptions? Template { get; init; }
+
+        /// <summary>Wraps the session the engine started.</summary>
+        internal Func<IEngineSession, IEngineSession>? Wrap { get; init; }
+
+        /// <summary>The raw observation sink of the attempt's trace; with a template, the screen an engine reports goes here and not through a snapshot.</summary>
+        internal Action<Observation>? Screen { get; init; }
 
         internal async Task StartAttemptAsync(EngineAttemptContext context)
         {
@@ -221,33 +265,69 @@ public static class EngineHandleAdapter
             }
 
             _nodes.Clear();
-            _locatedOrder.Clear();
+            lock (_locatedOrder)
+            {
+                _locatedOrder.Clear();
+                _locatedSequence.Clear();
+            }
+
             _observationGeneration = 0;
-            Session = await engine
-                .StartAsync(
-                    new EngineStartOptions
-                    {
-                        BaseUrl = app?.Origin,
-                        AttemptId = context.AttemptId,
-                        ArtifactsDir = context.ArtifactsDir,
-                        BundleId = app?.BundleId,
-                        AppPath = app?.AppPath,
-                        LaunchArguments = app?.LaunchArguments,
-                        LaunchArgumentValues = app?.LaunchArgumentValues,
-                        Permissions = app?.Permissions,
-                        AllPermissions = app?.AllPermissions ?? false,
-                        ResolveSecret = context.ResolveSecret,
-                        AppLog = context.AppLog,
-                        Navigation = context.Navigation,
-                        Environment = context.Environment,
-                        // A screen the engine reports for the trace is display-only: its refs are never kept, so none can be acted on.
-                        Screen = context.Screen is { } screen
-                            ? observation => screen(ToSnapshot(observation, Qualify(NextGeneration())))
-                            : null,
-                    },
-                    context.Signal
-                )
-                .ConfigureAwait(false);
+            var started = await engine.StartAsync(StartOptions(context), context.Signal).ConfigureAwait(false);
+            Session = Wrap is null ? started : Wrap(started);
+        }
+
+        private EngineStartOptions StartOptions(EngineAttemptContext context)
+        {
+            if (Template is { } template)
+            {
+                // The target's options as the caller built them; the attempt's ids and the sinks of this attempt replace the template's.
+                return new EngineStartOptions
+                {
+                    BaseUrl = template.BaseUrl,
+                    TargetName = template.TargetName,
+                    HostId = template.HostId,
+                    Headed = template.Headed,
+                    BundleId = template.BundleId,
+                    AppPath = template.AppPath,
+                    LaunchArguments = template.LaunchArguments,
+                    LaunchArgumentValues = template.LaunchArgumentValues,
+                    Permissions = template.Permissions,
+                    AllPermissions = template.AllPermissions,
+                    ActionTimeout = template.ActionTimeout,
+                    ProjectRoot = template.ProjectRoot,
+                    Env = template.Env,
+                    RunId = template.RunId,
+                    AttemptId = context.AttemptId,
+                    ArtifactsDir = context.ArtifactsDir,
+                    ResolveSecret = context.ResolveSecret,
+                    AppLog = context.AppLog,
+                    Navigation = context.Navigation,
+                    Environment = context.Environment,
+                    // The raw observation the caller's trace takes: a snapshot would drop what the trace reads.
+                    Screen = Screen,
+                };
+            }
+
+            return new EngineStartOptions
+            {
+                BaseUrl = app?.Origin,
+                AttemptId = context.AttemptId,
+                ArtifactsDir = context.ArtifactsDir,
+                BundleId = app?.BundleId,
+                AppPath = app?.AppPath,
+                LaunchArguments = app?.LaunchArguments,
+                LaunchArgumentValues = app?.LaunchArgumentValues,
+                Permissions = app?.Permissions,
+                AllPermissions = app?.AllPermissions ?? false,
+                ResolveSecret = context.ResolveSecret,
+                AppLog = context.AppLog,
+                Navigation = context.Navigation,
+                Environment = context.Environment,
+                // A screen the engine reports for the trace is display-only: its refs are never kept, so none can be acted on.
+                Screen = context.Screen is { } screen
+                    ? observation => screen(ToSnapshot(observation, Qualify(NextGeneration())))
+                    : null,
+            };
         }
 
         internal Task SettleAsync(EngineCleanupContext context) =>
@@ -306,7 +386,16 @@ public static class EngineHandleAdapter
                 .ConfigureAwait(false);
 
             var generation = NextGeneration();
-            return [.. matches.Select(node => Rekey(node, found => KeepLocated(generation, found)))];
+            // One resolution registers and prunes as one step, so an overlapping locate cannot evict its nodes before it returns.
+            lock (_locatedOrder)
+            {
+                var before = _locatedCounter;
+                var kept = matches.Select(node => Rekey(node, found => KeepLocated(generation, found))).ToArray();
+
+                // Every node of the resolution stays, children included: a ref the caller holds may name any of them.
+                PruneLocated((int)Math.Min(_locatedCounter - before, int.MaxValue));
+                return kept;
+            }
         }
 
         internal Task PerformAsync(NodeRef reference, LocatorAction action, OperationContext operation)
@@ -372,20 +461,57 @@ public static class EngineHandleAdapter
             return id;
         }
 
-        // Located refs outlive an observation, as upstream's do, but only the newest MaxLocatedRefs stay, so a polling wait cannot grow the map.
+        // Located refs outlive an observation, as upstream's do, but only the newest MaxLocatedRefs stay (never fewer than one resolution returned),
+        // so a polling wait cannot grow the map. A ref located again keeps its newest place only, as a Map's delete-then-set does.
         private string KeepLocated(int generation, SemanticNode node)
         {
             var id = Keep(generation, node);
             lock (_locatedOrder)
             {
-                _locatedOrder.Enqueue(id);
-                while (_locatedOrder.Count > EngineSessions.MaxLocatedRefs)
-                {
-                    _nodes.TryRemove(_locatedOrder.Dequeue(), out _);
-                }
+                _locatedSequence[id] = ++_locatedCounter;
+                _locatedOrder.Enqueue((id, _locatedCounter));
             }
 
             return id;
+        }
+
+        private void PruneLocated(int returned)
+        {
+            var keep = Math.Max(EngineSessionFactory.MaxLocatedRefs, returned);
+            lock (_locatedOrder)
+            {
+                // Entries of a ref located again behind a live head are dropped once they outnumber the live ones, so the queue stays bounded.
+                if (_locatedOrder.Count > 2 * keep)
+                {
+                    var live = _locatedOrder
+                        .Where(entry =>
+                            _locatedSequence.TryGetValue(entry.Id, out var latest) && latest == entry.Sequence
+                        )
+                        .ToArray();
+                    _locatedOrder.Clear();
+                    foreach (var entry in live)
+                    {
+                        _locatedOrder.Enqueue(entry);
+                    }
+                }
+
+                while (_locatedOrder.Count > 0)
+                {
+                    var (id, sequence) = _locatedOrder.Peek();
+                    var superseded = _locatedSequence.TryGetValue(id, out var latest) && latest != sequence;
+                    if (!superseded && _locatedSequence.Count <= keep)
+                    {
+                        break;
+                    }
+
+                    _locatedOrder.Dequeue();
+                    if (!superseded)
+                    {
+                        _locatedSequence.Remove(id);
+                        _nodes.TryRemove(id, out _);
+                    }
+                }
+            }
         }
 
         private void RetireObservation(int generation)

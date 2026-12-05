@@ -214,7 +214,8 @@ internal static partial class ListReporterKit
         int repeat = 0,
         int? line = null,
         string? filter = null,
-        string? cause = null
+        string? cause = null,
+        string? serialGroupId = null
     ) =>
         new()
         {
@@ -247,7 +248,73 @@ internal static partial class ListReporterKit
                 Source = line is { } declared
                     ? new SourceLocation(file, declared, 1)
                     : new SourceLocation("unknown", 0, 0),
-                Attempts = attempts ?? [Attempt()],
+                // A serial member carries no attempts of its own: its record lives in its group.
+                Attempts = serialGroupId is null ? attempts ?? [Attempt()] : [],
+                TestId = id,
+                SerialGroupId = serialGroupId,
+            },
+        };
+
+    /// <summary>Upstream's <c>serialMember()</c>.</summary>
+    public static ReportSerialMember SerialMember(
+        string testId,
+        AttemptStatus status = AttemptStatus.Passed,
+        long durationMs = 100,
+        IReadOnlyList<StepRecord>? steps = null,
+        ReportError? error = null
+    ) =>
+        new()
+        {
+            Id = $"member-{testId}",
+            TestId = testId,
+            Status = status,
+            StartedAt = DateTimeOffset.UnixEpoch,
+            DurationMs = durationMs,
+            Steps = steps ?? [],
+            Error = error,
+        };
+
+    /// <summary>One attempt of <see cref="SerialGroup"/>: the members it ran, and the error that ended it.</summary>
+    public sealed record GroupAttempt(IReadOnlyList<ReportSerialMember> Members, ReportError? Error = null);
+
+    /// <summary>Upstream's <c>serialGroup()</c>: a finished serial group with one attempt per entry of <paramref name="attempts"/>.</summary>
+    public static SerialGroupEvent SerialGroup(
+        string id,
+        GroupAttempt[] attempts,
+        ResultStatus status = ResultStatus.Passed,
+        IReadOnlyList<ReportArtifact>? artifacts = null
+    ) =>
+        new(new Reports.ReportSerialGroup { Id = id })
+        {
+            Recorded = new global::E2E.ReportSerialGroup
+            {
+                Id = id,
+                SerialId = "wizard",
+                File = "tests/case.e2e.ts",
+                TitlePath = ["wizard"],
+                TargetId = "chromium",
+                Platform = "web",
+                MemberTestIds =
+                [
+                    .. attempts.SelectMany(entry => entry.Members.Select(member => member.TestId)).Distinct(),
+                ],
+                Status = status,
+                Attempts =
+                [
+                    .. attempts.Select(
+                        (entry, index) =>
+                            new ReportSerialAttempt
+                            {
+                                Id = $"group-attempt-{index}",
+                                Status = entry.Error is null ? AttemptStatus.Passed : AttemptStatus.Failed,
+                                StartedAt = DateTimeOffset.UnixEpoch,
+                                DurationMs = entry.Members.Sum(member => member.DurationMs),
+                                Members = entry.Members,
+                                Artifacts = index == 0 ? artifacts ?? [] : [],
+                                Error = entry.Error,
+                            }
+                    ),
+                ],
             },
         };
 

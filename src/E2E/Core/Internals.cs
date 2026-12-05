@@ -96,6 +96,12 @@ internal interface ISessionGuest
     /// <summary>Hands over the open session. False when the test it was opening for gave it up: it is the caller's to close.</summary>
     bool Attach(IGuestSession session);
 
+    /// <summary>Hands on a screenshot the session captured while its file is still on disk.</summary>
+    void Screenshot(SessionScreenshot capture);
+
+    /// <summary>Waits for in-flight screenshot handoffs before the session's host removes its output directory.</summary>
+    Task SettleScreenshotsAsync();
+
     /// <summary>Hands on the videos the session recorded.</summary>
     Task VideosAsync(IReadOnlyList<SessionVideo> recordings);
 }
@@ -121,10 +127,63 @@ internal static class SessionGuests
     public static ISessionGuest SessionGuest() =>
         CurrentGuests() is { } opener ? new OwnedGuest(opener) : new VisitingGuest();
 
+    // The screenshot handoffs in flight, which closing the session waits for.
+    private sealed class PendingScreenshots
+    {
+        private readonly Lock _gate = new();
+        private readonly HashSet<Task> _pending = [];
+
+        public void Track(Task? work)
+        {
+            if (work is null)
+            {
+                return;
+            }
+
+            lock (_gate)
+            {
+                _pending.Add(work);
+            }
+
+            _ = work.ContinueWith(
+                finished =>
+                {
+                    lock (_gate)
+                    {
+                        _pending.Remove(finished);
+                    }
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default
+            );
+        }
+
+        public async Task SettleAsync()
+        {
+            while (true)
+            {
+                Task[] pending;
+                lock (_gate)
+                {
+                    pending = [.. _pending];
+                }
+
+                if (pending.Length == 0)
+                {
+                    return;
+                }
+
+                await Task.WhenAll(pending).ConfigureAwait(false);
+            }
+        }
+    }
+
     private sealed class OwnedGuest : ISessionGuest
     {
         private readonly IAttemptGuests _opener;
         private readonly IGuestSeat<IGuestSession, IGuestSteps> _seat;
+        private readonly PendingScreenshots _screenshots = new();
         private IGuestSteps? _steps;
 
         public OwnedGuest(IAttemptGuests opener)
@@ -155,6 +214,11 @@ internal static class SessionGuests
             return steps is not null;
         }
 
+        public void Screenshot(SessionScreenshot capture) =>
+            _screenshots.Track(Volatile.Read(ref _steps)?.ScreenshotAsync(capture));
+
+        public Task SettleScreenshotsAsync() => _screenshots.SettleAsync();
+
         public async Task VideosAsync(IReadOnlyList<SessionVideo> recordings)
         {
             foreach (var recording in recordings)
@@ -170,6 +234,7 @@ internal static class SessionGuests
     private sealed class VisitingGuest : ISessionGuest
     {
         private readonly Lock _gate = new();
+        private readonly PendingScreenshots _screenshots = new();
         private IGuestSession? _session;
 
         // The test the session last started a step in, and where that test takes its steps.
@@ -200,6 +265,19 @@ internal static class SessionGuests
 
             steps?.Progress(progress, record);
         }
+
+        public void Screenshot(SessionScreenshot capture)
+        {
+            IGuestSteps? steps;
+            lock (_gate)
+            {
+                steps = _visited.Steps;
+            }
+
+            _screenshots.Track(steps?.ScreenshotAsync(capture));
+        }
+
+        public Task SettleScreenshotsAsync() => _screenshots.SettleAsync();
 
         public bool Attach(IGuestSession session)
         {

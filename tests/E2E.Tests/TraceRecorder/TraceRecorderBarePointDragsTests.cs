@@ -74,6 +74,47 @@ public sealed class TraceRecorderBarePointDragsTests
     }
 
     [Fact]
+    public void Records_a_bare_point_swipe_with_its_start_inside_the_node_under_it_and_its_end_as_the_bare_point_and_reads_it_back()
+    {
+        var recorder = MakeRecorder();
+        recorder.Record(
+            new PlacedPoint(new Point(400, 250), Board),
+            new PlacedPoint(new Point(200, 250), Board),
+            Viewport,
+            "swipeAt"
+        );
+
+        var entry = TraceRecorderTests.Finalize(recorder, "/canvas")!;
+        var action = Assert.Single(entry.Actions);
+
+        void Check(RecordedAction swipe)
+        {
+            Assert.Equal("swipeAt", swipe.Kind);
+            Assert.Equal(
+                "swipe from the point (400, 250) on img \"Board\" to the point (200, 250) on img \"Board\"",
+                swipe.Summary
+            );
+            Assert.Equal(
+                (new Point(400, 250), "img", "Board", 0.75, 0.25),
+                (
+                    swipe.From!.Point,
+                    swipe.From.Under?.Target?.Role,
+                    swipe.From.Under?.Target?.Name,
+                    swipe.From.Under?.Fx,
+                    swipe.From.Under?.Fy
+                )
+            );
+            Assert.Equal(new Point(200, 250), swipe.To!.Point);
+            Assert.Null(swipe.To.Under);
+            Assert.Equal(Viewport, swipe.Viewport);
+        }
+
+        Check(action);
+        Assert.Null(entry.Truncated);
+        Check(Assert.Single(RoundTrip(entry).Actions));
+    }
+
+    [Fact]
     public void Keeps_the_container_and_place_among_twins_of_the_node_at_each_end()
     {
         var recorder = MakeRecorder();

@@ -1,0 +1,11 @@
+<Project>
+  <!-- The engine starts E2E.Electron.InstallProcess from the app's output directory (ElectronExecutable.InstallProcess), so a project that references the package gets its files there. -->
+  <ItemGroup>
+    <None
+      Include="$(MSBuildThisFileDirectory)install-process\*"
+      Link="%(Filename)%(Extension)"
+      CopyToOutputDirectory="PreserveNewest"
+      Visible="false"
+    />
+  </ItemGroup>
+</Project>

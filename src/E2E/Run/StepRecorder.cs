@@ -202,6 +202,14 @@ internal sealed class StepRecorder
             }
         );
         return new GuestRecord(
+            record.Id,
+            artifactId =>
+            {
+                lock (_gate)
+                {
+                    record.Artifacts.Add(artifactId);
+                }
+            },
             progress =>
             {
                 if (progress.Phase == StepProgressPhase.Event && progress.Event is { } stepEvent)

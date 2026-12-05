@@ -22,6 +22,7 @@ internal sealed record ServedTool(
     string Description,
     JsonElement InputSchema,
     bool ReadOnly,
+    bool OpenWorld,
     Func<JsonElement, CancellationToken, Task<ToolResult>> RunAsync
 );
 
@@ -271,7 +272,7 @@ internal sealed class McpToolServer : IDisposable
                                         ["annotations"] = new JsonObject
                                         {
                                             ["readOnlyHint"] = tool.ReadOnly,
-                                            ["openWorldHint"] = false,
+                                            ["openWorldHint"] = tool.OpenWorld,
                                         },
                                     }
                             )

@@ -83,7 +83,8 @@ public sealed class CreateEngineSessionTests
         Assert.Equal(With(node, "HoverAt", "TapAt"), Verbs(EngineCapabilities.None, false, "tap", "hover"));
         Assert.Equal(With(node, "HoverAt"), Verbs(EngineCapabilities.None, false, "hover"));
         Assert.Equal(With(node, "DragAt"), Verbs(EngineCapabilities.None, false, "dragTo"));
-        Assert.Equal(node, Verbs(EngineCapabilities.None, false, "longPress", "swipeTo"));
+        Assert.Equal(With(node, "SwipeAt"), Verbs(EngineCapabilities.None, false, "swipeTo"));
+        Assert.Equal(node, Verbs(EngineCapabilities.None, false, "longPress", "doubleTap"));
 
         // A keyboard adds typeText and pressKey, and dismissKeyboard only when it can be dismissed.
         Assert.Equal(With(node, "PressKey", "TypeText"), Verbs(EngineCapabilities.Keyboard));
@@ -108,7 +109,7 @@ public sealed class CreateEngineSessionTests
         };
 
     private static ITargetSession Session(EngineSpec spec) =>
-        EngineSessions.CreateEngineSession(
+        EngineSessionFactory.CreateEngineSession(
             new EngineSessionOptions { Engine = EngineManifest.DefineEngine(spec), TargetName = "toy-target" }
         );
 
@@ -297,7 +298,7 @@ public sealed class CreateEngineSessionTests
         Microsoft.Extensions.Time.Testing.FakeTimeProvider clock,
         List<TimeSpan?> budgets
     ) =>
-        EngineSessions.CreateEngineSession(
+        EngineSessionFactory.CreateEngineSession(
             new EngineSessionOptions
             {
                 Engine = EngineManifest.DefineEngine(
@@ -456,8 +457,12 @@ public sealed class CreateEngineSessionTests
         );
         Assert.Equal(["hoverAt"], VerbsOf(Toy() with { PerformAt = (_, _, _) => Done(), PointerActions = ["hover"] }));
         Assert.Equal(["dragAt"], VerbsOf(Toy() with { PerformAt = (_, _, _) => Done(), PointerActions = ["dragTo"] }));
+        Assert.Equal(
+            ["swipeAt"],
+            VerbsOf(Toy() with { PerformAt = (_, _, _) => Done(), PointerActions = ["swipeTo"] })
+        );
         Assert.Empty(
-            VerbsOf(Toy() with { PerformAt = (_, _, _) => Done(), PointerActions = ["longPress", "swipeTo"] })
+            VerbsOf(Toy() with { PerformAt = (_, _, _) => Done(), PointerActions = ["longPress", "doubleTap"] })
         );
         Assert.Equal(["pressKey", "typeText"], VerbsOf(Toy() with { Keyboard = keyboard }));
         Assert.Equal(
@@ -543,7 +548,7 @@ public sealed class CreateEngineSessionTests
     [Fact]
     public async Task Reports_missing_observation_as_an_unsupported_capability()
     {
-        var session = EngineSessions.CreateEngineSession(
+        var session = EngineSessionFactory.CreateEngineSession(
             new EngineSessionOptions { Engine = null, TargetName = "bare" }
         );
 

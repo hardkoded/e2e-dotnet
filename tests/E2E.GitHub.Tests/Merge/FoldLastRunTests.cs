@@ -9,11 +9,8 @@ using Folding = E2E.GitHub.Merge;
 namespace E2E.GitHub.Tests.Merge;
 
 /// <summary>
-/// Upstream's <c>describe('foldLastRun')</c> (<c>packages/github/tests/unit/merge.test.ts</c>, tester-army/e2e <c>50fa7af</c>): a rerun folded into the run before it,
-/// and what the page shows for each kind of test. Not ported (issue "Merge: the rest of fold.ts"): <c>takes the shard from the run that chose the tests...</c>,
-/// <c>gives a failed test that became a test.todo none of its earlier attempts</c>, <c>adds up the runs' usage...</c>, <c>keeps a row the first run gave another
-/// shard as it was...</c>, and <c>explains a foreign serial failure after a later rerun filters it out</c>: the report has no shard, no <c>todo</c> skip, and the
-/// fold neither adds usage nor reads another shard's rows.
+/// Upstream's <c>describe('foldLastRun')</c> (<c>packages/github/tests/unit/fold.test.ts</c>): a rerun folded into the run before it,
+/// and what the page shows for each kind of test.
 /// </summary>
 public sealed class FoldLastRunTests
 {
@@ -914,6 +911,63 @@ public sealed class FoldLastRunTests
         Assert.Equal(
             parked,
             Folding.FoldLastRun(reached, before).Run.Results.Single(entry => entry.TitlePath[0] == "steady").Skip
+        );
+    }
+
+    [Fact]
+    public void Gives_a_failed_test_that_became_a_test_todo_none_of_its_earlier_attempts()
+    {
+        var before = ReportOf(
+            ReportRunStatus.Failed,
+            [Result("later", ResultStatus.Failed, attempts: [FailedAttempt])]
+        );
+        var todo = new SkipInfo { Cause = SkipCause.Todo, Reason = "todo" };
+        var again = ReportOf(results: [Result("later", ResultStatus.Skipped, skip: todo, attempts: [])]);
+        var folded = ByTitle(Folding.FoldLastRun(again, before))["later#0"];
+        Assert.Equal(ResultStatus.Skipped, folded.Status);
+        Assert.Equal(todo, folded.Skip);
+        Assert.Empty(folded.Attempts);
+    }
+
+    [Fact]
+    public void Adds_up_the_runs_usage_and_keeps_the_larger_of_each_per_step_maximum_guard()
+    {
+        static ReportUsage Usage(int n, long? cachedTokens = null, double? cost = null) =>
+            new()
+            {
+                DiscoveredResults = 9,
+                MaxAgentContextBytes = n,
+                MaxLedgerBytes = n,
+                MaxObservationBytes = n,
+                ArtifactBytes = n,
+                Downloads = n,
+                Events = n,
+                ModelTokens = n,
+                MaxModelCallsInStep = n,
+                MaxActionStepsInStep = n,
+                ModelCachedTokens = cachedTokens,
+                EstimatedCostUsd = cost,
+            };
+
+        var before = FirstPass with { Run = FirstPass.Run with { Usage = Usage(5, 2, 0.25) } };
+        var after = Rerun with { Run = Rerun.Run with { Usage = Usage(3) } };
+        Assert.Equal(
+            new ReportUsage
+            {
+                DiscoveredResults = 5,
+                MaxAgentContextBytes = 5,
+                MaxLedgerBytes = 5,
+                MaxObservationBytes = 5,
+                ArtifactBytes = 8,
+                Downloads = 8,
+                Events = 8,
+                ModelTokens = 8,
+                MaxModelCallsInStep = 5,
+                MaxActionStepsInStep = 5,
+                ModelCachedTokens = 2,
+                EstimatedCostUsd = 0.25,
+            },
+            Folding.FoldLastRun(after, before).Run.Usage
         );
     }
 }

@@ -75,6 +75,7 @@ internal static class AgentActions
             "tapAt" => ActionName.TapAt,
             "hoverAt" => ActionName.HoverAt,
             "dragAt" => ActionName.DragAt,
+            "swipeAt" => ActionName.SwipeAt,
             "typeText" => ActionName.TypeText,
             "pressKey" => ActionName.PressKey,
             "dismissKeyboard" => ActionName.DismissKeyboard,
@@ -113,6 +114,8 @@ internal static class AgentActions
                 from,
                 to
             ),
+            "swipeAt" when action.From is { Point: { } from } && action.To is { Point: { } to } =>
+                new SwipeAtActionEvent(index, action.Kind, summary, source, from, to),
             "fill" when action.Value is { } value && value.StartsWith("<secret:", StringComparison.Ordinal) =>
                 new ActionEvent(index, action.Kind, summary, source) { ActionName = ActionName.TypeSecret },
             _ => new ActionEvent(index, action.Kind, summary, source),
@@ -270,7 +273,7 @@ internal static class AgentActions
             case "tapAt" or "hoverAt":
                 target ??= action.Under?.Target;
                 break;
-            case "dragAt":
+            case "dragAt" or "swipeAt":
                 target ??= action.From?.Under?.Target;
                 destination ??= action.To?.Under?.Target;
                 break;
@@ -336,7 +339,8 @@ internal static class AgentActions
                 + " the point "
                 + PointText(action.Point)
                 + (target is null ? "" : " on " + where),
-            "dragAt" => "drag from the point "
+            "dragAt" or "swipeAt" => (action.Kind == "dragAt" ? "drag" : "swipe")
+                + " from the point "
                 + PointText(action.From?.Point)
                 + (target is null ? "" : " on " + where)
                 + " to the point "

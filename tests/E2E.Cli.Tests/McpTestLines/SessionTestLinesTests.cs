@@ -20,7 +20,7 @@ public sealed class SessionTestLinesTests
     private static readonly Fake Save = new("n2", "button", "Save", Y: 40);
 
     [Fact]
-    public async Task Answers_every_grammar_action_so_a_new_verb_needs_a_line_or_a_reason()
+    public async Task Answers_every_grammar_action_that_acts_the_point_tools_among_them_so_a_new_verb_needs_a_line_or_a_reason()
     {
         var engine = new FakeEngine();
         await using var context = await SessionContext.StartAsync(engine);
@@ -48,20 +48,9 @@ public sealed class SessionTestLinesTests
             canDismissKeyboard: true
         );
 
-        // Only what looks at the screen, acts at a point, or reads the draft prints no line.
+        // Only what looks at the screen or reads the draft prints no line.
         Assert.Equal(
-            [
-                "observe",
-                "screenshot",
-                "tap_at",
-                "hover_at",
-                "drag_at",
-                "type_at",
-                "press_at",
-                "select_at",
-                "locate",
-                "test_lines",
-            ],
+            ["observe", "screenshot", "locate", "test_lines"],
             catalog.Entries.Select(pair => pair.Key).Where(name => !SessionTestLines.HasLine(name))
         );
         Assert.Equal(
@@ -87,6 +76,12 @@ public sealed class SessionTestLinesTests
                 "switch_tab",
                 "close_tab",
                 "dismiss_keyboard",
+                "tap_at",
+                "hover_at",
+                "drag_at",
+                "type_at",
+                "press_at",
+                "select_at",
                 "type_secret",
             ],
             catalog.Entries.Select(pair => pair.Key).Where(SessionTestLines.HasLine)

@@ -16,8 +16,8 @@ internal sealed record FailureEvidenceOptions
     /// <summary>One more look at the screen. Upstream's <c>session.observe</c>.</summary>
     public required Func<CancellationToken, Task<Observation>> Observe { get; init; }
 
-    /// <summary>The engine's masked screenshot; null when it captures none. Upstream's <c>session.artifacts.screenshot</c>.</summary>
-    public required Func<CancellationToken, Task<EngineScreenshot?>> Capture { get; init; }
+    /// <summary>The session's masked screenshot as a file under the attempt's artifacts, answered as its relative path. Upstream's <c>session.artifacts.screenshot('failure', operation)</c>.</summary>
+    public required Func<CancellationToken, Task<string>> Screenshot { get; init; }
 
     /// <summary>The failure of the attempt, whose details say what a locator asked for.</summary>
     public required Exception Error { get; init; }
@@ -147,6 +147,7 @@ internal sealed partial record FailureEvidence
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // An unwritable directory: the tree stays unrecorded.
+                evidence = evidence with { Screen = null };
             }
 
             var candidates = options.OwnStep
@@ -158,11 +159,15 @@ internal sealed partial record FailureEvidence
             }
         }
 
-        // A screenshot taken with no look at the screen cannot be checked against its secure nodes.
-        // The screenshot is a second capture nothing places, so a file app gets none: its page can leave the directory in between.
-        if (observation is not null && !token.IsCancellationRequested && !Urls.IsFileAppUrl(options.AppBase))
+        if (observation is not null)
         {
-            evidence = await WithScreenshotAsync(evidence, observation, options, token).ConfigureAwait(false);
+            evidence = evidence with { Viewport = ViewportOf(observation) };
+        }
+
+        // The screenshot is a second capture nothing places, so a file app gets none: its page can leave the directory in between.
+        if (!token.IsCancellationRequested && !Urls.IsFileAppUrl(options.AppBase))
+        {
+            evidence = await WithScreenshotAsync(evidence, options, token).ConfigureAwait(false);
         }
 
         return evidence == new FailureEvidence() ? null : evidence;
@@ -180,27 +185,38 @@ internal sealed partial record FailureEvidence
         return work.WaitAsync(token);
     }
 
-    // A screenshot the engine could not take is not evidence the report claims. One whose masking cannot be proven holds a secret the tree does not.
+    // A screenshot the engine could not take is not evidence the report claims.
     private static async Task<FailureEvidence> WithScreenshotAsync(
         FailureEvidence evidence,
-        Observation? observation,
         FailureEvidenceOptions options,
         CancellationToken token
     )
     {
         try
         {
-            var shot = await Bounded(options.Capture(token), token).ConfigureAwait(false);
-            var secure = LocatorResolver.Walk(observation!.Roots).Count(node => node.States?.Secure == true);
-            if (shot is null || shot.MaskedRegionCount is not { } masked || masked < secure)
+            var relative = await Bounded(options.Screenshot(token), token).ConfigureAwait(false);
+            // The report names the failure's screenshot at one path, wherever the engine put its file.
+            var taken = Path.GetFullPath(Path.Combine(options.AttemptDir, relative));
+            var file = Path.GetFullPath(
+                Path.Combine(options.AttemptDir, ScreenshotFile.Replace('/', Path.DirectorySeparatorChar))
+            );
+            var root =
+                Path.GetFullPath(options.AttemptDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            if (!taken.StartsWith(root, StringComparison.Ordinal))
             {
                 return evidence;
             }
 
-            var file = Path.Combine(options.AttemptDir, ScreenshotFile.Replace('/', Path.DirectorySeparatorChar));
-            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            await File.WriteAllBytesAsync(file, shot.Png, CancellationToken.None).ConfigureAwait(false);
-            return evidence with { Screenshot = ScreenshotArtifactId, Viewport = ViewportOf(shot) };
+            if (!string.Equals(taken, file, StringComparison.Ordinal))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                File.Copy(taken, file, overwrite: true);
+            }
+
+            return evidence with
+            {
+                Screenshot = ScreenshotArtifactId,
+            };
         }
 #pragma warning disable CA1031 // Evidence is best effort.
         catch (Exception)
@@ -210,19 +226,9 @@ internal sealed partial record FailureEvidence
         }
     }
 
-    // The engine reports no viewport, so it is the size of the picture in viewport pixels.
-    private static StepViewport? ViewportOf(EngineScreenshot shot)
-    {
-        ReadOnlySpan<byte> header = shot.Png;
-        if (header.Length < 24 || shot.Scale <= 0 || !header[1..4].SequenceEqual("PNG"u8))
-        {
-            return null;
-        }
-
-        var width = BinaryPrimitives.ReadUInt32BigEndian(header[16..]);
-        var height = BinaryPrimitives.ReadUInt32BigEndian(header[20..]);
-        return new StepViewport((int)Math.Round(width / shot.Scale), (int)Math.Round(height / shot.Scale), shot.Scale);
-    }
+    // Upstream's `viewport: { width, height }` of the observation; the report's scale stays 1.
+    private static StepViewport? ViewportOf(Observation observation) =>
+        observation.Viewport is { } viewport ? new StepViewport(viewport.Width, viewport.Height, 1) : null;
 
     // The screen as the agent reads it, one node per line, up to the budget, ending with the marker that says it was cut. A node the page
     // does not show is left out and its children take its place, as the lines the model reads leave it out.

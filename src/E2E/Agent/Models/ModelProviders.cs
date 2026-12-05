@@ -15,13 +15,27 @@ public static class ModelProviders
     /// <summary>OpenAI over chat completions, reading <c>OPENAI_API_KEY</c>.</summary>
     public static OpenAiCompatibleModel OpenAi(string model, string? apiKey = null)
     {
-        return new OpenAiCompatibleModel(new OpenAiCompatibleModelOptions { Model = model, ApiKey = apiKey });
+        return new OpenAiCompatibleModel(
+            new OpenAiCompatibleModelOptions
+            {
+                Model = model,
+                ApiKey = apiKey,
+                RequireApiKey = true,
+            }
+        );
     }
 
     /// <summary>OpenAI over the Responses API, reading <c>OPENAI_API_KEY</c>. The AI SDK's <c>openai(id)</c> calls this API.</summary>
     public static OpenAiResponsesModel OpenAiResponses(string model, string? apiKey = null)
     {
-        return new OpenAiResponsesModel(new OpenAiResponsesModelOptions { Model = model, ApiKey = apiKey });
+        return new OpenAiResponsesModel(
+            new OpenAiResponsesModelOptions
+            {
+                Model = model,
+                ApiKey = apiKey,
+                RequireApiKey = true,
+            }
+        );
     }
 
     /// <summary>
@@ -54,6 +68,7 @@ public static class ModelProviders
                 Provider = "azure",
                 ApiKey = apiKey,
                 ApiKeyEnv = "AZURE_API_KEY",
+                RequireApiKey = true,
                 ApiKeyHeader = "api-key",
                 QueryParameters = new Dictionary<string, string>(StringComparer.Ordinal) { ["api-version"] = "v1" },
             }
@@ -63,13 +78,27 @@ public static class ModelProviders
     /// <summary>Anthropic's Messages API, reading <c>ANTHROPIC_API_KEY</c>.</summary>
     public static AnthropicModel Anthropic(string model, string? apiKey = null)
     {
-        return new AnthropicModel(new AnthropicModelOptions { Model = model, ApiKey = apiKey });
+        return new AnthropicModel(
+            new AnthropicModelOptions
+            {
+                Model = model,
+                ApiKey = apiKey,
+                RequireApiKey = true,
+            }
+        );
     }
 
     /// <summary>Google's Gemini API, reading <c>GOOGLE_GENERATIVE_AI_API_KEY</c>.</summary>
     public static GoogleModel Google(string model, string? apiKey = null)
     {
-        return new GoogleModel(new GoogleModelOptions { Model = model, ApiKey = apiKey });
+        return new GoogleModel(
+            new GoogleModelOptions
+            {
+                Model = model,
+                ApiKey = apiKey,
+                RequireApiKey = true,
+            }
+        );
     }
 
     /// <summary>Amazon Bedrock's Converse API, signed from the AWS environment or with <c>AWS_BEARER_TOKEN_BEDROCK</c>.</summary>
@@ -89,6 +118,7 @@ public static class ModelProviders
                 Provider = "xai",
                 ApiKey = apiKey,
                 ApiKeyEnv = "XAI_API_KEY",
+                RequireApiKey = true,
             }
         );
     }
@@ -104,6 +134,7 @@ public static class ModelProviders
                 Provider = "openrouter",
                 ApiKey = apiKey,
                 ApiKeyEnv = "OPENROUTER_API_KEY",
+                RequireApiKey = true,
             }
         );
     }
@@ -123,6 +154,7 @@ public static class ModelProviders
                 ApiKey = apiKey,
                 ApiKeyEnv = "AI_GATEWAY_API_KEY",
                 ApiKeyFallbackEnv = "VERCEL_OIDC_TOKEN",
+                RequireApiKey = true,
             }
         );
     }

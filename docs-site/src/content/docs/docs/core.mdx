@@ -118,7 +118,7 @@ Recordings are saved when the session or host closes, as long as a check passed 
 | --- | --- | --- |
 | `Dir` | `.e2e/cache` | Cache directory (relative to the `Cwd` the host was launched with). |
 | `Mode` | `ReadWrite` | Set `ReadOnly` to replay without writing. `Off` is `INVALID_ARGUMENT`: leave `Cache` unset. |
-| `Strict` | `false` | Fail with `REPLAY_STALE` on a stale recording instead of falling back to the model. |
+| `Strict` | `false` | `ActAsync` never calls the model. A stale recording fails with `REPLAY_STALE`, a step with no replayable recording with `REPLAY_MISSING`, and nothing is written. |
 | `Store` | - | Custom `IStepCache` instead of local files. |
 
 ### Several hosts on devices
@@ -211,6 +211,7 @@ The test's report covers the session:
 | --- | --- |
 | Steps | Each step of the session, under `launch-1`, `launch-2`, in the order the test opened the sessions, among the test's own. `ReportStep.Actor` names the session; it is null for the test's own steps. |
 | Model usage | Counted with the test's. |
+| Screenshots | Attached to the test's attempt and the step that captured them, beside the test's own screenshots, as `screenshots/launch-1-<name>.png` (also when `LaunchOptions.ArtifactsDir` is set). `ArtifactRecord.Actor` names the session. |
 | Video | Kept beside the test's when the test records one, as `video/launch-1.webm`; `ArtifactRecord.Actor` names the session. The session must be opened inside the test. |
 | Secrets | The host redacts the secrets of its own `LaunchOptions.Secrets` and, in a test, the ones the run's config declares; the test's report redacts the host's until the test ends. |
 | A host or session the test opened | Closed when the test ends, if still open. A host or session opened outside every test, at the top of a file or in a fixture, is left open, and its steps are recorded in each test that uses it. |

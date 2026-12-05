@@ -34,6 +34,7 @@
     <InternalsVisibleTo Include="E2E.WinApp.Tests" />
     <InternalsVisibleTo Include="E2E.Desktop" />
     <InternalsVisibleTo Include="E2E.Desktop.Tests" />
+    <InternalsVisibleTo Include="E2E.Electron" />
     <InternalsVisibleTo Include="E2E.Electron.Tests" />
     <InternalsVisibleTo Include="E2E.GitHub" />
     <InternalsVisibleTo Include="E2E.Acp" />

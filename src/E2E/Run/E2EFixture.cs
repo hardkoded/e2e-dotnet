@@ -355,7 +355,7 @@ public abstract class E2EFixture
         var sessions =
             restore is null && saves is null
                 ? null
-                : new SessionPlan(
+                : new AttemptSessions(
                     SessionRun.Store(ProjectRoot, Config.Output),
                     sessionIdentity,
                     restore,
@@ -583,6 +583,9 @@ public abstract class E2EFixture
 
     /// <summary>Whether a session is running, for an adapter whose tests share one.</summary>
     internal bool HasSession => _session is not null;
+
+    /// <summary>Gives this instance the session an earlier test of its serial group started (xUnit v3 and TUnit build one instance for each test).</summary>
+    internal void AdoptSession(E2ESession session) => _session = session;
 
     /// <summary>Hands the open session's attempt slot to the flow of the caller (see <see cref="E2ESession.HandOverAttempt"/>), for a later test of a serial group.</summary>
     internal void HandOverAttempt() => _session?.HandOverAttempt();

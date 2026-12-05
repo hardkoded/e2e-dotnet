@@ -47,6 +47,17 @@ internal static class StepCacheHarness
     public static StepHost MakeHost(TimeProvider time, string[] paths, params SemanticNode[][] screens) =>
         new(paths, screens, time);
 
+    private static AgentCacheStrict? StrictContext(CacheContext context) =>
+        context.Strict
+            ? CacheContexts
+                .CreateAgentCacheContext(
+                    new CacheConfig { Strict = true, Store = context.Store },
+                    Path.GetTempPath(),
+                    0
+                )!
+                .Strict
+            : null;
+
     public static StepTraceSession MakeSession(
         CacheContext context,
         StepHost host,
@@ -63,15 +74,8 @@ internal static class StepCacheHarness
                 Cache = context.Store,
                 Write = context.Write,
                 Strict = context.Strict,
-                StrictAdvice = context.Strict
-                    ? CacheContexts
-                        .CreateAgentCacheContext(
-                            new CacheConfig { Strict = true, Store = context.Store },
-                            Path.GetTempPath(),
-                            0
-                        )!
-                        .Strict!.Advice
-                    : "",
+                StrictAdvice = StrictContext(context)?.Advice ?? "",
+                RecordAdvice = StrictContext(context)?.RecordAdvice ?? "",
                 ReplayEligible = context.ReplayEligible,
                 Claim = new ClaimedKey(Key, step ?? ExampleStep),
                 Instruction = "open billing",
@@ -384,6 +388,12 @@ internal sealed class StepHost : IStepCacheHost
 
         public Task<PointDragResult> DragAtAsync(Point from, Point to, CancellationToken cancellationToken = default) =>
             Task.FromResult(new PointDragResult(from, to, null, null, ""));
+
+        public Task<PointDragResult> SwipeAtAsync(
+            Point from,
+            Point to,
+            CancellationToken cancellationToken = default
+        ) => Task.FromResult(new PointDragResult(from, to, null, null, ""));
 
         public Task<PointHit> HitTestAsync(Point point, CancellationToken cancellationToken = default) =>
             Task.FromResult(new PointHit(point, null, null, ""));

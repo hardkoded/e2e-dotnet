@@ -13,7 +13,7 @@ public sealed class MouseTests
     [Fact]
     public async Task Clicks_as_a_move_a_press_and_a_release_at_the_point_once_per_click_with_the_held_modifiers()
     {
-        var target = new Recorder();
+        var target = new InputRecorder();
         var held = new HeldInput();
         var keyboard = new Keyboard(target, held);
         var mouse = new Mouse(target, keyboard, held);
@@ -34,7 +34,7 @@ public sealed class MouseTests
     [Fact]
     public async Task Moves_with_the_button_held_and_releases_where_the_pointer_went()
     {
-        var target = new Recorder();
+        var target = new InputRecorder();
         var held = new HeldInput();
         var mouse = new Mouse(target, new Keyboard(target, held), held);
         await mouse.MoveAsync(1, 1);
@@ -50,6 +50,16 @@ public sealed class MouseTests
         Subset.AssertMatches(events[3], """{"x":50,"y":60,"buttons":0}""");
     }
 
-    // Not ported here: upstream's third case, 'sends held buttons and modifiers on wheel events', builds a PageTarget (src/page.ts), which
-    // belongs to the surface slice (#2735); it is ported with it.
+    [Fact]
+    public async Task Sends_held_buttons_and_modifiers_on_wheel_events()
+    {
+        var page = new ControlledPage("1");
+        await page.Keyboard.DownAsync("Shift");
+        await page.Mouse.DownAsync(MouseButton.Left);
+        await page.Mouse.WheelAsync(0, 120);
+        Subset.AssertMatches(
+            page.Events[^1],
+            """{"type":"mouseWheel","buttons":1,"modifiers":8,"deltaX":0,"deltaY":120}"""
+        );
+    }
 }

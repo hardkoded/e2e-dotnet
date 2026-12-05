@@ -62,13 +62,14 @@ Public types in the `E2E.Reports` namespace.
 | [ReportTarget](/api/E2E.Reports/ReportTarget/) | One target of the run (upstream's ReportTarget). |
 | [ReportUsage](/api/E2E.Reports/ReportUsage/) | What the run used, against ReportLimits (upstream's ReportUsage). |
 | [RunErrorEvent](/api/E2E.Reports/RunErrorEvent/) | Upstream's run-error fact: a run-level error, which aborts before, between, or after test execution. |
-| [RunEvent](/api/E2E.Reports/RunEvent/) | Structured run events: the run's single event spine (upstream's run/events.ts), as a Reporter sees it through OnEvent(RunEvent). The list reporter consumes the same stream (ListReporter.Handle), so no two consumers can drift. The port's test run fixtures and sessions emit them: the run's start, plan, notices, setup steps, started tests, step progress, finished tests, errors, interrupts, and end. An exploration (ExploreAsync) emits its progress as ExploreEvent. output is defined and the list reporter prints it, but nothing emits it (the test framework captures stdout). Not ported: serial-group (the port has no serial groups). A new event type may be added, so a reporter handles the ones it knows and ignores the rest. |
+| [RunEvent](/api/E2E.Reports/RunEvent/) | Structured run events: the run's single event spine (upstream's run/events.ts), as a Reporter sees it through OnEvent(RunEvent). The list reporter consumes the same stream (ListReporter.Handle), so no two consumers can drift. The port's test run fixtures and sessions emit them: the run's start, plan, notices, setup steps, started tests, step progress, finished tests, errors, interrupts, and end. An exploration (ExploreAsync) emits its progress as ExploreEvent. output is defined and the list reporter prints it, but nothing emits it (the test framework captures stdout). A new event type may be added, so a reporter handles the ones it knows and ignores the rest. |
 | [RunEventFact](/api/E2E.Reports/RunEventFact/) | One fact about the run; the emitter wraps it in the RunEvent envelope. One record per upstream event type. |
 | [RunEventResult](/api/E2E.Reports/RunEventResult/) | Upstream's RunEventResult: a test's result with its target's identity. The attempts are the report's. |
 | [RunFinishedEvent](/api/E2E.Reports/RunFinishedEvent/) | Upstream's run-finished fact. |
 | [RunInterruptedEvent](/api/E2E.Reports/RunInterruptedEvent/) | Upstream's run-interrupted fact. |
 | [RunStartedEvent](/api/E2E.Reports/RunStartedEvent/) | Upstream's run-started fact. |
 | [RunStoppedEvent](/api/E2E.Reports/RunStoppedEvent/) | Upstream's run-stopped fact: the run reached its failure limit. |
+| [SerialGroupEvent](/api/E2E.Reports/SerialGroupEvent/) | Upstream's serial-group fact: a finished serial group, emitted before its members' test-finished results. Member results carry SerialGroupId and no attempts of their own: their steps, durations, and errors live in the group record. |
 | [ServiceSetupStep](/api/E2E.Reports/ServiceSetupStep/) | Upstream's { kind: 'service' } step. |
 | [SetupEvent](/api/E2E.Reports/SetupEvent/) | Upstream's setup fact: the work before the tests start. Upstream has two members of one type, started and finished; here DurationMs and Outcome are set only when State is Finished. |
 | [SetupStep](/api/E2E.Reports/SetupStep/) | What one setup step is about (upstream's SetupStep, run/events.ts). collect loads the test files; filter is one test filter, by its name; prepare is one target's engine provisioning; service and app are the processes the run owns, labelled the way the runner names them (service "postgres", target "web" command). |
@@ -86,7 +87,7 @@ Public types in the `E2E.Reports` namespace.
 | [StepViewport](/api/E2E.Reports/StepViewport/) | The viewport a step ran in. |
 | [TestFinishedEvent](/api/E2E.Reports/TestFinishedEvent/) | Upstream's test-finished fact. |
 | [TestIdentity](/api/E2E.Reports/TestIdentity/) | Who a test is (upstream's TestIdentity, collect/collect.ts). |
-| [TestStartedEvent](/api/E2E.Reports/TestStartedEvent/) | Upstream's test-started fact: a test began executing. A test that runs as several agents, on several targets, or under repeat-each starts once per pair. SerialId is the test's serial group; the port has no serial groups, so the list reporter does not read it. |
+| [TestStartedEvent](/api/E2E.Reports/TestStartedEvent/) | Upstream's test-started fact: a test began executing. A test that runs as several agents, on several targets, or under repeat-each starts once per pair. SerialId is the test's serial group; the list reporter reads it to hold a member's group. |
 | [VcsInfo](/api/E2E.Reports/VcsInfo/) | Where the code under test came from (upstream's VcsInfo, internal/vcs.ts). |
 | [ViewportSize](/api/E2E.Reports/ViewportSize/) | The size of a viewport in pixels (upstream's inline FailureEvidence['viewport']). |
 

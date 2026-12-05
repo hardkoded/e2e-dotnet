@@ -20,7 +20,7 @@ public interface ITargetSession
 
 
 Upstream's `TargetSession` (`engine/surface.ts`): the internal session surface the harness consumes for one attempt. It is
-produced only by [CreateEngineSession(EngineSessionOptions)](/api/E2E.Engine/EngineSessions/#E2E_Engine_EngineSessions_CreateEngineSession_E2E_Engine_EngineSessionOptions_), the engine-to-session adapter, so revision minting, staleness checks, and
+produced only by [CreateEngineSession(EngineSessionOptions)](/api/E2E.Engine/EngineSessionFactory/#E2E_Engine_EngineSessionFactory_CreateEngineSession_E2E_Engine_EngineSessionOptions_), the engine-to-session adapter, so revision minting, staleness checks, and
 capability gating exist once.
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/Surface.cs)
@@ -131,6 +131,21 @@ ISessionKeyboard Keyboard { get; }
 Input to whatever holds focus; each member fails with `UNSUPPORTED_CAPABILITY` when the engine lacks it.
 
 **Value:** [ISessionKeyboard](/api/E2E.Engine/ISessionKeyboard/)
+
+<a id="E2E_Engine_ITargetSession_MeasuresViewport_"></a>
+<a id="E2E_Engine_ITargetSession_MeasuresViewport"></a>
+
+### MeasuresViewport
+
+
+```csharp
+bool MeasuresViewport { get; }
+```
+
+
+Whether the engine implements `ViewportIntersectionAsync`, so `ToBeInViewportAsync` can refuse before it waits for a match. Upstream's `measuresViewport`.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
 <a id="E2E_Engine_ITargetSession_PointerActions_"></a>
 <a id="E2E_Engine_ITargetSession_PointerActions"></a>
@@ -430,3 +445,25 @@ Performs a viewport swipe: `perform(root, swipe)`, observing first when no obser
 | `operation` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_Engine_ITargetSession_ViewportIntersectionAsync_"></a>
+<a id="E2E_Engine_ITargetSession_ViewportIntersectionAsync_E2E_Engine_NodeRef_E2E_Engine_OperationContext_"></a>
+
+### ViewportIntersectionAsync(NodeRef, OperationContext)
+
+
+```csharp
+Task<ViewportIntersection> ViewportIntersectionAsync(NodeRef reference, OperationContext operation)
+```
+
+
+Measures how much of a located node is inside the viewport, checked against the contract's shape (upstream's `viewportIntersection`).
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `reference` | [NodeRef](/api/E2E.Engine/NodeRef/) |  |
+| `operation` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+
+**Returns:** [Task&lt;ViewportIntersection&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)

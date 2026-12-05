@@ -257,9 +257,10 @@ internal sealed class FakeClock : TimeProvider
     /// and not answered makes its manual timer when the code under test gets to it, which the test cannot tell, and a step spent before
     /// that does no harm.
     /// </summary>
-    public async Task SpendUntil(Task pending, TimeSpan step)
+    public async Task SpendUntil(Task pending, TimeSpan step, CancellationToken cancellationToken = default)
     {
-        using var give = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var give = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        give.CancelAfter(TimeSpan.FromSeconds(30));
         while (!pending.IsCompleted)
         {
             Spend(step);

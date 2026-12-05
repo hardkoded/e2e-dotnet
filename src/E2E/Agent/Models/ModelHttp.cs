@@ -598,6 +598,48 @@ internal static class ModelHttp
         return "e2e-" + Convert.ToHexStringLower(hash)[..16];
     }
 
+    /// <summary>
+    /// Upstream's <c>missingCredentialError</c> for a call with no credential configured: <c>MODEL_UNAVAILABLE</c> naming the unset variable.
+    /// A configuration failure no retry repeats, and one that fails only the step that needed the model, so it is not blocked. It carries no
+    /// cause. A key that is set but empty counts as configured, as in the AI SDK, so the request is sent and the provider's own answer reports it; a variable with a
+    /// fallback (the gateway's OIDC token) counts as unset when both are blank.
+    /// </summary>
+    public static string? RequireCredential(string? resolved, string? explicitKey, string env, string? fallbackEnv)
+    {
+        if (resolved is not null)
+        {
+            return resolved;
+        }
+
+        if (explicitKey is { Length: 0 })
+        {
+            return explicitKey;
+        }
+
+        if (fallbackEnv is null && System.Environment.GetEnvironmentVariable(env) is not null)
+        {
+            return string.Empty;
+        }
+
+        throw new AgentException(
+            "MODEL_UNAVAILABLE",
+            $"the model has no credential: {env} is not set, so no request was sent. Set {env}, or pass the key where the model is constructed"
+        );
+    }
+
+    /// <summary>
+    /// Whether <paramref name="headers"/> carry the credential themselves (<c>Authorization</c>, <c>x-api-key</c>, <c>api-key</c>, or
+    /// <c>x-goog-api-key</c>), as a key-less gateway or an Azure token does. .NET-only: such a client has no key variable to name.
+    /// </summary>
+    public static bool CarriesAuth(IReadOnlyDictionary<string, string>? headers) =>
+        headers is not null
+        && headers.Keys.Any(name =>
+            name.Equals("Authorization", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("x-api-key", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("api-key", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("x-goog-api-key", StringComparison.OrdinalIgnoreCase)
+        );
+
     /// <summary>The value of <paramref name="name"/> in the environment, or null when it is unset or blank.</summary>
     public static string? Environment(string? name)
     {

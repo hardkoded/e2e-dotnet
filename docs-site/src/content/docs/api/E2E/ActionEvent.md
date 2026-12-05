@@ -27,7 +27,7 @@ keyed by `action`; here the base event is a record and [TapAtActionEvent](/api/E
 
 **Implements:** [IEquatable&lt;ActionEvent&gt;](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
 
-**Derived:** [DragAtActionEvent](/api/E2E/DragAtActionEvent/), [HoverAtActionEvent](/api/E2E/HoverAtActionEvent/), [TapAtActionEvent](/api/E2E/TapAtActionEvent/)
+**Derived:** [DragAtActionEvent](/api/E2E/DragAtActionEvent/), [HoverAtActionEvent](/api/E2E/HoverAtActionEvent/), [SwipeAtActionEvent](/api/E2E/SwipeAtActionEvent/), [TapAtActionEvent](/api/E2E/TapAtActionEvent/)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Agent/Agent.cs)
 

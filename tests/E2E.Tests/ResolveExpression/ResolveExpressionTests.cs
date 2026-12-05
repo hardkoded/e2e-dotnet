@@ -364,6 +364,75 @@ public sealed class ResolveExpressionTests
     }
 
     [Fact]
+    public void Reads_text_from_the_visible_text_alone_when_the_engine_asks_as_a_browser_does()
+    {
+        SemanticNode[] nodes =
+        [
+            new SemanticNode(new NodeRef("label", ""), Text: "Email"),
+            new SemanticNode(new NodeRef("field", ""), Role: "textbox", Name: "Email"),
+            new SemanticNode(new NodeRef("button", ""), Role: "button", Name: "Email", Text: "Email"),
+        ];
+        var options = new ResolveExpressionOptions { TextQuery = E2E.Engine.TextQuery.Text };
+        Assert.Equal(
+            ["label", "button"],
+            ExpressionResolution
+                .ResolveExpression(new LocatorExpression { Kind = "text", Value = "Email" }, nodes, options)
+                .Select(found => found.Ref.Id)
+        );
+        Assert.Equal(
+            ["field", "button"],
+            ExpressionResolution
+                .ResolveExpression(new LocatorExpression { Kind = "label", Value = "Email" }, nodes, options)
+                .Select(found => found.Ref.Id)
+        );
+    }
+
+    [Fact]
+    public void Answers_a_scoped_text_query_with_the_scope_itself_when_the_text_is_its_own_only_when_the_engine_asks()
+    {
+        SemanticNode[] nodes =
+        [
+            new SemanticNode(new NodeRef("toast", ""), TestId: "toast", Text: "Saved"),
+            new SemanticNode(
+                new NodeRef("card", ""),
+                TestId: "card",
+                Text: "Saved",
+                Children: [new SemanticNode(new NodeRef("line", ""), Text: "Saved")]
+            ),
+        ];
+        var options = new ResolveExpressionOptions { TextQuery = E2E.Engine.TextQuery.Text };
+        static LocatorExpression Scoped(string testId) =>
+            new()
+            {
+                Kind = "text",
+                Value = "Saved",
+                Parent = new LocatorExpression { Kind = "testid", Value = testId },
+            };
+
+        static IEnumerable<string> Found(
+            LocatorExpression expression,
+            SemanticNode[] nodes,
+            ResolveExpressionOptions? options = null
+        ) => ExpressionResolution.ResolveExpression(expression, nodes, options).Select(found => found.Ref.Id);
+
+        Assert.Equal(["toast"], Found(Scoped("toast"), nodes, options));
+        Assert.Equal(["line"], Found(Scoped("card"), nodes, options));
+        Assert.Empty(Found(Scoped("toast"), nodes));
+        // Only a text query: a label names what is inside the scope, never the scope by its own name.
+        SemanticNode[] named =
+        [
+            new SemanticNode(new NodeRef("group", ""), TestId: "group", Name: "Saved", Text: "Saved"),
+        ];
+        var labelled = new LocatorExpression
+        {
+            Kind = "label",
+            Value = "Saved",
+            Parent = new LocatorExpression { Kind = "testid", Value = "group" },
+        };
+        Assert.Empty(Found(labelled, named, options));
+    }
+
+    [Fact]
     public void Hands_a_selector_inside_has_only_the_descendants_of_each_candidate()
     {
         var seen = new List<string[]>();

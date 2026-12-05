@@ -57,9 +57,9 @@ internal static partial class ElectronErrors
     /// </summary>
     public static Exception Translate(Exception cause, string label, bool committed)
     {
-        // A refusal by policy (a screenshot it cannot mask), or of the test's own input is the harness's to report as it is.
-        // .NET-only: the port has no InfrastructureException, so every other E2E error stands for upstream's three.
-        if (cause is E2EException and not EngineException)
+        // A refusal by policy (a screenshot it cannot mask), of the test's own input, or of the machine (a download of ffmpeg that
+        // failed) is the harness's to report as it is.
+        if (cause is ConfigurationException or TestException or InfrastructureException)
         {
             return cause;
         }

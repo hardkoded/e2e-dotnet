@@ -947,26 +947,26 @@ public sealed partial class Agent
     }
 
     // Keeps the redacted screenshot a judgment is evidenced by, after a secret fill too: it is the project's own artifact.
-    // Best effort, never fails the step: none from an engine that captures none.
+    // Best effort, never fails the step: none from an engine that captures none. Upstream's `captureEvidence` (`agent/index.ts`).
     private async Task<string?> KeepEvidenceAsync(CancellationToken token, CancellationToken cancellationToken)
     {
         // Nothing checks where a second capture is taken, and a file app's page can leave its directory in between.
-        if (_scope.Screenshots is not { } screenshots || _scope.IsFileApp)
+        if (_scope.Artifacts is not { } artifacts || _scope.IsFileApp)
         {
             return null;
         }
 
         try
         {
-            return await _scope.CaptureAsync(token).ConfigureAwait(false) is { } shot
-                ? screenshots.KeepEvidence("assert", shot.Png)
-                : null;
+            var relative = await _scope
+                .Target.Artifacts.ScreenshotAsync("assert", _scope.AgentOperation(token))
+                .ConfigureAwait(false);
+            _scope.Steps.AttachArtifact(artifacts.Sink.Register(Reports.ArtifactKind.Screenshot, relative));
+            return relative;
         }
-        catch (Exception ex)
-            when (!cancellationToken.IsCancellationRequested
-                && !_scope.Token().IsCancellationRequested
-                && ex is EngineException or IOException or UnauthorizedAccessException or OperationCanceledException
-            )
+#pragma warning disable CA1031 // Evidence is best effort and never fails the step, as upstream's `catch {}`.
+        catch (Exception) when (!cancellationToken.IsCancellationRequested && !_scope.Token().IsCancellationRequested)
+#pragma warning restore CA1031
         {
             return null;
         }
@@ -1125,6 +1125,18 @@ public sealed partial class Agent
         _feed.Accounting ??= new StepAccounting(int.MaxValue, int.MaxValue);
         return _scope.Track(_feed.ReadAsync(target, options, token));
     }
+
+    /// <summary>
+    /// What the newest observation lists at one viewport point, for a session's test lines over MCP (upstream's catalog
+    /// <c>context.actions.hitTest</c>, which the step's own point verbs resolve their targets through too). It costs no action: a
+    /// fresh dispatcher reads the newest observation, as <see cref="RunToolAsync"/> builds one per tool call.
+    /// </summary>
+    internal Task<PointHit> HitTestAsync(Point point, CancellationToken token) =>
+        _scope.Track(
+            new ActionDispatcher(_scope, _feed, new StepAccounting(int.MaxValue, int.MaxValue), () =>
+                _scope.Secrets
+            ).HitTestAsync(point, token)
+        );
 
     /// <summary>The screen a session is on, as its coding agent would see it, without presenting it (upstream's catalog <c>context.observe</c>).</summary>
     internal Task<ExecutorObservation> ObserveScreenAsync(CancellationToken token) =>
@@ -1629,6 +1641,22 @@ public sealed record DragAtActionEvent(
     Point To
 ) : ActionEvent(Index, Action, Summary, Source);
 
+/// <summary>A <c>swipeAt</c> the step dispatched. Only engines with the <c>swipeTo</c> pointer kind have <c>swipeAt</c>.</summary>
+/// <param name="Index">1-based position in the step's action budget.</param>
+/// <param name="Action">The committed action string.</param>
+/// <param name="Summary">What the action did, secrets redacted.</param>
+/// <param name="Source">Who chose the action.</param>
+/// <param name="From">The dispatched start, rounded and clamped to the viewport.</param>
+/// <param name="To">The dispatched end, rounded and clamped to the viewport.</param>
+public sealed record SwipeAtActionEvent(
+    int Index,
+    string Action,
+    string Summary,
+    ActionSource Source,
+    Point From,
+    Point To
+) : ActionEvent(Index, Action, Summary, Source);
+
 /// <summary>
 /// The name <see cref="ActionEvent"/> reports a committed action under (upstream's <c>ActionName</c>). A <c>clear</c> reads <see cref="Type"/>.
 /// </summary>
@@ -1676,6 +1704,9 @@ public enum ActionName
 
     /// <summary>An open tab closed (<c>closeTab</c>).</summary>
     CloseTab,
+
+    /// <summary>A swipe between two points (<c>swipeAt</c>). Last, so no earlier member changes its value.</summary>
+    SwipeAt,
 }
 
 /// <summary>Who chose an action an <see cref="ActionEvent"/> reports.</summary>
@@ -1795,6 +1826,11 @@ public sealed class ActResult
     public int Actions { get; init; }
 }
 
+/// <summary>
+/// How the trace cache participated in one act (upstream's <c>StepCacheInfo</c>). <c>self-finalized</c>: the full trace replayed with zero model calls.
+/// <c>agent-concluded</c>: a replayed prefix handed the step to the executor. <c>missed</c>: the executor ran the step from the top, or under
+/// <c>cache.strict</c> the step failed without reaching the executor (<see cref="ReplayedActions"/> says how far a replay got).
+/// </summary>
 public sealed class CacheInfo
 {
     public required string Mode { get; init; }
@@ -1821,6 +1857,20 @@ public sealed class CacheInfo
 
     /// <summary>The configured model that recorded the entry a step replayed, as <see cref="IAgentModel.Name"/> spells it. Null for a step that read no entry, and for an entry with no attribution.</summary>
     public string? RecordedBy { get; init; }
+
+    internal CacheInfo WithMode(string mode) =>
+        new()
+        {
+            Mode = mode,
+            Reason = Reason,
+            Derived = Derived,
+            ReplayedActions = ReplayedActions,
+            TotalActions = TotalActions,
+            Detail = Detail,
+            NotRecorded = NotRecorded,
+            Entry = Entry,
+            RecordedBy = RecordedBy,
+        };
 
     internal CacheInfo WithRecordedBy(string recordedBy) =>
         new()
@@ -1925,17 +1975,10 @@ internal sealed class AttemptScope : ISecretFillRuntime
 
     /// <summary>
     /// .NET-only (#2339 step a): the attempt's <see cref="ITargetSession"/> over the started engine session, built by
-    /// <c>EngineSessions.CreateEngineSession</c> and ended with the attempt. Upstream's counterpart is <c>AttemptEnvironment.session</c>
+    /// <c>EngineSessionFactory.CreateEngineSession</c> and ended with the attempt. Upstream's counterpart is <c>AttemptEnvironment.session</c>
     /// (<c>run/fixtures.ts</c>), a <c>TargetSession</c> (<c>engine/surface.ts</c>).
     /// </summary>
     public required ITargetSession Target { get; init; }
-
-    /// <summary>
-    /// .NET-only: the started engine session's screenshot bytes, which <see cref="CaptureAsync"/> and the session <c>screenshot</c> tool keep, where
-    /// upstream's <c>session.artifacts.screenshot</c> (<see cref="ITargetSession.Artifacts"/>) writes a file and answers its path. It stands in for the
-    /// <c>IEngineSession</c> the scope held until #2339 step d; the byte path moves onto <see cref="Target"/> when the evidence is kept as upstream keeps it.
-    /// </summary>
-    public Func<OperationContext, CancellationToken, Task<EngineScreenshot>>? CaptureScreenshot { get; init; }
 
     /// <summary>The attempt's phase timings under <c>E2E_DEBUG=1</c>; a disabled trace otherwise.</summary>
     public DebugTrace Debug { get; init; } = DebugTrace.Off;
@@ -1972,30 +2015,6 @@ internal sealed class AttemptScope : ISecretFillRuntime
             Signal = token,
             Timeout = ActionTimeout,
         };
-
-    /// <summary>The engine's masked screenshot, or null when it captures none: a capability it does not declare, or one it declares and cannot produce.</summary>
-    public async Task<EngineScreenshot?> CaptureAsync(CancellationToken token)
-    {
-        if ((EngineCapabilities & EngineCapabilities.Screenshot) == 0)
-        {
-            return null;
-        }
-
-        try
-        {
-            return await TakeScreenshotAsync(token).ConfigureAwait(false);
-        }
-        catch (EngineException ex)
-            when (string.Equals(ex.Code, EngineErrorCodes.UnsupportedCapability, StringComparison.Ordinal))
-        {
-            return null;
-        }
-    }
-
-    /// <summary>The screenshot of <see cref="CaptureScreenshot"/>; <c>UNSUPPORTED_CAPABILITY</c> when the scope has none.</summary>
-    public Task<EngineScreenshot> TakeScreenshotAsync(CancellationToken token) =>
-        CaptureScreenshot?.Invoke(OperationContext.Agent, token)
-        ?? throw new EngineException(EngineErrorCodes.UnsupportedCapability, "the engine takes no screenshot");
 
     /// <summary>A judgment of this attempt received a masked screenshot as model input.</summary>
     public bool VisionInput { get; set; }
@@ -2216,6 +2235,9 @@ internal sealed class AttemptScope : ISecretFillRuntime
     /// <summary>Takes each progress with the record it is of; see <see cref="StepRecorderOptions.Mirror"/>.</summary>
     public Action<StepProgress, StepRecord>? Mirror { get; init; }
 
+    /// <summary>Called when a screenshot artifact is registered, while its file is on disk; see <see cref="AttemptArtifactsOptions.OnScreenshot"/>.</summary>
+    public Action<SessionScreenshot>? OnScreenshot { get; init; }
+
     public List<PendingAct> Acts { get; } = [];
 
     /// <summary>The attempt's artifact directory (upstream's <c>ArtifactSink.dir</c>); null when the scope has none, as in a unit test.</summary>
@@ -2258,6 +2280,7 @@ internal sealed class AttemptScope : ISecretFillRuntime
                         ],
                         AttemptId = AttemptId,
                         CurrentStepId = Steps.ArtifactStepId,
+                        OnScreenshot = OnScreenshot,
                         Store = ArtifactStore,
                         Ledger = () => Redactor,
                         Identity = new ArtifactIdentity(AttemptReport.RunId, Ids.TestId(TestFile ?? "", [TestTitle])),
@@ -2401,7 +2424,7 @@ internal sealed class AttemptScope : ISecretFillRuntime
                 CacheWrite ? CacheMode.ReadWrite : CacheMode.ReadOnly,
                 store,
                 ReplayEligible,
-                CacheStrict ? new AgentCacheStrict(StrictAdvice) : null
+                CacheStrict ? new AgentCacheStrict(StrictAdvice, RecordAdvice) : null
             )
             {
                 TestId = TestTitle,
@@ -2414,6 +2437,12 @@ internal sealed class AttemptScope : ISecretFillRuntime
     /// how to re-record a recording <c>cache.strict</c> failed on. Empty when the cache is not strict.
     /// </summary>
     public string StrictAdvice { get; init; } = "";
+
+    /// <summary>
+    /// Upstream's <c>strict.recordAdvice</c> of <c>AgentCacheContext</c>: how to record a step <c>cache.strict</c> failed on because it has no
+    /// recording. Empty when the cache is not strict.
+    /// </summary>
+    public string RecordAdvice { get; init; } = "";
 
     /// <summary>
     /// The project id a key is scoped by. The port has no <c>projectId</c> config key, so every project keys under the empty id,

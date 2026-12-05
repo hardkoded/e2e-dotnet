@@ -1103,6 +1103,31 @@ resolves. A secret is not typed as keystrokes; pass it to `FillAsync`.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
+<a id="E2E_Locator_ScreenshotAsync_"></a>
+<a id="E2E_Locator_ScreenshotAsync_System_String_System_Threading_CancellationToken_"></a>
+
+### ScreenshotAsync(string?, CancellationToken)
+
+
+```csharp
+public Task<string> ScreenshotAsync(string? label = null, CancellationToken cancellationToken = default)
+```
+
+
+Captures the one match as a PNG: the engine's screenshot of the screen, cut to the part of the match's box inside the viewport, at the
+screenshot's own pixel density. The match is scrolled into view when the engine can, and a capture taken while it or the viewport moved is
+taken again. The file is an attempt artifact under `screenshots/`, and the returned path is absolute. Upstream's `locator.screenshot`.
+Fails with `LOCATOR_NOT_FOUND` when the match never has pixels to capture, and `UNSUPPORTED_CAPABILITY` on an engine that keeps no screenshots.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `label` | [string](https://learn.microsoft.com/dotnet/api/system.string) | Names the step and joins the file name. |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) | Cancels the capture. |
+
+**Returns:** [Task&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
 <a id="E2E_Locator_ScrollIntoViewAsync_"></a>
 <a id="E2E_Locator_ScrollIntoViewAsync_E2E_ActionOptions_System_Threading_CancellationToken_"></a>
 

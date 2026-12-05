@@ -49,6 +49,36 @@ Inverts the matcher, as `Not`. A failure is still kept, not thrown.
 
 **Value:** [SoftValueExpectation&lt;T&gt;](./)
 
+<a id="E2E_SoftValueExpectation_1_Rejects_"></a>
+<a id="E2E_SoftValueExpectation_1_Rejects"></a>
+
+### Rejects
+
+
+```csharp
+public PromisedValueExpectation Rejects { get; }
+```
+
+
+Softens `Rejects`: a failed matcher is kept and the task returned completes.
+
+**Value:** [PromisedValueExpectation](/api/E2E/PromisedValueExpectation/)
+
+<a id="E2E_SoftValueExpectation_1_Resolves_"></a>
+<a id="E2E_SoftValueExpectation_1_Resolves"></a>
+
+### Resolves
+
+
+```csharp
+public PromisedValueExpectation Resolves { get; }
+```
+
+
+Softens `Resolves`: a failed matcher is kept and the task returned completes.
+
+**Value:** [PromisedValueExpectation](/api/E2E/PromisedValueExpectation/)
+
 ## Methods
 
 <a id="E2E_SoftValueExpectation_1_ToBe_"></a>
@@ -154,6 +184,43 @@ The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept
 | --- | --- | --- |
 | `expected` | [double](https://learn.microsoft.com/dotnet/api/system.double) |  |
 
+<a id="E2E_SoftValueExpectation_1_ToBeInstanceOf_"></a>
+<a id="E2E_SoftValueExpectation_1_ToBeInstanceOf_System_Type_"></a>
+
+### ToBeInstanceOf(Type)
+
+
+```csharp
+public void ToBeInstanceOf(Type expected)
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [Type](https://learn.microsoft.com/dotnet/api/system.type) |  |
+
+<a id="E2E_SoftValueExpectation_1_ToBeInstanceOf__1"></a>
+
+### `ToBeInstanceOf<TClass>()`
+
+
+```csharp
+public void ToBeInstanceOf<TClass>()
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+
+**Type parameters**
+
+| Name | Description |
+| --- | --- |
+| `TClass` |  |
+
 <a id="E2E_SoftValueExpectation_1_ToBeLessThan_"></a>
 <a id="E2E_SoftValueExpectation_1_ToBeLessThan_System_Double_"></a>
 
@@ -239,6 +306,25 @@ The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept
 
 ```csharp
 public void ToContain(object? expected)
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [object](https://learn.microsoft.com/dotnet/api/system.object) |  |
+
+<a id="E2E_SoftValueExpectation_1_ToContainEqual_"></a>
+<a id="E2E_SoftValueExpectation_1_ToContainEqual_System_Object_"></a>
+
+### ToContainEqual(object?)
+
+
+```csharp
+public void ToContainEqual(object? expected)
 ```
 
 
@@ -468,3 +554,143 @@ The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_SoftValueExpectation_1_ToStrictEqual_"></a>
+<a id="E2E_SoftValueExpectation_1_ToStrictEqual_System_Object_"></a>
+
+### ToStrictEqual(object?)
+
+
+```csharp
+public void ToStrictEqual(object? expected)
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [object](https://learn.microsoft.com/dotnet/api/system.object) |  |
+
+<a id="E2E_SoftValueExpectation_1_ToThrow_"></a>
+<a id="E2E_SoftValueExpectation_1_ToThrow"></a>
+
+### ToThrow()
+
+
+```csharp
+public void ToThrow()
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+
+<a id="E2E_SoftValueExpectation_1_ToThrow_E2E_AsymmetricMatcher_"></a>
+
+### ToThrow(AsymmetricMatcher)
+
+
+```csharp
+public void ToThrow(AsymmetricMatcher expected)
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [AsymmetricMatcher](/api/E2E/AsymmetricMatcher/) |  |
+
+<a id="E2E_SoftValueExpectation_1_ToThrow_System_Exception_"></a>
+
+### ToThrow(Exception)
+
+
+```csharp
+public void ToThrow(Exception expected)
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [Exception](https://learn.microsoft.com/dotnet/api/system.exception) |  |
+
+<a id="E2E_SoftValueExpectation_1_ToThrow_System_String_"></a>
+
+### ToThrow(string)
+
+
+```csharp
+public void ToThrow(string expected)
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+
+<a id="E2E_SoftValueExpectation_1_ToThrow_System_Text_RegularExpressions_Regex_"></a>
+
+### ToThrow(Regex)
+
+
+```csharp
+public void ToThrow(Regex expected)
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [Regex](https://learn.microsoft.com/dotnet/api/system.text.regularexpressions.regex) |  |
+
+<a id="E2E_SoftValueExpectation_1_ToThrow_System_Type_"></a>
+
+### ToThrow(Type)
+
+
+```csharp
+public void ToThrow(Type expected)
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [Type](https://learn.microsoft.com/dotnet/api/system.type) |  |
+
+<a id="E2E_SoftValueExpectation_1_ToThrow__1"></a>
+
+### `ToThrow<TException>()`
+
+
+```csharp
+public void ToThrow<TException>() where TException : Exception
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+
+**Type parameters**
+
+| Name | Description |
+| --- | --- |
+| `TException` |  |

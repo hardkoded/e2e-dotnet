@@ -94,7 +94,7 @@ public sealed class FrameScreenTests
                 TimeSpan.FromSeconds(1)
             );
             var browser = new Browser(
-                session,
+                E2E.Engine.EngineSession.Unwrap(session) as IBrowserSession,
                 "web",
                 null,
                 Directory.GetCurrentDirectory(),

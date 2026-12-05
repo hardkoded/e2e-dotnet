@@ -8,7 +8,7 @@ namespace E2E.Reports;
 /// Structured run events: the run's single event spine (upstream's <c>run/events.ts</c>), as a <see cref="Reporter"/> sees it through
 /// <see cref="Reporter.OnEvent"/>. The list reporter consumes the same stream (<c>ListReporter.Handle</c>), so no two consumers can drift. The
 /// port's test run fixtures and sessions emit them: the run's start, plan, notices, setup steps, started tests, step progress, finished tests, errors,
-/// interrupts, and end. An exploration (<see cref="Explore.ExploreAsync"/>) emits its progress as <see cref="ExploreEvent"/>. <c>output</c> is defined and the list reporter prints it, but nothing emits it (the test framework captures stdout). Not ported: <c>serial-group</c> (the port has no serial groups). A new event type may be added, so a reporter handles the ones it
+/// interrupts, and end. An exploration (<see cref="Explore.ExploreAsync"/>) emits its progress as <see cref="ExploreEvent"/>. <c>output</c> is defined and the list reporter prints it, but nothing emits it (the test framework captures stdout). A new event type may be added, so a reporter handles the ones it
 /// knows and ignores the rest.
 /// </summary>
 /// <param name="Seq">The event's place in the run's order, from 1. Upstream's <c>seq</c>.</param>
@@ -165,7 +165,7 @@ public sealed record RunEventResult
 
 /// <summary>
 /// Upstream's <c>test-started</c> fact: a test began executing. A test that runs as several agents, on several targets, or under repeat-each
-/// starts once per pair. <c>SerialId</c> is the test's serial group; the port has no serial groups, so the list reporter does not read it.
+/// starts once per pair. <c>SerialId</c> is the test's serial group; the list reporter reads it to hold a member's group.
 /// </summary>
 public sealed record TestStartedEvent(
     string TestId,
@@ -192,6 +192,19 @@ public sealed record ExploreEvent(ExploreProgress Progress) : RunEventFact;
 
 /// <summary>Upstream's <c>test-finished</c> fact.</summary>
 public sealed record TestFinishedEvent(RunEventResult Result) : RunEventFact;
+
+/// <summary>
+/// Upstream's <c>serial-group</c> fact: a finished serial group, emitted before its members' <c>test-finished</c> results. Member results carry
+/// <c>SerialGroupId</c> and no attempts of their own: their steps, durations, and errors live in the group record.
+/// </summary>
+public sealed record SerialGroupEvent(ReportSerialGroup Group) : RunEventFact
+{
+    /// <summary>
+    /// .NET-only: the port's own record of the group, which the list reporter renders from (see <see cref="RunEventResult"/>'s <c>Recorded</c>).
+    /// Set by the producer in this process; null for an event built from the public members alone.
+    /// </summary>
+    internal global::E2E.ReportSerialGroup? Recorded { get; init; }
+}
 
 /// <summary>Upstream's <c>run-error</c> fact: a run-level error, which aborts before, between, or after test execution.</summary>
 public sealed record RunErrorEvent(ReportError Error) : RunEventFact;

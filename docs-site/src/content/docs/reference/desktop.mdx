@@ -188,7 +188,7 @@ A read is one snapshot of the active window. Sheets and open context or pop-up m
 - Before `App.OpenAsync()`, or after `Desktop.CloseAppAsync()`, a locator fails at once with `APP_NOT_OPEN`, so a negative assertion can't pass on an app that is not running.
 - A read goes down `MaxDepth` levels and takes at most 8,000 elements. If the screen is locked, the window tree is deeper than `MaxDepth`, or the window holds more than 8,000 elements, locators keep retrying until their timeout instead of returning false negatives, and screenshots of that window are refused.
 - The app's menu bar isn't readable yet. Trigger a menu item with a key shortcut.
-- Browser windows, Electron apps, and web views aren't supported. Use `WebEngine` for web apps. The port has no Electron engine (see [COMPATIBILITY.md](/compatibility/)).
+- Browser windows, Electron apps, and web views aren't supported. Use `WebEngine` for web apps and [`ElectronEngine`](/reference/electron/) for Electron apps.
 
 ### Roles and names
 

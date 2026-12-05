@@ -119,7 +119,9 @@ public sealed class AgentActOnActionTests
             await context.Actions.HoverAtAsync(new Point(-10, -20), token);
             await context.Actions.TapAtAsync(new Point(300.4, 60.4), token);
             await context.Actions.DragAtAsync(new Point(300.4, 60.4), new Point(200.4, 100.4), token);
-            return Passed("hovered, tapped, and dragged the pin");
+            // On a document platform a swipe along a path is a pointer drag, so it moves the pin again.
+            await context.Actions.SwipeAtAsync(new Point(200.4, 100.4), new Point(120.4, 140.4), token);
+            return Passed("hovered, tapped, dragged, and swiped the pin");
         }) { Version = "test" };
 
         async Task<List<ActionEvent>> RunPointsAsync()
@@ -152,7 +154,7 @@ public sealed class AgentActOnActionTests
                     },
                 }
             );
-            await Expect.That(session.Screen.GetByRole("status")).ToHaveTextAsync("moved red to 200,100");
+            await Expect.That(session.Screen.GetByRole("status")).ToHaveTextAsync("moved red to 120,140");
             session.Complete();
             return events;
         }
@@ -160,14 +162,20 @@ public sealed class AgentActOnActionTests
         foreach (var source in new[] { ActionSource.Model, ActionSource.Replay })
         {
             var events = await RunPointsAsync();
-            Assert.Equal(3, events.Count);
+            Assert.Equal(4, events.Count);
             Assert.All(events, e => Assert.Equal(source, e.Source));
             Assert.Equal(new Point(0, 0), Assert.IsType<HoverAtActionEvent>(events[0]).Point);
             Assert.Equal(new Point(300, 60), Assert.IsType<TapAtActionEvent>(events[1]).Point);
             var drag = Assert.IsType<DragAtActionEvent>(events[2]);
             Assert.Equal(new Point(300, 60), drag.From);
             Assert.Equal(new Point(200, 100), drag.To);
-            Assert.Equal([ActionName.HoverAt, ActionName.TapAt, ActionName.DragAt], events.Select(e => e.ActionName));
+            var swipe = Assert.IsType<SwipeAtActionEvent>(events[3]);
+            Assert.Equal(new Point(200, 100), swipe.From);
+            Assert.Equal(new Point(120, 140), swipe.To);
+            Assert.Equal(
+                [ActionName.HoverAt, ActionName.TapAt, ActionName.DragAt, ActionName.SwipeAt],
+                events.Select(e => e.ActionName)
+            );
             // The summary names the point the event carries, a replayed one included.
             Assert.Contains("the point (300, 60)", events[1].Summary, StringComparison.Ordinal);
             Assert.Contains("to the point (200, 100)", events[2].Summary, StringComparison.Ordinal);

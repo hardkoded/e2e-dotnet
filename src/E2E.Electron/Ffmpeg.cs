@@ -232,13 +232,14 @@ internal static class Ffmpeg
     )
     {
         var url = $"https://github.com/eugeneware/ffmpeg-static/releases/download/{Build}/ffmpeg-{platform}.gz";
-        EngineException Failed(string why, Exception? cause = null) =>
-            new(
-                "ELECTRON_INSTALL_FAILED",
-                $"downloading ffmpeg for video recording from {url} failed: {why}; set E2E_FFMPEG_PATH to an ffmpeg with libvpx-vp9",
-                false,
-                cause
-            );
+        InfrastructureException Failed(string why, Exception? cause = null)
+        {
+            var message =
+                $"downloading ffmpeg for video recording from {url} failed: {why}; set E2E_FFMPEG_PATH to an ffmpeg with libvpx-vp9";
+            return cause is null
+                ? new("ELECTRON_INSTALL_FAILED", message)
+                : new("ELECTRON_INSTALL_FAILED", message, cause);
+        }
 
         byte[] archive;
         try
@@ -270,7 +271,7 @@ internal static class Ffmpeg
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
 
         // Written beside the target and renamed over it, so another worker never runs half a file.
-        var staged = $"{target}.{Environment.ProcessId.ToString(CultureInfo.InvariantCulture)}.tmp";
+        var staged = $"{target}.{Environment.ProcessId.ToString(CultureInfo.InvariantCulture)}.{Guid.NewGuid():N}.tmp";
         try
         {
             using (var input = new GZipStream(new MemoryStream(archive), CompressionMode.Decompress))

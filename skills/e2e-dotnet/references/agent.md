@@ -47,7 +47,10 @@ providers and their logins):
   knows; it reaches the judges too, so keep instructions out of it.
 - No model and no replay that finishes the step is `MODEL_UNAVAILABLE`, and so
   is a model GitHub Copilot does not serve to the account, at the first call.
-  Auth failures surface on the first model call as `MODEL_PROVIDER_FAILED`.
+  A hosted model whose key variable is unset fails each model call with
+  `MODEL_UNAVAILABLE` (the message names the variable, no request is sent, and
+  only the steps that call the model fail); a rejected key is
+  `MODEL_PROVIDER_FAILED`.
 - A dense screen is cut to `maxObservationBytes` and `maxInputTokens`, and
   `maxContextBytes` caps `context` (topic: docs/features/agent-budgets.md).
 - `tools` declares command tools (docs/reference/agent.mdx, "Command tools");
@@ -226,8 +229,14 @@ whole value. The text selected in the focused field is listed as
 holding a registered secret has none. Nothing the model returns runs as code
 or selectors: the runner validates every tool call first.
 
-Pixels reach `act` through `screenshot` and the point tools, and a judgment
-gets pixels only with `Vision`. The loop guards against stuck steps
+Pixels reach `act` through `screenshot` and the point tools (`tap_at`,
+`hover_at`, `drag_at`, `swipe_at`, `type_at`, `press_at`, `select_at`), and a
+judgment gets pixels only with `Vision`. `swipe_at` moves a finger between two
+points on an engine with the `swipeTo` pointer kind and no `dragTo` one, such
+as a device. It records and replays like `drag_at`: the start is placed inside
+the node under it and the path is kept from there, so a replay needs no model
+call. `OnAction` reports it as a `SwipeAtActionEvent` with `From` and `To`. The
+device tool pack (`MobileTools`) has `open_app` and `alert`, and no swipe tool. The loop guards against stuck steps
 (docs/reference/agent.mdx, "Pixels and loop guards").
 
 ## Budgets and cost
@@ -265,7 +274,11 @@ continues from the current screen when the app no longer matches.
   an unchecked act never replays. A plain-value `Assert.That`, `Expect.Poll`,
   `ExtractAsync`, another `ActAsync`, or the test passing confirms nothing.
 - Only the first attempt replays, except under `cache.strict`. Commit
-  `.e2e/cache/` to share replays with CI (`REPLAY_STALE` under `cache.strict`).
+  `.e2e/cache/` to share replays with CI. Under `cache.strict`, `ActAsync`
+  never calls a model: `REPLAY_STALE` for a recording that no longer replays,
+  `REPLAY_MISSING` for a step with none, or with a `gap` or `truncated` one
+  (rewrite that step; recording it again changes nothing).
+  `AssertAsync`, `WaitForAsync`, and `ExtractAsync` still call theirs.
   Details: docs/reference/agent.mdx, "Replay keys and misses".
 
 Full reference: docs/features/caching.md.

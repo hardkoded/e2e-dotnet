@@ -80,6 +80,17 @@ internal sealed class SessionEvents
         );
     }
 
+    /// <summary>A serial group ended (<c>serial-group</c>): told before its members' <c>test-finished</c>, which carry no attempts of their own.</summary>
+    public void SerialGroup(ReportSerialGroup group, string resultsRoot, Func<string, string> redact)
+    {
+        if (!RunEvents.HasSubscribers)
+        {
+            return;
+        }
+
+        Emit(() => EventWire.Group(group, resultsRoot, redact));
+    }
+
     private static void Emit(RunEventFact fact) => RunEvents.Emit(fact);
 
     // A producer that cannot build its fact must not fail the test it reports: the events are a courtesy, as the report is.

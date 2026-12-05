@@ -1,0 +1,1371 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Collections.Concurrent;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using E2E.Electron.Cdp;
+using E2E.Engine;
+using E2E.Internal;
+using CdpSession = E2E.Electron.Cdp.Session;
+
+namespace E2E.Electron;
+
+/// <summary>What a launch reads from the run and the attempt. Upstream's <c>LaunchSetup</c>.</summary>
+/// <param name="Executable">The binary to start.</param>
+/// <param name="ProjectRoot">The directory the paths the target names are relative to.</param>
+/// <param name="App">The app the target declares.</param>
+/// <param name="Env">The run's environment, of which the app gets a few variables.</param>
+/// <param name="UserDataDir">The attempt's own user-data directory.</param>
+/// <param name="Attempt">The attempt the app logs to.</param>
+/// <param name="Extra">What <c>electron.launch()</c> added for this attempt, over the target's arguments and the engine's <c>env</c>.</param>
+public sealed record LaunchSetup(
+    string Executable,
+    string ProjectRoot,
+    EngineAppInfo App,
+    IReadOnlyDictionary<string, string?> Env,
+    string UserDataDir,
+    EngineAttemptContext Attempt,
+    LaunchExtra? Extra = null
+);
+
+/// <summary>The arguments and variables one attempt's launches add to the target's own. Upstream's <c>LaunchExtra</c>.</summary>
+/// <param name="Args">Arguments after the target's.</param>
+/// <param name="Env">Variables over the engine's <c>env</c>.</param>
+/// <param name="Cwd">The directory the process starts in, over the engine's <c>cwd</c>.</param>
+public sealed record LaunchExtra(
+    IReadOnlyList<string> Args,
+    IReadOnlyDictionary<string, string> Env,
+    string? Cwd = null
+);
+
+/// <summary>A download the app started: the name the server or the link gave it, where it is saved, and Electron's state for it. Upstream's <c>AppDownload</c>.</summary>
+/// <param name="Filename">The name the server or the link gave it.</param>
+/// <param name="Path">Where it is saved.</param>
+/// <param name="State"><c>progressing</c>, <c>completed</c>, <c>cancelled</c> or <c>interrupted</c>.</param>
+public sealed record AppDownload(string Filename, string Path, string State);
+
+/// <summary>
+/// The running app: one launch of the Electron binary, the page targets it opens attached and registered as windows, its main process reached
+/// over the inspector when it has one, and a quit that ends it within a budget. Launches and quits run one at a time. Port of upstream's
+/// <c>app-process.ts</c>.
+/// </summary>
+internal sealed partial class AppProcess
+{
+    /// <summary>How long the app gets to close itself when its data is thrown away anyway: a <c>beforeunload</c> handler would otherwise hold every test end for the full budget. Upstream's <c>DISCARD_CLOSE_MS</c>.</summary>
+    public static readonly TimeSpan DiscardCloseTime = TimeSpan.FromSeconds(1);
+
+    /// <summary>How long it gets when <c>app.restart()</c> keeps its data: time to flush it. Upstream's <c>RESTART_CLOSE_MS</c>.</summary>
+    public static readonly TimeSpan RestartCloseTime = TimeSpan.FromSeconds(5);
+
+    /// <summary>How long the main process gets to answer a question whose answer is optional.</summary>
+    private static readonly TimeSpan AnswerTime = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>How long a killed app gets to exit, and let go of its files, before its data is deleted.</summary>
+    private static readonly TimeSpan ExitWaitTime = TimeSpan.FromSeconds(2);
+
+    /// <summary>How long a failed launch waits for each answer it asks the app for, to say why it failed.</summary>
+    private static readonly TimeSpan FailureAnswerTime = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>What a failed launch keeps of its time to say why and end the app: the main process and its ready state asked, then the app killed and its exit waited for as long again.</summary>
+    private static readonly TimeSpan FailureReportTime = FailureAnswerTime * 3;
+
+    /// <summary>How long setting the downloads directory may take of a launch's budget.</summary>
+    private static readonly TimeSpan DownloadsSetupTime = TimeSpan.FromSeconds(2);
+
+    /// <summary>How long reading a window's OS title may take.</summary>
+    private static readonly TimeSpan TitleTime = TimeSpan.FromSeconds(1);
+
+    /// <summary>How long connecting to the main process's inspector may take.</summary>
+    private static readonly TimeSpan InspectorConnectTime = TimeSpan.FromSeconds(5);
+
+    /// <summary>How long after its first window loaded an app may still open its inspector. Node prints the inspector's address before it runs the app's code, so an app with a window and no address will never print one.</summary>
+    private static readonly TimeSpan InspectorGraceTime = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>How many of the app's last stderr lines a failed launch quotes.</summary>
+    private const int QuotedStderrLines = 10;
+
+    /// <summary>The longest stderr line a launch failure quotes, in characters.</summary>
+    private const int QuotedLineChars = 500;
+
+    private const string NoInspector =
+        "the app's main process opened no inspector, so electron.evaluate and electron.waitForDownload cannot run in it and windows are known by their document titles only: a packaged app built with the EnableNodeCliInspectArguments fuse off ignores --inspect";
+
+    private static readonly JsonSerializerOptions s_json = new(JsonSerializerDefaults.Web);
+
+    private readonly ResolvedElectronOptions _options;
+    private readonly Windows _windows;
+    private readonly DialogRouter _dialogs;
+    private readonly object _gate = new();
+    private RunningApp? _app;
+    private string? _exit;
+
+    /// <summary>The exit of an app a failed launch killed, which the next quit waits for.</summary>
+    private Task<ProcessExit>? _exiting;
+
+    private string? _directory;
+    private Task _queue = Task.CompletedTask;
+
+    /// <summary>Creates the app process of one surface.</summary>
+    public AppProcess(ResolvedElectronOptions options, Windows windows, DialogRouter dialogs)
+    {
+        _options = options;
+        _windows = windows;
+        _dialogs = dialogs;
+    }
+
+    /// <summary>.NET-only: what a test quits the app with instead of the real quit. Upstream's tests assign <c>app.quit</c> a mock.</summary>
+    internal Func<TimeSpan, TimeSpan, Task>? QuitOverride { get; set; }
+
+    /// <summary>.NET-only: what a test launches the app with instead of the real launch. Upstream's tests assign <c>app.launch</c> a mock.</summary>
+    internal Func<LaunchSetup, OperationContext, Budget, Task>? LaunchOverride { get; set; }
+
+    /// <summary>Whether an app is running.</summary>
+    public bool Running => App is not null;
+
+    /// <summary>The directory the running app's own pages are in, once it launched; see <see cref="FileBound.AppDirectory"/>.</summary>
+    public string? AppDirectory
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _directory;
+            }
+        }
+    }
+
+    private RunningApp? App
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _app;
+            }
+        }
+        set
+        {
+            lock (_gate)
+            {
+                _app = value;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The app's environment: the few variables of the run's that a process needs to start and draw, and the locale's <c>LC_*</c>, with each of
+    /// <paramref name="layers"/> over them in turn: the engine's <c>env</c> option, then a test's own. The rest of the run's environment stays
+    /// with the runner: it holds provider keys and tokens, and an app can log or upload what it is given. Never <c>ELECTRON_RUN_AS_NODE</c>,
+    /// which would start the binary as plain Node.js, nor <c>NODE_OPTIONS</c>. Upstream's <c>launchEnv</c>.
+    /// </summary>
+    public static Dictionary<string, string> LaunchEnv(
+        IReadOnlyDictionary<string, string?> runEnv,
+        IEnumerable<IReadOnlyDictionary<string, string>> layers,
+        string? platform = null
+    )
+    {
+        ArgumentNullException.ThrowIfNull(runEnv);
+        ArgumentNullException.ThrowIfNull(layers);
+        platform ??= NodePlatform.Current;
+        var env = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        // Windows reads a variable's name in any case: a later layer's `path` replaces an earlier `PATH`, never sits beside it.
+        void Set(string key, string value)
+        {
+            if (platform == "win32")
+            {
+                foreach (
+                    var known in env
+                        .Keys.Where(name => name != key && string.Equals(name, key, StringComparison.OrdinalIgnoreCase))
+                        .ToList()
+                )
+                {
+                    env.Remove(known);
+                }
+            }
+
+            env[key] = value;
+        }
+
+        foreach (var (key, value) in runEnv)
+        {
+            var name = key.ToUpperInvariant();
+            if (
+                value is not null
+                && ValidEnvName(key)
+                && (InheritedEnv.Contains(name) || name.StartsWith("LC_", StringComparison.Ordinal))
+            )
+            {
+                Set(key, value);
+            }
+        }
+
+        foreach (var layer in layers)
+        {
+            foreach (var (key, value) in layer)
+            {
+                if (ValidEnvName(key) && !ElectronOptionsResolver.RefusedEnv.Contains(key.ToUpperInvariant()))
+                {
+                    Set(key, value);
+                }
+            }
+        }
+
+        return env;
+    }
+
+    /// <summary>Why nothing can be read or run: the app quit on its own during the test, or was never opened.</summary>
+    public Exception NotRunning()
+    {
+        string? exit;
+        lock (_gate)
+        {
+            exit = _exit;
+        }
+
+        return ElectronErrors.InvalidState(
+            exit is null
+                ? "the app is not running: open it with app.open()"
+                : $"the app quit on its own{(exit == "" ? "" : $" {exit}")}: open it again with app.open() or app.restart()"
+        );
+    }
+
+    /// <summary>
+    /// Runs a launch or a quit after the ones before it: <c>app.open()</c> and <c>app.restart()</c> that overlap would each start a main
+    /// process, and only one is tracked. Upstream's <c>serialized</c>.
+    /// </summary>
+    public Task<T> SerializedAsync<T>(Func<Task<T>> work)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        lock (_gate)
+        {
+            var run = AfterAsync(_queue, work);
+            _queue = Swallow(run);
+            return run;
+        }
+    }
+
+    /// <summary>Quits the running app, if any: a graceful quit within <paramref name="grace"/> and the budget, then its process tree killed. Upstream's <c>quit</c>.</summary>
+    /// <param name="budget">What the quit may spend.</param>
+    /// <param name="grace">How long the app gets to quit on its own.</param>
+    /// <param name="exitWait">How long a killed app gets to exit. Default: two seconds.</param>
+    public async Task QuitAsync(TimeSpan budget, TimeSpan grace, TimeSpan? exitWait = null)
+    {
+        if (QuitOverride is { } quit)
+        {
+            await quit(budget, grace).ConfigureAwait(false);
+            return;
+        }
+
+        var wait = exitWait ?? ExitWaitTime;
+        // A failed launch waited only briefly for the app it killed: its files in the user-data directory, removed after
+        // this quit, are let go of first.
+        Task<ProcessExit>? exiting;
+        RunningApp? app;
+        lock (_gate)
+        {
+            exiting = _exiting;
+            _exiting = null;
+            app = _app;
+            _app = null;
+            _exit = null;
+            _directory = null;
+        }
+
+        if (exiting is not null)
+        {
+            await Budgets.AnswerWithinAsync(exiting, ExitWaitTime).ConfigureAwait(false);
+        }
+
+        _windows.Clear();
+        if (app is null)
+        {
+            return;
+        }
+
+        await StopAsync(app, budget < grace ? budget : grace, wait).ConfigureAwait(false);
+        if (app.Process.Ended is null && wait < ExitWaitTime)
+        {
+            lock (_gate)
+            {
+                _exiting = app.Process.Exited;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Launches the app on the attempt's user-data directory and waits for its first window to load, all within one budget:
+    /// <paramref name="budget"/> when the operation did other work before the launch, such as quitting the app. Upstream's <c>launch</c>.
+    /// </summary>
+    public async Task LaunchAsync(LaunchSetup setup, OperationContext operation, Budget? budget = null)
+    {
+        ArgumentNullException.ThrowIfNull(setup);
+        ArgumentNullException.ThrowIfNull(operation);
+        budget ??= new Budget(operation, "app.open");
+        if (LaunchOverride is { } launch)
+        {
+            await launch(setup, operation, budget).ConfigureAwait(false);
+            return;
+        }
+
+        // One budget for the whole launch, ending a little before the operation does so the launch reports why it failed
+        // rather than the operation timing out; each phase gets what the ones before it left.
+        // An operation cancelled, or out of time after the quit before it, starts no app.
+        budget.Check();
+        // A failed launch then asks the app why and quits it: that is left out of the launch's own time, up to half of it.
+        // With under 1.5 s left, half is less than the report can take, so a very short launch can still end in TEST_TIMEOUT.
+        var available = budget.Waits.Remaining(budget.Clock.GetUtcNow());
+        var reserved = FailureReportTime < available / 2 ? FailureReportTime : available / 2;
+        var timeout = Max(TimeSpan.FromMilliseconds(1), available - reserved);
+        var deadline = new Deadline(timeout, budget.Clock);
+        RunningApp app;
+        var opened = false;
+        try
+        {
+            app = Start(setup);
+        }
+        catch (Exception cause)
+        {
+            // The operating system refused the binary outright, before any process existed.
+            throw new EngineException(
+                EngineErrorCodes.EngineFailure,
+                $"could not launch {setup.Executable}: {cause.Message}",
+                retryable: false,
+                cause
+            );
+        }
+
+        App = app;
+        Watch(app, setup.Attempt);
+        var quitEarly = QuitEarlyAsync(app.Process);
+        Ignore(quitEarly);
+        try
+        {
+            // Any window counts, not the first one opened: a splash screen may close, or never finish loading, before the app's real window is there.
+            List<PageTarget> Open() => [.. _windows.Open().Select(window => window.Page)];
+            Task<PageTarget> WindowAsync() =>
+                Timing.RaceAbortAsync(
+                    async () =>
+                        await await Task.WhenAny(
+                                LoadedAsync(Open, deadline, budget.Clock, operation.Signal),
+                                AsPage(quitEarly)
+                            )
+                            .ConfigureAwait(false),
+                    operation.Signal,
+                    "waiting for the first window to load"
+                );
+            var first = await WindowAsync().ConfigureAwait(false);
+            opened = true;
+            // Still inside the launch: an app that quits here, or a caller that stopped waiting, fails it. A window that loaded
+            // as the wait for one ran out still gets the operation's time to connect its main process and place its downloads:
+            // with none left, an app with an inspector would be taken for one with none, and save downloads where it likes.
+            TimeSpan Left() => Max(TimeSpan.FromMilliseconds(1), budget.Waits.Remaining(budget.Clock.GetUtcNow()));
+            var reported = await Timing
+                .RaceAbortAsync(
+                    async () =>
+                        await await Task.WhenAny(SetUpAsync(app, setup, Left), AsString(quitEarly))
+                            .ConfigureAwait(false),
+                    operation.Signal,
+                    "setting up the app"
+                )
+                .ConfigureAwait(false);
+            // A splash screen can close while the app is set up: the launch ends on a window that is there.
+            while (first.IsClosed())
+            {
+                first = await WindowAsync().ConfigureAwait(false);
+            }
+
+            var appPath = setup.App.AppPath;
+            // The window the launch ends on, which need not be the first registered: that one may be a splash or a blank page.
+            var directory = FileBound.AppDirectory(
+                new AppFiles(
+                    reported,
+                    appPath is null ? null : Path.GetFullPath(appPath, setup.ProjectRoot),
+                    first.Url(),
+                    setup.ProjectRoot
+                )
+            );
+            lock (_gate)
+            {
+                _directory = directory;
+            }
+
+            // The window that loaded is the one read, not one still on its way.
+            _windows.Show(Open().IndexOf(first));
+        }
+        catch (Exception cause)
+        {
+            // Read before the engine's own quit, which ends the process too.
+            var exited = app.Process.Ended;
+            bool? ready = null;
+            var stuck = 0;
+            try
+            {
+                var main = exited is null
+                    ? await Budgets.AnswerWithinAsync(app.Main, FailureAnswerTime).ConfigureAwait(false)
+                    : null;
+                // Electron can stall before its ready event on a loaded machine; say so rather than blame the app's window.
+                ready = await ReadyAsync(main).ConfigureAwait(false);
+                stuck = app.Pages.Values.Count(page => !_windows.Has(page));
+            }
+            finally
+            {
+                // Killed, with no graceful quit and only a moment's wait for its exit: an app that failed to launch has nothing to
+                // save, and the time is the report's. The next quit waits for the rest.
+                await QuitAsync(TimeSpan.Zero, TimeSpan.Zero, FailureAnswerTime).ConfigureAwait(false);
+            }
+
+            if (cause is EngineException)
+            {
+                throw;
+            }
+
+            throw LaunchError(setup, app.Process, new Seen(exited, ready, stuck, timeout, opened), cause);
+        }
+    }
+
+    /// <summary>Runs a function in the app's main process; a failure is the function's own unless the app quit under it. Upstream's <c>evaluate</c>.</summary>
+    /// <param name="function">The source of a function expression taking the main process's <c>electron</c> module and <paramref name="arg"/>.</param>
+    /// <param name="arg">The argument, as JSON.</param>
+    public async Task<object?> EvaluateAsync(string function, object? arg)
+    {
+        var app = App ?? throw NotRunning();
+        var main = await MainOfAsync(app).ConfigureAwait(false);
+        try
+        {
+            return await main.EvaluateAsync(function, arg).ConfigureAwait(false);
+        }
+        catch (Exception cause)
+        {
+            // An app that exits under the function fails it before its exit is seen: wait for that a moment. Only then:
+            // the function's own error is reported at once.
+            var exiting =
+                ReferenceEquals(App, app)
+                && (
+                    ElectronErrors.ClosedWindow(cause)
+                    || cause.Message.Contains("Execution context was destroyed", StringComparison.Ordinal)
+                );
+            if (exiting)
+            {
+                await Budgets.AnswerWithinAsync(app.Process.Exited, AnswerTime).ConfigureAwait(false);
+            }
+
+            if (!ReferenceEquals(App, app))
+            {
+                throw new EngineException(
+                    EngineErrorCodes.InvalidState,
+                    "the app quit while electron.evaluate ran",
+                    retryable: false,
+                    cause
+                );
+            }
+
+            if (cause is not EvaluateException)
+            {
+                throw;
+            }
+
+            // Its message is the test's, never read for a pattern.
+            throw new TestException("EVALUATE_FAILED", $"electron.evaluate: {cause.Message}", cause);
+        }
+    }
+
+    /// <summary>.NET-only: what a test lists downloads through instead of the main process. Upstream's tests assign <c>app.downloads</c>.</summary>
+    internal Func<Task<IReadOnlyList<AppDownload>>>? DownloadsHook { get; set; }
+
+    /// <summary>Every download the app started since it launched, in order, each as it stands now. Upstream's <c>downloads</c>.</summary>
+    public async Task<IReadOnlyList<AppDownload>> DownloadsAsync()
+    {
+        if (DownloadsHook is { } hook)
+        {
+            return await hook().ConfigureAwait(false);
+        }
+
+        var app = App ?? throw NotRunning();
+        var main = await MainOfAsync(app).ConfigureAwait(false);
+        var result = await main.EvaluateAsync("() => globalThis.e2eDownloads ?? []", null).ConfigureAwait(false);
+        return result is JsonElement list ? list.Deserialize<List<AppDownload>>(s_json) ?? [] : [];
+    }
+
+    /// <summary>The OS window title of a page's <c>BrowserWindow</c>, read in the main process; null for a view, or when the app does not answer. Upstream's <c>windowTitle</c>.</summary>
+    public async Task<string?> WindowTitleAsync(PageTarget page)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        var app = App;
+        var main = app is null ? null : await Budgets.AnswerWithinAsync(app.Main, TitleTime).ConfigureAwait(false);
+        if (main is null)
+        {
+            return null;
+        }
+
+        var title = await Budgets
+            .AnswerWithinAsync(main.EvaluateAsync(OsWindowTitle, page.TargetId), TitleTime)
+            .ConfigureAwait(false);
+        return title is JsonElement { ValueKind: JsonValueKind.String } text ? text.GetString() : null;
+    }
+
+    /// <summary>
+    /// The OS window title of a page's <c>BrowserWindow</c>, as <see cref="WindowTitleAsync"/> reads it, but waited for as long as the caller
+    /// waits: "" only when the app answered with none (a view, or an app with no main-process inspector), never because it answered late.
+    /// Upstream's <c>answeredWindowTitle</c>.
+    /// </summary>
+    public async Task<string> AnsweredWindowTitleAsync(PageTarget page)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        var app = App ?? throw NotRunning();
+        var main = await app.Main.ConfigureAwait(false);
+        if (main is null)
+        {
+            return "";
+        }
+
+        var title = await main.EvaluateAsync(OsWindowTitle, page.TargetId).ConfigureAwait(false);
+        return title is JsonElement { ValueKind: JsonValueKind.String } text ? text.GetString() ?? "" : "";
+    }
+
+    /// <summary>Closes one window, past any <c>beforeunload</c> guard, and resolves once it is gone. Upstream's <c>closeWindow</c>.</summary>
+    public async Task CloseWindowAsync(PageTarget page)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        var app = App ?? throw NotRunning();
+        var gone = page.IsClosed() ? Task.CompletedTask : page.NextAsync(PageEvent.Close);
+        var main = await Budgets.AnswerWithinAsync(app.Main, AnswerTime).ConfigureAwait(false);
+        // The main process closes a view as well as a window; the protocol's own close is for an app with no inspector.
+        var closed = false;
+        if (main is not null)
+        {
+            try
+            {
+                closed =
+                    await main.EvaluateAsync(CloseContents, page.TargetId).ConfigureAwait(false)
+                        is JsonElement { ValueKind: JsonValueKind.True };
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                closed = false;
+            }
+        }
+
+        if (!closed)
+        {
+            await app
+                .Process.Browser.Root.SendAsync("Target.closeTarget", new { targetId = page.TargetId })
+                .ConfigureAwait(false);
+        }
+
+        await gone.ConfigureAwait(false);
+    }
+
+    private static Task<T> AfterAsync<T>(Task before, Func<Task<T>> work) =>
+        before
+            .ContinueWith(_ => work(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default)
+            .Unwrap();
+
+    private static Task Swallow(Task run) =>
+        run.ContinueWith(static _ => { }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+
+    private static TimeSpan Max(TimeSpan first, TimeSpan second) => first >= second ? first : second;
+
+    private static async Task QuitEarlyAsync(ElectronProcess process)
+    {
+        await process.Exited.ConfigureAwait(false);
+        throw new InvalidOperationException("the app quit");
+    }
+
+    private static async Task<PageTarget> AsPage(Task quitEarly)
+    {
+        await quitEarly.ConfigureAwait(false);
+        throw new InvalidOperationException("the app quit");
+    }
+
+    private static async Task<string?> AsString(Task quitEarly)
+    {
+        await quitEarly.ConfigureAwait(false);
+        return null;
+    }
+
+    /// <summary>The first of the app's open windows, in the order they were registered (see <see cref="Windows.Open"/>), to have a parsed document: a window is read from then on.</summary>
+    private static async Task<PageTarget> LoadedAsync(
+        Func<List<PageTarget>> pages,
+        Deadline deadline,
+        TimeProvider clock,
+        CancellationToken signal
+    )
+    {
+        PageTarget? first = null;
+        await Time.PollConditionAsync(
+                new PollConditionOptions
+                {
+                    Deadline = deadline,
+                    Clock = clock,
+                    Token = signal,
+                    Negated = false,
+                    Evaluate = async () =>
+                    {
+                        var open = pages();
+                        var within = Min(AnswerTime, deadline.Remaining(clock.GetUtcNow()));
+                        var ready = await Task.WhenAll(open.Select(page => ParsedAsync(page, within)))
+                            .ConfigureAwait(false);
+                        first = open.Where((page, index) => ready[index] && !page.IsClosed()).FirstOrDefault();
+                        return first is not null;
+                    },
+                    OnTimeout = _ => new InvalidOperationException("no window loaded"),
+                }
+            )
+            .ConfigureAwait(false);
+        return first ?? throw new InvalidOperationException("no window loaded");
+    }
+
+    private static TimeSpan Min(TimeSpan first, TimeSpan second) => first <= second ? first : second;
+
+    /// <summary>
+    /// Whether the page's document has been parsed. A window starts on an empty document while its first page is on the way, and that
+    /// document is done at once: the target's own address, which names the page being loaded, says the window is not there yet.
+    /// </summary>
+    private static async Task<bool> ParsedAsync(PageTarget page, TimeSpan within)
+    {
+        // A renderer that crashed or is busy never answers, and a window that closed fails the read: neither is loaded.
+        var read = await Budgets
+            .AnswerWithinAsync(
+                page.Session.SendAsync(
+                    "Runtime.evaluate",
+                    new { expression = "[document.readyState, location.href]", returnByValue = true }
+                ),
+                within
+            )
+            .ConfigureAwait(false);
+        if (read.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        var value = read.GetProperty("result").GetProperty("value");
+        var state = value[0].GetString();
+        var address = value[1].GetString();
+        if (address == "about:blank" && page.Url() != address && page.Url() != "")
+        {
+            return false;
+        }
+
+        return state is "interactive" or "complete";
+    }
+
+    /// <summary>Ends an app: a graceful quit within <paramref name="grace"/>, then its process tree killed and waited for. Upstream's <c>stop</c>.</summary>
+    private static async Task StopAsync(RunningApp app, TimeSpan grace, TimeSpan exitWait)
+    {
+        var process = app.Process;
+        if (process.Ended is not null)
+        {
+            return;
+        }
+
+        if (grace > TimeSpan.Zero && await QuitGracefullyAsync(app, grace).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        process.KillNow();
+        // Its files in the user-data directory are deleted next: wait, briefly, until it has let go of them.
+        await Budgets.AnswerWithinAsync(process.Exited, exitWait).ConfigureAwait(false);
+    }
+
+    /// <summary>Asks the app to quit, and whether it exited within <paramref name="grace"/>. Upstream's <c>quitGracefully</c>.</summary>
+    private static async Task<bool> QuitGracefullyAsync(RunningApp app, TimeSpan grace)
+    {
+        var process = app.Process;
+        var main = await Budgets.AnswerWithinAsync(app.Main, AnswerTime).ConfigureAwait(false);
+        if (main is null)
+        {
+            Ignore(process.Browser.Root.SendAsync("Browser.close"));
+        }
+        else
+        {
+            // A beforeunload guard would keep its window open, and the app's quit handlers from running: Electron ignores one
+            // whose will-prevent-unload event is prevented.
+            await Budgets
+                .AnswerWithinAsync(main.EvaluateAsync(PreventUnloadGuards, null), Min(grace, AnswerTime))
+                .ConfigureAwait(false);
+            Ignore(main.EvaluateAsync("({ app: electronApp }) => electronApp.quit()", null));
+        }
+
+        return await Budgets.AnswerWithinAsync(process.Exited, grace).ConfigureAwait(false) is not null;
+    }
+
+    private static void Ignore(Task task) =>
+        _ = task.ContinueWith(
+            static failed => _ = failed.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted,
+            TaskScheduler.Default
+        );
+
+    /// <summary>A stderr line as a failed launch quotes it: whole up to <see cref="QuotedLineChars"/> characters, and only its length past that. Any cut could keep the start of a secret, which the run's redaction, matching whole values only, would let through.</summary>
+    private static string QuotedLine(string line) =>
+        line.Length <= QuotedLineChars ? line : $"(a line of {line.Length} characters)";
+
+    /// <summary>Why a launch failed, from what the app did: not <c>OPERATION_TIMEOUT</c>, whose message the harness replaces. Upstream's <c>launchError</c>.</summary>
+    private static EngineException LaunchError(LaunchSetup setup, ElectronProcess process, Seen seen, Exception cause)
+    {
+        var appPath = setup.App.AppPath;
+        var output = StderrQuote(process);
+        if (process.SpawnError is not null)
+        {
+            return new EngineException(
+                EngineErrorCodes.EngineFailure,
+                $"could not launch {setup.Executable}{(appPath is null ? "" : $" with {appPath}")}: {process.SpawnError.Message}",
+                retryable: false,
+                process.SpawnError
+            );
+        }
+
+        if (seen.Exited is { } exited)
+        {
+            var how = DescribeExit(exited);
+            return new EngineException(
+                EngineErrorCodes.InvalidState,
+                $"the app quit {(seen.Opened ? "right after it opened its first window" : "before it opened a window")}{(how == "" ? "" : $" ({how})")}{NoDisplayHint(output)}{output}",
+                retryable: false,
+                cause
+            );
+        }
+
+        var timeout = (long)seen.Timeout.TotalMilliseconds;
+        var message =
+            seen.Ready == false
+                ? $"Electron did not become ready within {timeout}ms (its ready event never fired), so the app opened no window"
+            : seen.Stuck > 0
+                ? $"the app opened no window that loaded a page within {timeout}ms: {seen.Stuck} window{(seen.Stuck == 1 ? " has" : "s have")} loaded nothing yet"
+            : $"the app opened no window within {timeout}ms";
+        return new EngineException(
+            EngineErrorCodes.InvalidState,
+            $"{message}{KeychainHint()}{output}",
+            retryable: false,
+            cause
+        );
+    }
+
+    /// <summary>What the app wrote to stderr, for a failure's message; empty when it wrote nothing.</summary>
+    private static string StderrQuote(ElectronProcess process)
+    {
+        // A longer line is left out: a minified stack or a data: URL in one would fill the report.
+        var lines = process.StderrTail(QuotedStderrLines).Select(QuotedLine).ToList();
+        return lines.Count == 0 ? "" : $". The app wrote to stderr:\n{string.Join('\n', lines)}";
+    }
+
+    /// <summary>Electron has no headless mode: on a machine with no display it exits at once, and its own message is easy to miss.</summary>
+    private static string NoDisplayHint(string output) =>
+        NoDisplay().IsMatch(output)
+            ? ": there is no display, and Electron has no headless mode; run under a virtual display such as xvfb-run"
+            : "";
+
+    /// <summary>An unsigned macOS build that reads the keychain waits on a prompt no test can answer.</summary>
+    private static string KeychainHint() =>
+        OperatingSystem.IsMacOS()
+            ? " (an app that waits on a keychain prompt opens none: add '--use-mock-keychain' to app.launchArguments)"
+            : "";
+
+    private static string DescribeExit(ProcessExit exit) =>
+        exit.Signal is not null ? $"on {exit.Signal}"
+        : exit.Code is { } code ? $"with exit code {code}"
+        : "";
+
+    /// <summary>Upstream's <c>levelOf</c>.</summary>
+    private static AppLogLevel LogLevel(string type) =>
+        type switch
+        {
+            "error" => AppLogLevel.Error,
+            "warning" => AppLogLevel.Warning,
+            _ => AppLogLevel.Info,
+        };
+
+    /// <summary>Whether a string is a variable name <c>spawn</c> will not split into another variable.</summary>
+    private static bool ValidEnvName(string key) => key != "" && !key.Contains('=', StringComparison.Ordinal);
+
+    /// <summary>The Electron and Chromium versions of the running app, for the report's environment.</summary>
+    private static async Task<Dictionary<string, string>> ReadVersionsAsync(RunningApp app, MainProcess? main)
+    {
+        if (main is not null)
+        {
+            var answer = await main.EvaluateAsync(
+                    "() => ({ electron: process.versions.electron ?? '', chromium: process.versions.chrome ?? '' })",
+                    null
+                )
+                .ConfigureAwait(false);
+            if (answer is JsonElement versions)
+            {
+                return new Dictionary<string, string>
+                {
+                    ["electron"] = versions.GetProperty("electron").GetString() ?? "",
+                    ["chromium"] = versions.GetProperty("chromium").GetString() ?? "",
+                };
+            }
+        }
+
+        // Without the main process, the browser's own answer: the app can change its user agent, so this is the fallback.
+        var response = await app.Process.Browser.Root.SendAsync("Browser.getVersion").ConfigureAwait(false);
+        var product = response.GetProperty("product").GetString() ?? "";
+        var userAgent = response.GetProperty("userAgent").GetString() ?? "";
+        var electron = ElectronVersion().Match(userAgent);
+        return new Dictionary<string, string>
+        {
+            ["electron"] = electron.Success ? electron.Groups[1].Value : "",
+            ["chromium"] = ProductPrefix().Replace(product, ""),
+        };
+    }
+
+    /// <summary>
+    /// Sends downloads to the attempt's own directory, never the user's: Electron saves one without asking in a hidden window. A download
+    /// the app placed itself, in its own <c>will-download</c> handler, stays where the app put it. A name already taken in the directory, by
+    /// this launch or one before it in the attempt, gets a number (<c>note (1).txt</c>), as a browser numbers one, so no download replaces another.
+    /// </summary>
+    private static async Task PlaceDownloadsAsync(MainProcess main, string directory, TimeSpan within)
+    {
+        var saved = Directory.Exists(directory)
+            ? Directory.EnumerateFileSystemEntries(directory).Select(Path.GetFileName).ToList()
+            : [];
+        await Budgets
+            .AnswerWithinAsync(
+                main.EvaluateAsync(
+                    PlaceDownloads,
+                    new Dictionary<string, object?> { ["downloads"] = directory, ["saved"] = saved }
+                ),
+                within
+            )
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Keeps the app's windows drawing while the app hides them, as the engine's launch switches keep covered ones. <c>hide()</c> stops a
+    /// window's compositor on Windows and Linux: a screenshot of it then never returns and a recording gets no frame, whatever the DevTools
+    /// protocol asks for. Electron keeps the compositor of a window whose contents have background throttling off, so it is turned off for
+    /// every window, the ones opened later too. Only the main process can: an app with no inspector keeps the limit.
+    /// </summary>
+    private static async Task KeepWindowsDrawingAsync(MainProcess main, TimeSpan within) =>
+        await Budgets.AnswerWithinAsync(main.EvaluateAsync(KeepDrawing, null), within).ConfigureAwait(false);
+
+    /// <summary>
+    /// Counts the navigations of the page's frames that run in renderers of their own (a frame of another site), which the page's session
+    /// never reports: each such frame is attached on a session of its own as it appears, and so are the frames of other sites inside it.
+    /// Upstream's <c>followOtherRenderers</c>.
+    /// </summary>
+    private static void FollowOtherRenderers(PageTarget page, CdpSession parent, Connection browser)
+    {
+        parent.On("Target.attachedToTarget", @event =>
+        {
+            if (@event.GetProperty("targetInfo").GetProperty("type").GetString() != "iframe")
+            {
+                return;
+            }
+
+            var frame = browser.Session(@event.GetProperty("sessionId").GetString()!);
+            frame.On("Page.frameNavigated", _ => page.NavigatedInChildFrame());
+            frame.On("Page.navigatedWithinDocument", _ => page.NavigatedInChildFrame());
+            FollowOtherRenderers(page, frame, browser);
+            Ignore(frame.SendAsync("Page.enable"));
+        });
+        Ignore(
+            parent.SendAsync(
+                "Target.setAutoAttach",
+                new
+                {
+                    autoAttach = true,
+                    waitForDebuggerOnStart = false,
+                    flatten = true,
+                    filter = new[] { new { type = "iframe" } },
+                }
+            )
+        );
+    }
+
+    [GeneratedRegex(@"Missing X server|Unable to open X display|cannot open display", RegexOptions.IgnoreCase, 1000)]
+    private static partial Regex NoDisplay();
+
+    [GeneratedRegex(@"Electron/(\S+)", RegexOptions.None, 1000)]
+    private static partial Regex ElectronVersion();
+
+    [GeneratedRegex(@"^[^/]*/", RegexOptions.None, 1000)]
+    private static partial Regex ProductPrefix();
+
+    /// <summary>The running app's main process, or why a function cannot run there.</summary>
+    private static async Task<MainProcess> MainOfAsync(RunningApp app) =>
+        await app.Main.ConfigureAwait(false) ?? throw ElectronErrors.Unsupported(NoInspector);
+
+    private static async Task<bool?> ReadyAsync(MainProcess? main)
+    {
+        if (main is null)
+        {
+            return null;
+        }
+
+        var answer = await Budgets
+            .AnswerWithinAsync(
+                main.EvaluateAsync("({ app: electronApp }) => electronApp.isReady()", null),
+                FailureAnswerTime
+            )
+            .ConfigureAwait(false);
+        return answer is JsonElement { ValueKind: JsonValueKind.True or JsonValueKind.False } ready
+            ? ready.ValueKind == JsonValueKind.True
+            : null;
+    }
+
+    /// <summary>
+    /// What a launch does once the app has a window that loaded: its main process connected, its downloads placed, its versions reported.
+    /// Resolves to the app path the main process reports, or null when it cannot be asked.
+    /// </summary>
+    private async Task<string?> SetUpAsync(RunningApp app, LaunchSetup setup, Func<TimeSpan> left)
+    {
+        // Only now is an app with no inspector known to have none: the address is printed before the app's own code runs.
+        // One that printed it is being connected to, and that has a bound of its own.
+        _ = Task.Delay(InspectorGraceTime)
+            .ContinueWith(
+                _ =>
+                {
+                    if (!app.Process.InspectorSeen)
+                    {
+                        app.WithoutMain();
+                    }
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.None,
+                TaskScheduler.Default
+            );
+        var main = await Budgets
+            .AnswerWithinAsync(app.Main, Min(left(), InspectorGraceTime + InspectorConnectTime))
+            .ConfigureAwait(false);
+        var downloads = Path.Combine(setup.UserDataDir, "Downloads");
+        if (main is null)
+        {
+            if (app.Process.Ended is null)
+            {
+                setup.Attempt.AppLog?.Invoke(
+                    new AppLogEntry(AppLogSource.Console, AppLogLevel.Warning, $"[engine] {NoInspector}")
+                );
+            }
+
+            // The browser's own setting, for an app whose main process cannot be asked: it places what the default session downloads.
+            await Budgets
+                .AnswerWithinAsync(
+                    app.Process.Browser.Root.SendAsync(
+                        "Browser.setDownloadBehavior",
+                        new { behavior = "allow", downloadPath = downloads }
+                    ),
+                    Min(left(), DownloadsSetupTime)
+                )
+                .ConfigureAwait(false);
+        }
+        else
+        {
+            await PlaceDownloadsAsync(main, downloads, Min(left(), DownloadsSetupTime)).ConfigureAwait(false);
+            await KeepWindowsDrawingAsync(main, Min(left(), AnswerTime)).ConfigureAwait(false);
+        }
+
+        var versions = await Budgets.AnswerWithinAsync(ReadVersionsAsync(app, main), left()).ConfigureAwait(false);
+        if (versions is not null)
+        {
+            setup.Attempt.Environment?.Invoke(versions);
+        }
+
+        if (main is null)
+        {
+            return null;
+        }
+
+        var path = await Budgets
+            .AnswerWithinAsync(
+                main.EvaluateAsync("({ app: electronApp }) => electronApp.getAppPath()", null),
+                Min(left(), AnswerTime)
+            )
+            .ConfigureAwait(false);
+        return path is JsonElement { ValueKind: JsonValueKind.String } text ? text.GetString() : null;
+    }
+
+    /// <summary>Starts the binary. Nothing is awaited: a binary that cannot start shows as a process that ended.</summary>
+    private RunningApp Start(LaunchSetup setup)
+    {
+        var appPath = setup.App.AppPath;
+        List<string> args =
+        [
+            $"--user-data-dir={setup.UserDataDir}",
+            .. appPath is null ? [] : new[] { Path.GetFullPath(appPath, setup.ProjectRoot) },
+            .. setup.App.LaunchArguments ?? [],
+            .. setup.Extra?.Args ?? [],
+        ];
+        var process = new ElectronProcess(
+            new LaunchCommand(
+                setup.Executable,
+                args,
+                Path.GetFullPath(setup.Extra?.Cwd ?? _options.Cwd ?? ".", setup.ProjectRoot),
+                LaunchEnv(setup.Env, [_options.Env, setup.Extra?.Env ?? new Dictionary<string, string>()])
+            )
+        );
+        var none = new TaskCompletionSource<MainProcess?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void WithoutMain() => none.TrySetResult(null);
+        _ = process.Exited.ContinueWith(
+            _ => WithoutMain(),
+            CancellationToken.None,
+            TaskContinuationOptions.None,
+            TaskScheduler.Default
+        );
+        void Log(string type, string text)
+        {
+            var app = App;
+            if (app is null || ReferenceEquals(app.Process, process))
+            {
+                setup.Attempt.AppLog?.Invoke(new AppLogEntry(AppLogSource.Console, LogLevel(type), $"[main] {text}"));
+            }
+        }
+
+        var connected = ConnectMainAsync(process, Log);
+        var main = Task.WhenAny(connected, none.Task)
+            .ContinueWith(
+                static first => first.Result,
+                CancellationToken.None,
+                TaskContinuationOptions.None,
+                TaskScheduler.Default
+            )
+            .Unwrap();
+        // Node keeps a finished process alive for its inspector's client: let go, or the app never exits.
+        process.OnWaitingForInspector(() => _ = CloseAfter(connected));
+        _ = process.Exited.ContinueWith(
+            _ => CloseAfter(connected),
+            CancellationToken.None,
+            TaskContinuationOptions.None,
+            TaskScheduler.Default
+        );
+        return new RunningApp(process, main, WithoutMain);
+    }
+
+    private static async Task<MainProcess?> ConnectMainAsync(ElectronProcess process, MainConsole log)
+    {
+        try
+        {
+            var address = await process.Inspector.ConfigureAwait(false);
+            return await MainProcess.ConnectAsync(new Uri(address), InspectorConnectTime, log).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // Upstream's connect is `.catch(() => undefined)`: any failure is an app with no main process.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return null;
+        }
+    }
+
+    private static async Task CloseAfter(Task<MainProcess?> connected) =>
+        (await connected.ConfigureAwait(false))?.Close();
+
+    /// <summary>
+    /// Follows one launched app: its page targets attached and registered as windows once they answer, its logs sent to the attempt that
+    /// launched it, and its own quit noticed. Its logs stop once another launch replaced it, so an app slow to die never writes into a later
+    /// attempt; what it logs while it quits still arrives.
+    /// </summary>
+    private void Watch(RunningApp app, EngineAttemptContext attempt)
+    {
+        var root = app.Process.Browser.Root;
+        bool Current() => ReferenceEquals(App, app);
+        bool Replaced()
+        {
+            var running = App;
+            return running is not null && !ReferenceEquals(running, app);
+        }
+
+        var report = new AppReport(
+            entry =>
+            {
+                if (!Replaced())
+                {
+                    attempt.AppLog?.Invoke(entry);
+                }
+            },
+            url =>
+            {
+                if (Current())
+                {
+                    attempt.Navigation?.Invoke(url);
+                }
+            },
+            Current
+        );
+        // The targets being attached right now; one that is destroyed meanwhile is taken out.
+        var attaching = new ConcurrentDictionary<string, byte>();
+
+        async Task AttachAsync(JsonElement info)
+        {
+            var targetId = info.GetProperty("targetId").GetString()!;
+            // A window or a view is a page target; workers, and the browser itself, are not windows.
+            if (
+                info.GetProperty("type").GetString() != "page"
+                || app.Pages.ContainsKey(targetId)
+                || !attaching.TryAdd(targetId, 0)
+            )
+            {
+                return;
+            }
+
+            string sessionId;
+            try
+            {
+                var attached = await root.SendAsync("Target.attachToTarget", new { targetId, flatten = true })
+                    .ConfigureAwait(false);
+                sessionId = attached.GetProperty("sessionId").GetString()!;
+            }
+            catch
+            {
+                attaching.TryRemove(targetId, out _);
+                throw;
+            }
+
+            // A target that went away while it was being attached was never a window.
+            if (!attaching.TryRemove(targetId, out _))
+            {
+                return;
+            }
+
+            PageTarget? opener = null;
+            if (info.TryGetProperty("openerId", out var openerId) && openerId.ValueKind == JsonValueKind.String)
+            {
+                app.Pages.TryGetValue(openerId.GetString()!, out opener);
+            }
+
+            var page = new PageTarget(
+                targetId,
+                app.Process.Browser.Session(sessionId),
+                info.GetProperty("url").GetString() ?? "",
+                opener,
+                app.Held
+            );
+            app.Pages[targetId] = page;
+            // A window that has loaded nothing has no renderer and never answers: it becomes a window once it does.
+            await FollowAsync(page, report, app.Process.Browser).ConfigureAwait(false);
+            if (Current() && !page.IsClosed())
+            {
+                _windows.Add(page);
+            }
+        }
+
+        root.On("Target.targetCreated", @event => Ignore(AttachAsync(@event.GetProperty("targetInfo").Clone())));
+        root.On("Target.targetInfoChanged", @event =>
+        {
+            var info = @event.GetProperty("targetInfo");
+            if (app.Pages.TryGetValue(info.GetProperty("targetId").GetString()!, out var page))
+            {
+                page.Navigated(info.GetProperty("url").GetString() ?? "");
+            }
+        });
+        root.On("Target.targetDestroyed", @event =>
+        {
+            var targetId = @event.GetProperty("targetId").GetString()!;
+            attaching.TryRemove(targetId, out _);
+            if (app.Pages.TryRemove(targetId, out var page))
+            {
+                page.Emit(PageEvent.Close);
+            }
+        });
+        Ignore(root.SendAsync("Target.setDiscoverTargets", new { discover = true }));
+        _ = app.Process.Exited.ContinueWith(
+            exited =>
+            {
+                foreach (var page in app.Pages.Values)
+                {
+                    page.Emit(PageEvent.Close);
+                }
+
+                app.Pages.Clear();
+                // The app quit on its own (its last window closed, or it called app.quit()): there is nothing left to close.
+                lock (_gate)
+                {
+                    if (!ReferenceEquals(_app, app))
+                    {
+                        return;
+                    }
+
+                    _app = null;
+                    _exit = DescribeExit(exited.Result);
+                }
+
+                _windows.Clear();
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnRanToCompletion,
+            TaskScheduler.Default
+        );
+    }
+
+    /// <summary>
+    /// Starts one page's protocol domains and sends its log to the attempt, answers its dialogs, and keeps its crashed and navigated states.
+    /// Resolves once the page answers, which a page with a renderer does.
+    /// </summary>
+    private async Task FollowAsync(PageTarget page, AppReport report, Connection browser)
+    {
+        var session = page.Session;
+        string? mainFrame = null;
+        void NavigatedTo(string url)
+        {
+            page.Navigated(url);
+            if (_windows.IsShownPage(page))
+            {
+                report.Navigated(url);
+            }
+        }
+
+        session.On("Runtime.consoleAPICalled", @event =>
+            report.Log(
+                new AppLogEntry(
+                    AppLogSource.Console,
+                    LogLevel(@event.GetProperty("type").GetString() ?? "log"),
+                    ConsoleTexts.ConsoleText(@event.GetProperty("args").EnumerateArray())
+                )
+            )
+        );
+        session.On("Log.entryAdded", @event =>
+        {
+            var entry = @event.GetProperty("entry");
+            report.Log(
+                new AppLogEntry(
+                    AppLogSource.Console,
+                    LogLevel(entry.GetProperty("level").GetString() ?? "info"),
+                    entry.GetProperty("text").GetString() ?? ""
+                )
+            );
+        });
+        session.On("Runtime.exceptionThrown", @event =>
+        {
+            var details = @event.GetProperty("exceptionDetails");
+            string? first = null;
+            if (
+                details.TryGetProperty("exception", out var exception)
+                && exception.TryGetProperty("description", out var description)
+                && description.ValueKind == JsonValueKind.String
+            )
+            {
+                first = description.GetString()!.Split('\n')[0];
+            }
+
+            report.Log(
+                new AppLogEntry(
+                    AppLogSource.Error,
+                    AppLogLevel.Error,
+                    first ?? details.GetProperty("text").GetString() ?? ""
+                )
+            );
+        });
+        // A beforeunload guard is accepted: dismissing it would keep the window open through the engine's own quit. Any
+        // other dialog goes to the handler `electron.onDialog` registered.
+        session.On("Page.javascriptDialogOpening", @event =>
+        {
+            var type = @event.GetProperty("type").GetString();
+            var message = @event.GetProperty("message").GetString() ?? "";
+
+            async Task AnswerAsync(bool accept) =>
+                await session.SendAsync("Page.handleJavaScriptDialog", new { accept }).ConfigureAwait(false);
+
+            if (type is not ("alert" or "confirm") || !report.Current())
+            {
+                Ignore(AnswerAsync(type == "beforeunload"));
+                return;
+            }
+
+            report.Log(new AppLogEntry(AppLogSource.Console, AppLogLevel.Info, $"{type} dialog opened: {message}"));
+            _dialogs.Dispatch(
+                new OpenDialog
+                {
+                    Type = type == "alert" ? DialogType.Alert : DialogType.Confirm,
+                    Message = message,
+                    Answer = AnswerAsync,
+                }
+            );
+        });
+        // A crashed renderer answers nothing, and reads say so until it reloads. The session lives on: the renderer the
+        // reload starts answers on it, in a new document.
+        session.On("Inspector.targetCrashed", _ =>
+        {
+            _windows.MarkCrashed(page);
+            page.Crashed();
+            report.Log(new AppLogEntry(AppLogSource.Error, AppLogLevel.Error, "a window's renderer crashed"));
+            page.Emit(PageEvent.Crash);
+        });
+        session.On("Page.loadEventFired", _ =>
+        {
+            _windows.MarkLoaded(page);
+            page.MarkLoaded();
+        });
+        session.On("Page.frameNavigated", @event =>
+        {
+            var frame = @event.GetProperty("frame");
+            if (frame.TryGetProperty("parentId", out _))
+            {
+                page.NavigatedInChildFrame();
+                return;
+            }
+
+            mainFrame = frame.GetProperty("id").GetString();
+            var fragment = frame.TryGetProperty("urlFragment", out var f) ? f.GetString() : null;
+            // The address first: a read that sees the new generation sees the new address too, so a tree is never checked against the
+            // address of the document before it.
+            NavigatedTo((frame.GetProperty("url").GetString() ?? "") + fragment);
+            page.DocumentChanged();
+        });
+        session.On("Page.navigatedWithinDocument", @event =>
+        {
+            if (@event.GetProperty("frameId").GetString() != mainFrame)
+            {
+                if (mainFrame is not null)
+                {
+                    page.NavigatedInChildFrame();
+                }
+
+                return;
+            }
+
+            page.NavigatedWithinDocument();
+            NavigatedTo(@event.GetProperty("url").GetString() ?? "");
+        });
+        FollowOtherRenderers(page, session, browser);
+        var enabled = session.SendAsync("Page.enable");
+        Ignore(
+            session
+                .SendAsync("Page.getFrameTree")
+                .ContinueWith(
+                    tree =>
+                    {
+                        mainFrame ??= tree
+                            .Result.GetProperty("frameTree")
+                            .GetProperty("frame")
+                            .GetProperty("id")
+                            .GetString();
+                    },
+                    CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnRanToCompletion,
+                    TaskScheduler.Default
+                )
+        );
+        Ignore(session.SendAsync("Runtime.enable"));
+        Ignore(session.SendAsync("Log.enable"));
+        // A hidden or background window still takes focus, as the window a user works in does.
+        Ignore(session.SendAsync("Emulation.setFocusEmulationEnabled", new { enabled = true }));
+        await enabled.ConfigureAwait(false);
+    }
+
+    /// <summary>One launched app. Upstream's <c>RunningApp</c>.</summary>
+    private sealed class RunningApp(ElectronProcess process, Task<MainProcess?> main, Action withoutMain)
+    {
+        public ElectronProcess Process { get; } = process;
+
+        /// <summary>The main process, or null for an app that opened no inspector; settles once that is known.</summary>
+        public Task<MainProcess?> Main { get; } = main;
+
+        /// <summary>Decides <see cref="Main"/> as null: the app will open no inspector.</summary>
+        public Action WithoutMain { get; } = withoutMain;
+
+        public ConcurrentDictionary<string, PageTarget> Pages { get; } = new();
+
+        public HeldInput Held { get; } = new();
+    }
+
+    /// <summary>Where one launched app's events go: the attempt that launched it, for as long as that app is the running one. Upstream's <c>AppReport</c>.</summary>
+    private sealed record AppReport(Action<AppLogEntry> Log, Action<string> Navigated, Func<bool> Current);
+
+    /// <summary>What a failed launch saw of the app, for its message.</summary>
+    private sealed record Seen(ProcessExit? Exited, bool? Ready, int Stuck, TimeSpan Timeout, bool Opened);
+}

@@ -1,0 +1,82 @@
+---
+title: "DialogHandler"
+description: "What answers a dialog: Accept, Dismiss, or a function that must call AcceptAsync() or DismissAsync() before it returns. Upstream's DialogHandler."
+editUrl: false
+prev: false
+next: false
+sidebar:
+  label: "DialogHandler"
+  hidden: true
+---
+
+<a id="E2E_Electron_DialogHandler"></a>
+
+Namespace: [E2E.Electron](/api/E2E.Electron/)
+
+
+```csharp
+public sealed class DialogHandler
+```
+
+
+What answers a dialog: [Accept](#E2E_Electron_DialogHandler_Accept), [Dismiss](#E2E_Electron_DialogHandler_Dismiss), or a function that must call [AcceptAsync()](/api/E2E.Electron/Dialog/#E2E_Electron_Dialog_AcceptAsync)
+or [DismissAsync()](/api/E2E.Electron/Dialog/#E2E_Electron_Dialog_DismissAsync) before it returns. Upstream's `DialogHandler`.
+
+**Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.Electron/Dialogs.cs)
+
+## Properties
+
+<a id="E2E_Electron_DialogHandler_Accept_"></a>
+<a id="E2E_Electron_DialogHandler_Accept"></a>
+
+### Accept
+
+
+```csharp
+public static DialogHandler Accept { get; }
+```
+
+
+Accepts every dialog.
+
+**Value:** [DialogHandler](./)
+
+<a id="E2E_Electron_DialogHandler_Dismiss_"></a>
+<a id="E2E_Electron_DialogHandler_Dismiss"></a>
+
+### Dismiss
+
+
+```csharp
+public static DialogHandler Dismiss { get; }
+```
+
+
+Dismisses every dialog.
+
+**Value:** [DialogHandler](./)
+
+## Operators
+
+<a id="E2E_Electron_DialogHandler_op_Implicit_"></a>
+<a id="E2E_Electron_DialogHandler_op_Implicit_System_Func_E2E_Electron_Dialog_System_Threading_Tasks_Task___E2E_Electron_DialogHandler"></a>
+
+### `implicit operator DialogHandler(Func<Dialog, Task>)`
+
+
+```csharp
+public static implicit operator DialogHandler(Func<Dialog, Task> handler)
+```
+
+
+A handler that runs `handler` for each dialog.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `handler` | [Func&lt;Dialog, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2) |  |
+
+**Returns:** [DialogHandler](./)

@@ -43,6 +43,9 @@ internal enum VideoPolicy
 /// <summary>The video one attempt records.</summary>
 internal sealed record VideoRecording(Keep Keep, VideoPolicy Policy);
 
+/// <summary>What one attempt captures: the trace's keep rule and the video; null captures nothing of that kind (upstream's <c>AttemptRecordings</c>).</summary>
+internal sealed record AttemptRecordings(Keep? Trace, VideoRecording? Video);
+
 /// <summary>
 /// The modes <c>trace</c> and <c>video</c> share, and the one per-attempt decision both follow: which attempts keep what
 /// they captured. Upstream <c>internal/recording-modes.ts</c>.
@@ -116,6 +119,13 @@ internal static class RecordingModes
     {
         return status != AttemptStatus.Skipped && (keep == Keep.Always || status != AttemptStatus.Passed);
     }
+
+    /// <summary>
+    /// The mode a pair records one kind under: the test's own when it set one, else the target's (upstream's <c>pairRecording</c>). One resolver for
+    /// both recordings, so <c>trace</c> and <c>video</c> can never disagree about precedence.
+    /// </summary>
+    public static ResolvedRecording PairRecording(RecordingMode? own, ResolvedRecording target) =>
+        own is { } mode ? new ResolvedRecording(mode, RecordingSource.Test) : target;
 
     /// <summary>Whether a mode records retries only, so a test with no retries records nothing under it.</summary>
     public static bool IsRetryMode(RecordingMode mode) =>

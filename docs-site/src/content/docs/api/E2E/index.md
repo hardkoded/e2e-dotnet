@@ -48,7 +48,7 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [BuiltInAgentOptions](/api/E2E/BuiltInAgentOptions/) | What the built-in agent is built from: an agents entry's system and its tools (upstream's BuiltInAgentOptions). |
 | [CacheConfig](/api/E2E/CacheConfig/) |  |
 | [CacheEntry](/api/E2E/CacheEntry/) | A recording of one verified act. Its file name is the hash of a trace cache key (TraceCacheKeyHash): the cache schema, the replay policy version, the project, the test, the target, the engine's name and contract version, the app's identity, the instruction's and params' digests, the agent's name, a digest of the agent's redacted context, and which repeat of that same call in the attempt it is. The model id and the engine's package version are not part of the key. |
-| [CacheInfo](/api/E2E/CacheInfo/) |  |
+| [CacheInfo](/api/E2E/CacheInfo/) | How the trace cache participated in one act (upstream's StepCacheInfo). self-finalized: the full trace replayed with zero model calls. agent-concluded: a replayed prefix handed the step to the executor. missed: the executor ran the step from the top, or under cache.strict the step failed without reaching the executor (ReplayedActions says how far a replay got). |
 | [CacheLookup](/api/E2E/CacheLookup/) |  |
 | [CachingActOptions](/api/E2E/CachingActOptions/) | ActOptions for ActAsync: each call names the recording it replays and records, or runs live. Upstream's CachingActOptions (core/agent.ts), which TypeScript types as a union; C# holds both members, and the agent refuses the one that does not fit it at runtime. Agent is INVALID_ARGUMENT: create another agent for another configuration. |
 | [ClickOptions](/api/E2E/ClickOptions/) | Options for TapAsync, DoubleTapAsync, and SecondaryTapAsync. Upstream's ClickOptions. |
@@ -116,6 +116,7 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [Host](/api/E2E/Host/) | One engine instance, initialized: the owner of the sessions opened on it, one at a time. Upstream's Host (core/launch.ts). |
 | [Host&lt;TFixtures&gt;](/api/E2E/Host-1/) | A host on an engine that contributes fixtures: its sessions are Session&lt;T&gt;. Upstream's Host<Fixtures> (core/launch.ts). |
 | [HoverAtActionEvent](/api/E2E/HoverAtActionEvent/) | A hoverAt the step dispatched. Mobile engines have no hoverAt. |
+| [InfrastructureException](/api/E2E/InfrastructureException/) | A failure of the machine or the environment rather than of the test or the engine's contract: a download that failed, an app nothing answers at. Upstream's InfrastructureError. Reported in the infrastructure category. |
 | [Launch](/api/E2E/Launch/) | launch from @e2e-dev/core: drive a browser or a device from plain code, with no test runner, config file, or report. A host is one worker on one engine instance: it prepares the engine, initializes it, and opens sessions on it one at a time. Parallel work is more hosts. Upstream's core/launch.ts. |
 | [LaunchApp](/api/E2E/LaunchApp/) | The app a host drives: what app.open() opens on a browser, or launches on a device. Upstream's LaunchApp (core/launch.ts), a pick of the target's app. |
 | [LaunchOptions](/api/E2E/LaunchOptions/) | What LaunchAsync is given. Upstream's LaunchOptions (core/launch.ts). |
@@ -145,7 +146,7 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [OpenSessionOptions](/api/E2E/OpenSessionOptions/) | What OpenSessionAsync is given. Upstream's OpenSessionOptions (run/open-session.ts). |
 | [PageResponse](/api/E2E/PageResponse/) | What WaitForResponseAsync returns and its predicate reads: a WebResponse and the request it answers. |
 | [PassOptions](/api/E2E/PassOptions/) | How ToPassAsync retries a block. Upstream's PassOptions. |
-| [PointDragResult](/api/E2E/PointDragResult/) | Upstream's PointDragResult: what one DragAtAsync did, for the executor to relay to its model. |
+| [PointDragResult](/api/E2E/PointDragResult/) | Upstream's PointDragResult: what one DragAtAsync or SwipeAtAsync did, for the executor to relay to its model. |
 | [PointHit](/api/E2E/PointHit/) | Upstream's PointHit: what one HitTestAsync found, for the executor to act on or relay. |
 | [PointTapResult](/api/E2E/PointTapResult/) | Upstream's PointTapResult: what one point action (TapAtAsync, HoverAtAsync) did, for the executor to relay to its model. |
 | [PollExpectation&lt;T&gt;](/api/E2E/PollExpectation-1/) | Re-reads a value until the chosen matcher holds or the timeout passes. A read that throws is retried, and its error is reported if the poll times out. A matcher that refuses the read value's type counts as not yet. With NUnit, ToMatchAsync from E2E.NUnit takes any NUnit constraint. |
@@ -153,6 +154,7 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [PreparedMessages](/api/E2E/PreparedMessages/) | What PrepareMessages hands back: the history for the next turn, and optionally a reason to stop. The executor has evidence the loop guards cannot see that the step is not progressing. A stop leaves the model only complete_step, like a loop guard. |
 | [PreparedTurn](/api/E2E/PreparedTurn/) | What PrepareMessages learns about the turn that is about to run. |
 | [PressSequentiallyOptions](/api/E2E/PressSequentiallyOptions/) | Options for PressSequentiallyAsync. |
+| [PromisedValueExpectation](/api/E2E/PromisedValueExpectation/) | Every value matcher of ValueExpectation&lt;T&gt;, run on what a Task settles with: Resolves hands the matcher the result, Rejects the exception. Upstream's PromisedValueExpectation, from .resolves and .rejects. Each matcher returns a Task to await. Inside a test the call is tracked like a poll: a phase that returns without awaiting it fails with STEP_NOT_AWAITED, and the matcher is cancelled with the phase. |
 | [ProviderKeys](/api/E2E/ProviderKeys/) | What an executor does about the keys its agent signs in with. The run redacts the provider keys it finds in the environment on its own; these are for an executor that knows of others, or that cuts or keeps text before the run sees it. Upstream's agent/provider-keys.ts. |
 | [RecordedAction](/api/E2E/RecordedAction/) |  |
 | [RecordedPointEnd](/api/E2E/RecordedPointEnd/) | Upstream's TracePointEnd: a recorded point and, when a listed node with a durable descriptor contained it, its place inside that node's box. |
@@ -201,6 +203,7 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [StepTurn](/api/E2E/StepTurn/) | One model turn of an agent step: the tool calls the model made and what came back, each bounded (upstream's StepTurn). |
 | [StoredArtifact](/api/E2E/StoredArtifact/) | One artifact handed to PutAsync (upstream's StoredArtifact): the file's bytes, its digest, and the identity the report files it under. Path is the report-relative path the record carries, stable across runs of the same test, so a host may use it as its own key. |
 | [StoredArtifactLink](/api/E2E/StoredArtifactLink/) | One provider-hosted recording, handed to PutLinkAsync once the attempt stopped it (upstream's StoredArtifactLink). |
+| [SwipeAtActionEvent](/api/E2E/SwipeAtActionEvent/) | A swipeAt the step dispatched. Only engines with the swipeTo pointer kind have swipeAt. |
 | [SwipeOptions](/api/E2E/SwipeOptions/) | Options for SwipeAsync and SwipeAsync. Upstream's SwipeOptions. |
 | [SwipePathOptions](/api/E2E/SwipePathOptions/) | Options for SwipeAsync: a swipe along a path between two viewport points. Upstream's SwipePathOptions. |
 | [TapAtActionEvent](/api/E2E/TapAtActionEvent/) | A tapAt the step dispatched. Upstream's ActionEvent narrowed to tapAt. |
@@ -228,7 +231,7 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [Values](/api/E2E/Values/) | Wraps a fresh value so the replay cache can still match the step. |
 | [VerdictTool](/api/E2E/VerdictTool/) | Upstream's VerdictTool: the conclusion tool, the policy that accepts or refuses the verdict a call carries, and the verdict it collected. Made by CreateVerdictTool; the tool loop adds one to every vocabulary, so an executor of its own that drives a model outside the loop is the only caller of Execute(ModelToolCall). |
 | [WaitForOptions](/api/E2E/WaitForOptions/) | agent.waitFor: a judgment on each screen change, at most once per Interval while it keeps changing, until Timeout. |
-| [WebResponse](/api/E2E/WebResponse/) | A response WaitForResponseAsync matched. |
+| [WebResponse](/api/E2E/WebResponse/) | An HTTP response: what WaitForResponseAsync and a route's FetchAsync return. A body reader fails with ACTION_FAILED if the body cannot be read. WaitForResponseAsync can return before the body finishes, so its readers may wait for it. |
 | [WebRoute](/api/E2E/WebRoute/) | One request a RouteAsync handler intercepted. Take exactly one decision. Each validates its options before it decides, so a rejected option leaves the request undecided, and the request is aborted. |
 
 ## Structs
