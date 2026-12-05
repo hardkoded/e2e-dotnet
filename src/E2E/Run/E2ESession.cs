@@ -21,7 +21,7 @@ public sealed class E2ESession : IAsyncDisposable
     private readonly CancellationTokenSource _timeout;
     private readonly AttemptBudget _budget;
     private CancelsOnClose? _cancelsOnClose;
-    private readonly IEngineSession _engine;
+    private readonly IEngineSession? _engine;
     private readonly IDisposable _errorRedaction;
     private IDisposable? _credentials;
     private ResolvedConfig? _config;
@@ -73,7 +73,7 @@ public sealed class E2ESession : IAsyncDisposable
         AttemptScope scope,
         CancellationTokenSource timeout,
         AttemptBudget budget,
-        IEngineSession engine,
+        IEngineSession? engine,
         App app,
         Browser browser,
         Agent agent,
@@ -108,7 +108,14 @@ public sealed class E2ESession : IAsyncDisposable
     public TestContext Context { get; }
 
     /// <summary>The engine session, for a host that drives the app without a test body.</summary>
-    internal IEngineSession Engine => _engine;
+    internal IEngineSession Engine =>
+        _engine
+        ?? throw new InvalidOperationException(
+            "The session runs an engine handle, which has no engine session to drive: use Target."
+        );
+
+    /// <summary>The engine session of an in-tree engine; null for a session that runs an engine handle.</summary>
+    internal IEngineSession? EngineOrNull => _engine;
 
     /// <summary>The unique id of this attempt, the one its report names. Upstream's <c>attemptId</c>.</summary>
     public string AttemptId => _scope.AttemptId;
@@ -264,7 +271,7 @@ public sealed class E2ESession : IAsyncDisposable
     )
     {
         ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(options.Engine);
+        options.CheckEngine();
         ArgumentException.ThrowIfNullOrWhiteSpace(options.TestTitle);
         var agents = ResolveAgents(options);
         var runLimits = ResolvedAgent.RunLimits(agents.Values);
@@ -286,20 +293,40 @@ public sealed class E2ESession : IAsyncDisposable
         if (baseUrl is not null)
         {
             // A file URL reaches the engine only when it declares it opens one, and the engine's own file checks (a browser it cannot read the disk of) run as they do for a configured target.
-            TargetApps.CheckFileAppUrl(
-                new EngineAppDeclaration
-                {
-                    Url = baseUrl,
-                    BundleId = options.BundleId,
-                    AppPath = options.AppPath,
-                    LaunchArguments = options.LaunchArguments,
-                    LaunchArgumentValues = options.LaunchArgumentValues,
-                    Permissions = options.Permissions,
-                    AllPermissions = options.AllPermissions,
-                },
-                options.Engine,
-                string.IsNullOrWhiteSpace(options.TargetName) ? options.Engine.Platform : options.TargetName
-            );
+            if (options.EngineHandle is not null)
+            {
+                TargetApps.CheckFileAppUrl(
+                    new EngineAppDeclaration
+                    {
+                        Url = baseUrl,
+                        BundleId = options.BundleId,
+                        AppPath = options.AppPath,
+                        LaunchArguments = options.LaunchArguments,
+                        LaunchArgumentValues = options.LaunchArgumentValues,
+                        Permissions = options.Permissions,
+                        AllPermissions = options.AllPermissions,
+                    },
+                    options.EngineHandle!,
+                    string.IsNullOrWhiteSpace(options.TargetName) ? options.EnginePlatform : options.TargetName
+                );
+            }
+            else
+            {
+                TargetApps.CheckFileAppUrl(
+                    new EngineAppDeclaration
+                    {
+                        Url = baseUrl,
+                        BundleId = options.BundleId,
+                        AppPath = options.AppPath,
+                        LaunchArguments = options.LaunchArguments,
+                        LaunchArgumentValues = options.LaunchArgumentValues,
+                        Permissions = options.Permissions,
+                        AllPermissions = options.AllPermissions,
+                    },
+                    options.Engine!,
+                    string.IsNullOrWhiteSpace(options.TargetName) ? options.EnginePlatform : options.TargetName
+                );
+            }
         }
 
         var recording = options.VideoRecording is { } given
@@ -370,7 +397,7 @@ public sealed class E2ESession : IAsyncDisposable
         );
         var environment = new EnvironmentFacts();
         var appLog = new AppLogRoute();
-        var targetName = string.IsNullOrWhiteSpace(options.TargetName) ? options.Engine.Platform : options.TargetName;
+        var targetName = string.IsNullOrWhiteSpace(options.TargetName) ? options.EnginePlatform : options.TargetName;
         var events = SessionEvents.For(options, targetName);
 
         // The values the engine registers while it starts, before the attempt's scope exists to take them.
@@ -379,6 +406,7 @@ public sealed class E2ESession : IAsyncDisposable
             new EngineSessionsOptions
             {
                 Engine = options.Engine,
+                Handle = options.EngineHandle,
                 TargetName = targetName,
                 RunId = AttemptReport.RunId,
                 LaunchTimeout = options.LaunchTimeout,
@@ -504,7 +532,7 @@ public sealed class E2ESession : IAsyncDisposable
                         Test = options.TestTitle,
                         TestId = options.TestTitle,
                         Target = string.IsNullOrWhiteSpace(options.TargetName)
-                            ? options.Engine.Platform
+                            ? options.EnginePlatform
                             : options.TargetName,
                         Agent = options.Agent ?? "default",
                         Attempt = options.Attempt - 1,
@@ -538,13 +566,13 @@ public sealed class E2ESession : IAsyncDisposable
                 RedactThrown = options.RedactThrown,
                 RetainSteps = options.RetainSteps,
                 TargetName = string.IsNullOrWhiteSpace(options.TargetName)
-                    ? options.Engine.Platform
+                    ? options.EnginePlatform
                     : options.TargetName,
                 Ended = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token),
-                EnginePlatform = options.Engine.Platform,
-                EngineName = options.Engine.Name,
-                EngineVersion = options.Engine.Version,
-                EngineCapabilities = options.Engine.Capabilities,
+                EnginePlatform = options.EnginePlatform,
+                EngineName = options.EngineName,
+                EngineVersion = options.EngineVersion,
+                EngineCapabilities = options.EngineCapabilities,
                 ActionKinds = target.Actions,
                 Attempt = options.Attempt,
                 ActionTimeout = options.ActionTimeout,
@@ -601,7 +629,7 @@ public sealed class E2ESession : IAsyncDisposable
                 baseUrl,
                 () => budget.Token,
                 scope.Steps,
-                (options.Engine.Capabilities & EngineCapabilities.PinnedApp) != 0,
+                (options.EngineCapabilities & EngineCapabilities.PinnedApp) != 0,
                 scope.TargetName,
                 options.LinkBase
             )
@@ -613,8 +641,8 @@ public sealed class E2ESession : IAsyncDisposable
                 SinkOf = () => scope.Artifacts?.Sink,
             };
             var browser = new Browser(
-                EngineSession.Unwrap(engine) as IBrowserSession,
-                options.Engine.Platform,
+                engine is null ? null : EngineSession.Unwrap(engine) as IBrowserSession,
+                options.EnginePlatform,
                 baseUrl,
                 projectRoot,
                 options.ActionTimeout,
@@ -681,7 +709,7 @@ public sealed class E2ESession : IAsyncDisposable
             browser.Context = fixtureContext;
             (engine as IEngineFixtureHost)?.CreateFixtures(fixtureContext);
             screen.Steps = scope.Steps;
-            screen.Capabilities = options.Engine.Capabilities;
+            screen.Capabilities = options.EngineCapabilities;
             screen.ActionKinds = target.Actions;
             screen.PointerActionKinds = target.PointerActions;
             screen.BudgetDeadline = budgetDeadline;
@@ -703,14 +731,17 @@ public sealed class E2ESession : IAsyncDisposable
                 ProjectRoot = projectRoot,
                 Suffix =
                     "-"
-                    + (string.IsNullOrWhiteSpace(options.TargetName) ? options.Engine.Platform : options.TargetName)
+                    + (string.IsNullOrWhiteSpace(options.TargetName) ? options.EnginePlatform : options.TargetName)
                     + "-"
                     + ScreenshotContext.OperatingSystemName(),
                 Title = options.TestTitle,
                 ResultsDirectory = attemptDir,
                 Update = options.UpdateSnapshots,
                 Ci = options.Ci ?? E2EConfig.IsCi(),
-                ScrollsIntoView = (options.Engine.Capabilities & EngineCapabilities.Scroll) != 0,
+                // A handle's swipe does not scroll a node into view: only the declared action does.
+                ScrollsIntoView = options.EngineHandle is null
+                    ? (options.EngineCapabilities & EngineCapabilities.Scroll) != 0
+                    : target.Actions.Contains("scrollIntoView"),
                 DirectoryOf = options.SnapshotDirectoryOf ?? (static file => file is null ? null : file + "-snapshots"),
                 Observe = (observeOptions, budget, token) =>
                     TargetLocatorCalls.ObserveAsync(target, observeOptions, budget, token),
@@ -719,7 +750,7 @@ public sealed class E2ESession : IAsyncDisposable
             {
                 App = app,
                 Browser = browser,
-                Platform = options.Engine.Platform,
+                Platform = options.EnginePlatform,
                 Agent = agent,
                 Screen = screen,
                 Services = options.Services,
@@ -917,7 +948,9 @@ public sealed class E2ESession : IAsyncDisposable
             linked.CancelAfter(_scope.ActionTimeout);
         }
 
-        var state = await _engine.CaptureStateAsync(OperationContext.Test, linked.Token).ConfigureAwait(false);
+        var state = await _scope
+            .Target.CaptureState!(OperationContext.Test with { Signal = linked.Token })
+            .ConfigureAwait(false);
         staging.Stage(name, state, Secrecy.CarriedSecrets(_scope, _config?.AllSecrets ?? []));
     }
 
@@ -953,7 +986,9 @@ public sealed class E2ESession : IAsyncDisposable
             linked.CancelAfter(_scope.ActionTimeout);
         }
 
-        var state = await _engine.CaptureStateAsync(OperationContext.Test, linked.Token).ConfigureAwait(false);
+        var state = await _scope
+            .Target.CaptureState!(OperationContext.Test with { Signal = linked.Token })
+            .ConfigureAwait(false);
         return new SavedSession(state, Secrecy.CarriedSecrets(_scope, _config?.AllSecrets ?? []));
     }
 
@@ -1233,7 +1268,7 @@ public sealed class E2ESession : IAsyncDisposable
     /// <c>run/execute.ts</c>): the steps the hook runs follow a signal of their own, which the cleanup timeout cancels, and are recorded as cut when it does. Disposing
     /// the result ends the hook's timeout. <paramref name="timedOut"/> is the signal the hook is raced against.
     /// </summary>
-    internal IDisposable EnterHookBudget(CancellationToken interrupt, out CancellationToken timedOut)
+    internal HookBudget EnterHookBudget(CancellationToken interrupt, out CancellationToken timedOut)
     {
         var abort = _budget.Enter(interrupt);
         var cleanup = _scope.CleanupTimeout;
@@ -1260,8 +1295,11 @@ public sealed class E2ESession : IAsyncDisposable
         });
     }
 
-    private sealed class HookBudget(AttemptTimeout timeout, IDisposable timed, Action restore) : IDisposable
+    internal sealed class HookBudget(AttemptTimeout timeout, IDisposable timed, Action restore) : IDisposable
     {
+        /// <summary>Times the hook out now when its deadline has arrived (upstream's <c>timeOutIfDue</c>): a call the deadline cut can end before the hook's own timer fires.</summary>
+        public bool TimeOutIfDue() => timeout.TimeOutIfDue();
+
         public void Dispose()
         {
             timeout.End();
@@ -1790,7 +1828,11 @@ public sealed class E2ESession : IAsyncDisposable
                 .CaptureAsync(
                     new FailureEvidenceOptions
                     {
-                        Observe = token => _engine.ObserveAsync(OperationContext.Test, token),
+                        // An in-tree engine's own observation carries the page's full URL, which the target's snapshot reduces to its location.
+                        Observe = token =>
+                            _engine is null
+                                ? TargetLocatorCalls.ObserveAsync(_scope.Target, token)
+                                : _engine.ObserveAsync(OperationContext.Test, token),
                         Screenshot = token =>
                             _scope.Target.Artifacts.ScreenshotAsync("failure", _scope.AgentOperation(token)),
                         Error = error,
@@ -2363,7 +2405,33 @@ public sealed class E2ESessionOptions
     /// <summary>The values of the config's services for <see cref="TestContext.Services"/>.</summary>
     public ServiceValues Services { get; init; } = ServiceValues.Empty;
 
-    public required IEngine Engine { get; init; }
+    /// <summary>The engine the session drives; set this or <see cref="EngineHandle"/>.</summary>
+    public IEngine? Engine { get; init; }
+
+    /// <summary>
+    /// The engine handle the session drives (upstream's <c>engine</c> of a target when it is an <c>EngineHandle</c>), served as it is: every call crosses the
+    /// handle's own hooks. Set this or <see cref="Engine"/>.
+    /// </summary>
+    public EngineHandle? EngineHandle { get; init; }
+
+    internal string EnginePlatform => Engine?.Platform ?? EngineHandle!.Platform;
+
+    internal string EngineName => Engine?.Name ?? EngineHandle!.Name;
+
+    internal string EngineVersion => Engine?.Version ?? EngineHandle!.Version;
+
+    internal EngineCapabilities EngineCapabilities =>
+        Engine?.Capabilities ?? EngineHandleCapabilities.Of(EngineHandle!);
+
+    internal IReadOnlyList<Secret> EngineSecrets => Engine?.Secrets ?? EngineHandle!.Secrets ?? [];
+
+    internal void CheckEngine()
+    {
+        if ((Engine is null) == (EngineHandle is null))
+        {
+            throw new ArgumentException("Set exactly one of Engine and EngineHandle.", nameof(Engine));
+        }
+    }
 
     /// <summary>Throws a failed step's error classified and redacted, for a program with no report around it. Upstream's <c>redactThrown</c> of <c>StandaloneSessionOptions</c>.</summary>
     internal bool RedactThrown { get; init; }

@@ -591,6 +591,7 @@ internal static partial class Doctor
         CancellationToken cancellationToken
     )
     {
+        var env = options.Env;
         var calls = new Dictionary<string, Task<ModelFailure?>>(StringComparer.Ordinal);
         Func<AgentConfig, bool, Task<ModelFailure?>>? call = options.CheckModel
             ? (agent, judge) =>
@@ -621,7 +622,7 @@ internal static partial class Doctor
                 break;
             }
 
-            checks.Add(await ModelCheckAsync(name, agent, call, cancellationToken).ConfigureAwait(false));
+            checks.Add(await ModelCheckAsync(name, agent, call, env, cancellationToken).ConfigureAwait(false));
         }
 
         return checks;
@@ -649,6 +650,7 @@ internal static partial class Doctor
         string name,
         AgentConfig agent,
         Func<AgentConfig, bool, Task<ModelFailure?>>? call,
+        IReadOnlyDictionary<string, string?> env,
         CancellationToken cancellationToken
     )
     {
@@ -722,9 +724,41 @@ internal static partial class Doctor
                 : Result(DoctorStatus.Pass, null, roles.Count == 1 ? "answered" : "both answered");
         }
 
-        return credential is not null
-            ? Result(DoctorStatus.Pass, null, credential)
+        if (credential is not null)
+        {
+            return Result(DoctorStatus.Pass, null, credential);
+        }
+
+        return UnsetGatewayKey(agent, env) is { } unset
+            ? Result(
+                DoctorStatus.Warn,
+                null,
+                $"{unset}: agent steps that call the model fail with MODEL_UNAVAILABLE, unless the model signs in another way; --check-model calls it"
+            )
             : Result(DoctorStatus.Unknown, null, "the model reads its own credential; --check-model calls it");
+    }
+
+    /// <summary>
+    /// For a model of a gateway <c>e2e init</c> writes, when that gateway would find none of the variables it reads: which one to set. Null for any
+    /// other model, whose variable only its provider knows. A warning and not a failure: a key passed at construction, or the token the Vercel AI Gateway
+    /// fetches for a linked project, is invisible from here. Upstream's <c>unsetGatewayKey</c>; a config that names its own <c>apiKeyEnv</c> is not checked.
+    /// </summary>
+    private static string? UnsetGatewayKey(AgentConfig agent, IReadOnlyDictionary<string, string?> env)
+    {
+        var gateway = Gateways.All.FirstOrDefault(preset =>
+            preset.Keys is not null && preset.Provider == agent.Provider
+        );
+        if (gateway?.Keys is null || agent.ApiKeyEnv is not null)
+        {
+            return null;
+        }
+
+        var found = gateway.Keys.Any(name =>
+            gateway.SendsEmptyKey
+                ? env.GetValueOrDefault(name) is not null
+                : !string.IsNullOrEmpty(env.GetValueOrDefault(name))
+        );
+        return found ? null : gateway.Keys[0] + " is not set";
     }
 
     /// <summary>
