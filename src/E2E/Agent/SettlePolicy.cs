@@ -74,6 +74,7 @@ internal static class SettlePolicy
         ["tapAt"] = Moves,
         ["hoverAt"] = Moves,
         ["dragAt"] = Moves,
+        ["swipeAt"] = Moves,
         ["longPress"] = Moves,
         ["secondaryTap"] = Moves,
         ["hover"] = Moves,

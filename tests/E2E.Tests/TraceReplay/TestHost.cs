@@ -250,6 +250,16 @@ internal sealed class TestHost : IReplayHost
             return new PointDragResult(from, to, null, null, "");
         }
 
+        public async Task<PointDragResult> SwipeAtAsync(
+            Point from,
+            Point to,
+            CancellationToken cancellationToken = default
+        )
+        {
+            await host.Act("swipeAt", (from.X, from.Y, to.X, to.Y)).ConfigureAwait(false);
+            return new PointDragResult(from, to, null, null, "");
+        }
+
         public Task<PointHit> HitTestAsync(Point point, CancellationToken cancellationToken = default) =>
             Task.FromResult(new PointHit(point, null, null, ""));
 

@@ -214,11 +214,12 @@ The agent offers the model only the verbs the engine's declarations unlock. A ve
 | `tap_at` | the `tap` kind in `PointerActionKinds`, or the `tap` verb |
 | `hover_at` | `hover` in `PointerActionKinds`, or the `hover` verb |
 | `drag_at` | `dragTo` in `PointerActionKinds`, or the `drag` verb |
+| `swipe_at` | `swipeTo` in `PointerActionKinds`, with no `dragTo` there |
 | `type_at` | the `type` verb, or `Keyboard` |
 | `press_at` | the `press` verb, or `Keyboard` |
 | `select_at` | the `select` verb |
 
-An engine that declares no `ActionKinds` of its own gets every kind of `EngineActionKinds.Locator`. One that narrows the list loses the tools of the kinds it left out: a device that declares no `selectOption` gets no `select` and no `select_at`. With a keyboard, `type` and `press` take no target when the engine declares no `fill` or `press`, and an optional one when it declares both. A point tool is offered with its own pointer kind or with the node verb it falls back to: `tap_at` and `hover_at` act on the bare point where the engine takes it, and on the listed control under the point by id where it does not; `drag_at` joins two points that land on two different listed controls; `type_at`, `press_at`, and `select_at` act on a listed control under the point by id, and with a keyboard `type_at` and `press_at` tap a point on nothing listed to focus it and go through the keyboard.
+An engine that declares no `ActionKinds` of its own gets every kind of `EngineActionKinds.Locator`. One that narrows the list loses the tools of the kinds it left out: a device that declares no `selectOption` gets no `select` and no `select_at`. With a keyboard, `type` and `press` take no target when the engine declares no `fill` or `press`, and an optional one when it declares both. A point tool is offered with its own pointer kind or with the node verb it falls back to: `tap_at` and `hover_at` act on the bare point where the engine takes it, and on the listed control under the point by id where it does not; `drag_at` joins two points that land on two different listed controls; `swipe_at` goes through `PerformAtAsync` with the `swipeTo` pointer kind and the second point as its target, and an engine that also declares `dragTo` gets `drag_at` alone; `type_at`, `press_at`, and `select_at` act on a listed control under the point by id, and with a keyboard `type_at` and `press_at` tap a point on nothing listed to focus it and go through the keyboard.
 
 The scroll verbs, `upload`, `navigate`, and `back` follow `EngineCapabilities` where upstream derives them from the `swipe`, `scrollIntoView`, and `setInputFiles` kinds and the `open` and `back` hooks ([#1437](https://github.com/hardkoded/e2e-dotnet/issues/1437)).
 

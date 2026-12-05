@@ -479,6 +479,39 @@ internal static class Replay
 
                         await host.Actions.DragAtAsync(start.Point, end.Point, token).ConfigureAwait(false);
                         break;
+                    case "swipeAt":
+                        // A swipe is its start and its path: the end moves by as much as the start did, wherever it lands.
+                        var swipeStart = await PlacePoint(
+                                host,
+                                action.From!.Point!.Value,
+                                action.From.Under,
+                                action.Viewport!,
+                                look
+                            )
+                            .ConfigureAwait(false);
+                        if (swipeStart.Failure is { } swipeFailure)
+                        {
+                            return Stop(swipeFailure, null, swipeStart.Why);
+                        }
+
+                        if (!await ReserveAsync(host).ConfigureAwait(false))
+                        {
+                            return Stop(ReplayHandOffReason.ActionBudget);
+                        }
+
+                        var recordedStart = action.From.Point.Value;
+                        var recordedEnd = action.To!.Point!.Value;
+                        await host
+                            .Actions.SwipeAtAsync(
+                                swipeStart.Point,
+                                new Point(
+                                    recordedEnd.X + swipeStart.Point.X - recordedStart.X,
+                                    recordedEnd.Y + swipeStart.Point.Y - recordedStart.Y
+                                ),
+                                token
+                            )
+                            .ConfigureAwait(false);
+                        break;
                     default:
                         var found = await Relocate(host, action, look).ConfigureAwait(false);
                         if (found.Node is null)
@@ -830,7 +863,8 @@ internal static class Replay
     );
 
     /// <summary>Whether a recorded action acts on a bare viewport point, which takes its own look and reads its viewport.</summary>
-    private static bool IsPointAction(RecordedAction action) => action.Kind is "tapAt" or "hoverAt" or "dragAt";
+    private static bool IsPointAction(RecordedAction action) =>
+        action.Kind is "tapAt" or "hoverAt" or "dragAt" or "swipeAt";
 
     /// <summary>Where one recorded bare point lands on the live screen, or why it cannot (upstream's <c>placePoint</c> result).</summary>
     private readonly record struct Placed(Point Point, ReplayHandOffReason? Failure = null, string? Why = null);

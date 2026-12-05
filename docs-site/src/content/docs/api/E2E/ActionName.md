@@ -261,6 +261,20 @@ Select = 9
 
 **Value:** [ActionName](./)
 
+<a id="E2E_ActionName_SwipeAt"></a>
+
+### SwipeAt
+
+
+```csharp
+SwipeAt = 27
+```
+
+
+A swipe between two points (`swipeAt`). Last, so no earlier member changes its value.
+
+**Value:** [ActionName](./)
+
 <a id="E2E_ActionName_SwitchTab"></a>
 
 ### SwitchTab

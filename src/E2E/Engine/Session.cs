@@ -121,6 +121,11 @@ public static class EngineSessionFactory
             verbs.Add("dragAt");
         }
 
+        if (pointer.Contains("swipeTo"))
+        {
+            verbs.Add("swipeAt");
+        }
+
         if (engine?.Session?.Back is not null)
         {
             verbs.Add("back");

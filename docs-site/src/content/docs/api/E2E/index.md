@@ -145,7 +145,7 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [OpenSessionOptions](/api/E2E/OpenSessionOptions/) | What OpenSessionAsync is given. Upstream's OpenSessionOptions (run/open-session.ts). |
 | [PageResponse](/api/E2E/PageResponse/) | What WaitForResponseAsync returns and its predicate reads: a WebResponse and the request it answers. |
 | [PassOptions](/api/E2E/PassOptions/) | How ToPassAsync retries a block. Upstream's PassOptions. |
-| [PointDragResult](/api/E2E/PointDragResult/) | Upstream's PointDragResult: what one DragAtAsync did, for the executor to relay to its model. |
+| [PointDragResult](/api/E2E/PointDragResult/) | Upstream's PointDragResult: what one DragAtAsync or SwipeAtAsync did, for the executor to relay to its model. |
 | [PointHit](/api/E2E/PointHit/) | Upstream's PointHit: what one HitTestAsync found, for the executor to act on or relay. |
 | [PointTapResult](/api/E2E/PointTapResult/) | Upstream's PointTapResult: what one point action (TapAtAsync, HoverAtAsync) did, for the executor to relay to its model. |
 | [PollExpectation&lt;T&gt;](/api/E2E/PollExpectation-1/) | Re-reads a value until the chosen matcher holds or the timeout passes. A read that throws is retried, and its error is reported if the poll times out. A matcher that refuses the read value's type counts as not yet. With NUnit, ToMatchAsync from E2E.NUnit takes any NUnit constraint. |
@@ -201,6 +201,7 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [StepTurn](/api/E2E/StepTurn/) | One model turn of an agent step: the tool calls the model made and what came back, each bounded (upstream's StepTurn). |
 | [StoredArtifact](/api/E2E/StoredArtifact/) | One artifact handed to PutAsync (upstream's StoredArtifact): the file's bytes, its digest, and the identity the report files it under. Path is the report-relative path the record carries, stable across runs of the same test, so a host may use it as its own key. |
 | [StoredArtifactLink](/api/E2E/StoredArtifactLink/) | One provider-hosted recording, handed to PutLinkAsync once the attempt stopped it (upstream's StoredArtifactLink). |
+| [SwipeAtActionEvent](/api/E2E/SwipeAtActionEvent/) | A swipeAt the step dispatched. Only engines with the swipeTo pointer kind have swipeAt. |
 | [SwipeOptions](/api/E2E/SwipeOptions/) | Options for SwipeAsync and SwipeAsync. Upstream's SwipeOptions. |
 | [SwipePathOptions](/api/E2E/SwipePathOptions/) | Options for SwipeAsync: a swipe along a path between two viewport points. Upstream's SwipePathOptions. |
 | [TapAtActionEvent](/api/E2E/TapAtActionEvent/) | A tapAt the step dispatched. Upstream's ActionEvent narrowed to tapAt. |

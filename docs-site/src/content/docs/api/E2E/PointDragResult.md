@@ -1,6 +1,6 @@
 ---
 title: "PointDragResult"
-description: "Upstream's PointDragResult: what one DragAtAsync did, for the executor to relay to its model."
+description: "Upstream's PointDragResult: what one DragAtAsync or SwipeAtAsync did, for the executor to relay to its model."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public sealed record PointDragResult : IEquatable<PointDragResult>
 ```
 
 
-Upstream's `PointDragResult`: what one `DragAtAsync` did, for the executor to relay to its model.
+Upstream's `PointDragResult`: what one `DragAtAsync` or `SwipeAtAsync` did, for the executor to relay to its model.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -40,17 +40,17 @@ public PointDragResult(Point From, Point To, ExecutorTarget? Source, ExecutorTar
 ```
 
 
-Upstream's `PointDragResult`: what one `DragAtAsync` did, for the executor to relay to its model.
+Upstream's `PointDragResult`: what one `DragAtAsync` or `SwipeAtAsync` did, for the executor to relay to its model.
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `From` | [Point](/api/E2E.Engine/Point/) | Where the start landed after clamping to the viewport, in CSS pixels. |
-| `To` | [Point](/api/E2E.Engine/Point/) | Where the end landed after clamping to the viewport, in CSS pixels. |
-| `Source` | [ExecutorTarget](/api/E2E/ExecutorTarget/) | The listed, enabled control holding the start, dragged by id or at the point; null when none is listed there. |
+| `From` | [Point](/api/E2E.Engine/Point/) | Where the drag or swipe started after clamping to the viewport, in CSS pixels. |
+| `To` | [Point](/api/E2E.Engine/Point/) | Where it ended after clamping to the viewport, in CSS pixels. |
+| `Source` | [ExecutorTarget](/api/E2E/ExecutorTarget/) | The listed, enabled control holding the start: dragged by id or at the point, or swiped at the point; null when none is listed there. |
 | `Destination` | [ExecutorTarget](/api/E2E/ExecutorTarget/) | The listed, enabled control holding the end; null when none is listed there. |
-| `Summary` | [string](https://learn.microsoft.com/dotnet/api/system.string) | Prose for a model: what was dragged where, or what sits under the bare points. |
+| `Summary` | [string](https://learn.microsoft.com/dotnet/api/system.string) | Prose for a model: what was dragged or swiped where, or what sits under the bare points. |
 
 ## Properties
 
@@ -80,7 +80,7 @@ public Point From { get; init; }
 ```
 
 
-Where the start landed after clamping to the viewport, in CSS pixels.
+Where the drag or swipe started after clamping to the viewport, in CSS pixels.
 
 **Value:** [Point](/api/E2E.Engine/Point/)
 
@@ -95,7 +95,7 @@ public ExecutorTarget? Source { get; init; }
 ```
 
 
-The listed, enabled control holding the start, dragged by id or at the point; null when none is listed there.
+The listed, enabled control holding the start: dragged by id or at the point, or swiped at the point; null when none is listed there.
 
 **Value:** [ExecutorTarget](/api/E2E/ExecutorTarget/)
 
@@ -110,7 +110,7 @@ public string Summary { get; init; }
 ```
 
 
-Prose for a model: what was dragged where, or what sits under the bare points.
+Prose for a model: what was dragged or swiped where, or what sits under the bare points.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
@@ -125,6 +125,6 @@ public Point To { get; init; }
 ```
 
 
-Where the end landed after clamping to the viewport, in CSS pixels.
+Where it ended after clamping to the viewport, in CSS pixels.
 
 **Value:** [Point](/api/E2E.Engine/Point/)

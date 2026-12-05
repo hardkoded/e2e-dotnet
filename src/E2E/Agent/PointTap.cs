@@ -173,10 +173,11 @@ internal static class PointTap
     }
 
     /// <summary>
-    /// Upstream's <c>describePointDrag</c>: what one point drag did, for the model that named the points: the two controls it joined by id, or
+    /// Upstream's <c>describePointDrag</c>: what one point drag or swipe did (<paramref name="did"/> is <c>Dragged</c> or <c>Swiped</c>), for the model that named the points: the two controls it joined by id, or
     /// the bare points with what each sits on.
     /// </summary>
     public static string DescribePointDrag(
+        string did,
         Point from,
         Point to,
         SemanticNode? source,
@@ -207,7 +208,7 @@ internal static class PointTap
                 : "the point " + At(point) + (under is null ? "" : " (under it: " + prose(under) + ")");
 
         var neither = source is null && destination is null ? "; no listed control is at either end" : "";
-        return "Dragged from " + End(from, source, fromUnder) + " to " + End(to, destination, toUnder) + neither + ".";
+        return did + " from " + End(from, source, fromUnder) + " to " + End(to, destination, toUnder) + neither + ".";
     }
 
     /// <summary>Upstream's <c>describePointHit</c>: what one hit test found, for the model that named the point.</summary>

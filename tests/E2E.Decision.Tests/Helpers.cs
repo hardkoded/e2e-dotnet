@@ -561,6 +561,16 @@ internal static class Helpers
             return new PointDragResult(from, to, null, null, "drag");
         }
 
+        public async Task<PointDragResult> SwipeAtAsync(
+            Point from,
+            Point to,
+            CancellationToken cancellationToken = default
+        )
+        {
+            await Record("swipeAt", from, to);
+            return new PointDragResult(from, to, null, null, "swipe");
+        }
+
         public async Task<PointHit> HitTestAsync(Point point, CancellationToken cancellationToken = default)
         {
             await Record("hitTest", point);

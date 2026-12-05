@@ -67,7 +67,8 @@ public sealed partial class Agent
                     shown.Summary = null;
                     shown.Point = point;
                     return shown;
-                case "dragAt" when _dragged is { } drag && action.From is not null && action.To is not null:
+                case "dragAt"
+                or "swipeAt" when _dragged is { } drag && action.From is not null && action.To is not null:
                     shown = action.Copy();
                     shown.Summary = null;
                     shown.From = action.From.Copy();
@@ -408,6 +409,24 @@ public sealed partial class Agent
                 .ConfigureAwait(false);
             _dragged = (from, to);
             feed.ArmAfter(new RecordedAction { Kind = "dragAt" });
+            return new PointDragResult(from, to, null, null, "");
+        }
+
+        public async Task<PointDragResult> SwipeAtAsync(
+            Point from,
+            Point to,
+            CancellationToken cancellationToken = default
+        )
+        {
+            await scope
+                .Target.PerformAtAsync(
+                    from,
+                    new PointerAction.SwipeTo(to),
+                    budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout, cancellationToken)
+                )
+                .ConfigureAwait(false);
+            _dragged = (from, to);
+            feed.ArmAfter(new RecordedAction { Kind = "swipeAt" });
             return new PointDragResult(from, to, null, null, "");
         }
 

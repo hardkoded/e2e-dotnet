@@ -17,9 +17,14 @@ Details moved out of the agent skill. [Caching](/features/caching/) and [Observa
   pixels (a chart, a canvas, an overlay), pass `Vision = VisionMode.On`, or
   `VisionMode.Only` for the screenshot alone.
   With a screenshot the model can aim at a point: `tap_at`, `hover_at`,
-  `drag_at`, `type_at`, `press_at`, and `select_at` take pixels of the latest
-  screenshot, for a target the tree does not list (a shape on a canvas, a pin on
-  a map). A listed control under the point is acted on by id. The agent
+  `drag_at`, `swipe_at`, `type_at`, `press_at`, and `select_at` take pixels of
+  the latest screenshot, for a target the tree does not list (a shape on a
+  canvas, a pin on a map). A listed control under the point is acted on by id.
+  `swipe_at` moves a finger between two bare points (a row action, a card, a
+  sheet) and is offered only on an engine with the `swipeTo` pointer kind and no
+  `dragTo` one, such as a device. A recorded swipe places its start inside the
+  node under it, like a `tap_at` point, and a replay keeps the path from there,
+  so it replays with no model call. The agent
   offers only the verbs the engine's declared action kinds unlock (a device
   engine has no `select`), and the point tools follow the verb they act
   through. On an engine
@@ -48,7 +53,7 @@ Details moved out of the agent skill. [Caching](/features/caching/) and [Observa
   never to drive the app. It is awaited and counts toward `Timeout`. A throw
   fails the step with `agent.act onAction failed: ...`, and a check inside it
   never confirms the act. `TapAtActionEvent`, `HoverAtActionEvent`, and
-  `DragAtActionEvent` carry `Point`, or `From` and `To`, in the space of
+  `DragAtActionEvent`, and `SwipeAtActionEvent` carry `Point`, or `From` and `To`, in the space of
   `Screen.TapAtAsync`, replayed too; `ActionEvent.ActionName` is the action as
   an enum. `ActionEvent.Summary` is the summary the trace
   stores for the action, so the event, a trace and a replay hand-off notice
@@ -109,8 +114,8 @@ tools: `observe`, `tap`, `double_tap`, `long_press`, `right_click`, `hover`,
 `drag`, `type`, `type_secret` (a `Secret` from `Params`, by name), `press`,
 `select`, `check`, `upload`, `scroll`, `scroll_to`, `navigate`, `back`,
 `resize_viewport`, `switch_tab`, `close_tab`, `dismiss_keyboard`,
-`screenshot`, the point tools (`tap_at`, `hover_at`, `drag_at`, `type_at`,
-`press_at`, `select_at`), and `complete_step`.
+`screenshot`, the point tools (`tap_at`, `hover_at`, `drag_at`, `swipe_at`,
+`type_at`, `press_at`, `select_at`), and `complete_step`.
 
 - A tool exists only when the engine declares its verb (a device engine has no
   `select`, `resize_viewport` needs `EngineCapabilities.Resize`, `upload` needs
@@ -227,7 +232,8 @@ to change approach, five leave only `complete_step`; 6 consecutive `observe` or
   counts toward `Timeout`. Observe, never drive the app; a throw fails the step
   (`agent.act onAction failed` / `onBeforeAction failed`), and a check inside a
   hook never confirms the step's recording. Match `TapAtActionEvent`,
-  `HoverAtActionEvent`, or `DragAtActionEvent` for a point action's details.
+  `HoverAtActionEvent`, `DragAtActionEvent`, or `SwipeAtActionEvent` for a point
+  action's details.
 
 ## Splitting a flow
 

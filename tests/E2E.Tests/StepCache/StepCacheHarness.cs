@@ -385,6 +385,12 @@ internal sealed class StepHost : IStepCacheHost
         public Task<PointDragResult> DragAtAsync(Point from, Point to, CancellationToken cancellationToken = default) =>
             Task.FromResult(new PointDragResult(from, to, null, null, ""));
 
+        public Task<PointDragResult> SwipeAtAsync(
+            Point from,
+            Point to,
+            CancellationToken cancellationToken = default
+        ) => Task.FromResult(new PointDragResult(from, to, null, null, ""));
+
         public Task<PointHit> HitTestAsync(Point point, CancellationToken cancellationToken = default) =>
             Task.FromResult(new PointHit(point, null, null, ""));
 

@@ -226,8 +226,14 @@ whole value. The text selected in the focused field is listed as
 holding a registered secret has none. Nothing the model returns runs as code
 or selectors: the runner validates every tool call first.
 
-Pixels reach `act` through `screenshot` and the point tools, and a judgment
-gets pixels only with `Vision`. The loop guards against stuck steps
+Pixels reach `act` through `screenshot` and the point tools (`tap_at`,
+`hover_at`, `drag_at`, `swipe_at`, `type_at`, `press_at`, `select_at`), and a
+judgment gets pixels only with `Vision`. `swipe_at` moves a finger between two
+points on an engine with the `swipeTo` pointer kind and no `dragTo` one, such
+as a device. It records and replays like `drag_at`: the start is placed inside
+the node under it and the path is kept from there, so a replay needs no model
+call. `OnAction` reports it as a `SwipeAtActionEvent` with `From` and `To`. The
+device tool pack (`MobileTools`) has `open_app` and `alert`, and no swipe tool. The loop guards against stuck steps
 (docs/reference/agent.mdx, "Pixels and loop guards").
 
 ## Budgets and cost
