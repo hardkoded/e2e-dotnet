@@ -525,7 +525,7 @@ public sealed class ToHaveScreenshotTests
     }
 
     [Fact]
-    public async Task Passes_every_call_without_reading_the_screen_under_ignoreSnapshots_from_the_config_or_the_run_and_still_checks_its_arguments()
+    public async Task Partial_Passes_every_call_without_reading_the_screen_under_ignoreSnapshots_from_the_config_or_the_run_and_still_checks_its_arguments()
     {
         var engine = new ScreenEngine();
         using var project = new ScreenProject(engine);
