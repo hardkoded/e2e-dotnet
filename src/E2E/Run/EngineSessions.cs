@@ -203,6 +203,11 @@ internal sealed class EngineSessions
                                 AppLog = sinks.AppLog,
                                 Navigation = sinks.Navigation,
                                 Environment = sinks.Environment,
+                                // A handle's screens go to the target's route, which exists once the attempt has started; an in-tree engine's go through its own sink.
+                                Screen =
+                                    plan.Traced && handle is not null
+                                        ? snapshot => target?.Screens.Push(snapshot)
+                                        : null,
                             }
                         ))
                     .ConfigureAwait(false);
