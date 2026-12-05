@@ -100,7 +100,7 @@ internal sealed record PreviousRun(Report Report, JsonObject Document)
 /// <summary>
 /// What <c>--last-failed</c> reads back from the previous run's report (upstream's <c>run/last-run.ts</c>). A
 /// carried block's <c>serialGroups</c> are the groups its carried results' attempts live on, and <see cref="ReportArtifactPaths"/> reads their attempts too.
-/// <see cref="FileDurationsOf"/>, <see cref="PreviousFileDurationsAsync"/> and <see cref="FileDurationKey"/> read how long each file took (upstream's timings history); the port has no scheduler, since the test framework owns the order of files, so nothing in the run calls them yet.
+/// <see cref="FileDurationsOf"/>, <see cref="PreviousFileDurationsAsync"/> and <see cref="FileDurationKey"/> read how long each file took (upstream's timings history); the port has no scheduler, since the test framework owns the order of files, so nothing in the run calls them yet. <see cref="ReadWithRerunsAsync"/> is uncalled too: the port writes no <c>report-with-reruns.json</c>.
 /// </summary>
 internal static class LastRun
 {
@@ -235,18 +235,7 @@ internal static class LastRun
             var document = ReportSerializer.Read(root);
             return document.Run.Id == lastRun.Run.Id ? document : null;
         }
-        catch (Exception ex)
-            when (ex is not OperationCanceledException
-                && (
-                    ex
-                    is IOException
-                        or UnauthorizedAccessException
-                        or JsonException
-                        or InvalidOperationException
-                        or NotSupportedException
-                        or FormatException
-                )
-            )
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return null;
         }
@@ -380,7 +369,7 @@ internal static class LastRun
         {
             return FileDurationsOf(await ReadLastRunAsync(reportPath, cancellationToken).ConfigureAwait(false));
         }
-        catch (ConfigurationException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return new Dictionary<string, long>();
         }
