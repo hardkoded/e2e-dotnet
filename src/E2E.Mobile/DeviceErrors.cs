@@ -432,7 +432,8 @@ public static partial class DeviceErrors
             return null;
         }
 
-        return NumberIn(node["x"]) is { } x
+        return
+            NumberIn(node["x"]) is { } x
             && NumberIn(node["y"]) is { } y
             && NumberIn(node["width"]) is { } width
             && NumberIn(node["height"]) is { } height
