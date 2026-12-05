@@ -7,7 +7,7 @@ using System.Globalization;
 namespace E2E.Tests.ExpectPoll;
 
 /// <summary>
-/// The port's poll has the toBe and toSatisfy matchers, and NUnit constraints through <c>ToMatchAsync</c>. So "runs every
+/// The port's poll has the toBe, toSatisfy, toStrictEqual, toContainEqual, toBeInstanceOf and toThrow matchers, and NUnit constraints through <c>ToMatchAsync</c>. So "runs every
 /// value matcher" and "polls the new matchers until they hold and reports their last failure" are ported with NUnit
 /// constraints, in <c>E2E.NUnit.Tests.ExpectPoll</c>. "Treats a matcher type complaint as not yet, like any other
 /// failing sample" is ported too, in the same place. "A negated global regexp never passes on an unchanged matching value" is not
