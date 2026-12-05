@@ -437,6 +437,21 @@ public static class EngineSessionFactory
 
                 // Pruned oldest-first, but never below what this one resolution returned: a locator matching more than the bound still reads every match.
                 var keep = Math.Max(MaxLocatedRefs, refs.Count);
+                // Entries of a ref located again behind a live head are dropped once they outnumber the live ones, so the queue stays bounded.
+                if (_locatedOrder.Count > 2 * keep)
+                {
+                    var live = _locatedOrder
+                        .Where(entry =>
+                            _locatedSequence.TryGetValue(entry.Id, out var latest) && latest == entry.Sequence
+                        )
+                        .ToArray();
+                    _locatedOrder.Clear();
+                    foreach (var entry in live)
+                    {
+                        _locatedOrder.Enqueue(entry);
+                    }
+                }
+
                 while (_locatedOrder.Count > 0)
                 {
                     var (id, sequence) = _locatedOrder.Peek();

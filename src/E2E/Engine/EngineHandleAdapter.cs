@@ -386,8 +386,22 @@ public static class EngineHandleAdapter
                 .ConfigureAwait(false);
 
             var generation = NextGeneration();
+            long before;
+            lock (_locatedOrder)
+            {
+                before = _locatedCounter;
+            }
+
             var kept = matches.Select(node => Rekey(node, found => KeepLocated(generation, found))).ToArray();
-            PruneLocated(kept.Length);
+
+            // Every node of the resolution stays, children included: a ref the caller holds may name any of them.
+            long returned;
+            lock (_locatedOrder)
+            {
+                returned = _locatedCounter - before;
+            }
+
+            PruneLocated((int)Math.Min(returned, int.MaxValue));
             return kept;
         }
 
@@ -473,6 +487,21 @@ public static class EngineHandleAdapter
             var keep = Math.Max(EngineSessionFactory.MaxLocatedRefs, returned);
             lock (_locatedOrder)
             {
+                // Entries of a ref located again behind a live head are dropped once they outnumber the live ones, so the queue stays bounded.
+                if (_locatedOrder.Count > 2 * keep)
+                {
+                    var live = _locatedOrder
+                        .Where(entry =>
+                            _locatedSequence.TryGetValue(entry.Id, out var latest) && latest == entry.Sequence
+                        )
+                        .ToArray();
+                    _locatedOrder.Clear();
+                    foreach (var entry in live)
+                    {
+                        _locatedOrder.Enqueue(entry);
+                    }
+                }
+
                 while (_locatedOrder.Count > 0)
                 {
                     var (id, sequence) = _locatedOrder.Peek();
