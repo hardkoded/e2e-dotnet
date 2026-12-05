@@ -415,6 +415,9 @@ internal sealed class AttemptArtifactsOptions
     /// <summary>When provided, artifacts are attributed to the currently running step.</summary>
     public Func<string?>? CurrentStepId { get; init; }
 
+    /// <summary>Called when a screenshot artifact is registered on this sink, while its file is on disk. Upstream's <c>onScreenshot</c>.</summary>
+    public Action<SessionScreenshot>? OnScreenshot { get; init; }
+
     /// <summary>Host store every artifact is handed to once complete; null keeps files local only.</summary>
     public IArtifactStore? Store { get; init; }
 
@@ -524,7 +527,7 @@ internal sealed class AttemptArtifacts
         {
             var options = owner._options;
             var absolute = Path.Combine(owner.Dir, relativePath);
-            var stepId = owner.StepId();
+            var stepId = registration?.StepId ?? (registration?.Actor is null ? owner.StepId() : null);
             var startedAt = registration?.StartedAt;
             var mediaType = ArtifactPaths.MediaTypeFor(relativePath);
             var reportPath = string.Join('/', [.. options.Segments, relativePath]);
@@ -547,6 +550,11 @@ internal sealed class AttemptArtifacts
                         Producer = ProducerOf(stepId),
                     }
                 );
+            }
+
+            if (kind == ArtifactKind.Screenshot)
+            {
+                options.OnScreenshot?.Invoke(new SessionScreenshot(absolute, relativePath, stepId));
             }
 
             owner.Track(owner.RunAsync(index, kind, absolute, reportPath, mediaType, stepId, startedAt, ledger));

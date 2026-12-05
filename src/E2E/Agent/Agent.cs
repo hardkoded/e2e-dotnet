@@ -2223,6 +2223,9 @@ internal sealed class AttemptScope : ISecretFillRuntime
     /// <summary>Takes each progress with the record it is of; see <see cref="StepRecorderOptions.Mirror"/>.</summary>
     public Action<StepProgress, StepRecord>? Mirror { get; init; }
 
+    /// <summary>Called when a screenshot artifact is registered, while its file is on disk; see <see cref="AttemptArtifactsOptions.OnScreenshot"/>.</summary>
+    public Action<SessionScreenshot>? OnScreenshot { get; init; }
+
     public List<PendingAct> Acts { get; } = [];
 
     /// <summary>The attempt's artifact directory (upstream's <c>ArtifactSink.dir</c>); null when the scope has none, as in a unit test.</summary>
@@ -2265,6 +2268,7 @@ internal sealed class AttemptScope : ISecretFillRuntime
                         ],
                         AttemptId = AttemptId,
                         CurrentStepId = Steps.ArtifactStepId,
+                        OnScreenshot = OnScreenshot,
                         Store = ArtifactStore,
                         Ledger = () => Redactor,
                         Identity = new ArtifactIdentity(AttemptReport.RunId, Ids.TestId(TestFile ?? "", [TestTitle])),
