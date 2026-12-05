@@ -124,7 +124,7 @@ public sealed class ElectronKeyboard
         );
     }
 
-    /// <summary>Holds one key until <see cref="UpAsync"/>; a held modifier applies to the keys and mouse events after it. Upstream's <c>down</c>.</summary>
+    /// <summary>Holds one key until <see cref="UpAsync(string, CancellationToken)"/>; a held modifier applies to the keys and mouse events after it. Upstream's <c>down</c>.</summary>
     public Task DownAsync(string key, CancellationToken cancellationToken = default) =>
         HoldAsync("down", key, cancellationToken);
 
@@ -195,6 +195,32 @@ public sealed class ElectronKeyboard
             }
         );
     }
+
+    /// <summary>Refused: a secret never reaches the keyboard. Fill it into a field with <c>locator.FillAsync</c>. Upstream's <c>plainText</c> refusal of <c>press</c>.</summary>
+    public Task PressAsync(Secret key, CancellationToken cancellationToken = default) =>
+        throw SecretRefused("press");
+
+    /// <summary>Refused: a secret never reaches the keyboard. Upstream's <c>plainText</c> refusal of <c>down</c>.</summary>
+    public Task DownAsync(Secret key, CancellationToken cancellationToken = default) =>
+        throw SecretRefused("down");
+
+    /// <summary>Refused: a secret never reaches the keyboard. Upstream's <c>plainText</c> refusal of <c>up</c>.</summary>
+    public Task UpAsync(Secret key, CancellationToken cancellationToken = default) =>
+        throw SecretRefused("up");
+
+    /// <summary>Refused: a secret never reaches the keyboard. Upstream's <c>plainText</c> refusal of <c>type</c>.</summary>
+    public Task TypeAsync(Secret text, TimeSpan? delay = null, CancellationToken cancellationToken = default) =>
+        throw SecretRefused("type");
+
+    /// <summary>Refused: a secret never reaches the keyboard. Upstream's <c>plainText</c> refusal of <c>insertText</c>.</summary>
+    public Task InsertTextAsync(Secret text, CancellationToken cancellationToken = default) =>
+        throw SecretRefused("insertText");
+
+    private static ConfigurationException SecretRefused(string method) =>
+        new(
+            "POLICY_DENIED",
+            $"electron.keyboard.{method} cannot take a secret: fill it into a field with locator.fill"
+        );
 
     private Task HoldAsync(string direction, string key, CancellationToken cancellationToken)
     {
