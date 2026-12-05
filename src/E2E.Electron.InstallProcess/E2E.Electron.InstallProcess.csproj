@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <RollForward>Major</RollForward>
     <TargetFrameworks>net10.0</TargetFrameworks>
     <RootNamespace>E2E.Electron.InstallProcess</RootNamespace>
     <AssemblyName>E2E.Electron.InstallProcess</AssemblyName>

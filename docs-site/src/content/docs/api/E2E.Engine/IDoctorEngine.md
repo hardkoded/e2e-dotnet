@@ -24,7 +24,7 @@ target, instead of starting a run. Without it the target gets one `engine` check
 .NET-only name: upstream's `Engine` declares the member, and the port keeps its optional hooks in their own interfaces
 ([IPreparableEngine](/api/E2E.Engine/IPreparableEngine/)), so an engine without the hook compiles unchanged.
 
-**Derived:** [DesktopEngine](/api/E2E.Desktop/DesktopEngine/), [WebEngine](/api/E2E.Engine/WebEngine/)
+**Derived:** [DesktopEngine](/api/E2E.Desktop/DesktopEngine/), [ElectronEngineAdapter](/api/E2E.Electron/ElectronEngineAdapter/), [WebEngine](/api/E2E.Engine/WebEngine/)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/IDoctorEngine.cs)
 
