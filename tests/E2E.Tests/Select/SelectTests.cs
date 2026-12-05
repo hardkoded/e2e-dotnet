@@ -143,7 +143,9 @@ public sealed class SelectTests
     public void Rejects_a_targets_option_naming_a_target_the_config_does_not_declare()
     {
         var found = Discover(typeof(TypoFixture), nameof(TypoFixture.Typo));
-        var error = Assert.Throws<ConfigurationException>(() => HostTestFilters.Collect([found], [], [], out _, ["web"]));
+        var error = Assert.Throws<ConfigurationException>(() =>
+            HostTestFilters.Collect([found], [], [], out _, ["web"])
+        );
         Assert.Equal("COLLECTION_ERROR", error.Code);
         Assert.Matches(
             @"^test ""Typo"" in .+ names target ""wbe"", which targets does not define; configured: web; did you mean ""web""\?$",
@@ -157,10 +159,8 @@ public sealed class SelectTests
     {
         static string Refused(Type fixture, string method)
         {
-            var scope = TestTargetOptions.Of(
-                fixture,
-                fixture.GetMethod(method),
-                type => type.IsDefined(typeof(SerialMarkerAttribute), false)
+            var scope = TestTargetOptions.Of(fixture, fixture.GetMethod(method), type =>
+                type.IsDefined(typeof(SerialMarkerAttribute), false)
             );
             return scope.Error ?? throw new InvalidOperationException("not refused: " + fixture.Name);
         }
@@ -184,10 +184,8 @@ public sealed class SelectTests
             fixture.Name,
             method,
             [],
-            Scope: TestTargetOptions.Of(
-                fixture,
-                fixture.GetMethod(method),
-                type => type.IsDefined(typeof(SerialMarkerAttribute), false)
+            Scope: TestTargetOptions.Of(fixture, fixture.GetMethod(method), type =>
+                type.IsDefined(typeof(SerialMarkerAttribute), false)
             )
         );
 

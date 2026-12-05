@@ -38,7 +38,10 @@ internal sealed record TestTargetOptions(
             {
                 if (layerTargets.Count == 0)
                 {
-                    return new(Error: label + ": targets must be a non-empty list of target names, e.g. [Targets(\"chromium\")]");
+                    return new(
+                        Error: label
+                            + ": targets must be a non-empty list of target names, e.g. [Targets(\"chromium\")]"
+                    );
                 }
 
                 if (layerTargets.Any(string.IsNullOrEmpty))
@@ -58,7 +61,10 @@ internal sealed record TestTargetOptions(
             {
                 if (layerPlatforms.Count == 0 || layerPlatforms.Any(string.IsNullOrEmpty))
                 {
-                    return new(Error: label + ": platforms must be a non-empty list of platform names, e.g. [Platforms(\"web\")]");
+                    return new(
+                        Error: label
+                            + ": platforms must be a non-empty list of platform names, e.g. [Platforms(\"web\")]"
+                    );
                 }
 
                 platforms = layerPlatforms;

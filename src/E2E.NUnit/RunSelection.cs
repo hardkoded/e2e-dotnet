@@ -180,7 +180,9 @@ internal static class RunSelection
                         type.IsDefined(typeof(SerialAttribute), true),
                         FailErrorOf(type, method),
                         HostTestFilters.OnlyMarkers(type, method, typeof(OnlyAttribute), KeyOf(type, method.Name)),
-                        Scope: TestTargetOptions.Of(type, method, around => around.IsDefined(typeof(SerialAttribute), true))
+                        Scope: TestTargetOptions.Of(type, method, around =>
+                            around.IsDefined(typeof(SerialAttribute), true)
+                        )
                     )
                 );
             }
