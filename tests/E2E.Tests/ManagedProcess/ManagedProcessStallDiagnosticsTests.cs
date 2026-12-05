@@ -448,7 +448,12 @@ public sealed class ManagedProcessStallDiagnosticsTests : IDisposable
         Assert.Equal("APP_UNREACHABLE", failure.Code);
         lock (notices)
         {
-            Assert.Equal([$"target \"web\" command still starting after 5s: waiting for {notReady.Url}"], notices);
+            // The notice names the seconds elapsed, rounded: a loaded runner wakes the wait late and reads 6s or 7s where upstream reads 5s.
+            var notice = Assert.Single(notices);
+            Assert.Matches(
+                $"^target \"web\" command still starting after [567]s: waiting for {System.Text.RegularExpressions.Regex.Escape(notReady.Url)}\\z",
+                notice
+            );
         }
     }
 }
