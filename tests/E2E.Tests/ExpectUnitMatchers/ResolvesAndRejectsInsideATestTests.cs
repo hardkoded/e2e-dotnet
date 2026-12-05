@@ -38,20 +38,16 @@ public sealed class ResolvesAndRejectsInsideATestTests
     {
         var scope = new PollScope("the test body");
         var never = new TaskCompletionSource<int>().Task;
-        var polled = PollScopes.RunInPollScope(
-            scope,
-            () =>
-                Expect
-                    .Poll(
-                        async () =>
-                        {
-                            await Expect.That(never).Resolves.ToBeAsync(1);
-                            return 0;
-                        },
-                        new PollOptions { Timeout = TimeSpan.FromMilliseconds(30) }
-                    )
-                    .ToBeAsync(0)
-        );
+        var polled = PollScopes.RunInPollScope(scope, () => Expect
+                .Poll(
+                    async () =>
+                    {
+                        await Expect.That(never).Resolves.ToBeAsync(1);
+                        return 0;
+                    },
+                    new PollOptions { Timeout = TimeSpan.FromMilliseconds(30) }
+                )
+                .ToBeAsync(0));
         Assert.Equal("ASSERTION_FAILED", (await Fixtures.RejectionOf(polled)).Code);
         await Task.Delay(5);
         Assert.Null(scope.Close());

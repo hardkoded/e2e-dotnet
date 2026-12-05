@@ -192,9 +192,8 @@ public sealed class PollExpectation<T>
         await ExpectRetry
             .RetryAsync(
                 async token => await _read(token).ConfigureAwait(false),
-                sample => sample.Error is { } error
-                    ? ExpectRetry.Outcome.Fail(error.Message)
-                    : evaluate((T)sample.Value!),
+                sample =>
+                    sample.Error is { } error ? ExpectRetry.Outcome.Fail(error.Message) : evaluate((T)sample.Value!),
                 new RetryOptions
                 {
                     Api = "expect.poll",

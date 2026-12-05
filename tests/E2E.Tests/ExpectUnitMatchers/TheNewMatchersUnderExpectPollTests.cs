@@ -12,7 +12,9 @@ public sealed class TheNewMatchersUnderExpectPollTests
     {
         var reads = 0;
         object Read() => ++reads < 3 ? new { id = 1, note = Expect.Undefined } : new { id = 1 };
-        await Expect.Poll(Read, new PollOptions { Intervals = [TimeSpan.FromMilliseconds(1)] }).ToStrictEqualAsync(new { id = 1 });
+        await Expect
+            .Poll(Read, new PollOptions { Intervals = [TimeSpan.FromMilliseconds(1)] })
+            .ToStrictEqualAsync(new { id = 1 });
         Assert.Equal(3, reads);
         await Expect
             .Poll(() => new[] { new { sku = "a" } }, new PollOptions { Intervals = [TimeSpan.FromMilliseconds(1)] })

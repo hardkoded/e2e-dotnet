@@ -132,15 +132,11 @@ internal static class ExpectRetry
             return scope.Track(label, stack, work);
         }
 
-        return scope.Track(
-            label,
-            stack,
-            async scopeToken =>
-            {
-                using var linked = CancellationTokenSource.CreateLinkedTokenSource(scopeToken, reading);
-                return await work(linked.Token).ConfigureAwait(false);
-            }
-        );
+        return scope.Track(label, stack, async scopeToken =>
+        {
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(scopeToken, reading);
+            return await work(linked.Token).ConfigureAwait(false);
+        });
     }
 
     private static async Task<object?> RunAsync(
