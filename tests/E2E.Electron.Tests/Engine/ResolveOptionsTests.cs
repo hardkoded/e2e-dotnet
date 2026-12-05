@@ -25,8 +25,9 @@ public sealed class ResolveOptionsTests
     }
 
     /// <summary>
-    /// Leaves out the unknown keys (<c>headless</c>, the removed <c>args</c>, <c>launchTimeout</c> and <c>dialogs</c>), an <c>env</c> value that
-    /// is no string: <see cref="ElectronOptions"/> is a type, so C# refuses them at compile time. Also left out: upstream's assertion that a
+    /// Leaves out the unknown keys (<c>headless</c>, the removed <c>args</c>, <c>launchTimeout</c> and <c>dialogs</c>) and an <c>env</c> value
+    /// of another type than string: <see cref="ElectronOptions"/> is a type, with no JSON binder in the port (a config file names no
+    /// Electron options), so C# refuses them at compile time. A <c>null</c> value, which the type lets through, is checked. Also left out: upstream's assertion that a
     /// <c>null</c> option bag throws. The port takes a null <see cref="ElectronOptions"/> as no options (the parameter is nullable).
     /// </summary>
     [Fact]
@@ -64,6 +65,13 @@ public sealed class ResolveOptionsTests
                     new ElectronOptions { Env = new Dictionary<string, string> { ["Node_Options"] = "--inspect" } }
                 ),
             "Node_Options"
+        );
+        RefusedWith(
+            () =>
+                ElectronOptionsResolver.Resolve(
+                    new ElectronOptions { Env = new Dictionary<string, string> { ["A"] = null! } }
+                ),
+            "string value"
         );
         RefusedWith(
             () => ElectronOptionsResolver.Resolve(new ElectronOptions { TestIdAttribute = "data test" }),

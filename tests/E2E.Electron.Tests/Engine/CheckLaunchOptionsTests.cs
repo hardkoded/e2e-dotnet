@@ -45,8 +45,8 @@ public sealed class CheckLaunchOptionsTests : IDisposable
     }
 
     /// <summary>
-    /// Leaves out the unknown keys (<c>headless</c>, <c>args</c>), a <c>launchArguments</c> that is no list, an <c>env</c> value that is no
-    /// string, and a <c>null</c> bag: the parameters of <see cref="ElectronOptionsResolver.CheckLaunchOptions"/> are typed.
+    /// Leaves out the unknown keys (<c>headless</c>, <c>args</c>), a <c>launchArguments</c> that is no list, an <c>env</c> value of another type
+    /// than string, and a <c>null</c> bag (no options here): the parameters of <see cref="ElectronOptionsResolver.CheckLaunchOptions"/> are typed.
     /// </summary>
     [Fact]
     public void Partial_refuses_what_the_config_refuses_as_the_tests_own_mistake()
@@ -62,6 +62,7 @@ public sealed class CheckLaunchOptionsTests : IDisposable
             "electron.launch({ launchArguments }) must not set --user-data-dir"
         );
         RefusedWith(Refused(launchArguments: ["--inspect=9229"]), "--inspect");
+        RefusedWith(Refused(env: new Dictionary<string, string> { ["A"] = null! }), "string value");
         RefusedWith(
             Refused(env: Env("node_options")),
             "node_options: the engine starts the app with its own Node.js switches"

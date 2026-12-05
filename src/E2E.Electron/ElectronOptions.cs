@@ -192,6 +192,12 @@ public static partial class ElectronOptionsResolver
             return;
         }
 
+        // The type says string; a null value gets past it with `null!` or a binder, as upstream's `typeof value !== 'string'` refuses.
+        if (env.Values.Any(value => value is null))
+        {
+            throw Refusal(testInput, $"{label} must be an object of variable name to string value");
+        }
+
         var invalid = env.Keys.FirstOrDefault(name => name.Length == 0 || name.Contains('=', StringComparison.Ordinal));
         if (invalid is not null)
         {
