@@ -800,6 +800,7 @@ internal static class Replay
         var last = new Relocated(null, ReplayHandOffReason.TargetNotFound, [], null);
         var deadline = host.Time.GetUtcNow() + host.ReplayTimeout;
         var first = true;
+        var refused = false;
         while (true)
         {
             var observation =
@@ -816,8 +817,21 @@ internal static class Replay
 
             if (result is RelocationResult.Failed failed)
             {
-                last = Failure(failed, observation);
-                if (!Retryable(failed, descriptor))
+                // Keep the refusal while looking for the recorded test id. Later looks can show more twins or none, and neither justifies a fallback.
+                refused |= failed.Failure == RelocationFailure.TargetAmbiguous && failed.TwinLeft;
+                var kept =
+                    refused && failed.Failure == RelocationFailure.TargetAmbiguous
+                        ? failed with
+                        {
+                            TwinLeft = true,
+                        }
+                        : failed;
+                if (kept.Failure == RelocationFailure.TargetAmbiguous || !refused)
+                {
+                    last = Failure(kept, observation);
+                }
+
+                if (!Retryable(kept, descriptor))
                 {
                     return last;
                 }
