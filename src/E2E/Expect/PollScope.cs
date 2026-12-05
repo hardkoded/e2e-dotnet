@@ -99,7 +99,7 @@ internal sealed class PollScope(string owner)
             "STEP_NOT_AWAITED",
             TextRules.WithHint(
                 $"{owner} returned before {first.Label}{more} finished",
-                "put `await` in front of every expect.poll matcher and toPass call"
+                "put `await` in front of every expect.poll, resolves, rejects, and toPass matcher"
             )
         );
         AbandonedWork.RelocateStack(error, first.Stack);

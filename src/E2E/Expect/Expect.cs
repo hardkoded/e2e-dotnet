@@ -89,6 +89,14 @@ public static class Expect
     /// </summary>
     public static object Undefined => UndefinedValue.Instance;
 
+    /// <summary>
+    /// Matches a number within <paramref name="digits"/> decimal digits of <paramref name="expected"/>, inside <c>ToEqual</c> and the other
+    /// structural matchers, by the rule of <see cref="ValueExpectation{T}.ToBeCloseTo(double, int)"/>: the difference must be under half a unit
+    /// of the last kept digit. Upstream's <c>expect.closeTo</c>.
+    /// </summary>
+    /// <exception cref="TestException"><c>INVALID_ARGUMENT</c> when <paramref name="digits"/> is negative.</exception>
+    public static AsymmetricMatcher CloseTo(double expected, int digits = 2) => new CloseTo(expected, digits);
+
     /// <summary>Matches everything but <c>null</c> and <see cref="Undefined"/>.</summary>
     public static AsymmetricMatcher Anything() => new AnythingMatcher();
 
