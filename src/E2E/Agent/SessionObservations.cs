@@ -29,4 +29,25 @@ internal static class SessionObservations
     /// <summary>The viewport the capture was taken in.</summary>
     public static TraceViewport TraceViewport(this SessionObservation observation) =>
         new(observation.Viewport.Width, observation.Viewport.Height);
+
+    /// <summary>
+    /// The capture as the port's locator and screen code read an observation (<see cref="Observation"/>). .NET-only: upstream's locator code reads
+    /// the <c>Observation</c> of <c>engine/surface.ts</c> itself, which is what <see cref="SessionObservation"/> is.
+    /// </summary>
+    public static Observation ToObservation(this SessionObservation observation) =>
+        new()
+        {
+            Route = AgentObservation.RouteOf(observation),
+            Location = observation.Location,
+            Tabs = observation.Tabs,
+            Roots = observation.Roots(),
+            Truncated = observation.Truncated,
+            KeyboardVisible = observation.KeyboardVisible,
+            Viewport = observation.TraceViewport(),
+            Revision = observation.Revision,
+            Pixels = observation.Screenshot(),
+            PixelsWithheld = observation.PixelsWithheld,
+            TreeUnavailable = observation.IsPixelsOnly(),
+            SecureNodeCount = observation.Redaction.SecureNodeCount,
+        };
 }

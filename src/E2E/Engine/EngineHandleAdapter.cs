@@ -77,6 +77,8 @@ public static class EngineHandleAdapter
         var capabilities = engine.Capabilities;
         var restarts = (capabilities & (EngineCapabilities.History | EngineCapabilities.PinnedApp)) != 0;
         // A session bound to the handle declares its own pointer actions and keyboard dismissal (.NET-only: upstream's handle declares them once).
+        // A bound session declares its own action kinds too, as the port's engines narrow them per session (.NET-only: upstream's handle declares them once).
+        var actionKinds = started?.ActionKinds ?? engine.ActionKinds;
         var pointerActions = engine.PointerActionKinds.Union(started?.PointerActionKinds ?? []).ToArray();
         var canDismissKeyboard =
             capabilities.HasFlag(EngineCapabilities.Keyboard)
@@ -99,8 +101,8 @@ public static class EngineHandleAdapter
             Observe = holder.ObserveAsync,
             Locate = holder.LocateAsync,
             // An engine that lists no action kinds is observation-only: it declares neither perform nor actions.
-            Perform = engine.ActionKinds.Count == 0 ? null : holder.PerformAsync,
-            Actions = engine.ActionKinds.Count == 0 ? null : [.. engine.ActionKinds],
+            Perform = actionKinds.Count == 0 ? null : holder.PerformAsync,
+            Actions = actionKinds.Count == 0 ? null : [.. actionKinds],
             TapModifiers = capabilities.HasFlag(EngineCapabilities.TapModifiers) ? true : null,
             ReadStyle = capabilities.HasFlag(EngineCapabilities.ComputedStyle) ? holder.ReadStyleAsync : null,
             ViewportIntersection = capabilities.HasFlag(EngineCapabilities.ViewportIntersection)
@@ -232,7 +234,9 @@ public static class EngineHandleAdapter
     private sealed class AttemptHolder(IEngine engine, EngineAppInfo? app, IEngineSession? started)
     {
         private readonly ConcurrentDictionary<string, SemanticNode> _nodes = new(StringComparer.Ordinal);
-        private readonly Queue<string> _locatedOrder = new();
+        private readonly Queue<(string Id, long Sequence)> _locatedOrder = new();
+        private readonly Dictionary<string, long> _locatedSequence = new(StringComparer.Ordinal);
+        private long _locatedCounter;
         private Task? _disposal;
         private int _generation;
         private int _observationGeneration;
@@ -261,7 +265,12 @@ public static class EngineHandleAdapter
             }
 
             _nodes.Clear();
-            _locatedOrder.Clear();
+            lock (_locatedOrder)
+            {
+                _locatedOrder.Clear();
+                _locatedSequence.Clear();
+            }
+
             _observationGeneration = 0;
             var started = await engine.StartAsync(StartOptions(context), context.Signal).ConfigureAwait(false);
             Session = Wrap is null ? started : Wrap(started);
@@ -377,7 +386,16 @@ public static class EngineHandleAdapter
                 .ConfigureAwait(false);
 
             var generation = NextGeneration();
-            return [.. matches.Select(node => Rekey(node, found => KeepLocated(generation, found)))];
+            // One resolution registers and prunes as one step, so an overlapping locate cannot evict its nodes before it returns.
+            lock (_locatedOrder)
+            {
+                var before = _locatedCounter;
+                var kept = matches.Select(node => Rekey(node, found => KeepLocated(generation, found))).ToArray();
+
+                // Every node of the resolution stays, children included: a ref the caller holds may name any of them.
+                PruneLocated((int)Math.Min(_locatedCounter - before, int.MaxValue));
+                return kept;
+            }
         }
 
         internal Task PerformAsync(NodeRef reference, LocatorAction action, OperationContext operation)
@@ -443,20 +461,57 @@ public static class EngineHandleAdapter
             return id;
         }
 
-        // Located refs outlive an observation, as upstream's do, but only the newest MaxLocatedRefs stay, so a polling wait cannot grow the map.
+        // Located refs outlive an observation, as upstream's do, but only the newest MaxLocatedRefs stay (never fewer than one resolution returned),
+        // so a polling wait cannot grow the map. A ref located again keeps its newest place only, as a Map's delete-then-set does.
         private string KeepLocated(int generation, SemanticNode node)
         {
             var id = Keep(generation, node);
             lock (_locatedOrder)
             {
-                _locatedOrder.Enqueue(id);
-                while (_locatedOrder.Count > EngineSessionFactory.MaxLocatedRefs)
-                {
-                    _nodes.TryRemove(_locatedOrder.Dequeue(), out _);
-                }
+                _locatedSequence[id] = ++_locatedCounter;
+                _locatedOrder.Enqueue((id, _locatedCounter));
             }
 
             return id;
+        }
+
+        private void PruneLocated(int returned)
+        {
+            var keep = Math.Max(EngineSessionFactory.MaxLocatedRefs, returned);
+            lock (_locatedOrder)
+            {
+                // Entries of a ref located again behind a live head are dropped once they outnumber the live ones, so the queue stays bounded.
+                if (_locatedOrder.Count > 2 * keep)
+                {
+                    var live = _locatedOrder
+                        .Where(entry =>
+                            _locatedSequence.TryGetValue(entry.Id, out var latest) && latest == entry.Sequence
+                        )
+                        .ToArray();
+                    _locatedOrder.Clear();
+                    foreach (var entry in live)
+                    {
+                        _locatedOrder.Enqueue(entry);
+                    }
+                }
+
+                while (_locatedOrder.Count > 0)
+                {
+                    var (id, sequence) = _locatedOrder.Peek();
+                    var superseded = _locatedSequence.TryGetValue(id, out var latest) && latest != sequence;
+                    if (!superseded && _locatedSequence.Count <= keep)
+                    {
+                        break;
+                    }
+
+                    _locatedOrder.Dequeue();
+                    if (!superseded)
+                    {
+                        _locatedSequence.Remove(id);
+                        _nodes.TryRemove(id, out _);
+                    }
+                }
+            }
         }
 
         private void RetireObservation(int generation)
