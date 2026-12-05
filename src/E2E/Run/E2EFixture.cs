@@ -381,6 +381,28 @@ public abstract class E2EFixture
         var agents = CreateAgents();
         // Upstream's prepare runs once per run and target, before any worker starts: what it leaves is the worker's environment, under the run's own.
         HostRun.RedactEngineLinesWith(Config);
+        // What a handle's hooks are told about the app: the one running (a free port is assigned by now) with the fixture's own permissions.
+        var hookApp = handle is null
+            ? null
+            : TargetApps.EngineAppInfoOf(
+                TargetApps.ResolveTargetApp(
+                    TargetName,
+                    new AppConfig
+                    {
+                        Url = baseUrl,
+                        BundleId = declaredApp.BundleId,
+                        AppPath = declaredApp.AppPath,
+                        LinkBase = declaredApp.LinkBase,
+                        LaunchArguments = declaredApp.LaunchArguments,
+                        LaunchArgumentValues = declaredApp.LaunchArgumentValues,
+                        Permissions = Permissions,
+                        AllPermissions = AllPermissions && Permissions is null,
+                        Identity = declaredApp.Identity,
+                        Environment = declaredApp.Environment,
+                    },
+                    ProjectRoot
+                )
+            );
         var prepareScope = new PrepareScope
         {
             RunId = AttemptReport.RunId,
@@ -390,15 +412,7 @@ public abstract class E2EFixture
         };
         var prepared = handle is not null
             ? await Prepared
-                .PrepareAsync(
-                    handle,
-                    TargetName,
-                    1,
-                    prepareScope,
-                    TargetApps.EngineAppInfoOf(TargetApps.ResolveTargetApp(TargetName, declaredApp, ProjectRoot)),
-                    cancellationToken,
-                    shared: true
-                )
+                .PrepareAsync(handle, TargetName, 1, prepareScope, hookApp, cancellationToken, shared: true)
                 .ConfigureAwait(false)
             : await Prepared
                 .PrepareAsync(engine!, TargetName, 1, prepareScope, cancellationToken, shared: true)
@@ -412,7 +426,8 @@ public abstract class E2EFixture
                     TargetName,
                     prepareScope,
                     workerEnv ?? RunEnvironment,
-                    TargetApps.EngineAppInfoOf(TargetApps.ResolveTargetApp(TargetName, declaredApp, ProjectRoot)),
+                    hookApp,
+                    LaunchTimeout,
                     cancellationToken
                 )
                 .ConfigureAwait(false);

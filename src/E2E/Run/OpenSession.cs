@@ -179,6 +179,8 @@ public sealed class E2EHost : IAsyncDisposable
                     {
                         Engine = engine,
                         EngineHandle = handle,
+                        Headed = options.Headed,
+                        LaunchTimeout = config.LaunchTimeout,
                         App = handle is null
                             ? null
                             : TargetApps.EngineAppInfoOf(

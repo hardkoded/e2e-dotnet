@@ -745,7 +745,10 @@ public sealed class E2ESession : IAsyncDisposable
                 ResultsDirectory = attemptDir,
                 Update = options.UpdateSnapshots,
                 Ci = options.Ci ?? E2EConfig.IsCi(),
-                ScrollsIntoView = (options.EngineCapabilities & EngineCapabilities.Scroll) != 0,
+                // A handle's swipe does not scroll a node into view: only the declared action does.
+                ScrollsIntoView = options.EngineHandle is null
+                    ? (options.EngineCapabilities & EngineCapabilities.Scroll) != 0
+                    : target.Actions.Contains("scrollIntoView"),
                 DirectoryOf = options.SnapshotDirectoryOf ?? (static file => file is null ? null : file + "-snapshots"),
                 Observe = (observeOptions, budget, token) =>
                     TargetLocatorCalls.ObserveAsync(target, observeOptions, budget, token),

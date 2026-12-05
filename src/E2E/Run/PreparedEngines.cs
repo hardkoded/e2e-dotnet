@@ -158,22 +158,23 @@ internal sealed class PreparedEngines
             engine,
             engine.Platform,
             targetName,
-            token =>
-                prepare(
-                    new EnginePrepareInfo
-                    {
-                        RunId = scope.RunId,
-                        TargetName = targetName,
-                        HostId = scope.HostId,
-                        ProjectRoot = scope.ProjectRoot,
-                        Slots = slots,
-                        Env = scope.Env,
-                        App = app,
-                        Headed = scope.Headed,
-                        Log = line => scope.Notice(targetName, line),
-                        Signal = token,
-                    }
-                ),
+            async token =>
+                await prepare(
+                        new EnginePrepareInfo
+                        {
+                            RunId = scope.RunId,
+                            TargetName = targetName,
+                            HostId = scope.HostId,
+                            ProjectRoot = scope.ProjectRoot,
+                            Slots = slots,
+                            Env = scope.Env,
+                            App = app,
+                            Headed = scope.Headed,
+                            Log = line => scope.Notice(targetName, line),
+                            Signal = token,
+                        }
+                    )
+                    .ConfigureAwait(false),
             shared,
             cancellationToken
         );
@@ -189,6 +190,7 @@ internal sealed class PreparedEngines
         PrepareScope scope,
         IReadOnlyDictionary<string, string?> env,
         EngineAppInfo? app,
+        TimeSpan launchTimeout,
         CancellationToken cancellationToken
     )
     {
@@ -208,9 +210,17 @@ internal sealed class PreparedEngines
                 || (once.IsValueCreated && (once.Value.IsFaulted || once.Value.IsCanceled))
             )
             {
+                // Bounded by the launch timeout, as upstream's initEngineOnce is; an async lambda turns a synchronous throw into a faulted task, which is not kept.
                 once = new Lazy<Task>(
-                    () =>
-                        init(
+                    async () =>
+                    {
+                        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                        if (launchTimeout > TimeSpan.Zero && launchTimeout != Timeout.InfiniteTimeSpan)
+                        {
+                            budget.CancelAfter(launchTimeout);
+                        }
+
+                        var initializing = init(
                             new EngineInitInfo
                             {
                                 RunId = scope.RunId,
@@ -222,9 +232,30 @@ internal sealed class PreparedEngines
                                 ProjectRoot = scope.ProjectRoot,
                                 App = app,
                                 Log = line => scope.Notice(targetName, line),
-                                Signal = cancellationToken,
+                                Signal = budget.Token,
                             }
-                        ),
+                        );
+                        try
+                        {
+                            await initializing.WaitAsync(budget.Token).ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException ex)
+                            when (budget.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+                        {
+                            // A hook that ignores its token is abandoned; a late fault is observed so it cannot go unobserved.
+                            _ = initializing.ContinueWith(
+                                static done => done.Exception,
+                                CancellationToken.None,
+                                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                                TaskScheduler.Default
+                            );
+                            throw new EngineException(
+                                "ENVIRONMENT_UNAVAILABLE",
+                                $"The engine did not initialize its worker within the launch timeout ({launchTimeout.TotalMilliseconds.ToString(System.Globalization.CultureInfo.InvariantCulture)} ms).",
+                                ex
+                            );
+                        }
+                    },
                     LazyThreadSafetyMode.ExecutionAndPublication
                 );
                 _initialized[engine] = once;

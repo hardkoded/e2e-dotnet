@@ -18,6 +18,9 @@ internal sealed record StandaloneHostOptions
 
     public required string TargetName { get; init; }
 
+    /// <summary>The budget of a handle's worker init. Upstream's <c>config.launchTimeout</c>.</summary>
+    public TimeSpan LaunchTimeout { get; init; } = Timeout.InfiniteTimeSpan;
+
     /// <summary>What a handle's hooks are told about the target's app. Upstream's <c>engineAppInfo(target.app)</c>.</summary>
     public EngineAppInfo? App { get; init; }
 
@@ -281,7 +284,10 @@ internal sealed class StandaloneHost
     internal async Task PrepareAsync()
     {
         // A prepare that outlives the process holds a hosted resource nothing else will give back.
-        if (_options.Engine is IPreparableEngine or IDisposableEngine)
+        if (
+            _options.Engine is IPreparableEngine or IDisposableEngine
+            || _options.EngineHandle is { Prepare: not null } or { Finish: not null } or { Dispose: not null }
+        )
         {
             AppDomain.CurrentDomain.ProcessExit += _exit;
         }
@@ -311,7 +317,15 @@ internal sealed class StandaloneHost
         if (_options.EngineHandle is { } initialized)
         {
             await _engines
-                .InitEngineOnceAsync(initialized, _options.TargetName, scope, _workerEnv ?? _env, _options.App, _signal)
+                .InitEngineOnceAsync(
+                    initialized,
+                    _options.TargetName,
+                    scope,
+                    _workerEnv ?? _env,
+                    _options.App,
+                    _options.LaunchTimeout,
+                    _signal
+                )
                 .ConfigureAwait(false);
         }
 
