@@ -40,19 +40,19 @@ internal sealed class ExecuteVideo
             return null;
         }
 
-        if ((options.Engine.Capabilities & EngineCapabilities.Video) != 0)
+        if ((options.EngineCapabilities & EngineCapabilities.Video) != 0)
         {
             return video;
         }
 
         if (options.Video.Source is RecordingSource.Target or RecordingSource.Test)
         {
-            var target = string.IsNullOrWhiteSpace(options.TargetName) ? options.Engine.Platform : options.TargetName;
+            var target = string.IsNullOrWhiteSpace(options.TargetName) ? options.EnginePlatform : options.TargetName;
             var setBy =
                 options.Video.Source == RecordingSource.Test ? $"test \"{options.TestTitle}\" sets" : "the target sets";
             throw new ConfigurationException(
                 "UNSUPPORTED_ARTIFACT",
-                $"target \"{target}\" (engine {options.Engine.Platform}) cannot record video, and {setBy} video: '{RecordingModes.Name(options.Video.Mode)}'"
+                $"target \"{target}\" (engine {options.EnginePlatform}) cannot record video, and {setBy} video: '{RecordingModes.Name(options.Video.Mode)}'"
             );
         }
 
@@ -64,7 +64,7 @@ internal sealed class ExecuteVideo
     /// none otherwise, since the one who gave it asked for a best effort.
     /// </summary>
     public static VideoRecording? PlanGiven(E2ESessionOptions options, VideoRecording given) =>
-        (options.Engine.Capabilities & EngineCapabilities.Video) != 0 ? given : null;
+        (options.EngineCapabilities & EngineCapabilities.Video) != 0 ? given : null;
 
     /// <summary>
     /// Starts the video within the launch timeout. A required video's failure fails the start; a default one's is dropped.

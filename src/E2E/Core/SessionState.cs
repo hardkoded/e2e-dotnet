@@ -15,7 +15,7 @@ namespace E2E;
 /// <summary>What a state is bound to (upstream's <c>StateIdentity</c>, <c>core/state.ts</c>): it restores only on a host of the same engine, platform, and app.</summary>
 /// <param name="Engine">The engine's name.</param>
 /// <param name="Platform">The platform label.</param>
-/// <param name="AppIdentity">The digest of the app's identity, as <see cref="Sessions.TargetIdentity"/> computes it.</param>
+/// <param name="AppIdentity">The digest of the app's identity, as <see cref="Sessions.TargetIdentity(string, string, E2E.Engine.IEngine, ResolvedApp)"/> computes it.</param>
 /// <param name="App">The app as a message names it: its URL, bundle id, or declared identity. Null on an imported state, whose document holds the digest alone.</param>
 internal sealed record StateIdentity(string Engine, string Platform, string AppIdentity, string? App = null);
 
