@@ -1225,6 +1225,15 @@ internal static class Runner
                     error ??= ex;
                 }
 
+                // A step the body's timeout cut, or one failing as the deadline arrives, ends a moment after the timeout fires (.NET-only): wait for it before
+                // the teardown's budget replaces the test's, which the step's verdict reads (`AttemptTimeout.TimeOutIfDue`), so the timeout stays its verdict.
+                if (session.TimeoutSignal.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+                {
+                    await session
+                        .Scope.Steps.WaitForRunningAsync(TimeSpan.FromSeconds(5), named: false)
+                        .ConfigureAwait(false);
+                }
+
                 // Upstream's enter('afterEach'): the hooks run under a budget of their own, so a body its timeout cut short can still drive the session.
                 session.EnterTeardownBudget(cancellationToken);
                 session.Phase = StepPhase.AfterEach;

@@ -295,7 +295,12 @@ internal sealed class RealmManager(
             {
                 var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 await using var registration = timedOut.Register(() => cancelled.TrySetResult()).ConfigureAwait(false);
-                if (await Task.WhenAny(work, cancelled.Task).ConfigureAwait(false) != work)
+                var settled = await Task.WhenAny(work, cancelled.Task).ConfigureAwait(false);
+
+                // A step that failed as the deadline arrived was cut by the timeout, which cancelled it first: upstream's timer rejects the race
+                // before the step throws, so the timeout is the verdict. The port's two completions race on the thread pool, so the cut step's
+                // cancellation can be seen first.
+                if (settled != work || (timedOut.IsCancellationRequested && IsCutByTimeout(work)))
                 {
                     throw expired();
                 }
@@ -304,6 +309,12 @@ internal sealed class RealmManager(
             },
             onTimeout
         );
+
+    /// <summary>Whether <paramref name="work"/> failed with the cancellation a phase's timeout cuts a step with (<c>TimeOutIfDue</c>).</summary>
+    private static bool IsCutByTimeout(Task work) =>
+        work.IsFaulted
+        && work.Exception?.GetBaseException() is { } error
+        && string.Equals(ErrorSerializer.Classify(error).Code, ErrorSerializer.Cancelled, StringComparison.Ordinal);
 
     private static async Task RunHookAsync(
         string label,
