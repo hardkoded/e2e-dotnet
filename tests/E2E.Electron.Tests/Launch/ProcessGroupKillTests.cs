@@ -16,9 +16,9 @@ public sealed class ProcessGroupKillTests
         }
 
         var dir = Directory.CreateTempSubdirectory("e2e-group-kill");
+        var pidFile = Path.Combine(dir.FullName, "helper.pid");
         try
         {
-            var pidFile = Path.Combine(dir.FullName, "helper.pid");
             var script = Path.Combine(dir.FullName, "app.sh");
             // A helper that is reparented when the main process exits at once.
             await File.WriteAllTextAsync(
@@ -48,7 +48,22 @@ public sealed class ProcessGroupKillTests
         }
         finally
         {
-            dir.Delete(true);
+            try
+            {
+                // A helper the kill missed would run for 300 s: it goes here, whatever failed above.
+                if (File.Exists(pidFile) && int.TryParse(File.ReadAllText(pidFile).Trim(), out var left) && IsRunning(left))
+                {
+                    System.Diagnostics.Process.GetProcessById(left).Kill();
+                }
+            }
+            catch (Exception error) when (error is IOException or ArgumentException or InvalidOperationException)
+            {
+                // The helper is gone already.
+            }
+            finally
+            {
+                dir.Delete(true);
+            }
         }
     }
 
@@ -58,7 +73,16 @@ public sealed class ProcessGroupKillTests
         var stat = $"/proc/{pid}/stat";
         if (File.Exists(stat))
         {
-            var text = File.ReadAllText(stat);
+            string text;
+            try
+            {
+                text = File.ReadAllText(stat);
+            }
+            catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+            {
+                return false;
+            }
+
             return text[(text.LastIndexOf(')') + 2)..][0] != 'Z';
         }
 
