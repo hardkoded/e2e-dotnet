@@ -130,7 +130,7 @@ public sealed class E2EConfig
 
     private static readonly string[] Environments = ["test", "staging", "production"];
 
-    private static readonly string[] Platforms = ["web", "ios", "android", "windows", "macos"];
+    private static readonly string[] Platforms = ["web", "ios", "android", "windows", "macos", "electron"];
 
     private static readonly string[] AgentKeys =
     [
@@ -965,7 +965,7 @@ public sealed class E2EConfig
                 at
                     + ".platform \""
                     + platform
-                    + "\" is not supported; the .NET port drives \"web\", \"ios\", \"android\", and \"windows\""
+                    + "\" is not supported; the .NET port drives \"web\", \"ios\", \"android\", \"windows\", \"macos\", and \"electron\""
             );
         }
 
@@ -1008,7 +1008,7 @@ public sealed class E2EConfig
                 rawApp,
                 at + ".app",
                 !pinned ? AppKeys
-                    : platform is "windows" or "macos" ? WindowsAppKeys
+                    : platform is "windows" or "macos" or "electron" ? WindowsAppKeys
                     : MobileAppKeys,
                 UnsupportedAppKeys,
                 null,
