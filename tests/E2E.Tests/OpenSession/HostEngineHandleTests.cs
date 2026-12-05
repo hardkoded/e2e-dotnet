@@ -81,6 +81,7 @@ public sealed class HostEngineHandleTests : IDisposable
     [Fact]
     public async Task Fails_an_engine_handle_whose_init_outlives_the_launch_timeout()
     {
+        var released = new List<string>();
         var hang = EngineManifest.DefineEngine(
             new EngineSpec
             {
@@ -89,6 +90,24 @@ public sealed class HostEngineHandleTests : IDisposable
                 SpiVersion = 1,
                 Platform = "web",
                 Init = _ => new TaskCompletionSource().Task,
+                Dispose = _ =>
+                {
+                    lock (released)
+                    {
+                        released.Add("dispose");
+                    }
+
+                    return Task.CompletedTask;
+                },
+                Finish = _ =>
+                {
+                    lock (released)
+                    {
+                        released.Add("finish");
+                    }
+
+                    return Task.CompletedTask;
+                },
             }
         );
         var config = E2EConfig
@@ -108,5 +127,9 @@ public sealed class HostEngineHandleTests : IDisposable
             )
         );
         Assert.Equal("ENVIRONMENT_UNAVAILABLE", error.Code);
+        lock (released)
+        {
+            Assert.Contains("finish", released);
+        }
     }
 }
