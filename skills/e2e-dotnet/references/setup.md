@@ -152,7 +152,8 @@ framework owns both).
   is allowed on loopback hosts only, and userinfo, a query, or a fragment is
   `INVALID_APP_URL`.
 - Defaults worth knowing: `timeout` 120000 per test, `launchTimeout` 60000,
-  `actionTimeout` 30000, `assertionTimeout` 5000, `retries` 0. Every
+  `actionTimeout` 30000, `expect.timeout` 5000 (older spelling
+  `assertionTimeout`), `retries` 0. Every
   timeout is at most 2147483647 ms, else `INVALID_CONFIG`. `retries` is
   checked but not used: retries come from NUnit `[Retry]`.
 - `cache` is `read-write` by default; CI demotes it to `read-only`.

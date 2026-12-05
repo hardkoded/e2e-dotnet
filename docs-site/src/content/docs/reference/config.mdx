@@ -49,6 +49,19 @@ services the config declares (every session on that config file shares them), an
 app command (its executable, readiness URL, and `env` and `inheritEnv` names; no
 `args`, no `env` values). The config reads the MCP server's environment, not
 
+## Matcher defaults
+
+The defaults of the matchers live under one `expect` key:
+
+```json
+{ "expect": { "timeout": 10000, "toPass": { "timeout": 10000, "intervals": [100, 250, 500] } } }
+```
+
+- `expect.timeout` is the default `Expect` deadline in milliseconds (default 5000). A matcher's own `Timeout` wins over it. Its older spelling, top-level `assertionTimeout`, still works; setting a deadline under both spellings is `INVALID_CONFIG` (`assertionTimeout and expect.timeout are both set; keep expect.timeout`).
+- `expect.toPass` is the default `Timeout` and `Intervals` of `Expect.That(block).ToPassAsync()`: `timeout` defaults to 0 and `intervals` to `[100, 250, 500, 1000]`, whose last entry repeats. Its older spelling, top-level `toPass`, still works; setting it under both spellings is `INVALID_CONFIG` (`toPass and expect.toPass are both set; keep expect.toPass`). A wrong shape, a bad value, or an unknown key in either is `INVALID_CONFIG` at load.
+- `expect.toHaveScreenshot` is refused at load (`expect.toHaveScreenshot is not supported by the .NET port`): a screenshot tolerance is set per call today, with no config default.
+- A default under `expect` digests as its top-level spelling, so moving a default between the spellings keeps existing recordings valid.
+
 ## Secrets and credentials
 
 - Secrets never appear in test code. Declare them under `secrets` in the

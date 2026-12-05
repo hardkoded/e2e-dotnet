@@ -40,7 +40,7 @@ Playwright .NET has no config file: a test class overrides `ContextOptions()`, a
 | a web server you start yourself or from a `[OneTimeSetUp]` | `app: { url, command }` on the target; targets that declare the same command share one process |
 | a `[OneTimeSetUp]` or `SetUpFixture` that seeds data | the framework's setup, a `[E2ESetup]` test for sign-in |
 | the `BROWSER` environment variable, `Playwright.BrowserName` in `.runsettings` | `WebEngineOptions.BrowserName`: `BrowserName.Chromium`, `Firefox`, or `Webkit`. Two browsers on one app are two targets |
-| `ExpectTimeout` in `.runsettings`, `Expect.SetDefaultExpectTimeout` | `assertionTimeout` in the config, or the `AssertionTimeout` override |
+| `ExpectTimeout` in `.runsettings`, `Expect.SetDefaultExpectTimeout` | `expect.timeout` in the config (`assertionTimeout` still works), or the `AssertionTimeout` override |
 | `Page.SetDefaultTimeout` | `actionTimeout` in the config, or the `ActionTimeout` override |
 | `Page.SetDefaultNavigationTimeout` | `timeout`, the test budget; `Browser.GotoAsync(url, new GotoOptions { Timeout })` overrides one call |
 | changing a running test's timeout from its body | `SetTimeout(TimeSpan)` on `E2ETest` (upstream's `test.setTimeout`), from the body or a set-up (`[SetUp]` on NUnit). It counts from the start of the attempt and replaces the configured `timeout` for that attempt. It is refused from a teardown, and there is no value for no timeout: pass a large one. Pass `[Timeout]` or the config `timeout` to set it ahead of time |
@@ -392,7 +392,7 @@ Planned is on the roadmap. Not yet has no date. Not planned is left out on purpo
 | --- | --- | --- |
 | Test timeout | the framework's (NUnit has none) | 120 s, `timeout` |
 | Action timeout | 30 s | 30 s, `actionTimeout` |
-| Expect timeout | 5 s | 5 s, `assertionTimeout` |
+| Expect timeout | 5 s | 5 s, `expect.timeout` (`assertionTimeout` still works) |
 | Navigation timeout | 30 s | 120 s, the test budget |
 | Retries | 0 | 0; NUnit `[Retry]`. CI demotes the cache to `read-only` |
 | Workers | the framework's | the framework's |
