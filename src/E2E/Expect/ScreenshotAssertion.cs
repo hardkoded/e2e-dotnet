@@ -67,7 +67,7 @@ internal static partial class ScreenshotAssertion
 
     // Upstream's `store.ignore` branch of `expectScreenshot`: the arguments are still checked, and the step stays so the report shows the comparison the run left out.
     // It verifies like the pass it stands for, or the replay cache would evict every recording this was the only check of.
-    private static Task IgnoreScreenshotAsync(
+    private static async Task IgnoreScreenshotAsync(
         Screen screen,
         ScreenshotContext store,
         string api,
@@ -77,7 +77,7 @@ internal static partial class ScreenshotAssertion
     )
     {
         var call = ParseScreenshotCall(api[7..], store, subject, name, options);
-        return screen.RunStepAsync(
+        await screen.RunStepAsync(
             StepKind.Assertion,
             api,
             Subject(subject) + " vs " + call.Stem + ".png (ignored)",
