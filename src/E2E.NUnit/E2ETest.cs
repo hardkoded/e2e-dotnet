@@ -180,6 +180,7 @@ public abstract partial class E2ETest : E2EFixture
             if (HasSession)
             {
                 HandOverAttempt();
+                CurrentSession?.StartSerialMember(CacheTitle(current.Test), current.Test.MethodName);
                 return Task.CompletedTask;
             }
         }
@@ -387,6 +388,8 @@ public abstract partial class E2ETest : E2EFixture
     internal Task SettleLate() => SettleAttemptAsync();
 
     private Exception? _serialFailure;
+
+    internal override bool InSerialGroup => IsSerial;
 
     private bool IsSerial => GetType().IsDefined(typeof(SerialAttribute), true);
 
