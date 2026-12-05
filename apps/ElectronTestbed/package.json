@@ -1,0 +1,13 @@
+{
+  "name": "electron-testbed",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Electron testbed: a small Electron app the E2E.Electron tests drive through ElectronTest",
+  "main": "app/main.cjs",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "45.6.1"
+  }
+}

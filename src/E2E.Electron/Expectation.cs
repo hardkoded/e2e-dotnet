@@ -102,6 +102,22 @@ internal sealed class WindowConditions(
         // An Electron target has no base URL, and the window's own moves with the wait: a relative string has nothing to resolve against.
         if (expected.Pattern is null)
         {
+            // A `file:` URL with no slash after the scheme is the URL it parses to alone (`file:index.html` is `file:///index.html`), never a path
+            // under the window's own; .NET's `Uri` refuses it.
+            if (
+                text is not null
+                && System.Text.RegularExpressions.Regex.IsMatch(
+                    text,
+                    @"^file:(?![/\\])",
+                    System.Text.RegularExpressions.RegexOptions.CultureInvariant
+                        | System.Text.RegularExpressions.RegexOptions.IgnoreCase,
+                    TimeSpan.FromSeconds(1)
+                )
+            )
+            {
+                text = "file:///" + text[5..];
+            }
+
             if (!Uri.TryCreate(text, UriKind.Absolute, out var absolute) || !HasScheme(text!))
             {
                 throw new TestException(

@@ -1,0 +1,342 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Diagnostics;
+using System.Text.RegularExpressions;
+using ElectronTestbed.E2ETests.Fixtures;
+
+namespace ElectronTestbed.E2ETests.Fixture;
+
+/// <summary>Upstream's <c>describe('expect(electron) and the fixture\'s waits')</c> of <c>apps/electron-testbed/tests/fixture.e2e.ts</c>.</summary>
+[Trait("TestCategory", "RealModel")]
+[Trait("TestCategory", "Electron")]
+public sealed class ExpectElectronAndTheFixturesWaitsTests : TestbedTest
+{
+    private static ElectronExpectOptions Within(int milliseconds) =>
+        new() { Timeout = TimeSpan.FromMilliseconds(milliseconds) };
+
+    // The test.beforeEach of the describe.
+    public override async ValueTask InitializeAsync()
+    {
+        await base.InitializeAsync();
+        await App.OpenAsync();
+    }
+
+    /// <summary>Leaves out the check that a <c>RegExp</c> of another realm (<c>runInNewContext</c>) is a pattern too: .NET has one <c>Regex</c> type.</summary>
+    [Fact]
+    public async Task Partial_waits_for_the_active_windows_URL_and_title_and_says_what_it_saw_when_they_never_come()
+    {
+        var here = await Electron.ActiveWindow().UrlAsync();
+        var controls = Regex.Replace(here, @"index\.html\z", "controls.html");
+        await Electron.Expect.ToHaveUrlAsync(new Regex(@"app/index\.html$"));
+        await Electron.Expect.ToHaveUrlAsync(here);
+        await Electron.Expect.Not.ToHaveUrlAsync(controls);
+        // A string with a scheme and no host is the URL it parses to alone, never a path under the window's own.
+        await Electron.Expect.Not.ToHaveUrlAsync("file:index.html");
+        await Electron.Expect.ToHaveUrlAsync(
+            new Regex(@"APP/INDEX\.HTML$"),
+            new ElectronUrlExpectOptions { IgnoreCase = true }
+        );
+        await Electron.Expect.Not.ToHaveUrlAsync(new Regex(@"APP/INDEX\.HTML$"));
+        await Electron.Expect.ToHaveTitleAsync("Sign In");
+        // A string is the whole title, not a part of it.
+        await Electron.Expect.Not.ToHaveTitleAsync("Sign");
+        await Electron.Expect.Not.ToHaveTitleAsync("Controls");
+        // The title stays, so its negation fails at the deadline rather than on a read the deadline cut short.
+        var stays = await RefusedAsync(() => Electron.Expect.Not.ToHaveTitleAsync("Sign In", Within(300)));
+        Assert.Equal("ASSERTION_FAILED", stays.Code);
+        Assert.Contains("observed: title \"Sign In\"", stays.Message, StringComparison.Ordinal);
+        // The wait goes on through the page load, to the absolute URL it names.
+        var opened = Electron.EvaluateAsync("() => globalThis.testbedOpen('controls.html')");
+        await Electron.WaitForUrlAsync(controls);
+        await opened;
+        await Electron.Expect.ToHaveTitleAsync(new Regex("^Contr"));
+        var controlsTitle = await RefusedAsync(() => Electron.Expect.ToHaveTitleAsync("Sign In", Within(300)));
+        Assert.Equal("ASSERTION_FAILED", controlsTitle.Code);
+        Assert.Contains("observed: title \"Controls\"", controlsTitle.Message, StringComparison.Ordinal);
+        var never = await RefusedAsync(() => Electron.WaitForUrlAsync(here, TimeSpan.FromMilliseconds(300)));
+        Assert.Equal("ASSERTION_FAILED", never.Code);
+        Assert.Contains("controls.html", never.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Leaves out the three options the port's types do not take, which upstream refuses at run time: <c>ignoreCase: 'yes'</c> on
+    /// <c>toHaveURL</c>, <c>ignoreCase</c> on <c>waitForURL</c>, and <c>ignoreCase</c> on <c>toHaveTitle</c>.
+    /// </summary>
+    [Fact]
+    public async Task Partial_refuses_a_URL_with_nothing_to_resolve_against_and_an_option_it_does_not_take()
+    {
+        // An Electron app has no base URL, and the window's own moves with the wait.
+        foreach (var relative in new[] { "index.html", "sub/page.html", "/index.html", "" })
+        {
+            var expected = await RefusedAsync(() => Electron.Expect.ToHaveUrlAsync(relative));
+            Assert.Equal("INVALID_ARGUMENT", expected.Code);
+            Assert.Contains("absolute URL", expected.Message, StringComparison.Ordinal);
+            Assert.Equal("INVALID_ARGUMENT", (await RefusedAsync(() => Electron.WaitForUrlAsync(relative))).Code);
+        }
+    }
+
+    [Fact]
+    public async Task Reads_the_OS_windows_title_for_a_document_with_none()
+    {
+        await Electron.EvaluateAsync(
+            """
+            ({ BrowserWindow }) => {
+              const untitled = new BrowserWindow({ show: false, title: 'Inspector' });
+              untitled.on('page-title-updated', (event) => event.preventDefault());
+              void untitled.loadURL('data:text/html,<h1>No title</h1>');
+            }
+            """
+        );
+        await (await Electron.WindowAsync(new WindowMatcher { Title = "Inspector" })).ActivateAsync();
+        await Electron.Expect.ToHaveTitleAsync("Inspector");
+    }
+
+    [Fact]
+    public async Task Waits_for_the_OS_windows_title_when_the_main_process_answers_late()
+    {
+        await Electron.EvaluateAsync(
+            """
+            ({ BrowserWindow }) => {
+              const untitled = new BrowserWindow({ show: false, title: 'Inspector' });
+              untitled.on('page-title-updated', (event) => event.preventDefault());
+              const getTitle = untitled.getTitle.bind(untitled);
+              let slow = false;
+              globalThis.slowTitleOnce = () => {
+                slow = true;
+              };
+              untitled.getTitle = () => {
+                if (slow) {
+                  slow = false;
+                  const until = Date.now() + 1500;
+                  while (Date.now() < until);
+                }
+                return getTitle();
+              };
+              void untitled.loadURL('data:text/html,<h1>No title</h1>');
+            }
+            """
+        );
+        await (await Electron.WindowAsync(new WindowMatcher { Title = "Inspector" })).ActivateAsync();
+        await Electron.EvaluateAsync("() => globalThis.slowTitleOnce()");
+        // The main process answers after a second and a half: until then the window has no title to compare, not an empty one.
+        var failure = await RefusedAsync(() => Electron.Expect.Not.ToHaveTitleAsync("Inspector", Within(3000)));
+        Assert.Equal("ASSERTION_FAILED", failure.Code);
+        Assert.Contains("observed: title \"Inspector\"", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Reads_the_title_of_the_window_that_is_active_when_the_read_answers()
+    {
+        await Electron.EvaluateAsync(
+            "({ BrowserWindow }) => { void new BrowserWindow({ show: false, title: 'Secondary' }).loadURL('data:text/html,<title>Secondary</title>'); }"
+        );
+        var secondary = await Electron.WindowAsync(new WindowMatcher { Title = "Secondary" });
+        // The first window's title takes 800 ms to read, and is the one asked for.
+        await Electron
+            .ActiveWindow()
+            .EvaluateAsync(
+                """
+                () => {
+                  Object.defineProperty(globalThis.document, 'title', {
+                    get: () => {
+                      const until = Date.now() + 800;
+                      while (Date.now() < until);
+                      return 'Late Primary';
+                    },
+                  });
+                }
+                """
+            );
+        var waiting = RefusedAsync(() => Electron.Expect.ToHaveTitleAsync("Late Primary", Within(3000)));
+        await secondary.ActivateAsync();
+        // The read of the first window answers after the other became active: it is not the active window's title.
+        var failure = await waiting;
+        Assert.Equal("ASSERTION_FAILED", failure.Code);
+        Assert.Contains("observed: title \"Secondary\"", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Reads_the_window_that_became_active_without_waiting_for_the_read_of_the_one_before()
+    {
+        await Electron.EvaluateAsync(
+            "({ BrowserWindow }) => { void new BrowserWindow({ show: false, title: 'Secondary' }).loadURL('data:text/html,<title>Secondary</title>'); }"
+        );
+        var secondary = await Electron.WindowAsync(new WindowMatcher { Title = "Secondary" });
+        // The first window's title takes longer to read than the whole assertion may take.
+        await Electron
+            .ActiveWindow()
+            .EvaluateAsync(
+                """
+                () => {
+                  Object.defineProperty(globalThis.document, 'title', {
+                    get: () => {
+                      const until = Date.now() + 3000;
+                      while (Date.now() < until);
+                      return 'Slow Primary';
+                    },
+                  });
+                }
+                """
+            );
+        var waiting = Electron.Expect.ToHaveTitleAsync("Secondary", Within(1500));
+        await secondary.ActivateAsync();
+        await waiting;
+    }
+
+    [Fact]
+    public async Task Fails_on_a_dialog_nothing_answered_as_any_step_does()
+    {
+        await Electron.ActiveWindow().EvaluateAsync("() => { setTimeout(() => globalThis.confirm('Sure?'), 0); }");
+        await Expect
+            .Poll(async () =>
+                (await RefusedAsync(() => Electron.Expect.ToHaveUrlAsync(new Regex(@"index\.html$")))).ToString()
+            )
+            .ToSatisfyAsync(
+                text => text.Contains("unhandled confirm dialog: Sure?", StringComparison.Ordinal),
+                "containing the unhandled dialog"
+            );
+        await Electron.Expect.ToHaveUrlAsync(new Regex(@"index\.html$"));
+    }
+
+    [Fact]
+    public async Task Waits_through_the_window_closing_while_the_app_opens_another()
+    {
+        var waiting = Electron.WaitForUrlAsync(new Regex(@"controls\.html$"), TimeSpan.FromSeconds(5));
+        await Electron.EvaluateAsync(
+            """
+            ({ app, BrowserWindow }) => {
+              app.removeAllListeners('window-all-closed');
+              BrowserWindow.getAllWindows()[0]?.close();
+              setTimeout(() => {
+                void new BrowserWindow({ show: false });
+                void globalThis.testbedOpen('controls.html');
+              }, 300);
+            }
+            """
+        );
+        await waiting;
+    }
+
+    [Fact]
+    public async Task Fails_a_wait_on_a_dialog_that_opens_under_it()
+    {
+        var started = Stopwatch.StartNew();
+        var waiting = RefusedAsync(() => Electron.Expect.ToHaveTitleAsync("Never", Within(10_000)));
+        await Electron.ActiveWindow().EvaluateAsync("() => { setTimeout(() => globalThis.confirm('Later?'), 0); }");
+        Assert.Contains("unhandled confirm dialog: Later?", (await waiting).ToString(), StringComparison.Ordinal);
+        Assert.True(started.Elapsed < TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task Says_a_crashed_windows_title_and_classes_cannot_be_read_and_reads_the_title_again_once_the_app_reloads_it()
+    {
+        var started = Stopwatch.StartNew();
+        var waiting = RefusedAsync(() => Electron.Expect.Not.ToHaveTitleAsync("Sign In", Within(20_000)));
+        await Electron.EvaluateAsync(
+            "({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.webContents.forcefullyCrashRenderer()"
+        );
+        // The crash ends the wait that was running, and one that starts after it, each after a moment for a reload.
+        var ended = await waiting;
+        Assert.Equal("APP_NOT_OPEN", ended.Code);
+        Assert.Contains("renderer crashed", ended.Message, StringComparison.Ordinal);
+        var later = await RefusedAsync(() => Electron.Expect.ToHaveTitleAsync("Sign In", Within(20_000)));
+        Assert.Equal("APP_NOT_OPEN", later.Code);
+        Assert.Contains("renderer crashed", later.Message, StringComparison.Ordinal);
+        Assert.True(started.Elapsed < TimeSpan.FromSeconds(10));
+        // A class read goes through the same wait, and ends the same way.
+        var classRead = await RefusedAsync(() =>
+            Electron.Expect.ToHaveClassAsync(Electron.Locator("body"), "x", Within(20_000))
+        );
+        Assert.Equal("APP_NOT_OPEN", classRead.Code);
+        Assert.Contains("renderer crashed", classRead.Message, StringComparison.Ordinal);
+        // Reloaded, as the error says to: the wait goes on to the page that loads.
+        await Electron.EvaluateAsync("({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.webContents.reload()");
+        await Electron.Expect.ToHaveTitleAsync("Sign In", Within(5000));
+    }
+
+    [Fact]
+    public async Task Fails_on_a_dialog_that_opens_while_the_title_is_read()
+    {
+        await Electron
+            .ActiveWindow()
+            .EvaluateAsync(
+                """
+                () => {
+                  const page = globalThis;
+                  const real = Object.getOwnPropertyDescriptor(page.Document.prototype, 'title');
+                  let asked = false;
+                  Object.defineProperty(page.document, 'title', {
+                    configurable: true,
+                    get() {
+                      if (!asked) {
+                        asked = true;
+                        page.confirm('During title read?');
+                      }
+                      return real?.get?.call(page.document);
+                    },
+                  });
+                }
+                """
+            );
+        // The title is the one asked for, and the dialog its read opened is still this step's failure.
+        Assert.Contains(
+            "unhandled confirm dialog: During title read?",
+            (await RefusedAsync(() => Electron.Expect.ToHaveTitleAsync("Sign In")))?.ToString(),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public async Task Ends_a_wait_at_once_when_the_app_quits_under_it()
+    {
+        var started = Stopwatch.StartNew();
+        var waiting = RefusedAsync(() =>
+            Electron.WaitForUrlAsync(new Regex(@"never\.html$"), TimeSpan.FromSeconds(20))
+        );
+        await FailureAsync(() => Electron.EvaluateAsync("({ app }) => app.quit()"));
+        Assert.Equal("APP_NOT_OPEN", (await waiting).Code);
+        Assert.True(started.Elapsed < TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public async Task Waits_for_an_elements_class()
+    {
+        await Electron.EvaluateAsync("() => globalThis.testbedOpen('controls.html')");
+        await Expect.That(Screen.GetByRole("heading", "Controls")).ToBeVisibleAsync();
+        var scan = Screen.GetByTestId("glyph-button");
+        await Electron.Expect.ToHaveClassAsync(Electron.Locator("i.glyph"), "glyph");
+        await Electron.Expect.ToHaveClassAsync(Electron.Locator("i.glyph"), new Regex("^gly"));
+        await Electron.Expect.Not.ToHaveClassAsync(scan, "glyph");
+        // An element with no class attribute has no class list, which the empty one does not match.
+        var empty = await RefusedAsync(() => Electron.Expect.ToHaveClassAsync(scan, "", Within(300)));
+        Assert.Equal("ASSERTION_FAILED", empty.Code);
+        Assert.Contains("observed: no class attribute", empty.Message, StringComparison.Ordinal);
+        // It polls: the page sets the class a moment later.
+        await Electron
+            .ActiveWindow()
+            .EvaluateAsync(
+                """
+                () => {
+                  setTimeout(() => {
+                    globalThis.document.querySelector('[data-testid="glyph-button"]').className = 'dimmed  busy';
+                  }, 200);
+                }
+                """
+            );
+        await Electron.Expect.ToHaveClassAsync(scan, "dimmed busy");
+        // A string is the whole class list, not one of its classes.
+        await Electron.Expect.Not.ToHaveClassAsync(scan, "dimmed");
+        // A node that never comes is the assertion's failure; several are the locator's.
+        var none = await RefusedAsync(() =>
+            Electron.Expect.ToHaveClassAsync(Electron.Locator(".no-such"), "x", Within(300))
+        );
+        Assert.Equal("ASSERTION_FAILED", none.Code);
+        Assert.Contains("observed: no node", none.Message, StringComparison.Ordinal);
+        Assert.Equal(
+            "LOCATOR_AMBIGUOUS",
+            (await RefusedAsync(() => Electron.Expect.ToHaveClassAsync(Electron.Locator("button"), "x"))).Code
+        );
+    }
+}

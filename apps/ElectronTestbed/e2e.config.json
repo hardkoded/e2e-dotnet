@@ -1,0 +1,12 @@
+{
+  "targets": [
+    {
+      "name": "electron",
+      "platform": "electron",
+      "app": { "appPath": ".", "launchArguments": ["--greeting=Hello from e2e"] }
+    }
+  ],
+  "actionTimeout": 15000,
+  "assertionTimeout": 10000,
+  "cache": { "dir": ".e2e/cache" }
+}
