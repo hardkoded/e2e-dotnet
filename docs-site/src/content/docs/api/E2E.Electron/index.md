@@ -1,0 +1,72 @@
+---
+title: "E2E.Electron"
+description: "Public types in the `E2E.Electron` namespace."
+editUrl: false
+sidebar:
+  label: "E2E.Electron"
+---
+
+[API reference](/api/)
+
+Public types in the `E2E.Electron` namespace.
+
+## Classes
+
+| Type | Summary |
+| --- | --- |
+| [AppDownload](/api/E2E.Electron/AppDownload/) | A download the app started: the name the server or the link gave it, where it is saved, and Electron's state for it. Upstream's AppDownload. |
+| [AppWindow](/api/E2E.Electron/AppWindow/) | One open window of the app: its page and the serial its node ids carry. Upstream's AppWindow. |
+| [Budget](/api/E2E.Electron/Budget/) | One operation's budget: its deadline, the check every input passes, and whether any input went out, which decides how a failure is reported. Port of upstream's Budget in budget.ts. |
+| [Budgets](/api/E2E.Electron/Budgets/) | The free functions of budget.ts (withBudget, answerWithin). .NET-only holder name: C# has no free functions. |
+| [CheckedLaunchOptions](/api/E2E.Electron/CheckedLaunchOptions/) | What electron.launch() was given, checked. Upstream's return shape of checkLaunchOptions. |
+| [ConsoleTexts](/api/E2E.Electron/ConsoleTexts/) | The text of a console call, from the arguments the DevTools protocol reports it with. Port of upstream's console-text.ts. .NET-only holder name: C# has no free functions. An argument is a protocol Runtime.RemoteObject as JSON. |
+| [Dialog](/api/E2E.Electron/Dialog/) | An alert or confirm as a test's handler sees it. Upstream's Dialog. |
+| [DialogHandler](/api/E2E.Electron/DialogHandler/) | What answers a dialog: Accept, Dismiss, or a function that must call AcceptAsync() or DismissAsync() before it returns. Upstream's DialogHandler. |
+| [Electron](/api/E2E.Electron/Electron/) | The electron fixture: what a test asks of the Electron app itself rather than of a control in a window. Each call is recorded as an electron.<method> step bounded by the action timeout. Upstream's Electron interface (fixtures.ts) and createElectronFixture (electron.ts); the port's fixture is a class, and each method reads the cancellation token of its own call, so a fixture follows a harness from the test body into its teardown. |
+| [ElectronDownload](/api/E2E.Electron/ElectronDownload/) | A download the app finished, copied into the attempt's artifacts. The shape of upstream's waitForDownload result. |
+| [ElectronEngine](/api/E2E.Electron/ElectronEngine/) | The Electron engine for e2e: an Electron app's body built with the public DefineEngine(EngineSpec), validated by the same rules and graded by the same capabilities as any other engine. Core imports nothing from here, and this package imports nothing from another engine and no automation library: it speaks the DevTools protocol itself. Port of upstream's engine.ts (electron() and ElectronEngine) and engine-entry.ts. .NET-only holder name: C# has no free functions, and a method cannot take the name of its namespace. |
+| [ElectronEngineAdapter](/api/E2E.Electron/ElectronEngineAdapter/) | .NET-only (removed with IEngine, #2341 and #2790): the Electron engine as the in-tree IEngine contract the test base classes (ElectronTest) run, over the same ElectronSurface that Create(ElectronOptions) hands to the handle. Upstream has the handle only: its harness calls the surface's methods and the electron fixture factory itself. It contributes the Electron fixture the way the web engine contributes Browser. A test launches the app with app.open(), on an empty user-data directory of its attempt's own; app.restart() relaunches it on the same data, app.clearState() on empty data, and every test ends with the app quit. Its windows are the tabs the agent and a window's ActivateAsync(CancellationToken) switch between. The session each attempt gets is ElectronSession. |
+| [ElectronExecutable](/api/E2E.Electron/ElectronExecutable/) | Which executable a launch starts: the one electron({ executablePath }) names, else the Electron binary of the electron package installed in the project. Port of upstream's executable.ts. .NET-only holder name: C# has no free functions. |
+| [ElectronExpectOptions](/api/E2E.Electron/ElectronExpectOptions/) | The options of an expect(electron) matcher: how long it polls. Upstream's inline { timeout } option bag. |
+| [ElectronFixtures](/api/E2E.Electron/ElectronFixtures/) | What a session on an ElectronEngineAdapter holds beside Screen and App: the Electron fixture. Upstream's ElectronFixtures. |
+| [ElectronKeyboard](/api/E2E.Electron/ElectronKeyboard/) | Keyboard input to the active window, for whatever holds focus there. Upstream's ElectronKeyboard. |
+| [ElectronLaunchOptions](/api/E2E.Electron/ElectronLaunchOptions/) | What electron.launch adds to the target's own launch arguments and the engine's env. Upstream's ElectronLaunchOptions. |
+| [ElectronMouse](/api/E2E.Electron/ElectronMouse/) | Pointer input to the active window, in viewport CSS pixels. Upstream's ElectronMouse. |
+| [ElectronOptions](/api/E2E.Electron/ElectronOptions/) | Options of the Electron engine: what the engine is given. The app under test is the target's app (appPath, launchArguments); these options only say how the engine starts Electron and reads its windows. Port of upstream's ElectronOptions in options.ts. |
+| [ElectronOptionsResolver](/api/E2E.Electron/ElectronOptionsResolver/) | .NET-only holder name (C# has no free functions): the functions and constants of upstream's options.ts. |
+| [ElectronProcess](/api/E2E.Electron/ElectronProcess/) | Starts the Electron binary and holds its process: the DevTools pipe to its windows, the address of its main process's inspector once it prints one, what it wrote to stderr, and the kill that takes its whole process tree. Port of upstream's launcher.ts (ElectronProcess and its free functions, here static members). The DevTools pipe is Unix-only for now: a .NET process cannot pass the two extra descriptors Chromium reads, so the start goes through sh, which maps the child's stdin and stdout to fd 3 and 4. |
+| [ElectronSession](/api/E2E.Electron/ElectronSession/) | One attempt's session with the Electron app, exposed to the runner as the contract's session. .NET-only adapter: upstream's engine hands the harness the ElectronSurface's methods through defineEngine (observe, locate, perform, keyboard, session.restart, artifacts.screenshot), and the port's IEngineSession is that same set as one object. It holds no state of its own: every call goes to its ElectronSurface. |
+| [ElectronUrlExpectOptions](/api/E2E.Electron/ElectronUrlExpectOptions/) | The options of toHaveURL. Upstream's inline { ignoreCase, timeout } option bag. |
+| [ElectronWindow](/api/E2E.Electron/ElectronWindow/) | One window of the running app: a BrowserWindow, a WebContentsView, or a <webview> guest. The same window is the same object for as long as the app runs. Each call is recorded as an electron.window.<method> step. Upstream's ElectronWindow (fixtures.ts); its electron.ts builds the handle. |
+| [Evaluate](/api/E2E.Electron/Evaluate/) | Test code run inside the app, in its main process or in a window's page: the function sent as source text, its argument as a protocol value, and what it returns brought back as plain data. Port of upstream's evaluate.ts. .NET-only holder name: C# has no free functions. Not ported: functionSource, which prints a JavaScript function's source; a .NET caller passes the source text itself. |
+| [EvaluateException](/api/E2E.Electron/EvaluateException/) | What a function run in the app threw: its own failure, not the engine's. Upstream's EvaluateError. |
+| [ExecutableDescription](/api/E2E.Electron/ExecutableDescription/) | What DescribeExecutable says: pass, warn or fail, and why. |
+| [LaunchCommand](/api/E2E.Electron/LaunchCommand/) | What a launch starts. Upstream's LaunchCommand in launcher.ts. |
+| [LaunchExtra](/api/E2E.Electron/LaunchExtra/) | The arguments and variables one attempt's launches add to the target's own. Upstream's LaunchExtra. |
+| [LaunchSetup](/api/E2E.Electron/LaunchSetup/) | What a launch reads from the run and the attempt. Upstream's LaunchSetup. |
+| [MainProcess](/api/E2E.Electron/MainProcess/) | The app's main process, reached over the Node inspector it opens with --inspect: where electron.evaluate runs, and where the main process's console is read. An app that opens no inspector has none of this. Port of upstream's main-process.ts. |
+| [PageTarget](/api/E2E.Electron/PageTarget/) | One page target of the app: a window's or a view's web contents, its DevTools session, the isolated world the engine's page-side code runs in, and its keyboard and mouse. Port of upstream's page.ts. |
+| [ProcessExit](/api/E2E.Electron/ProcessExit/) | How the app's process ended. Upstream's ProcessExit. .NET-only: Signal is always null, because .NET reports a process killed by a signal as the exit code 128 + signal. |
+| [ResolvedElectronOptions](/api/E2E.Electron/ResolvedElectronOptions/) | The options with defaults applied, checked once at config load. Port of upstream's ResolvedElectronOptions. |
+| [WindowMatcher](/api/E2E.Electron/WindowMatcher/) | Which window electron.window finds: the first whose title (the document's or the OS window's) and URL match, a string exactly or a regular expression. Upstream's WindowMatcher in fixtures.ts; upstream's string \| RegExp is the port's TextMatch, which converts implicitly from both. |
+| [Windows](/api/E2E.Electron/Windows/) | The running app's windows: the registry of the pages it opened, which one screen and the agent read, and the node refs that name a node in one. Port of upstream's windows.ts. The registry is read by operations and written by page events from other threads, so each member holds a lock; upstream runs on one thread. |
+
+## Interfaces
+
+| Type | Summary |
+| --- | --- |
+| [IElectronExpectation](/api/E2E.Electron/IElectronExpectation/) | What expect(electron) asserts of the active window, each polled until the assertion timeout or Timeout. Upstream's ElectronExpectation in fixtures.ts; the C# name takes the interface prefix. |
+
+## Enums
+
+| Type | Summary |
+| --- | --- |
+| [DialogType](/api/E2E.Electron/DialogType/) | The kind of an Electron dialog. Electron has no prompt. Upstream's Dialog['type']. |
+| [PageEvent](/api/E2E.Electron/PageEvent/) | The events of a PageTarget. Upstream's PageEvent. |
+
+## Delegates
+
+| Type | Summary |
+| --- | --- |
+| [MainConsole](/api/E2E.Electron/MainConsole/) | One line the main process wrote to its console. Upstream's MainConsole. |
+| [WindowTitle](/api/E2E.Electron/WindowTitle/) | Reads the OS window's title of a window's page; null for a view with no window of its own. Upstream's WindowTitle. |

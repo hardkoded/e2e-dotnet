@@ -1,0 +1,638 @@
+---
+title: "PageTarget"
+description: "One page target of the app: a window's or a view's web contents, its DevTools session, the isolated world the engine's page-side code runs in, and its keyboa..."
+editUrl: false
+prev: false
+next: false
+sidebar:
+  label: "PageTarget"
+  hidden: true
+---
+
+<a id="E2E_Electron_PageTarget"></a>
+
+Namespace: [E2E.Electron](/api/E2E.Electron/)
+
+
+```csharp
+public sealed class PageTarget : IInputTarget
+```
+
+
+One page target of the app: a window's or a view's web contents, its DevTools session, the isolated world the engine's page-side code
+runs in, and its keyboard and mouse. Port of upstream's `page.ts`.
+
+**Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+**Implements:** [IInputTarget](/api/E2E.Electron.Cdp/IInputTarget/)
+
+[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.Electron/Page.cs)
+
+## Constructors
+
+<a id="E2E_Electron_PageTarget__ctor_"></a>
+<a id="E2E_Electron_PageTarget__ctor_System_String_E2E_Electron_Cdp_Session_System_String_E2E_Electron_PageTarget_E2E_Electron_Cdp_HeldInput_"></a>
+
+### PageTarget(string, Session, string, PageTarget?, HeldInput?)
+
+
+```csharp
+public PageTarget(string targetId, Session session, string url, PageTarget? opener = null, HeldInput? held = null)
+```
+
+
+Creates the page of `targetId`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `targetId` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The DevTools target id. |
+| `session` | [Session](/api/E2E.Electron.Cdp/Session/) | The target's session. |
+| `url` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The page's address. |
+| `opener` | [PageTarget](./) | The window whose page opened this one with `window.open` or a link, when one did. |
+| `held` | [HeldInput](/api/E2E.Electron.Cdp/HeldInput/) | What is held down, shared across the app's pages. Default: the opener's, else a new one. |
+
+## Fields
+
+<a id="E2E_Electron_PageTarget_WorldName"></a>
+
+### WorldName
+
+
+```csharp
+public const string WorldName = "__e2e_electron__"
+```
+
+
+The isolated world the engine's own page-side reads run in, apart from the app's globals. Upstream's `WORLD_NAME`.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+## Properties
+
+<a id="E2E_Electron_PageTarget_ChildFrameNavigations_"></a>
+<a id="E2E_Electron_PageTarget_ChildFrameNavigations"></a>
+
+### ChildFrameNavigations
+
+
+```csharp
+public int ChildFrameNavigations { get; }
+```
+
+
+How many times a frame inside the page navigated, to another document or within its own.
+
+**Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)
+
+<a id="E2E_Electron_PageTarget_Generation_"></a>
+<a id="E2E_Electron_PageTarget_Generation"></a>
+
+### Generation
+
+
+```csharp
+public int Generation { get; }
+```
+
+
+How many documents the page has left behind. A node id carries it: the renderer a navigation or a crash starts numbers its nodes
+from the start again, so a number alone could name another node in the next document.
+
+**Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)
+
+<a id="E2E_Electron_PageTarget_HasLoaded_"></a>
+<a id="E2E_Electron_PageTarget_HasLoaded"></a>
+
+### HasLoaded
+
+
+```csharp
+public bool HasLoaded { get; }
+```
+
+
+Whether the current document has fired its load event.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+<a id="E2E_Electron_PageTarget_Held_"></a>
+<a id="E2E_Electron_PageTarget_Held"></a>
+
+### Held
+
+
+```csharp
+public HeldInput Held { get; }
+```
+
+
+What is held down, shared across the app's pages.
+
+**Value:** [HeldInput](/api/E2E.Electron.Cdp/HeldInput/)
+
+<a id="E2E_Electron_PageTarget_Keyboard_"></a>
+<a id="E2E_Electron_PageTarget_Keyboard"></a>
+
+### Keyboard
+
+
+```csharp
+public Keyboard Keyboard { get; }
+```
+
+
+The page's keyboard.
+
+**Value:** [Keyboard](/api/E2E.Electron.Cdp/Keyboard/)
+
+<a id="E2E_Electron_PageTarget_Mouse_"></a>
+<a id="E2E_Electron_PageTarget_Mouse"></a>
+
+### Mouse
+
+
+```csharp
+public Mouse Mouse { get; }
+```
+
+
+The page's mouse.
+
+**Value:** [Mouse](/api/E2E.Electron.Cdp/Mouse/)
+
+<a id="E2E_Electron_PageTarget_Opener_"></a>
+<a id="E2E_Electron_PageTarget_Opener"></a>
+
+### Opener
+
+
+```csharp
+public PageTarget? Opener { get; }
+```
+
+
+The window whose page opened this one with `window.open` or a link, when one did.
+
+**Value:** [PageTarget](./)
+
+<a id="E2E_Electron_PageTarget_Recording_"></a>
+<a id="E2E_Electron_PageTarget_Recording"></a>
+
+### Recording
+
+
+```csharp
+public bool Recording { get; set; }
+```
+
+
+Set while a recording's screencast runs on the page: a capture then leaves the screencast alone.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+<a id="E2E_Electron_PageTarget_SameDocumentNavigations_"></a>
+<a id="E2E_Electron_PageTarget_SameDocumentNavigations"></a>
+
+### SameDocumentNavigations
+
+
+```csharp
+public int SameDocumentNavigations { get; }
+```
+
+
+How many times the page went to another history entry of the same document (a fragment, pushState, back to one).
+
+**Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)
+
+<a id="E2E_Electron_PageTarget_Session_"></a>
+<a id="E2E_Electron_PageTarget_Session"></a>
+
+### Session
+
+
+```csharp
+public Session Session { get; }
+```
+
+
+The session of the page's target.
+
+**Value:** [Session](/api/E2E.Electron.Cdp/Session/)
+
+<a id="E2E_Electron_PageTarget_TargetId_"></a>
+<a id="E2E_Electron_PageTarget_TargetId"></a>
+
+### TargetId
+
+
+```csharp
+public string TargetId { get; }
+```
+
+
+The DevTools target id.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+## Methods
+
+<a id="E2E_Electron_PageTarget_BringToFrontAsync_"></a>
+<a id="E2E_Electron_PageTarget_BringToFrontAsync"></a>
+
+### BringToFrontAsync()
+
+
+```csharp
+public Task BringToFrontAsync()
+```
+
+
+Brings the page's window to the front. Upstream's `bringToFront`.
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_Electron_PageTarget_CapturedAsync_"></a>
+<a id="E2E_Electron_PageTarget_CapturedAsync__1_System_Func_System_Threading_Tasks_Task___0___"></a>
+
+### `CapturedAsync<T>(Func<Task<T>>)`
+
+
+```csharp
+public Task<T> CapturedAsync<T>(Func<Task<T>> capture)
+```
+
+
+Runs a capture with the page counted as being captured. Chromium draws nothing of a window that is hidden or minimized, and a
+screenshot of one never returns, unless something captures it: a screencast is the protocol's way to say so. Its frames are not
+read. Upstream's `captured`.
+
+**Type parameters**
+
+| Name | Description |
+| --- | --- |
+| `T` |  |
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `capture` | [Func&lt;Task&lt;T&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-1) |  |
+
+**Returns:** [Task&lt;T&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Electron_PageTarget_Crashed_"></a>
+<a id="E2E_Electron_PageTarget_Crashed"></a>
+
+### Crashed()
+
+
+```csharp
+public void Crashed()
+```
+
+
+The renderer crashed: its document is gone, and so is every answer it owed. A gesture still waiting for one would hold the next
+back for good, and nothing it pressed is held in the renderer that comes next. Upstream's `crashed`.
+
+<a id="E2E_Electron_PageTarget_DocumentChanged_"></a>
+<a id="E2E_Electron_PageTarget_DocumentChanged"></a>
+
+### DocumentChanged()
+
+
+```csharp
+public void DocumentChanged()
+```
+
+
+The page has another document: the isolated world of the last one is dropped, and its nodes are no longer this page's. Upstream's
+`documentChanged`.
+
+<a id="E2E_Electron_PageTarget_Emit_"></a>
+<a id="E2E_Electron_PageTarget_Emit_E2E_Electron_PageEvent_"></a>
+
+### Emit(PageEvent)
+
+
+```csharp
+public void Emit(PageEvent pageEvent)
+```
+
+
+Tells the page's handlers of `pageEvent`. Upstream's `emit`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `pageEvent` | [PageEvent](/api/E2E.Electron/PageEvent/) |  |
+
+<a id="E2E_Electron_PageTarget_EvaluateAsync_"></a>
+<a id="E2E_Electron_PageTarget_EvaluateAsync__1_System_String_System_Object___"></a>
+
+### `EvaluateAsync<T>(string, params object?[])`
+
+
+```csharp
+public Task<T?> EvaluateAsync<T>(string function, params object?[] args)
+```
+
+
+Calls a self-contained page function (`function`, a function expression's source) in the isolated world with
+JSON arguments and returns its JSON result. Upstream's `evaluate`.
+
+**Type parameters**
+
+| Name | Description |
+| --- | --- |
+| `T` |  |
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `function` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `args` | [object\[\]](https://learn.microsoft.com/dotnet/api/system.object) |  |
+
+**Returns:** [Task&lt;T&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Electron_PageTarget_EvaluateInPageAsync_"></a>
+<a id="E2E_Electron_PageTarget_EvaluateInPageAsync_System_String_System_Object_"></a>
+
+### EvaluateInPageAsync(string, object?)
+
+
+```csharp
+public Task<object?> EvaluateInPageAsync(string source, object? arg)
+```
+
+
+Runs test code in the page's own world, where the app's globals are: `source` is a function expression called
+with `arg`. Throws [EvaluateException](/api/E2E.Electron/EvaluateException/) when the code throws. Upstream's `evaluateInPage`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `source` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `arg` | [object](https://learn.microsoft.com/dotnet/api/system.object) |  |
+
+**Returns:** [Task&lt;object&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Electron_PageTarget_ExclusiveAsync_"></a>
+<a id="E2E_Electron_PageTarget_ExclusiveAsync_System_Func_System_Threading_Tasks_Task__E2E_Internal_Deadline_System_TimeProvider_"></a>
+
+### `ExclusiveAsync(Func<Task>, Deadline, TimeProvider?)`
+
+
+```csharp
+public Task ExclusiveAsync(Func<Task> gesture, Deadline deadline, TimeProvider? clock = null)
+```
+
+
+Runs one gesture after the ones before it have let go. A gesture its caller stopped waiting for still has keys and buttons to
+release once the page answers; the next one starts with none held. One that never lets go (a page that stopped drawing frames
+answers no wait for one) holds its turn only a moment past `deadline`, its operation's end. Its turn starts when
+the one before it ends, however long it waited. Upstream's `exclusive`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `gesture` | [Func&lt;Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-1) |  |
+| `deadline` | [Deadline](/api/E2E.Internal/Deadline/) |  |
+| `clock` | [TimeProvider](https://learn.microsoft.com/dotnet/api/system.timeprovider) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_Electron_PageTarget_ExclusiveAsync__1_System_Func_System_Threading_Tasks_Task___0___E2E_Internal_Deadline_System_TimeProvider_"></a>
+
+### `ExclusiveAsync<T>(Func<Task<T>>, Deadline, TimeProvider?)`
+
+
+```csharp
+public Task<T> ExclusiveAsync<T>(Func<Task<T>> gesture, Deadline deadline, TimeProvider? clock = null)
+```
+
+
+Runs one gesture after the ones before it have let go. A gesture its caller stopped waiting for still has keys and buttons to
+release once the page answers; the next one starts with none held. One that never lets go (a page that stopped drawing frames
+answers no wait for one) holds its turn only a moment past `deadline`, its operation's end. Its turn starts when
+the one before it ends, however long it waited. Upstream's `exclusive`.
+
+**Type parameters**
+
+| Name | Description |
+| --- | --- |
+| `T` |  |
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `gesture` | [Func&lt;Task&lt;T&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-1) |  |
+| `deadline` | [Deadline](/api/E2E.Internal/Deadline/) |  |
+| `clock` | [TimeProvider](https://learn.microsoft.com/dotnet/api/system.timeprovider) |  |
+
+**Returns:** [Task&lt;T&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Electron_PageTarget_IsClosed_"></a>
+<a id="E2E_Electron_PageTarget_IsClosed"></a>
+
+### IsClosed()
+
+
+```csharp
+public bool IsClosed()
+```
+
+
+Whether the page closed. Upstream's `isClosed`.
+
+**Returns:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+<a id="E2E_Electron_PageTarget_MarkLoaded_"></a>
+<a id="E2E_Electron_PageTarget_MarkLoaded"></a>
+
+### MarkLoaded()
+
+
+```csharp
+public void MarkLoaded()
+```
+
+
+The current document fired its load event. Upstream's `markLoaded`.
+
+<a id="E2E_Electron_PageTarget_Navigated_"></a>
+<a id="E2E_Electron_PageTarget_Navigated_System_String_"></a>
+
+### Navigated(string)
+
+
+```csharp
+public void Navigated(string url)
+```
+
+
+The page went to `url`. Upstream's `navigated`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `url` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+
+<a id="E2E_Electron_PageTarget_NavigatedInChildFrame_"></a>
+<a id="E2E_Electron_PageTarget_NavigatedInChildFrame"></a>
+
+### NavigatedInChildFrame()
+
+
+```csharp
+public void NavigatedInChildFrame()
+```
+
+
+A frame inside the page navigated. Upstream's `navigatedInChildFrame`.
+
+<a id="E2E_Electron_PageTarget_NavigatedWithinDocument_"></a>
+<a id="E2E_Electron_PageTarget_NavigatedWithinDocument"></a>
+
+### NavigatedWithinDocument()
+
+
+```csharp
+public void NavigatedWithinDocument()
+```
+
+
+The page went to another entry of its document. Upstream's `navigatedWithinDocument`.
+
+<a id="E2E_Electron_PageTarget_NextAsync_"></a>
+<a id="E2E_Electron_PageTarget_NextAsync_E2E_Electron_PageEvent_"></a>
+
+### NextAsync(PageEvent)
+
+
+```csharp
+public Task NextAsync(PageEvent pageEvent)
+```
+
+
+Completes at the page's next `pageEvent`. Upstream's `next`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `pageEvent` | [PageEvent](/api/E2E.Electron/PageEvent/) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_Electron_PageTarget_On_"></a>
+<a id="E2E_Electron_PageTarget_On_E2E_Electron_PageEvent_System_Action_"></a>
+
+### On(PageEvent, Action)
+
+
+```csharp
+public IDisposable On(PageEvent pageEvent, Action handler)
+```
+
+
+Calls `handler` at each `pageEvent`; dispose the result to stop. Upstream's `on`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `pageEvent` | [PageEvent](/api/E2E.Electron/PageEvent/) |  |
+| `handler` | [Action](https://learn.microsoft.com/dotnet/api/system.action) |  |
+
+**Returns:** [IDisposable](https://learn.microsoft.com/dotnet/api/system.idisposable)
+
+<a id="E2E_Electron_PageTarget_ReloadAsync_"></a>
+<a id="E2E_Electron_PageTarget_ReloadAsync"></a>
+
+### ReloadAsync()
+
+
+```csharp
+public Task ReloadAsync()
+```
+
+
+Reloads the page's document and completes once the new one has loaded: a load the document before it was still finishing does not
+count. Throws when the window closes or its renderer crashes instead. Upstream's `reload`.
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_Electron_PageTarget_Thrown_"></a>
+<a id="E2E_Electron_PageTarget_Thrown_System_Text_Json_JsonElement_"></a>
+
+### Thrown(JsonElement)
+
+
+```csharp
+public static string Thrown(JsonElement details)
+```
+
+
+What a page function threw, as the protocol reports it. Upstream's `thrown`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `details` | [JsonElement](https://learn.microsoft.com/dotnet/api/system.text.json.jsonelement) |  |
+
+**Returns:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_Electron_PageTarget_TitleAsync_"></a>
+<a id="E2E_Electron_PageTarget_TitleAsync"></a>
+
+### TitleAsync()
+
+
+```csharp
+public Task<string> TitleAsync()
+```
+
+
+The document's title; empty while the page has no document to ask. Upstream's `title`.
+
+**Returns:** [Task&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Electron_PageTarget_Url_"></a>
+<a id="E2E_Electron_PageTarget_Url"></a>
+
+### Url()
+
+
+```csharp
+public string Url()
+```
+
+
+The page's address. Upstream's `url()`.
+
+**Returns:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_Electron_PageTarget_WorldAsync_"></a>
+<a id="E2E_Electron_PageTarget_WorldAsync"></a>
+
+### WorldAsync()
+
+
+```csharp
+public Task<int> WorldAsync()
+```
+
+
+The execution context of the engine's isolated world in the page's main frame, made once per document. Upstream's `world`.
+
+**Returns:** [Task&lt;int&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
