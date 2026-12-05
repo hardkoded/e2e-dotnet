@@ -824,9 +824,25 @@ internal sealed partial class ListReporter
     /// <summary>A pair began executing: show it in the live window. A later start of the same pair keeps the steps it had (upstream's <c>testStarted</c>).</summary>
     private void TestStarted(TestStartedEvent started)
     {
+        if (started.SerialId is not null)
+        {
+            foreach (var test in _pairs.Values)
+            {
+                var sameRun =
+                    test.Group.Target == started.Target && test.Agent == started.Agent && test.Repeat == started.Repeat;
+                if (test.SerialId == started.SerialId && sameRun)
+                {
+                    test.Executing = false;
+                }
+            }
+        }
+
         var key = PairKey(started.TestId, started.Agent, started.Target, started.Repeat);
         _pairs[key] = new RunningTest(
             Group(started.File, started.Target),
+            started.SerialId,
+            started.Agent,
+            started.Repeat,
             TitledAs(started.Title, started.Agent, started.Repeat),
             NowMs(),
             _pairs.GetValueOrDefault(key)?.Steps ?? []
@@ -1503,13 +1519,19 @@ internal sealed partial class ListReporter
             [
                 .. _explore.LiveRows(
                     ExploreBadge(),
-                    _pairs.Values.FirstOrDefault()?.Current?.Events,
+                    _pairs.Values.FirstOrDefault(test => test.Executing)?.Current?.Events,
                     SummaryRows(false),
                     NowMs(),
                     room
                 ),
             ]
-            : _tree.Render([.. _pairs.Values], SummaryRows(false), NowMs(), room, _inFlight);
+            : _tree.Render(
+                [.. _pairs.Values.Where(test => test.Executing)],
+                SummaryRows(false),
+                NowMs(),
+                room,
+                _inFlight
+            );
 
     /// <summary>
     /// The badge of the explored target: an exploration runs on exactly one, the one its test started on. <c>targets</c> lists every configured target,
@@ -1517,7 +1539,7 @@ internal sealed partial class ListReporter
     /// </summary>
     private string ExploreBadge()
     {
-        _exploredTarget ??= _pairs.Values.FirstOrDefault()?.Group.Target;
+        _exploredTarget ??= _pairs.Values.FirstOrDefault(test => test.Executing)?.Group.Target;
         return Badge(_exploredTarget ?? _targets.FirstOrDefault() ?? string.Empty);
     }
 
