@@ -513,7 +513,9 @@ internal static class Serial
                 // Suite scopes enter per member, exactly as for ordinary tests: a beforeAll failure skips this member and, since later members
                 // build on its screen, every member after it.
                 if (
-                    await host.Realms.EnterScopesAsync(realm, registered, host.InterruptSignal, hookSession).ConfigureAwait(false) is
+                    await host
+                        .Realms.EnterScopesAsync(realm, registered, host.InterruptSignal, hookSession)
+                        .ConfigureAwait(false) is
                     { } enterFailure
                 )
                 {
