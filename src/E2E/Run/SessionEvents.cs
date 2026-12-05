@@ -42,7 +42,9 @@ internal sealed class SessionEvents
                 options.TestTitle,
                 options.Agent ?? "default",
                 target,
-                options.SerialGroup ? AttemptReport.SerialIdOf(string.IsNullOrEmpty(options.TestFile) ? UnknownFile : options.TestFile) : null
+                options.SerialGroup
+                    ? AttemptReport.SerialIdOf(string.IsNullOrEmpty(options.TestFile) ? UnknownFile : options.TestFile)
+                    : null
             )
             : null;
 

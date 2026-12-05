@@ -75,8 +75,24 @@ public sealed class SessionEventsTests : IDisposable
         var serialId = AttemptReport.SerialIdOf(File);
         Assert.Equal(
             [
-                new TestStartedEvent(E2E.Internal.Ids.TestId(File, [Title]), "default", 0, Title, File, serialId, "document"),
-                new TestStartedEvent(E2E.Internal.Ids.TestId(File, ["second"]), "default", 0, "second", File, serialId, "document"),
+                new TestStartedEvent(
+                    E2E.Internal.Ids.TestId(File, [Title]),
+                    "default",
+                    0,
+                    Title,
+                    File,
+                    serialId,
+                    "document"
+                ),
+                new TestStartedEvent(
+                    E2E.Internal.Ids.TestId(File, ["second"]),
+                    "default",
+                    0,
+                    "second",
+                    File,
+                    serialId,
+                    "document"
+                ),
             ],
             starts
         );
