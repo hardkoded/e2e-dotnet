@@ -1233,7 +1233,7 @@ public sealed class E2ESession : IAsyncDisposable
     /// <c>run/execute.ts</c>): the steps the hook runs follow a signal of their own, which the cleanup timeout cancels, and are recorded as cut when it does. Disposing
     /// the result ends the hook's timeout. <paramref name="timedOut"/> is the signal the hook is raced against.
     /// </summary>
-    internal IDisposable EnterHookBudget(CancellationToken interrupt, out CancellationToken timedOut)
+    internal HookBudget EnterHookBudget(CancellationToken interrupt, out CancellationToken timedOut)
     {
         var abort = _budget.Enter(interrupt);
         var cleanup = _scope.CleanupTimeout;
@@ -1260,8 +1260,11 @@ public sealed class E2ESession : IAsyncDisposable
         });
     }
 
-    private sealed class HookBudget(AttemptTimeout timeout, IDisposable timed, Action restore) : IDisposable
+    internal sealed class HookBudget(AttemptTimeout timeout, IDisposable timed, Action restore) : IDisposable
     {
+        /// <summary>Times the hook out now when its deadline has arrived (upstream's <c>timeOutIfDue</c>): a call the deadline cut can end before the hook's own timer fires.</summary>
+        public bool TimeOutIfDue() => timeout.TimeOutIfDue();
+
         public void Dispose()
         {
             timeout.End();
