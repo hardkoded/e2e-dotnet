@@ -25,14 +25,8 @@ public sealed class TestSlowTests
     {
         TestSlowResults.Prepare();
         var (results, _) = await NestedSessionRun.RunAsync(typeof(SlowFixture));
-        await Assert
-            .That(results[nameof(SlowFixture.Slow_outlasts_its_own_timeout)].Result)
-            .IsEqualTo("Passed")
-            .Because(results[nameof(SlowFixture.Slow_outlasts_its_own_timeout)].Message);
-        await Assert
-            .That(results[nameof(SlowFixture.Slow_takes_a_condition_and_a_reason)].Result)
-            .IsEqualTo("Passed")
-            .Because(results[nameof(SlowFixture.Slow_takes_a_condition_and_a_reason)].Message);
+        await Assert.That(results[nameof(SlowFixture.Slow_outlasts_its_own_timeout)].Result).IsEqualTo("Passed");
+        await Assert.That(results[nameof(SlowFixture.Slow_takes_a_condition_and_a_reason)].Result).IsEqualTo("Passed");
 
         // As in Playwright, a second call does nothing: 4 s tripled once, not twice.
         await AssertTimedOutAfter(results, nameof(SlowFixture.Slow_slows_an_attempt_once), 12000);
@@ -48,8 +42,7 @@ public sealed class TestSlowTests
         (results, _) = await NestedSessionRun.RunAsync(typeof(SlowedFromBeforeEachFixture));
         await Assert
             .That(results[nameof(SlowedFromBeforeEachFixture.Slow_outlasts_its_own_timeout_too)].Result)
-            .IsEqualTo("Passed")
-            .Because(results[nameof(SlowedFromBeforeEachFixture.Slow_outlasts_its_own_timeout_too)].Message);
+            .IsEqualTo("Passed");
 
         (results, _) = await NestedSessionRun.RunAsync(typeof(SlowedFromBeforeEachAndBodyFixture));
         await AssertTimedOutAfter(results, nameof(SlowedFromBeforeEachAndBodyFixture.Slow_is_slowed_once), 12000);
@@ -69,10 +62,7 @@ public sealed class TestSlowTests
         var (results, _) = await NestedSessionRun.RunAsync(typeof(SlowRetriesFixture));
 
         // A retry is a new attempt, so it can be slowed again.
-        await Assert
-            .That(results[nameof(SlowRetriesFixture.Slow_slows_a_retry_again)].Result)
-            .IsEqualTo("Passed")
-            .Because(results[nameof(SlowRetriesFixture.Slow_slows_a_retry_again)].Message);
+        await Assert.That(results[nameof(SlowRetriesFixture.Slow_slows_a_retry_again)].Result).IsEqualTo("Passed");
         var slowed = Attempts(nameof(SlowRetriesFixture.Slow_slows_a_retry_again));
         await Assert
             .That(slowed.Select(attempt => (string)attempt!["status"]!).ToArray())
