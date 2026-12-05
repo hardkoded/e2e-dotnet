@@ -2506,6 +2506,7 @@ public sealed class AgentConfig
                     Model = model,
                     BaseUrl = BaseUrl ?? "https://api.openai.com/v1",
                     ApiKeyEnv = ApiKeyEnv ?? "OPENAI_API_KEY",
+                    RequireApiKey = true,
                 }
             ),
             "azure" => new OpenAiResponsesModel(
@@ -2515,6 +2516,7 @@ public sealed class AgentConfig
                     BaseUrl = BaseUrl ?? AzureBaseUrl(),
                     Provider = "azure",
                     ApiKeyEnv = ApiKeyEnv ?? "AZURE_API_KEY",
+                    RequireApiKey = true,
                     ApiKeyHeader = "api-key",
                     QueryParameters = new Dictionary<string, string>(StringComparer.Ordinal) { ["api-version"] = "v1" },
                 }
@@ -2525,6 +2527,7 @@ public sealed class AgentConfig
                     Model = model,
                     BaseUrl = BaseUrl ?? "https://api.anthropic.com/v1",
                     ApiKeyEnv = ApiKeyEnv ?? "ANTHROPIC_API_KEY",
+                    RequireApiKey = true,
                 }
             ),
             "google" => new GoogleModel(
@@ -2533,6 +2536,7 @@ public sealed class AgentConfig
                     Model = model,
                     BaseUrl = BaseUrl ?? "https://generativelanguage.googleapis.com/v1beta",
                     ApiKeyEnv = ApiKeyEnv ?? "GOOGLE_GENERATIVE_AI_API_KEY",
+                    RequireApiKey = true,
                 }
             ),
             "bedrock" => new BedrockModel(
@@ -2557,7 +2561,8 @@ public sealed class AgentConfig
                 "http://127.0.0.1:11434/v1",
                 "openai-compatible",
                 "LLM_API_KEY",
-                null
+                null,
+                false
             ),
             "chatgpt" => OAuth.Subscriptions.ChatGpt(model),
             "copilot" => OAuth.Subscriptions.Copilot(model),
@@ -2572,7 +2577,8 @@ public sealed class AgentConfig
         string baseUrl,
         string provider,
         string apiKeyEnv,
-        string? fallbackEnv
+        string? fallbackEnv,
+        bool requireApiKey = true
     )
     {
         return new OpenAiCompatibleModel(
@@ -2583,6 +2589,7 @@ public sealed class AgentConfig
                 Provider = provider,
                 ApiKeyEnv = ApiKeyEnv ?? apiKeyEnv,
                 ApiKeyFallbackEnv = ApiKeyEnv is null ? fallbackEnv : null,
+                RequireApiKey = requireApiKey,
             }
         );
     }

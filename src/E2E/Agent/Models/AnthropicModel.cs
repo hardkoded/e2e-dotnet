@@ -371,8 +371,18 @@ public sealed class AnthropicModelOptions
 
     public IReadOnlyDictionary<string, string>? Headers { get; init; }
 
+    /// <summary>
+    /// .NET-only: whether a call with no key configured fails with <c>MODEL_UNAVAILABLE</c> naming the unset variable, before any request is
+    /// sent (upstream's <c>withMissingCredentialNamed</c>, whose AI SDK providers require a key). Off by default, so a client of a local
+    /// server that needs none sends no key. <see cref="ModelProviders"/> and a config provider turn it on for the hosted providers.
+    /// </summary>
+    public bool RequireApiKey { get; init; }
+
     public string? ResolveApiKey()
     {
-        return string.IsNullOrWhiteSpace(ApiKey) ? ModelHttp.Environment(ApiKeyEnv) : ApiKey;
+        var key = string.IsNullOrWhiteSpace(ApiKey) ? ModelHttp.Environment(ApiKeyEnv) : ApiKey;
+        return RequireApiKey && !ModelHttp.CarriesAuth(Headers)
+            ? ModelHttp.RequireCredential(key, ApiKey, ApiKeyEnv, null)
+            : key;
     }
 }

@@ -381,14 +381,21 @@ public sealed class OpenAiCompatibleModelOptions
     /// </summary>
     public bool JsonSchemaResponseFormat { get; init; } = true;
 
+    /// <summary>
+    /// .NET-only: whether a call with no key configured fails with <c>MODEL_UNAVAILABLE</c> naming the unset variable, before any request is
+    /// sent (upstream's <c>withMissingCredentialNamed</c>, whose AI SDK providers require a key). Off by default, so a client of a local
+    /// server that needs none sends no key. <see cref="ModelProviders"/> and a config provider turn it on for the hosted providers.
+    /// </summary>
+    public bool RequireApiKey { get; init; }
+
     public string? ResolveApiKey()
     {
-        if (!string.IsNullOrWhiteSpace(ApiKey))
-        {
-            return ApiKey;
-        }
-
-        return ModelHttp.Environment(ApiKeyEnv) ?? ModelHttp.Environment(ApiKeyFallbackEnv);
+        var key = !string.IsNullOrWhiteSpace(ApiKey)
+            ? ApiKey
+            : ModelHttp.Environment(ApiKeyEnv) ?? ModelHttp.Environment(ApiKeyFallbackEnv);
+        return RequireApiKey && !ModelHttp.CarriesAuth(Headers)
+            ? ModelHttp.RequireCredential(key, ApiKey, ApiKeyEnv, ApiKeyFallbackEnv)
+            : key;
     }
 }
 
