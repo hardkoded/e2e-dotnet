@@ -16,9 +16,9 @@
     <ProjectReference Include="..\E2E.Electron.InstallProcess\E2E.Electron.InstallProcess.csproj" PrivateAssets="all" />
     <InternalsVisibleTo Include="E2E.Electron.Tests" />
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
-    <None Include="build\E2E.Electron.targets" Pack="true" PackagePath="build\" />
+    <None Include="Package\E2E.Electron.targets" Pack="true" PackagePath="build\E2E.Electron.targets" />
   </ItemGroup>
-  <!-- The package carries the install process's build output (dll, runtimeconfig, deps) in build/install-process, which build/E2E.Electron.targets copies to the consumer's output. -->
+  <!-- The package carries the install process's build output (dll, runtimeconfig, deps) in build/install-process, which the packaged build/E2E.Electron.targets copies to the consumer's output. -->
   <!-- A project that references this one (a test project, a sample) gets the install process beside its output, as the package's targets do for a consumer. -->
   <Target
     Name="CopyInstallProcess"
@@ -43,7 +43,7 @@
         Include="..\E2E.Electron.InstallProcess\bin\$(Configuration)\net10.0\E2E.Electron.InstallProcess.*"
         Exclude="**\*.pdb;**\*.xml"
       />
-      <None Include="@(_InstallProcessFile)" Pack="true" PackagePath="build\install-process\" />
+      <None Include="@(_InstallProcessFile)" Pack="true" PackagePath="build\install-process\%(Filename)%(Extension)" />
     </ItemGroup>
   </Target>
   <Target Name="BuildInstallProcess">
