@@ -77,6 +77,8 @@ public static class EngineHandleAdapter
         var capabilities = engine.Capabilities;
         var restarts = (capabilities & (EngineCapabilities.History | EngineCapabilities.PinnedApp)) != 0;
         // A session bound to the handle declares its own pointer actions and keyboard dismissal (.NET-only: upstream's handle declares them once).
+        // A bound session declares its own action kinds too, as the port's engines narrow them per session (.NET-only: upstream's handle declares them once).
+        var actionKinds = started?.ActionKinds ?? engine.ActionKinds;
         var pointerActions = engine.PointerActionKinds.Union(started?.PointerActionKinds ?? []).ToArray();
         var canDismissKeyboard =
             capabilities.HasFlag(EngineCapabilities.Keyboard)
@@ -99,8 +101,8 @@ public static class EngineHandleAdapter
             Observe = holder.ObserveAsync,
             Locate = holder.LocateAsync,
             // An engine that lists no action kinds is observation-only: it declares neither perform nor actions.
-            Perform = engine.ActionKinds.Count == 0 ? null : holder.PerformAsync,
-            Actions = engine.ActionKinds.Count == 0 ? null : [.. engine.ActionKinds],
+            Perform = actionKinds.Count == 0 ? null : holder.PerformAsync,
+            Actions = actionKinds.Count == 0 ? null : [.. actionKinds],
             TapModifiers = capabilities.HasFlag(EngineCapabilities.TapModifiers) ? true : null,
             ReadStyle = capabilities.HasFlag(EngineCapabilities.ComputedStyle) ? holder.ReadStyleAsync : null,
             ViewportIntersection = capabilities.HasFlag(EngineCapabilities.ViewportIntersection)
