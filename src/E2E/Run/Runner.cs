@@ -1239,6 +1239,20 @@ internal static class Runner
                         {
                             await RealmManager.RunHookAsync(step.Label, step.Run, timedOut).ConfigureAwait(false);
                         }
+                        catch (Exception ex)
+                            when (ex is not TestException { Code: "TEST_TIMEOUT" }
+                                && string.Equals(
+                                    ErrorSerializer.Classify(ex).Code,
+                                    ErrorSerializer.Cancelled,
+                                    StringComparison.Ordinal
+                                )
+                                && !cancellationToken.IsCancellationRequested
+                                && hookBudget.TimeOutIfDue()
+                            )
+                        {
+                            // A call the hook's deadline cut ended before the hook's own timer fired: it lost to the deadline, whichever timer came first.
+                            throw new TestException("TEST_TIMEOUT", $"{step.Label} timed out");
+                        }
                         finally
                         {
                             // The steps its timeout cut end a moment later (.NET-only, as the body's): recorded as cut, not as not awaited.
