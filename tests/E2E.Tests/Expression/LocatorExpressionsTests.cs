@@ -64,7 +64,7 @@ public sealed class LocatorExpressionsTests
 
     /// <summary>The port prints a role's name unprefixed and its states and level inside braces, so the expected strings use its own format.</summary>
     [Fact]
-    public void Renders_level_states_and_exact_false_so_locators_that_differ_by_one_option_read_apart()
+    public void Partial_Renders_level_states_and_exact_false_so_locators_that_differ_by_one_option_read_apart()
     {
         Assert.Equal(
             "getByRole(\"heading\", { level: 2 })",
