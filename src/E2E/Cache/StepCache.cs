@@ -622,7 +622,10 @@ public sealed class RecordedTarget
     /// </summary>
     internal bool HasValidFlags() =>
         (TwinsWithoutTestId is null || (TwinsWithoutTestId == true && TestId is not null))
-        && (CountedOnEarlierLook is null || (CountedOnEarlierLook == true && (Position is not null || TwinsWithoutTestId is not null)));
+        && (
+            CountedOnEarlierLook is null
+            || (CountedOnEarlierLook == true && (Position is not null || TwinsWithoutTestId is not null))
+        );
 
     private IEnumerable<string?> TextFields => [Role, Name, TestId, Within, Text, Placeholder, InputPurpose, Value];
 

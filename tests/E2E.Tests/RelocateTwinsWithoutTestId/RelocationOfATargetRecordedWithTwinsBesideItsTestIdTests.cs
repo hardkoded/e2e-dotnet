@@ -25,7 +25,11 @@ public sealed class RelocationOfATargetRecordedWithTwinsBesideItsTestIdTests
     {
         var result = Relocate.RelocateDescriptor(Twinned(), Screen(Button("b", "setup-secondary")), Redactor.None);
 
-        Assert.Equal(new RelocationResult.Failed(RelocationFailure.TargetAmbiguous, ["b"], true), result, new FailedComparer());
+        Assert.Equal(
+            new RelocationResult.Failed(RelocationFailure.TargetAmbiguous, ["b"], true),
+            result,
+            new FailedComparer()
+        );
     }
 
     [Fact]

@@ -26,7 +26,10 @@ public sealed class TheRecordedFlagTests
         var recorded = recorder.Record("tap", a, twinsWithoutTestId: true);
 
         var target = Recorder.TargetOf(recorded);
-        Assert.Equal(("button", "Set up", "setup-primary", true), (target.Role, target.Name, target.TestId, target.TwinsWithoutTestId));
+        Assert.Equal(
+            ("button", "Set up", "setup-primary", true),
+            (target.Role, target.Name, target.TestId, target.TwinsWithoutTestId)
+        );
         Assert.Null(target.Position);
         Assert.Null(target.CountedOnEarlierLook);
     }

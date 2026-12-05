@@ -374,11 +374,7 @@ internal static class Relocate
             return new RelocationResult.Found(matches[place.Index]);
         }
 
-        return new RelocationResult.Failed(
-            RelocationFailure.TargetAmbiguous,
-            matches,
-            matches.Count == 1 && twinned
-        );
+        return new RelocationResult.Failed(RelocationFailure.TargetAmbiguous, matches, matches.Count == 1 && twinned);
     }
 
     /// <summary>

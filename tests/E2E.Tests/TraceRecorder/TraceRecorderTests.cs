@@ -293,7 +293,14 @@ public sealed class TraceRecorderTests
     {
         var scroll = E2E.Cache.TraceRecorder.ActionOf(
             "scroll",
-            E2E.Cache.TraceRecorder.DescribeTarget(list, Redactor.None, null, position, twinsWithoutTestId, countedOnEarlierLook)
+            E2E.Cache.TraceRecorder.DescribeTarget(
+                list,
+                Redactor.None,
+                null,
+                position,
+                twinsWithoutTestId,
+                countedOnEarlierLook
+            )
         );
         scroll.Direction = "down";
         return scroll;
