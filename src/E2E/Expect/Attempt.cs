@@ -31,6 +31,13 @@ internal sealed record PublishedAttempt
     /// </summary>
     public Func<string, Func<Task<object?>>, Task<object?>>? Step { get; init; }
 
+    /// <summary>
+    /// Whether an exception is the host's own skip of the running test (upstream's <c>isRuntimeSkip</c>): an assertion that runs a function or reads a
+    /// rejection lets it through instead of counting it as a thrown value. Null where the attempt has no test framework to ask. .NET-only: upstream
+    /// recognizes a skip by a brand on the value itself, and a .NET host throws its own exception type.
+    /// </summary>
+    public Func<Exception, bool>? IsRuntimeSkip { get; init; }
+
     /// <summary>The config default for a poll's <c>Timeout</c> (upstream's <c>assertionTimeout</c>). Null where the attempt names none.</summary>
     public TimeSpan? AssertionTimeout { get; init; }
 

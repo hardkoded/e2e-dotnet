@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using System.Text.RegularExpressions;
+using E2E.Internal;
 
 namespace E2E;
 
@@ -225,6 +226,12 @@ public sealed class PromisedValueExpectation
         }
         catch (Exception rejection)
         {
+            // A task that rejected with the skip of the test skips the test, as the call would.
+            if (Skip.IsRuntimeSkip(rejection))
+            {
+                throw;
+            }
+
             error = rejection;
         }
 

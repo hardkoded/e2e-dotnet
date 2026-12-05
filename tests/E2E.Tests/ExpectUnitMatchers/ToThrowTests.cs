@@ -8,9 +8,9 @@ namespace E2E.Tests.ExpectUnitMatchers;
 
 /// <summary>
 /// <c>describe('toThrow')</c> of upstream's <c>expect-unit-matchers.test.ts</c>. Not ported: <c>takes a RegExp of another realm</c> (no realms in .NET),
-/// <c>refuses an argument that is no class before the call, so when nothing throws too</c> (a <see cref="Type"/> parameter takes only a type),
-/// and <c>lets test.skip() inside the function skip the test</c> (the skip of each test framework is an exception its adapter knows, which the core
-/// does not read; hardkoded/e2e-dotnet#2891). <c>a RegExp tests the message, the same way on every call</c> is partial (<c>Partial_</c>): a
+/// <c>refuses an argument that is no class before the call, so when nothing throws too</c> (a <see cref="Type"/> parameter takes only a type).
+/// <c>lets test.skip() inside the function skip the test</c> runs against a skip exception the published attempt recognizes (upstream recognizes
+/// it by a brand on the value). <c>a RegExp tests the message, the same way on every call</c> is partial (<c>Partial_</c>): a
 /// .NET <see cref="Regex"/> keeps no <c>lastIndex</c>, so there is no global or sticky flag to repeat. <c>refuses a value that is not a function, and an expectation of
 /// no known kind</c> is partial too: the expectation of no known kind cannot be passed to a typed overload. <c>points an async function at rejects</c> is partial:
 /// there is no unhandled-rejection event to listen to, so it checks the task's failure is observed instead.
@@ -114,6 +114,32 @@ public sealed class ToThrowTests
         Fixtures.FailsWith(
             () => Expect.That(refused).ToThrow(new Exception("fetch failed", new Exception("timeout"))),
             "expected the function to throw an error with the message \"fetch failed\" and the cause \"Exception: timeout\", but it threw \"Exception: fetch failed\""
+        );
+    }
+
+    private sealed class FeatureUnavailable(string reason) : Exception(reason);
+
+    [Fact]
+    public async Task Lets_test_skip_inside_the_function_skip_the_test()
+    {
+        var skip = new FeatureUnavailable("feature unavailable");
+        using var published = Attempts.PublishAttempt(
+            new PublishedAttempt { AttemptId = "a", IsRuntimeSkip = thrown => ReferenceEquals(thrown, skip) }
+        );
+        Action skipping = () => throw skip;
+        Assert.Same(skip, Assert.Throws<FeatureUnavailable>(() => Expect.That(skipping).ToThrow()));
+        Assert.Same(skip, Assert.Throws<FeatureUnavailable>(() => Expect.That(skipping).Not.ToThrow()));
+        Assert.Same(
+            skip,
+            await Assert.ThrowsAsync<FeatureUnavailable>(() =>
+                Expect.That(Task.FromException(skip)).Rejects.ToThrowAsync()
+            )
+        );
+        Assert.Same(
+            skip,
+            await Assert.ThrowsAsync<FeatureUnavailable>(() =>
+                Expect.That(Task.FromException<int>(skip)).Resolves.ToBeAsync(1)
+            )
         );
     }
 
