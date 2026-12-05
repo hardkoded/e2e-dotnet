@@ -64,6 +64,7 @@ public sealed class E2EConfig
         "maxDuration",
         "agents",
         "cache",
+        "ignoreSnapshots",
         "secrets",
         "credentials",
         "artifacts",
@@ -218,6 +219,14 @@ public sealed class E2EConfig
     /// (upstream's runner decides the exit code from it). It stays out of <see cref="ResolvedConfig.ComputeConfigDigest"/>.
     /// </summary>
     public bool FailOnSkippedFailure { get; private init; }
+
+    /// <summary>
+    /// Upstream <c>ignoreSnapshots</c> (<c>ResolvedConfig.ignoreSnapshots</c>): every <c>ToHaveScreenshotAsync</c> passes without reading the screen or a
+    /// stored screenshot, and writes nothing, <c>E2E_UPDATE_SNAPSHOTS=1</c> too. False by default; <c>E2E_IGNORE_SNAPSHOTS=1</c> (upstream's
+    /// <c>--ignore-snapshots</c>) or <see cref="CliOverrides.IgnoreSnapshots"/> turns it on for one run over the config. It stays out of
+    /// <see cref="ResolvedConfig.ComputeConfigDigest"/>, since skipping a comparison never changes what a step records.
+    /// </summary>
+    public bool IgnoreSnapshots { get; private init; }
 
     /// <summary>
     /// Upstream <c>maxDuration</c>: the run's duration limit, unset by default. Recorded and validated only: the port has no runner to stop
@@ -799,6 +808,8 @@ public sealed class E2EConfig
                 environment,
                 ReadOnlyDictionary<string, CredentialProvider>.Empty
             );
+            // Read before the flag is consulted, so a broken value fails with or without it.
+            var configIgnoreSnapshots = ReadIgnoreSnapshots(Property(root, "ignoreSnapshots"));
             var cache = ReadCache(Property(root, "cache"), projectRoot, ci, environment, null, cli);
             ReadArtifacts(Property(root, "artifacts"));
             // The port's `--agent` is one name in E2E_AGENT; flags passed by code win over it.
@@ -818,6 +829,8 @@ public sealed class E2EConfig
                 ToPass = ReadToPass(Property(root, "toPass")),
                 CleanupTimeout = Milliseconds(root, "cleanupTimeout", E2EDefaults.CleanupTimeout),
                 FailOnSkippedFailure = ReadFailOnSkippedFailure(Property(root, "failOnSkippedFailure")),
+                IgnoreSnapshots =
+                    cli.IgnoreSnapshots || environment("E2E_IGNORE_SNAPSHOTS")?.Trim() == "1" || configIgnoreSnapshots,
                 MaxDuration = Command.PositiveMs(Property(root, "maxDuration"), "maxDuration"),
                 Retries =
                     Property(root, "retries") is { } retries ? Integer(retries, "retries", 0, 10)
@@ -1979,6 +1992,13 @@ public sealed class E2EConfig
             : throw Invalid("failOnSkippedFailure must be a boolean");
     }
 
+    private static bool ReadIgnoreSnapshots(JsonElement? value)
+    {
+        return value is not { } raw ? false
+            : raw.ValueKind is JsonValueKind.True or JsonValueKind.False ? raw.GetBoolean()
+            : throw Invalid("ignoreSnapshots must be a boolean");
+    }
+
     private static string? OptionalString(JsonElement value, string name, string label)
     {
         if (Property(value, name) is not { } property)
@@ -2602,7 +2622,7 @@ public sealed class AgentConfig
 /// <summary>What turned <c>cache.strict</c> on for the run: the config key, the <c>--strict-cache</c> flag, or both (upstream's <c>CacheStrictSource</c>).</summary>
 internal sealed record CacheStrictSource(bool Config, bool Flag);
 
-/// <summary>Flags that replace config keys (upstream's <c>CliOverrides</c>). Only <c>trace</c>, <c>video</c>, <c>cacheStrict</c>, <c>cacheDir</c>, <c>noCache</c>, and <c>agents</c> exist in the port.</summary>
+/// <summary>Flags that replace config keys (upstream's <c>CliOverrides</c>). Only <c>trace</c>, <c>video</c>, <c>ignoreSnapshots</c>, <c>cacheStrict</c>, <c>cacheDir</c>, <c>noCache</c>, and <c>agents</c> exist in the port.</summary>
 internal sealed record CliOverrides
 {
     /// <summary>Upstream's <c>--trace [mode]</c> (<c>trace</c>): which attempts record a trace, over the config's and every target's <c>trace</c>. The <c>E2E_TRACE</c> variable fills it when code passes none.</summary>
@@ -2619,6 +2639,9 @@ internal sealed record CliOverrides
 
     /// <summary>Upstream's <c>--strict-cache</c>: turns <c>cache.strict</c> on for the run.</summary>
     public bool CacheStrict { get; init; }
+
+    /// <summary>Upstream's <c>--ignore-snapshots</c>: every <c>ToHaveScreenshotAsync</c> passes without comparing, over the config's <c>ignoreSnapshots</c>. The <c>E2E_IGNORE_SNAPSHOTS</c> variable turns it on when code passes none.</summary>
+    public bool IgnoreSnapshots { get; init; }
 
     /// <summary>Upstream's <c>--cache-dir</c> (<c>cacheDir</c>): the replay cache directory for the run, over <c>E2E_CACHE_DIR</c> and <c>cache.dir</c>.</summary>
     public string? CacheDir { get; init; }

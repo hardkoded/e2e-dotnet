@@ -85,6 +85,7 @@ The test host has no `e2e run` command, so these variables stand in for upstream
 | `E2E_TRACE` | `E2E_TRACE=on` | value | Which attempts write `trace.md`, upstream's `--trace`. See [Caching and self-healing](/features/caching/) |
 | `E2E_VIDEO` | `E2E_VIDEO=retain-on-failure` | value | Which attempts record a video, upstream's `--video`. See [Video and screenshots](/features/video/) |
 | `E2E_UPDATE_SNAPSHOTS` | `E2E_UPDATE_SNAPSHOTS=1` | `1` only | Writes missing or different stored screenshots, upstream's `--update-snapshots`. Under `CI`, a missing stored screenshot is written only with it; otherwise the assertion fails. See [Soft assertions and evidence](/features/assertions/) |
+| `E2E_IGNORE_SNAPSHOTS` | `E2E_IGNORE_SNAPSHOTS=1` | `1` only | Turns `ignoreSnapshots` on for the run, upstream's `--ignore-snapshots`: every `ToHaveScreenshotAsync` passes without comparing, and none is written, with `E2E_UPDATE_SNAPSHOTS` too. See [Video and screenshots](/features/video/) |
 | `E2E_DEBUG` | `E2E_DEBUG=1` | flag | Prints the phase timings and the agent step table to stderr, upstream's `--debug` |
 | `E2E_AI_TRACE` | `E2E_AI_TRACE=1` | flag | Records every model call to `ai-trace-<process id>.json`, upstream's `--ai-trace` |
 

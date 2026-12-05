@@ -40,7 +40,9 @@ internal sealed class ScreenProject : IDisposable
         bool update = false,
         bool ci = false,
         int attempt = 1,
-        bool newRun = true
+        bool newRun = true,
+        bool ignore = false,
+        List<E2E.Reports.ReportStep>? steps = null
     )
     {
         if (newRun)
@@ -56,6 +58,7 @@ internal sealed class ScreenProject : IDisposable
                 ProjectRoot = Directory,
                 TargetName = "fake",
                 UpdateSnapshots = update,
+                IgnoreSnapshots = ignore,
                 Ci = ci,
                 Attempt = attempt,
                 // The tests count the captures the matcher takes; a failed run's own look at the screen is not one of them.
@@ -72,6 +75,10 @@ internal sealed class ScreenProject : IDisposable
         catch (E2EException ex)
         {
             return ex;
+        }
+        finally
+        {
+            steps?.AddRange(session.Steps());
         }
     }
 

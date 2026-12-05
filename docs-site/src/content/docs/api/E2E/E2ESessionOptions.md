@@ -368,6 +368,22 @@ public required IEngine Engine { get; init; }
 
 **Value:** [IEngine](/api/E2E.Engine/IEngine/)
 
+<a id="E2E_E2ESessionOptions_IgnoreSnapshots_"></a>
+<a id="E2E_E2ESessionOptions_IgnoreSnapshots"></a>
+
+### IgnoreSnapshots
+
+
+```csharp
+public bool IgnoreSnapshots { get; init; }
+```
+
+
+`ignoreSnapshots`: `ToHaveScreenshotAsync` passes without reading the screen or a stored screenshot, and writes nothing, even with
+[UpdateSnapshots](#E2E_E2ESessionOptions_UpdateSnapshots).
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_E2ESessionOptions_Judge_"></a>
 <a id="E2E_E2ESessionOptions_Judge"></a>
 

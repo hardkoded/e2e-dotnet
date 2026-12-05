@@ -222,6 +222,24 @@ Upstream `failOnSkippedFailure`, false by default. Recorded and validated only: 
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
+<a id="E2E_E2EConfig_IgnoreSnapshots_"></a>
+<a id="E2E_E2EConfig_IgnoreSnapshots"></a>
+
+### IgnoreSnapshots
+
+
+```csharp
+public bool IgnoreSnapshots { get; }
+```
+
+
+Upstream `ignoreSnapshots` (`ResolvedConfig.ignoreSnapshots`): every `ToHaveScreenshotAsync` passes without reading the screen or a
+stored screenshot, and writes nothing, `E2E_UPDATE_SNAPSHOTS=1` too. False by default; `E2E_IGNORE_SNAPSHOTS=1` (upstream's
+`--ignore-snapshots`) or `IgnoreSnapshots` turns it on for one run over the config. It stays out of
+`ComputeConfigDigest`, since skipping a comparison never changes what a step records.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_E2EConfig_LaunchTimeout_"></a>
 <a id="E2E_E2EConfig_LaunchTimeout"></a>
 

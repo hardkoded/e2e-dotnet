@@ -32,8 +32,9 @@ internal static class BillingSession
         string directory,
         Action onAct,
         int attempt,
-        Func<bool>? testFailed = null
-    ) => StartAsync(directory, UpgradeModel(onAct), attempt, testFailed);
+        Func<bool>? testFailed = null,
+        bool ignoreSnapshots = false
+    ) => StartAsync(directory, UpgradeModel(onAct), attempt, testFailed, ignoreSnapshots);
 
     /// <summary>A model that taps Upgrade to Pro, concludes, and judges the invoice by its prorated amount. <paramref name="onAct"/> runs on each turn of the act.</summary>
     internal static ScriptedModel UpgradeModel(Action onAct)
@@ -62,8 +63,9 @@ internal static class BillingSession
         string directory,
         IAgentModel model,
         int attempt,
-        Func<bool>? testFailed = null
-    ) => StartAsync(new FileStepCache(directory), model, attempt, testFailed);
+        Func<bool>? testFailed = null,
+        bool ignoreSnapshots = false
+    ) => StartAsync(new FileStepCache(directory), model, attempt, testFailed, ignoreSnapshots);
 
     internal static Task<E2ESession> StartAsync(IStepCache cache, int attempt) =>
         StartAsync(cache, UpgradeModel(() => { }), attempt);
@@ -72,7 +74,8 @@ internal static class BillingSession
         IStepCache cache,
         IAgentModel model,
         int attempt,
-        Func<bool>? testFailed = null
+        Func<bool>? testFailed = null,
+        bool ignoreSnapshots = false
     )
     {
         var world = new DocumentWorld()
@@ -102,6 +105,7 @@ internal static class BillingSession
                 ActionTimeout = TimeSpan.FromMilliseconds(300),
                 ReplayTimeout = TimeSpan.FromMilliseconds(300),
                 TestFailed = testFailed,
+                IgnoreSnapshots = ignoreSnapshots,
             }
         );
     }

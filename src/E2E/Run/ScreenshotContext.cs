@@ -34,6 +34,9 @@ internal sealed class ScreenshotContext
     /// <summary>A missing or different stored screenshot is written, and the matcher passes.</summary>
     public bool Update { get; init; }
 
+    /// <summary><c>ignoreSnapshots</c>: every call passes without reading the screen or a stored screenshot.</summary>
+    public bool Ignore { get; init; }
+
     /// <summary>Without <see cref="Update"/>, a CI run never writes into the project: a missing screenshot is only attached to the results.</summary>
     public bool Ci { get; init; }
 

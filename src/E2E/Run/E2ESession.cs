@@ -853,6 +853,7 @@ public sealed class E2ESession : IAsyncDisposable
                 Title = options.TestTitle,
                 ResultsDirectory = attemptDir,
                 Update = options.UpdateSnapshots,
+                Ignore = options.IgnoreSnapshots,
                 Ci = options.Ci ?? E2EConfig.IsCi(),
                 ScrollsIntoView = (options.Engine.Capabilities & EngineCapabilities.Scroll) != 0,
                 DirectoryOf = options.SnapshotDirectoryOf ?? (static file => file is null ? null : file + "-snapshots"),
@@ -2847,6 +2848,12 @@ public sealed class E2ESessionOptions
     /// different, and passes.
     /// </summary>
     public bool UpdateSnapshots { get; init; }
+
+    /// <summary>
+    /// <c>ignoreSnapshots</c>: <c>ToHaveScreenshotAsync</c> passes without reading the screen or a stored screenshot, and writes nothing, even with
+    /// <see cref="UpdateSnapshots"/>.
+    /// </summary>
+    public bool IgnoreSnapshots { get; init; }
 
     /// <summary>Where a failed screenshot comparison puts its diff, actual, and expected images. Defaults to <c>.e2e/results</c> under the project root.</summary>
     public string? ResultsDirectory { get; init; }
