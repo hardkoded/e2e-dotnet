@@ -51,6 +51,7 @@
       Projects="..\E2E.Electron.InstallProcess\E2E.Electron.InstallProcess.csproj"
       Targets="Build"
       Properties="Configuration=$(Configuration)"
+      RemoveProperties="TargetFramework;TargetFrameworks;RuntimeIdentifier"
     />
   </Target>
 </Project>
