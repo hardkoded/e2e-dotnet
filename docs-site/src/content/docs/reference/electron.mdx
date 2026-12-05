@@ -472,6 +472,7 @@ await Electron.Keyboard.TypeAsync("hello", TimeSpan.FromMilliseconds(20));
 
 | Throws | When |
 | --- | --- |
+| `POLICY_DENIED` | A `Secret` passed to a `Keyboard` method. Fill one with a locator's `FillAsync()`. |
 | `INVALID_ARGUMENT` | The key or text is null, or `delay` is negative. |
 | `UNSUPPORTED_CAPABILITY` | The keyboard has no such key: only named keys and the characters of a US keyboard have one. |
 
@@ -621,7 +622,7 @@ See [COMPATIBILITY.md](/compatibility/) for the full list.
 - **Password fields:** password values can't be read and are painted black in screenshots, below the window's edge too in a `FullPage` one. If a password field sits inside a closed shadow root where masks can't reach, screenshots of that window are withheld with `POLICY_DENIED`.
 - **Local file boundary:** if a window navigates to a `file:` path outside your app's directory, the agent gets no observation and screenshots and video frames of it are refused. The app's directory is what the main process reports, else `app.appPath`, else the directory or `.asar` archive of the first local page the app showed. When `app.appPath` names a main script, it is the script's package inside the project. When none is known, every `file:` page is outside.
 - **Inspector port:** window automation runs over a private pipe, while the main process listens on an unauthenticated loopback port for [`EvaluateAsync`](#evaluateasync) during each test.
-- **Secrets:** `LaunchAsync`, `EvaluateAsync`, and a window's `EvaluateAsync` refuse an argument that is or holds a secret with `POLICY_DENIED`. The keyboard takes plain strings, which a `Secret` is not: fill one into a field with a locator's `FillAsync()`.
+- **Secrets:** `EvaluateAsync` and a window's `EvaluateAsync` refuse an argument that is or holds a secret with `POLICY_DENIED`, and so does every `Keyboard` method given a `Secret`. `LaunchAsync` takes only strings, so a `Secret` cannot reach its arguments or variables. Fill a secret into a field with a locator's `FillAsync()`.
 
 ## Types
 
