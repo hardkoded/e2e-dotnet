@@ -552,7 +552,7 @@ public sealed class E2ESession : IAsyncDisposable
                 EngineName = options.Engine.Name,
                 EngineVersion = options.Engine.Version,
                 EngineCapabilities = options.Engine.Capabilities,
-                ActionKinds = engine.ActionKinds,
+                ActionKinds = target.Actions,
                 Attempt = options.Attempt,
                 ActionTimeout = options.ActionTimeout,
                 ReplayTimeout = options.ReplayTimeout,
@@ -648,37 +648,35 @@ public sealed class E2ESession : IAsyncDisposable
             var locatorEngine = new LocatorEngine(
                 new LocatorEngineOptions
                 {
-                    Observe = async token =>
-                        ShowOnScreens(
-                            scope,
-                            await engine.ObserveAsync(OperationContext.Test, token).ConfigureAwait(false)
-                        ),
-                    ObserveWithin = async (timeout, token) =>
-                        ShowOnScreens(
-                            scope,
-                            await engine.ObserveAsync(timeout, OperationContext.Test, token).ConfigureAwait(false)
-                        ),
+                    Observe = token => TargetLocatorCalls.ObserveAsync(target, token),
+                    ObserveWithin = (timeout, token) => TargetLocatorCalls.ObserveAsync(target, timeout, token),
                     Locate = async (expression, timeout, token) =>
                         (
-                            await engine
-                                .LocateAsync(expression, timeout, OperationContext.Test, token)
+                            await TargetLocatorCalls
+                                .LocateAsync(target, expression, timeout, token)
                                 .ConfigureAwait(false)
                         ).ToArray(),
-                    Read = engine is EngineSession located ? located.ReadAsync : null,
-                    ViewportIntersection = engine.MeasuresViewport ? engine.ViewportIntersectionAsync : null,
+                    Read = (node, operation, token) => TargetLocatorCalls.ReadAsync(target, node, operation, token),
+                    ViewportIntersection = target.MeasuresViewport
+                        ? (node, operation, token) =>
+                            TargetLocatorCalls.ViewportIntersectionAsync(target, node, operation, token)
+                        : null,
                     ScreenshotArtifact = (label, operation, token) =>
-                        engine.ScreenshotArtifactAsync(label, operation, token),
-                    Perform = engine.PerformAsync,
-                    PerformAt = engine.PerformAtAsync,
-                    ScrollTo = (edge, operation, token) => engine.ScrollToAsync(edge, operation, token),
-                    TypeText = engine.TypeTextAsync,
+                        TargetLocatorCalls.ScreenshotArtifactAsync(target, label, operation, token),
+                    Perform = (node, action, operation, token) =>
+                        TargetLocatorCalls.PerformAsync(target, node, action, operation, token),
+                    PerformAt = (point, action, operation, token) =>
+                        TargetLocatorCalls.PerformAtAsync(target, point, action, operation, token),
+                    ScrollTo = (edge, operation, token) =>
+                        TargetLocatorCalls.ScrollToAsync(target, edge, operation, token),
+                    TypeText = (text, replace, token) => TargetLocatorCalls.TypeTextAsync(target, text, replace, token),
                     Cancellation = () => budget.Token,
                     ActionTimeout = options.ActionTimeout,
                     AssertionTimeout = options.AssertionTimeout,
                 }
             );
             var screen = new Screen(locatorEngine, scope.MarkVerified, softFailures, (direction, momentum, token) =>
-                engine.SwipeAsync(direction, momentum, OperationContext.Test, token)
+                TargetLocatorCalls.SwipeAsync(target, direction, momentum, token)
             );
             var fixtureContext = new EngineFixtureContext(screen, () =>
                 OperationContext.Test with
@@ -691,8 +689,8 @@ public sealed class E2ESession : IAsyncDisposable
             (engine as IEngineFixtureHost)?.CreateFixtures(fixtureContext);
             screen.Steps = scope.Steps;
             screen.Capabilities = options.Engine.Capabilities;
-            screen.ActionKinds = engine.ActionKinds;
-            screen.PointerActionKinds = engine.PointerActionKinds;
+            screen.ActionKinds = target.Actions;
+            screen.PointerActionKinds = target.PointerActions;
             screen.BudgetDeadline = budgetDeadline;
             browser.BudgetDeadline = budgetDeadline;
             timedScreen = screen;
@@ -722,7 +720,7 @@ public sealed class E2ESession : IAsyncDisposable
                 ScrollsIntoView = (options.Engine.Capabilities & EngineCapabilities.Scroll) != 0,
                 DirectoryOf = options.SnapshotDirectoryOf ?? (static file => file is null ? null : file + "-snapshots"),
                 Observe = (observeOptions, budget, token) =>
-                    engine.ObserveAsync(observeOptions, budget, OperationContext.Test, token),
+                    TargetLocatorCalls.ObserveAsync(target, observeOptions, budget, token),
             };
             var context = new TestContext
             {
@@ -1637,13 +1635,6 @@ public sealed class E2ESession : IAsyncDisposable
 
     // The session's own agent settings are the default agent. Agents names the others.
     /// <summary>.NET-only: the test's signal. With the system clock it links to the caller's token; with an injected clock (<see cref="E2ESessionOptions.Clock"/>) its timer reads that clock too, and the caller's token cancels it.</summary>
-    // Upstream's `session.observe` shows each observation it takes to the trace; a fixture's look is one.
-    private static Observation ShowOnScreens(AttemptScope scope, Observation observation)
-    {
-        scope.Screens.Push(observation);
-        return observation;
-    }
-
     private static CancellationTokenSource NewTimeoutSource(TimeProvider clock, CancellationToken cancellationToken)
     {
         if (clock == TimeProvider.System)

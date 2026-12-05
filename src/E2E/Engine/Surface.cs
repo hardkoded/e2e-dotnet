@@ -26,6 +26,9 @@ public interface ITargetSession
     /// <summary>Whether the engine declared tap modifiers, so the tap actions may carry modifier keys.</summary>
     bool TapModifiers { get; }
 
+    /// <summary>Whether the engine implements <see cref="ViewportIntersectionAsync"/>, so <c>ToBeInViewportAsync</c> can refuse before it waits for a match. Upstream's <c>measuresViewport</c>.</summary>
+    bool MeasuresViewport { get; }
+
     /// <summary>Captures one atomic agent observation; the harness redacts it downstream.</summary>
     Task<SessionObservation> ObserveAsync(OperationContext operation, ObserveOptions? options = null);
 
@@ -41,6 +44,9 @@ public interface ITargetSession
         IReadOnlyList<string> properties,
         OperationContext operation
     );
+
+    /// <summary>Measures how much of a located node is inside the viewport, checked against the contract's shape (upstream's <c>viewportIntersection</c>).</summary>
+    Task<ViewportIntersection> ViewportIntersectionAsync(NodeRef reference, OperationContext operation);
 
     /// <summary>Performs exactly one action on a located or observed node.</summary>
     Task PerformAsync(NodeRef reference, LocatorAction action, OperationContext operation);

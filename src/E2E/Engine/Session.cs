@@ -239,6 +239,8 @@ public static class EngineSessionFactory
 
         public bool TapModifiers { get; }
 
+        public bool MeasuresViewport => _engine?.ViewportIntersection is not null;
+
         public ISessionKeyboard Keyboard { get; }
 
         public ISessionApp App { get; }
@@ -453,6 +455,38 @@ public static class EngineSessionFactory
             var readStyle = _engine?.ReadStyle ?? throw Unsupported("computed styles");
             return await Call("computed styles", () => readStyle(reference, properties, operation))
                 .ConfigureAwait(false);
+        }
+
+        public async Task<ViewportIntersection> ViewportIntersectionAsync(NodeRef reference, OperationContext operation)
+        {
+            var measure = _engine?.ViewportIntersection ?? throw Unsupported("viewport geometry (toBeInViewport)");
+            RejectSupersededLocate(reference);
+            return CheckIntersection(
+                await Call("viewport geometry (toBeInViewport)", () => measure(reference, operation))
+                    .ConfigureAwait(false),
+                _engine.Name
+            );
+        }
+
+        /// <summary>
+        /// The engine's measure, held to the contract (upstream's <c>checkIntersection</c>): a matcher must never pass on a ratio outside 0 to 1, a
+        /// missing verdict, or a ratio that contradicts the verdict (<c>{ intersects: false, ratio: 1 }</c>).
+        /// </summary>
+        private static ViewportIntersection CheckIntersection(ViewportIntersection? value, string engineName)
+        {
+            var valid =
+                value is not null
+                && (
+                    value.Ratio is not { } ratio
+                    || (ratio >= 0 && ratio <= 1 && !double.IsNaN(ratio) && (ratio > 0) == value.Intersects)
+                );
+            return valid
+                ? value!
+                : throw new EngineException(
+                    EngineErrorCodes.EngineFailure,
+                    $"engine {engineName} returned an invalid viewport intersection: intersects must be a boolean, and ratio a number from 0 to 1 that is above 0 exactly when intersects is true",
+                    retryable: false
+                );
         }
 
         public async Task PerformAsync(NodeRef reference, LocatorAction action, OperationContext operation)
