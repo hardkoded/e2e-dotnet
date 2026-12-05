@@ -15,6 +15,7 @@ namespace E2E.Cli;
 /// <param name="Comment">Who serves the model and which variable it reads, or which sign-in it uses.</param>
 /// <param name="Login">For a subscription: the <c>e2e login</c> provider that signs in, which init names as the next step.</param>
 /// <param name="Keys">The environment variables the provider authenticates with, any one of them enough; the first is the one to set.</param>
+/// <param name="SendsEmptyKey">True when the provider sends an empty variable as the key, where the others read an empty one as unset.</param>
 internal sealed record GatewayPreset(
     string Id,
     string Label,
@@ -23,7 +24,8 @@ internal sealed record GatewayPreset(
     string Model,
     string Comment,
     string? Login = null,
-    IReadOnlyList<string>? Keys = null
+    IReadOnlyList<string>? Keys = null,
+    bool SendsEmptyKey = false
 );
 
 /// <summary>Upstream's <c>cli/init/gateways.ts</c>: the model gateways `e2e init` offers.</summary>
@@ -50,7 +52,8 @@ internal static class Gateways
             "openrouter",
             "openai/gpt-6-luna-fast",
             "OpenRouter serves the model id and reads OPENROUTER_API_KEY.",
-            Keys: ["OPENROUTER_API_KEY"]
+            Keys: ["OPENROUTER_API_KEY"],
+            SendsEmptyKey: true
         ),
         new(
             "openai-compatible",

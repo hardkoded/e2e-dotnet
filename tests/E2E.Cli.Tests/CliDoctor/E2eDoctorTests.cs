@@ -104,6 +104,12 @@ public sealed class E2eDoctorTests : IDisposable
     private IAgentModel? Models(AgentConfig agent, bool judge)
     {
         var id = judge ? agent.Judge : agent.Model;
+        if (agent.Provider == "openrouter")
+        {
+            // Upstream's `routed` model is the real OpenRouter client, which reads its own key.
+            return judge ? agent.CreateJudge() : agent.CreateModel();
+        }
+
         return id is null
             ? null
             : new ScriptedModel(_ =>
@@ -134,7 +140,8 @@ public sealed class E2eDoctorTests : IDisposable
         string[] args,
         string mode = "ok",
         CancellationToken cancellationToken = default,
-        CancellationTokenSource? interrupt = null
+        CancellationTokenSource? interrupt = null,
+        IReadOnlyDictionary<string, string?>? env = null
     )
     {
         using var stdout = new StringWriter();
@@ -147,7 +154,7 @@ public sealed class E2eDoctorTests : IDisposable
             cancellationToken,
             _dir,
             Engines(mode, interrupt),
-            new Dictionary<string, string?>(),
+            env ?? new Dictionary<string, string?>(),
             Models
         );
         return (code, stdout.ToString(), stderr.ToString());
@@ -158,10 +165,11 @@ public sealed class E2eDoctorTests : IDisposable
         string[] args,
         string mode = "ok",
         CancellationToken cancellationToken = default,
-        CancellationTokenSource? interrupt = null
+        CancellationTokenSource? interrupt = null,
+        IReadOnlyDictionary<string, string?>? env = null
     )
     {
-        var (code, stdout, _) = await RunAsync(["--json", .. args], mode, cancellationToken, interrupt);
+        var (code, stdout, _) = await RunAsync(["--json", .. args], mode, cancellationToken, interrupt, env);
         var report = JsonNode.Parse(stdout)!.AsObject();
         Assert.True(Schema.IsValid(report), stdout);
         return (code, report, [.. report["checks"]!.AsArray().Select(check => check!)]);
@@ -302,6 +310,88 @@ public sealed class E2eDoctorTests : IDisposable
         Assert.Contains("error finish", rows[3].Item4, StringComparison.Ordinal);
         Assert.Equal(("both", "fail", "MODEL_PROVIDER_FAILED"), (rows[4].Item1, rows[4].Item2, rows[4].Item3));
         Assert.Matches(@"\Amodel: .*provider is down.*; judge: .*error finish", rows[4].Item4);
+    }
+
+    [Fact]
+    public async Task Warns_when_a_gateway_model_has_none_of_the_variables_it_reads_without_calling_it_and_still_exits_0()
+    {
+        WriteConfig(
+            """{ "default": { "provider": "gateway", "model": "openai/answers" }, "split": { "model": "answers", "judge": "x" } }"""
+        );
+        var blank = new Dictionary<string, string?> { ["AI_GATEWAY_API_KEY"] = "", ["VERCEL_OIDC_TOKEN"] = "" };
+        var keyless = await JsonAsync([], env: blank);
+        Assert.Equal(0, keyless.Code);
+        Assert.True((bool)keyless.Report["ok"]!);
+        const string warning =
+            "AI_GATEWAY_API_KEY is not set: agent steps that call the model fail with MODEL_UNAVAILABLE, unless the model signs in another way; --check-model calls it";
+        var rows = keyless
+            .Checks.Where(check => (string)check["id"]! == "model" && (string)check["agent"]! == "default")
+            .Select(check => ((string)check["status"]!, (string?)check["message"]))
+            .ToList();
+        Assert.Equal([("warn", warning)], rows);
+        Assert.Empty(_calls);
+
+        // The gateway sends any non-empty key, a blank one included, and falls back to the token only for an empty one.
+        foreach (
+            var env in new Dictionary<string, string?>[]
+            {
+                new() { ["AI_GATEWAY_API_KEY"] = "vck_some_key", ["VERCEL_OIDC_TOKEN"] = "" },
+                new() { ["AI_GATEWAY_API_KEY"] = " ", ["VERCEL_OIDC_TOKEN"] = "" },
+                new() { ["AI_GATEWAY_API_KEY"] = "", ["VERCEL_OIDC_TOKEN"] = "a.linked.project" },
+            }
+        )
+        {
+            var keyed = await JsonAsync([], env: env);
+            var model = keyed.Checks.Single(check => (string)check["id"]! == "model" && (string)check["agent"]! == "default");
+            Assert.Equal(("unknown", Unchecked), ((string)model["status"]!, (string)model["message"]!));
+            Assert.DoesNotMatch("vck_some_key|a\\.linked\\.project", keyed.Report.ToJsonString());
+        }
+    }
+
+    [Fact]
+    public async Task Warns_for_an_OpenRouter_model_only_when_its_variable_is_undefined_which_is_when_the_call_has_no_key_to_send()
+    {
+        WriteConfig("""{ "default": { "provider": "openrouter", "model": "openai/answers" } }""");
+        var saved = Environment.GetEnvironmentVariable("OPENROUTER_API_KEY");
+        Environment.SetEnvironmentVariable("OPENROUTER_API_KEY", null);
+        try
+        {
+            async Task<(int Code, string Status, string? ErrorCode, string? Message)> ModelAsync(
+                string? value,
+                params string[] args
+            )
+            {
+                var env = new Dictionary<string, string?> { ["OPENROUTER_API_KEY"] = value };
+                var (code, report, checks) = await JsonAsync(args, env: env);
+                var model = checks.Single(check => (string)check["id"]! == "model");
+                return (code, (string)model["status"]!, (string?)model["code"], (string?)model["message"]);
+            }
+
+            Assert.Equal(
+                (
+                    0,
+                    "warn",
+                    null,
+                    "OPENROUTER_API_KEY is not set: agent steps that call the model fail with MODEL_UNAVAILABLE, unless the model signs in another way; --check-model calls it"
+                ),
+                await ModelAsync(null)
+            );
+            Assert.Equal(
+                (
+                    2,
+                    "fail",
+                    "MODEL_UNAVAILABLE",
+                    "the model has no credential: OPENROUTER_API_KEY is not set, so no request was sent. Set OPENROUTER_API_KEY, or pass the key where the model is constructed"
+                ),
+                await ModelAsync(null, "--check-model")
+            );
+            // OpenRouter sends an empty variable as the key, so the provider answers and doctor cannot tell how.
+            Assert.Equal((0, "unknown", null, Unchecked), await ModelAsync(""));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("OPENROUTER_API_KEY", saved);
+        }
     }
 
     [Fact]
