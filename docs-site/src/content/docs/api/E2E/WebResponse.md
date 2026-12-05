@@ -1,6 +1,6 @@
 ---
 title: "WebResponse"
-description: "A response WaitForResponseAsync matched."
+description: "An HTTP response: what WaitForResponseAsync and a route's FetchAsync return. A body reader fails with ACTION_FAILED if the body cannot be read. WaitForRespon..."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,9 @@ public class WebResponse
 ```
 
 
-A response `WaitForResponseAsync` matched.
+An HTTP response: what `WaitForResponseAsync` and a route's `FetchAsync` return.
+A body reader fails with `ACTION_FAILED` if the body cannot be read. `WaitForResponseAsync` can return before the body
+finishes, so its readers may wait for it.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -87,8 +89,8 @@ public Task<byte[]> BodyAsync(CancellationToken cancellationToken = default)
 ```
 
 
-Waits for the body, up to the action timeout, and returns its bytes (upstream's `body()`), a copy on every call. Fails with
-`ACTION_FAILED` when the body could not be read or did not finish in time.
+Returns the body bytes (upstream's `body()`), a copy on every call. Fails with `ACTION_FAILED` if the body cannot be
+read or does not finish within the action timeout.
 
 **Parameters**
 
@@ -109,7 +111,8 @@ public Task<T?> JsonAsync<T>(CancellationToken cancellationToken = default)
 ```
 
 
-Waits for the body as [TextAsync(CancellationToken)](#E2E_WebResponse_TextAsync_System_Threading_CancellationToken_) does and deserializes it as JSON.
+Parses the body as JSON. Throws [JsonException](https://learn.microsoft.com/dotnet/api/system.text.json.jsonexception) (upstream's `SyntaxError`) if the body is not valid JSON, or
+fails with `ACTION_FAILED` if the body cannot be read, as [TextAsync(CancellationToken)](#E2E_WebResponse_TextAsync_System_Threading_CancellationToken_) does.
 
 **Type parameters**
 
@@ -136,8 +139,8 @@ public Task<string> TextAsync(CancellationToken cancellationToken = default)
 ```
 
 
-Waits for the body, up to the action timeout, and reads it as text. Fails with
-`ACTION_FAILED` when the body could not be read or did not finish in time.
+Decodes the body as UTF-8 text. Fails with `ACTION_FAILED` if the body cannot be read or does not finish within the action
+timeout.
 
 **Parameters**
 

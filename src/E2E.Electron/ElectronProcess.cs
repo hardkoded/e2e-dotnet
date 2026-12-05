@@ -44,76 +44,54 @@ public sealed partial class ElectronProcess
 
     private readonly List<string> _stderr = [];
     private readonly List<Action> _waitingHandlers = [];
-    private readonly Process _child;
+    private readonly IElectronChild _child;
     private readonly TaskCompletionSource<ProcessExit> _exited = new(
         TaskCreationOptions.RunContinuationsAsynchronously
     );
     private readonly TaskCompletionSource<string> _inspector = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object _gate = new();
     private ProcessExit? _exit;
+    private volatile bool _ready;
+    private bool _childDisposed;
 
     /// <summary>Starts <paramref name="command"/>.</summary>
     public ElectronProcess(LaunchCommand command)
     {
         KillAtExit();
         Browser = new Connection(new ClosedTransport());
-        if (OperatingSystem.IsWindows())
-        {
-            _child = new Process();
-            SpawnError = new PlatformNotSupportedException(
-                "starting an Electron app is not supported on Windows yet: the DevTools pipe needs handles a .NET process cannot pass"
-            );
-            _inspector.TrySetCanceled();
-            Finish(new ProcessExit(null, null));
-            return;
-        }
-
-        var info = new ProcessStartInfo("/bin/sh")
-        {
-            WorkingDirectory = command.Cwd,
-            UseShellExecute = false,
-            // stdin carries the engine's commands (fd 3 of the app) and stdout the browser's answers (fd 4). The app's own stdin and stdout
-            // are closed. stderr is read: an unread pipe would stall the app.
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        info.ArgumentList.Add("-c");
-        info.ArgumentList.Add("exec \"$@\" 3<&0 4>&1 0</dev/null 1>/dev/null");
-        info.ArgumentList.Add("sh");
-        info.ArgumentList.Add(command.Executable);
-        foreach (var argument in ProcessArguments(command.Args))
-        {
-            info.ArgumentList.Add(argument);
-        }
-
-        info.Environment.Clear();
-        foreach (var (name, value) in command.Env)
-        {
-            info.Environment[name] = value;
-        }
-
-        _child = new Process { StartInfo = info, EnableRaisingEvents = true };
         try
         {
-            _child.Start();
+            _child = OperatingSystem.IsWindows()
+                ? WindowsChild.Start(
+                    command.Executable,
+                    ProcessArguments(command.Args),
+                    command.Cwd,
+                    command.Env,
+                    OnExited
+                )
+                : StartUnix(command);
         }
         catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
             SpawnError = error;
-            _child.Dispose();
+            _child = new ClosedChild();
             _inspector.TrySetCanceled();
             Finish(new ProcessExit(null, null));
             return;
         }
 
         s_running[this] = 0;
-        Browser = new Connection(
-            Transports.PipeTransport(_child.StandardInput.BaseStream, _child.StandardOutput.BaseStream)
-        );
-        _child.Exited += (_, _) => OnExited();
+        Browser = new Connection(Transports.PipeTransport(_child.StandardInput, _child.StandardOutput));
         _ = ReadStderrAsync();
-        if (_child.HasExited)
+        _ready = true;
+        bool ended;
+        lock (_gate)
+        {
+            // Under the gate that also guards the disposal in Finish: a child disposed already has had its exit handled.
+            ended = !_childDisposed && _child.HasExited;
+        }
+
+        if (ended)
         {
             OnExited();
         }
@@ -184,9 +162,13 @@ public sealed partial class ElectronProcess
     /// <summary>Kills the process and every process it started, without waiting for them. Upstream's <c>killNow</c>.</summary>
     public void KillNow()
     {
-        if (Ended is null)
+        // Checked and killed under the gate: Finish cannot dispose the child between the two.
+        lock (_gate)
         {
-            KillGroup();
+            if (_exit is null)
+            {
+                KillGroup();
+            }
         }
     }
 
@@ -245,6 +227,63 @@ public sealed partial class ElectronProcess
     [GeneratedRegex("Waiting for the debugger to disconnect", RegexOptions.CultureInvariant, 2000)]
     private static partial Regex InspectorWaiting();
 
+    private IElectronChild StartUnix(LaunchCommand command)
+    {
+        // Started through `sh`, a missing binary would be exit code 127 of the shell, not a failed spawn: it is reported as Node's `spawn` reports it.
+        if (command.Executable.Contains('/', StringComparison.Ordinal) && !File.Exists(command.Executable))
+        {
+            throw new System.ComponentModel.Win32Exception($"spawn {command.Executable} ENOENT");
+        }
+
+        var info = new ProcessStartInfo("/bin/sh")
+        {
+            WorkingDirectory = command.Cwd,
+            UseShellExecute = false,
+            // stdin carries the engine's commands (fd 3 of the app) and stdout the browser's answers (fd 4). The app's own stdin and stdout
+            // are closed. stderr is read: an unread pipe would stall the app.
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        info.ArgumentList.Add("-c");
+        // The app gets a process group of its own (a session, as upstream's `detached: true` makes one), so the kill reaches every helper
+        // Chromium starts. `setsid` execs in place here, since the shell is no group leader, and the pid stays the app's. macOS has no
+        // `setsid` command: perl, which it ships, makes the same call. Neither found: the app starts in the runner's group and the kill
+        // walks its tree.
+        info.ArgumentList.Add(
+            "if command -v setsid >/dev/null 2>&1; then exec setsid \"$@\" 3<&0 4>&1 0</dev/null 1>/dev/null; "
+                + "elif command -v perl >/dev/null 2>&1; then exec perl -e 'use POSIX (); POSIX::setsid(); exec @ARGV or die \"exec: $!\"' \"$@\" 3<&0 4>&1 0</dev/null 1>/dev/null; "
+                + "else exec \"$@\" 3<&0 4>&1 0</dev/null 1>/dev/null; fi"
+        );
+        info.ArgumentList.Add("sh");
+        info.ArgumentList.Add(command.Executable);
+        foreach (var argument in ProcessArguments(command.Args))
+        {
+            info.ArgumentList.Add(argument);
+        }
+
+        info.Environment.Clear();
+        foreach (var (name, value) in command.Env)
+        {
+            info.Environment[name] = value;
+        }
+
+        var child = new Process { StartInfo = info, EnableRaisingEvents = true };
+        child.Exited += (_, _) => OnExited();
+        try
+        {
+            child.Start();
+        }
+        catch
+        {
+            child.Dispose();
+            throw;
+        }
+
+        // Exited fires before Start returns only for a process that ended at once; the check below covers one that ended before the handler.
+        return new ProcessChild(child);
+    }
+
     private async Task ReadStderrAsync()
     {
         try
@@ -259,7 +298,7 @@ public sealed partial class ElectronProcess
         catch (Exception error) when (error is IOException or ObjectDisposedException or InvalidOperationException)
         {
             // The pipe closed under the read: the process is gone.
-            Trace.TraceInformation($"Electron stderr read ended: {error.Message}");
+            System.Diagnostics.Trace.TraceInformation($"Electron stderr read ended: {error.Message}");
         }
     }
 
@@ -289,7 +328,9 @@ public sealed partial class ElectronProcess
                 catch (Exception handlerError)
                 {
                     // A handler's failure must not stop the stderr read: the app would stall on a full pipe.
-                    Trace.TraceWarning($"A waiting-for-inspector handler failed: {handlerError.Message}");
+                    System.Diagnostics.Trace.TraceWarning(
+                        $"A waiting-for-inspector handler failed: {handlerError.Message}"
+                    );
                 }
             }
         }
@@ -312,6 +353,12 @@ public sealed partial class ElectronProcess
 
     private void OnExited()
     {
+        if (!_ready)
+        {
+            // The process ended before the constructor finished: it looks again once it has.
+            return;
+        }
+
         int? code = null;
         try
         {
@@ -347,7 +394,12 @@ public sealed partial class ElectronProcess
             .ContinueWith(
                 _ =>
                 {
-                    _child.Dispose();
+                    lock (_gate)
+                    {
+                        _childDisposed = true;
+                        _child.Dispose();
+                    }
+
                     _exited.TrySetResult(exit);
                 },
                 TaskScheduler.Default
@@ -363,13 +415,75 @@ public sealed partial class ElectronProcess
 
         try
         {
-            // .NET has no process group of its own for the child: the tree under it is walked and killed.
-            _child.Kill(entireProcessTree: true);
+            _child.Kill();
         }
-        catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)
+        catch (Exception error)
+            when (error is InvalidOperationException or System.ComponentModel.Win32Exception or ArgumentException)
         {
             // The group is gone already.
-            Trace.TraceInformation($"Electron kill found the process gone: {error.Message}");
+            System.Diagnostics.Trace.TraceInformation($"Electron kill found the process gone: {error.Message}");
+        }
+    }
+
+    /// <summary>The child of a process that never started. .NET-only.</summary>
+    private sealed class ClosedChild : IElectronChild
+    {
+        public Stream StandardInput => Stream.Null;
+
+        public Stream StandardOutput => Stream.Null;
+
+        public TextReader StandardError => TextReader.Null;
+
+        public int? ExitCode => null;
+
+        public bool HasExited => true;
+
+        public void Kill() { }
+
+        public void Dispose() { }
+    }
+
+    /// <summary>A <see cref="Process"/> as the child of the app, on Linux and macOS. .NET-only.</summary>
+    private sealed class ProcessChild(Process process) : IElectronChild
+    {
+        public Stream StandardInput => process.StandardInput.BaseStream;
+
+        public Stream StandardOutput => process.StandardOutput.BaseStream;
+
+        public TextReader StandardError => process.StandardError;
+
+        public int? ExitCode => process.ExitCode;
+
+        public bool HasExited => process.HasExited;
+
+        public void Kill()
+        {
+            // The app leads a process group of its own (see StartUnix): the group gets SIGKILL, as upstream's `process.kill(-pid, 'SIGKILL')`.
+            // Where that fails, the group was never the app's own or is gone: the process and its tree are killed.
+            if (KillProcessGroup(process.Id, 9) == 0)
+            {
+                return;
+            }
+
+            process.Kill(entireProcessTree: true);
+        }
+
+        public void Dispose() => process.Dispose();
+    }
+
+    /// <summary>libc's <c>kill</c>: a negative <paramref name="pid"/> names a process group. Returns 0 on success.</summary>
+    [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "kill", SetLastError = true)]
+    private static extern int KillRaw(int pid, int signal);
+
+    private static int KillProcessGroup(int processGroup, int signal)
+    {
+        try
+        {
+            return KillRaw(-processGroup, signal);
+        }
+        catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException)
+        {
+            return -1;
         }
     }
 
@@ -394,4 +508,26 @@ internal static class NodePlatform
         OperatingSystem.IsWindows() ? "win32"
         : OperatingSystem.IsMacOS() ? "darwin"
         : "linux";
+}
+
+/// <summary>.NET-only: the process behind an <see cref="ElectronProcess"/>, which differs by OS (see <see cref="ElectronProcess"/>).</summary>
+internal interface IElectronChild : IDisposable
+{
+    /// <summary>Where the engine's commands go (the app's DevTools pipe, read side).</summary>
+    Stream StandardInput { get; }
+
+    /// <summary>Where the browser's answers come from.</summary>
+    Stream StandardOutput { get; }
+
+    /// <summary>What the app writes to stderr.</summary>
+    TextReader StandardError { get; }
+
+    /// <summary>The exit code, or null while the process runs or when it is not known.</summary>
+    int? ExitCode { get; }
+
+    /// <summary>Whether the process ended.</summary>
+    bool HasExited { get; }
+
+    /// <summary>Kills the process and every process it started.</summary>
+    void Kill();
 }

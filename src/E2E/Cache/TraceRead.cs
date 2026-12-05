@@ -38,6 +38,7 @@ internal static class TraceRead
             "tapAt",
             "hoverAt",
             "dragAt",
+            "swipeAt",
             "back",
             "resize",
             "switchTab",

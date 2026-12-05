@@ -24,7 +24,11 @@ public interface IStepExecutor
     /// <summary>The version this executor reports. Upstream's <c>version</c>.</summary>
     string? Version => null;
 
-    /// <summary>How the executor takes part in the step cache. Upstream's <c>cache</c>.</summary>
+    /// <summary>
+    /// How the executor takes part in the step cache. Upstream's <c>cache</c>. <see cref="ExecutorCache.Off"/> never replays a cached
+    /// recording for the executor's steps and records none, so every step reaches it. Under <c>cache.strict</c> its <c>act</c> steps fail with
+    /// <c>REPLAY_MISSING</c> instead: strict runs no step live.
+    /// </summary>
     ExecutorCache Cache => ExecutorCache.Inherit;
 
     /// <summary>
@@ -302,6 +306,9 @@ public enum ExecutorVerb
 
     /// <summary>Upstream's <c>dragAt</c>: <see cref="IExecutorActions.DragAtAsync"/>, with the engine's <c>dragTo</c> pointer kind.</summary>
     DragAt,
+
+    /// <summary>Upstream's <c>swipeAt</c>: <see cref="IExecutorActions.SwipeAtAsync"/>, with the engine's <c>swipeTo</c> pointer kind.</summary>
+    SwipeAt,
 
     /// <summary>Upstream's <c>typeText</c>: <see cref="IExecutorActions.TypeTextAsync"/>, with an engine that declares <see cref="EngineCapabilities.Keyboard"/>.</summary>
     TypeText,
@@ -670,6 +677,13 @@ public interface IExecutorActions
     Task<PointDragResult> DragAtAsync(Point from, Point to, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Swipes from one viewport point to another through the engine's <c>swipeTo</c> pointer kind (<see cref="ExecutorVerb.SwipeAt"/>): a
+    /// finger moved across the screen, for a row action, a card, or a sheet. Recorded with the start's place inside the node under it; a
+    /// replay starts there and keeps the path. An engine without the kind fails with <c>UNSUPPORTED_CAPABILITY</c>. Upstream's <c>swipeAt</c>.
+    /// </summary>
+    Task<PointDragResult> SwipeAtAsync(Point from, Point to, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// What the newest observation lists at one viewport point, in the same CSS pixels <see cref="TapAtAsync"/> takes: the innermost
     /// enabled control whose box contains the point, and the innermost listed node of any role. What a point-addressed verb resolves its
     /// target through before calling <see cref="TypeAsync"/>. Costs no action: the verb the executor calls with the result does.
@@ -701,12 +715,12 @@ public sealed record PointHit(Point Point, ExecutorTarget? Control, ExecutorTarg
 /// <param name="Summary">Prose for a model: what was acted on, or what sits under a bare point.</param>
 public sealed record PointTapResult(Point Point, ExecutorTarget? Target, string Summary);
 
-/// <summary>Upstream's <c>PointDragResult</c>: what one <see cref="IExecutorActions.DragAtAsync"/> did, for the executor to relay to its model.</summary>
-/// <param name="From">Where the start landed after clamping to the viewport, in CSS pixels.</param>
-/// <param name="To">Where the end landed after clamping to the viewport, in CSS pixels.</param>
-/// <param name="Source">The listed, enabled control holding the start, dragged by id or at the point; null when none is listed there.</param>
+/// <summary>Upstream's <c>PointDragResult</c>: what one <see cref="IExecutorActions.DragAtAsync"/> or <see cref="IExecutorActions.SwipeAtAsync"/> did, for the executor to relay to its model.</summary>
+/// <param name="From">Where the drag or swipe started after clamping to the viewport, in CSS pixels.</param>
+/// <param name="To">Where it ended after clamping to the viewport, in CSS pixels.</param>
+/// <param name="Source">The listed, enabled control holding the start: dragged by id or at the point, or swiped at the point; null when none is listed there.</param>
 /// <param name="Destination">The listed, enabled control holding the end; null when none is listed there.</param>
-/// <param name="Summary">Prose for a model: what was dragged where, or what sits under the bare points.</param>
+/// <param name="Summary">Prose for a model: what was dragged or swiped where, or what sits under the bare points.</param>
 public sealed record PointDragResult(
     Point From,
     Point To,
@@ -950,6 +964,7 @@ public static class StepExecutors
                 "ASSERTION_FAILED",
                 "ASSERTION_INCONCLUSIVE",
                 "REPLAY_STALE",
+                "REPLAY_MISSING",
             ],
             StringComparer.Ordinal
         );

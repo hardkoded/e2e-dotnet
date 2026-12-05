@@ -26,6 +26,8 @@ public class Screen
     private Func<Observation, string>? _renderTree;
     private string? _projectRoot;
     private Action _failed = static () => { };
+    private string? _artifactsDir;
+    private Action<string, string> _attachArtifact = static (_, _) => { };
 
     internal Screen(
         Func<CancellationToken, Task<Observation>> observe,
@@ -747,6 +749,20 @@ public class Screen
     }
 
     internal void NotifyFailed() => Failed();
+
+    /// <summary>The attempt's artifact directory, where <c>ScreenshotAsync</c> of a locator keeps its file; null outside an attempt (upstream's <c>artifacts.dir</c>).</summary>
+    internal string? ArtifactsDir
+    {
+        get => Root._artifactsDir;
+        set => Root._artifactsDir = value;
+    }
+
+    /// <summary>Joins a file to the running step and the report (upstream's <c>artifacts.register</c>, <c>steps.attachArtifact</c>).</summary>
+    internal Action<string, string> AttachArtifact
+    {
+        get => Root._attachArtifact;
+        set => Root._attachArtifact = value;
+    }
 }
 
 /// <summary>A query that resolves against a fresh observation every time it is used.</summary>
@@ -1416,6 +1432,47 @@ public sealed class Locator
     {
         var node = await _screen.Engine.ReadAsync(Query, _screen.Token(cancellationToken)).ConfigureAwait(false);
         return node.Rect;
+    }
+
+    /// <summary>
+    /// Captures the one match as a PNG: the engine's screenshot of the screen, cut to the part of the match's box inside the viewport, at the
+    /// screenshot's own pixel density. The match is scrolled into view when the engine can, and a capture taken while it or the viewport moved is
+    /// taken again. The file is an attempt artifact under <c>screenshots/</c>, and the returned path is absolute. Upstream's <c>locator.screenshot</c>.
+    /// Fails with <c>LOCATOR_NOT_FOUND</c> when the match never has pixels to capture, and <c>UNSUPPORTED_CAPABILITY</c> on an engine that keeps no screenshots.
+    /// </summary>
+    /// <param name="label">Names the step and joins the file name.</param>
+    /// <param name="cancellationToken">Cancels the capture.</param>
+    public async Task<string> ScreenshotAsync(string? label = null, CancellationToken cancellationToken = default)
+    {
+        var artifactsDir = _screen.ArtifactsDir
+            ?? throw new EngineException(
+                EngineErrorCodes.InvalidState,
+                "screenshot outside an attempt: the locator has no artifact directory"
+            );
+        var path = "";
+        await _screen
+            .RunStepAsync(
+                StepKind.Locator,
+                "locator.screenshot",
+                label is null ? Query.Describe() : Query.Describe() + " → " + _screen.Redact(label),
+                async () =>
+                {
+                    // .NET-only hardening: the label joins the file name and the artifact path, so a secret spelled into it stops here.
+                    var relative = await ElementScreenshots
+                        .CaptureMatchAsync(
+                            _screen.Engine,
+                            artifactsDir,
+                            Query,
+                            label is null ? null : _screen.Redact(label),
+                            _screen.Token(cancellationToken)
+                        )
+                        .ConfigureAwait(false);
+                    _screen.AttachArtifact("screenshot", relative);
+                    path = Path.GetFullPath(Path.Combine(artifactsDir, relative));
+                }
+            )
+            .ConfigureAwait(false);
+        return path;
     }
 
     /// <summary>Counts current matches without waiting.</summary>
@@ -2208,20 +2265,22 @@ public sealed record LocatorExpression
         }
 
         var visible = Visible ? ", visible: true" : "";
+        var exact = Value is { Pattern: null } && !Exact ? ", exact: false" : "";
         var core = Kind switch
         {
             "role" => "getByRole(\""
                 + Role
                 + "\""
                 + (Value is null ? "" : ", " + Value)
+                + exact
                 + RoleOptions()
                 + visible
                 + ")",
-            "text" => "getByText(" + Value + visible + ")",
-            "label" => "getByLabel(" + Value + visible + ")",
-            "testid" => "getByTestId(" + Value + visible + ")",
-            "placeholder" => "getByPlaceholder(" + Value + visible + ")",
-            "displayValue" => "getByDisplayValue(" + Value + visible + ")",
+            "text" => "getByText(" + Value + exact + visible + ")",
+            "label" => "getByLabel(" + Value + exact + visible + ")",
+            "testid" => "getByTestId(" + Value + exact + visible + ")",
+            "placeholder" => "getByPlaceholder(" + Value + exact + visible + ")",
+            "displayValue" => "getByDisplayValue(" + Value + exact + visible + ")",
             "selector" => "locator(" + Quoted(Selector) + ")",
             _ => Kind,
         };
@@ -2288,10 +2347,11 @@ internal static class LocatorResolver
     internal static IReadOnlyList<SemanticNode> ResolveExpression(
         LocatorExpression query,
         IReadOnlyList<SemanticNode> nodes,
-        Func<string, IReadOnlyList<SemanticNode>, IReadOnlyList<SemanticNode>>? selector
+        Func<string, IReadOnlyList<SemanticNode>, IReadOnlyList<SemanticNode>>? selector,
+        bool textOnly = false
     )
     {
-        var tree = new TreeIndex(nodes, selector);
+        var tree = new TreeIndex(nodes, selector, textOnly);
         return Resolve(query, tree.Whole, tree, query.IncludeHidden);
     }
 
@@ -2405,11 +2465,10 @@ internal static class LocatorResolver
                     throw UnsupportedDisplayValue();
                 }
 
-                var pool = query.Parent is null
-                    ? [within]
-                    : tree.DescendantSpans(Resolve(query.Parent, within, tree, includeHidden), within);
+                var scope = query.Parent is null ? null : Resolve(query.Parent, within, tree, includeHidden);
+                var pool = scope is null ? [within] : tree.DescendantSpans(scope, within);
                 var matches = new List<SemanticNode>();
-                var matchesQuery = CompileQueryMatcher(query, includeHidden);
+                var matchesQuery = CompileQueryMatcher(query, includeHidden, tree.TextOnly);
                 foreach (var span in pool)
                 {
                     foreach (var node in tree.Candidates(span))
@@ -2418,6 +2477,17 @@ internal static class LocatorResolver
                         {
                             matches.Add(node);
                         }
+                    }
+                }
+
+                // An element whose text is its own content is what a browser's scoped text query answers with.
+                if (tree.TextOnly && query.Kind == "text" && scope is not null)
+                {
+                    var own = scope.Where(matchesQuery).ToList();
+                    if (own.Count > 0)
+                    {
+                        var wanted = new HashSet<SemanticNode>(own.Concat(matches), ReferenceEqualityComparer.Instance);
+                        matches = tree.Candidates(within).Where(wanted.Contains).ToList();
                     }
                 }
 
@@ -2456,13 +2526,21 @@ internal static class LocatorResolver
     /// Compiles one query to a test of one node, its text pattern compiled once per pass over the candidates rather than once per node.
     /// Upstream's <c>compileQueryMatcher</c>.
     /// </summary>
-    private static Func<SemanticNode, bool> CompileQueryMatcher(LocatorExpression query, bool includeHidden)
+    private static Func<SemanticNode, bool> CompileQueryMatcher(
+        LocatorExpression query,
+        bool includeHidden,
+        bool textOnly
+    )
     {
-        var matches = CompileKindMatcher(query, includeHidden);
+        var matches = CompileKindMatcher(query, includeHidden, textOnly);
         return query.Visible ? node => LocatorEngine.IsNodeVisible(node) && matches(node) : matches;
     }
 
-    private static Func<SemanticNode, bool> CompileKindMatcher(LocatorExpression query, bool includeHidden)
+    private static Func<SemanticNode, bool> CompileKindMatcher(
+        LocatorExpression query,
+        bool includeHidden,
+        bool textOnly
+    )
     {
         var value = query.Value;
         var matcher = value is null ? null : value.Compile(query.Exact);
@@ -2472,7 +2550,7 @@ internal static class LocatorResolver
             case "role":
                 return node => RoleMatches(node, query, matcher, includeHidden);
             case "text":
-                return node => TextQueryMatches(node, matcher!);
+                return node => textOnly ? matcher!(node.Text) : TextQueryMatches(node, matcher!);
             case "label":
                 return node => matcher!(node.Name);
             case "testid":
@@ -2591,15 +2669,20 @@ internal static class LocatorResolver
 
         public TreeIndex(
             IEnumerable<SemanticNode> roots,
-            Func<string, IReadOnlyList<SemanticNode>, IReadOnlyList<SemanticNode>>? selector = null
+            Func<string, IReadOnlyList<SemanticNode>, IReadOnlyList<SemanticNode>>? selector = null,
+            bool textOnly = false
         )
         {
             Selector = selector;
+            TextOnly = textOnly;
             foreach (var root in roots)
             {
                 Add(root, -1);
             }
         }
+
+        /// <summary>Whether a <c>text</c> query reads the text alone (<see cref="TextQuery.Text"/>).</summary>
+        public bool TextOnly { get; }
 
         /// <summary>Every node of the tree.</summary>
         public Span Whole => new(0, _all.Count, int.MaxValue);

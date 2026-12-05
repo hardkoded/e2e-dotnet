@@ -148,6 +148,9 @@ internal static class RunSelection
                             method,
                             typeof(OnlyAttribute),
                             KeyOf(type, method.Name)
+                        ),
+                        Scope: TestTargetOptions.Of(type, method, around =>
+                            around.IsDefined(typeof(SerialAttribute), true)
                         )
                     )
                 );

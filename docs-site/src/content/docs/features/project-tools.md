@@ -47,7 +47,7 @@ same dictionary. A config file cannot declare one as code.
 - `mutates: true` marks a tool that changes state. The call takes a slot of
   the step's action budget, and the replay cache cannot replay it: the
   recording stops at the tool (`Cache.Reason` `gap`; under `cache.strict` that
-  is not `REPLAY_STALE`), and the recording keeps the tool's name, never its
+  is `REPLAY_MISSING`, not `REPLAY_STALE`), and the recording keeps the tool's name, never its
   arguments. `mutates: false` is the only kind an exploring `AssertAsync`
   offers.
 - `platforms: ["ios", "android"]` offers the tool only on those platforms;
@@ -78,7 +78,7 @@ same dictionary. A config file cannot declare one as code.
   (`defineTool`, `toModelOutput`).
 
 On a device, `MobileTools.Create(engine)` from `E2E.Mobile` builds the tool
-pack upstream calls `mobileTools` (`open_app`, `swipe`, `alert`), offered only
+pack upstream calls `mobileTools` (`open_app`, `alert`; a swipe between two points is the agent's built-in `swipe_at`), offered only
 on the platforms of the engines you pass; return it from `AgentTools` beside
 your own. Prefer the target's `App.BundleId` over `open_app` when every test
 starts in the same app, so the step replays with no model call. A tool that

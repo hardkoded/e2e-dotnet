@@ -95,18 +95,47 @@ internal static class ExpectRetry
         CancellationToken cancellationToken
     )
     {
-        // Tracked in the phase that started it, so one the phase did not await ends with the phase (upstream's `scope.track`).
-        var scope = PollScopes.CurrentPollScope() ?? Attempts.CurrentAttempt()?.Polls;
-        if (scope is null)
-        {
-            return RunAsync(read, evaluate, options, cancellationToken);
-        }
-
         var stack = new System.Diagnostics.StackTrace(1, fNeedFileInfo: true);
-        return scope.Track(options.Label, stack, async scopeToken =>
+        return Track(options.Label, stack, async scopeToken =>
         {
+            // Untracked, the caller's token stands alone: one that can never end is what tells a timeout of 0 it has nothing to wait for.
+            if (!scopeToken.CanBeCanceled)
+            {
+                return await RunAsync(read, evaluate, options, cancellationToken).ConfigureAwait(false);
+            }
+
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, scopeToken);
             return await RunAsync(read, evaluate, options, linked.Token).ConfigureAwait(false);
+        });
+    }
+
+    /// <summary>
+    /// Runs <paramref name="work"/> owned by the current phase (upstream's <c>track</c>): the phase cancels it through the token, and fails
+    /// when it returns while the work still runs. Outside a phase the work runs untracked, with a token that never ends.
+    /// </summary>
+    internal static Task<T> Track<T>(
+        string label,
+        System.Diagnostics.StackTrace stack,
+        Func<CancellationToken, Task<T>> work
+    )
+    {
+        var scope = PollScopes.CurrentPollScope() ?? Attempts.CurrentAttempt()?.Polls;
+        // Work started inside a poll read ends with that read: a read the poll gave up on must leave nothing running in the phase.
+        var readSignal = PollScopes.PollReadSignal();
+        if (scope is null)
+        {
+            return work(readSignal ?? CancellationToken.None);
+        }
+
+        if (readSignal is not { } reading)
+        {
+            return scope.Track(label, stack, work);
+        }
+
+        return scope.Track(label, stack, async scopeToken =>
+        {
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(scopeToken, reading);
+            return await work(linked.Token).ConfigureAwait(false);
         });
     }
 
@@ -203,7 +232,7 @@ internal static class ExpectRetry
                     using (var attempt = CancellationTokenSource.CreateLinkedTokenSource(token))
                     {
                         var tryStarted = clock.GetUtcNow();
-                        var work = PollScopes.PollReadAsync(() => TryAsync(read, attempt.Token, token));
+                        var work = PollScopes.PollReadAsync(() => TryAsync(read, attempt.Token, token), attempt.Token);
                         // The wait on one read (upstream's `sample`): a deadline that moves while the read runs is waited for on the same read.
                         var cutAt = deadline;
                         var cut = false;

@@ -402,7 +402,7 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
                 _minted.AddOrUpdate(node, node);
             }
 
-            var keep = Math.Max(EngineSessions.MaxLocatedRefs, nodes.Length);
+            var keep = Math.Max(EngineSessionFactory.MaxLocatedRefs, nodes.Length);
             while (_located.Count > keep)
             {
                 _located.RemoveAt(0);

@@ -99,7 +99,7 @@ internal sealed class PollScope(string owner)
             "STEP_NOT_AWAITED",
             TextRules.WithHint(
                 $"{owner} returned before {first.Label}{more} finished",
-                "put `await` in front of every expect.poll matcher and toPass call"
+                "put `await` in front of every expect.poll, resolves, rejects, and toPass matcher"
             )
         );
         AbandonedWork.RelocateStack(error, first.Stack);
@@ -169,6 +169,7 @@ internal sealed class PollScope(string owner)
 internal static class PollScopes
 {
     private static readonly AsyncLocal<bool> Reading = new();
+    private static readonly AsyncLocal<CancellationToken?> ReadSignal = new();
     private static readonly AsyncLocal<PollOwner?> Owner = new();
 
     /// <summary>The scope a poll started here belongs to, or null outside any phase (upstream's <c>currentPollScope</c>).</summary>
@@ -204,11 +205,13 @@ internal static class PollScopes
         new(new PollOwner { Scope = CurrentPollScope(), Outlives = outlivesTest });
 
     /// <summary>Runs one <c>expect.poll</c> read, marked so <see cref="InsidePollRead"/> sees it in every step the read calls (upstream's <c>pollRead</c>).</summary>
-    public static async Task<T> PollReadAsync<T>(Func<Task<T>> run)
+    public static async Task<T> PollReadAsync<T>(Func<Task<T>> run, CancellationToken? signal = null)
     {
         ArgumentNullException.ThrowIfNull(run);
         var before = Reading.Value;
+        var signalBefore = ReadSignal.Value;
         Reading.Value = true;
+        ReadSignal.Value = signal;
         try
         {
             // Started here, so the marker is the one the read's own flow inherits; the caller's flow gets its value back.
@@ -217,8 +220,12 @@ internal static class PollScopes
         finally
         {
             Reading.Value = before;
+            ReadSignal.Value = signalBefore;
         }
     }
+
+    /// <summary>The token of the <c>expect.poll</c> read this async flow is inside, or null outside one: it ends when the poll gives up on the read (upstream's <c>pollReadSignal</c>).</summary>
+    public static CancellationToken? PollReadSignal() => ReadSignal.Value;
 
     /// <summary>Whether this async flow is inside an <c>expect.poll</c> read (upstream's <c>insidePollRead</c>).</summary>
     public static bool InsidePollRead() => Reading.Value;

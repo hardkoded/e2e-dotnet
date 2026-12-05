@@ -67,7 +67,10 @@ public sealed class CacheStrictAndAStepWhoseKeyChangedUnderItsRecordingTests
             return calls == 1 ? throw new IOException("too many open files") : listing(directory);
         };
 
-        Assert.Null(await MakeSession(context, MakeHost(["/"])).BeginAsync());
+        // Unlisted, the store cannot say the step was never recorded: the failure names the store, not a recording to make.
+        var unlisted = await Assert.ThrowsAsync<AgentException>(MakeSession(context, MakeHost(["/"])).BeginAsync);
+        Assert.Equal("REPLAY_MISSING", unlisted.Code);
+        Assert.Contains("the cache store could not be read", unlisted.Message, StringComparison.Ordinal);
         var error = await Assert.ThrowsAsync<AgentException>(MakeSession(context, MakeHost(["/"])).BeginAsync);
 
         Assert.Equal("REPLAY_STALE", error.Code);
@@ -75,7 +78,7 @@ public sealed class CacheStrictAndAStepWhoseKeyChangedUnderItsRecordingTests
     }
 
     [Fact]
-    public async Task Runs_live_against_an_entry_recorded_before_the_occurrence_fields_were_which_could_be_another_call_of_the_instruction()
+    public async Task Reads_as_missing_an_entry_recorded_before_the_occurrence_fields_were_which_could_be_another_call_of_the_instruction()
     {
         var session = MakeSession(
             Rekeyed(entry =>
@@ -88,11 +91,12 @@ public sealed class CacheStrictAndAStepWhoseKeyChangedUnderItsRecordingTests
             MakeHost(["/"])
         );
 
-        Assert.Null(await session.BeginAsync());
+        var error = await Assert.ThrowsAsync<AgentException>(session.BeginAsync);
+        Assert.Equal("REPLAY_MISSING", error.Code);
     }
 
     [Fact]
-    public async Task Runs_live_when_the_only_recording_is_truncated_or_records_no_step()
+    public async Task Reads_as_missing_when_the_only_recording_is_truncated_or_records_no_step()
     {
         Action<CacheEntry>[] changes =
         [
@@ -115,7 +119,8 @@ public sealed class CacheStrictAndAStepWhoseKeyChangedUnderItsRecordingTests
         {
             var session = MakeSession(Rekeyed(change), MakeHost(["/"]));
 
-            Assert.Null(await session.BeginAsync());
+            var error = await Assert.ThrowsAsync<AgentException>(session.BeginAsync);
+            Assert.Equal("REPLAY_MISSING", error.Code);
         }
     }
 
@@ -136,7 +141,7 @@ public sealed class CacheStrictAndAStepWhoseKeyChangedUnderItsRecordingTests
     [InlineData("agent")]
     [InlineData("test")]
     [InlineData("target")]
-    public async Task Runs_live_a_step_the_store_holds_no_recording_of_another_instruction_params_occurrence_agent_test_or_target(
+    public async Task Reads_as_missing_a_step_the_store_holds_no_recording_of_another_instruction_params_occurrence_agent_test_or_target(
         string change
     )
     {
@@ -170,7 +175,8 @@ public sealed class CacheStrictAndAStepWhoseKeyChangedUnderItsRecordingTests
             MakeHost(["/"])
         );
 
-        Assert.Null(await session.BeginAsync());
+        var error = await Assert.ThrowsAsync<AgentException>(session.BeginAsync);
+        Assert.Equal("REPLAY_MISSING", error.Code);
     }
 
     private static readonly string Long = string.Concat(
@@ -217,11 +223,12 @@ public sealed class CacheStrictAndAStepWhoseKeyChangedUnderItsRecordingTests
     [InlineData("testId")]
     [InlineData("targetId")]
     [InlineData("agent")]
-    public async Task Runs_live_when_only_another_step_that_starts_the_same_way_was_recorded(string field)
+    public async Task Reads_as_missing_when_only_another_step_that_starts_the_same_way_was_recorded(string field)
     {
         var session = SessionFor(Stored(StepWith(field, Long + " first")), StepWith(field, Long + " second"));
 
-        Assert.Null(await session.BeginAsync());
+        var error = await Assert.ThrowsAsync<AgentException>(session.BeginAsync);
+        Assert.Equal("REPLAY_MISSING", error.Code);
         Assert.Equal(("missed", "no-entry"), (session.CacheInfo?.Mode, session.CacheInfo?.Reason));
     }
 
@@ -243,20 +250,21 @@ public sealed class CacheStrictAndAStepWhoseKeyChangedUnderItsRecordingTests
     [InlineData("testId")]
     [InlineData("targetId")]
     [InlineData("agent")]
-    public async Task Runs_live_against_an_entry_that_cut_it_before_entries_kept_an_identity_digest(string field)
+    public async Task Reads_as_missing_against_an_entry_that_cut_it_before_entries_kept_an_identity_digest(string field)
     {
         var step = StepWith(field, Long + " first");
         var legacy = Stored(step);
         legacy.IdentityDigest = null;
 
-        Assert.Null(await SessionFor(legacy, step).BeginAsync());
+        var error = await Assert.ThrowsAsync<AgentException>(SessionFor(legacy, step).BeginAsync);
+        Assert.Equal("REPLAY_MISSING", error.Code);
     }
 
     [Theory]
     [InlineData("testId")]
     [InlineData("targetId")]
     [InlineData("agent")]
-    public async Task Runs_live_when_its_whole_name_equals_the_cut_name_of_another_step_stored_without_an_identity_digest(
+    public async Task Reads_as_missing_when_its_whole_name_equals_the_cut_name_of_another_step_stored_without_an_identity_digest(
         string field
     )
     {
@@ -264,7 +272,8 @@ public sealed class CacheStrictAndAStepWhoseKeyChangedUnderItsRecordingTests
         legacy.IdentityDigest = null;
         var step = StepWith(field, FieldOf(legacy, field));
 
-        Assert.Null(await SessionFor(legacy, step).BeginAsync());
+        var error = await Assert.ThrowsAsync<AgentException>(SessionFor(legacy, step).BeginAsync);
+        Assert.Equal("REPLAY_MISSING", error.Code);
     }
 
     [Theory]

@@ -10,11 +10,11 @@ using CdpSession = E2E.Electron.Cdp.Session;
 namespace E2E.Electron.Tests.Support;
 
 /// <summary>A page that records the input events sent to it, as upstream's <c>recorder</c> of <c>input.test.ts</c> does.</summary>
-internal sealed class Recorder : IInputTarget
+internal sealed class InputRecorder : IInputTarget
 {
     private readonly FakeTransport _transport = new() { AutoAnswer = true };
 
-    public Recorder()
+    public InputRecorder()
     {
         Connection = new CdpConnection(_transport);
         Session = Connection.Session("S1");

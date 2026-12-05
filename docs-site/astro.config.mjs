@@ -70,6 +70,7 @@ export default defineConfig({
                         { label: ".NET MAUI", slug: "get-started/maui" },
                         { label: "Windows", slug: "get-started/windows" },
                         { label: "macOS", slug: "get-started/macos" },
+                        { label: "Electron", slug: "get-started/electron" },
                     ],
                 },
                 {
@@ -177,6 +178,7 @@ export default defineConfig({
                         { label: "Errors", slug: "reference/errors" },
                         { label: "Browser", slug: "reference/web" },
                         { label: "macOS desktop", slug: "reference/desktop" },
+                        { label: "Electron", slug: "reference/electron" },
                         { label: "MCP server", slug: "reference/mcp" },
                         { label: "Engine contract", slug: "reference/engine" },
                         {

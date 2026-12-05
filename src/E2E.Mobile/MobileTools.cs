@@ -9,7 +9,7 @@ namespace E2E.Mobile;
 
 /// <summary>
 /// Agent-side tools for device targets. Everything a model plans through beyond the grammar verbs the engine already
-/// unlocks (tap, type, scroll, screenshot, tap_at) lives here: opening another app, a free-form swipe, and system alerts.
+/// unlocks (tap, type, scroll, screenshot, tap_at, swipe_at) lives here: opening another app and system alerts.
 /// Each tool is scoped to the platforms of the engines it was built from, so a mixed suite never offers it on a browser.
 /// </summary>
 public static class MobileTools
@@ -69,32 +69,6 @@ public static class MobileTools
                         }
 
                         return app is null ? $"Opened the app under test ({target})." : $"Opened {app}.";
-                    },
-                    platforms
-                )
-            ),
-            (
-                "swipe",
-                new AgentTool(
-                    "Swipe from one screen point to another in logical pixels, e.g. to reveal a row action (swipe the row far left) or to dismiss a sheet.",
-                    Schema(new JsonObject { ["from"] = PointSchema(), ["to"] = PointSchema() }, "from", "to"),
-                    true,
-                    async (input, token) =>
-                    {
-                        var from = RequirePoint(input, "from");
-                        var to = RequirePoint(input, "to");
-                        await Active()
-                            .CommandAsync(
-                                "swipe",
-                                DeviceMethods.InteractionsSwipe,
-                                DeviceArgs.Of(
-                                    ("from", DeviceSession.PointNode(from)),
-                                    ("to", DeviceSession.PointNode(to))
-                                ),
-                                token
-                            )
-                            .ConfigureAwait(false);
-                        return $"Swiped from ({DeviceSession.Invariant(from.X)}, {DeviceSession.Invariant(from.Y)}) to ({DeviceSession.Invariant(to.X)}, {DeviceSession.Invariant(to.Y)}).";
                     },
                     platforms
                 )
@@ -301,9 +275,6 @@ public static class MobileTools
         return schema;
     }
 
-    private static JsonObject PointSchema() =>
-        Schema(new JsonObject { ["x"] = Primitive("number"), ["y"] = Primitive("number") }, "x", "y");
-
     private static string RequireString(JsonObject input, string name) =>
         input[name] is JsonValue value && value.TryGetValue<string>(out var text) && text.Length > 0
             ? text
@@ -314,12 +285,4 @@ public static class MobileTools
 
     private static bool OptionalBoolean(JsonObject input, string name) =>
         input[name] is JsonValue value && value.TryGetValue<bool>(out var flag) && flag;
-
-    private static Point RequirePoint(JsonObject input, string name) =>
-        input[name] is JsonObject point && Number(point["x"]) is { } x && Number(point["y"]) is { } y
-            ? new Point(x, y)
-            : throw new TestException("INVALID_ARGUMENT", $"{name} must be a point with a number x and y");
-
-    private static double? Number(JsonNode? node) =>
-        node is JsonValue value && value.TryGetValue<double>(out var number) ? number : null;
 }

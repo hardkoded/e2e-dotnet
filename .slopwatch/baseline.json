@@ -5178,6 +5178,15 @@
       "codeSnippet": "catch (Exception releaseFailure) when (WebErrors.IsPlaywright(releaseFailure)) { }",
       "message": "Empty catch block swallows exceptions without handling",
       "baselinedAt": "2026-12-04T13:50:26.7856077+00:00"
+    },
+    {
+      "hash": "099cf3dd978b5c58",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.XUnit.V3/E2ETest.cs",
+      "lineNumber": 636,
+      "codeSnippet": "catch (OperationCanceledException)\n            {\n                // The run was cancelled: the test's own result stands.\n            }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-04T19:29:46.1853527+00:00"
     }
   ]
 }

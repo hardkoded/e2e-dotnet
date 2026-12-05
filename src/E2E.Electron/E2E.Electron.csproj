@@ -1,15 +1,62 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <RootNamespace>E2E.Electron</RootNamespace>
+    <!-- LibraryImport P/Invoke in WindowsChild (the DevTools pipe on Windows). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>E2E.Electron</AssemblyName>
     <Description>Electron engine for the community .NET port of the e2e agentic testing framework: an Electron app's windows, read through Chromium's accessibility tree over the DevTools protocol. Not an official TesterArmy product.</Description>
     <PackageId>E2E.Electron</PackageId>
     <PackageTags>e2e;testing;agent;electron</PackageTags>
-    <!-- Not packed until the engine is complete (#2675). -->
-    <IsPackable>false</IsPackable>
+    <IsPackable>true</IsPackable>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\E2E\E2E.csproj" />
+    <!-- The process that runs the electron package's install.js under its install lock: started from the build output, so it is referenced for its files. -->
+    <ProjectReference Include="..\E2E.Electron.InstallProcess\E2E.Electron.InstallProcess.csproj" PrivateAssets="all" />
     <InternalsVisibleTo Include="E2E.Electron.Tests" />
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+    <None Include="Package\E2E.Electron.targets" Pack="true" PackagePath="build\E2E.Electron.targets" />
   </ItemGroup>
+  <!-- The package carries the install process's build output (dll, runtimeconfig, deps) in build/install-process, which the packaged build/E2E.Electron.targets copies to the consumer's output. -->
+  <!-- A project that references this one (a test project, a sample) gets the install process beside its output, as the package's targets do for a consumer. -->
+  <Target
+    Name="CopyInstallProcess"
+    BeforeTargets="GetCopyToOutputDirectoryItems"
+    DependsOnTargets="BuildInstallProcess"
+  >
+    <ItemGroup>
+      <_InstallProcessCopy
+        Include="..\E2E.Electron.InstallProcess\bin\$(Configuration)\net10.0\E2E.Electron.InstallProcess.*"
+        Exclude="**\*.pdb;**\*.xml"
+      />
+      <AllItemsFullPathWithTargetPath
+        Include="@(_InstallProcessCopy->'%(FullPath)')"
+        TargetPath="%(Filename)%(Extension)"
+        CopyToOutputDirectory="PreserveNewest"
+      />
+    </ItemGroup>
+  </Target>
+  <Target Name="PackInstallProcess" BeforeTargets="_GetPackageFiles" DependsOnTargets="BuildInstallProcess">
+    <ItemGroup>
+      <_InstallProcessFile
+        Include="..\E2E.Electron.InstallProcess\bin\$(Configuration)\net10.0\E2E.Electron.InstallProcess.*"
+        Exclude="**\*.pdb;**\*.xml"
+      />
+      <None Include="@(_InstallProcessFile)" Pack="true" PackagePath="build\install-process\%(Filename)%(Extension)" />
+    </ItemGroup>
+    <Error
+      Condition="'@(_InstallProcessFile)' == ''"
+      Text="E2E.Electron.InstallProcess is not built: build the solution before packing with --no-build."
+    />
+  </Target>
+  <Target Name="BuildInstallProcess">
+    <MSBuild
+      Condition="'$(NoBuild)' != 'true'"
+      Projects="..\E2E.Electron.InstallProcess\E2E.Electron.InstallProcess.csproj"
+      Targets="Build"
+      Properties="Configuration=$(Configuration)"
+      RemoveProperties="TargetFramework;TargetFrameworks;RuntimeIdentifier"
+    />
+  </Target>
 </Project>

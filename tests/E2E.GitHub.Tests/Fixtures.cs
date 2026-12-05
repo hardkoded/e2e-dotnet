@@ -99,7 +99,8 @@ internal static class Fixtures
         ReportChanges? changes = null,
         IReadOnlyList<ReportSerialGroup>? serialGroups = null,
         long? durationMs = 8_400,
-        DateTimeOffset? finishedAt = null
+        DateTimeOffset? finishedAt = null,
+        ReportUsage? usage = null
     ) =>
         new()
         {
@@ -129,6 +130,7 @@ internal static class Fixtures
                 Filters = filters,
                 Changes = changes,
                 Explore = explore,
+                Usage = usage ?? new ReportUsage(),
             },
         };
 

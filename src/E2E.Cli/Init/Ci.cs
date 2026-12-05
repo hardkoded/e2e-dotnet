@@ -168,11 +168,16 @@ internal static partial class Ci
 
     /// <summary>
     /// Platforms init writes no job for, each with what running it takes and the docs path that says how (upstream's
-    /// <c>NO_JOB</c>): a macOS app needs a Mac whose CI agent holds the Accessibility permission. Upstream's Electron row is not
-    /// here, since the port has no Electron engine.
+    /// <c>NO_JOB</c>): an Electron app needs a display, which the web job's runner has none of; a macOS app needs a Mac whose CI
+    /// agent holds the Accessibility permission.
     /// </summary>
     private static readonly (string Platform, string Needs, string Docs)[] NoJob =
     [
+        (
+            "electron",
+            "an Electron app needs a display, so run it under xvfb-run on Linux",
+            "/get-started/electron#run-in-ci-on-linux"
+        ),
         (
             "macos",
             "a macOS app needs a Mac runner whose CI agent has the Accessibility permission",

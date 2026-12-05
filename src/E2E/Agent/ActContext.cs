@@ -355,6 +355,11 @@ internal sealed partial class ActContext : StepExecutorContext
             verbs.Add(ExecutorVerb.DragAt);
         }
 
+        if (pointerKinds.Contains("swipeTo"))
+        {
+            verbs.Add(ExecutorVerb.SwipeAt);
+        }
+
         return verbs;
     }
 

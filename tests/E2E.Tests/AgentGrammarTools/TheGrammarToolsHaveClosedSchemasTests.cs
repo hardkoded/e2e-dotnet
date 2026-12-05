@@ -40,6 +40,7 @@ public sealed class TheGrammarToolsHaveClosedSchemasTests
         ["tap_at"] = """{ "x": 10, "y": 20 }""",
         ["hover_at"] = """{ "x": 10, "y": 20 }""",
         ["drag_at"] = """{ "x": 10, "y": 20, "to_x": 30, "to_y": 40 }""",
+        ["swipe_at"] = """{ "x": 10, "y": 20, "to_x": 30, "to_y": 40 }""",
         ["type_at"] = """{ "x": 10, "y": 20, "value": "ada", "replace": true }""",
         ["press_at"] = """{ "x": 10, "y": 20, "key": "Enter" }""",
         ["select_at"] = """{ "x": 10, "y": 20, "value": "Pro" }""",
@@ -62,6 +63,17 @@ public sealed class TheGrammarToolsHaveClosedSchemasTests
             null,
             EngineActionKinds.Locator,
             ["tap", "hover", "dragTo"],
+            dismissKeyboard: true,
+            secrets: [new ExecutorSecret("admin", "password")]
+        );
+
+    // Upstream's wholeVocabularyContexts: the grammar without the bare drag, where swipe_at stands in for drag_at.
+    private static IReadOnlyList<ModelTool> GrammarWithoutBareDrag() =>
+        AgentTools.GrammarToolDefinitions(
+            Everything,
+            null,
+            EngineActionKinds.Locator,
+            ["tap", "hover", "swipeTo"],
             dismissKeyboard: true,
             secrets: [new ExecutorSecret("admin", "password")]
         );
@@ -123,7 +135,8 @@ public sealed class TheGrammarToolsHaveClosedSchemasTests
     [Fact]
     public void Partial_Offers_the_whole_vocabulary_over_the_full_grammar_a_tool_with_fields_refuses_one_it_does_not_declare_and_a_tool_with_none_drops_it()
     {
-        var tools = FullGrammar();
+        var tools = GrammarWithoutBareDrag().Concat(FullGrammar()).DistinctBy(tool => tool.Name).ToList();
+        Assert.DoesNotContain(FullGrammar(), tool => tool.Name == "swipe_at");
         Assert.Equal(
             Accepted.Keys.Order(StringComparer.Ordinal),
             tools.Select(tool => tool.Name).Order(StringComparer.Ordinal)

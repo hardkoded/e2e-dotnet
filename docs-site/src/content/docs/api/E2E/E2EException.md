@@ -25,7 +25,7 @@ Base exception for the agent and engines. [Code](#E2E_E2EException_Code) is stab
 
 **Implements:** [ISerializable](https://learn.microsoft.com/dotnet/api/system.runtime.serialization.iserializable)
 
-**Derived:** [AgentException](/api/E2E/AgentException/), [ConfigurationException](/api/E2E/ConfigurationException/), [EngineException](/api/E2E/EngineException/), [OAuthException](/api/E2E.OAuth/OAuthException/), [SkipException](/api/E2E/SkipException/), [TestException](/api/E2E/TestException/)
+**Derived:** [AgentException](/api/E2E/AgentException/), [ConfigurationException](/api/E2E/ConfigurationException/), [EngineException](/api/E2E/EngineException/), [InfrastructureException](/api/E2E/InfrastructureException/), [OAuthException](/api/E2E.OAuth/OAuthException/), [SkipException](/api/E2E/SkipException/), [TestException](/api/E2E/TestException/)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Errors/E2EException.cs)
 

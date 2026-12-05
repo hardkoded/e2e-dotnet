@@ -46,7 +46,7 @@ internal static class TestSlowResults
 }
 
 /// <summary>
-/// A base for the fixtures of <c>test-slow.test.ts</c>: explicit, so a normal run never starts them. The port's clock starts before the engine launches,
+/// A base for the fixtures of <c>test-slow.test.ts</c>: explicit, so a normal run never starts them. The port's clock once started before the engine launched (it now starts after it, as upstream's does),
 /// so every timeout is longer than upstream's (8 s for 300 ms), and each body sleeps past it.
 /// </summary>
 public abstract class TestSlowFixtureBase : E2ETest
@@ -64,12 +64,18 @@ public abstract class TestSlowFixtureBase : E2ETest
     protected override string? ResultsDirectory => TestSlowResults.Of(GetType());
 
     /// <summary>
-    /// The fixture's timeout in seconds. The port's clock starts before the engine launches, so a launch that is slow (a loaded runner) uses up part of it; it
+    /// The fixture's timeout in seconds. The port's clock once started before the engine launched (it now starts after it, as upstream's does), so a launch that is slow (a loaded runner) uses up part of it; it
     /// is wide enough that no launch does, and every sleep and every expected timeout is a multiple of it.
     /// </summary>
     public const int BaseSeconds = 8;
 
     protected override TimeSpan TestTimeout => TimeSpan.FromSeconds(BaseSeconds);
+
+    /// <summary>
+    /// How long a test that must outlast <see cref="BaseSeconds"/> but still finish inside its tripled timeout sleeps: just past the base, so the launch that
+    /// the clock also counts can take most of the tripled timeout (3 x 8 s - 9 s = 15 s) before the test runs out of time.
+    /// </summary>
+    public const int JustPastBaseSeconds = BaseSeconds + 1;
 
     /// <summary>Sleeps, then makes a call the timeout in force can cut.</summary>
     protected async Task SleepThenCallAsync(double seconds)
@@ -86,7 +92,7 @@ public sealed class SlowFixture : TestSlowFixtureBase
     public async Task Slow_outlasts_its_own_timeout()
     {
         Slow();
-        await SleepThenCallAsync(BaseSeconds * 3 / 2);
+        await SleepThenCallAsync(JustPastBaseSeconds);
     }
 
     [Fact(Explicit = true)]
@@ -120,7 +126,7 @@ public sealed class SlowFixture : TestSlowFixtureBase
     public async Task Slow_takes_a_condition_and_a_reason()
     {
         Slow(true, "imports a large file");
-        await SleepThenCallAsync(BaseSeconds * 3 / 2);
+        await SleepThenCallAsync(JustPastBaseSeconds);
     }
 
     [Fact(Explicit = true)]
@@ -149,7 +155,7 @@ public sealed class SlowedFromBeforeEachFixture : TestSlowFixtureBase
     }
 
     [Fact(Explicit = true)]
-    public async Task Slow_outlasts_its_own_timeout_too() => await SleepThenCallAsync(BaseSeconds * 3 / 2);
+    public async Task Slow_outlasts_its_own_timeout_too() => await SleepThenCallAsync(JustPastBaseSeconds);
 }
 
 /// <summary><c>describe('slowed from beforeEach and the body')</c>.</summary>

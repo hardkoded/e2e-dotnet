@@ -10,7 +10,7 @@ namespace E2E.NUnit.Tests.TestSetTimeout;
 
 /// <summary>
 /// <c>describe('test.setTimeout')</c> of upstream's <c>tests/integration/test-set-timeout.test.ts</c> (tester-army/e2e#1921), whose tests run the CLI over a
-/// project. These run the fixtures through NUnit and read each result. The port's clock starts before the engine launches, so the timeouts are longer than
+/// project. These run the fixtures through NUnit and read each result. The port's clock once started before the engine launched (it now starts after it, as upstream's does), so the timeouts are longer than
 /// upstream's (10 s and 60 s for 300 ms and 30 s) and the bodies sleep past them. The first <c>it</c> is <c>Partial_</c>: it leaves out the <c>beforeAll</c> and
 /// <c>afterAll</c> hooks (<c>describe('raised from beforeAll')</c>, <c>'lowered from beforeAll'</c>, <c>'from afterAll'</c>: the port has no suite hooks
 /// that <c>E2E</c> times, NUnit owns <c>[OneTimeSetUp]</c>), the run's <c>report.json</c> (the results are NUnit's, read from each result), and the

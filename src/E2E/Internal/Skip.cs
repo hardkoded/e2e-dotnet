@@ -23,6 +23,10 @@ internal static class Skip
     /// <summary>The skip cause a runtime skip reports: <c>fixme</c> for that cause, and <c>explicit</c> for any other value, or none (upstream's <c>runtimeSkipCause</c>).</summary>
     internal static string RuntimeSkipCause(object? cause) => cause is "fixme" ? "fixme" : "explicit";
 
+    /// <summary>Whether <paramref name="value"/> is the skip of the running test, which an assertion lets through instead of counting it as thrown (upstream's <c>isRuntimeSkip</c>).</summary>
+    internal static bool IsRuntimeSkip(object? value) =>
+        value is Exception thrown && Attempts.CurrentAttempt()?.IsRuntimeSkip?.Invoke(thrown) == true;
+
     /// <summary>The skip reason of a fixme test: <c>fixme</c>, or <c>fixme: &lt;reason&gt;</c> when a reason that is not blank is given (upstream's <c>fixmeReason</c>).</summary>
     internal static string FixmeReason(string? reason) =>
         string.IsNullOrWhiteSpace(reason) ? "fixme" : $"fixme: {reason}";

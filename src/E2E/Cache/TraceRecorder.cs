@@ -88,19 +88,20 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
         );
     }
 
-    /// <summary>Records one committed <c>dragAt</c> (upstream's <c>record</c> of a <c>dragAt</c>): both points with the viewport, each placed inside its node.</summary>
-    public RecordedAction Record(PlacedPoint from, PlacedPoint to, TraceViewport viewport)
+    /// <summary>Records one committed <c>dragAt</c> or <c>swipeAt</c> (upstream's <c>record</c> of either): both points with the viewport, each placed inside its node.</summary>
+    public RecordedAction Record(PlacedPoint from, PlacedPoint to, TraceViewport viewport, string kind = "dragAt")
     {
         ArgumentNullException.ThrowIfNull(from);
         ArgumentNullException.ThrowIfNull(to);
         ArgumentNullException.ThrowIfNull(viewport);
+        // A swipe keeps its path from wherever its start lands, so only the start is placed inside a node.
         return Record(
             new RecordedAction
             {
-                Kind = "dragAt",
+                Kind = kind,
                 Viewport = viewport,
                 From = new RecordedPointEnd { Point = from.Point, Under = WithinOf(from) },
-                To = new RecordedPointEnd { Point = to.Point, Under = WithinOf(to) },
+                To = new RecordedPointEnd { Point = to.Point, Under = kind == "swipeAt" ? null : WithinOf(to) },
             },
             DescribePlaced(from),
             DescribePlaced(to)

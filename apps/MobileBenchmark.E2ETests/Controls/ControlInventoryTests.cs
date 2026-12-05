@@ -71,4 +71,49 @@ public sealed class ControlInventoryTests : BenchmarkTest
         await Screen.GetByRole("button", "Double-tap me").TapAsync(new TapOptions { Count = 3 });
         await Expect.That(Screen.GetByTestId("tap-count")).ToContainTextAsync("3 taps");
     }
+
+    // Both are cut from the device's screenshot at its own density, so a still header comes out the same bytes. Right
+    // after the scenario opens, its push transition can still move and repaint the header, so each round measures it again.
+    [Test]
+    public async Task A_clip_cuts_the_screen_as_a_locator_screenshot_cuts_its_match_and_a_full_page_is_refused()
+    {
+        var header = Screen.GetByTestId("inventory-header");
+        await Expect
+            .Poll(
+                async () =>
+                {
+                    if (await header.BoundingBoxAsync() is not { } box)
+                    {
+                        return false;
+                    }
+
+                    var clipped = await App.ScreenshotAsync(
+                        "header-clip",
+                        new AppScreenshotOptions { Clip = new ScreenshotClip(box.X, box.Y, box.Width, box.Height) }
+                    );
+                    var matched = await header.ScreenshotAsync("header-match");
+                    var clippedBytes = await File.ReadAllBytesAsync(clipped);
+                    var matchedBytes = await File.ReadAllBytesAsync(matched);
+                    return clippedBytes.SequenceEqual(matchedBytes);
+                },
+                new PollOptions { Timeout = TimeSpan.FromSeconds(15) }
+            )
+            .ToBeAsync(true);
+        var outside = await Assert.ThrowsAsync<TestException>(async () =>
+            await App.ScreenshotAsync(new AppScreenshotOptions { Clip = new ScreenshotClip(0, 100_000, 10, 10) })
+        );
+        Assert.That(outside?.Code, Is.EqualTo("INVALID_ARGUMENT"));
+
+        // A device screen has no page past it to capture.
+        var appFullPage = await Assert.ThrowsAsync<TestException>(async () =>
+            await App.ScreenshotAsync(new AppScreenshotOptions { FullPage = true })
+        );
+        Assert.That(appFullPage?.Code, Is.EqualTo("UNSUPPORTED_CAPABILITY"));
+        var assertedFullPage = await Assert.ThrowsAsync<TestException>(async () =>
+            await Expect
+                .That(Screen)
+                .ToHaveScreenshotAsync("inventory-page", new ScreenScreenshotOptions { FullPage = true })
+        );
+        Assert.That(assertedFullPage?.Code, Is.EqualTo("UNSUPPORTED_CAPABILITY"));
+    }
 }

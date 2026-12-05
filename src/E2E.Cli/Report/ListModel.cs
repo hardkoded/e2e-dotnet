@@ -180,9 +180,28 @@ internal sealed class CurrentStep(StepCall call)
 }
 
 /// <summary>A pair that has started and whose result is still to come (upstream's <c>RunningTest</c>).</summary>
-internal sealed class RunningTest(FileGroup group, string title, long startedMs, List<ListedStep> steps)
+internal sealed class RunningTest(
+    FileGroup group,
+    string? serialId,
+    string agent,
+    int repeat,
+    string title,
+    long startedMs,
+    List<ListedStep> steps
+)
 {
     public FileGroup Group { get; } = group;
+
+    /// <summary>The pair's serial group, when it belongs to one.</summary>
+    public string? SerialId { get; } = serialId;
+
+    /// <summary>The pair's agent and repeat: each runs a serial group of its own.</summary>
+    public string Agent { get; } = agent;
+
+    public int Repeat { get; } = repeat;
+
+    /// <summary>False once a later serial member replaced this one: it has finished executing, but its result only arrives with the whole group.</summary>
+    public bool Executing { get; set; } = true;
 
     public string Title { get; } = title;
 

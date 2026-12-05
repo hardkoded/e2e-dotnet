@@ -248,7 +248,9 @@ public sealed class VideoArtifactsTests : IDisposable
         public string Version => "test";
 
         public EngineCapabilities Capabilities =>
-            video ? EngineCapabilities.Observation | EngineCapabilities.Video : EngineCapabilities.Observation;
+            video
+                ? EngineCapabilities.Observation | EngineCapabilities.Screenshot | EngineCapabilities.Video
+                : EngineCapabilities.Observation;
 
         public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
         {

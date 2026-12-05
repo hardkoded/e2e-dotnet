@@ -96,7 +96,7 @@ public sealed class AgentException : E2EException
     internal string? VerdictSummary { get; init; }
 
     /// <summary>
-    /// Where a failed <c>AssertAsync</c> kept its redacted screenshot, relative to the project root. Null when none was taken:
+    /// Where a failed <c>AssertAsync</c> kept its redacted screenshot, relative to the attempt's artifacts directory (upstream's <c>artifacts.screenshot</c> path). Null when none was taken:
     /// <c>Screenshot = false</c> or the engine captures no pixels.
     /// </summary>
     public string? Screenshot { get; init; }
@@ -211,6 +211,21 @@ public static class EngineErrorCodes
     {
         return code is NodeStale or FrameNotFound;
     }
+}
+
+/// <summary>
+/// A failure of the machine or the environment rather than of the test or the engine's contract: a download that failed, an app nothing answers
+/// at. Upstream's <c>InfrastructureError</c>. Reported in the <c>infrastructure</c> category.
+/// </summary>
+public sealed class InfrastructureException : E2EException
+{
+    /// <summary>Creates the error.</summary>
+    public InfrastructureException(string code, string message)
+        : base(code, message) { }
+
+    /// <summary>Creates the error with the failure that caused it.</summary>
+    public InfrastructureException(string code, string message, Exception inner)
+        : base(code, message, inner) { }
 }
 
 /// <summary>Thrown by <see cref="TestContext.Skip"/> when a test stops early and is reported skipped.</summary>

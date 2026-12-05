@@ -343,6 +343,21 @@ timings to stderr and keeps the transcript of every agent step. Override to turn
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
+<a id="E2E_E2EFixture_ForceSignal_"></a>
+<a id="E2E_E2EFixture_ForceSignal"></a>
+
+### ForceSignal
+
+
+```csharp
+protected virtual CancellationToken ForceSignal { get; }
+```
+
+
+Upstream's `forceSignal` (a second Ctrl+C): aborts the stop signal of the services the run starts. Never fires unless the run gives one.
+
+**Value:** [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken)
+
 <a id="E2E_E2EFixture_IgnoreSnapshots_"></a>
 <a id="E2E_E2EFixture_IgnoreSnapshots"></a>
 

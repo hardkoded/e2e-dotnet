@@ -244,6 +244,23 @@ internal sealed class SuiteAttempt(SuiteAttemptContext context, ISuiteAttemptSes
             catch (Exception ex)
                 when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
+                if (
+                    ex is not TestException { Code: "TEST_TIMEOUT" }
+                    && string.Equals(
+                        ErrorSerializer.Classify(ex).Code,
+                        ErrorSerializer.Cancelled,
+                        StringComparison.Ordinal
+                    )
+                    && !cancellationToken.IsCancellationRequested
+                    && attemptTimeout.TimeOutIfDue()
+                )
+                {
+                    // A call the hook's deadline cut ended before the hook's own timer fired: it lost to the deadline, whichever timer came first
+                    // (upstream's `timeOutIfDue` on a failed call), so the hook timed out.
+                    ex = new TestException("TEST_TIMEOUT", $"{label} timed out");
+                    hookAbort.Cancel();
+                }
+
                 if (ex is TestException { Code: "TEST_TIMEOUT" } && hookAbort.IsCancellationRequested)
                 {
                     // Let cancelled retries record their last failures before reporting the hook error.
@@ -317,7 +334,8 @@ internal sealed class SuiteAttempt(SuiteAttemptContext context, ISuiteAttemptSes
             return;
         }
 
-        if ((await _opened.ConfigureAwait(false)).Attempt is { } attempt)
+        // An attempt passed in as shared stays open: its owner (a serial group) closes it (upstream's close skips it when shared is set).
+        if ((await _opened.ConfigureAwait(false)).Attempt is { } attempt && !ReferenceEquals(attempt, shared))
         {
             await attempt.CloseAsync().ConfigureAwait(false);
         }

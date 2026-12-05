@@ -32,7 +32,7 @@ internal static class TestSlowResults
 }
 
 /// <summary>
-/// A base for the fixtures of <c>test-slow.test.ts</c>: explicit, so a normal run never starts them. The port's clock starts before the engine launches,
+/// A base for the fixtures of <c>test-slow.test.ts</c>: explicit, so a normal run never starts them. The port's clock once started before the engine launched (it now starts after it, as upstream's does),
 /// so every timeout is longer than upstream's (4 s for 300 ms), and each body sleeps past it.
 /// </summary>
 public abstract class TestSlowFixtureBase : E2ETest

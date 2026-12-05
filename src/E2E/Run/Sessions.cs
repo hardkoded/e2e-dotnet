@@ -39,6 +39,30 @@ internal static class Sessions
     public static SessionIdentity TargetIdentity(string targetName, string platform, IEngine engine, ResolvedApp app)
     {
         ArgumentNullException.ThrowIfNull(engine);
+        return TargetIdentity(targetName, platform, engine.Name, engine.Version, BuildReport.EngineSpiVersion, app);
+    }
+
+    /// <summary><see cref="TargetIdentity(string, string, IEngine, ResolvedApp)"/> for an engine handle, which declares its own SPI version.</summary>
+    public static SessionIdentity TargetIdentity(
+        string targetName,
+        string platform,
+        EngineHandle engine,
+        ResolvedApp app
+    )
+    {
+        ArgumentNullException.ThrowIfNull(engine);
+        return TargetIdentity(targetName, platform, engine.Name, engine.Version, engine.SpiVersion, app);
+    }
+
+    private static SessionIdentity TargetIdentity(
+        string targetName,
+        string platform,
+        string engineName,
+        string engineVersion,
+        int spiVersion,
+        ResolvedApp app
+    )
+    {
         ArgumentNullException.ThrowIfNull(app);
         var identity = new JsonObject();
         if (app.Identity is not null)
@@ -49,9 +73,9 @@ internal static class Sessions
         identity["environment"] = app.Environment;
         return new SessionIdentity(
             targetName,
-            engine.Name,
-            engine.Version,
-            BuildReport.EngineSpiVersion,
+            engineName,
+            engineVersion,
+            spiVersion,
             platform,
             Ids.CanonicalDigest(identity)
         );

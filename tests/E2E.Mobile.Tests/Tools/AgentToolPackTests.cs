@@ -33,7 +33,7 @@ public sealed class AgentToolPackTests
         var ios = Harness.Create().Engine;
         var android = Android().Engine;
         var tools = MobileTools.Create(ios);
-        Assert.Equal(["alert", "open_app", "swipe"], tools.Keys.Order());
+        Assert.Equal(["alert", "open_app"], tools.Keys.Order());
         Assert.All(tools.Values, tool => Assert.Equal(["ios"], tool.Platforms));
         Assert.All(MobileTools.Create(ios, android).Values, tool => Assert.Equal(["ios", "android"], tool.Platforms));
         var foreign = Assert.Throws<EngineException>(() => MobileTools.Create(new ForeignEngine()));
@@ -104,12 +104,8 @@ public sealed class AgentToolPackTests
 
         var androidSession = await androidHarness.Boot("android");
         Assert.Equal("Opened Clock.", await Run(tools, "open_app", """{"app":"Clock","relaunch":true}"""));
-        Assert.Matches("Swiped", await Run(tools, "swipe", """{"from":{"x":300,"y":200},"to":{"x":20,"y":200}}"""));
         Assert.Equal("Alert dismissed.", await Run(tools, "alert", """{"action":"dismiss"}"""));
-        Assert.Equal(
-            ["devices.boot", "apps.open", "interactions.swipe", "command.alert"],
-            androidHarness.Fake.Methods()
-        );
+        Assert.Equal(["devices.boot", "apps.open", "command.alert"], androidHarness.Fake.Methods());
         JsonAssert.Args(
             """{"app":"Clock","platform":"android","serial":"emulator-5554","relaunch":true}""",
             androidHarness.Fake.LastArgs("apps.open")

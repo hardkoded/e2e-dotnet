@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
+using E2E.Engine.Protocol;
 using E2E.Internal;
 
 namespace E2E;
@@ -299,13 +300,8 @@ public abstract class E2EFixture
         var baseUrl = BaseUrl;
         var configuredUrl = baseUrl;
         var declared = DeclaredTarget;
-        if (declared.EngineHandle is not null)
-        {
-            throw new ConfigurationException(
-                "INVALID_CONFIG",
-                $"target \"{declared.Name}\" declares an engine handle, which the fixture does not run yet (it runs an IEngine); use WithTarget(name, IEngine)"
-            );
-        }
+        // A target that declares an engine handle runs it as it is, served over the protocol (upstream's target.engine is always a handle).
+        var handle = declared.EngineHandle is { } declaredHandle ? ProtocolClient.ProtocolEngine(declaredHandle) : null;
 
         // Services start before the app commands, so the app boots with them ready, and the test reads their values.
         // A test a host runs (open_session {test}) takes the services the host holds, as upstream's test runs with the host's; it starts none of its own.
@@ -329,12 +325,24 @@ public abstract class E2EFixture
 
         // The replay cache keys on the declared app: its identity keeps a free port at :0, so entries survive the port changing every run.
         // A fixture that points BaseUrl somewhere else is keyed by that URL, in the declared app's identity and environment.
-        var engine = CreateEngine();
-        TargetApps.CheckAllPermissions(
-            AllPermissions && Permissions is null,
-            engine,
-            $"target \"{declared.Name}\" app"
-        );
+        var engine = handle is null ? CreateEngine() : null;
+        if (handle is null)
+        {
+            TargetApps.CheckAllPermissions(
+                AllPermissions && Permissions is null,
+                engine!,
+                $"target \"{declared.Name}\" app"
+            );
+        }
+        else
+        {
+            TargetApps.CheckAllPermissions(
+                AllPermissions && Permissions is null,
+                handle,
+                $"target \"{declared.Name}\" app"
+            );
+        }
+
         _engine = engine;
         var declaredApp = string.Equals(configuredUrl, declared.App.Url, StringComparison.Ordinal)
             ? declared.App
@@ -347,12 +355,10 @@ public abstract class E2EFixture
                 Identity = declared.App.Identity,
                 Environment = declared.App.Environment,
             };
-        var sessionIdentity = Sessions.TargetIdentity(
-            TargetName,
-            declared.Platform,
-            engine,
-            TargetApps.ResolveTargetApp(TargetName, declaredApp, ProjectRoot)
-        );
+        var resolvedApp = TargetApps.ResolveTargetApp(TargetName, declaredApp, ProjectRoot);
+        var sessionIdentity = handle is null
+            ? Sessions.TargetIdentity(TargetName, declared.Platform, engine!, resolvedApp)
+            : Sessions.TargetIdentity(TargetName, declared.Platform, handle, resolvedApp);
         var identity = sessionIdentity.AppIdentity;
 
         // A test that restores a session, or a setup test that saves some, works with the run's store.
@@ -361,7 +367,7 @@ public abstract class E2EFixture
         var sessions =
             restore is null && saves is null
                 ? null
-                : new SessionPlan(
+                : new AttemptSessions(
                     SessionRun.Store(ProjectRoot, Config.Output),
                     sessionIdentity,
                     restore,
@@ -381,23 +387,57 @@ public abstract class E2EFixture
         var agents = CreateAgents();
         // Upstream's prepare runs once per run and target, before any worker starts: what it leaves is the worker's environment, under the run's own.
         HostRun.RedactEngineLinesWith(Config);
-        var prepared = await Prepared
-            .PrepareAsync(
-                engine,
-                TargetName,
-                1,
-                new PrepareScope
-                {
-                    RunId = AttemptReport.RunId,
-                    ProjectRoot = ProjectRoot,
-                    Env = RunEnvironment,
-                    Notice = PrepareNotice,
-                },
-                cancellationToken,
-                shared: true
-            )
-            .ConfigureAwait(false);
+        // What a handle's hooks are told about the app: the one running (a free port is assigned by now) with the fixture's own permissions.
+        var hookApp = handle is null
+            ? null
+            : TargetApps.EngineAppInfoOf(
+                TargetApps.ResolveTargetApp(
+                    TargetName,
+                    new AppConfig
+                    {
+                        Url = baseUrl,
+                        BundleId = declaredApp.BundleId,
+                        AppPath = declaredApp.AppPath,
+                        LinkBase = declaredApp.LinkBase,
+                        LaunchArguments = declaredApp.LaunchArguments,
+                        LaunchArgumentValues = declaredApp.LaunchArgumentValues,
+                        Permissions = Permissions,
+                        AllPermissions = AllPermissions && Permissions is null,
+                        Identity = declaredApp.Identity,
+                        Environment = declaredApp.Environment,
+                    },
+                    ProjectRoot
+                )
+            );
+        var prepareScope = new PrepareScope
+        {
+            RunId = AttemptReport.RunId,
+            ProjectRoot = ProjectRoot,
+            Env = RunEnvironment,
+            Notice = PrepareNotice,
+        };
+        var prepared = handle is not null
+            ? await Prepared
+                .PrepareAsync(handle, TargetName, 1, prepareScope, hookApp, cancellationToken, shared: true)
+                .ConfigureAwait(false)
+            : await Prepared
+                .PrepareAsync(engine!, TargetName, 1, prepareScope, cancellationToken, shared: true)
+                .ConfigureAwait(false);
         var workerEnv = prepared is null ? null : PreparedEngines.MergeWorkerEnv(RunEnvironment, prepared.Env);
+        if (handle is not null)
+        {
+            await Prepared
+                .InitEngineOnceAsync(
+                    handle,
+                    TargetName,
+                    prepareScope,
+                    workerEnv ?? RunEnvironment,
+                    hookApp,
+                    LaunchTimeout,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+        }
 
         // An engine this fixture built lives for this one attempt, so its browser closes with the attempt instead of waiting for the run to end.
         // Only the target's declared engine is shared by every test of the run (upstream's one connection per worker).
@@ -411,6 +451,7 @@ public abstract class E2EFixture
                 new E2ESessionOptions
                 {
                     Engine = engine,
+                    EngineHandle = handle,
                     Services = services,
                     OffersGuests = true,
                     Registry = Config.Secrets,
@@ -590,6 +631,9 @@ public abstract class E2EFixture
 
     /// <summary>Whether a session is running, for an adapter whose tests share one.</summary>
     internal bool HasSession => _session is not null;
+
+    /// <summary>Gives this instance the session an earlier test of its serial group started (xUnit v3 and TUnit build one instance for each test).</summary>
+    internal void AdoptSession(E2ESession session) => _session = session;
 
     /// <summary>Hands the open session's attempt slot to the flow of the caller (see <see cref="E2ESession.HandOverAttempt"/>), for a later test of a serial group.</summary>
     internal void HandOverAttempt() => _session?.HandOverAttempt();

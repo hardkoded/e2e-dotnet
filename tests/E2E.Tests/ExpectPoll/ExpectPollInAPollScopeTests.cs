@@ -53,7 +53,7 @@ public sealed class ExpectPollInAPollScopeTests
         Assert.NotNull(error);
         Assert.Equal("STEP_NOT_AWAITED", error.Code);
         Assert.Equal(
-            "the test body returned before expect.poll(...).toBe(...) finished; put `await` in front of every expect.poll matcher and toPass call",
+            "the test body returned before expect.poll(...).toBe(...) finished; put `await` in front of every expect.poll, resolves, rejects, and toPass matcher",
             error.Message
         );
         Assert.Contains(

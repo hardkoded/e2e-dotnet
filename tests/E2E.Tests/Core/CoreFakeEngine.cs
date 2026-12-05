@@ -46,6 +46,7 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
         Capabilities =
             EngineCapabilities.Observation
             | EngineCapabilities.Actions
+            | EngineCapabilities.Screenshot
             | (locate ? EngineCapabilities.Location : 0)
             | (state ? EngineCapabilities.State : 0)
             | (device ? EngineCapabilities.PinnedApp : 0)

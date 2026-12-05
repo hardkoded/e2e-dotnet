@@ -9,7 +9,7 @@ namespace E2E.Engine;
 
 /// <summary>
 /// Upstream's <c>TargetSession</c> (<c>engine/surface.ts</c>): the internal session surface the harness consumes for one attempt. It is
-/// produced only by <see cref="EngineSessions.CreateEngineSession(EngineSessionOptions)"/>, the engine-to-session adapter, so revision minting, staleness checks, and
+/// produced only by <see cref="EngineSessionFactory.CreateEngineSession(EngineSessionOptions)"/>, the engine-to-session adapter, so revision minting, staleness checks, and
 /// capability gating exist once.
 /// </summary>
 public interface ITargetSession
@@ -26,6 +26,9 @@ public interface ITargetSession
     /// <summary>Whether the engine declared tap modifiers, so the tap actions may carry modifier keys.</summary>
     bool TapModifiers { get; }
 
+    /// <summary>Whether the engine implements <see cref="ViewportIntersectionAsync"/>, so <c>ToBeInViewportAsync</c> can refuse before it waits for a match. Upstream's <c>measuresViewport</c>.</summary>
+    bool MeasuresViewport { get; }
+
     /// <summary>Captures one atomic agent observation; the harness redacts it downstream.</summary>
     Task<SessionObservation> ObserveAsync(OperationContext operation, ObserveOptions? options = null);
 
@@ -41,6 +44,9 @@ public interface ITargetSession
         IReadOnlyList<string> properties,
         OperationContext operation
     );
+
+    /// <summary>Measures how much of a located node is inside the viewport, checked against the contract's shape (upstream's <c>viewportIntersection</c>).</summary>
+    Task<ViewportIntersection> ViewportIntersectionAsync(NodeRef reference, OperationContext operation);
 
     /// <summary>Performs exactly one action on a located or observed node.</summary>
     Task PerformAsync(NodeRef reference, LocatorAction action, OperationContext operation);
@@ -289,10 +295,10 @@ public sealed class ScreenRoute
                 Location = snapshot.Location,
                 Viewport = snapshot.Viewport,
                 Redaction = new ObservationRedaction(
-                    EngineSessions.CountSecure(snapshot.Root),
+                    EngineSessionFactory.CountSecure(snapshot.Root),
                     snapshot.MaskedRegionCount ?? 0
                 ),
-                Tree = EngineSessions.StampRevision(snapshot.Root, minted),
+                Tree = EngineSessionFactory.StampRevision(snapshot.Root, minted),
                 Truncated = snapshot.Truncated,
             }
         );

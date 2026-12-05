@@ -22,6 +22,7 @@ namespace E2E;
 /// <param name="Fixme">Whether the test is registered fixme with the host's <c>[Fixme]</c> (upstream's <c>test.fixme(title, fn)</c>); it runs far enough to report the cause <c>fixme</c>.</param>
 /// <param name="Serial">Whether the test is a member of a serial group; a fixme test in one is a collection error.</param>
 /// <param name="OnlyMarkers">The ids of the <c>[Only]</c> markers on the test and the fixtures around it, outermost first (upstream's <c>describe.only</c> and <c>test.only</c> on the test's path); <see cref="HostTestFilters.FocusedTests"/> narrows them, and the run keeps only focused tests.</param>
+/// <param name="Scope">The test's <c>[Platforms]</c> and <c>[Targets]</c> (upstream's <c>platforms</c> and <c>targets</c> options), or why they are refused at collection; null for none.</param>
 /// <param name="FailError">Why the test's <c>fail</c> marks are refused at collection (a bad value, or a mark on, inside, or around a serial group); null when they are fine.</param>
 internal sealed record DiscoveredTest(
     string Key,
@@ -33,7 +34,8 @@ internal sealed record DiscoveredTest(
     bool Fixme = false,
     bool Serial = false,
     string? FailError = null,
-    IReadOnlyList<string>? OnlyMarkers = null
+    IReadOnlyList<string>? OnlyMarkers = null,
+    TestTargetOptions? Scope = null
 )
 {
     /// <summary>Whether the test, or a fixture around it, carries <c>[Only]</c>.</summary>
@@ -137,7 +139,8 @@ internal static class HostTestFilters
             discovered,
             files,
             config.AllSecrets.Select(secret => (secret.Name, secret.Value)).ToList(),
-            out var keys
+            out var keys,
+            [.. config.Targets.Select(target => target.Name)]
         );
 
         // The previous run's report is read where this run will write its own, before anything replaces it; no report is NO_LAST_RUN.
@@ -414,7 +417,8 @@ internal static class HostTestFilters
         IReadOnlyList<DiscoveredTest> discovered,
         IReadOnlyList<string> sourceFiles,
         IReadOnlyList<(string Name, string Value)> secrets,
-        out Dictionary<string, string> keys
+        out Dictionary<string, string> keys,
+        IReadOnlyList<string>? targetNames = null
     )
     {
         keys = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -443,6 +447,28 @@ internal static class HostTestFilters
                 throw new ConfigurationException("COLLECTION_ERROR", test.FailError);
             }
 
+            // Upstream's registry refuses a bad platforms or targets option, and resolveOptions a target name the config does not declare.
+            if (test.Scope?.Error is not null)
+            {
+                throw new ConfigurationException("COLLECTION_ERROR", test.Scope.Error);
+            }
+
+            // Checked against every target the config declares, not the ones the run kept: a test scoped to a target this run left out is valid, and unselected.
+            if (targetNames is not null)
+            {
+                foreach (var name in test.Scope?.Targets ?? [])
+                {
+                    if (!targetNames.Contains(name))
+                    {
+                        throw new ConfigurationException(
+                            "COLLECTION_ERROR",
+                            $"test \"{test.Title}\" in {file} names target \"{name}\", which targets does not define; configured: {string.Join(", ", targetNames)}"
+                                + Suggestions.DidYouMean(name, targetNames)
+                        );
+                    }
+                }
+            }
+
             // The id a session reports for the test: its class and method (.NET-only: the report names a test by what the framework runs).
             var id = Ids.TestId(
                 test.Namespace.Length == 0 ? test.TypeName : test.Namespace + "." + test.TypeName,
@@ -462,7 +488,8 @@ internal static class HostTestFilters
                     Mode = test.Fixme ? TestMode.Fixme : TestMode.Normal,
                     Focused = focused[index],
                     Options = new ResolvedTestOptions(
-                        null,
+                        test.Scope?.Platforms,
+                        test.Scope?.Targets,
                         [],
                         null,
                         ["default"],

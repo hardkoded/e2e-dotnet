@@ -29,12 +29,13 @@ public sealed class AppRecordingsTests : IDisposable
     public void Dispose() => Directory.Delete(_dir, recursive: true);
 
     private SessionRecordings Recordings(bool video = true, string target = "web") =>
-        E2E.Recordings.SessionRecordings(Session(), target, video);
+        E2E.Recordings.SessionRecordings(Session(video), target);
 
-    private IEngineSession Session()
+    /// <summary>The target session, whose <c>artifacts</c> has the video hooks when <paramref name="video"/>; upstream's <c>startVideo</c> and <c>stopVideo</c> are absent without them.</summary>
+    private ITargetSession Session(bool video)
     {
-        var session = DispatchProxy.Create<IEngineSession, SessionProxy>();
-        ((SessionProxy)(object)session).Owner = this;
+        var session = DispatchProxy.Create<ITargetSession, SessionProxy>();
+        ((SessionProxy)(object)session).Artifacts = new FakeArtifacts(this, video);
         return session;
     }
 
@@ -188,22 +189,39 @@ public sealed class AppRecordingsTests : IDisposable
 
     public class SessionProxy : DispatchProxy
     {
-        internal AppRecordingsTests Owner { get; set; } = null!;
+        internal ISessionArtifacts Artifacts { get; set; } = null!;
 
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
-        {
-            switch (targetMethod?.Name)
-            {
-                case nameof(IEngineSession.StartVideoAsync):
-                    Owner._calls.Add("start");
-                    return Owner._failStart
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
+            targetMethod?.Name == "get_" + nameof(ITargetSession.Artifacts) ? Artifacts : null;
+    }
+
+    private sealed class FakeArtifacts(AppRecordingsTests owner, bool video) : ISessionArtifacts
+    {
+        public Task<string> ScreenshotAsync(
+            string? label,
+            OperationContext operation,
+            EngineScreenshotOptions? options = null
+        ) => throw new NotSupportedException();
+
+        public Func<OperationContext, Task>? StartVideo =>
+            video
+                ? _ =>
+                {
+                    owner._calls.Add("start");
+                    return owner._failStart
                         ? Task.FromException(new InvalidOperationException("device refused to record"))
                         : Task.CompletedTask;
-                case nameof(IEngineSession.StopVideoAsync):
-                    Owner._calls.Add("stop");
+                }
+                : null;
+
+        public Func<OperationContext, Task<IReadOnlyList<VideoSegment>>>? StopVideo =>
+            video
+                ? _ =>
+                {
+                    owner._calls.Add("stop");
                     IReadOnlyList<VideoSegment> segments =
                     [
-                        .. Owner._written.Select(relative =>
+                        .. owner._written.Select(relative =>
                         {
                             if (relative.StartsWith("https://", StringComparison.Ordinal))
                             {
@@ -216,18 +234,16 @@ public sealed class AppRecordingsTests : IDisposable
                                     };
                             }
 
-                            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(Owner._dir, relative))!);
+                            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(owner._dir, relative))!);
                             File.WriteAllText(
-                                Path.Combine(Owner._dir, relative),
-                                Owner._calls.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                                Path.Combine(owner._dir, relative),
+                                owner._calls.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)
                             );
                             return new VideoFile { Path = relative, StartedAt = StartedAt };
                         }),
                     ];
                     return Task.FromResult(segments);
-                default:
-                    return null;
-            }
-        }
+                }
+                : null;
     }
 }

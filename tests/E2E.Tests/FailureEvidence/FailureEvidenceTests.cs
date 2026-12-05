@@ -85,7 +85,7 @@ public sealed class FailureEvidenceTests : IDisposable
         var text = File.ReadAllText(Path.Combine(attempt.Dir, "screen-at-failure.txt"));
         Assert.Matches(new Regex(@"^#\S+ ", RegexOptions.None, TimeSpan.FromSeconds(2)), text);
         Assert.Contains("button \"Submit\"", text, StringComparison.Ordinal);
-        Assert.Equal(new StepViewport(40, 20, 2), evidence.Viewport);
+        Assert.Equal(new StepViewport(40, 20, 1), evidence.Viewport);
         Assert.Equal(text.Trim().Split('\n').Length, evidence.Nodes);
         Assert.True(File.Exists(Path.Combine(attempt.Dir, "screenshots", "failure.png")));
         Assert.Equal(1, engine.Count("screenshot"));

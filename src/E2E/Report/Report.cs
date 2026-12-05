@@ -367,7 +367,8 @@ public sealed record ReportSerialMember
     /// skipped itself started its body (upstream's <c>memberRan</c>).
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool Ran => Status != AttemptStatus.Skipped || Skip?.Cause is SkipCause.Explicit or SkipCause.Fixme;
+    public bool Ran =>
+        Status != AttemptStatus.Skipped || Skip?.Cause is SkipCause.Explicit or SkipCause.Fixme or SkipCause.Todo;
 }
 
 /// <summary>One attempt of a serial group, with the attempt of each member in it (upstream's <c>ReportSerialAttempt</c>).</summary>
@@ -490,8 +491,15 @@ public enum SkipCause
 
     /// <summary>The test was marked fixme (upstream's <c>test.fixme</c>); the reason is <c>fixme</c> or <c>fixme: &lt;reason&gt;</c>.</summary>
     Fixme,
+
+    /// <summary>The test was declared with <c>test.todo</c> (upstream's <c>todo</c> cause): it never runs.</summary>
+    Todo,
     Filtered,
     PlatformUnavailable,
+
+    /// <summary>The test's <c>targets</c> list leaves out the target (upstream's <c>target-unavailable</c> cause).</summary>
+    TargetUnavailable,
+
     CapabilityUnavailable,
     SetupFailed,
     SerialPredecessorFailed,

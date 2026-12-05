@@ -28,7 +28,7 @@ internal static class SetupDependencies
     /// declares it: the restore then fails with <c>SESSION_UNAVAILABLE</c> as before.
     /// </summary>
     public static async Task EnsureAsync(
-        SessionPlan plan,
+        AttemptSessions plan,
         string name,
         Type dependent,
         Func<E2EFixture, MethodInfo, CancellationToken, Task> run,

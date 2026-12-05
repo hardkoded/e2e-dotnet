@@ -342,10 +342,10 @@ public sealed class RecordedAction
     /// </summary>
     public RecordedPointPlace? Under { get; set; }
 
-    /// <summary>The start of a <c>dragAt</c>, placed the way a point action's one point is.</summary>
+    /// <summary>The start of a <c>dragAt</c> or <c>swipeAt</c>, placed the way a point action's one point is.</summary>
     public RecordedPointEnd? From { get; set; }
 
-    /// <summary>The end of a <c>dragAt</c>.</summary>
+    /// <summary>The end of a <c>dragAt</c>, or of a <c>swipeAt</c> (which keeps its path from the start and holds no node at the end).</summary>
     public RecordedPointEnd? To { get; set; }
 
     /// <summary>
@@ -391,7 +391,7 @@ public sealed class RecordedAction
 
     /// <summary>
     /// Whether the point fields are well formed: a <c>tapAt</c> or <c>hoverAt</c> holds a finite <see cref="Point"/> and a positive
-    /// <see cref="Viewport"/>, a <c>dragAt</c> holds both ends and a viewport, and every other action holds none of them. Upstream's
+    /// <see cref="Viewport"/>, a <c>dragAt</c> or <c>swipeAt</c> holds both ends and a viewport, and every other action holds none of them. Upstream's
     /// <c>readAction</c>, which makes a malformed entry a miss.
     /// </summary>
     internal bool HasValidPoints() =>
@@ -403,7 +403,7 @@ public sealed class RecordedAction
                 && From is null
                 && To is null
                 && (Under?.IsValid() ?? true),
-            "dragAt" => Point is null
+            "dragAt" or "swipeAt" => Point is null
                 && Under is null
                 && Viewport is { Width: > 0, Height: > 0 }
                 && From is { } from
@@ -777,10 +777,12 @@ public sealed class FileStepCache : IStepCache
     /// than <paramref name="key"/>, with the key context it recorded, or null. Only an entry that records the whole step counts: one
     /// written before the engine, params, repeat, and agent were stored could be another call of
     /// the same instruction. Strict mode uses it to tell a step whose key changed under its
-    /// recording from a step that was never recorded.
+    /// recording from a step that was never recorded. <paramref name="unlisted"/> is true when the cache directory could not be listed, so
+    /// nothing says whether the step was ever recorded (upstream's <c>'unlisted'</c>).
     /// </summary>
-    internal (string Key, TraceKeyContext? KeyedBy)? UnderAnotherKey(string key, CacheEntry step)
+    internal (string Key, TraceKeyContext? KeyedBy)? UnderAnotherKey(string key, CacheEntry step, out bool unlisted)
     {
+        unlisted = false;
         var stepKey = StepKey(step);
         if (stepKey is null)
         {
@@ -793,6 +795,7 @@ public sealed class FileStepCache : IStepCache
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            unlisted = true;
             return null;
         }
 

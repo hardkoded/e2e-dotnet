@@ -42,14 +42,15 @@ internal static class Merge
     /// repeats the rerun has no result of its own for. A pass after a failure there, or after a run that was already flaky, is flaky. A rerun that
     /// never reached the test (interrupted, or skipped by a failed setup, predecessor, or hook, or a run limit) keeps the verdict it had, failed, flaky,
     /// or passed, and the serial group its attempts live on; a kept verdict carries no skip. A serial member's attempts live on its group, so its
-    /// result lists none, whatever it was before (upstream's <c>foldRerun</c>).
+    /// result lists none, whatever it was before. A <c>test.todo</c> never runs, so a test that became one keeps none of its earlier attempts
+    /// (upstream's <c>foldRerun</c>).
     /// </summary>
     private static Reports.ReportResult FoldRerun(
         Reports.ReportResult current,
         IReadOnlyList<Reports.ReportResult> history
     )
     {
-        if (history.Count == 0)
+        if (history.Count == 0 || current.Skip?.Cause == Reports.SkipCause.Todo)
         {
             return current;
         }
@@ -113,6 +114,33 @@ internal static class Merge
                     .Concat(current.Attempts)
                     .Select((attempt, index) => attempt with { Index = index }),
             ],
+        };
+    }
+
+    /// <summary>The usage of two runs as one: their totals added, their per-step maxima the larger of the two, and the results counted again (upstream's <c>combineReportUsage</c>).</summary>
+    internal static Reports.ReportUsage CombineReportUsage(
+        Reports.ReportUsage a,
+        Reports.ReportUsage b,
+        int discoveredResults
+    )
+    {
+        static T? Optional<T>(T? x, T? y, Func<T, T, T> add)
+            where T : struct => x is null && y is null ? null : add(x ?? default, y ?? default);
+
+        return new Reports.ReportUsage
+        {
+            DiscoveredResults = discoveredResults,
+            MaxAgentContextBytes = Math.Max(a.MaxAgentContextBytes, b.MaxAgentContextBytes),
+            MaxLedgerBytes = Math.Max(a.MaxLedgerBytes, b.MaxLedgerBytes),
+            MaxObservationBytes = Math.Max(a.MaxObservationBytes, b.MaxObservationBytes),
+            ArtifactBytes = a.ArtifactBytes + b.ArtifactBytes,
+            Downloads = a.Downloads + b.Downloads,
+            Events = a.Events + b.Events,
+            ModelTokens = a.ModelTokens + b.ModelTokens,
+            MaxModelCallsInStep = Math.Max(a.MaxModelCallsInStep, b.MaxModelCallsInStep),
+            MaxActionStepsInStep = Math.Max(a.MaxActionStepsInStep, b.MaxActionStepsInStep),
+            ModelCachedTokens = Optional(a.ModelCachedTokens, b.ModelCachedTokens, (x, y) => x + y),
+            EstimatedCostUsd = Optional(a.EstimatedCostUsd, b.EstimatedCostUsd, (x, y) => x + y),
         };
     }
 
@@ -226,7 +254,7 @@ internal static class Merge
     /// or a suite hook failure whose scope it did not run again (<c>run.carried</c>). Then the page is red, since the suite is not known to pass. A carried
     /// test the first pass interrupted reached no verdict: it leaves the outcome alone and the page reads interrupted, not green. The start is the run
     /// before's, so the footer's duration spans both. The rerun takes the run before's filter records and the change they judged, since the rows those
-    /// filters left out are the run before's too. An <c>e2e explore</c> run before leaves the rerun as it is.
+    /// filters left out are the run before's too. An <c>e2e explore</c> run before leaves the rerun as it is. The usage adds up both runs.
     /// </summary>
     public static Report FoldLastRun(Report current, Report lastRun)
     {
@@ -381,6 +409,7 @@ internal static class Merge
                 Summary = Summarize(results, serialGroups, current.Run.Summary),
                 Filters = lastRun.Run.Filters,
                 Changes = lastRun.Run.Changes,
+                Usage = CombineReportUsage(lastRun.Run.Usage, current.Run.Usage, results.Count),
             },
         };
     }

@@ -130,7 +130,12 @@ public class Session : IAsyncDisposable
     public string Platform => _session.Context.Platform;
 
     /// <summary>The engine's own session behind this one, which <see cref="IEngine{TFixtures}.CreateFixtures"/> builds the engine's fixtures from.</summary>
-    internal IEngineSession EngineSession => Engine.EngineSession.Unwrap(_session.Engine);
+    internal IEngineSession EngineSession =>
+        _session.EngineOrNull is { } started
+            ? Engine.EngineSession.Unwrap(started)
+            : throw new InvalidOperationException(
+                "The session runs an engine handle, which has no engine session to build fixtures from."
+            );
 
     internal E2ESession E2E => _session;
 
@@ -185,6 +190,15 @@ public class Session : IAsyncDisposable
         try
         {
             errors.AddRange(await _attempt.CloseAsync().ConfigureAwait(false));
+            try
+            {
+                await _guest.SettleScreenshotsAsync().ConfigureAwait(false);
+            }
+            catch (Exception cause)
+            {
+                errors.Add(cause);
+            }
+
             try
             {
                 await _guest.VideosAsync(_attempt.Videos()).ConfigureAwait(false);
@@ -535,6 +549,7 @@ public sealed class Host : IAsyncDisposable
             RetainSteps = Launch.RetainedSteps,
             OnProgress = failures.OnProgress,
             Mirror = guest.Mirror,
+            OnScreenshot = guest.Screenshot,
             // A test that keeps videos keeps one of each session it opens too, when the engine can record it; a program's own session records none.
             VideoRecording = guest.RecordsVideo ? new VideoRecording(Keep.Always, VideoPolicy.BestEffort) : null,
             State = restored,

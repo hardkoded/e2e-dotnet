@@ -39,6 +39,17 @@ public sealed class E2EMcpTests : IClassFixture<E2EMcpTests.Served>
             callTool.InputSchema.GetProperty("required").EnumerateArray().Select(name => name.GetString())
         );
         Assert.True(tools.Single(tool => tool.Name == "tools").ProtocolTool.Annotations?.ReadOnlyHint);
+        // Only `tools` stays closed-world: open_session, call, and close_session (via teardown hooks and provider release) reach the app; an omitted hint would mean true.
+        Assert.Equal(
+            new Dictionary<string, bool?>
+            {
+                ["open_session"] = true,
+                ["tools"] = false,
+                ["call"] = true,
+                ["close_session"] = true,
+            },
+            tools.ToDictionary(tool => tool.Name, tool => tool.ProtocolTool.Annotations?.OpenWorldHint)
+        );
         var open = tools.Single(tool => tool.Name == "open_session").ProtocolTool.InputSchema.GetProperty("properties");
         Assert.True(open.TryGetProperty("target", out _));
         Assert.True(open.TryGetProperty("config", out _));

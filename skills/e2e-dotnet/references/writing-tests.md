@@ -12,6 +12,7 @@
 - Sign-in
 - Start near the screen under test
 - The browser fixture
+- Scope a test to targets
 - Habits
 
 ## Pick your framework
@@ -54,7 +55,9 @@ categories are the framework's. For a serial group whose members share one
 session (the page state of one member is still there in the next), mark an
 NUnit fixture `[Serial]` and order its tests with `[DependsOnTest]`. The session
 starts with the first member and ends with the group, and a member that fails
-skips the rest. xUnit has no such attribute.
+skips the rest. xUnit v3 and TUnit have `[Serial]` too (`E2E.XUnit.V3.SerialAttribute`,
+`E2E.TUnit.SerialAttribute`): order xUnit tests with a `[TestMethodOrderer]` and
+TUnit tests with `[NotInParallel]` and `[DependsOn]`.
 
 ## Structure: one class, arrange-act-assert, one behavior
 
@@ -313,7 +316,7 @@ Members of `E2ETest` in every framework:
   absolute path of a redacted screenshot artifact under `screenshots/`; it
   masks secure fields only, after a `Secret` fill too, so a secret the app
   shows anywhere else is in the image. `FullPage = true` captures the whole
-  scrollable page (web only; every secure field on the page is masked) and
+  scrollable page (web and Electron; every secure field on the page is masked) and
   `Clip = new ScreenshotClip(x, y, width, height)` one rectangle in CSS pixels
   from the viewport's corner, or the page's with `FullPage`; `Expect.That(Screen).ToHaveScreenshotAsync`
   takes the same two on a `ScreenScreenshotOptions`, a locator takes neither. On a machine with no stored screenshots of its own, `ignoreSnapshots: true` in the config or `E2E_IGNORE_SNAPSHOTS=1` passes every `ToHaveScreenshotAsync` without comparing. `StartRecordingAsync(new RecordingOptions { Name = "dialog" })`
@@ -437,7 +440,15 @@ More: docs/reference/test-behavior.mdx, "Actions details".
 `IsDisabledAsync`, `IsCheckedAsync`, and `BoundingBoxAsync` wait for one match
 until the action timeout, then read once with no retry for a value.
 `IsVisibleAsync`, `IsHiddenAsync`, `CountAsync`, `AllAsync`, and
-`AllTextContentsAsync` answer from the current screen at once. Use a matcher
+`AllTextContentsAsync` answer from the current screen at once.
+`ScreenshotAsync(label)` waits for one visible match, scrolls it into view, and
+returns the absolute path of the engine's screenshot cut to the part of its box
+inside the viewport (an attempt artifact under `screenshots/`, masked and at the
+same pixel density as `App.ScreenshotAsync`). Its box and the viewport must hold
+still across the capture, and a match the page moves out is scrolled back. It
+fails with `LOCATOR_NOT_FOUND` for no visible match in the action timeout,
+`LOCATOR_AMBIGUOUS` for several, and `UNSUPPORTED_CAPABILITY` when the engine
+takes no screenshots or writes a file that is not a PNG. Use a matcher
 when a value has to settle. `WaitForAsync` waits for a state (`attached`,
 `detached`, `visible`, `hidden`).
 
@@ -494,6 +505,27 @@ a browser has.
 More: docs/reference/test-behavior.mdx, "The browser fixture details".
 
 Full reference: docs/api/E2E/Browser.md, docs/reference/web.mdx.
+
+## Scope a test to targets
+
+Name the config's targets a test runs on with `[Targets("chromium")]`, and the
+platforms with `[Platforms("ios")]` (upstream's `targets` and `platforms` test
+options), on a test method or a class. Other targets skip the test with the
+cause `target-unavailable` (`platform-unavailable` for a platform). The closest
+attribute wins: the method, then the class, then an enclosing or base class.
+Use `[Targets]` when platforms cannot tell two targets apart, such as two
+browsers or two builds of one app, instead of reading the viewport in a setup.
+With both, the test runs on the targets that match both. It does not change
+the fixture types.
+
+```csharp
+[Targets("chromium")]
+public async Task TwoUsers() { /* ... */ }
+```
+
+`COLLECTION_ERROR`: an empty list, a repeated name, a name the config does not
+declare, or either attribute on a test or a class inside a `[Serial]` class (set
+it on the serial class, or one around it).
 
 ## Habits
 

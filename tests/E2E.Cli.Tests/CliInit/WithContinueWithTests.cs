@@ -5,8 +5,8 @@
 namespace E2E.Cli.Tests.CliInit;
 
 /// <summary>
-/// Upstream's <c>describe('with continueWith')</c> of <c>tests/unit/cli-init.test.ts</c>. The port has no Electron engine, so
-/// the "Electron and macOS targets are placeholders" case is not ported, so the macOS case runs alone and the each-test is partial. The install step is <c>dotnet restore</c>, which
+/// Upstream's <c>describe('with continueWith')</c> of <c>tests/unit/cli-init.test.ts</c>. The scaffold writes one target, so
+/// the "Electron and macOS targets are placeholders" case runs as an Electron case and a macOS case, and the each-test is partial. The install step is <c>dotnet restore</c>, which
 /// the port names only after <c>continueWith</c>, since <c>dotnet test</c> restores by itself.
 /// </summary>
 [Collection("init continueWith environment")]
@@ -109,6 +109,13 @@ public sealed class WithContinueWithTests : CliInitTestBase, IAsyncLifetime
         "vercel",
         true,
         $"Next: point the mobile target in e2e.config.json at your app, then {Quoted}"
+    )]
+    [InlineData(
+        "the Electron target is a placeholder",
+        "electron",
+        "vercel",
+        true,
+        $"Next: point app.appPath in e2e.config.json at your Electron app, then {Quoted}"
     )]
     [InlineData(
         "the macOS target is a placeholder",

@@ -32,6 +32,14 @@ This repo is a .NET port of [tester-army/e2e](https://github.com/tester-army/e2e
 
 `open_session` runs only the built-in engines and the providers the port ships. Upstream's loader of engine packages named by the agent (`default-engine.ts`) is deliberately not ported: loading a .NET assembly by name runs agent-chosen code with the server's authority (COMPATIBILITY.md, issues #2451 and #2532). Skip the tests that need it, name them in the PR report, and do not open a follow-up issue.
 
+## No JUnit reporter
+
+This port does not use JUnit and does not write `junit.xml` of its own. Upstream's `report/junit.ts` (`renderJunitReport`, the `junit` reporter, `JunitReportOptions`) and `report-junit.test.ts` are deliberately not ported (COMPATIBILITY.md, "Not ported"; issue #2816, closed as not planned). Skip them, name them in the PR report, and do not open a follow-up issue. Do not add a `junit` reporter id, a JUnit renderer, JUnit docs, or JUnit tests. When an upstream commit changes the JUnit renderer, skip that part and port the rest. The helpers `JunitReport.ErrorBody`, `SkippedMessage` and `AttachmentBase` stay, since the CTRF reporter shares them. A team that wants JUnit uses its test framework's own logger.
+
+## No shards
+
+This port has no `--shard`, no `e2e merge-reports`, and no `run.shard`, `run.merge`, or `skip.otherShard` in a report. A test framework splits and merges a run itself (COMPATIBILITY.md, "Not ported"; issues #2818 and #2878). When an upstream commit adds or changes shard code, skip that part, port the rest of the commit, and name the skipped part in the PR report. Do not open a follow-up issue for it.
+
 ## No telemetry
 
 This port sends no usage telemetry, and no code, docs, or tests may add it. Upstream's `telemetry/*`, `e2e telemetry`, `e2e feedback`, and the telemetry of the public `run()` and `explore()` are deliberately not ported (COMPATIBILITY.md, "Telemetry"; issue #2520). When an upstream commit adds or changes telemetry (an event, a property, a `telemetry.mdx` row, an `E2E_TELEMETRY_*` variable), skip that part, port the rest of the commit, and name the skipped part in the PR report. Do not open a follow-up issue for it. Do not add an analytics client, a "phone home" request, or a notice either. The AI SDK decision callbacks in `E2E.Decision` and the local `--ai-trace` file are not telemetry and stay.

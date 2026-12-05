@@ -25,6 +25,9 @@ internal sealed class McpToolSpec
     /// <summary>Hint for clients: a tool that changes nothing on the app or disk.</summary>
     public required bool ReadOnly { get; init; }
 
+    /// <summary>Hint for clients: a tool that reaches the app or runs project code (such as hooks or teardown) that can interact with it and return its content.</summary>
+    public required bool OpenWorld { get; init; }
+
     /// <summary>Runs the tool on validated arguments; a thrown error becomes an error result.</summary>
     public required Func<JsonElement, CancellationToken, Task<CallToolResult>> Call { get; init; }
 }

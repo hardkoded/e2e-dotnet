@@ -447,6 +447,7 @@ public static class AgentTools
         ["tap_at"] = [ExecutorVerb.TapAt, ExecutorVerb.Tap],
         ["hover_at"] = [ExecutorVerb.HoverAt, ExecutorVerb.Hover],
         ["drag_at"] = [ExecutorVerb.DragAt, ExecutorVerb.Drag],
+        ["swipe_at"] = [ExecutorVerb.SwipeAt],
         ["type_at"] = [ExecutorVerb.Type, ExecutorVerb.TypeText],
         ["press_at"] = [ExecutorVerb.Press, ExecutorVerb.PressKey],
         ["select_at"] = [ExecutorVerb.Select],
@@ -1199,6 +1200,30 @@ public static class AgentTools
                         {
                           "to_x": { "type": "number", "description": "x of the drop point in the latest screenshot, pixels from the left edge" },
                           "to_y": { "type": "number", "description": "y of the drop point in the latest screenshot, pixels from the top edge" }
+                        }
+                        """,
+                        "x",
+                        "y",
+                        "to_x",
+                        "to_y"
+                    )
+                )
+            );
+        }
+
+        // On a document platform a swipe along a path is the pointer drag drag_at already sends, so only an engine without the bare drag gets the tool.
+        if (verbs.Contains(ExecutorVerb.SwipeAt) && !bareDrag)
+        {
+            tools.Add(
+                Tool(
+                    "swipe_at",
+                    "Swipe a finger from one point in the latest screenshot to another, e.g. to reveal a row action (swipe the row far left), move a card, or dismiss a sheet. Both points are pixel coordinates in that image (x from the left edge, y from the top edge). To move through a list, use scroll.",
+                    Extend(
+                        PointXY,
+                        """
+                        {
+                          "to_x": { "type": "number", "description": "x of the point the swipe ends on in the latest screenshot, pixels from the left edge" },
+                          "to_y": { "type": "number", "description": "y of the point the swipe ends on in the latest screenshot, pixels from the top edge" }
                         }
                         """,
                         "x",

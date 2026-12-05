@@ -443,6 +443,75 @@ public sealed class DeterministicActionsTests
         JsonAssert.PressesCarryASignal(h.Fake);
     }
 
+    [Fact]
+    public async Task Fails_a_point_swipe_agent_device_refuses_as_off_its_viewport_as_NOT_ACTIONABLE_naming_duration_only_when_the_keyboard_cut_an_untimed_swipe()
+    {
+        var h = Harness.Create();
+        var session = await OpenAttempt(h);
+        Func<JsonNode?> Refuse(int width, int height, int x, int y) =>
+            () =>
+                throw new AgentDeviceError(
+                    "INVALID_ARGS",
+                    $"Gesture point ({x}, {y}) is outside the usable area of the {width}x{height} viewport",
+                    new Dictionary<string, object?>
+                    {
+                        ["reason"] = "GESTURE_TRAJECTORY_OUT_OF_BOUNDS",
+                        ["viewport"] = new JsonObject
+                        {
+                            ["x"] = 0,
+                            ["y"] = 0,
+                            ["width"] = width,
+                            ["height"] = height,
+                        },
+                        ["sample"] = new JsonObject
+                        {
+                            ["offsetMs"] = 100,
+                            ["point"] = new JsonObject { ["x"] = x, ["y"] = y },
+                        },
+                        ["hint"] =
+                            "Use the coordinate units snapshot reports: points on Apple platforms, not screenshot pixels.",
+                    }
+                )
+                {
+                    Reported = true,
+                };
+        Task Swipe(TimeSpan? duration, OperationContext context) =>
+            session.PerformAtAsync(
+                new Point(201, 261),
+                new PointerAction.SwipeTo(new Point(201, 610), duration),
+                context,
+                CancellationToken.None
+            );
+        async Task RefusedWith(Func<JsonNode?> respond, TimeSpan? duration, string hint)
+        {
+            h.Fake.Respond("interactions.swipe", _ => respond());
+            h.Fake.Respond("interactions.pan", _ => respond());
+            var failure = await Assert.ThrowsAsync<EngineException>(() => Swipe(duration, OperationContext.Test));
+            Assert.Equal(EngineErrorCodes.NotActionable, failure.Code);
+            Assert.False(failure.Retryable);
+            Assert.True(System.Text.RegularExpressions.Regex.IsMatch(failure.Message, hint), failure.Message);
+        }
+
+        const string keyboardHint =
+            @"Hint: Nothing was sent\. The open soft keyboard cuts the 844-point screen .*pass duration to send the path as given, across the keyboard\.\z";
+        const string ownHint = "viewport Hint: Use the coordinate units";
+
+        // No observation before the swipe: the screen is read when the refusal needs it.
+        await RefusedWith(Refuse(390, 500, 201, 610), null, keyboardHint);
+        await RefusedWith(Refuse(390, 500, 201, 610), TimeSpan.FromMilliseconds(100), ownHint);
+        // The agent's swipe_at takes no duration, so its hint names what it can do.
+        h.Fake.Respond("interactions.swipe", _ => Refuse(390, 500, 201, 610)());
+        var agent = await Assert.ThrowsAsync<EngineException>(() => Swipe(null, OperationContext.Agent));
+        Assert.Matches(
+            @"soft keyboard cuts the 844-point screen .*dismiss the keyboard first, or end the swipe above it\.\z",
+            agent.Message
+        );
+        await RefusedWith(Refuse(390, 500, 0, 400), null, ownHint);
+        await RefusedWith(Refuse(390, 500, 603, 1800), null, ownHint);
+        await RefusedWith(Refuse(390, 844, 201, 5000), null, ownHint);
+        await RefusedWith(Refuse(844, 390, 201, 610), null, ownHint);
+    }
+
     // .NET-only: upstream's operation always carries an origin. A caller of the members that take no context (the ones IEngineSession had
     // before it) is the agent, and the obsolete Origin property still names who it is until it is removed.
     [Fact]

@@ -67,7 +67,7 @@ Clear = 8
 
 
 ```csharp
-CloseTab = 26
+CloseTab = 27
 ```
 
 
@@ -81,7 +81,7 @@ Upstream's `closeTab`: `CloseTabAsync`, with an engine that declares [CloseTab](
 
 
 ```csharp
-DismissKeyboard = 23
+DismissKeyboard = 24
 ```
 
 
@@ -195,7 +195,7 @@ Press = 9
 
 
 ```csharp
-PressKey = 22
+PressKey = 23
 ```
 
 
@@ -209,7 +209,7 @@ Upstream's `pressKey`: `PressKeyAsync`, with an engine that declares [Keyboard](
 
 
 ```csharp
-Resize = 24
+Resize = 25
 ```
 
 
@@ -277,13 +277,27 @@ Select = 10
 
 **Value:** [ExecutorVerb](./)
 
+<a id="E2E_ExecutorVerb_SwipeAt"></a>
+
+### SwipeAt
+
+
+```csharp
+SwipeAt = 21
+```
+
+
+Upstream's `swipeAt`: `SwipeAtAsync`, with the engine's `swipeTo` pointer kind.
+
+**Value:** [ExecutorVerb](./)
+
 <a id="E2E_ExecutorVerb_SwitchTab"></a>
 
 ### SwitchTab
 
 
 ```csharp
-SwitchTab = 25
+SwitchTab = 26
 ```
 
 
@@ -347,7 +361,7 @@ TypeSecret = 7
 
 
 ```csharp
-TypeText = 21
+TypeText = 22
 ```
 
 

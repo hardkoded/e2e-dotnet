@@ -9,21 +9,29 @@ namespace E2E;
 
 /// <summary>
 /// A test's options once resolved, as selection reads them (upstream's <c>ResolvedTestOptions</c>, <c>collect/select.ts</c>). Not ported:
-/// <c>timeout</c>, <c>retries</c>, <c>agentContext</c>, <c>trace</c>, and <c>video</c>, which only a runner reads.
+/// <c>timeout</c> and <c>agentContext</c>, which only a runner reads.
 /// </summary>
 /// <param name="Platforms">The platforms the test declares; null runs it on any.</param>
+/// <param name="Targets">The names of the config's targets the test runs on; null runs it on every target.</param>
 /// <param name="Requires">The capabilities the test needs.</param>
 /// <param name="Session">The session the test consumes.</param>
 /// <param name="Agents">The configured agents the test runs as, one pair each, in order. Never empty; a setup test has exactly one.</param>
 /// <param name="SkipReason">Why the test is skipped; null when it is not.</param>
 /// <param name="Serial">Whether the test is a member of a serial group.</param>
+/// <param name="Retries">How many times a failed test runs again; 0 runs it once.</param>
+/// <param name="Trace">The test's own <c>trace</c> mode, over the target's (<see cref="RecordingModes.PairRecording"/>); a serial group records one trace per group attempt, so its members share the group's value. Null defers to the target.</param>
+/// <param name="Video">The test's own <c>video</c> mode, on the same terms as <paramref name="Trace"/>.</param>
 internal sealed record ResolvedTestOptions(
     IReadOnlyList<string>? Platforms,
+    IReadOnlyList<string>? Targets,
     IReadOnlyList<string> Requires,
     string? Session,
     IReadOnlyList<string> Agents,
     string? SkipReason,
-    bool Serial
+    bool Serial,
+    int Retries = 0,
+    RecordingMode? Trace = null,
+    RecordingMode? Video = null
 );
 
 /// <summary>What a pair does (upstream's <c>disposition</c>): run it, report it skipped, or report it as unselected.</summary>
@@ -36,7 +44,7 @@ internal enum Disposition
 
 /// <summary>
 /// Why a pair did not run (upstream's <c>SkipInfo</c>). <see cref="Cause"/> is <c>filtered</c>, <c>explicit</c>, <c>platform-unavailable</c>,
-/// <c>capability-unavailable</c>, <c>setup-failed</c>, <c>serial-predecessor-failed</c>, <c>hook-failed</c>, <c>infrastructure-unavailable</c>,
+/// <c>target-unavailable</c>, <c>capability-unavailable</c>, <c>setup-failed</c>, <c>serial-predecessor-failed</c>, <c>hook-failed</c>, <c>infrastructure-unavailable</c>,
 /// <c>failure-limit</c>, or <c>time-limit</c>; only a <c>filtered</c> one can name the test filter that left it out.
 /// </summary>
 internal sealed record SkipInfo(string Cause, string Reason, string? RelatedId = null, string? Filter = null);
@@ -153,6 +161,19 @@ internal static class Selector
         var selected = new HashSet<string>(targetIds, StringComparer.Ordinal);
         return [.. targets.Where(target => selected.Contains(target.Name))];
     }
+
+    /// <summary>What an attempt of a pair at <paramref name="attemptIndex"/> captures: one keep decision for the trace and the video alike (upstream's <c>pairRecordings</c>).</summary>
+    public static AttemptRecordings PairRecordings(TestTargetPair pair, int attemptIndex) =>
+        new(
+            RecordingModes.AttemptKeep(
+                RecordingModes.PairRecording(pair.Options.Trace, pair.Target.Trace).Mode,
+                attemptIndex
+            ),
+            RecordingModes.AttemptVideo(
+                RecordingModes.PairRecording(pair.Options.Video, pair.Target.Video),
+                attemptIndex
+            )
+        );
 
     /// <summary>
     /// Expands the collection into test-target pairs and applies focus, tag, platform, capability, session, and serial-closure rules
@@ -395,6 +416,9 @@ internal static class Selector
                 case "platform-unavailable":
                     Count($"declare platforms other than {pair.Target.Platform}", pair.Test);
                     break;
+                case "target-unavailable":
+                    Count($"declare targets other than {pair.Target.Name}", pair.Test);
+                    break;
                 case "capability-unavailable":
                     Count("require capabilities the engine lacks", pair.Test);
                     break;
@@ -526,6 +550,10 @@ internal static class Selector
         return widened;
     }
 
+    /// <summary>Why a <c>platforms</c> or <c>targets</c> list keeps a test off a target, inside the report's limit on a skip reason (upstream's <c>offTargetReason</c>).</summary>
+    private static string OffTargetReason(string option, IReadOnlyList<string> names) =>
+        TextRules.TruncateUtf8($"test declares {option} [{string.Join(", ", names)}]", TextRules.MaxSkipReasonBytes);
+
     private static TestTargetPair ClassifyPair(
         CollectedTest test,
         ResolvedTarget target,
@@ -601,10 +629,16 @@ internal static class Selector
             return pair with
             {
                 Disposition = Disposition.Filtered,
-                Skip = new SkipInfo(
-                    "platform-unavailable",
-                    $"test declares platforms [{string.Join(", ", options.Platforms)}]"
-                ),
+                Skip = new SkipInfo("platform-unavailable", OffTargetReason("platforms", options.Platforms)),
+            };
+        }
+
+        if (options.Targets is not null && !options.Targets.Contains(target.Name))
+        {
+            return pair with
+            {
+                Disposition = Disposition.Filtered,
+                Skip = new SkipInfo("target-unavailable", OffTargetReason("targets", options.Targets)),
             };
         }
 
@@ -748,9 +782,9 @@ internal static class Selector
                 continue;
             }
 
-            // A producer the target cannot run - skipped for a missing capability or filtered out by its own platform list - cannot be
+            // A producer the target cannot run - skipped for a missing capability or filtered out by its own platform or target list - cannot be
             // promoted; a consumer that needs it is a configuration error, not a silent run elsewhere.
-            if (pair.Disposition == Disposition.Skip || pair.Skip?.Cause == "platform-unavailable")
+            if (pair.Disposition == Disposition.Skip || Records.IsOffTarget(pair.Skip?.Cause))
             {
                 throw new ConfigurationException(
                     "COLLECTION_ERROR",

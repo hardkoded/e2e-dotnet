@@ -318,8 +318,9 @@ public bool CacheStrict { get; init; }
 ```
 
 
-When true, a recording that no longer matches fails the act with `REPLAY_STALE`. So does a
-`no-entry` miss while a [FileStepCache](/api/E2E/FileStepCache/) holds a recording of the same step under another key.
+When true, an act never calls the model: a recording that no longer matches fails it with `REPLAY_STALE`, so does a
+`no-entry` miss while a [FileStepCache](/api/E2E/FileStepCache/) holds a recording of the same step under another key, and a step the cache
+does not cover (no recording, a `gap` or `truncated` one, an unreadable store, an executor with the cache off) fails with `REPLAY_MISSING`.
 Retries replay too, and the session never writes or deletes a recording, whatever [CacheMode](#E2E_E2ESessionOptions_CacheMode) says.
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)

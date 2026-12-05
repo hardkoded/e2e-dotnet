@@ -51,6 +51,7 @@ internal static class StepTools
                     name == "type_secret" ? TypeSecret : listed.Definition.Description,
                     listed.Definition.Parameters,
                     readOnly,
+                    true,
                     (arguments, token) => GuardedAsync(slot, name, async active =>
                         {
                             if (!readOnly && active.Context.Step.Kind == ExecutorStepKind.Assert)
@@ -97,6 +98,7 @@ internal static class StepTools
                     offered.Definition.Description,
                     offered.Definition.Parameters,
                     readOnly,
+                    true,
                     (arguments, token) => GuardedAsync(slot, name, async active =>
                         {
                             if (!readOnly && active.Context.Step.Kind == ExecutorStepKind.Assert)
@@ -124,7 +126,7 @@ internal static class StepTools
 
         var verdict = AgentTools.CreateVerdictTool().Tool;
         tools.Add(
-            new ServedTool(verdict.Name, verdict.Description, verdict.Parameters, true, (arguments, token) =>
+            new ServedTool(verdict.Name, verdict.Description, verdict.Parameters, true, false, (arguments, token) =>
                 GuardedAsync(slot, verdict.Name, active =>
                 {
                     var answer = active.Conclusion.Execute(CallOf(verdict.Name, arguments));

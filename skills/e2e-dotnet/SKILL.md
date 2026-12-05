@@ -36,6 +36,7 @@ trip. The installed tool prints the same text with `e2e guide <topic>`
 | Testing an iOS or Android app (`MobileEngine`, the `Device` fixture, hosted devices) | `mobile` | [references/mobile.md](references/mobile.md) |
 | Testing a Windows desktop app (`WinAppEngine`, `WinAppTest`) | `windows` | [references/windows.md](references/windows.md) |
 | Testing a native macOS app (`DesktopEngine`, `DesktopTest`) | `macos` | [references/macos.md](references/macos.md) |
+| Testing an Electron app (`ElectronEngine`, `ElectronTest`, the `Electron` fixture) | `setup` | [references/setup.md](references/setup.md#electron-targets) |
 | Asked to bug bash or hunt for bugs | `bug-bash` | [references/bug-bash.md](references/bug-bash.md) |
 
 References keep the rules and point to the docs for full API tables. A

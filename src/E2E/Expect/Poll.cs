@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using System.Text.RegularExpressions;
 using E2E.Internal;
 
 namespace E2E;
@@ -89,10 +90,102 @@ public sealed class PollExpectation<T>
         );
     }
 
-    private async Task PollAsync(
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toStrictEqual</c>.</summary>
+    public Task ToStrictEqualAsync(object? expected, CancellationToken cancellationToken = default) =>
+        PollValueAsync("toStrictEqual", value => value.ToStrictEqual(expected), cancellationToken);
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toContainEqual</c>.</summary>
+    public Task ToContainEqualAsync(object? expected, CancellationToken cancellationToken = default) =>
+        PollValueAsync("toContainEqual", value => value.ToContainEqual(expected), cancellationToken);
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toBeInstanceOf</c>.</summary>
+    public Task ToBeInstanceOfAsync(Type expected, CancellationToken cancellationToken = default) =>
+        PollValueAsync("toBeInstanceOf", value => value.ToBeInstanceOf(expected), cancellationToken);
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toBeInstanceOf</c>.</summary>
+    public Task ToBeInstanceOfAsync<TClass>(CancellationToken cancellationToken = default) =>
+        ToBeInstanceOfAsync(typeof(TClass), cancellationToken);
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toThrow</c>, on a read that returns a delegate.</summary>
+    public Task ToThrowAsync(CancellationToken cancellationToken = default) =>
+        PollValueAsync("toThrow", value => value.ToThrow(), cancellationToken);
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toThrow</c> with a message.</summary>
+    public Task ToThrowAsync(string expected, CancellationToken cancellationToken = default) =>
+        PollValueAsync("toThrow", value => value.ToThrow(expected), cancellationToken);
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toThrow</c> with a pattern.</summary>
+    public Task ToThrowAsync(Regex expected, CancellationToken cancellationToken = default) =>
+        PollValueAsync("toThrow", value => value.ToThrow(expected), cancellationToken);
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toThrow</c> with an exception type.</summary>
+    public Task ToThrowAsync(Type expected, CancellationToken cancellationToken = default) =>
+        PollValueAsync("toThrow", value => value.ToThrow(expected), cancellationToken);
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toThrow</c> with an exception type.</summary>
+    public Task ToThrowAsync<TException>(CancellationToken cancellationToken = default)
+        where TException : Exception => ToThrowAsync(typeof(TException), cancellationToken);
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toThrow</c> with an exception.</summary>
+    public Task ToThrowAsync(Exception expected, CancellationToken cancellationToken = default) =>
+        PollValueAsync("toThrow", value => value.ToThrow(expected), cancellationToken);
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toThrow</c> with an asymmetric matcher.</summary>
+    public Task ToThrowAsync(AsymmetricMatcher expected, CancellationToken cancellationToken = default) =>
+        PollValueAsync("toThrow", value => value.ToThrow(expected), cancellationToken);
+
+    /// <summary>Runs the value matcher on each completed read; a failed assertion is a sample that does not hold yet (upstream's <c>pollMatcher</c>).</summary>
+    private Task PollValueAsync(
+        string matcher,
+        Action<ValueExpectation<object?>> run,
+        CancellationToken cancellationToken
+    ) =>
+        PollAsync(
+            matcher,
+            sample =>
+            {
+                try
+                {
+                    run(new ValueExpectation<object?>(sample, _negated, null));
+                    return ExpectRetry.Outcome.Pass();
+                }
+                catch (TestException ex) when (ex.Code == "ASSERTION_FAILED")
+                {
+                    return ExpectRetry.Outcome.Fail(ex.Message);
+                }
+            },
+            cancellationToken
+        );
+
+    private Task PollAsync(
         string matcher,
         Func<T, bool> check,
         Func<T, string> describe,
+        CancellationToken cancellationToken
+    ) =>
+        PollAsync(
+            matcher,
+            value =>
+            {
+                bool holds;
+                try
+                {
+                    holds = check(value);
+                }
+                catch (ArgumentException ex)
+                {
+                    // The matcher refused this value's type, as a sample that does not hold yet.
+                    return ExpectRetry.Outcome.Fail(ex.Message);
+                }
+
+                return holds != _negated ? ExpectRetry.Outcome.Pass() : ExpectRetry.Outcome.Fail(describe(value));
+            },
+            cancellationToken
+        );
+
+    private async Task PollAsync(
+        string matcher,
+        Func<T, ExpectRetry.Outcome> evaluate,
         CancellationToken cancellationToken
     )
     {
@@ -100,26 +193,7 @@ public sealed class PollExpectation<T>
             .RetryAsync(
                 async token => await _read(token).ConfigureAwait(false),
                 sample =>
-                {
-                    if (sample.Error is { } error)
-                    {
-                        return ExpectRetry.Outcome.Fail(error.Message);
-                    }
-
-                    var value = (T)sample.Value!;
-                    bool holds;
-                    try
-                    {
-                        holds = check(value);
-                    }
-                    catch (ArgumentException ex)
-                    {
-                        // The matcher refused this value's type, as a sample that does not hold yet.
-                        return ExpectRetry.Outcome.Fail(ex.Message);
-                    }
-
-                    return holds != _negated ? ExpectRetry.Outcome.Pass() : ExpectRetry.Outcome.Fail(describe(value));
-                },
+                    sample.Error is { } error ? ExpectRetry.Outcome.Fail(error.Message) : evaluate((T)sample.Value!),
                 new RetryOptions
                 {
                     Api = "expect.poll",

@@ -25,7 +25,7 @@ public sealed class OperationsOnAHungPageTests
         await using var session = await StartAsync();
         await FreezeAsync(session, site);
         var browser = new Browser(
-            session,
+            E2E.Engine.EngineSession.Unwrap(session) as IBrowserSession,
             "web",
             site.Url,
             Directory.GetCurrentDirectory(),

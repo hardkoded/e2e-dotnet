@@ -7,11 +7,12 @@ using E2E.Internal;
 namespace E2E;
 
 /// <summary>
-/// Upstream's <c>strict</c> object of <c>AgentCacheContext</c> (<c>cache/context.ts</c>): a recording that no longer replays fails its step
-/// (<c>REPLAY_STALE</c>) with <see cref="Advice"/> on how to re-record it. Upstream's <c>recordings</c> (the listing that finds a rekeyed
+/// Upstream's <c>strict</c> object of <c>AgentCacheContext</c> (<c>cache/context.ts</c>): a step the cache does not replay whole fails instead
+/// of reaching the executor. <c>REPLAY_STALE</c> carries <see cref="Advice"/> on how to re-record a recording that no longer replays;
+/// <c>REPLAY_MISSING</c> carries <see cref="RecordAdvice"/> on how to record a step that has none. Upstream's <c>recordings</c> (the listing that finds a rekeyed
 /// recording) has no counterpart: the step session lists the cache directory itself.
 /// </summary>
-internal sealed record AgentCacheStrict(string Advice);
+internal sealed record AgentCacheStrict(string Advice, string RecordAdvice);
 
 /// <summary>
 /// Upstream's <c>AgentCacheContext</c> (<c>cache/context.ts</c>), as far as the port has it: the resolved store, whether the attempt
@@ -99,7 +100,18 @@ internal static class CacheContexts
             strict || attemptIndex == 0,
             strict
                 ? new AgentCacheStrict(
-                    StaleAdvice(cache, cache.StrictSource ?? new CacheStrictSource(true, false), projectRoot)
+                    RecordingAdvice(
+                        cache,
+                        cache.StrictSource ?? new CacheStrictSource(true, false),
+                        projectRoot,
+                        stale: true
+                    ),
+                    RecordingAdvice(
+                        cache,
+                        cache.StrictSource ?? new CacheStrictSource(true, false),
+                        projectRoot,
+                        stale: false
+                    )
                 )
                 : null
         )
@@ -194,10 +206,10 @@ internal static class CacheContexts
     }
 
     /// <summary>
-    /// Upstream's <c>staleAdvice</c>: how to re-record a recording <c>cache.strict</c> failed on, a read-write run with every knob that
-    /// turned strict on turned off, and where the new entry lands, as the project names it.
+    /// Upstream's <c>recordingAdvice</c>: how to record the step <c>cache.strict</c> failed on, whose recording went stale or is missing: a
+    /// read-write run with every knob that turned strict on turned off, and where the entry lands, as the project names it.
     /// </summary>
-    private static string StaleAdvice(CacheConfig cache, CacheStrictSource source, string projectRoot)
+    private static string RecordingAdvice(CacheConfig cache, CacheStrictSource source, string projectRoot, bool stale)
     {
         var off = string.Join(
             " and ",
@@ -207,7 +219,7 @@ internal static class CacheContexts
                 source.Config ? "with cache.strict set to false" : null,
             }.OfType<string>()
         );
-        var run = "re-record it with a read-write run " + off;
+        var run = (stale ? "re-record" : "record") + " it with a read-write run " + off;
         if (cache.Store is not null)
         {
             return run + "; the run writes the new entry to the configured cache.store";
@@ -215,7 +227,7 @@ internal static class CacheContexts
 
         var where = Paths.DisplayPath(projectRoot, cache.Directory);
         return Paths.InsideProjectRoot(projectRoot, cache.Directory)
-            ? run + " and commit the changed entry under " + where
+            ? run + " and commit the " + (stale ? "changed" : "new") + " entry under " + where
             : run + "; the run writes the new entry under " + where;
     }
 }

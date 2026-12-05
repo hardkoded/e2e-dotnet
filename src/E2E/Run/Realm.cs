@@ -6,6 +6,11 @@ using E2E.Internal;
 
 namespace E2E;
 
+/// <summary>A test file as the realm names it (upstream's <c>FileRef</c>, <c>run/realm.ts</c>).</summary>
+/// <param name="File">The project-relative path.</param>
+/// <param name="AbsolutePath">The absolute path.</param>
+internal sealed record FileRef(string File, string AbsolutePath);
+
 /// <summary>One test module's registration and the scopes entered in it (upstream's <c>Realm</c>, <c>run/realm.ts</c>).</summary>
 internal sealed class Realm(
     string file,
@@ -51,7 +56,8 @@ internal sealed class RealmManager(
     Func<string, string>? redact = null,
     List<ReportError>? runErrors = null,
     TimeSpan? assertionTimeout = null,
-    PassOptions? toPass = null
+    PassOptions? toPass = null,
+    Func<FileRef, Task<ModuleRegistration>>? load = null
 )
 {
     private readonly SuiteAttemptContext _suiteAttempts = new(
@@ -66,6 +72,21 @@ internal sealed class RealmManager(
 
     /// <summary>The suite hook failures of the run, which no test result carries (upstream's <c>runErrors</c>).</summary>
     public List<ReportError> RunErrors { get; } = runErrors ?? [];
+
+    /// <summary>
+    /// Loads a test file and adopts what it registered (upstream's <c>create</c>). A .NET assembly has no module to import, so <c>load</c>
+    /// (.NET-only) is what the host hands the manager to read a file's registration; a manager made without one refuses.
+    /// </summary>
+    public async Task<Realm> CreateAsync(FileRef file)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        if (load is null)
+        {
+            throw new InvalidOperationException("this realm manager has no module loader");
+        }
+
+        return Adopt(await load(file).ConfigureAwait(false), file.File);
+    }
 
     /// <summary>
     /// Wraps a registration no realm holds as a realm (upstream's <c>adopt</c>). A test is found by its title path, so two tests of one file must not share one
@@ -106,14 +127,15 @@ internal sealed class RealmManager(
         return ordered;
     }
 
-    /// <summary>Enters, outermost first, each of the scopes <paramref name="test"/> sits in that the realm has not entered yet and runs its <c>beforeAll</c> hooks (upstream's <c>enterScopes</c>). Returns the failure of the first hook that failed, or null.</summary>
+    /// <summary>Enters, outermost first, each of the scopes <paramref name="test"/> sits in that the realm has not entered yet and runs its <c>beforeAll</c> hooks (upstream's <c>enterScopes</c>). Returns the failure of the first hook that failed, or null. <paramref name="shared"/> is the attempt already open on the engine (a serial group's), which the hooks run on (upstream's <c>shared</c>, a <c>TargetSession</c>).</summary>
     public async Task<Exception?> EnterScopesAsync(
         Realm realm,
         RegisteredTest test,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        ISuiteAttemptSession? shared = null
     )
     {
-        var hooks = new SuiteAttempt(_suiteAttempts);
+        var hooks = new SuiteAttempt(_suiteAttempts, shared);
         try
         {
             foreach (var scope in Registry.ScopeChain(test))
@@ -160,19 +182,28 @@ internal sealed class RealmManager(
     /// reverse declaration order (upstream's <c>leaveFinished</c>), so a scope's <c>afterAll</c> runs when its last runnable member leaves it, not when the file ends. Returns the first
     /// <c>afterAll</c> failure. Every failure is a run error, and the remaining hooks and scopes still run.
     /// </summary>
-    public Task<Exception?> LeaveFinishedAsync(Realm realm, IEnumerable<IReadOnlyList<string>> remaining) =>
+    public Task<Exception?> LeaveFinishedAsync(
+        Realm realm,
+        IEnumerable<IReadOnlyList<string>> remaining,
+        ISuiteAttemptSession? shared = null
+    ) =>
         // A test the realm cannot find never runs here, so it holds nothing open.
         LeaveFinishedAsync(
             realm,
-            remaining.Select(titlePath => FindRegistered(realm, titlePath)).OfType<RegisteredTest>()
+            remaining.Select(titlePath => FindRegistered(realm, titlePath)).OfType<RegisteredTest>(),
+            shared
         );
 
-    /// <summary><see cref="LeaveFinishedAsync(Realm, IEnumerable{IReadOnlyList{string}})"/> for the tests themselves (.NET-only: an in-memory run keeps the tests it registered, whose titles need not be unique).</summary>
-    public async Task<Exception?> LeaveFinishedAsync(Realm realm, IEnumerable<RegisteredTest> remaining)
+    /// <summary><see cref="LeaveFinishedAsync(Realm, IEnumerable{IReadOnlyList{string}}, ISuiteAttemptSession)"/> for the tests themselves (.NET-only: an in-memory run keeps the tests it registered, whose titles need not be unique).</summary>
+    public async Task<Exception?> LeaveFinishedAsync(
+        Realm realm,
+        IEnumerable<RegisteredTest> remaining,
+        ISuiteAttemptSession? shared = null
+    )
     {
         var needed = remaining.SelectMany(Registry.ScopeChain).ToHashSet();
         var failure = default(Exception);
-        var hooks = new SuiteAttempt(_suiteAttempts);
+        var hooks = new SuiteAttempt(_suiteAttempts, shared);
         try
         {
             foreach (var entered in Enumerable.Reverse(realm.Entered.ToList()))
@@ -206,8 +237,8 @@ internal sealed class RealmManager(
     }
 
     /// <summary>Closes every entered scope: the realm ends here (upstream's <c>leave</c>).</summary>
-    public async Task<Exception?> LeaveAsync(Realm realm) =>
-        await LeaveFinishedAsync(realm, Array.Empty<RegisteredTest>()).ConfigureAwait(false);
+    public async Task<Exception?> LeaveAsync(Realm realm, ISuiteAttemptSession? shared = null) =>
+        await LeaveFinishedAsync(realm, Array.Empty<RegisteredTest>(), shared).ConfigureAwait(false);
 
     /// <summary>One scope's hooks of one kind, in declaration order (upstream's <c>scopeHooks</c>).</summary>
     private static List<SuiteHook> ScopeHooks(Realm realm, GroupNode? scope, string kind) =>

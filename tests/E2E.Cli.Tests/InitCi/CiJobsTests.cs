@@ -48,14 +48,23 @@ public sealed class CiJobsTests
     }
 
     [Fact]
-    // Partial: the port has no Electron engine, so its half of upstream's it is not checked.
-    public void Partial_Leaves_a_macOS_target_out_of_every_job_and_names_the_web_jobs_targets_once_it_does()
+    public void Leaves_an_Electron_and_a_macOS_target_out_of_every_job_and_names_the_web_jobs_targets_once_it_does()
     {
-        List<CiTarget> targets = [new("web", "web"), new("macos", "macos"), new("mac-beta", "macos")];
+        List<CiTarget> targets =
+        [
+            new("web", "web"),
+            new("electron", "electron"),
+            new("macos", "macos"),
+            new("mac-beta", "macos"),
+        ];
         Assert.Equal("web=web", Shape(Ci.GetCiJobs(targets, Ios, Android)));
+        Assert.False(Ci.GetCiJobs([new("electron", "electron")], Ios, Android).Any);
         Assert.False(Ci.GetCiJobs([new("macos", "macos")], Ios, Android).Any);
         Assert.Equal(
             [
+                "No CI job runs electron: an Electron app needs a display, so run it under xvfb-run on Linux; see "
+                    + DocsUrl.Root
+                    + "/get-started/electron#run-in-ci-on-linux",
                 "No CI job runs macos, mac-beta: a macOS app needs a Mac runner whose CI agent has the Accessibility permission; see "
                     + DocsUrl.Root
                     + "/get-started/macos#prerequisites",

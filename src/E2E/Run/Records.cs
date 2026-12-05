@@ -25,11 +25,23 @@ internal sealed record SessionVideoFile(string Path, DateTimeOffset? StartedAt =
 /// <param name="StartedAt">When the recording began.</param>
 internal sealed record SessionVideoLink(string Url, string MediaType, DateTimeOffset StartedAt) : SessionVideo;
 
+/// <summary>A screenshot a session captured, as its owner hands it on: the file on disk, its relative path, and the step that produced it. Upstream's <c>SessionScreenshot</c> (<c>run/records.ts</c>).</summary>
+/// <param name="Path">The absolute path of the file.</param>
+/// <param name="RelativePath">Its path relative to the session's artifact directory.</param>
+/// <param name="StepId">The session's own id of the step that produced it, when one did.</param>
+internal sealed record SessionScreenshot(string Path, string RelativePath, string? StepId = null);
+
 /// <summary>Reads over a result's records (upstream's <c>run/records.ts</c>).</summary>
 internal static class Records
 {
     /// <summary>The skip causes a test gives itself: <c>explicit</c> from a skip, <c>fixme</c> from <c>test.fixme</c>. Every other cause is the runner's (upstream's <c>SELF_SKIP_CAUSES</c>).</summary>
     private static readonly string[] SelfSkipCauses = ["explicit", "fixme"];
+
+    /// <summary>
+    /// Whether a skip cause is the test's own <c>platforms</c> or <c>targets</c> list keeping it off the target: no run of that target would ever
+    /// carry the test out (upstream's <c>isOffTarget</c>).
+    /// </summary>
+    public static bool IsOffTarget(string? cause) => cause is "platform-unavailable" or "target-unavailable";
 
     /// <summary>Whether a skip cause is one a test gives itself rather than one the runner gives it (upstream's <c>skippedItself</c>).</summary>
     private static bool SkippedItself(string? cause) => cause is not null && SelfSkipCauses.Contains(cause);

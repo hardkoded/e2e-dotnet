@@ -126,7 +126,7 @@ public static class Transports
             catch (Exception error) when (error is IOException or ObjectDisposedException)
             {
                 // Either half failing ends the connection: a command the browser can no longer read has no answer coming.
-                Trace.TraceWarning($"pipe write failed: {error.Message}");
+                System.Diagnostics.Trace.TraceWarning($"pipe write failed: {error.Message}");
                 Close();
             }
         }
@@ -181,7 +181,7 @@ public static class Transports
             }
             catch (Exception error) when (error is IOException or ObjectDisposedException)
             {
-                Trace.TraceInformation($"pipe already gone: {error.Message}");
+                System.Diagnostics.Trace.TraceInformation($"pipe already gone: {error.Message}");
             }
         }
 
@@ -229,7 +229,7 @@ public static class Transports
             }
             catch (Exception error) when (error is IOException or ObjectDisposedException)
             {
-                Trace.TraceInformation($"pipe read ended: {error.Message}");
+                System.Diagnostics.Trace.TraceInformation($"pipe read ended: {error.Message}");
             }
             finally
             {
@@ -347,7 +347,7 @@ public static class Transports
                 when (error is WebSocketException or OperationCanceledException or ObjectDisposedException)
             {
                 // A command that cannot be written has no answer coming: the connection ends.
-                Trace.TraceWarning($"websocket send failed: {error.Message}");
+                System.Diagnostics.Trace.TraceWarning($"websocket send failed: {error.Message}");
                 Close();
             }
         }
@@ -374,7 +374,7 @@ public static class Transports
                         catch (Exception error)
                             when (error is WebSocketException or OperationCanceledException or ObjectDisposedException)
                         {
-                            Trace.TraceInformation($"websocket close reply failed: {error.Message}");
+                            System.Diagnostics.Trace.TraceInformation($"websocket close reply failed: {error.Message}");
                         }
 
                         break;
@@ -403,7 +403,7 @@ public static class Transports
             catch (Exception error)
                 when (error is WebSocketException or OperationCanceledException or ObjectDisposedException)
             {
-                Trace.TraceInformation($"websocket receive ended: {error.Message}");
+                System.Diagnostics.Trace.TraceInformation($"websocket receive ended: {error.Message}");
             }
             finally
             {
@@ -749,6 +749,18 @@ public sealed class Session
 
     internal bool IsDetached => _detached;
 
+    /// <summary>
+    /// How many listeners are subscribed to <paramref name="eventName"/>. .NET-only: lets a test assert that a listener was removed, where
+    /// upstream's test double counts its own <c>on</c> calls.
+    /// </summary>
+    internal int ListenerCount(string eventName)
+    {
+        lock (_gate)
+        {
+            return _listeners.TryGetValue(eventName, out var handlers) ? handlers.Count : 0;
+        }
+    }
+
     /// <summary>The session id (empty for the endpoint itself).</summary>
     public string Id { get; }
 
@@ -808,7 +820,7 @@ public sealed class Session
             catch (Exception error)
             {
                 // One listener's failure must not stop the shared reader and fail every other command.
-                Trace.TraceError($"a listener of {eventName} threw: {error}");
+                System.Diagnostics.Trace.TraceError($"a listener of {eventName} threw: {error}");
             }
         }
     }

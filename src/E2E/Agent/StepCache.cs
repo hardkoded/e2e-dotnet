@@ -55,6 +55,9 @@ internal sealed class StepCacheOptions
     /// <summary>Upstream's <c>strict.advice</c>: how to re-record a recording strict mode failed on. Empty when <see cref="Strict"/> is off.</summary>
     public string StrictAdvice { get; init; } = "";
 
+    /// <summary>Upstream's <c>strict.recordAdvice</c>: how to record a step strict mode failed on because it has no recording. Empty when <see cref="Strict"/> is off.</summary>
+    public string RecordAdvice { get; init; } = "";
+
     /// <summary>Whether this attempt may replay: a first attempt, or any attempt under strict mode.</summary>
     public bool ReplayEligible { get; init; }
 
@@ -93,6 +96,9 @@ internal sealed class StepTraceSession
     private readonly StepCacheOptions _options;
     private readonly TraceRecorder _recorder;
     private CacheInfo? _info;
+
+    // The start screen gave no tree to replay against: the miss reads truncated, but the recording is whole.
+    private bool _unreadableScreen;
     private string? _recordedBy;
     private bool _changedNothing;
     private ReplayedPrefix? _prefix;
@@ -142,6 +148,26 @@ internal sealed class StepTraceSession
                 or AgentException { FromActionHook: true }
             ? StepOutcome.NoVerdict
             : StepOutcome.Failed;
+
+    private const string StrictHandsOffNothing = "cache.strict hands no step to the agent";
+
+    /// <summary>
+    /// Upstream's <c>UNCOVERED</c>: why <c>cache.strict</c> ends a step with <c>REPLAY_MISSING</c> rather than <c>REPLAY_STALE</c>, and what to do
+    /// about it: nothing changed under these recordings, the cache never covered the step. A <c>gap</c> or <c>truncated</c> recording is as
+    /// the step made it, so recording it again changes nothing.
+    /// </summary>
+    private static readonly Dictionary<string, (string What, string? Fix)> Uncovered = new(StringComparer.Ordinal)
+    {
+        ["no-entry"] = ("this step has no recording", null),
+        ["gap"] = (
+            "the recording of this step reaches an action that never replays (gap)",
+            "pass the value it types in the instruction or params, or drive that part with screen calls"
+        ),
+        ["truncated"] = (
+            "the recording of this step is incomplete and never replays (truncated)",
+            "split the step into smaller goals, or pass secrets as Secret handles"
+        ),
+    };
 
     private const string ReplayNoticeStart = "replayed ";
     private const string StepPassedSummary = "step passed";
@@ -196,23 +222,15 @@ internal sealed class StepTraceSession
             }
 
             _info = Missed(read.Reason!, 0);
-            if (!Pending.ReadFailed)
-            {
-                FailIfStale();
-            }
-
-            if (string.Equals(read.Reason, "no-entry", StringComparison.Ordinal))
-            {
-                FailIfRekeyed();
-            }
-
+            var unlisted = string.Equals(read.Reason, "no-entry", StringComparison.Ordinal) && FailIfRekeyed();
+            FailIfStrict(Pending.ReadFailed || unlisted);
             return null;
         }
 
         var verdict = await ReplayEntryAsync(read.Entry).ConfigureAwait(false);
         if (verdict is null)
         {
-            FailIfStale();
+            FailIfStrict();
         }
 
         return verdict;
@@ -338,15 +356,55 @@ internal sealed class StepTraceSession
         return new EntryRead(expanded, null);
     }
 
-    // Under strict mode, ends a step whose recording exists but no longer replays, rather than handing it to the executor: a
-    // committed recording that went stale is a change to re-record in review, not a model call to absorb on every run.
-    // A recording that is absent, that stops at a project tool, or that was withheld as truncated is no stale recording.
-    private void FailIfStale()
+    // Under strict mode, ends every step the cache did not finish on its own, rather than handing it to the executor: a strict run
+    // spends no model call on an act. A recording that went stale is a change to re-record in review (REPLAY_STALE); a step the cache
+    // never covered is one to record or rewrite (REPLAY_MISSING). A store that could not be read says so: the recording may be
+    // intact, and access is what to restore. The report keeps the cache detail. Upstream's failIfStrict.
+    private void FailIfStrict(bool unavailable = false)
     {
-        var reason = _info?.Reason;
-        if (!_options.Strict || reason is null or "no-entry" or "gap" or "truncated")
+        if (!_options.Strict)
         {
             return;
+        }
+
+        // The hand-off a partial replay decided never happens: the executor does not run the step.
+        if (_info is { Mode: "agent-concluded" })
+        {
+            _info = _info.WithMode("missed");
+        }
+
+        if (unavailable)
+        {
+            throw new AgentException(
+                "REPLAY_MISSING",
+                _host.Redact.Redact(
+                    "the cache store could not be read, and "
+                        + StrictHandsOffNothing
+                        + "; restore access to the store, then rerun"
+                )
+            );
+        }
+
+        if (_unreadableScreen)
+        {
+            throw new AgentException(
+                "REPLAY_MISSING",
+                _host.Redact.Redact(
+                    "the screen gave no accessibility tree to replay the recording of this step against, and "
+                        + StrictHandsOffNothing
+                )
+            );
+        }
+
+        var reason = _info?.Reason ?? "no-entry";
+        if (Uncovered.TryGetValue(reason, out var uncovered))
+        {
+            throw new AgentException(
+                "REPLAY_MISSING",
+                _host.Redact.Redact(
+                    uncovered.What + ", and " + StrictHandsOffNothing + "; " + (uncovered.Fix ?? _options.RecordAdvice)
+                )
+            );
         }
 
         throw new AgentException(
@@ -354,7 +412,9 @@ internal sealed class StepTraceSession
             _host.Redact.Redact(
                 "the recording of this step no longer replays ("
                     + reason
-                    + "), and cache.strict hands no step to the agent; "
+                    + "), and "
+                    + StrictHandsOffNothing
+                    + "; "
                     + _options.StrictAdvice
             )
         );
@@ -362,16 +422,18 @@ internal sealed class StepTraceSession
 
     // Under strict mode, ends a step whose key found no entry while the cache directory holds a recording made for the same
     // step under another key: the runner, the engine, the app, or the agent's context changed since, and the recording no longer replays. A step
-    // whose instruction or params changed is a new step and still runs live. A custom IStepCache is not checked.
-    private void FailIfRekeyed()
+    // whose instruction or params changed is a new step, which has no recording (FailIfStrict). A custom IStepCache is not checked.
+    // True when the store could not be listed, so nothing says whether the step was ever recorded.
+    private bool FailIfRekeyed()
     {
-        if (
-            !_options.Strict
-            || _options.Cache is not FileStepCache files
-            || files.UnderAnotherKey(Pending.Key, Pending.Step!) is not { } previous
-        )
+        if (!_options.Strict || _options.Cache is not FileStepCache files)
         {
-            return;
+            return false;
+        }
+
+        if (files.UnderAnotherKey(Pending.Key, Pending.Step!, out var unlisted) is not { } previous)
+        {
+            return unlisted;
         }
 
         var changes = Pending.Step!.KeyedBy is { } now ? Identity.KeyContextChanges(previous.KeyedBy, now) : [];
@@ -387,7 +449,9 @@ internal sealed class StepTraceSession
                     + previous.Key
                     + ".json), since "
                     + why
-                    + " after it was recorded, and cache.strict hands no step to the agent; "
+                    + " after it was recorded, and "
+                    + StrictHandsOffNothing
+                    + "; "
                     + _options.StrictAdvice
             )
         );
@@ -414,6 +478,7 @@ internal sealed class StepTraceSession
         if (!_host.TraceEligible)
         {
             _info = Missed("truncated", entry.Actions.Count);
+            _unreadableScreen = true;
             return null;
         }
 

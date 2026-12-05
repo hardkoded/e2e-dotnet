@@ -28,6 +28,18 @@
     "slug": "api/E2E.Desktop"
   },
   {
+    "label": "E2E.Electron",
+    "slug": "api/E2E.Electron"
+  },
+  {
+    "label": "E2E.Electron.Cdp",
+    "slug": "api/E2E.Electron.Cdp"
+  },
+  {
+    "label": "E2E.Electron.InPage",
+    "slug": "api/E2E.Electron.InPage"
+  },
+  {
     "label": "E2E.Engine",
     "slug": "api/E2E.Engine"
   },

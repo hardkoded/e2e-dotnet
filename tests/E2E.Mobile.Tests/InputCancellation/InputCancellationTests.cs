@@ -72,6 +72,9 @@ public sealed class InputCancellationTests
         try
         {
             var about = reason == "device fixture abort" ? null : await Observed(session, "About");
+
+            // Upstream's 100 ms budget runs on vitest's fake timers; here the budget expires only when the test spends it, so a slow runner cannot cut the press off before it is sent.
+            h.Clock.ManualTimers = reason == "input deadline";
             h.Fake.RespondAsync(DeviceMethods.InteractionsPress, async (_, token) =>
             {
                 started.TrySetResult();
@@ -103,7 +106,12 @@ public sealed class InputCancellationTests
                 started.Task.IsCompleted,
                 $"the press was never sent: {(rejected.IsFaulted ? (pressing.Exception?.GetBaseException().Message ?? "") : "")}"
             );
-            if (reason != "input deadline")
+            if (reason == "input deadline")
+            {
+                using var bound = new CancellationTokenSource(Bound);
+                await h.Clock.SpendUntil(rejected, TimeSpan.FromSeconds(1), bound.Token);
+            }
+            else
             {
                 await controller.CancelAsync();
             }

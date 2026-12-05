@@ -78,6 +78,9 @@ internal sealed class LocatorEngineOptions
     /// </summary>
     public Func<string, bool, CancellationToken, Task>? TypeText { get; init; }
 
+    /// <summary>One engine screenshot of the screen, named by a label, as the path the engine kept it at (upstream's <c>session.artifacts.screenshot</c>); null when the engine keeps no screenshots.</summary>
+    public Func<string?, OperationContext, CancellationToken, Task<string>>? ScreenshotArtifact { get; init; }
+
     /// <summary>The running phase's token (upstream's <c>budget.signal</c>), read per operation.</summary>
     public required Func<CancellationToken> Cancellation { get; init; }
 
@@ -313,6 +316,12 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
         {
             Timeout = Time.Between(deadline.Remaining(Clock.GetUtcNow()), TimeSpan.FromMilliseconds(1), Time.Unbounded),
         };
+
+    /// <summary>One engine screenshot of the screen (upstream's <c>session.artifacts.screenshot</c>); <c>UNSUPPORTED_CAPABILITY</c> when the engine keeps none.</summary>
+    internal Task<string> ScreenshotArtifactAsync(string? label, OperationContext operation, CancellationToken token) =>
+        options.ScreenshotArtifact is { } screenshot
+            ? screenshot(label, operation, token)
+            : throw new EngineException("UNSUPPORTED_CAPABILITY", "screenshots is not supported by this engine.");
 
     /// <summary>Carries out one action on a node within <paramref name="deadline"/> (upstream's <c>session.perform(ref, action, this.operationWithin(deadline))</c>).</summary>
     internal async Task SessionPerformAsync(
