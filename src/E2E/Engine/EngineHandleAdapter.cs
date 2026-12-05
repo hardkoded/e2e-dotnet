@@ -386,23 +386,16 @@ public static class EngineHandleAdapter
                 .ConfigureAwait(false);
 
             var generation = NextGeneration();
-            long before;
+            // One resolution registers and prunes as one step, so an overlapping locate cannot evict its nodes before it returns.
             lock (_locatedOrder)
             {
-                before = _locatedCounter;
+                var before = _locatedCounter;
+                var kept = matches.Select(node => Rekey(node, found => KeepLocated(generation, found))).ToArray();
+
+                // Every node of the resolution stays, children included: a ref the caller holds may name any of them.
+                PruneLocated((int)Math.Min(_locatedCounter - before, int.MaxValue));
+                return kept;
             }
-
-            var kept = matches.Select(node => Rekey(node, found => KeepLocated(generation, found))).ToArray();
-
-            // Every node of the resolution stays, children included: a ref the caller holds may name any of them.
-            long returned;
-            lock (_locatedOrder)
-            {
-                returned = _locatedCounter - before;
-            }
-
-            PruneLocated((int)Math.Min(returned, int.MaxValue));
-            return kept;
         }
 
         internal Task PerformAsync(NodeRef reference, LocatorAction action, OperationContext operation)
