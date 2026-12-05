@@ -1,6 +1,6 @@
 ---
 title: "SerialAttribute"
-description: "Makes the tests of an E2ETest class a serial group, as upstream's test.describe(..., { serial: true }): the members share one session, so the page state of one..."
+description: "Makes the tests of an E2ETest class a serial group, as upstream's test.describe(..., { serial: true }): the members share one session, so the page state of o..."
 editUrl: false
 prev: false
 next: false
@@ -28,3 +28,5 @@ commits the replay cache at the end of the group (TUnit's `[After(Class)]` hook)
 A member with data rows, a `[Retry]` member, and a `[Fixme]` member are refused (`COLLECTION_ERROR`).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [Attribute](https://learn.microsoft.com/dotnet/api/system.attribute)
+
+[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.TUnit/SerialAttribute.cs)

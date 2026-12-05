@@ -48,7 +48,7 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [BuiltInAgentOptions](/api/E2E/BuiltInAgentOptions/) | What the built-in agent is built from: an agents entry's system and its tools (upstream's BuiltInAgentOptions). |
 | [CacheConfig](/api/E2E/CacheConfig/) |  |
 | [CacheEntry](/api/E2E/CacheEntry/) | A recording of one verified act. Its file name is the hash of a trace cache key (TraceCacheKeyHash): the cache schema, the replay policy version, the project, the test, the target, the engine's name and contract version, the app's identity, the instruction's and params' digests, the agent's name, a digest of the agent's redacted context, and which repeat of that same call in the attempt it is. The model id and the engine's package version are not part of the key. |
-| [CacheInfo](/api/E2E/CacheInfo/) |  |
+| [CacheInfo](/api/E2E/CacheInfo/) | How the trace cache participated in one act (upstream's StepCacheInfo). self-finalized: the full trace replayed with zero model calls. agent-concluded: a replayed prefix handed the step to the executor. missed: the executor ran the step from the top, or under cache.strict the step failed without reaching the executor (ReplayedActions says how far a replay got). |
 | [CacheLookup](/api/E2E/CacheLookup/) |  |
 | [CachingActOptions](/api/E2E/CachingActOptions/) | ActOptions for ActAsync: each call names the recording it replays and records, or runs live. Upstream's CachingActOptions (core/agent.ts), which TypeScript types as a union; C# holds both members, and the agent refuses the one that does not fit it at runtime. Agent is INVALID_ARGUMENT: create another agent for another configuration. |
 | [ClickOptions](/api/E2E/ClickOptions/) | Options for TapAsync, DoubleTapAsync, and SecondaryTapAsync. Upstream's ClickOptions. |
@@ -116,6 +116,7 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [Host](/api/E2E/Host/) | One engine instance, initialized: the owner of the sessions opened on it, one at a time. Upstream's Host (core/launch.ts). |
 | [Host&lt;TFixtures&gt;](/api/E2E/Host-1/) | A host on an engine that contributes fixtures: its sessions are Session&lt;T&gt;. Upstream's Host<Fixtures> (core/launch.ts). |
 | [HoverAtActionEvent](/api/E2E/HoverAtActionEvent/) | A hoverAt the step dispatched. Mobile engines have no hoverAt. |
+| [InfrastructureException](/api/E2E/InfrastructureException/) | A failure of the machine or the environment rather than of the test or the engine's contract: a download that failed, an app nothing answers at. Upstream's InfrastructureError. Reported in the infrastructure category. |
 | [Launch](/api/E2E/Launch/) | launch from @e2e-dev/core: drive a browser or a device from plain code, with no test runner, config file, or report. A host is one worker on one engine instance: it prepares the engine, initializes it, and opens sessions on it one at a time. Parallel work is more hosts. Upstream's core/launch.ts. |
 | [LaunchApp](/api/E2E/LaunchApp/) | The app a host drives: what app.open() opens on a browser, or launches on a device. Upstream's LaunchApp (core/launch.ts), a pick of the target's app. |
 | [LaunchOptions](/api/E2E/LaunchOptions/) | What LaunchAsync is given. Upstream's LaunchOptions (core/launch.ts). |
@@ -230,7 +231,7 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [Values](/api/E2E/Values/) | Wraps a fresh value so the replay cache can still match the step. |
 | [VerdictTool](/api/E2E/VerdictTool/) | Upstream's VerdictTool: the conclusion tool, the policy that accepts or refuses the verdict a call carries, and the verdict it collected. Made by CreateVerdictTool; the tool loop adds one to every vocabulary, so an executor of its own that drives a model outside the loop is the only caller of Execute(ModelToolCall). |
 | [WaitForOptions](/api/E2E/WaitForOptions/) | agent.waitFor: a judgment on each screen change, at most once per Interval while it keeps changing, until Timeout. |
-| [WebResponse](/api/E2E/WebResponse/) | A response WaitForResponseAsync matched. |
+| [WebResponse](/api/E2E/WebResponse/) | An HTTP response: what WaitForResponseAsync and a route's FetchAsync return. A body reader fails with ACTION_FAILED if the body cannot be read. WaitForResponseAsync can return before the body finishes, so its readers may wait for it. |
 | [WebRoute](/api/E2E/WebRoute/) | One request a RouteAsync handler intercepted. Take exactly one decision. Each validates its options before it decides, so a rejected option leaves the request undecided, and the request is aborted. |
 
 ## Structs
