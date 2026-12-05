@@ -25,6 +25,12 @@ internal sealed record SessionVideoFile(string Path, DateTimeOffset? StartedAt =
 /// <param name="StartedAt">When the recording began.</param>
 internal sealed record SessionVideoLink(string Url, string MediaType, DateTimeOffset StartedAt) : SessionVideo;
 
+/// <summary>A screenshot a session captured, as its owner hands it on: the file on disk, its relative path, and the step that produced it. Upstream's <c>SessionScreenshot</c> (<c>run/records.ts</c>).</summary>
+/// <param name="Path">The absolute path of the file.</param>
+/// <param name="RelativePath">Its path relative to the session's artifact directory.</param>
+/// <param name="StepId">The session's own id of the step that produced it, when one did.</param>
+internal sealed record SessionScreenshot(string Path, string RelativePath, string? StepId = null);
+
 /// <summary>Reads over a result's records (upstream's <c>run/records.ts</c>).</summary>
 internal static class Records
 {

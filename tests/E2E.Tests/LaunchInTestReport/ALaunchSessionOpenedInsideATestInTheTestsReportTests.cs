@@ -13,7 +13,7 @@ namespace E2E.Tests.LaunchInTestReport;
 /// Upstream: packages/e2e/tests/integration/launch-in-test-report.test.ts, describe('a launch() session opened inside a test, in the test's report'):
 /// a test that opens a second session with <c>Launch.LaunchAsync</c>. The session's steps are in the test's record, each under the session's name and
 /// in the order they began, its video is among the test's artifacts, and the attempt owns its end: a session the test left open, or left a step
-/// running on, is closed with it. The <c>it</c> 'keeps the videos of two serial members' sessions apart' is not here: the port has no serial groups (issue #1989).
+/// running on, is closed with it. The <c>it</c> 'keeps the videos and screenshots of two serial members' sessions apart' is not here: the port has no serial groups (issue #1989).
 /// </summary>
 [Collection(E2E.Tests.SessionSecrecy.SharedSecretsCollection.Name)]
 public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyncLifetime
@@ -119,6 +119,7 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
             {
                 await session.App.OpenAsync();
                 await _visiting!.App.OpenAsync("/visit");
+                await _visiting.App.ScreenshotAsync("visiting");
             }),
             new InMemoryTest("uses that session again", async session =>
             {
@@ -247,6 +248,44 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
                     },
                 ],
             },
+            new InMemoryTest("screenshots from a second session are attached without artifactsDir", async session =>
+            {
+                await session.App.OpenAsync("/");
+                await session.App.ScreenshotAsync("main");
+                var host = await Open();
+                var second = await host.NewSessionAsync();
+                await second.App.OpenAsync("/");
+                await second.App.ScreenshotAsync("second");
+                await second.App.ScreenshotAsync("third");
+                await host.CloseAsync();
+            }) { Video = RecordingMode.Off },
+            new InMemoryTest("screenshots from a second session are attached when artifactsDir is set", async session =>
+            {
+                await session.App.OpenAsync("/");
+                _customArtifactsDir = Directory.CreateTempSubdirectory("e2e-guest-artifacts-").FullName;
+                var host = await Launch.LaunchAsync(
+                    (IEngine)Second(),
+                    new LaunchOptions
+                    {
+                        App = FakeApp,
+                        Timeout = TimeSpan.FromSeconds(5),
+                        Env = new Dictionary<string, string?>(),
+                        ArtifactsDir = _customArtifactsDir,
+                    }
+                );
+                var second = await host.NewSessionAsync();
+                await second.App.OpenAsync("/");
+                _customScreenshot = await second.App.ScreenshotAsync("second");
+                await host.CloseAsync();
+            }),
+            new InMemoryTest("screenshots from an unclosed second session are attached", async session =>
+            {
+                await session.App.OpenAsync("/");
+                var host = await Open();
+                var second = await host.NewSessionAsync();
+                await second.App.OpenAsync("/");
+                await second.App.ScreenshotAsync("left-open-shot");
+            }),
             new InMemoryTest("passes on its retry", async session =>
             {
                 await session.App.OpenAsync();
@@ -280,6 +319,10 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
         };
 
     private Session? _phoneSession;
+
+    private string? _customArtifactsDir;
+
+    private string? _customScreenshot;
 
     private FixtureDefinition? _phone;
 
@@ -321,6 +364,11 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
     {
         _listening?.Dispose();
         _project.Cleanup();
+        if (_customArtifactsDir is not null)
+        {
+            Directory.Delete(_customArtifactsDir, recursive: true);
+        }
+
         return Task.CompletedTask;
     }
 
@@ -441,7 +489,9 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
         var kept = _outcome
             .Report.Run.Results.SelectMany(result => result.Attempts)
             .SelectMany(each => each.Artifacts)
-            .Where(artifact => artifact.Actor is not null && artifact.Path is not null)
+            .Where(artifact =>
+                artifact.Kind == R.ArtifactKind.Video && artifact.Actor is not null && artifact.Path is not null
+            )
             .Select(artifact => artifact.Path!)
             .Order(StringComparer.Ordinal);
         var onDisk = Directory
@@ -469,23 +519,34 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
     public void Records_the_steps_a_session_opened_outside_every_test_runs_in_each_test_that_uses_it_and_leaves_its_end_to_the_file()
     {
         foreach (
-            var (title, label) in new[]
+            var (title, expected) in new[]
             {
-                ("uses the session opened at the top of the file", "/visit"),
-                ("uses that session again", "/visit-again"),
+                (
+                    "uses the session opened at the top of the file",
+                    new (string?, string)[] { (null, "/"), ("launch-1", "/visit"), ("launch-1", "visiting") }
+                ),
+                (
+                    "uses that session again",
+                    new (string?, string)[] { (null, "/"), ("launch-1", "/visit-again") }
+                ),
             }
         )
         {
             var attempt = AttemptOf(title);
 
             Assert.Equal(R.AttemptStatus.Passed, attempt.Status);
-            Assert.Equal(
-                [((string?)null, "/"), ("launch-1", label)],
-                attempt.Steps.Select(step => (step.Actor, step.Label))
-            );
+            Assert.Equal(expected, attempt.Steps.Select(step => (step.Actor, step.Label)));
             // No test opened it, so no test recorded it.
             Assert.Empty(SessionVideos(title));
         }
+
+        var visitingShots = AttemptOf("uses the session opened at the top of the file")
+            .Artifacts.Where(artifact => artifact.Kind == R.ArtifactKind.Screenshot)
+            .ToList();
+        var visiting = Assert.Single(visitingShots);
+        Assert.Equal("launch-1", visiting.Actor);
+        Assert.Equal(R.ArtifactRedaction.Complete, visiting.Redaction);
+        Assert.True(File.Exists(Path.Combine(Results, visiting.Path!)));
     }
 
     [Fact]
@@ -597,6 +658,59 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
         );
         var stats = _fromHook!.Stats();
         Assert.Equal((1, 1), (stats.AttemptsEnded, stats.Disposes));
+    }
+
+    [Fact]
+    public void Attaches_screenshots_taken_on_a_second_session_to_the_test_attempt_and_steps_even_with_video_off()
+    {
+        const string title = "screenshots from a second session are attached without artifactsDir";
+        var attempt = AttemptOf(title);
+
+        Assert.Equal(R.AttemptStatus.Passed, attempt.Status);
+        var shots = attempt.Artifacts.Where(artifact => artifact.Kind == R.ArtifactKind.Screenshot).ToList();
+        Assert.Equal([(string?)null, "launch-1", "launch-1"], shots.Select(shot => shot.Actor));
+        Assert.Equal(3, shots.Select(shot => shot.Path).Distinct().Count());
+        foreach (var shot in shots)
+        {
+            Assert.Equal(R.ArtifactRedaction.Complete, shot.Redaction);
+            Assert.True(shot.Size > 0);
+            Assert.Matches("^[a-f0-9]{64}$", shot.Sha256);
+            Assert.True(File.Exists(Path.Combine(Results, shot.Path!)));
+        }
+
+        var secondSteps = attempt.Steps.Where(step => step.Actor == "launch-1" && step.Api == "app.screenshot").ToList();
+        Assert.Equal(2, secondSteps.Count);
+        Assert.Equal([shots[1].Id], secondSteps[0].Artifacts);
+        Assert.Equal([shots[2].Id], secondSteps[1].Artifacts);
+        Assert.Equal(new R.ArtifactProducer { Kind = R.ArtifactProducerKind.Step, StepId = secondSteps[0].Id }, shots[1].Producer);
+        Assert.Equal(new R.ArtifactProducer { Kind = R.ArtifactProducerKind.Step, StepId = secondSteps[1].Id }, shots[2].Producer);
+    }
+
+    [Fact]
+    public void Attaches_screenshots_from_a_second_session_when_artifactsDir_is_set_leaving_the_original_on_disk()
+    {
+        var attempt = AttemptOf("screenshots from a second session are attached when artifactsDir is set");
+
+        Assert.Equal(R.AttemptStatus.Passed, attempt.Status);
+        var shot = Assert.Single(
+            attempt.Artifacts,
+            artifact => artifact.Kind == R.ArtifactKind.Screenshot && artifact.Actor == "launch-1"
+        );
+        Assert.True(File.Exists(Path.Combine(Results, shot.Path!)));
+        Assert.True(File.Exists(_customScreenshot!));
+    }
+
+    [Fact]
+    public void Attaches_screenshots_from_a_second_session_the_test_never_closed()
+    {
+        var attempt = AttemptOf("screenshots from an unclosed second session are attached");
+
+        Assert.Equal(R.AttemptStatus.Passed, attempt.Status);
+        var shot = Assert.Single(
+            attempt.Artifacts,
+            artifact => artifact.Kind == R.ArtifactKind.Screenshot && artifact.Actor == "launch-1"
+        );
+        Assert.True(File.Exists(Path.Combine(Results, shot.Path!)));
     }
 
     [Fact]

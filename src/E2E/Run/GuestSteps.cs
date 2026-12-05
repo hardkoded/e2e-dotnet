@@ -42,6 +42,12 @@ internal interface IGuestSteps
     /// closes.
     /// </summary>
     Task VideoAsync(SessionVideo recording);
+
+    /// <summary>
+    /// Takes a screenshot the session captured. Completes once the attempt holds its own copy of the file: the session's host removes the original when
+    /// it closes.
+    /// </summary>
+    Task ScreenshotAsync(SessionScreenshot capture);
 }
 
 /// <summary>
@@ -150,24 +156,36 @@ internal sealed class GuestResult(StepStatus status, long durationMs)
 }
 
 /// <summary>A step of the session as the test's recorder lets it be told, once filed there (<see cref="StepRecorder.Guest"/>). Upstream's <c>GuestRecord</c>.</summary>
+/// <param name="Id">The id the test's recorder gave this mirrored step.</param>
+/// <param name="AttachArtifact">Attaches an artifact id from the test's artifact sink to this mirrored step.</param>
 /// <param name="Tell">Tells of the step's progress; an event is kept on the step's record.</param>
 /// <param name="End">Ends the step with how it went.</param>
-internal sealed record GuestRecord(Action<StepProgress> Tell, Action<GuestResult> End);
+internal sealed record GuestRecord(
+    string Id,
+    Action<string> AttachArtifact,
+    Action<StepProgress> Tell,
+    Action<GuestResult> End
+);
 
 /// <summary>The mirror of one session's steps in a test's record. Upstream's <c>GuestMirror</c>.</summary>
 internal sealed class GuestMirror
 {
     private readonly Action<StepProgress, StepRecord> _progress;
+    private readonly Func<string?, GuestRecord?> _step;
     private readonly Action _cut;
 
-    internal GuestMirror(Action<StepProgress, StepRecord> progress, Action cut)
+    internal GuestMirror(Action<StepProgress, StepRecord> progress, Func<string?, GuestRecord?> step, Action cut)
     {
         _progress = progress;
+        _step = step;
         _cut = cut;
     }
 
     /// <summary>Takes one progress notification of the session's own recorder, with its record of the step.</summary>
     public void Progress(StepProgress progress, StepRecord record) => _progress(progress, record);
+
+    /// <summary>The mirrored step currently running for the session's own step id, if any.</summary>
+    public GuestRecord? Step(string? sessionStepId) => _step(sessionStepId);
 
     /// <summary>Ends the mirror: a step still running is told as cancelled, and what the session reports next is dropped.</summary>
     public void Cut() => _cut();
@@ -304,6 +322,18 @@ internal static class GuestSteps
                     default:
                         step.Tell(progress with { Identity = null });
                         break;
+                }
+            },
+            sessionStepId =>
+            {
+                if (sessionStepId is null)
+                {
+                    return null;
+                }
+
+                lock (gate)
+                {
+                    return running.TryGetValue(sessionStepId, out var found) ? found.Filed : null;
                 }
             },
             () =>
