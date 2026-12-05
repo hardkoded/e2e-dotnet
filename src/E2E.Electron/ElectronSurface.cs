@@ -93,6 +93,18 @@ internal sealed partial class ElectronSurface
         set => _attempt = value;
     }
 
+    /// <summary>
+    /// .NET-only: puts the surface mid-attempt, as a test of <c>app.restart()</c> and <c>app.clearState()</c> needs it. Upstream's tests
+    /// <c>Object.assign</c> <c>userDataDir</c>, <c>attempt</c>, <c>executable</c> and <c>recorder</c> over the surface's private fields.
+    /// </summary>
+    internal void MidAttemptForTest(string userDataDir, EngineAttemptContext attempt, string executable)
+    {
+        _userDataDir = userDataDir;
+        _attempt = attempt;
+        _executable = executable;
+        _recorder = null;
+    }
+
     /// <summary>The project root, which a test's relative paths resolve against. Upstream's <c>root</c>.</summary>
     public string Root => _projectRoot;
 
