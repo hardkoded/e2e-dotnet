@@ -342,7 +342,9 @@ public sealed class E2eDoctorTests : IDisposable
         )
         {
             var keyed = await JsonAsync([], env: env);
-            var model = keyed.Checks.Single(check => (string)check["id"]! == "model" && (string)check["agent"]! == "default");
+            var model = keyed.Checks.Single(check =>
+                (string)check["id"]! == "model" && (string)check["agent"]! == "default"
+            );
             Assert.Equal(("unknown", Unchecked), ((string)model["status"]!, (string)model["message"]!));
             Assert.DoesNotMatch("vck_some_key|a\\.linked\\.project", keyed.Report.ToJsonString());
         }

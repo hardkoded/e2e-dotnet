@@ -745,14 +745,18 @@ internal static partial class Doctor
     /// </summary>
     private static string? UnsetGatewayKey(AgentConfig agent, IReadOnlyDictionary<string, string?> env)
     {
-        var gateway = Gateways.All.FirstOrDefault(preset => preset.Keys is not null && preset.Provider == agent.Provider);
+        var gateway = Gateways.All.FirstOrDefault(preset =>
+            preset.Keys is not null && preset.Provider == agent.Provider
+        );
         if (gateway?.Keys is null || agent.ApiKeyEnv is not null)
         {
             return null;
         }
 
         var found = gateway.Keys.Any(name =>
-            gateway.SendsEmptyKey ? env.GetValueOrDefault(name) is not null : !string.IsNullOrEmpty(env.GetValueOrDefault(name))
+            gateway.SendsEmptyKey
+                ? env.GetValueOrDefault(name) is not null
+                : !string.IsNullOrEmpty(env.GetValueOrDefault(name))
         );
         return found ? null : gateway.Keys[0] + " is not set";
     }
