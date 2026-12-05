@@ -60,6 +60,20 @@ In all three, a pass or a skip records the verified steps, a failure evicts the 
 
 e2e-dotnet has no `{ serial: true }` groups, and it does not need them. Your test framework runs each test, so it decides the order. For tests that must run in order or must not overlap, use the framework's own tools: `[Order]` and `[NonParallelizable]` in NUnit, collections in xUnit v3, `[NotInParallel]` and `[DependsOn]` in TUnit. A test that depends on another one's state should open its own session instead.
 
+## Targets and platforms
+
+`[Targets("chromium")]` and `[Platforms("ios")]` are upstream's `targets` and `platforms` test options. They work the same on NUnit, xUnit v3, and TUnit, on a test method or a class. Other targets skip the test with the cause `target-unavailable` (`platform-unavailable` for a platform). The closest attribute wins: the method, then the class, then an enclosing or base class. With both, the test runs on the targets that match both. Use `[Targets]` when platforms cannot tell two targets apart, such as two browsers or two builds of one app.
+
+```csharp
+[Targets("chromium")]
+public async Task TwoUsers() { /* ... */ }
+```
+
+| Throws | When |
+| --- | --- |
+| `COLLECTION_ERROR` | The list is empty, repeats a name, or names a target that the config does not declare. |
+| `COLLECTION_ERROR` | A test or a class inside a `[Serial]` class sets either attribute. Set it on the serial class, or one around it. |
+
 ## JUnit reports
 
 e2e-dotnet has no `junit` reporter, and it does not need one. Your test framework already writes the test results, so use its own logger or report: for example the `junit` logger of the [JunitXml.TestLogger](https://github.com/spekt/junit.testlogger) package with `dotnet test --logger "junit;LogFilePath=.e2e/junit.xml"`.

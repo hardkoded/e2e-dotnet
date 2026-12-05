@@ -413,6 +413,8 @@ params. A setup's run-unique value in a goal's `Params` goes in as
 
 ## The browser fixture details
 
+- **Device targets:** in a suite with device targets, add `[Platforms("web")]` to a test that uses `Browser`, so the runner skips it on devices
+  (see [Targets and platforms](/testing-frameworks/#targets-and-platforms)).
 - **Navigation:** `GotoAsync(url, new GotoOptions { WaitUntil, Timeout })`,
   `ReloadAsync`, `BackAsync`, `ForwardAsync`, `UrlAsync`, `TitleAsync`,
   `WaitForURLAsync`, `SetViewportAsync`. `EvaluateAsync<T>` returns plain JSON

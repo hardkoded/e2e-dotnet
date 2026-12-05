@@ -137,6 +137,94 @@ public sealed class SelectTests
         Assert.Equal(8192, Encoding.UTF8.GetByteCount(reason));
     }
 
+    // The collection is the host's discovery of tests as the adapters find them, so the targets option is a [Targets] attribute (TestTargetOptions.Of, which
+    // every adapter calls) and a describe is a class. The file of the message is the one the host guesses for the class, not upstream's tests/a.e2e.ts.
+    [Fact]
+    public void Rejects_a_targets_option_naming_a_target_the_config_does_not_declare()
+    {
+        var found = Discover(typeof(TypoFixture), nameof(TypoFixture.Typo));
+        var error = Assert.Throws<ConfigurationException>(() => HostTestFilters.Collect([found], [], [], out _, ["web"]));
+        Assert.Equal("COLLECTION_ERROR", error.Code);
+        Assert.Matches(
+            @"^test ""Typo"" in .+ names target ""wbe"", which targets does not define; configured: web; did you mean ""web""\?$",
+            error.Message
+        );
+    }
+
+    // Partial: a targets option that is not a list (targets: 'web') cannot be written: [Targets] takes a string array.
+    [Fact]
+    public void Partial_Rejects_a_targets_option_that_is_not_a_list_of_distinct_names()
+    {
+        static string Refused(Type fixture, string method)
+        {
+            var scope = TestTargetOptions.Of(
+                fixture,
+                fixture.GetMethod(method),
+                type => type.IsDefined(typeof(SerialMarkerAttribute), false)
+            );
+            return scope.Error ?? throw new InvalidOperationException("not refused: " + fixture.Name);
+        }
+
+        Assert.Contains("targets must be a non-empty list of target names", Refused(typeof(EmptyTargets), "X"));
+        Assert.Contains("targets lists each name once", Refused(typeof(RepeatedTargets), "X"));
+        Assert.Contains(
+            "test option \"targets\" cannot be overridden inside a serial group",
+            Refused(typeof(TargetsOnSerialTest), "X")
+        );
+        Assert.Contains(
+            "describe option \"targets\" cannot be set inside a serial group",
+            Refused(typeof(TargetsOnSerialTest.Inner), "X")
+        );
+    }
+
+    private static DiscoveredTest Discover(Type fixture, string method) =>
+        new(
+            fixture.FullName!,
+            "E2E.Tests.Select",
+            fixture.Name,
+            method,
+            [],
+            Scope: TestTargetOptions.Of(
+                fixture,
+                fixture.GetMethod(method),
+                type => type.IsDefined(typeof(SerialMarkerAttribute), false)
+            )
+        );
+
+    [AttributeUsage(AttributeTargets.Class)]
+    private sealed class SerialMarkerAttribute : Attribute;
+
+    private sealed class TypoFixture
+    {
+        [Targets("wbe")]
+        public void Typo() { }
+    }
+
+    private sealed class EmptyTargets
+    {
+        [Targets]
+        public void X() { }
+    }
+
+    private sealed class RepeatedTargets
+    {
+        [Targets("web", "web")]
+        public void X() { }
+    }
+
+    [SerialMarker]
+    private sealed class TargetsOnSerialTest
+    {
+        [Targets("web")]
+        public void X() { }
+
+        [Targets("web")]
+        public sealed class Inner
+        {
+            public void X() { }
+        }
+    }
+
     [Fact]
     public void Fails_when_the_consumed_sessions_producer_is_kept_off_the_target_by_its_targets_list()
     {
