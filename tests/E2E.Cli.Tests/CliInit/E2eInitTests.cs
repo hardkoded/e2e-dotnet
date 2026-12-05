@@ -567,9 +567,17 @@ public sealed partial class E2eInitTests : CliInitTestBase
         var target = Engines.GetEnginePresets(darwin).First(preset => preset.Id == "mobile").Target();
         Assert.Equal(platform, (string?)target["platform"]);
         Assert.Equal(app, (string?)target["app"]!["bundleId"]);
-        Assert.Equal(["web", "mobile", "desktop"], Engines.GetEnginePresets(darwin).Select(preset => preset.Id));
         Assert.Equal(
-            [("Web", "Playwright"), ("Mobile (iOS/Android)", "agent-device"), ("Desktop (macOS)", "native app")],
+            ["web", "mobile", "electron", "desktop"],
+            Engines.GetEnginePresets(darwin).Select(preset => preset.Id)
+        );
+        Assert.Equal(
+            [
+                ("Web", "Playwright"),
+                ("Mobile (iOS/Android)", "agent-device"),
+                ("Electron", "desktop app"),
+                ("Desktop (macOS)", "native app"),
+            ],
             Engines.GetEnginePresets(darwin).Select(preset => (preset.Label, preset.Hint))
         );
     }
@@ -1019,6 +1027,7 @@ public sealed partial class E2eInitTests : CliInitTestBase
     [Theory]
     [InlineData("web", true)]
     [InlineData("mobile", true)]
+    [InlineData("electron", false)]
     [InlineData("desktop", true)]
     // Partial: the packages are PackageReference items and the config is JSON; a request to the app stands for upstream's fetch example.
     public async Task Partial_Matches_imports_and_dependencies_to_engine_ai(string engine, bool ai)
@@ -1029,6 +1038,7 @@ public sealed partial class E2eInitTests : CliInitTestBase
         await RunInitAsync(new InitOptions());
         var device = engine == "mobile";
         var desktop = engine == "desktop";
+        var electron = engine == "electron";
         var range = Versions.DependencyRange(Versions.RunnerVersion);
         Assert.Equal(
             [
@@ -1037,6 +1047,7 @@ public sealed partial class E2eInitTests : CliInitTestBase
                 "NUnit3TestAdapter",
                 .. device ? new[] { "E2E.Mobile.NUnit" }
                 : desktop ? ["E2E.Desktop.NUnit"]
+                : electron ? ["E2E.Electron.NUnit"]
                 : ["E2E", "E2E.NUnit"],
             ],
             XDocument
@@ -1063,6 +1074,8 @@ public sealed partial class E2eInitTests : CliInitTestBase
         Assert.Equal(engine == "web", Read("ExampleTests.cs").Contains("E2ETest", StringComparison.Ordinal));
         Assert.Equal(device, Read("ExampleTests.cs").Contains("MobileAppTest", StringComparison.Ordinal));
         Assert.Equal(desktop, Read("ExampleTests.cs").Contains("DesktopTest", StringComparison.Ordinal));
+        Assert.Equal(electron, Read("ExampleTests.cs").Contains("ElectronTest", StringComparison.Ordinal));
+        Assert.Equal(electron, Json("e2e.config.json")["targets"]?[0]?["app"]?["appPath"]?.GetValue<string>() == ".");
         Assert.Equal(
             desktop,
             Json("e2e.config.json")["targets"]?[0]?["app"]?["bundleId"]?.GetValue<string>() == "com.apple.calculator"
@@ -1087,7 +1100,7 @@ public sealed partial class E2eInitTests : CliInitTestBase
         Assert.Equal(2, outcome.ExitCode);
         Assert.Equal(InitResult.InvalidProject, outcome.Result);
         Assert.Contains(
-            "A new config needs at least one engine: pick one, or pass --engine with web, mobile, desktop",
+            "A new config needs at least one engine: pick one, or pass --engine with web, mobile, electron, desktop",
             Output,
             StringComparison.Ordinal
         );
@@ -1333,6 +1346,7 @@ public sealed partial class E2eInitTests : CliInitTestBase
     [Theory]
     [InlineData("web", "E2E.TUnit")]
     [InlineData("mobile", "E2E.Mobile.TUnit")]
+    [InlineData("electron", "E2E.Electron.TUnit")]
     [InlineData("desktop", "E2E.Desktop.TUnit")]
     // .NET-only: each engine of the TUnit preset takes the adapter package of its own.
     public async Task Scaffolds_the_adapter_of_the_engine_for_TUnit(string engine, string adapter)

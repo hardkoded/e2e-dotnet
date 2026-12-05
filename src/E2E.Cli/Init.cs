@@ -649,12 +649,13 @@ internal static partial class Init
         }
 
         // A new config's engines are the ones just chosen; an existing config's are the ones its project references. Only engines a
-        // pipeline has a job for: init writes none for a macOS target, which needs a Mac with the Accessibility permission.
+        // pipeline has a job for: init writes none for an Electron target, which needs a display, or a macOS one, which needs a Mac with the Accessibility permission.
         var engineInstalled = existingConfig
             ? declared.Any(name =>
                 name.StartsWith("E2E", StringComparison.OrdinalIgnoreCase)
                 && !name.Equals("E2E.Cli", StringComparison.OrdinalIgnoreCase)
                 && !name.StartsWith("E2E.Desktop", StringComparison.OrdinalIgnoreCase)
+                && !name.StartsWith("E2E.Electron", StringComparison.OrdinalIgnoreCase)
             )
             : engines.Any(id => Ci.HasJob(Engines.GetEnginePreset(id).Platform));
 
@@ -1107,6 +1108,7 @@ internal static partial class Init
             && !declared.Any(name =>
                 name.StartsWith("E2E.Mobile", StringComparison.OrdinalIgnoreCase)
                 || name.StartsWith("E2E.Desktop", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("E2E.Electron", StringComparison.OrdinalIgnoreCase)
             )
         )
         {
