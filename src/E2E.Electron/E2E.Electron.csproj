@@ -48,6 +48,7 @@
   </Target>
   <Target Name="BuildInstallProcess">
     <MSBuild
+      Condition="'$(NoBuild)' != 'true'"
       Projects="..\E2E.Electron.InstallProcess\E2E.Electron.InstallProcess.csproj"
       Targets="Build"
       Properties="Configuration=$(Configuration)"
