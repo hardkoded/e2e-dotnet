@@ -19,6 +19,24 @@
     <None Include="build\E2E.Electron.targets" Pack="true" PackagePath="build\" />
   </ItemGroup>
   <!-- The package carries the install process's build output (dll, runtimeconfig, deps) in build/install-process, which build/E2E.Electron.targets copies to the consumer's output. -->
+  <!-- A project that references this one (a test project, a sample) gets the install process beside its output, as the package's targets do for a consumer. -->
+  <Target
+    Name="CopyInstallProcess"
+    BeforeTargets="GetCopyToOutputDirectoryItems"
+    DependsOnTargets="BuildInstallProcess"
+  >
+    <ItemGroup>
+      <_InstallProcessCopy
+        Include="..\E2E.Electron.InstallProcess\bin\$(Configuration)\net10.0\E2E.Electron.InstallProcess.*"
+        Exclude="**\*.pdb;**\*.xml"
+      />
+      <AllItemsFullPathWithTargetPath
+        Include="@(_InstallProcessCopy->'%(FullPath)')"
+        TargetPath="%(Filename)%(Extension)"
+        CopyToOutputDirectory="PreserveNewest"
+      />
+    </ItemGroup>
+  </Target>
   <Target Name="PackInstallProcess" BeforeTargets="_GetPackageFiles" DependsOnTargets="BuildInstallProcess">
     <ItemGroup>
       <_InstallProcessFile
