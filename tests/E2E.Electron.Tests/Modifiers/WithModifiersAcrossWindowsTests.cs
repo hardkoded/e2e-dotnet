@@ -71,14 +71,9 @@ public sealed class WithModifiersAcrossWindowsTests
         }
     }
 
-    private static async Task Swallow(Task work)
-    {
-        try
-        {
-            await work;
-        }
-        catch (Exception) { }
-    }
+    /// <summary>Upstream's <c>.catch(() =&gt; undefined)</c>: the gesture's failure is not the test's.</summary>
+    private static Task Swallow(Task work) =>
+        work.ContinueWith(_ => { }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
 
     private static async Task Until(Task done, ControlledPage gated)
     {
