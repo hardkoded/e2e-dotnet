@@ -1644,12 +1644,7 @@ public sealed class Locator
     ) => _screen.RunStepAsync(StepKind.Locator, api, label ?? Query.Describe(), () =>
         {
             check?.Invoke();
-            return _screen.Engine.PerformAsync(
-                Query,
-                build,
-                options?.Timeout,
-                _screen.Token(cancellationToken)
-            );
+            return _screen.Engine.PerformAsync(Query, build, options?.Timeout, _screen.Token(cancellationToken));
         });
 
     /// <summary>
@@ -1826,11 +1821,8 @@ public sealed class Locator
     ) => _screen.Engine.PerformWithinAsync(Query, offset, action, timeout, _screen.Token(cancellationToken));
 
     /// <summary>Performs one action on the one enabled match, waiting for it until <paramref name="deadline"/> (upstream's <c>performUntil</c>, <see cref="LocatorEngine.PerformUntilAsync"/>).</summary>
-    internal Task PerformUntilAsync(
-        LocatorAction action,
-        Deadline deadline,
-        CancellationToken token
-    ) => _screen.Engine.PerformUntilAsync(Query, action, deadline, token);
+    internal Task PerformUntilAsync(LocatorAction action, Deadline deadline, CancellationToken token) =>
+        _screen.Engine.PerformUntilAsync(Query, action, deadline, token);
 
     /// <summary>A secure field's text, value, and attributes are withheld, so reading them is denied rather than read as empty.</summary>
     internal void DenySecureRead(IReadOnlyList<SemanticNode> nodes) =>
