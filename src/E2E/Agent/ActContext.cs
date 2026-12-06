@@ -26,6 +26,9 @@ internal sealed class StepSpec
 
     public int? MaxModelCalls { get; init; }
 
+    /// <summary>Act only: the tools the call passed; the executor must declare <see cref="IStepExecutor.Tools"/> to receive them.</summary>
+    public IReadOnlyDictionary<string, AgentTool>? Tools { get; init; }
+
     /// <summary>Act only: the test's hook for each completed action.</summary>
     public ActionHook? OnAction { get; init; }
 
@@ -98,6 +101,7 @@ internal sealed partial class ActContext : StepExecutorContext
             ),
             Secrets = declared.Select(secret => new ExecutorSecret(secret.Name, secret.Purpose)).ToList(),
             Vision = spec.Vision,
+            Tools = spec.Tools,
         };
         Attempt = scope.ToExecutorAttempt();
         Target = new ExecutorTargetInfo

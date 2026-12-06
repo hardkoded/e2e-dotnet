@@ -146,4 +146,24 @@ public sealed class TheBuiltInAgentOptionsTests
             );
         }
     }
+
+    // Upstream's `agent-config.test.ts` asserts it inside the "tools" `it` that also refuses a raw tool and a list; the port keeps each
+    // check of that `it` in its own method.
+    [Fact]
+    public void Refuses_a_tool_named_proto()
+    {
+        var error = Assert.Throws<ConfigurationException>(() =>
+            ResolvedAgent.From(
+                "ux",
+                new AgentOptions { Tools = new Dictionary<string, AgentTool> { ["__proto__"] = ReadOnlyTool() } }
+            )
+        );
+
+        Assert.Equal("INVALID_CONFIG", error.Code);
+        Assert.Contains(
+            "agents.ux.tools.__proto__: __proto__ cannot name a tool",
+            error.Message,
+            StringComparison.Ordinal
+        );
+    }
 }

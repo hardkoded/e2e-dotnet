@@ -128,6 +128,12 @@ reads `agent.act failed: <summary>` or `agent.act blocked: <summary>` and whose
 - `MaxSteps` and `MaxModelCalls` (default 25 each) may only lower the agent's
   limits, else `INVALID_ARGUMENT`.
 - `Agent`: the named agent that runs the step.
+- `Tools`: project tools (`AgentTool`, by name) offered to this call only,
+  beside the agent's own; one here replaces a configured tool of the same
+  name, and a `null` entry is left out. A custom executor takes them only
+  when it sets `IStepExecutor.Tools` (they arrive as `ExecutorStep.Tools`),
+  else `UNSUPPORTED_CAPABILITY`. A value typed after a tool returned it is not
+  replayed (`Cache.Derived` `tool-output`).
 - `OnAction` and `OnBeforeAction`: observe each action, replayed ones
   included; never drive the app (docs/reference/agent.mdx, "ActAsync hooks").
 - No `Schema` (use `ExtractAsync`) and no `Vision`: the model decides when it
@@ -292,7 +298,8 @@ Full reference: docs/features/caching.md.
    `[AgentContext]`.
 3. **`system`.** How carefully the agent verifies and what it never does.
 4. **Tools.** A test API the agent may call mid-flow (seed a cart, mint a
-   coupon), as a project tool (below).
+   coupon), as a project tool (below), on the agent or for one step:
+   `ActAsync(goal, new ActOptions { Tools = ... })`.
 5. **The model and its options.** `providerOptions` for reasoning effort
    (wire names, such as `reasoning_effort`), or another model for one
    agent.

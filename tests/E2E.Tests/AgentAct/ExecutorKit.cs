@@ -26,6 +26,8 @@ internal sealed class TestExecutor(string name, Func<StepExecutorContext, Cancel
 
     public bool Vision { get; init; }
 
+    public bool Tools { get; init; }
+
     /// <summary>Upstream's <c>answer</c>: answers the judgment questions, when set.</summary>
     public Func<ExecutorQuestion, CancellationToken, Task<ExecutorAnswer>>? Answer { get; init; }
 

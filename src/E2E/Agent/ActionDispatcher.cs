@@ -1099,7 +1099,10 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                 value,
                 _instruction,
                 _params,
-                new StepEvidence(_feed.ShownText(), _feed.PixelsShown, inputPurpose)
+                _feed.Evidence() with
+                {
+                    InputPurpose = inputPurpose,
+                }
             ) is
             { } derived
         )
@@ -1135,7 +1138,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
         for (var start = 0; start < _typedRun.Count - 1; start++)
         {
             var joined = string.Concat(_typedRun.Skip(start).Select(typed => typed.Value));
-            if (Derived.DerivedJoinReason(joined, _instruction, _params, _feed.ShownText()) is not { } reason)
+            if (Derived.DerivedJoinReason(joined, _instruction, _params, _feed.Evidence()) is not { } reason)
             {
                 continue;
             }

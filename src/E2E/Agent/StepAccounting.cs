@@ -321,7 +321,26 @@ internal sealed class StepAccounting(int maxActions, int maxModelCalls, string a
         }
     }
 
+    /// <summary>Where what a tool returned or failed with is kept (upstream's <c>feed.noteToolOutput</c> in the <c>runTool</c> of <c>step-execution.ts</c>).</summary>
+    public Action<string?>? ToolOutputSink { get; set; }
+
     public async Task<T> RunToolAsync<T>(string name, bool mutates, Func<Task<T>> body)
+    {
+        try
+        {
+            var value = await RunToolCoreAsync(name, mutates, body).ConfigureAwait(false);
+            ToolOutputSink?.Invoke(value as string);
+            return value;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The loop hands a failure to the model as text, so a value in it is read like a result.
+            ToolOutputSink?.Invoke(ex.Message);
+            throw;
+        }
+    }
+
+    private async Task<T> RunToolCoreAsync<T>(string name, bool mutates, Func<Task<T>> body)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(body);

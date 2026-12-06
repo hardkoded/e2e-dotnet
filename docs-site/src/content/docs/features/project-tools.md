@@ -41,6 +41,29 @@ public sealed class CheckoutTests : E2ETest
 }
 ```
 
+To offer a tool to a single step, pass it in `ActOptions.Tools` of that
+`ActAsync` call (`IReadOnlyDictionary<string, AgentTool?>`):
+
+```csharp
+await Agent.ActAsync("seed the cart with SKU {sku}, then check out", new ActOptions
+{
+    Params = new Dictionary<string, object?> { ["sku"] = "SHIRT-BLUE-M" },
+    Tools = new Dictionary<string, AgentTool?> { ["seed_cart"] = SeedCart },
+});
+```
+
+The agent gets these tools beside the configured ones for that call only. A
+tool here replaces a configured tool of the same name, and a `null` entry is
+the tool left out. A custom executor takes them only when it declares
+`IStepExecutor.Tools` (they arrive as `ExecutorStep.Tools`); otherwise the call
+fails with `UNSUPPORTED_CAPABILITY`. A reserved name, or `__proto__`, is
+`INVALID_ARGUMENT`.
+
+A value the agent types after a tool returned it, or failed with it, is
+not [replayed](/features/caching/): that part of the step runs live on every
+run (`Cache.Derived` `tool-output`). Pass a value that stays the same between
+runs in `Params` instead.
+
 Outside a fixture, `AgentOptions.Tools` and `E2ESession.AgentTools` take the
 same dictionary. A config file cannot declare one as code.
 

@@ -21,6 +21,10 @@ namespace E2E;
 /// Whether the model received a screenshot in this step. Text drawn in pixels is not in <paramref name="Shown"/>, so a value that is
 /// not literal may have been read off the image and counts as derived.
 /// </param>
+/// <param name="ToolOutput">What the step's tools returned, one string per value (<see cref="ObservationFeed.NoteToolOutput"/>).</param>
+/// <param name="ToolOutputTruncated">
+/// Whether <paramref name="ToolOutput"/> misses part of what a tool returned, so a value that is not literal may have come from the rest.
+/// </param>
 /// <param name="InputPurpose">
 /// The purpose of the field the value went into: the one the engine reported for it (<c>SemanticNode.InputPurpose</c>), or, for typing
 /// into the focused field, which names none, <c>one-time-code</c> once a screen of the step listed such a field
@@ -29,7 +33,9 @@ namespace E2E;
 internal sealed record StepEvidence(
     IEnumerable<string>? Shown = null,
     bool? Pixels = null,
-    string? InputPurpose = null
+    string? InputPurpose = null,
+    IEnumerable<string>? ToolOutput = null,
+    bool? ToolOutputTruncated = null
 );
 
 /// <summary>
@@ -50,7 +56,7 @@ internal sealed record StepEvidence(
 /// whitespace-normalized), <c>MintedToken</c> (the value is data-shaped, one token with a digit, and some node showed it as a word of
 /// its own; the digit is a glyph test standing in for provenance, so "1" typed beside a "Row 1" label is flagged too and the executor
 /// runs that part live; also any value typed into a field the app marks as a one-time code: the app issues that code per run, and a code
-/// split over one box per digit puts a single digit in each fill, which no screen shows as a word of its own; typing into the focused field names no field, so in a step whose screens listed a one-time-code field its value is judged as if it went into one), and <c>Date</c> (a date or a clock time, which the model reckons from today).
+/// split over one box per digit puts a single digit in each fill, which no screen shows as a word of its own; typing into the focused field names no field, so in a step whose screens listed a one-time-code field its value is judged as if it went into one), and <c>ToolOutput</c> (a tool of the step returned the value, as the whole of one string or number of its result or, for a data-shaped value, as a word of its own inside one; also any value that is not literal once the step's tool results were too large to keep whole, as with <c>Pixels</c>), and <c>Date</c> (a date or a clock time, which the model reckons from today).
 /// </para>
 /// <para>
 /// Values typed in a row into several fields are also judged joined (<see cref="DerivedJoinReason"/>), after each piece is judged on its own above: a code the screen showed and the model typed three and three, or one digit per box, is the whole code once its pieces join, even where no one piece is a word of the screen. The recording becomes a gap from the first piece on.
@@ -100,34 +106,44 @@ internal static partial class Derived
             return E2E.DerivedReason.Pixels;
         }
 
-        return ShownReason(needle, evidence.Shown ?? []) ?? (DateOrTime.IsMatch(value) ? E2E.DerivedReason.Date : null);
+        return ShownReason(needle, evidence.Shown ?? [])
+            ?? ToolOutputReason(needle, evidence)
+            ?? (DateOrTime.IsMatch(value) ? E2E.DerivedReason.Date : null);
     }
 
     /// <summary>
     /// Upstream's <c>derivedJoinReason</c>: the rule that makes values typed in a row into several fields this run's data once joined, or
     /// null when the join replays. <paramref name="joined"/> is the values with no separator, as a code split one digit per box (or three
     /// and three) reads whole. No piece of such a code is a word the screen showed, so every piece passes <see cref="DerivedReason"/>,
-    /// which already applied the date, pixel, and field-purpose rules to each. The join meets only the screen rules, and a join the
-    /// instruction or the params spell out is literal.
+    /// which already applied the date, pixel, and field-purpose rules to each. The join meets only the screen and tool-result rules, and a
+    /// join the instruction or the params spell out is literal.
     /// </summary>
     public static DerivedReason? DerivedJoinReason(
         string joined,
         string instruction,
         JsonObject? parameters,
-        IEnumerable<string> shown
+        StepEvidence? evidence = null
     )
     {
+        evidence ??= new StepEvidence();
         var needle = Normalize(joined);
         if (needle.Length == 0 || IsLiteral(needle, instruction, parameters))
         {
             return null;
         }
 
-        return ShownReason(needle, shown);
+        return ShownReason(needle, evidence.Shown ?? []) ?? ToolOutputReason(needle, evidence);
     }
 
+    // The tool-result rule: a tool of the step returned the value, or the results were too large to keep whole. Tool results are matched
+    // like screens, one string of a result standing for a node.
+    private static DerivedReason? ToolOutputReason(string needle, StepEvidence evidence) =>
+        evidence.ToolOutputTruncated == true || ShownReason(needle, evidence.ToolOutput ?? []) is not null
+            ? E2E.DerivedReason.ToolOutput
+            : null;
+
     // Upstream's shownReason: whether a screen of the step showed the value, as the whole of a node or, for a data-shaped value, as a word
-    // of its own inside one. A node that says exactly the value wins over one that holds it as a word.
+    // of its own inside one. A node that says exactly the value wins over one that holds it as a word. Tool results are matched the same way.
     private static DerivedReason? ShownReason(string needle, IEnumerable<string> shown)
     {
         var dataShaped = IsDataShaped(needle);

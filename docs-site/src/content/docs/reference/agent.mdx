@@ -58,6 +58,11 @@ Details moved out of the agent skill. [Caching](/features/caching/) and [Observa
   an enum. `ActionEvent.Summary` is the summary the trace
   stores for the action, so the event, a trace and a replay hand-off notice
   read the same prose.
+- `ActOptions.Tools` offers project tools to one `ActAsync` call, beside the
+  agent's configured `Tools` ([Project tools](/features/project-tools/)). A
+  `null` entry is the tool left out. A tool that is reserved or named
+  `__proto__` is `INVALID_ARGUMENT`; a custom executor that does not set
+  `IStepExecutor.Tools` fails the call with `UNSUPPORTED_CAPABILITY`.
 - `ActOptions.OnBeforeAction` runs before each action, replayed ones included,
   with the same `Index` the action's `OnAction` event gets. Use it to capture
   the screen an action started on (`App.ScreenshotAsync`). It does not wait

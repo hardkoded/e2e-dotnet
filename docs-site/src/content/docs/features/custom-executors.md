@@ -122,7 +122,11 @@ public sealed class TapOnlyTests : E2ETest
   runtime refuses any action but `observe`, `screenshot`, `scroll`, and
   `scroll_to`, and any `mutates: true` tool, with `POLICY_DENIED`. `Vision` is
   refused with `UNSUPPORTED_CAPABILITY` unless the executor sets
-  `IStepExecutor.Vision`.
+  `IStepExecutor.Vision`. The `Tools` of an `ActAsync` call follow the same
+  rule: they arrive as `ExecutorStep.Tools` only when the executor sets
+  `IStepExecutor.Tools`. Offer them to your model with
+  `AgentTools.CreateProjectTools(context, context.Step.Tools ?? new Dictionary<string, AgentTool>())`,
+  which runs them under the step's accounting.
 - `RunStepAsync` gets a token that ends on cancellation, at the step deadline,
   and on any other hard stop; a second after the stop the runtime settles the
   step without the executor.

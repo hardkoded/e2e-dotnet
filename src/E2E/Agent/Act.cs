@@ -32,7 +32,20 @@ public sealed partial class Agent
         ArgumentException.ThrowIfNullOrWhiteSpace(instruction);
         CheckInstruction(instruction);
         ActParams.Validate(options?.Params, "agent.act");
+        var tools = ResolvedAgent.ResolveCallTools(options?.Tools, "agent.act options");
         var agent = Select(options?.Agent);
+        if (tools is not null && agent.Executor is { Tools: false } unsupported)
+        {
+            throw new ConfigurationException(
+                "UNSUPPORTED_CAPABILITY",
+                "agent.act tools (ActOptions.Tools) are not supported with the executor "
+                    + "\""
+                    + unsupported.Name
+                    + "\""
+                    + ": an executor takes them by declaring Tools => true"
+            );
+        }
+
         return StepAsync("agent.act", instruction, agent, verifies: false, () => DispatchStepAsync(
                 new StepSpec
                 {
@@ -42,6 +55,7 @@ public sealed partial class Agent
                     Timeout = options?.Timeout,
                     MaxSteps = options?.MaxSteps,
                     MaxModelCalls = options?.MaxModelCalls,
+                    Tools = tools,
                     OnAction = options?.OnAction,
                     OnBeforeAction = options?.OnBeforeAction,
                 },
@@ -356,6 +370,8 @@ public sealed partial class Agent
                 prefix is not null && recorder.RecordedCount > 0 ? null : start,
                 prefix
             );
+            ToolOutput.SetSink(context, feed.NoteToolOutput);
+            budget.ToolOutputSink = feed.NoteToolOutput;
             StepVerdict verdict;
             try
             {

@@ -18,6 +18,7 @@ public sealed class DerivedReasonWireTests
     [InlineData(DerivedReason.Pixels, "pixels")]
     [InlineData(DerivedReason.WholeNode, "whole-node")]
     [InlineData(DerivedReason.MintedToken, "minted-token")]
+    [InlineData(DerivedReason.ToolOutput, "tool-output")]
     [InlineData(DerivedReason.Date, "date")]
     public void A_gap_records_its_rule_as_upstream_spells_it(DerivedReason reason, string wire)
     {

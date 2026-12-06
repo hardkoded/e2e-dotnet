@@ -388,8 +388,8 @@ internal sealed class KeyContextConverter : JsonConverter<TraceKeyContext>
 /// <summary>
 /// Upstream's <c>DerivedReason</c> (<c>cache/trace.ts</c>): why a typed value was this run's data rather than the flow's, by the rule
 /// that flagged it (<c>agent/derived.ts</c>): read off a screenshot, the whole name or text of a node, a token with a digit shown as a
-/// word of its own, or a date or time reckoned from today. An entry stores it as <c>pixels</c>, <c>whole-node</c>,
-/// <c>minted-token</c>, or <c>date</c> on a <c>tool</c> action.
+/// word of its own, a value a tool of the step returned, or a date or time reckoned from today. An entry stores it as <c>pixels</c>,
+/// <c>whole-node</c>, <c>minted-token</c>, <c>tool-output</c>, or <c>date</c> on a <c>tool</c> action.
 /// </summary>
 [JsonConverter(typeof(DerivedReasonConverter))]
 public enum DerivedReason
@@ -402,6 +402,9 @@ public enum DerivedReason
 
     /// <summary>The value is data-shaped and some node showed it as a word of its own.</summary>
     MintedToken,
+
+    /// <summary>A tool of the step returned the value, or its results were too large to keep whole.</summary>
+    ToolOutput,
 
     /// <summary>A date or a clock time, which the model reckons from today.</summary>
     Date,
