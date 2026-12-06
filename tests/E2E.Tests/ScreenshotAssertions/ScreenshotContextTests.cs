@@ -68,6 +68,28 @@ public sealed class ScreenshotContextTests
     }
 
     [Fact]
+    public void Refuses_a_backslash_path_a_target_takes_out_of_the_project_on_Windows()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var context = new ScreenshotContext
+        {
+            ProjectRoot = Root,
+            TargetName = "..\\outside",
+            Title = "t",
+            ResultsDirectory = Path.Combine(Root, "results"),
+            PathTemplate = "{target}/{arg}{ext}",
+            Observe = (_, _, _) => throw new InvalidOperationException("nothing is captured"),
+        };
+
+        var error = Assert.Throws<TestException>(() => context.FileOf("home", Path.Combine(Root, "A.cs")));
+        Assert.Equal("INVALID_ARGUMENT", error.Code);
+    }
+
+    [Fact]
     public void Keeps_a_backslash_in_a_file_name_inside_its_segment()
     {
         if (OperatingSystem.IsWindows())

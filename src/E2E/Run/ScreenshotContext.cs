@@ -89,13 +89,19 @@ internal sealed class ScreenshotContext
         }
 
         var segments = SnapshotPath.RenderSnapshotPath(PathTemplate, testFile, stem, TargetName).Split('/');
-        // A token value can still climb out of the project (a target named `..`): check what was rendered, before any screenshot I/O.
-        return segments.Contains("..")
+        var file = Path.GetFullPath(Path.Combine([ProjectRoot, .. segments]));
+        // A token value can still climb out of the project (a target named `..`, or `..\\x` on Windows): check where the
+        // rendered path lands by the platform's own rules, before any screenshot I/O.
+        var fromRoot = Path.GetRelativePath(ProjectRoot, file);
+        return
+            fromRoot == ".."
+            || fromRoot.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            || Path.IsPathRooted(fromRoot)
             ? throw new TestException(
                 "INVALID_ARGUMENT",
                 "snapshotPathTemplate rendered a path outside the project: " + string.Join('/', segments)
             )
-            : Path.GetFullPath(Path.Combine([ProjectRoot, .. segments]));
+            : file;
     }
 
     private string? RelativeToProjectRoot(string? callerFile) =>
