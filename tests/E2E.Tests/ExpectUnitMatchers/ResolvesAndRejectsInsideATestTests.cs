@@ -8,8 +8,8 @@ namespace E2E.Tests.ExpectUnitMatchers;
 
 /// <summary>
 /// <c>describe('resolves and rejects inside a test')</c> of upstream's <c>expect-unit-matchers.test.ts</c>. The poll scope stands for the phase, as in
-/// <c>ExpectPollInAPollScopeTests</c>. <c>ends with the poll read that started it...</c> ends the poll with <c>ToBeAsync</c> in place of <c>toBeUndefined</c>,
-/// and has no <c>toPass</c> part (the port's <c>ToPassAsync</c> has no poll-read signal yet). The last it is partial (<c>Partial_</c>): a hand-written
+/// <c>ExpectPollInAPollScopeTests</c>. <c>ends with the poll read that started it...</c> ends the poll with <c>ToBeAsync</c> in place of <c>toBeUndefined</c>:
+/// a C# read cannot return <c>undefined</c>; it is partial for that reason. The last it is partial (<c>Partial_</c>): a hand-written
 /// schema stands for Zod, and the soft failures are a <see cref="SoftFailures"/> of their own, as in <c>ExpectSoftToMatchSchemaTests</c>.
 /// </summary>
 public sealed class ResolvesAndRejectsInsideATestTests
@@ -49,6 +49,12 @@ public sealed class ResolvesAndRejectsInsideATestTests
                 )
                 .ToBeAsync(0));
         Assert.Equal("ASSERTION_FAILED", (await Fixtures.RejectionOf(polled)).Code);
+        var passed = PollScopes.RunInPollScope(scope, () =>
+            Expect
+                .That(() => Expect.That(never).Rejects.ToThrowAsync())
+                .ToPassAsync(new PassOptions { Timeout = TimeSpan.FromMilliseconds(30) })
+        );
+        Assert.Equal("ASSERTION_FAILED", (await Fixtures.RejectionOf(passed)).Code);
         await Task.Delay(5);
         Assert.Null(scope.Close());
     }

@@ -99,6 +99,101 @@ public sealed class PollExpectation<T>
     public Task ToContainEqualAsync(object? expected, CancellationToken cancellationToken = default) =>
         PollValueAsync("toContainEqual", value => value.ToContainEqual(expected), cancellationToken);
 
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toEqual</c>.</summary>
+    public Task ToEqualAsync(object? expected, CancellationToken cancellationToken = default) =>
+        PollValueAsync("toEqual", value => value.ToEqual(expected), cancellationToken);
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toMatchObject</c>.</summary>
+    public Task ToMatchObjectAsync(object expected, CancellationToken cancellationToken = default) =>
+        PollValueAsync("toMatchObject", value => value.ToMatchObject(expected), cancellationToken);
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toBeTruthy</c>.</summary>
+    public Task ToBeTruthyAsync(CancellationToken cancellationToken = default) =>
+        PollValueAsync("toBeTruthy", value => value.ToBeTruthy(), cancellationToken);
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toBeFalsy</c>.</summary>
+    public Task ToBeFalsyAsync(CancellationToken cancellationToken = default) =>
+        PollValueAsync("toBeFalsy", value => value.ToBeFalsy(), cancellationToken);
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toBeNull</c>.</summary>
+    public Task ToBeNullAsync(CancellationToken cancellationToken = default) =>
+        PollValueAsync("toBeNull", value => value.ToBeNull(), cancellationToken);
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toBeUndefined</c>.</summary>
+    public Task ToBeUndefinedAsync(CancellationToken cancellationToken = default) =>
+        PollValueAsync("toBeUndefined", value => value.ToBeUndefined(), cancellationToken);
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toBeDefined</c>.</summary>
+    public Task ToBeDefinedAsync(CancellationToken cancellationToken = default) =>
+        PollValueAsync("toBeDefined", value => value.ToBeDefined(), cancellationToken);
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toHaveLength</c>.</summary>
+    public Task ToHaveLengthAsync(int expected, CancellationToken cancellationToken = default) =>
+        PollValueAsync("toHaveLength", value => value.ToHaveLength(expected), cancellationToken);
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toHaveProperty</c>.</summary>
+    public Task ToHavePropertyAsync(string path, CancellationToken cancellationToken = default) =>
+        PollValueAsync("toHaveProperty", value => value.ToHaveProperty(path), cancellationToken);
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toHaveProperty</c>.</summary>
+    public Task ToHavePropertyAsync(string path, object? expected, CancellationToken cancellationToken = default) =>
+        PollValueAsync("toHaveProperty", value => value.ToHaveProperty(path, expected), cancellationToken);
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toHaveProperty</c>.</summary>
+    public Task ToHavePropertyAsync(IReadOnlyList<object> path, CancellationToken cancellationToken = default) =>
+        PollValueAsync("toHaveProperty", value => value.ToHaveProperty(path), cancellationToken);
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toHaveProperty</c>.</summary>
+    public Task ToHavePropertyAsync(
+        IReadOnlyList<object> path,
+        object? expected,
+        CancellationToken cancellationToken = default
+    ) => PollValueAsync("toHaveProperty", value => value.ToHaveProperty(path, expected), cancellationToken);
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toContain</c>.</summary>
+    public Task ToContainAsync(object? expected, CancellationToken cancellationToken = default) =>
+        PollValueAsync("toContain", value => value.ToContain(expected), cancellationToken);
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toMatch</c>.</summary>
+    public Task ToMatchAsync(string expected, CancellationToken cancellationToken = default) =>
+        PollValueAsync("toMatch", value => value.ToMatch(expected), cancellationToken);
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toMatch</c>.</summary>
+    public Task ToMatchAsync(Regex expected, CancellationToken cancellationToken = default) =>
+        PollValueAsync("toMatch", value => value.ToMatch(expected), cancellationToken);
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toBeGreaterThan</c>.</summary>
+    public Task ToBeGreaterThanAsync(double expected, CancellationToken cancellationToken = default) =>
+        PollValueAsync("toBeGreaterThan", value => value.ToBeGreaterThan(expected), cancellationToken);
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toBeGreaterThanOrEqual</c>.</summary>
+    public Task ToBeGreaterThanOrEqualAsync(double expected, CancellationToken cancellationToken = default) =>
+        PollValueAsync("toBeGreaterThanOrEqual", value => value.ToBeGreaterThanOrEqual(expected), cancellationToken);
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toBeLessThan</c>.</summary>
+    public Task ToBeLessThanAsync(double expected, CancellationToken cancellationToken = default) =>
+        PollValueAsync("toBeLessThan", value => value.ToBeLessThan(expected), cancellationToken);
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toBeLessThanOrEqual</c>.</summary>
+    public Task ToBeLessThanOrEqualAsync(double expected, CancellationToken cancellationToken = default) =>
+        PollValueAsync("toBeLessThanOrEqual", value => value.ToBeLessThanOrEqual(expected), cancellationToken);
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toBeCloseTo</c>.</summary>
+    public Task ToBeCloseToAsync(double expected, int digits = 2, CancellationToken cancellationToken = default) =>
+        PollValueAsync("toBeCloseTo", value => value.ToBeCloseTo(expected, digits), cancellationToken);
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toMatchSchema</c>. Returns the schema's output of the read that held, or <c>null</c> when negated.</summary>
+    public async Task<TOutput?> ToMatchSchemaAsync<TOutput>(
+        StandardSchemaV1<TOutput> schema,
+        CancellationToken cancellationToken = default
+    )
+    {
+        TOutput? output = default;
+        await PollValueAsync("toMatchSchema", value => output = value.ToMatchSchema(schema), cancellationToken)
+            .ConfigureAwait(false);
+        return output;
+    }
+
     /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toBeInstanceOf</c>.</summary>
     public Task ToBeInstanceOfAsync(Type expected, CancellationToken cancellationToken = default) =>
         PollValueAsync("toBeInstanceOf", value => value.ToBeInstanceOf(expected), cancellationToken);

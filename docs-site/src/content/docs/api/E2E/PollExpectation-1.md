@@ -75,6 +75,115 @@ Passes when the read value equals `expected` by `Default`.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
+<a id="E2E_PollExpectation_1_ToBeCloseToAsync_"></a>
+<a id="E2E_PollExpectation_1_ToBeCloseToAsync_System_Double_System_Int32_System_Threading_CancellationToken_"></a>
+
+### ToBeCloseToAsync(double, int, CancellationToken)
+
+
+```csharp
+public Task ToBeCloseToAsync(double expected, int digits = 2, CancellationToken cancellationToken = default)
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toBeCloseTo`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [double](https://learn.microsoft.com/dotnet/api/system.double) |  |
+| `digits` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_PollExpectation_1_ToBeDefinedAsync_"></a>
+<a id="E2E_PollExpectation_1_ToBeDefinedAsync_System_Threading_CancellationToken_"></a>
+
+### ToBeDefinedAsync(CancellationToken)
+
+
+```csharp
+public Task ToBeDefinedAsync(CancellationToken cancellationToken = default)
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toBeDefined`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_PollExpectation_1_ToBeFalsyAsync_"></a>
+<a id="E2E_PollExpectation_1_ToBeFalsyAsync_System_Threading_CancellationToken_"></a>
+
+### ToBeFalsyAsync(CancellationToken)
+
+
+```csharp
+public Task ToBeFalsyAsync(CancellationToken cancellationToken = default)
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toBeFalsy`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_PollExpectation_1_ToBeGreaterThanAsync_"></a>
+<a id="E2E_PollExpectation_1_ToBeGreaterThanAsync_System_Double_System_Threading_CancellationToken_"></a>
+
+### ToBeGreaterThanAsync(double, CancellationToken)
+
+
+```csharp
+public Task ToBeGreaterThanAsync(double expected, CancellationToken cancellationToken = default)
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toBeGreaterThan`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [double](https://learn.microsoft.com/dotnet/api/system.double) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_PollExpectation_1_ToBeGreaterThanOrEqualAsync_"></a>
+<a id="E2E_PollExpectation_1_ToBeGreaterThanOrEqualAsync_System_Double_System_Threading_CancellationToken_"></a>
+
+### ToBeGreaterThanOrEqualAsync(double, CancellationToken)
+
+
+```csharp
+public Task ToBeGreaterThanOrEqualAsync(double expected, CancellationToken cancellationToken = default)
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toBeGreaterThanOrEqual`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [double](https://learn.microsoft.com/dotnet/api/system.double) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_PollExpectation_1_ToBeInstanceOfAsync_"></a>
 <a id="E2E_PollExpectation_1_ToBeInstanceOfAsync_System_Type_System_Threading_CancellationToken_"></a>
 
@@ -123,6 +232,135 @@ The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toBeInstanceOf`.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
+<a id="E2E_PollExpectation_1_ToBeLessThanAsync_"></a>
+<a id="E2E_PollExpectation_1_ToBeLessThanAsync_System_Double_System_Threading_CancellationToken_"></a>
+
+### ToBeLessThanAsync(double, CancellationToken)
+
+
+```csharp
+public Task ToBeLessThanAsync(double expected, CancellationToken cancellationToken = default)
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toBeLessThan`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [double](https://learn.microsoft.com/dotnet/api/system.double) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_PollExpectation_1_ToBeLessThanOrEqualAsync_"></a>
+<a id="E2E_PollExpectation_1_ToBeLessThanOrEqualAsync_System_Double_System_Threading_CancellationToken_"></a>
+
+### ToBeLessThanOrEqualAsync(double, CancellationToken)
+
+
+```csharp
+public Task ToBeLessThanOrEqualAsync(double expected, CancellationToken cancellationToken = default)
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toBeLessThanOrEqual`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [double](https://learn.microsoft.com/dotnet/api/system.double) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_PollExpectation_1_ToBeNullAsync_"></a>
+<a id="E2E_PollExpectation_1_ToBeNullAsync_System_Threading_CancellationToken_"></a>
+
+### ToBeNullAsync(CancellationToken)
+
+
+```csharp
+public Task ToBeNullAsync(CancellationToken cancellationToken = default)
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toBeNull`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_PollExpectation_1_ToBeTruthyAsync_"></a>
+<a id="E2E_PollExpectation_1_ToBeTruthyAsync_System_Threading_CancellationToken_"></a>
+
+### ToBeTruthyAsync(CancellationToken)
+
+
+```csharp
+public Task ToBeTruthyAsync(CancellationToken cancellationToken = default)
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toBeTruthy`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_PollExpectation_1_ToBeUndefinedAsync_"></a>
+<a id="E2E_PollExpectation_1_ToBeUndefinedAsync_System_Threading_CancellationToken_"></a>
+
+### ToBeUndefinedAsync(CancellationToken)
+
+
+```csharp
+public Task ToBeUndefinedAsync(CancellationToken cancellationToken = default)
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toBeUndefined`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_PollExpectation_1_ToContainAsync_"></a>
+<a id="E2E_PollExpectation_1_ToContainAsync_System_Object_System_Threading_CancellationToken_"></a>
+
+### ToContainAsync(object?, CancellationToken)
+
+
+```csharp
+public Task ToContainAsync(object? expected, CancellationToken cancellationToken = default)
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toContain`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [object](https://learn.microsoft.com/dotnet/api/system.object) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_PollExpectation_1_ToContainEqualAsync_"></a>
 <a id="E2E_PollExpectation_1_ToContainEqualAsync_System_Object_System_Threading_CancellationToken_"></a>
 
@@ -144,6 +382,230 @@ The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toContainEqual`.
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_PollExpectation_1_ToEqualAsync_"></a>
+<a id="E2E_PollExpectation_1_ToEqualAsync_System_Object_System_Threading_CancellationToken_"></a>
+
+### ToEqualAsync(object?, CancellationToken)
+
+
+```csharp
+public Task ToEqualAsync(object? expected, CancellationToken cancellationToken = default)
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toEqual`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [object](https://learn.microsoft.com/dotnet/api/system.object) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_PollExpectation_1_ToHaveLengthAsync_"></a>
+<a id="E2E_PollExpectation_1_ToHaveLengthAsync_System_Int32_System_Threading_CancellationToken_"></a>
+
+### ToHaveLengthAsync(int, CancellationToken)
+
+
+```csharp
+public Task ToHaveLengthAsync(int expected, CancellationToken cancellationToken = default)
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toHaveLength`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_PollExpectation_1_ToHavePropertyAsync_"></a>
+<a id="E2E_PollExpectation_1_ToHavePropertyAsync_System_Collections_Generic_IReadOnlyList_System_Object__System_Object_System_Threading_CancellationToken_"></a>
+
+### `ToHavePropertyAsync(IReadOnlyList<object>, object?, CancellationToken)`
+
+
+```csharp
+public Task ToHavePropertyAsync(IReadOnlyList<object> path, object? expected, CancellationToken cancellationToken = default)
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toHaveProperty`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `path` | [IReadOnlyList&lt;object&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1) |  |
+| `expected` | [object](https://learn.microsoft.com/dotnet/api/system.object) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_PollExpectation_1_ToHavePropertyAsync_System_Collections_Generic_IReadOnlyList_System_Object__System_Threading_CancellationToken_"></a>
+
+### `ToHavePropertyAsync(IReadOnlyList<object>, CancellationToken)`
+
+
+```csharp
+public Task ToHavePropertyAsync(IReadOnlyList<object> path, CancellationToken cancellationToken = default)
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toHaveProperty`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `path` | [IReadOnlyList&lt;object&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_PollExpectation_1_ToHavePropertyAsync_System_String_System_Object_System_Threading_CancellationToken_"></a>
+
+### ToHavePropertyAsync(string, object?, CancellationToken)
+
+
+```csharp
+public Task ToHavePropertyAsync(string path, object? expected, CancellationToken cancellationToken = default)
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toHaveProperty`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `path` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `expected` | [object](https://learn.microsoft.com/dotnet/api/system.object) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_PollExpectation_1_ToHavePropertyAsync_System_String_System_Threading_CancellationToken_"></a>
+
+### ToHavePropertyAsync(string, CancellationToken)
+
+
+```csharp
+public Task ToHavePropertyAsync(string path, CancellationToken cancellationToken = default)
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toHaveProperty`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `path` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_PollExpectation_1_ToMatchAsync_"></a>
+<a id="E2E_PollExpectation_1_ToMatchAsync_System_String_System_Threading_CancellationToken_"></a>
+
+### ToMatchAsync(string, CancellationToken)
+
+
+```csharp
+public Task ToMatchAsync(string expected, CancellationToken cancellationToken = default)
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toMatch`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_PollExpectation_1_ToMatchAsync_System_Text_RegularExpressions_Regex_System_Threading_CancellationToken_"></a>
+
+### ToMatchAsync(Regex, CancellationToken)
+
+
+```csharp
+public Task ToMatchAsync(Regex expected, CancellationToken cancellationToken = default)
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toMatch`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [Regex](https://learn.microsoft.com/dotnet/api/system.text.regularexpressions.regex) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_PollExpectation_1_ToMatchObjectAsync_"></a>
+<a id="E2E_PollExpectation_1_ToMatchObjectAsync_System_Object_System_Threading_CancellationToken_"></a>
+
+### ToMatchObjectAsync(object, CancellationToken)
+
+
+```csharp
+public Task ToMatchObjectAsync(object expected, CancellationToken cancellationToken = default)
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toMatchObject`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [object](https://learn.microsoft.com/dotnet/api/system.object) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_PollExpectation_1_ToMatchSchemaAsync_"></a>
+<a id="E2E_PollExpectation_1_ToMatchSchemaAsync__1_E2E_StandardSchemaV1___0__System_Threading_CancellationToken_"></a>
+
+### `ToMatchSchemaAsync<TOutput>(StandardSchemaV1<TOutput>, CancellationToken)`
+
+
+```csharp
+public Task<TOutput?> ToMatchSchemaAsync<TOutput>(StandardSchemaV1<TOutput> schema, CancellationToken cancellationToken = default)
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toMatchSchema`. Returns the schema's output of the read that held, or `null` when negated.
+
+**Type parameters**
+
+| Name | Description |
+| --- | --- |
+| `TOutput` |  |
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `schema` | `StandardSchemaV1&lt;TOutput&gt;` |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task&lt;TOutput&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_PollExpectation_1_ToSatisfyAsync_"></a>
 <a id="E2E_PollExpectation_1_ToSatisfyAsync_System_Func__0_System_Boolean__System_String_System_Threading_CancellationToken_"></a>

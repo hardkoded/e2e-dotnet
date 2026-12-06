@@ -164,7 +164,7 @@ internal sealed class PollScope(string owner)
 /// The marker of an <c>expect.poll</c> read, upstream's <c>pollRead</c> and <c>insidePollRead</c> (<c>expect/poll-scope.ts</c>), and the scope a
 /// poll started in this flow belongs to (<c>runInPollScope</c>, <c>currentPollScope</c>), with the lineage of work that spans two phases
 /// (<c>pollLineage</c>, <c>outlivesTest</c>). The marker flows
-/// with the async call of the read, so every step the read calls sees it. <c>toPass</c>, the other block the marker covers, has no counterpart yet.
+/// with the async call of the read, so every step the read calls sees it. <c>toPass</c>, the other block the marker covers, runs its tries through the same read marker.
 /// </summary>
 internal static class PollScopes
 {
