@@ -57,6 +57,9 @@ public sealed class ElectronEngineAdapter : IEngine<ElectronFixtures>, IDoctorEn
     /// <inheritdoc />
     public string Name => ElectronEngine.Name;
 
+    /// <inheritdoc/>
+    public string? FixtureName => ElectronEngine.FixtureName;
+
     /// <inheritdoc />
     public string Platform => PlatformName;
 

@@ -673,6 +673,8 @@ public sealed class ProjectToolDispatchTests
 
         public string Version => inner.Version;
 
+        public string? FixtureName => ((IEngine)inner).FixtureName;
+
         public EngineCapabilities Capabilities => inner.Capabilities;
 
         public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>

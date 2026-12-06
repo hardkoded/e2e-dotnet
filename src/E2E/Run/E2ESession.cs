@@ -640,31 +640,6 @@ public sealed class E2ESession : IAsyncDisposable
                 Recordings = recordings,
                 SinkOf = () => scope.Artifacts?.Sink,
             };
-            var browser = new Browser(
-                engine is null ? null : EngineSession.Unwrap(engine) as IBrowserSession,
-                options.EnginePlatform,
-                baseUrl,
-                projectRoot,
-                options.ActionTimeout,
-                options.AssertionTimeout,
-                () => budget.Token,
-                scope.MarkVerified,
-                softFailures
-            )
-            {
-                Steps = scope.Steps,
-            };
-            softFailures.Redact = text => scope.Redactor.Redact(text);
-            browser.Redact = text => scope.Redactor.Redact(text);
-            app.OperationBudget = api => browser.OperationBudget(api);
-
-            // An open, a restart, and a link open take the test's timeout until a program sets a default one.
-            browser.DefaultLifecycleTimeout = Bounded(options.TestTimeout)
-                ? options.TestTimeout
-                : E2EDefaults.TestTimeout;
-            app.LifecycleBudget = browser.LifecycleBudget;
-            browser.Failed = scope.Implicate;
-            browser.Attach = scope.AttachArtifact;
             var agent = new Agent(scope);
             var locatorEngine = new LocatorEngine(
                 new LocatorEngineOptions
@@ -706,8 +681,55 @@ public sealed class E2ESession : IAsyncDisposable
                     Signal = budget.Token,
                 }
             );
+            // The target's fixtures, served from its handle: the browser surface the Browser fixture runs over, and the fixture an engine builds from the
+            // attempt's context (upstream's engine `fixtures` factories, run/fixtures.ts).
+            IBrowserSession? browserSurface = null;
+            foreach (var (fixtureName, factory) in launched.Starter.Fixtures ?? new Dictionary<string, Delegate>())
+            {
+                object? served;
+                try
+                {
+                    served = factory.DynamicInvoke(fixtureContext);
+                }
+                catch (System.Reflection.TargetInvocationException invocation)
+                    when (invocation.InnerException is not null)
+                {
+                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(invocation.InnerException).Throw();
+                    throw;
+                }
+
+                if (served is IBrowserSession surface)
+                {
+                    browserSurface = surface;
+                }
+            }
+
+            var browser = new Browser(
+                browserSurface,
+                options.EnginePlatform,
+                baseUrl,
+                projectRoot,
+                options.ActionTimeout,
+                options.AssertionTimeout,
+                () => budget.Token,
+                scope.MarkVerified,
+                softFailures
+            )
+            {
+                Steps = scope.Steps,
+            };
+            softFailures.Redact = text => scope.Redactor.Redact(text);
+            browser.Redact = text => scope.Redactor.Redact(text);
+            app.OperationBudget = api => browser.OperationBudget(api);
+
+            // An open, a restart, and a link open take the test's timeout until a program sets a default one.
+            browser.DefaultLifecycleTimeout = Bounded(options.TestTimeout)
+                ? options.TestTimeout
+                : E2EDefaults.TestTimeout;
+            app.LifecycleBudget = browser.LifecycleBudget;
+            browser.Failed = scope.Implicate;
+            browser.Attach = scope.AttachArtifact;
             browser.Context = fixtureContext;
-            (engine as IEngineFixtureHost)?.CreateFixtures(fixtureContext);
             screen.Steps = scope.Steps;
             screen.Capabilities = options.EngineCapabilities;
             screen.ActionKinds = target.Actions;

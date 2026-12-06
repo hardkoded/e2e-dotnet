@@ -86,6 +86,8 @@ internal sealed class HostFakeEngine : IEngine, IPreparableEngine, IDisposableEn
 
     public string Platform => "web";
 
+    public string? FixtureName => "gadget";
+
     public string Version => "1";
 
     public EngineCapabilities Capabilities =>

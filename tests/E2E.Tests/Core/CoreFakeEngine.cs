@@ -220,6 +220,8 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
 
     public string Platform { get; }
 
+    public string? FixtureName => "gadget";
+
     public string Version => "1";
 
     public EngineCapabilities Capabilities { get; }

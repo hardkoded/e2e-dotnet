@@ -27,6 +27,8 @@ internal sealed class StateSpyEngine(IEngine inner, bool state = true, bool fail
 
     public string Version => inner.Version;
 
+    public string? FixtureName => ((IEngine)inner).FixtureName;
+
     public EngineCapabilities Capabilities =>
         state ? inner.Capabilities | EngineCapabilities.State : inner.Capabilities & ~EngineCapabilities.State;
 

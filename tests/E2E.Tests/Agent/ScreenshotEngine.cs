@@ -24,6 +24,8 @@ internal class ScreenshotEngine(DocumentWorld world, Func<int, byte[]>? shot = n
 
     public string Version => _inner.Version;
 
+    public string? FixtureName => ((IEngine)_inner).FixtureName;
+
     public EngineCapabilities Capabilities => _inner.Capabilities | EngineCapabilities.Screenshot;
 
     /// <summary>A white PNG of one shade, so two captures with different shades differ in their bytes.</summary>

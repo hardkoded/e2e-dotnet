@@ -41,6 +41,8 @@ public sealed class EngineFixtureHostTests
 
         public string Platform => inner.Platform;
 
+        public string? FixtureName => "hosted";
+
         public string Version => inner.Version;
 
         public EngineCapabilities Capabilities => inner.Capabilities;

@@ -25,6 +25,8 @@ internal sealed class ObservedDocumentEngine(
 
     public string Version => _inner.Version;
 
+    public string? FixtureName => ((IEngine)_inner).FixtureName;
+
     public EngineCapabilities Capabilities => _inner.Capabilities;
 
     public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
