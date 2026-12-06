@@ -271,7 +271,7 @@ public sealed class ToHaveScreenshotTests
     }
 
     [Fact]
-    public async Task Keeps_stored_screenshots_where_snapshotPathTemplate_puts_them_with_no_empty_segment_for_a_test_file_at_the_root_of_its_directory()
+    public async Task Partial_Keeps_stored_screenshots_where_snapshotPathTemplate_puts_them_with_no_empty_segment_for_a_test_file_at_the_root_of_its_directory()
     {
         using var project = new ScreenProject(new ScreenEngine());
         const string Template = "__screenshots__/{testFileDir}/{testFileName}/{arg}-{target}{ext}";
