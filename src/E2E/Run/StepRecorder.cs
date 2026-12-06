@@ -905,16 +905,38 @@ internal sealed class StepRecorder
     /// </summary>
     public async Task WaitForRunningAsync(TimeSpan limit, bool named = true)
     {
+        // A step is running from `Open`, but its task is registered a moment later, on the thread that called it: under load that thread can be
+        // preempted in between, and a step with no task yet would be skipped and then recorded as not awaited. Wait (bounded) for the task to appear.
+        var registration = Stopwatch.StartNew();
         Task[] tasks;
-        lock (_gate)
+        while (true)
         {
-            tasks =
-            [
-                .. _steps
-                    .Where(step => _running.Contains(step.Id) && (!named || _named.ContainsKey(step.Id)))
-                    .Select(step => _pending.GetValueOrDefault(step.Id))
-                    .OfType<Task>(),
-            ];
+            var unregistered = false;
+            lock (_gate)
+            {
+                var running = _steps.Where(step => _running.Contains(step.Id) && (!named || _named.ContainsKey(step.Id)));
+                var found = new List<Task>();
+                foreach (var step in running)
+                {
+                    if (_pending.TryGetValue(step.Id, out var pending))
+                    {
+                        found.Add(pending);
+                    }
+                    else
+                    {
+                        unregistered = true;
+                    }
+                }
+
+                tasks = [.. found];
+            }
+
+            if (!unregistered || registration.Elapsed >= limit)
+            {
+                break;
+            }
+
+            await Task.Delay(1).ConfigureAwait(false);
         }
 
         if (tasks.Length == 0)
