@@ -184,6 +184,10 @@ internal static partial class Runner
             {
                 InGroup = true,
                 SharedSession = context.Shared,
+                // The member's sessions keep or drop their videos by the rule of the group's own video (upstream's `video` of `recordings`, which the shared session carries).
+                PlannedVideo = _launched.TryGetValue(context.Shared.Session, out var group)
+                    ? group.Fixture.PlannedVideo
+                    : null,
             };
             var (_, document, _, resolved, error, cleanup) = await fixture
                 .RunAsync(
