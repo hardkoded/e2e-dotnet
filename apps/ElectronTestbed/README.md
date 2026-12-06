@@ -1,6 +1,6 @@
 # Electron testbed
 
-A small Electron app (`app/`) and the tests that drive it through `ElectronTest` (`Fixture/`). Port of upstream's `apps/electron-testbed`
+A small Electron app (`app/`) and the tests that drive it through `ElectronTest` (`Fixture/`, `Controls/`, `Parity/`, `SignIn/`, `TestsAgent/`). Port of upstream's `apps/electron-testbed`
 (`app/` is a copy; `Fixture/` ports `tests/fixture.e2e.ts`, one directory per upstream test file and one class per `describe`).
 
 The tests start the real app, so they are real-model tests (`[Trait("TestCategory", "RealModel")]`). The windows stay hidden unless
@@ -10,3 +10,11 @@ The tests start the real app, so they are real-model tests (`[Trait("TestCategor
 npm install                       # in apps/ElectronTestbed
 dotnet test apps/ElectronTestbed
 ```
+
+| Directory | Upstream |
+| --- | --- |
+| `Fixture` | `tests/fixture.e2e.ts` |
+| `Controls` | `tests/controls.e2e.ts` |
+| `Parity` | `tests/parity.e2e.ts` |
+| `SignIn` | `tests/sign-in.e2e.ts` |
+| `TestsAgent/SignIn` | `tests-agent/sign-in.e2e.ts`, which needs a model login (`dotnet run --project src/E2E.Cli -- login github-copilot`) |
