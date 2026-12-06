@@ -7,13 +7,13 @@ namespace E2E;
 /// <summary>Options of <c>ToHaveScreenshotAsync</c>.</summary>
 public sealed class ScreenshotOptions
 {
-    /// <summary>How far one pixel's color may drift and still count as the same, from 0 (exact) to 1. Default 0.2.</summary>
+    /// <summary>How far one pixel's color may drift and still count as the same, from 0 (exact) to 1. Default <c>expect.toHaveScreenshot.threshold</c> of the config, else 0.2.</summary>
     public double? Threshold { get; init; }
 
-    /// <summary>How many pixels may differ. Default 0.</summary>
+    /// <summary>How many pixels may differ. Default 0, or the config's <c>expect.toHaveScreenshot.maxDiffPixels</c> when the call sets no <see cref="MaxDiffPixelRatio"/> either.</summary>
     public int? MaxDiffPixels { get; init; }
 
-    /// <summary>What share of the pixels may differ, from 0 to 1. Default 0. With <see cref="MaxDiffPixels"/> also set, the smaller count wins.</summary>
+    /// <summary>What share of the pixels may differ, from 0 to 1. Default 0, or the config's <c>expect.toHaveScreenshot.maxDiffPixelRatio</c> when the call sets no <see cref="MaxDiffPixels"/> either. With <see cref="MaxDiffPixels"/> also set, the smaller count wins.</summary>
     public double? MaxDiffPixelRatio { get; init; }
 
     /// <summary>Locators painted over before comparing, for content that changes from run to run.</summary>

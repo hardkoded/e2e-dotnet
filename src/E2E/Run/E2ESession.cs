@@ -737,6 +737,7 @@ public sealed class E2ESession : IAsyncDisposable
                 Title = options.TestTitle,
                 ResultsDirectory = attemptDir,
                 Update = options.UpdateSnapshots,
+                Tolerance = options.Config?.ToHaveScreenshot ?? ScreenshotTolerance.Default,
                 Ignore = options.IgnoreSnapshots,
                 Ci = options.Ci ?? E2EConfig.IsCi(),
                 // A handle's swipe does not scroll a node into view: only the declared action does.

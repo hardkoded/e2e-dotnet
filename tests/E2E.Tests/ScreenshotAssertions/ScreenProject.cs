@@ -42,7 +42,8 @@ internal sealed class ScreenProject : IDisposable
         int attempt = 1,
         bool newRun = true,
         bool ignore = false,
-        List<E2E.Reports.ReportStep>? steps = null
+        List<E2E.Reports.ReportStep>? steps = null,
+        string? config = null
     )
     {
         if (newRun)
@@ -57,6 +58,14 @@ internal sealed class ScreenProject : IDisposable
                 TestTitle = title,
                 ProjectRoot = Directory,
                 TargetName = "fake",
+                Config = config is null
+                    ? null
+                    : new ResolvedConfig
+                    {
+                        ProjectRoot = Directory,
+                        Targets = [],
+                        ToHaveScreenshot = E2EConfig.Parse(config, Directory, _ => null).ToHaveScreenshot,
+                    },
                 UpdateSnapshots = update,
                 IgnoreSnapshots = ignore,
                 Ci = ci,

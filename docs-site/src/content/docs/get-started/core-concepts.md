@@ -98,7 +98,7 @@ xUnit v2 is not supported. It cannot read a test's result during cleanup, and th
   "timeout": 120000,
   "launchTimeout": 60000,
   "actionTimeout": 30000,
-  "expect": { "timeout": 5000, "toPass": { "timeout": 0, "intervals": [100, 250, 500, 1000] } },
+  "expect": { "timeout": 5000, "toPass": { "timeout": 0, "intervals": [100, 250, 500, 1000] }, "toHaveScreenshot": { "threshold": 0.2 } },
   "cleanupTimeout": 30000,
   "agents": {
     "default": {
@@ -113,6 +113,8 @@ xUnit v2 is not supported. It cannot read a test's result during cleanup, and th
 ```
 
 The matcher defaults live under one `expect` key: `expect.timeout` is the default `Expect` deadline, and `expect.toPass` sets the default `Timeout` and `Intervals` of `Expect.That(block).ToPassAsync()`: `timeout` is 0 through `2147483647` ms (0 leaves only the cancellation token to bound a block), and `intervals` is a non-empty list of positive whole milliseconds whose last entry repeats. Their older top-level spellings, `assertionTimeout` and `toPass`, still work; setting a default under both spellings is `INVALID_CONFIG`. A wrong shape, a bad value, or an unknown key is `INVALID_CONFIG` at load. A call's own options win. A call's own `Timeout` wins over `actionTimeout` and `expect.timeout`. A `Timeout` of `TimeSpan.Zero` on a locator action, `WaitForAsync`, an `Expect` matcher, `ToHaveScreenshotAsync`, `Screen.TreeAsync`, `Screen.DebugAsync`, `Browser.GotoAsync`, `WaitForResponseAsync`, `WaitForRequestAsync`, `WaitForPopupAsync`, `WaitForDownloadAsync`, or `WaitForDownloadsAsync` sets no deadline of its own: the test timeout still bounds it. `Expect.Poll` with a zero `Timeout` polls until the cancellation token you pass ends, and without a token that can end it fails with `INVALID_CONFIG`. A negative `Timeout` is `INVALID_ARGUMENT` (`INVALID_CONFIG` from `Expect.Poll`, as is a zero or negative `Interval`). `Agent` calls take a positive `Timeout` only: zero or less is `INVALID_ARGUMENT`.
+
+`expect.toHaveScreenshot` sets the tolerance every `ToHaveScreenshotAsync` call starts from: `threshold` (0.2 by default), and `maxDiffPixels` and `maxDiffPixelRatio` (unset by default, so no pixel may differ; with both set, the smaller applies). `threshold` and `maxDiffPixelRatio` are numbers from 0 to 1, and `maxDiffPixels` is a whole number, 0 or more. A call's `Threshold` replaces the config's. A call that sets `MaxDiffPixels` or `MaxDiffPixelRatio` uses neither of the config's. An invalid value or an unknown key is `INVALID_CONFIG` at load. The `expect` key stays out of the config digest, since how two images compare never changes what a step records.
 
 There is no default model and no shared API key. `baseUrl` can point at any OpenAI-compatible server, including a local one. Tests without agent steps ignore it.
 
