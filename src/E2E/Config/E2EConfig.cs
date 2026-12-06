@@ -842,6 +842,10 @@ public sealed class E2EConfig
             var selected = cli.Agents ?? (environment("E2E_AGENT")?.Trim() is { Length: > 0 } run ? [run] : null);
             var agents = ResolveAgents(Property(root, "agents"), selected, projectRoot);
             var expect = ResolveExpectConfig(root);
+            // CLI overrides obey the same bounds as the config keys they replace, and the config value is still checked (upstream's `timerMs(cli.x, '--x') ?? configX`).
+            var configActionTimeout = Milliseconds(root, "actionTimeout", E2EDefaults.ActionTimeout);
+            var actionTimeout = Command.PositiveMsFlag(cli.ActionTimeout, "--action-timeout") ?? configActionTimeout;
+            var assertionTimeout = Command.PositiveMsFlag(cli.AssertionTimeout, "--assertion-timeout") ?? expect.Timeout;
             return new E2EConfig
             {
                 ConfigPath = configPath,
@@ -851,8 +855,8 @@ public sealed class E2EConfig
                 Targets = ReadTargets(Property(root, "targets"), projectRoot, trace, video),
                 Timeout = Milliseconds(root, "timeout", E2EDefaults.TestTimeout),
                 LaunchTimeout = Milliseconds(root, "launchTimeout", E2EDefaults.LaunchTimeout),
-                ActionTimeout = Milliseconds(root, "actionTimeout", E2EDefaults.ActionTimeout),
-                AssertionTimeout = expect.Timeout,
+                ActionTimeout = actionTimeout,
+                AssertionTimeout = assertionTimeout,
                 ToPass = expect.ToPass,
                 ToHaveScreenshot = expect.ToHaveScreenshot,
                 CleanupTimeout = Milliseconds(root, "cleanupTimeout", E2EDefaults.CleanupTimeout),
@@ -2720,7 +2724,7 @@ public sealed class AgentConfig
 /// <summary>What turned <c>cache.strict</c> on for the run: the config key, the <c>--strict-cache</c> flag, or both (upstream's <c>CacheStrictSource</c>).</summary>
 internal sealed record CacheStrictSource(bool Config, bool Flag);
 
-/// <summary>Flags that replace config keys (upstream's <c>CliOverrides</c>). Only <c>trace</c>, <c>video</c>, <c>ignoreSnapshots</c>, <c>cacheStrict</c>, <c>cacheDir</c>, <c>noCache</c>, and <c>agents</c> exist in the port.</summary>
+/// <summary>Flags that replace config keys (upstream's <c>CliOverrides</c>). Only <c>actionTimeout</c>, <c>assertionTimeout</c>, <c>trace</c>, <c>video</c>, <c>ignoreSnapshots</c>, <c>cacheStrict</c>, <c>cacheDir</c>, <c>noCache</c>, and <c>agents</c> exist in the port.</summary>
 internal sealed record CliOverrides
 {
     /// <summary>Upstream's <c>--trace [mode]</c> (<c>trace</c>): which attempts record a trace, over the config's and every target's <c>trace</c>. The <c>E2E_TRACE</c> variable fills it when code passes none.</summary>
@@ -2728,6 +2732,12 @@ internal sealed record CliOverrides
 
     /// <summary>Upstream's <c>--video [mode]</c> (<c>video</c>): which attempts record a video, over the config's and every target's <c>video</c>. The <c>E2E_VIDEO</c> variable fills it when code passes none.</summary>
     public RecordingMode? Video { get; init; }
+
+    /// <summary>Upstream's <c>--action-timeout &lt;ms&gt;</c> (<c>actionTimeout</c>), in milliseconds: the budget of every engine operation for the run, over the config's <c>actionTimeout</c>. A positive safe integer a timer can wait, as the config key.</summary>
+    public double? ActionTimeout { get; init; }
+
+    /// <summary>Upstream's <c>--assertion-timeout &lt;ms&gt;</c> (<c>assertionTimeout</c>), in milliseconds: the default <c>Expect</c> deadline for the run, over both spellings (<c>expect.timeout</c> and the top-level <c>assertionTimeout</c>). Bounded as the config key.</summary>
+    public double? AssertionTimeout { get; init; }
 
     /// <summary>Upstream's <c>--agent</c> (<c>agents</c>): the configured agents unpinned tests run as, instead of <c>default</c> alone.</summary>
     public IReadOnlyList<string>? Agents { get; init; }

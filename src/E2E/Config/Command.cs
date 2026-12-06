@@ -371,6 +371,34 @@ internal static partial class Command
             : TimeSpan.FromMilliseconds(ms);
     }
 
+    /// <summary>
+    /// Upstream's <c>timerMs</c> for a flag (<c>--action-timeout</c>, <c>--assertion-timeout</c>): the same bounds as the config key it replaces, a
+    /// positive safe integer a timer can wait. Null stays null.
+    /// </summary>
+    internal static TimeSpan? PositiveMsFlag(double? value, string label)
+    {
+        if (value is not { } number)
+        {
+            return null;
+        }
+
+        var shown = number.ToString("R", CultureInfo.InvariantCulture);
+        if (!double.IsInteger(number) || Math.Abs(number) > 9007199254740991d || number <= 0)
+        {
+            throw Invalid(label + " must be a positive safe integer of milliseconds, got " + shown);
+        }
+
+        return number > MaxTimerMs
+            ? throw Invalid(
+                label
+                    + " must be at most "
+                    + MaxTimerMs.ToString(CultureInfo.InvariantCulture)
+                    + " milliseconds, got "
+                    + shown
+            )
+            : TimeSpan.FromMilliseconds(number);
+    }
+
     [GeneratedRegex(@"\A[^*=\s]+\*?\z", RegexOptions.CultureInvariant)]
     private static partial Regex InheritName();
 }

@@ -403,12 +403,8 @@ public sealed class ResolveConfigTests
         Assert.Equal("2147483647 100,250,500,1000", Resolve("""{ "timeout": 2147483647 }"""));
     }
 
-    /// <summary>
-    /// Partial: upstream also asserts a <c>cli.assertionTimeout</c> override wins over <c>expect.timeout</c>; the port's
-    /// <c>CliOverrides</c> has no such field and its CLI takes no <c>--assertion-timeout</c> flag, so that step is left out.
-    /// </summary>
     [Fact]
-    public void Partial_Reads_timeout_and_toPass_from_expect_as_it_reads_their_top_level_spellings()
+    public void Reads_timeout_and_toPass_from_expect_as_it_reads_their_top_level_spellings()
     {
         var grouped = E2EConfig.Parse(
             """{ "expect": { "timeout": 250, "toPass": { "timeout": 200 } } }""",
@@ -421,6 +417,91 @@ public sealed class ResolveConfigTests
         Assert.Equal([100, 250, 500, 1000], grouped.ToPass.Intervals!.Select(pause => (int)pause.TotalMilliseconds));
         Assert.Equal(Digest(flat), Digest(grouped));
         Assert.NotEqual(Digest("{}"), Digest(grouped));
+        Assert.Equal(
+            TimeSpan.FromMilliseconds(900),
+            E2EConfig
+                .Parse("""{ "expect": { "timeout": 250 } }""", Root, Env(), new CliOverrides { AssertionTimeout = 900 })
+                .AssertionTimeout
+        );
+    }
+
+    [Fact]
+    public void Replaces_actionTimeout_and_assertionTimeout_with_the_flags_bounded_by_what_a_timer_can_wait_the_config_value_still_checked()
+    {
+        static E2EConfig ResolveWith(string json, CliOverrides cli) => E2EConfig.Parse(json, Root, Env(), cli);
+
+        static TimeSpan Ms(double value) => TimeSpan.FromMilliseconds(value);
+
+        var both = ResolveWith("{}", new CliOverrides { ActionTimeout = 3_000, AssertionTimeout = 1_000 });
+        Assert.Equal(Ms(3_000), both.ActionTimeout);
+        Assert.Equal(Ms(1_000), both.AssertionTimeout);
+
+        const string Configured = """{ "actionTimeout": 20000, "assertionTimeout": 8000 }""";
+        var action = ResolveWith(Configured, new CliOverrides { ActionTimeout = 3_000 });
+        Assert.Equal(Ms(3_000), action.ActionTimeout);
+        Assert.Equal(Ms(8_000), action.AssertionTimeout);
+        var assertion = ResolveWith(Configured, new CliOverrides { AssertionTimeout = 500 });
+        Assert.Equal(Ms(20_000), assertion.ActionTimeout);
+        Assert.Equal(Ms(500), assertion.AssertionTimeout);
+
+        foreach (var (value, shown) in new (double, string)[] { (0, "0"), (-1, "-1"), (2.5, "2.5"), (double.NaN, "NaN") })
+        {
+            var actionError = Assert.Throws<ConfigurationException>(() =>
+                ResolveWith("{}", new CliOverrides { ActionTimeout = value })
+            );
+            Assert.Equal("INVALID_CONFIG", actionError.Code);
+            Assert.Equal(
+                $"--action-timeout must be a positive safe integer of milliseconds, got {shown}",
+                actionError.Message
+            );
+            var assertionError = Assert.Throws<ConfigurationException>(() =>
+                ResolveWith("{}", new CliOverrides { AssertionTimeout = value })
+            );
+            Assert.Equal("INVALID_CONFIG", assertionError.Code);
+            Assert.Equal(
+                $"--assertion-timeout must be a positive safe integer of milliseconds, got {shown}",
+                assertionError.Message
+            );
+        }
+
+        Assert.Equal(
+            Ms(2147483647),
+            ResolveWith("{}", new CliOverrides { ActionTimeout = 2147483647 }).ActionTimeout
+        );
+        Assert.Equal(
+            "--action-timeout must be at most 2147483647 milliseconds, got 2147483648",
+            Assert
+                .Throws<ConfigurationException>(() =>
+                    ResolveWith("{}", new CliOverrides { ActionTimeout = 2147483648 })
+                )
+                .Message
+        );
+        Assert.Equal(
+            "--assertion-timeout must be at most 2147483647 milliseconds, got 2147483648",
+            Assert
+                .Throws<ConfigurationException>(() =>
+                    ResolveWith("{}", new CliOverrides { AssertionTimeout = 2147483648 })
+                )
+                .Message
+        );
+        Assert.Contains(
+            "actionTimeout must be a positive safe integer of milliseconds, got \"30s\"",
+            Assert
+                .Throws<ConfigurationException>(() =>
+                    ResolveWith("""{ "actionTimeout": "30s" }""", new CliOverrides { ActionTimeout = 3_000 })
+                )
+                .Message,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "assertionTimeout must be a positive safe integer of milliseconds, got 0",
+            Assert
+                .Throws<ConfigurationException>(() =>
+                    ResolveWith("""{ "assertionTimeout": 0 }""", new CliOverrides { AssertionTimeout = 1_000 })
+                )
+                .Message,
+            StringComparison.Ordinal
+        );
     }
 
     [Theory]
