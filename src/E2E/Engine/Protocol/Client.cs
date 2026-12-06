@@ -726,7 +726,10 @@ public static partial class ProtocolClient
                     }
                     catch (Exception cleanup) when (cleanup is not OperationCanceledException)
                     {
-                        // The init failure is the error that propagates, not a failed cleanup of it.
+                        // The init failure is the error that propagates, not a failed cleanup of it; the log names only the type, as the message may carry server text.
+                        info.Log(
+                            $"engine server {cleanup.GetType().Name} while disposing the worker whose init failed"
+                        );
                     }
                     finally
                     {
