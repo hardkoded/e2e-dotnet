@@ -16,9 +16,8 @@ namespace E2E.Tests.AgentActTools;
 
 /// <summary>
 /// Upstream's <c>describe('agent.act tools')</c> of <c>tests/integration/agent-act-tools.test.ts</c>: tools passed to one
-/// <c>agent.act</c> call reach that call's model, and no other. A tool of the port returns text, so an upstream result shape that needs a
-/// structured value (a <c>toJSON</c>, a key, a converted <c>toModelOutput</c>) is not ported; each test names what it keeps. The port
-/// ends a step with a <c>done</c> tool where upstream uses <c>complete_step</c>.
+/// <c>agent.act</c> call reach that call's model, and no other. A result shape that needs <c>toJSON</c> (a <c>Date</c>, a <c>URL</c>) has no JSON tree, so the
+/// <c>toJSON</c> value case reads a tool's result as the value it spells. The port ends a step with a <c>done</c> tool where upstream uses <c>complete_step</c>.
 /// </summary>
 [Collection(BrowserCollection.Name)]
 public sealed partial class AgentActToolsTests
@@ -116,20 +115,24 @@ public sealed partial class AgentActToolsTests
         Assert.DoesNotContain("skipped", last);
     }
 
-    // Upstream runs this over a value, a key and an error; a tool of the port returns text, which has no key.
+    // Structured results, read as the model reads them: a value, and an id that is a key. A value spelled by toJSON is a value here: a JSON tree holds no toJSON.
     [Theory]
     [InlineData("a value")]
+    [InlineData("a key")]
     [InlineData("an error")]
     public async Task Never_replays_a_value_or_error_a_tool_returned_the_next_run_types_its_own(string shape)
     {
         using var site = await TinySite.StartAsync(Page);
         var directory = TwoTapCounter.NewDirectory();
-        var tool = new AgentTool("issues a ticket", new JsonObject { ["type"] = "object" }, false, (_, _) =>
+        var tool = new AgentTool("issues a ticket", new JsonObject { ["type"] = "object" }, false, (_, _, _) =>
         {
             var ticket = NextTicket();
-            return shape == "an error"
-                ? throw new InvalidOperationException("quota reached after " + ticket)
-                : Task.FromResult(ticket);
+            return shape switch
+            {
+                "an error" => throw new InvalidOperationException("quota reached after " + ticket),
+                "a key" => Task.FromResult<JsonNode?>(new JsonObject { [ticket] = "open" }),
+                _ => Task.FromResult<JsonNode?>(new JsonObject { ["issued"] = ticket }),
+            };
         });
         var loop = new FakeLoopModel(call =>
         {
@@ -168,13 +171,12 @@ public sealed partial class AgentActToolsTests
         );
     }
 
-    // Upstream runs this over a value, an error, a rejection, a streamed value and a converted value; a loop tool of the port answers text,
-    // so a converted `toModelOutput` has no counterpart.
     [Theory]
     [InlineData("a value")]
     [InlineData("an error")]
     [InlineData("a rejection")]
     [InlineData("a streamed value")]
+    [InlineData("a converted value")]
     public async Task Never_replays_a_value_from_a_tool_an_executor_added_to_its_own_loop(string shape)
     {
         using var site = await TinySite.StartAsync(Page);
@@ -198,6 +200,11 @@ public sealed partial class AgentActToolsTests
                     throw new InvalidOperationException("quota reached after " + Issue());
                 }),
                 "a streamed value" => ToolLoopTool.FromOutputs(definition, (_, _) => Stream(Issue())),
+                "a converted value" => ToolLoopTool.FromResult(
+                    definition,
+                    (_, _) => Task.FromResult<JsonNode?>(new JsonObject { ["held"] = Issue().Replace("TICKET-", "") }),
+                    (_, output) => new AgentToolModelOutput.Text("TICKET-" + output!["held"]!.GetValue<string>())
+                ),
                 _ => new(definition, (_, _) => Task.FromResult(new ToolLoopResult(Issue()))),
             };
         string Issue()
@@ -258,16 +265,20 @@ public sealed partial class AgentActToolsTests
         yield return new ToolLoopResult(ticket);
     }
 
-    // The loop and the budgets both note a project tool's result, and only a text not yet kept counts against the cap. A tool of the port
-    // answers one string, so 600 rows are one text here.
+    // The loop and the budgets both note a project tool's result, and only a text not yet kept counts against the cap: 600 values stay under it.
     [Fact]
     public async Task Still_replays_a_composed_value_after_a_tool_returned_a_large_result()
     {
         using var site = await TinySite.StartAsync(Page);
         var directory = TwoTapCounter.NewDirectory();
-        var rows = string.Join(
-            '\n',
-            Enumerable.Range(0, 600).Select(i => "row-" + i.ToString(CultureInfo.InvariantCulture))
+        var rows = new JsonArray(
+            Enumerable
+                .Range(0, 600)
+                .Select(i =>
+                    (JsonNode)
+                        System.Text.Json.Nodes.JsonValue.Create("row-" + i.ToString(CultureInfo.InvariantCulture))!
+                )
+                .ToArray()
         );
         var loop = new FakeLoopModel(call =>
             call.ToolResults!.Count == 0 ? ModelResponses.Call("list_rows", new { })
@@ -283,7 +294,18 @@ public sealed partial class AgentActToolsTests
             await session.App.OpenAsync("/");
             var result = await session.Agent.ActAsync(
                 "type a plausible name into the focus target field",
-                new ActOptions { Tools = new Dictionary<string, AgentTool?> { ["list_rows"] = Text(rows) } }
+                new ActOptions
+                {
+                    Tools = new Dictionary<string, AgentTool?>
+                    {
+                        ["list_rows"] = new AgentTool(
+                            "lists rows",
+                            new JsonObject { ["type"] = "object" },
+                            false,
+                            (_, _, _) => Task.FromResult<JsonNode?>(rows.DeepClone())
+                        ),
+                    },
+                }
             );
             await Expect.That(session.Screen.GetByLabel("Focus target")).ToHaveValueAsync("Jane Merchant");
             session.Complete();

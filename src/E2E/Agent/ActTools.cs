@@ -925,17 +925,17 @@ internal sealed partial class ActTools(
             );
         }
 
-        string output;
+        JsonNode? result;
+        var input =
+            call.Arguments.ValueKind == JsonValueKind.Object
+                ? (JsonObject)JsonNode.Parse(call.Arguments.GetRawText())!
+                : new JsonObject();
         try
         {
-            var input =
-                call.Arguments.ValueKind == JsonValueKind.Object
-                    ? (JsonObject)JsonNode.Parse(call.Arguments.GetRawText())!
-                    : new JsonObject();
             var toolContext = context is null
                 ? AgentToolContext.Unavailable
                 : new AgentToolContext(context, tool.Mutates);
-            output = await budget
+            result = await budget
                 .RunToolAsync(call.Name, tool.Mutates, () =>
                     Phases.InstrumentPhaseAsync(
                         new PhaseHost(_scope.Steps, _scope.Debug),
@@ -944,7 +944,7 @@ internal sealed partial class ActTools(
                             Phases.Action,
                             ActionNames.ProjectToolEventPrefix + call.Name
                         ),
-                        () => tool.RunAsync(input, toolContext, token)
+                        () => tool.RunResultAsync(input, toolContext, token)
                     )
                 )
                 .ConfigureAwait(false);
@@ -966,12 +966,47 @@ internal sealed partial class ActTools(
         }
 
         // What the body returned is what the model reads: a value typed from it is this run's data, so a new recording does not replay it.
-        _feed.NoteToolOutput(output);
+        _feed.NoteToolOutput(result);
 
-        // A text result is bounded like every other thing the model reads (upstream's default-agent wrapper). Redacted first, so a cut
-        // cannot split a secret in two (upstream bounds before it redacts; a deliberate difference, as in ToolLoop.Clipped).
-        output = (string)ToolOutput.BoundToolResult(_scope.Redactor.Redact(output))!;
+        // A result is bounded like every other thing the model reads (upstream's default-agent wrapper). Redacted first, so a cut
+        // cannot split a secret in two (upstream bounds before it redacts; a deliberate difference, as in ToolLoop.Clipped). A tool with
+        // its own toModelOutput decides what the model reads of a structured result; its text result is still cut.
+        var redacted = ToolOutput.RedactToolResult(result, _scope.Redactor.Redact);
+        var failed = false;
+        string output;
+        if (redacted is JsonValue value && value.TryGetValue<string>(out var text))
+        {
+            var bound = ToolOutput.BoundToolOutput(text).Text;
+            (output, failed) = tool.HasModelOutput ? Rendered(tool, input, JsonValue.Create(bound)) : (bound, false);
+        }
+        else if (tool.HasModelOutput)
+        {
+            (output, failed) = Rendered(tool, input, redacted);
+        }
+        else
+        {
+            output = (string)ToolOutput.BoundToolResult(ToolOutput.CompactText(redacted))!;
+        }
+
+        if (failed)
+        {
+            return new ToolOutcome
+            {
+                Content = output,
+                Succeeded = false,
+                ErrorText = true,
+            };
+        }
+
         return tool.Mutates ? await DescribeOutcomeAsync(output, token).ConfigureAwait(false) : ToolOutcome.Ok(output);
+    }
+
+    // The tool's own rendering of its result: the model reads it, so a value in it is evidence too (upstream's modelOutputEvidence).
+    private (string Text, bool Failed) Rendered(AgentTool tool, JsonObject input, JsonNode? result)
+    {
+        var rendered = tool.ToModelOutput(input, result);
+        _feed.NoteToolOutput(ToolOutput.ModelOutputEvidence(rendered));
+        return (rendered.ToText(), rendered.Failed);
     }
 
     private async Task<ToolOutcome> ScrollAsync(

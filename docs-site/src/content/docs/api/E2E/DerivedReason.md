@@ -57,20 +57,6 @@ The value is data-shaped and some node showed it as a word of its own.
 
 **Value:** [DerivedReason](./)
 
-<a id="E2E_DerivedReason_ToolOutput"></a>
-
-### ToolOutput
-
-
-```csharp
-ToolOutput = 3
-```
-
-
-A tool of the step returned the value, or its results were too large to keep whole.
-
-**Value:** [DerivedReason](./)
-
 <a id="E2E_DerivedReason_Pixels"></a>
 
 ### Pixels
@@ -82,6 +68,20 @@ Pixels = 0
 
 
 The model was shown a screenshot this step, so a value that is not literal may have been read off the image.
+
+**Value:** [DerivedReason](./)
+
+<a id="E2E_DerivedReason_ToolOutput"></a>
+
+### ToolOutput
+
+
+```csharp
+ToolOutput = 3
+```
+
+
+A tool of the step returned the value, or its results were too large to keep whole.
 
 **Value:** [DerivedReason](./)
 

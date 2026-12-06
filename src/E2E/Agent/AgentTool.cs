@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace E2E;
@@ -13,7 +14,8 @@ namespace E2E;
 /// </summary>
 public sealed class AgentTool
 {
-    private readonly Func<JsonObject, AgentToolContext, CancellationToken, Task<string>> _run;
+    private readonly Func<JsonObject, AgentToolContext, CancellationToken, Task<JsonNode?>> _run;
+    private readonly Func<JsonObject, JsonNode?, AgentToolModelOutput>? _toModelOutput;
 
     /// <param name="description">What the model is told the tool does.</param>
     /// <param name="inputSchema">The JSON schema of the tool's input.</param>
@@ -45,6 +47,28 @@ public sealed class AgentTool
         Func<JsonObject, AgentToolContext, CancellationToken, Task<string>> executeAsync,
         IReadOnlyList<string>? platforms = null
     )
+        : this(description, inputSchema, mutates, Texting(executeAsync), platforms) { }
+
+    /// <summary>
+    /// A tool that answers a structured value: upstream's <c>execute</c> returning an object, with an optional <c>toModelOutput</c>. A result
+    /// is read by the model as its JSON, cut at 16 KiB, unless <paramref name="toModelOutput"/> renders it; it is redacted first. Every string
+    /// and number in it, and an object key with a digit in it, is evidence a typed value is checked against, so a new recording never replays
+    /// a value typed from it.
+    /// </summary>
+    /// <param name="description">What the model is told the tool does.</param>
+    /// <param name="inputSchema">The JSON schema of the tool's input.</param>
+    /// <param name="mutates">Whether running the tool can change the application. A mutating tool takes an action slot and ends replay of the step.</param>
+    /// <param name="executeAsync">Runs the tool with its input as the model wrote it and the context of the step, and answers its result.</param>
+    /// <param name="platforms">The engine platforms the tool is offered on. Null means every platform.</param>
+    /// <param name="toModelOutput">Renders the redacted result for the model from the call's input and the result, upstream's <c>toModelOutput({ input, output })</c>. Null sends the result's JSON.</param>
+    public AgentTool(
+        string description,
+        JsonObject inputSchema,
+        bool mutates,
+        Func<JsonObject, AgentToolContext, CancellationToken, Task<JsonNode?>> executeAsync,
+        IReadOnlyList<string>? platforms = null,
+        Func<JsonObject, JsonNode?, AgentToolModelOutput>? toModelOutput = null
+    )
     {
         ArgumentNullException.ThrowIfNull(description);
         ArgumentNullException.ThrowIfNull(inputSchema);
@@ -61,6 +85,7 @@ public sealed class AgentTool
         InputSchema = inputSchema;
         Mutates = mutates;
         _run = executeAsync;
+        _toModelOutput = toModelOutput;
         Platforms = platforms?.ToArray();
     }
 
@@ -76,15 +101,56 @@ public sealed class AgentTool
     /// <summary>The platforms the tool is offered on. Null means every platform.</summary>
     public IReadOnlyList<string>? Platforms { get; }
 
-    /// <summary>Runs the tool with no step around it. A tool that reads its <see cref="AgentToolContext"/> fails there.</summary>
+    /// <summary>
+    /// Runs the tool with no step around it, and answers what the model would read: the text of a text result, the tool's own rendering, or
+    /// the JSON of a structured one. A tool that reads its <see cref="AgentToolContext"/> fails there.
+    /// </summary>
     public Func<JsonObject, CancellationToken, Task<string>> ExecuteAsync =>
-        (input, cancellationToken) => _run(input, AgentToolContext.Unavailable, cancellationToken);
+        (input, cancellationToken) => RunAsync(input, AgentToolContext.Unavailable, cancellationToken);
 
     /// <summary>True when the tool is offered on <paramref name="platform"/>.</summary>
     public bool AppliesTo(string platform) => Platforms is null || Platforms.Contains(platform, StringComparer.Ordinal);
 
-    internal Task<string> RunAsync(JsonObject input, AgentToolContext context, CancellationToken cancellationToken) =>
-        _run(input, context, cancellationToken);
+    /// <summary>The tool's result as it returned it, before anything is redacted or rendered.</summary>
+    internal Task<JsonNode?> RunResultAsync(
+        JsonObject input,
+        AgentToolContext context,
+        CancellationToken cancellationToken
+    ) => _run(input, context, cancellationToken);
+
+    /// <summary>What the model reads of the tool's result.</summary>
+    internal async Task<string> RunAsync(
+        JsonObject input,
+        AgentToolContext context,
+        CancellationToken cancellationToken
+    )
+    {
+        var result = await _run(input, context, cancellationToken).ConfigureAwait(false);
+        return ToModelText(input, result);
+    }
+
+    /// <summary>
+    /// Renders a result for the model (upstream's <c>toModelOutput</c>, else the AI SDK's own encoding of a result): text as it is, anything
+    /// else as its compact JSON.
+    /// </summary>
+    internal AgentToolModelOutput ToModelOutput(JsonObject input, JsonNode? result) =>
+        _toModelOutput is { } render ? render(input, result)
+        : result is JsonValue value && value.TryGetValue<string>(out var text) ? new AgentToolModelOutput.Text(text)
+        : new AgentToolModelOutput.Json(result);
+
+    /// <summary>Whether the tool renders its own result.</summary>
+    internal bool HasModelOutput => _toModelOutput is not null;
+
+    private string ToModelText(JsonObject input, JsonNode? result) => ToModelOutput(input, result).ToText();
+
+    private static Func<JsonObject, AgentToolContext, CancellationToken, Task<JsonNode?>> Texting(
+        Func<JsonObject, AgentToolContext, CancellationToken, Task<string>> executeAsync
+    )
+    {
+        ArgumentNullException.ThrowIfNull(executeAsync);
+        return async (input, context, cancellationToken) =>
+            JsonValue.Create(await executeAsync(input, context, cancellationToken).ConfigureAwait(false));
+    }
 
     private static Func<JsonObject, AgentToolContext, CancellationToken, Task<string>> Ignoring(
         Func<JsonObject, CancellationToken, Task<string>> executeAsync
@@ -222,4 +288,57 @@ public sealed class AgentToolContext
             "INVALID_ARGUMENT",
             "this tool needs the observation context the built-in agent supplies"
         );
+}
+
+/// <summary>
+/// What a project tool's <c>toModelOutput</c> hands the model (upstream's <c>ModelOutput</c>): text, JSON, or a list of text and media parts.
+/// Each of text and JSON can be marked an error. A project tool reaches the model as text, so media is shown as a placeholder.
+/// </summary>
+public abstract record AgentToolModelOutput
+{
+    private protected AgentToolModelOutput() { }
+
+    /// <summary>Text, or an error's text when <paramref name="IsError"/> is set (upstream's <c>text</c> and <c>error-text</c>).</summary>
+    public sealed record Text(string Value, bool IsError = false) : AgentToolModelOutput;
+
+    /// <summary>A value the model reads as JSON, or an error's value when <paramref name="IsError"/> is set (upstream's <c>json</c> and <c>error-json</c>).</summary>
+    public sealed record Json(JsonNode? Value, bool IsError = false) : AgentToolModelOutput;
+
+    /// <summary>Text and media parts (upstream's <c>content</c>).</summary>
+    public sealed record Content(IReadOnlyList<AgentToolOutputPart> Parts) : AgentToolModelOutput;
+
+    /// <summary>Whether the output is an error's: the step's failure streak counts it whatever its text says.</summary>
+    public bool Failed => this is Text { IsError: true } or Json { IsError: true };
+
+    /// <summary>The text the model reads.</summary>
+    internal string ToText() =>
+        this switch
+        {
+            Text text => text.Value,
+            Json json => json.Value is null ? "null" : json.Value.ToJsonString(ToolOutput.CompactJson),
+            Content content => string.Join(
+                "\n",
+                content.Parts.Select(part =>
+                    part switch
+                    {
+                        AgentToolOutputPart.Text text => text.Value,
+                        AgentToolOutputPart.Media media => "[" + media.MediaType + " not shown to the model]",
+                        _ => "",
+                    }
+                )
+            ),
+            _ => "",
+        };
+}
+
+/// <summary>One part of an <see cref="AgentToolModelOutput.Content"/> output.</summary>
+public abstract record AgentToolOutputPart
+{
+    private protected AgentToolOutputPart() { }
+
+    /// <summary>Text.</summary>
+    public sealed record Text(string Value) : AgentToolOutputPart;
+
+    /// <summary>Media as base64 data, such as a PNG.</summary>
+    public sealed record Media(string Data, string MediaType) : AgentToolOutputPart;
 }

@@ -119,8 +119,64 @@ internal static class ToolOutput
             return BoundToolOutput(text).Text;
         }
 
-        var json = JsonSerializer.Serialize(result);
+        var json = JsonSerializer.Serialize(result, CompactJson);
         return Encoding.UTF8.GetByteCount(json) <= MaxToolOutputBytes ? result : BoundToolOutput(json).Text;
+    }
+
+    /// <summary>JSON as <c>JSON.stringify</c> writes it: compact, and a character the model reads kept as it is (a secret marker keeps its <c>&lt;</c>).</summary>
+    internal static readonly JsonSerializerOptions CompactJson = new()
+    {
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    /// <summary>
+    /// What the model reads of a tool's <see cref="AgentToolModelOutput"/> (upstream's <c>modelOutputEvidence</c>): its text or JSON, and the
+    /// text parts of a content list, a media part as <see langword="null"/>. Media is left out, since no typed value is matched against it and
+    /// its size would cut the evidence.
+    /// </summary>
+    internal static JsonNode? ModelOutputEvidence(AgentToolModelOutput output) =>
+        output switch
+        {
+            AgentToolModelOutput.Text text => JsonValue.Create(text.Value),
+            AgentToolModelOutput.Json json => json.Value?.DeepClone(),
+            AgentToolModelOutput.Content content => new JsonArray(
+                content
+                    .Parts.Select(part => part is AgentToolOutputPart.Text text ? JsonValue.Create(text.Value) : null)
+                    .ToArray()
+            ),
+            _ => null,
+        };
+
+    /// <summary>A result as the text the model reads when nothing renders it: a string as it is, anything else as its compact JSON.</summary>
+    internal static string CompactText(JsonNode? result) =>
+        result is JsonValue value && value.TryGetValue<string>(out var text) ? text
+        : result is null ? "null"
+        : result.ToJsonString(CompactJson);
+
+    /// <summary>
+    /// Redacts every text field and key of a tool result before it enters model history (upstream's <c>redactToolResult</c>).
+    /// </summary>
+    internal static JsonNode? RedactToolResult(JsonNode? result, Func<string, string> redact) =>
+        result switch
+        {
+            JsonObject map => RedactEntries(map, redact),
+            JsonArray list => new JsonArray(list.Select(entry => RedactToolResult(entry, redact)).ToArray()),
+            JsonValue leaf when leaf.GetValueKind() == JsonValueKind.String => JsonValue.Create(
+                redact(leaf.GetValue<string>())
+            ),
+            _ => result?.DeepClone(),
+        };
+
+    // Two keys that redact to the same text keep the later value, as an object built from entries does upstream.
+    private static JsonObject RedactEntries(JsonObject map, Func<string, string> redact)
+    {
+        var redacted = new JsonObject();
+        foreach (var (key, entry) in map)
+        {
+            redacted[redact(key)] = RedactToolResult(entry, redact);
+        }
+
+        return redacted;
     }
 
     private static string FormatBytes(int bytes) =>
@@ -133,13 +189,14 @@ internal static class ToolOutput
 
     // Where a step keeps what its tools returned (upstream's `toolOutputSinks`): by executor context, so the tool loop can report the
     // results of tools that never pass through `budgets.runTool`.
-    private static readonly ConditionalWeakTable<StepExecutorContext, Action<string>> Sinks = [];
+    private static readonly ConditionalWeakTable<StepExecutorContext, Action<JsonNode?>> Sinks = [];
 
     /// <summary>Registers where a step keeps what its tools returned (upstream's <c>toolOutputSinks.set</c>).</summary>
-    internal static void SetSink(StepExecutorContext context, Action<string> sink) => Sinks.AddOrUpdate(context, sink);
+    internal static void SetSink(StepExecutorContext context, Action<JsonNode?> sink) =>
+        Sinks.AddOrUpdate(context, sink);
 
     /// <summary>The step's sink for what its tools returned, or null for a context the runtime did not open (upstream's <c>toolOutputSinks.get</c>).</summary>
-    internal static Action<string>? GetSink(StepExecutorContext context) =>
+    internal static Action<JsonNode?>? GetSink(StepExecutorContext context) =>
         Sinks.TryGetValue(context, out var sink) ? sink : null;
 
     /// <summary>
@@ -196,7 +253,9 @@ internal static class ToolOutput
                     var text = leaf.GetValue<string>();
                     return text.Length == 0 || Keep(text);
                 case JsonValue leaf when leaf.GetValueKind() == JsonValueKind.Number:
-                    return Keep(leaf.ToJsonString());
+                    // JSON drops a number it cannot spell (NaN, an infinity), so the model never reads it.
+                    return leaf.TryGetValue<double>(out var number) && !double.IsFinite(number)
+                        || Keep(leaf.ToJsonString());
                 default:
                     return true;
             }

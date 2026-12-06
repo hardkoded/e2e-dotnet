@@ -830,6 +830,79 @@ public sealed class SessionHostTests : IAsyncLifetime
         Assert.DoesNotContain("Cleanup:", closed, StringComparison.Ordinal);
     }
 
+    /// <summary>Upstream's <c>renders project tool model output and preserves failed results over MCP</c> (<c>mcp-server.test.ts</c>).</summary>
+    [Fact]
+    public async Task Renders_project_tool_model_output_and_preserves_failed_results_over_MCP()
+    {
+        var schema = new JsonObject { ["type"] = "object", ["properties"] = new JsonObject() };
+        var host = Host(
+            new FakeEngine(),
+            config: """{ "targets": [{ "name": "web", "app": { "url": "http://localhost" } }] }""",
+            configure: (config, _) =>
+                config.WithTools(
+                    new Dictionary<string, AgentTool>
+                    {
+                        ["render_message"] = new AgentTool(
+                            "Render a message for the model.",
+                            schema,
+                            mutates: false,
+                            (_, _, _) => Task.FromResult<JsonNode?>("raw string"),
+                            toModelOutput: (_, output) =>
+                                new AgentToolModelOutput.Text("formatted: " + output!.GetValue<string>())
+                        ),
+                        ["render_failure"] = new AgentTool(
+                            "Render a failed result for the model.",
+                            new JsonObject
+                            {
+                                ["type"] = "object",
+                                ["properties"] = new JsonObject
+                                {
+                                    ["format"] = new JsonObject
+                                    {
+                                        ["type"] = "string",
+                                        ["enum"] = new JsonArray("text", "json"),
+                                    },
+                                },
+                                ["required"] = new JsonArray("format"),
+                            },
+                            mutates: false,
+                            (_, _, _) => Task.FromResult<JsonNode?>(new JsonObject { ["reason"] = "not available" }),
+                            toModelOutput: (input, output) =>
+                                input["format"]!.GetValue<string>() == "text"
+                                    ? new AgentToolModelOutput.Text(
+                                        output!["reason"]!.GetValue<string>(),
+                                        IsError: true
+                                    )
+                                    : new AgentToolModelOutput.Json(output, IsError: true)
+                        ),
+                    }
+                )
+        );
+        var opened = await host.OpenAsync(new Mcp.OpenSessionOptions());
+        var id = SessionId(opened);
+
+        var message = await host.CallAsync(id, "render_message", Json("{}"), CancellationToken.None);
+        Assert.True(message.IsError != true, Text(message));
+        Assert.Equal("formatted: raw string", Text(message));
+        var failureText = await host.CallAsync(
+            id,
+            "render_failure",
+            Json("""{"format":"text"}"""),
+            CancellationToken.None
+        );
+        Assert.True(failureText.IsError);
+        Assert.Equal("not available", Text(failureText));
+        var failureJson = await host.CallAsync(
+            id,
+            "render_failure",
+            Json("""{"format":"json"}"""),
+            CancellationToken.None
+        );
+        Assert.True(failureJson.IsError);
+        Assert.Equal("not available", JsonNode.Parse(Text(failureJson))!["reason"]!.GetValue<string>());
+        await host.CloseAsync("done", id);
+    }
+
     /// <summary>.NET-only: no upstream <c>it</c> covers a project tool of an MCP session that reads a node or keeps a screenshot, which upstream's session context supports (<c>mcp-step-attachment.test.ts</c> covers only the attached path).</summary>
     [Fact]
     public async Task Serves_a_project_tool_that_reads_a_node_and_attaches_a_screenshot()

@@ -76,7 +76,9 @@ same dictionary. A config file cannot declare one as code.
 - `platforms: ["ios", "android"]` offers the tool only on those platforms;
   leave it out to offer it everywhere.
 - The output is redacted, then bounded to 400 lines and 16 KB; the notice at
-  the end says what was left out. Return less, or take a filter.
+  the end says what was left out. Return less, or take a filter. A tool with a
+  `toModelOutput` decides what the model reads of a structured result, and its
+  rendering is not cut.
 - A name the agent or harness already uses (`observe`, `complete_step`,
   `navigate`, `back`, `scroll`, `scroll_to`, an action verb, `locate`,
   `run_code`, `test_lines`, `start_recording`, `stop_recording`,
@@ -100,8 +102,16 @@ same dictionary. A config file cannot declare one as code.
   `<session>:artifact:<n>`. A custom platform is set
   the same way: `config.WithTarget(name, engine)` takes the engine's platform,
   and a tool's `platforms` may name it.
-- Not ported from upstream: building a tool from an AI SDK tool
-  (`defineTool`, `toModelOutput`).
+- A tool can answer a structured value. The third `AgentTool` constructor
+  takes a delegate that returns a `JsonNode?`, and an optional `toModelOutput`
+  that renders the call's input and the redacted result for the model. Without
+  it the model reads the result's compact JSON, and a result over 16 KB is
+  that JSON cut at 16 KB. `AgentToolModelOutput.Text`, `.Json` and `.Content`
+  are the renderings; `IsError` on a text or JSON output counts as a failed
+  call, and over MCP it is an error result (`isError`). The strings and numbers
+  of the result, and an object key with a digit in it, are never replayed
+  (`Cache.Derived` `tool-output`), and so is the text the tool renders.
+  Building a tool from an AI SDK tool (`defineTool`) has no counterpart.
 
 On a device, `MobileTools.Create(engine)` from `E2E.Mobile` builds the tool
 pack upstream calls `mobileTools` (`open_app`, `alert`; a swipe between two points is the agent's built-in `swipe_at`), offered only

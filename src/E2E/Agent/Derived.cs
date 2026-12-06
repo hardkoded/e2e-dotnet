@@ -21,7 +21,7 @@ namespace E2E;
 /// Whether the model received a screenshot in this step. Text drawn in pixels is not in <paramref name="Shown"/>, so a value that is
 /// not literal may have been read off the image and counts as derived.
 /// </param>
-/// <param name="ToolOutput">What the step's tools returned, one string per value (<see cref="ObservationFeed.NoteToolOutput"/>).</param>
+/// <param name="ToolOutput">What the step's tools returned, one string per value (<see cref="ObservationFeed.NoteToolOutput(JsonNode?)"/>).</param>
 /// <param name="ToolOutputTruncated">
 /// Whether <paramref name="ToolOutput"/> misses part of what a tool returned, so a value that is not literal may have come from the rest.
 /// </param>

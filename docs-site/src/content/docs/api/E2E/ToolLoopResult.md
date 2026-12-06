@@ -30,13 +30,13 @@ in a user turn right after the turn's tool results, since a tool message carries
 ## Constructors
 
 <a id="E2E_ToolLoopResult__ctor_"></a>
-<a id="E2E_ToolLoopResult__ctor_System_String_System_Boolean_E2E_ExecutorPixels_System_Boolean_"></a>
+<a id="E2E_ToolLoopResult__ctor_System_String_System_Boolean_E2E_ExecutorPixels_System_Boolean_System_Text_Json_Nodes_JsonNode_"></a>
 
-### ToolLoopResult(string, bool, ExecutorPixels?, bool)
+### ToolLoopResult(string, bool, ExecutorPixels?, bool, JsonNode?)
 
 
 ```csharp
-public ToolLoopResult(string Content, bool Failed = false, ExecutorPixels? Pixels = null, bool ErrorText = false)
+public ToolLoopResult(string Content, bool Failed = false, ExecutorPixels? Pixels = null, bool ErrorText = false, JsonNode? Output = null)
 ```
 
 
@@ -52,6 +52,7 @@ in a user turn right after the turn's tool results, since a tool message carries
 | `Failed` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) |  |
 | `Pixels` | [ExecutorPixels](/api/E2E/ExecutorPixels/) |  |
 | `ErrorText` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) |  |
+| `Output` | [JsonNode](https://learn.microsoft.com/dotnet/api/system.text.json.nodes.jsonnode) |  |
 
 ## Properties
 
@@ -93,6 +94,19 @@ public bool Failed { get; init; }
 
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+<a id="E2E_ToolLoopResult_Output_"></a>
+<a id="E2E_ToolLoopResult_Output"></a>
+
+### Output
+
+
+```csharp
+public JsonNode? Output { get; init; }
+```
+
+
+**Value:** [JsonNode](https://learn.microsoft.com/dotnet/api/system.text.json.nodes.jsonnode)
 
 <a id="E2E_ToolLoopResult_Pixels_"></a>
 <a id="E2E_ToolLoopResult_Pixels"></a>
