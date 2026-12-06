@@ -908,7 +908,7 @@ internal sealed class StepRecorder
         // A step is running from `Open`, but its task is registered a moment later, on the thread that called it: under load that thread can be
         // preempted in between, and a step with no task yet would be skipped and then recorded as not awaited. Wait (bounded) for the task to appear.
         var registration = Stopwatch.StartNew();
-        Task[] tasks;
+        var tasks = new HashSet<Task>();
         while (true)
         {
             var unregistered = false;
@@ -917,20 +917,17 @@ internal sealed class StepRecorder
                 var running = _steps.Where(step =>
                     _running.Contains(step.Id) && (!named || _named.ContainsKey(step.Id))
                 );
-                var found = new List<Task>();
                 foreach (var step in running)
                 {
                     if (_pending.TryGetValue(step.Id, out var pending))
                     {
-                        found.Add(pending);
+                        tasks.Add(pending);
                     }
                     else
                     {
                         unregistered = true;
                     }
                 }
-
-                tasks = [.. found];
             }
 
             if (!unregistered || registration.Elapsed >= limit)
@@ -941,16 +938,19 @@ internal sealed class StepRecorder
             await Task.Delay(1).ConfigureAwait(false);
         }
 
-        if (tasks.Length == 0)
+        if (tasks.Count == 0)
         {
             return;
         }
 
         async Task AllEndedAsync() => await Task.WhenAll(tasks).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 
+        // The registration wait and this one share the limit.
+        TimeSpan Left() => limit > registration.Elapsed ? limit - registration.Elapsed : TimeSpan.Zero;
+
         using var bound = new CancellationTokenSource();
         var ended = AllEndedAsync();
-        if (await Task.WhenAny(ended, Task.Delay(limit, bound.Token)).ConfigureAwait(false) == ended)
+        if (await Task.WhenAny(ended, Task.Delay(Left(), bound.Token)).ConfigureAwait(false) == ended)
         {
             await bound.CancelAsync().ConfigureAwait(false);
         }
