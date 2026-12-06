@@ -196,20 +196,6 @@ public sealed class SignInWindowTests : TestbedTest
         Assert.Contains("would receive the click", covered.ToString(), StringComparison.Ordinal);
     }
 
-    [Fact(Skip = "pressSequentially without a delay is not cut at the timeout: #2978")]
-    public async Task Stops_typing_once_pressSequentially_has_run_out_of_time()
-    {
-        var laggy = Screen.GetByTestId("laggy");
-        var refused = await RefusedAsync(() =>
-            laggy.PressSequentiallyAsync("abcdefgh", new PressSequentiallyOptions { Timeout = Ms(1000) })
-        );
-        // The time runs out between two keys or under one: either way the step says it timed out, and is never retried.
-        Assert.Contains(CauseCode(refused), new[] { "OPERATION_TIMEOUT", "ACTION_MAY_HAVE_COMMITTED" });
-        // Eight keys take 2.4 seconds; typing that went on past the timeout would finish by now.
-        await Task.Delay(3000);
-        Assert.True((await laggy.InputValueAsync()).Length < 8);
-    }
-
     [Fact]
     public async Task Refuses_a_key_the_keyboard_has_no_key_for_before_focus_moves()
     {

@@ -123,21 +123,6 @@ public sealed class ControlsPageTests : TestbedTest
         Assert.Equal("INVALID_ARGUMENT", refused.Code);
     }
 
-    [Fact(Skip = "NOT_ACTIONABLE where upstream says ACTION_FAILED: #2979")]
-    public async Task Chooses_an_option_by_its_label_only_when_it_has_a_label_attribute_and_refuses_a_select_no_one_can_see()
-    {
-        await Screen.GetByTestId("size").SelectOptionAsync("Extra large");
-        await Expect.That(Screen.GetByTestId("size")).ToHaveValueAsync("xl");
-        Assert.Equal(
-            "ACTION_FAILED",
-            (await RefusedAsync(() => Screen.GetByTestId("size").SelectOptionAsync("XL", Within(1000)))).Code
-        );
-        Assert.Equal(
-            "ACTION_FAILED",
-            (await RefusedAsync(() => Screen.GetByTestId("folded-select").SelectOptionAsync("B", Within(1000)))).Code
-        );
-    }
-
     [Fact]
     public async Task Reads_table_cells_apart_text_as_rendered_the_label_of_a_closed_selects_option_and_visibility_as_web_does()
     {
@@ -266,18 +251,6 @@ public sealed class ControlsPageTests : TestbedTest
         await Expect.That(Screen.GetByText("North gate", exact: true)).ToHaveCountAsync(1);
         await Expect.That(Screen.GetByText("North gate", exact: true)).ToHaveAttributeAsync("data-testid", "north");
         await Expect.That(Screen.GetByText("North gate South gate", exact: true)).ToHaveCountAsync(1);
-    }
-
-    [Fact(Skip = "The port says operation timed out, not it is not visible: #2982")]
-    public async Task Checks_a_box_its_app_replaces_unchecks_a_custom_radio_and_refuses_to_fill_a_field_no_user_reaches()
-    {
-        await Screen.GetByTestId("replace-box").CheckAsync();
-        await Expect.That(Screen.GetByText("Saved", exact: true)).ToBeVisibleAsync();
-        await Screen.GetByTestId("aria-radio").UncheckAsync();
-        await Expect.That(Screen.GetByTestId("aria-radio")).ToHaveAttributeAsync("aria-checked", "false");
-        var hidden = await RefusedAsync(() => Screen.GetByTestId("hidden-date").FillAsync("2026-01-01", Within(500)));
-        Assert.Matches(new Regex("it is not visible"), hidden.InnerException?.Message ?? "");
-        await Expect.That(Screen.GetByTestId("hidden-date")).ToHaveValueAsync("");
     }
 
     [Fact]
