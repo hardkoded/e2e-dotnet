@@ -508,6 +508,30 @@ public sealed class WorkerFixturesTests
                 Scopes = [scope],
                 FixtureBody = async (_, values) => log.Add(await line(values)),
             };
+        var serial = new InMemoryScope(
+            [
+                new SuiteHook
+                {
+                    Kind = "beforeAll",
+                    Names = ["gadget"],
+                    Fixtures = [keeper],
+                    Fn = async values => log.Add($"serial:beforeAll:{await Poke(values["gadget"], "serial")}"),
+                },
+            ],
+            [],
+            "serial"
+        )
+        {
+            Serial = true,
+        };
+        InMemoryTest Member(string title) =>
+            new(title, _ => Task.CompletedTask)
+            {
+                Fixtures = [keeper],
+                Names = ["gadget"],
+                Scopes = [serial],
+                FixtureBody = async (_, values) => log.Add($"body:{await Poke(values["gadget"], title)}"),
+            };
         var project = RunProject.CreateProject();
         try
         {
@@ -523,12 +547,14 @@ public sealed class WorkerFixturesTests
                         Case("two", ["gadget", "keeper"], async f =>
                             $"body:{await Poke(f["gadget"], "two")}:{f["keeper"]}"
                         ),
+                        Member("s1"),
+                        Member("s2"),
                     ],
                 }
             );
             ReportSchema.AssertValidReport(outcome.Document!);
             Assert.Empty(outcome.Report.Run.Errors);
-            foreach (var title in new[] { "one", "two" })
+            foreach (var title in new[] { "one", "two", "s1", "s2" })
             {
                 Assert.Equal(E2E.Reports.ResultStatus.Passed, RunProject.ResultByTitle(outcome, title).Status);
             }
@@ -540,12 +566,14 @@ public sealed class WorkerFixturesTests
                     "body:poked one",
                     "body:poked two:kept",
                     "afterAll:poked afterAll",
+                    "serial:beforeAll:poked serial",
+                    "body:poked s1",
+                    "body:poked s2",
                     "teardown:keeper:poked keeper-teardown",
                 ],
                 log.Lines
             );
-            // Five attempts: the beforeAll pass, test one, test two, the afterAll pass, and the worker fixture's teardown (each hook pass and the teardown run in a short attempt of their own), before the engine is disposed.
-            // Upstream's serial group, which runs on the group's attempt, is not ported (#2512), so its attempt is not here.
+            // Each pass of suite hooks outside a serial group runs in a short attempt of its own; the serial group's hook runs on the group's attempt, and the worker fixture's teardown in one more before the engine is disposed.
             Assert.Equal(
                 [
                     "init",
@@ -559,6 +587,8 @@ public sealed class WorkerFixturesTests
                     "endAttempt:3",
                     "startAttempt:4",
                     "endAttempt:4",
+                    "startAttempt:5",
+                    "endAttempt:5",
                     "dispose",
                 ],
                 engine.Events

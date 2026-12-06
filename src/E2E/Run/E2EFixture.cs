@@ -210,6 +210,15 @@ public abstract class E2EFixture
     /// </summary>
     protected virtual ResolvedRecording Video => DeclaredTarget.Video;
 
+    /// <summary>The shared session of the serial group attempt this fixture runs a member of (.NET-only: upstream's <c>AttemptContext</c> of kind <c>serial</c>); null for a test that runs alone.</summary>
+    internal virtual SharedSerialSession? Shared => null;
+
+    /// <summary>The video a session this fixture launches records, given by the group attempt that plans it (upstream's <c>recordings.video</c>); null plans it from <see cref="Video"/>.</summary>
+    internal virtual VideoRecording? GivenVideo => null;
+
+    /// <summary>The report segments of the directory the attempt writes its artifacts to, when the host names it (a serial group's attempt); null names it from the attempt.</summary>
+    internal virtual IReadOnlyList<string>? ArtifactDirSegments => null;
+
     /// <summary>
     /// <c>E2E_DEBUG</c>: when set to <c>1</c> or <c>true</c>, the port's counterpart of <c>--debug</c>. Each test prints its phase
     /// timings to stderr and keeps the transcript of every agent step. Override to turn it on in code.
@@ -505,6 +514,9 @@ public abstract class E2EFixture
                     AiTrace = AiTrace,
                     Trace = Trace,
                     Video = Video,
+                    VideoRecording = GivenVideo,
+                    Shared = Shared,
+                    ArtifactSegments = ArtifactDirSegments is { } segments ? _ => segments : null,
                     TestTimeout = TestTimeout,
                     LaunchTimeout = LaunchTimeout,
                     CleanupTimeout = CleanupTimeout,

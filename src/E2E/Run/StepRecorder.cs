@@ -165,12 +165,15 @@ internal sealed class StepRecorder
         }
     }
 
+    /// <summary>The steps earlier members of a serial group ran on the shared session, which later members read as the steps before their own (upstream's <c>priorSteps</c> of <c>SharedSerialSession</c>).</summary>
+    public IReadOnlyList<StepRecord> Prior { get; set; } = [];
+
     /// <summary>Steps of the test's own session whose execution has finished, e.g. as prior-step prompt context.</summary>
     public IReadOnlyList<StepRecord> Completed()
     {
         lock (_gate)
         {
-            return [.. _steps.Where(step => OwnSteps.IsOwnStep(step) && !_running.Contains(step.Id))];
+            return [.. Prior, .. _steps.Where(step => OwnSteps.IsOwnStep(step) && !_running.Contains(step.Id))];
         }
     }
 
