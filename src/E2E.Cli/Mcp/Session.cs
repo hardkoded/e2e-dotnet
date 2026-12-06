@@ -1290,21 +1290,7 @@ internal sealed class SessionHost : IDisposable
         {
             var directory = ScreenshotsDir
                 ?? throw new AgentException("POLICY_DENIED", "this tool host cannot attach screenshots", blocked: true);
-            var name =
-                Regex.Replace(label, "[^A-Za-z0-9_-]+", "-", RegexOptions.None, TimeSpan.FromSeconds(1)) + ".png";
-            var file = Path.Combine(directory, name);
-            var temporary = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            Directory.CreateDirectory(directory);
-            try
-            {
-                await File.WriteAllBytesAsync(temporary, pixels.Data, token).ConfigureAwait(false);
-                File.Move(temporary, file, overwrite: true);
-            }
-            finally
-            {
-                File.Delete(temporary);
-            }
-
+            await ArtifactPaths.WriteScreenshotAsync(directory, label, pixels.Data, token).ConfigureAwait(false);
             return Id + ":artifact:" + Interlocked.Increment(ref _screenshots).ToString(CultureInfo.InvariantCulture);
         }
 

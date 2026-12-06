@@ -998,17 +998,14 @@ public sealed partial class Agent
         }
     }
 
-    private static string Repair(string issue, string? previous, IReadOnlyList<string> fields, string outlet)
+    internal static string Repair(string issue, string? previous, IReadOnlyList<string> fields, string outlet)
     {
         var builder = new StringBuilder();
         builder.Append("<previous-attempt-rejected>\n");
         builder.Append("Your previous response was rejected. Do not repeat it.\n");
         if (previous is not null)
         {
-            builder
-                .Append("previous response: ")
-                .Append(previous.Length > 2000 ? previous[..2000] : previous)
-                .Append('\n');
+            builder.Append("previous response: ").Append(TextRules.Bound(previous, 2000)).Append('\n');
         }
 
         builder.Append("validation errors: ").Append(issue).Append('\n');

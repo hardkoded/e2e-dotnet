@@ -184,7 +184,8 @@ public class StepExecutorContext
 
     /// <summary>
     /// Keeps pixels the executor or one of its tools observed as a <c>screenshot</c> artifact of the step in progress, and
-    /// returns the artifact's report id. The file is named by <paramref name="label"/> and lands in the attempt's results
+    /// returns the artifact's report id. The file is named by <paramref name="label"/> (<c>&lt;label&gt;.png</c>, numbered <c>-2</c>, <c>-3</c>
+    /// when the label was used before, so an earlier image is never overwritten) and lands in the attempt's artifacts
     /// directory, and the report's artifact records it like every screenshot the runner takes. For a tool with evidence worth keeping.
     /// </summary>
     public virtual Task<string> AttachScreenshotAsync(

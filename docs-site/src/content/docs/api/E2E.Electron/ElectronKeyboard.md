@@ -28,6 +28,27 @@ Keyboard input to the active window, for whatever holds focus there. Upstream's 
 ## Methods
 
 <a id="E2E_Electron_ElectronKeyboard_DownAsync_"></a>
+<a id="E2E_Electron_ElectronKeyboard_DownAsync_E2E_Secret_System_Threading_CancellationToken_"></a>
+
+### DownAsync(Secret, CancellationToken)
+
+
+```csharp
+public Task DownAsync(Secret key, CancellationToken cancellationToken = default)
+```
+
+
+Refused: a secret never reaches the keyboard. Upstream's `plainText` refusal of `down`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `key` | [Secret](/api/E2E/Secret/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_Electron_ElectronKeyboard_DownAsync_System_String_System_Threading_CancellationToken_"></a>
 
 ### DownAsync(string, CancellationToken)
@@ -50,6 +71,27 @@ Holds one key until `UpAsync`; a held modifier applies to the keys and mouse eve
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_Electron_ElectronKeyboard_InsertTextAsync_"></a>
+<a id="E2E_Electron_ElectronKeyboard_InsertTextAsync_E2E_Secret_System_Threading_CancellationToken_"></a>
+
+### InsertTextAsync(Secret, CancellationToken)
+
+
+```csharp
+public Task InsertTextAsync(Secret text, CancellationToken cancellationToken = default)
+```
+
+
+Refused: a secret never reaches the keyboard. Upstream's `plainText` refusal of `insertText`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `text` | [Secret](/api/E2E/Secret/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_Electron_ElectronKeyboard_InsertTextAsync_System_String_System_Threading_CancellationToken_"></a>
 
 ### InsertTextAsync(string, CancellationToken)
@@ -72,6 +114,27 @@ Inserts text as an input method's commit would: input events and no key events. 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_Electron_ElectronKeyboard_PressAsync_"></a>
+<a id="E2E_Electron_ElectronKeyboard_PressAsync_E2E_Secret_System_Threading_CancellationToken_"></a>
+
+### PressAsync(Secret, CancellationToken)
+
+
+```csharp
+public Task PressAsync(Secret key, CancellationToken cancellationToken = default)
+```
+
+
+Refused: a secret never reaches the keyboard. Fill it into a field with `locator.FillAsync`. Upstream's `plainText` refusal of `press`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `key` | [Secret](/api/E2E/Secret/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_Electron_ElectronKeyboard_PressAsync_System_String_System_Threading_CancellationToken_"></a>
 
 ### PressAsync(string, CancellationToken)
@@ -94,6 +157,28 @@ Presses one key, with its modifiers: `Escape`, `ControlOrMeta+A`, `Shift+Tab`. U
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_Electron_ElectronKeyboard_TypeAsync_"></a>
+<a id="E2E_Electron_ElectronKeyboard_TypeAsync_E2E_Secret_System_Nullable_System_TimeSpan__System_Threading_CancellationToken_"></a>
+
+### TypeAsync(Secret, TimeSpan?, CancellationToken)
+
+
+```csharp
+public Task TypeAsync(Secret text, TimeSpan? delay = null, CancellationToken cancellationToken = default)
+```
+
+
+Refused: a secret never reaches the keyboard. Upstream's `plainText` refusal of `type`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `text` | [Secret](/api/E2E/Secret/) |  |
+| `delay` | [TimeSpan?](https://learn.microsoft.com/dotnet/api/system.timespan) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_Electron_ElectronKeyboard_TypeAsync_System_String_System_Nullable_System_TimeSpan__System_Threading_CancellationToken_"></a>
 
 ### TypeAsync(string, TimeSpan?, CancellationToken)
@@ -117,6 +202,27 @@ Types plain text key by key, `delay` apart. Upstream's `type`.
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_Electron_ElectronKeyboard_UpAsync_"></a>
+<a id="E2E_Electron_ElectronKeyboard_UpAsync_E2E_Secret_System_Threading_CancellationToken_"></a>
+
+### UpAsync(Secret, CancellationToken)
+
+
+```csharp
+public Task UpAsync(Secret key, CancellationToken cancellationToken = default)
+```
+
+
+Refused: a secret never reaches the keyboard. Upstream's `plainText` refusal of `up`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `key` | [Secret](/api/E2E/Secret/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_Electron_ElectronKeyboard_UpAsync_System_String_System_Threading_CancellationToken_"></a>
 
 ### UpAsync(string, CancellationToken)

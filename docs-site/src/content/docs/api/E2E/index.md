@@ -147,6 +147,7 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [OpenSessionOptions](/api/E2E/OpenSessionOptions/) | What OpenSessionAsync is given. Upstream's OpenSessionOptions (run/open-session.ts). |
 | [PageResponse](/api/E2E/PageResponse/) | What WaitForResponseAsync returns and its predicate reads: a WebResponse and the request it answers. |
 | [PassOptions](/api/E2E/PassOptions/) | How ToPassAsync retries a block. Upstream's PassOptions. |
+| [PlatformsAttribute](/api/E2E/PlatformsAttribute/) | Runs a test, or every test in a class, only on targets of these platforms (upstream's platforms option of test and describe). On any other target the test is skipped with the cause platform-unavailable. The closest one wins, and it is refused inside a [Serial] class, as TargetsAttribute is. |
 | [PointDragResult](/api/E2E/PointDragResult/) | Upstream's PointDragResult: what one DragAtAsync or SwipeAtAsync did, for the executor to relay to its model. |
 | [PointHit](/api/E2E/PointHit/) | Upstream's PointHit: what one HitTestAsync found, for the executor to act on or relay. |
 | [PointTapResult](/api/E2E/PointTapResult/) | Upstream's PointTapResult: what one point action (TapAtAsync, HoverAtAsync) did, for the executor to relay to its model. |
@@ -210,6 +211,7 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [TapAtActionEvent](/api/E2E/TapAtActionEvent/) | A tapAt the step dispatched. Upstream's ActionEvent narrowed to tapAt. |
 | [TapOptions](/api/E2E/TapOptions/) | Options for TapAsync and ClickAsync. Upstream's TapOptions. |
 | [TargetConfig](/api/E2E/TargetConfig/) | One entry of targets. The port drives the web, ios, and android platforms. |
+| [TargetsAttribute](/api/E2E/TargetsAttribute/) | Runs a test, or every test in a class, only on the config's targets of these names (upstream's targets option of test and describe). On any other target the test is skipped with the cause target-unavailable. The closest one wins: the method, then the class, then an enclosing or base class. An empty or repeated list, or a name the config does not declare, is a COLLECTION_ERROR, and so is one on a test, or on a class, inside a [Serial] class: set it on the serial class or a class around it. |
 | [TestContext](/api/E2E/TestContext/) | The fixtures for one test. Call Skip before the first step when a precondition is missing. |
 | [TestException](/api/E2E/TestException/) | A locator, expectation, or test failed. |
 | [TestFilterCandidate](/api/E2E/TestFilterCandidate/) | One test a filter may leave out: what names it, never its body (upstream's TestFilterCandidate). |
