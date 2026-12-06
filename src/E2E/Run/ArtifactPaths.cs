@@ -78,9 +78,18 @@ internal static partial class ArtifactPaths
                 continue;
             }
 
-            await using (stream.ConfigureAwait(false))
+            try
             {
-                await stream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+                await using (stream.ConfigureAwait(false))
+                {
+                    await stream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+                }
+            }
+            catch
+            {
+                // A write that does not finish leaves no empty or cut file holding the name.
+                File.Delete(Path.Combine(dir, taken));
+                throw;
             }
 
             return taken;

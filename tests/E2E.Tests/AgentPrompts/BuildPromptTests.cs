@@ -85,7 +85,7 @@ public sealed class BuildPromptTests
 
     // Partial: upstream's `buildPrompt` test, through the repair text alone. The port has no `buildPrompt`.
     [Fact]
-    public void Repair_cuts_a_long_rejected_response_without_splitting_an_emoji_in_half_wherever_the_emoji_falls()
+    public void Partial_Repair_cuts_a_long_rejected_response_without_splitting_an_emoji_in_half_wherever_the_emoji_falls()
     {
         static string? ResponseLine(int before)
         {
