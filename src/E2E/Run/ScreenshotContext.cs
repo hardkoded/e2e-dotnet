@@ -26,7 +26,7 @@ internal sealed class ScreenshotContext
     public required string TargetName { get; init; }
 
     /// <summary>The config's <c>snapshotPathTemplate</c>: where a stored screenshot goes, from the project root.</summary>
-    public string PathTemplate { get; init; } = SnapshotPath.DefaultTemplate;
+    public string PathTemplate { get; init; } = SnapshotPath.DefaultSnapshotPathTemplate;
 
     /// <summary>The test's title, which names a screenshot the test does not name.</summary>
     public required string Title { get; init; }
@@ -36,6 +36,9 @@ internal sealed class ScreenshotContext
 
     /// <summary>A missing or different stored screenshot is written, and the matcher passes.</summary>
     public bool Update { get; init; }
+
+    /// <summary><c>ignoreSnapshots</c>: every call passes without reading the screen or a stored screenshot.</summary>
+    public bool Ignore { get; init; }
 
     /// <summary>Without <see cref="Update"/>, a CI run never writes into the project: a missing screenshot is only attached to the results.</summary>
     public bool Ci { get; init; }
@@ -55,7 +58,12 @@ internal sealed class ScreenshotContext
         var testFile = (TestFileOf ?? RelativeToProjectRoot)(callerFile);
         return testFile is null
             ? null
-            : Path.Combine([ProjectRoot, .. SnapshotPath.Render(PathTemplate, testFile, stem, TargetName).Split('/')]);
+            : Path.GetFullPath(
+                Path.Combine([
+                    ProjectRoot,
+                    .. SnapshotPath.RenderSnapshotPath(PathTemplate, testFile, stem, TargetName).Split('/'),
+                ])
+            );
     }
 
     private string? RelativeToProjectRoot(string? callerFile)
@@ -66,8 +74,9 @@ internal sealed class ScreenshotContext
         }
 
         var relative = Path.GetRelativePath(ProjectRoot, callerFile).Replace(Path.DirectorySeparatorChar, '/');
-        // A test file outside the project keeps its place beside the root, never above it.
-        return string.Join('/', relative.Split('/').Where(segment => segment != ".."));
+        // A file on another drive has no path from the root: it keeps its name.
+        // One above the root keeps its `..` segments, so the default template still stores beside it.
+        return Path.IsPathRooted(relative) ? Path.GetFileName(callerFile) : relative;
     }
 
     /// <summary>One look at the screen with its pixels, taken in a state fit for comparing (upstream's <c>observe(operation, { pixels: true, comparable: true, fullPage? })</c>, the options it is given), within the budget it is given.</summary>

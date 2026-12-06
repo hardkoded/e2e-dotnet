@@ -43,7 +43,10 @@ e2e cache ls|clear|stats                             # inspect or empty the repl
   `ParallelScope.Children` or `All` fails at setup unless it also has
   `[FixtureLifeCycle(LifeCycle.InstancePerTestCase)]`.
 - `E2E_UPDATE_SNAPSHOTS=1` rewrites the stored screenshots
-  `ToHaveScreenshotAsync` finds missing or different. `E2E_HEADLESS=0` (or
+  `ToHaveScreenshotAsync` finds missing or different. `E2E_IGNORE_SNAPSHOTS=1`
+  (or `"ignoreSnapshots": true` in the config) passes every
+  `ToHaveScreenshotAsync` without comparing and writes nothing, for a machine
+  with no stored screenshots of its own. `E2E_HEADLESS=0` (or
   `WebEngineOptions { Headless = false }`) shows the browser.
 - The `e2e explore` flags `--trace`, `--video`, `--debug`, and `--ai-trace` are
   `E2E_TRACE`, `E2E_VIDEO`, `E2E_DEBUG=1`, and `E2E_AI_TRACE=1` for a test run

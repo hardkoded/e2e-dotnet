@@ -131,6 +131,9 @@ public TimeSpan AssertionTimeout { get; }
 ```
 
 
+The default `expect` deadline, 5 s by default: upstream's `expect.timeout`, or its older spelling
+`assertionTimeout`. Setting both is `INVALID_CONFIG`.
+
 **Value:** [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan)
 
 <a id="E2E_E2EConfig_Cache_"></a>
@@ -219,6 +222,24 @@ public bool FailOnSkippedFailure { get; }
 
 Upstream `failOnSkippedFailure`, false by default. Recorded and validated only: the port has no runner, so nothing reads it
 (upstream's runner decides the exit code from it). It stays out of `ComputeConfigDigest`.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+<a id="E2E_E2EConfig_IgnoreSnapshots_"></a>
+<a id="E2E_E2EConfig_IgnoreSnapshots"></a>
+
+### IgnoreSnapshots
+
+
+```csharp
+public bool IgnoreSnapshots { get; }
+```
+
+
+Upstream `ignoreSnapshots` (`ResolvedConfig.ignoreSnapshots`): every `ToHaveScreenshotAsync` passes without reading the screen or a
+stored screenshot, and writes nothing, `E2E_UPDATE_SNAPSHOTS=1` too. False by default; `E2E_IGNORE_SNAPSHOTS=1` (upstream's
+`--ignore-snapshots`) or `IgnoreSnapshots` turns it on for one run over the config. It stays out of
+`ComputeConfigDigest`, since skipping a comparison never changes what a step records.
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
@@ -420,7 +441,8 @@ public PassOptions ToPass { get; }
 ```
 
 
-Upstream `toPass`: the default timeout (zero, so only the test's deadline applies) and pauses of `ToPassAsync`.
+Upstream's `toPass` defaults (its older spelling, or `expect.toPass`; setting both is `INVALID_CONFIG`): the
+default timeout (zero, so only the test's deadline applies) and pauses of `ToPassAsync`.
 
 **Value:** [PassOptions](/api/E2E/PassOptions/)
 

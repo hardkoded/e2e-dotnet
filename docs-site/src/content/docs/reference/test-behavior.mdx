@@ -235,14 +235,17 @@ your shell's. `open_session {test}` opens with how the test ended: `HOOK_FAILED 
   page is retried until the timeout; a locator takes neither), and
   `Expect.That(locator).ToHaveScreenshotAsync()` one element's box,
   against `<test file>-snapshots/<name>-<target>-<os>.png`, or where
-  [`snapshotPathTemplate`](/reference/config/#snapshotpathtemplate) puts it (web only). The first
+  [`snapshotPathTemplate`](/reference/config/#where-screenshots-are-stored) puts it (web only). The first
   run writes the file and fails: look at it, commit it, rerun. In CI nothing is
   written into the project; the file is attached under `.e2e/results/`.
   `E2E_UPDATE_SNAPSHOTS=1` writes missing and different files after an intended
   UI change. Files are per target and OS, so write CI's from a CI job with the
   update variable. The image masks secure fields only, so a secret the app shows
   anywhere else is in it; when the engine cannot prove every secure field was
-  masked, the call fails with `POLICY_DENIED` and keeps no screenshot.
+  masked, the call fails with `POLICY_DENIED` and keeps no screenshot. On a
+  machine with no files of its own, `ignoreSnapshots` (or
+  `E2E_IGNORE_SNAPSHOTS=1`) passes every call without comparing: the call
+  still checks its arguments, `.Not` passes too, and nothing is written.
 - `Expect.That(Browser).ToHaveURLAsync("/about")` (a string, or a `Regex`) and
   `ToHaveTitleAsync` poll the URL and the title. `ToHaveClassAsync(locator, "card active")`
   waits for the locator's `class` attribute: a string is the whole normalized

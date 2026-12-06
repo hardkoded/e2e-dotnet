@@ -58,12 +58,14 @@ public sealed class E2EConfig
         "actionTimeout",
         "assertionTimeout",
         "toPass",
+        "expect",
         "cleanupTimeout",
         "retries",
         "failOnSkippedFailure",
         "maxDuration",
         "agents",
         "cache",
+        "ignoreSnapshots",
         "secrets",
         "credentials",
         "artifacts",
@@ -79,6 +81,10 @@ public sealed class E2EConfig
     private static readonly string[] UnsupportedTopLevelKeys = ["projectId", "tests", "workers"];
 
     private static readonly string[] ReporterKeys = ["type", "options"];
+
+    // The keys the `expect` group takes, in upstream's order: its unknown-key messages name them all, although the port reads
+    // only `timeout` and `toPass` today (`toHaveScreenshot` is refused below until its config tolerance is ported, #2920).
+    private static readonly string[] ExpectKeys = ["timeout", "toPass", "toHaveScreenshot"];
 
     private static readonly string[] TargetKeys = ["name", "platform", "app", "trace", "video"];
 
@@ -205,9 +211,16 @@ public sealed class E2EConfig
 
     public TimeSpan ActionTimeout { get; private init; } = E2EDefaults.ActionTimeout;
 
+    /// <summary>
+    /// The default <c>expect</c> deadline, 5 s by default: upstream's <c>expect.timeout</c>, or its older spelling
+    /// <c>assertionTimeout</c>. Setting both is <c>INVALID_CONFIG</c>.
+    /// </summary>
     public TimeSpan AssertionTimeout { get; private init; } = E2EDefaults.AssertionTimeout;
 
-    /// <summary>Upstream <c>toPass</c>: the default timeout (zero, so only the test's deadline applies) and pauses of <see cref="ValueExpectation{T}.ToPassAsync(PassOptions?, CancellationToken)"/>.</summary>
+    /// <summary>
+    /// Upstream's <c>toPass</c> defaults (its older spelling, or <c>expect.toPass</c>; setting both is <c>INVALID_CONFIG</c>): the
+    /// default timeout (zero, so only the test's deadline applies) and pauses of <see cref="ValueExpectation{T}.ToPassAsync(PassOptions?, CancellationToken)"/>.
+    /// </summary>
     public PassOptions ToPass { get; private init; } =
         new() { Timeout = TimeSpan.Zero, Intervals = ExpectRetry.DefaultIntervals };
 
@@ -219,6 +232,14 @@ public sealed class E2EConfig
     /// (upstream's runner decides the exit code from it). It stays out of <see cref="ResolvedConfig.ComputeConfigDigest"/>.
     /// </summary>
     public bool FailOnSkippedFailure { get; private init; }
+
+    /// <summary>
+    /// Upstream <c>ignoreSnapshots</c> (<c>ResolvedConfig.ignoreSnapshots</c>): every <c>ToHaveScreenshotAsync</c> passes without reading the screen or a
+    /// stored screenshot, and writes nothing, <c>E2E_UPDATE_SNAPSHOTS=1</c> too. False by default; <c>E2E_IGNORE_SNAPSHOTS=1</c> (upstream's
+    /// <c>--ignore-snapshots</c>) or <see cref="CliOverrides.IgnoreSnapshots"/> turns it on for one run over the config. It stays out of
+    /// <see cref="ResolvedConfig.ComputeConfigDigest"/>, since skipping a comparison never changes what a step records.
+    /// </summary>
+    public bool IgnoreSnapshots { get; private init; }
 
     /// <summary>
     /// Upstream <c>maxDuration</c>: the run's duration limit, unset by default. Recorded and validated only: the port has no runner to stop
@@ -282,7 +303,7 @@ public sealed class E2EConfig
     /// Upstream's <c>ResolvedConfig.snapshotPathTemplate</c>. Tokens: <c>{testFilePath}</c>, <c>{testFileDir}</c>, <c>{testFileName}</c>,
     /// <c>{arg}</c>, <c>{target}</c>, <c>{platform}</c>, and <c>{ext}</c>. Throws <c>INVALID_CONFIG</c> for a template it refuses, when the config loads.
     /// </summary>
-    public string SnapshotPathTemplate { get; private init; } = SnapshotPath.DefaultTemplate;
+    public string SnapshotPathTemplate { get; private init; } = SnapshotPath.DefaultSnapshotPathTemplate;
 
     /// <summary>
     /// The config as written, the JSON object <see cref="Parse(string, string, Func{string, string?}?)"/> read. .NET-only: upstream's
@@ -807,11 +828,14 @@ public sealed class E2EConfig
                 environment,
                 ReadOnlyDictionary<string, CredentialProvider>.Empty
             );
+            // Read before the flag is consulted, so a broken value fails with or without it.
+            var configIgnoreSnapshots = ReadIgnoreSnapshots(Property(root, "ignoreSnapshots"));
             var cache = ReadCache(Property(root, "cache"), projectRoot, ci, environment, null, cli);
             ReadArtifacts(Property(root, "artifacts"));
             // The port's `--agent` is one name in E2E_AGENT; flags passed by code win over it.
             var selected = cli.Agents ?? (environment("E2E_AGENT")?.Trim() is { Length: > 0 } run ? [run] : null);
             var agents = ResolveAgents(Property(root, "agents"), selected, projectRoot);
+            var expect = ResolveExpectConfig(root);
             return new E2EConfig
             {
                 ConfigPath = configPath,
@@ -822,10 +846,12 @@ public sealed class E2EConfig
                 Timeout = Milliseconds(root, "timeout", E2EDefaults.TestTimeout),
                 LaunchTimeout = Milliseconds(root, "launchTimeout", E2EDefaults.LaunchTimeout),
                 ActionTimeout = Milliseconds(root, "actionTimeout", E2EDefaults.ActionTimeout),
-                AssertionTimeout = Milliseconds(root, "assertionTimeout", E2EDefaults.AssertionTimeout),
-                ToPass = ReadToPass(Property(root, "toPass")),
+                AssertionTimeout = expect.Timeout,
+                ToPass = expect.ToPass,
                 CleanupTimeout = Milliseconds(root, "cleanupTimeout", E2EDefaults.CleanupTimeout),
                 FailOnSkippedFailure = ReadFailOnSkippedFailure(Property(root, "failOnSkippedFailure")),
+                IgnoreSnapshots =
+                    cli.IgnoreSnapshots || environment("E2E_IGNORE_SNAPSHOTS")?.Trim() == "1" || configIgnoreSnapshots,
                 MaxDuration = Command.PositiveMs(Property(root, "maxDuration"), "maxDuration"),
                 Retries =
                     Property(root, "retries") is { } retries ? Integer(retries, "retries", 0, 10)
@@ -839,7 +865,7 @@ public sealed class E2EConfig
                 Cache = cache,
                 Reporters = ReadReporters(Property(root, "reporters")),
                 _rawOutput = Property(root, "output")?.Clone(),
-                SnapshotPathTemplate = SnapshotPath.Resolve(Property(root, "snapshotPathTemplate")),
+                SnapshotPathTemplate = SnapshotPath.ResolveSnapshotPathTemplate(Property(root, "snapshotPathTemplate")),
                 RawConfig = root.Clone(),
                 Secrets = ReadSecrets(
                     Property(root, "secrets"),
@@ -2008,6 +2034,13 @@ public sealed class E2EConfig
             : throw Invalid("failOnSkippedFailure must be a boolean");
     }
 
+    private static bool ReadIgnoreSnapshots(JsonElement? value)
+    {
+        return value is not { } raw ? false
+            : raw.ValueKind is JsonValueKind.True or JsonValueKind.False ? raw.GetBoolean()
+            : throw Invalid("ignoreSnapshots must be a boolean");
+    }
+
     private static string? OptionalString(JsonElement value, string name, string label)
     {
         if (Property(value, name) is not { } property)
@@ -2093,8 +2126,50 @@ public sealed class E2EConfig
         return property.GetString();
     }
 
+    /// <summary>
+    /// Upstream's <c>resolveExpectConfig</c> (#2676): the matcher defaults, read from the <c>expect</c> group or their older
+    /// top-level spellings (<c>assertionTimeout</c> and <c>toPass</c>), with a default set under both spellings refused. The
+    /// group's <c>toHaveScreenshot</c> tolerance is not read yet (#2920), so it is refused rather than ignored.
+    /// </summary>
+    private static (TimeSpan Timeout, PassOptions ToPass) ResolveExpectConfig(JsonElement root)
+    {
+        var group = Property(root, "expect");
+        if (group is { } raw)
+        {
+            if (raw.ValueKind != JsonValueKind.Object)
+            {
+                throw Invalid("expect must be an object, got " + Command.DescribeValue(raw));
+            }
+
+            CheckKeys(raw, "expect", ExpectKeys, [], null, namedAs: "expect");
+            if (Property(raw, "toHaveScreenshot") is not null)
+            {
+                throw Invalid("expect.toHaveScreenshot is not supported by the .NET port");
+            }
+        }
+
+        var timeout = group is { } grouped ? Property(grouped, "timeout") : null;
+        var toPass = group is { } groupedToPass ? Property(groupedToPass, "toPass") : null;
+        if (timeout is not null && Property(root, "assertionTimeout") is not null)
+        {
+            throw Invalid("assertionTimeout and expect.timeout are both set; keep expect.timeout");
+        }
+
+        if (toPass is not null && Property(root, "toPass") is not null)
+        {
+            throw Invalid("toPass and expect.toPass are both set; keep expect.toPass");
+        }
+
+        return (
+            Command.PositiveMs(timeout, "expect.timeout")
+                ?? Command.PositiveMs(Property(root, "assertionTimeout"), "assertionTimeout")
+                ?? E2EDefaults.AssertionTimeout,
+            toPass is not null ? ReadToPass(toPass, "expect.toPass") : ReadToPass(Property(root, "toPass"))
+        );
+    }
+
     /// <summary>Upstream's <c>resolvePassOptions</c>: <c>timeout</c> 0 or a positive safe integer, <c>intervals</c> a non-empty list of them.</summary>
-    private static PassOptions ReadToPass(JsonElement? value)
+    private static PassOptions ReadToPass(JsonElement? value, string label = "toPass")
     {
         if (value is not { } raw)
         {
@@ -2103,7 +2178,7 @@ public sealed class E2EConfig
 
         if (raw.ValueKind != JsonValueKind.Object)
         {
-            throw Invalid("toPass must be an object, got " + Command.DescribeValue(raw));
+            throw Invalid(label + " must be an object, got " + Command.DescribeValue(raw));
         }
 
         foreach (var member in raw.EnumerateObject())
@@ -2111,7 +2186,8 @@ public sealed class E2EConfig
             if (member.Name is not ("timeout" or "intervals"))
             {
                 throw Invalid(
-                    "toPass has unknown key \""
+                    label
+                        + " has unknown key \""
                         + member.Name
                         + "\""
                         + Suggestions.DidYouMean(member.Name, ["timeout", "intervals"])
@@ -2124,13 +2200,13 @@ public sealed class E2EConfig
             && zero.TryGetDouble(out var z)
             && z == 0
                 ? TimeSpan.Zero
-                : Command.PositiveMs(Property(raw, "timeout"), "toPass.timeout");
+                : Command.PositiveMs(Property(raw, "timeout"), label + ".timeout");
         IReadOnlyList<TimeSpan> intervals = ExpectRetry.DefaultIntervals;
         if (Property(raw, "intervals") is { } list)
         {
             if (list.ValueKind != JsonValueKind.Array || list.GetArrayLength() == 0)
             {
-                throw Invalid("toPass.intervals must be a non-empty array of milliseconds");
+                throw Invalid(label + ".intervals must be a non-empty array of milliseconds");
             }
 
             var index = 0;
@@ -2140,7 +2216,7 @@ public sealed class E2EConfig
                 pauses.Add(
                     Command.PositiveMs(
                         entry,
-                        "toPass.intervals[" + index++.ToString(CultureInfo.InvariantCulture) + "]"
+                        label + ".intervals[" + index++.ToString(CultureInfo.InvariantCulture) + "]"
                     ) ?? TimeSpan.Zero
                 );
             }
@@ -2638,7 +2714,7 @@ public sealed class AgentConfig
 /// <summary>What turned <c>cache.strict</c> on for the run: the config key, the <c>--strict-cache</c> flag, or both (upstream's <c>CacheStrictSource</c>).</summary>
 internal sealed record CacheStrictSource(bool Config, bool Flag);
 
-/// <summary>Flags that replace config keys (upstream's <c>CliOverrides</c>). Only <c>trace</c>, <c>video</c>, <c>cacheStrict</c>, <c>cacheDir</c>, <c>noCache</c>, and <c>agents</c> exist in the port.</summary>
+/// <summary>Flags that replace config keys (upstream's <c>CliOverrides</c>). Only <c>trace</c>, <c>video</c>, <c>ignoreSnapshots</c>, <c>cacheStrict</c>, <c>cacheDir</c>, <c>noCache</c>, and <c>agents</c> exist in the port.</summary>
 internal sealed record CliOverrides
 {
     /// <summary>Upstream's <c>--trace [mode]</c> (<c>trace</c>): which attempts record a trace, over the config's and every target's <c>trace</c>. The <c>E2E_TRACE</c> variable fills it when code passes none.</summary>
@@ -2655,6 +2731,9 @@ internal sealed record CliOverrides
 
     /// <summary>Upstream's <c>--strict-cache</c>: turns <c>cache.strict</c> on for the run.</summary>
     public bool CacheStrict { get; init; }
+
+    /// <summary>Upstream's <c>--ignore-snapshots</c>: every <c>ToHaveScreenshotAsync</c> passes without comparing, over the config's <c>ignoreSnapshots</c>. The <c>E2E_IGNORE_SNAPSHOTS</c> variable turns it on when code passes none.</summary>
+    public bool IgnoreSnapshots { get; init; }
 
     /// <summary>Upstream's <c>--cache-dir</c> (<c>cacheDir</c>): the replay cache directory for the run, over <c>E2E_CACHE_DIR</c> and <c>cache.dir</c>.</summary>
     public string? CacheDir { get; init; }

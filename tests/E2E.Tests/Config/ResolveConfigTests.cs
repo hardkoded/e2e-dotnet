@@ -33,6 +33,26 @@ public sealed class ResolveConfigTests
     }
 
     [Fact]
+    public void Resolves_ignoreSnapshots_the_flag_over_the_config_without_invalidating_recordings()
+    {
+        static bool Resolved(string json, CliOverrides? cli = null) =>
+            E2EConfig.Parse(json, Root, Env(), cli ?? new CliOverrides()).IgnoreSnapshots;
+
+        Assert.False(Resolved("{}"));
+        Assert.True(Resolved("""{ "ignoreSnapshots": true }"""));
+        Assert.True(Resolved("""{ "ignoreSnapshots": false }""", new CliOverrides { IgnoreSnapshots = true }));
+        Assert.Equal(Digest("{}"), Digest("""{ "ignoreSnapshots": true }"""));
+        foreach (var value in new[] { "\"true\"", "1", "null" })
+        {
+            var error = Assert.Throws<ConfigurationException>(() =>
+                Resolved($$"""{ "ignoreSnapshots": {{value}} }""", new CliOverrides { IgnoreSnapshots = true })
+            );
+            Assert.Equal("INVALID_CONFIG", error.Code);
+            Assert.StartsWith("ignoreSnapshots must be a boolean", error.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public void Validates_maxDuration_as_milliseconds_without_invalidating_recordings()
     {
         Assert.Null(E2EConfig.Parse("{}", Root, Env()).MaxDuration);
@@ -317,6 +337,82 @@ public sealed class ResolveConfigTests
         Assert.Equal("0 5,10", Resolve("""{ "intervals": [5, 10] }"""));
         Assert.Equal("0 20", Resolve("""{ "timeout": 0, "intervals": [20] }"""));
         Assert.Equal("2147483647 100,250,500,1000", Resolve("""{ "timeout": 2147483647 }"""));
+    }
+
+    /// <summary>
+    /// Partial: upstream also asserts a <c>cli.assertionTimeout</c> override wins over <c>expect.timeout</c>; the port's
+    /// <c>CliOverrides</c> has no such field and its CLI takes no <c>--assertion-timeout</c> flag, so that step is left out.
+    /// </summary>
+    [Fact]
+    public void Partial_Reads_timeout_and_toPass_from_expect_as_it_reads_their_top_level_spellings()
+    {
+        var grouped = E2EConfig.Parse(
+            """{ "expect": { "timeout": 250, "toPass": { "timeout": 200 } } }""",
+            Root,
+            Env()
+        );
+        var flat = E2EConfig.Parse("""{ "assertionTimeout": 250, "toPass": { "timeout": 200 } }""", Root, Env());
+        Assert.Equal(TimeSpan.FromMilliseconds(250), grouped.AssertionTimeout);
+        Assert.Equal(TimeSpan.FromMilliseconds(200), grouped.ToPass.Timeout);
+        Assert.Equal([100, 250, 500, 1000], grouped.ToPass.Intervals!.Select(pause => (int)pause.TotalMilliseconds));
+        Assert.Equal(Digest(flat), Digest(grouped));
+        Assert.NotEqual(Digest("{}"), Digest(grouped));
+    }
+
+    [Theory]
+    [InlineData(
+        """{ "expect": { "timeout": 250 }, "assertionTimeout": 250 }""",
+        "assertionTimeout and expect.timeout are both set; keep expect.timeout"
+    )]
+    [InlineData(
+        """{ "expect": { "toPass": {} }, "toPass": {} }""",
+        "toPass and expect.toPass are both set; keep expect.toPass"
+    )]
+    [InlineData(
+        """{ "expect": { "timeout": "5s" } }""",
+        "expect.timeout must be a positive safe integer of milliseconds, got \"5s\""
+    )]
+    [InlineData(
+        """{ "expect": { "toPass": { "tiemout": 200 } } }""",
+        "expect.toPass has unknown key \"tiemout\"; did you mean \"timeout\"?"
+    )]
+    [InlineData(
+        """{ "expect": { "toPass": { "intervals": [0] } } }""",
+        "expect.toPass.intervals[0] must be a positive safe integer of milliseconds, got 0"
+    )]
+    public void Refuses_expect_defaults(string json, string message)
+    {
+        var error = Assert.Throws<ConfigurationException>(() => E2EConfig.Parse(json, Root, Env()));
+        Assert.Equal("INVALID_CONFIG", error.Code);
+        Assert.Equal(message, error.Message);
+    }
+
+    [Theory]
+    [InlineData("""{ "expect": null }""", "expect must be an object, got null")]
+    [InlineData(
+        """{ "expect": { "toHaveScreenshots": {} } }""",
+        "expect has unknown key \"toHaveScreenshots\"; did you mean \"toHaveScreenshot\"?"
+    )]
+    [InlineData(
+        """{ "expect": { "assertionTimeout": 250 } }""",
+        "expect has unknown key \"assertionTimeout\"; expected one of timeout, toPass, toHaveScreenshot"
+    )]
+    public void Refuses_invalid_expect_config(string json, string message)
+    {
+        var error = Assert.Throws<ConfigurationException>(() => E2EConfig.Parse(json, Root, Env()));
+        Assert.Equal("INVALID_CONFIG", error.Code);
+        Assert.Equal(message, error.Message);
+    }
+
+    /// <summary>.NET-only today: upstream's config tolerance default is #2920 here, so the port refuses the key instead of ignoring it.</summary>
+    [Fact]
+    public void Refuses_expect_toHaveScreenshot_until_its_config_tolerance_is_ported()
+    {
+        var error = Assert.Throws<ConfigurationException>(() =>
+            E2EConfig.Parse("""{ "expect": { "toHaveScreenshot": { "threshold": 0.1 } } }""", Root, Env())
+        );
+        Assert.Equal("INVALID_CONFIG", error.Code);
+        Assert.Equal("expect.toHaveScreenshot is not supported by the .NET port", error.Message);
     }
 
     [Theory]

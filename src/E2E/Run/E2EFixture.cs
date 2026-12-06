@@ -183,6 +183,12 @@ public abstract class E2EFixture
     /// </summary>
     protected virtual bool UpdateSnapshots => Environment.GetEnvironmentVariable("E2E_UPDATE_SNAPSHOTS")?.Trim() == "1";
 
+    /// <summary>
+    /// <c>ignoreSnapshots</c> (or <c>E2E_IGNORE_SNAPSHOTS=1</c>, upstream's <c>--ignore-snapshots</c>): every <c>ToHaveScreenshotAsync</c> passes without
+    /// reading the screen or a stored screenshot, and writes nothing, <see cref="UpdateSnapshots"/> too.
+    /// </summary>
+    protected virtual bool IgnoreSnapshots => HostedConfig.IgnoreSnapshots;
+
     /// <summary>Where a failed screenshot comparison puts its diff, actual, and expected images. Defaults to <c>results</c> under the config's <c>output</c> (<c>.e2e</c> by default).</summary>
     protected virtual string? ResultsDirectory => OutputLayout.Of(Config.Output).Results;
 
@@ -480,6 +486,7 @@ public abstract class E2EFixture
                     TargetName = TargetName,
                     UpdateSnapshots = UpdateSnapshots,
                     SnapshotPathTemplate = HostedConfig.SnapshotPathTemplate,
+                    IgnoreSnapshots = IgnoreSnapshots,
                     ResultsDirectory = ResultsDirectory,
                     RerunDir = HostRun.RerunDir,
                     Cache = cacheMode == CacheMode.Off ? null : CacheStore ?? new FileStepCache(CacheDirectory),

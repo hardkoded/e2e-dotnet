@@ -16,7 +16,7 @@ namespace E2E;
 internal static partial class SnapshotPath
 {
     /// <summary>Beside the test file, one file per target and operating system (upstream's <c>DEFAULT_SNAPSHOT_PATH_TEMPLATE</c>).</summary>
-    public const string DefaultTemplate = "{testFilePath}-snapshots/{arg}-{target}-{platform}{ext}";
+    public const string DefaultSnapshotPathTemplate = "{testFilePath}-snapshots/{arg}-{target}-{platform}{ext}";
 
     private const string Extension = ".png";
 
@@ -45,17 +45,17 @@ internal static partial class SnapshotPath
     private static partial Regex UnsafeText();
 
     /// <summary>Validates the <c>snapshotPathTemplate</c> config before any test runs; the default when it is absent (upstream's <c>resolveSnapshotPathTemplate</c>).</summary>
-    public static string Resolve(JsonElement? configured)
+    public static string ResolveSnapshotPathTemplate(JsonElement? configured)
     {
         if (configured is not { } raw)
         {
-            return DefaultTemplate;
+            return DefaultSnapshotPathTemplate;
         }
 
         var value = raw.ValueKind == JsonValueKind.String ? raw.GetString() : null;
         if (value is null || string.IsNullOrWhiteSpace(value))
         {
-            throw Invalid("snapshotPathTemplate must be a non-empty string, got " + raw.GetRawText());
+            throw Invalid("snapshotPathTemplate must be a non-empty string, got " + Command.DescribeValue(raw));
         }
 
         foreach (Match match in TokenPattern().Matches(value))
@@ -116,7 +116,7 @@ internal static partial class SnapshotPath
     /// <param name="testFile">The test file, project-relative with <c>/</c> separators.</param>
     /// <param name="arg">The screenshot's name, without <c>.png</c>.</param>
     /// <param name="target">The target's name.</param>
-    public static string Render(string template, string testFile, string arg, string target)
+    public static string RenderSnapshotPath(string template, string testFile, string arg, string target)
     {
         var slash = testFile.LastIndexOf('/');
         var values = new Dictionary<string, string>(StringComparer.Ordinal)

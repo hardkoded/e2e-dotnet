@@ -736,6 +736,7 @@ public sealed class E2ESession : IAsyncDisposable
                 Title = options.TestTitle,
                 ResultsDirectory = attemptDir,
                 Update = options.UpdateSnapshots,
+                Ignore = options.IgnoreSnapshots,
                 Ci = options.Ci ?? E2EConfig.IsCi(),
                 // A handle's swipe does not scroll a node into view: only the declared action does.
                 ScrollsIntoView = options.EngineHandle is null
@@ -2656,6 +2657,12 @@ public sealed class E2ESessionOptions
     /// </summary>
     public bool UpdateSnapshots { get; init; }
 
+    /// <summary>
+    /// <c>ignoreSnapshots</c>: <c>ToHaveScreenshotAsync</c> passes without reading the screen or a stored screenshot, and writes nothing, even with
+    /// <see cref="UpdateSnapshots"/>.
+    /// </summary>
+    public bool IgnoreSnapshots { get; init; }
+
     /// <summary>Where a failed screenshot comparison puts its diff, actual, and expected images. Defaults to <c>.e2e/results</c> under the project root.</summary>
     public string? ResultsDirectory { get; init; }
 
@@ -2678,7 +2685,7 @@ public sealed class E2ESessionOptions
     internal Func<string?, string?>? SnapshotTestFileOf { get; init; }
 
     /// <summary>The config's <c>snapshotPathTemplate</c>: where <c>ToHaveScreenshotAsync</c> keeps a stored screenshot, from the project root.</summary>
-    public string SnapshotPathTemplate { get; init; } = SnapshotPath.DefaultTemplate;
+    internal string SnapshotPathTemplate { get; init; } = SnapshotPath.DefaultSnapshotPathTemplate;
 
     /// <summary>Overrides the <c>CI</c> environment variable for <c>ToHaveScreenshotAsync</c>.</summary>
     internal bool? Ci { get; init; }

@@ -51,4 +51,36 @@ public sealed class TraceCacheUnconfirmedTracesAreWithheldAndPoisonedEntriesEvic
         Assert.Equal(0, calls);
         Assert.Empty(BillingSession.Entries(directory));
     }
+
+    [Fact]
+    public async Task Keeps_a_recording_whose_only_check_is_a_screenshot_comparison_the_run_ignores()
+    {
+        var directory = BillingSession.TempCache();
+        for (var run = 1; run <= 2; run++)
+        {
+            var calls = 0;
+            await using (
+                var session = await BillingSession.StartAsync(
+                    directory,
+                    () => calls++,
+                    attempt: 1,
+                    ignoreSnapshots: true
+                )
+            )
+            {
+                await session.App.OpenAsync("/settings/billing");
+                await session.Agent.ActAsync("upgrade the workspace to the Pro plan");
+                await Expect.That(session.Screen).ToHaveScreenshotAsync("billing.png");
+                session.Complete();
+
+                // The replay is still checked by nothing else, and its entry stays.
+                if (run == 2)
+                {
+                    Assert.Equal(0, calls);
+                }
+            }
+
+            Assert.Single(BillingSession.Entries(directory));
+        }
+    }
 }

@@ -41,6 +41,8 @@ internal sealed class ScreenProject : IDisposable
         bool ci = false,
         int attempt = 1,
         bool newRun = true,
+        bool ignore = false,
+        List<E2E.Reports.ReportStep>? steps = null,
         string? testFile = null,
         string? snapshotPathTemplate = null
     )
@@ -58,13 +60,14 @@ internal sealed class ScreenProject : IDisposable
                 ProjectRoot = Directory,
                 TargetName = "fake",
                 UpdateSnapshots = update,
+                IgnoreSnapshots = ignore,
                 Ci = ci,
                 Attempt = attempt,
                 // The tests count the captures the matcher takes; a failed run's own look at the screen is not one of them.
                 Trace = new ResolvedRecording(RecordingMode.Off, RecordingSource.Target),
                 AssertionTimeout = TimeSpan.FromSeconds(5),
                 SnapshotTestFileOf = _ => testFile ?? "tests/" + file + ".e2e.ts",
-                SnapshotPathTemplate = snapshotPathTemplate ?? SnapshotPath.DefaultTemplate,
+                SnapshotPathTemplate = snapshotPathTemplate ?? SnapshotPath.DefaultSnapshotPathTemplate,
             }
         );
         try
@@ -75,6 +78,10 @@ internal sealed class ScreenProject : IDisposable
         catch (E2EException ex)
         {
             return ex;
+        }
+        finally
+        {
+            steps?.AddRange(session.Steps());
         }
     }
 
