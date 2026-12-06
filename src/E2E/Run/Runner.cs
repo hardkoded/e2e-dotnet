@@ -872,7 +872,8 @@ internal static partial class Runner
                     Ci = config.Ci,
                 }
             ),
-            nodes
+            nodes,
+            serialGroups: [.. serialGroups.Select(group => (JsonNode)ReportWire.SerialGroup(group, resultsRoot))]
         );
         var merged = ReportSerializer.Read(wire);
         return new RunOutcome(exitCode, status, merged) { Document = wire };

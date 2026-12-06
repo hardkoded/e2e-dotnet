@@ -13,7 +13,7 @@ namespace E2E.Tests.LaunchInTestReport;
 /// Upstream: packages/e2e/tests/integration/launch-in-test-report.test.ts, describe('a launch() session opened inside a test, in the test's report'):
 /// a test that opens a second session with <c>Launch.LaunchAsync</c>. The session's steps are in the test's record, each under the session's name and
 /// in the order they began, its video is among the test's artifacts, and the attempt owns its end: a session the test left open, or left a step
-/// running on, is closed with it. The <c>it</c> 'keeps the videos and screenshots of two serial members' sessions apart' is not here: the port has no serial groups (issue #1989).
+/// running on, is closed with it.
 /// </summary>
 [Collection(E2E.Tests.SessionSecrecy.SharedSecretsCollection.Name)]
 public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyncLifetime
@@ -286,6 +286,8 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
                 await second.App.OpenAsync("/");
                 await second.App.ScreenshotAsync("left-open-shot");
             }),
+            SerialMember("first"),
+            SerialMember("second"),
             new InMemoryTest("passes on its retry", async session =>
             {
                 await session.App.OpenAsync();
@@ -300,6 +302,18 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
                 }
             }) { Retries = 1 },
         ];
+
+    // describe('two members of a serial group', { serial: true }): one it per member, 'the first opens a session' and 'the second opens a session'.
+    private static readonly InMemoryScope SerialGroup = new([], [], "two members of a serial group") { Serial = true };
+
+    private InMemoryTest SerialMember(string member) => new("the " + member + " opens a session", async _ =>
+        {
+            var host = await Open();
+            var session = await host.NewSessionAsync();
+            await session.App.OpenAsync("/" + member);
+            await session.App.ScreenshotAsync(member);
+            await host.CloseAsync();
+        }) { Scopes = [SerialGroup] };
 
     // A worker fixture is set up inside the first test that names it and outlives it: what it launches is no test's to close.
     private FixtureDefinition Phone =>
@@ -489,6 +503,9 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
         var kept = _outcome
             .Report.Run.Results.SelectMany(result => result.Attempts)
             .SelectMany(each => each.Artifacts)
+            .Concat(
+                _outcome.Report.Run.SerialGroups.SelectMany(group => group.Attempts).SelectMany(each => each.Artifacts)
+            )
             .Where(artifact =>
                 artifact.Kind == R.ArtifactKind.Video && artifact.Actor is not null && artifact.Path is not null
             )
@@ -729,6 +746,43 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
             ],
             attempts.Select(attempt =>
                 attempt.Steps.Where(step => step.Actor == "launch-1").Select(step => step.Label).ToList()
+            )
+        );
+    }
+
+    [Fact]
+    public void Keeps_the_videos_and_screenshots_of_two_serial_members_sessions_apart_though_they_share_a_directory_and_a_name()
+    {
+        var group = Assert.Single(_outcome.Report.Run.SerialGroups);
+
+        var attempt = group.Attempts[0];
+        var videos = attempt
+            .Artifacts.Where(artifact => artifact.Kind == R.ArtifactKind.Video && artifact.Actor is not null)
+            .ToList();
+        Assert.Equal(["launch-1", "launch-1"], videos.Select(video => video.Actor));
+        Assert.Equal(2, videos.Select(video => video.Path).Distinct().Count());
+        foreach (var video in videos)
+        {
+            Assert.True(File.Exists(Path.Combine(Results, video.Path!)));
+        }
+
+        var shots = attempt
+            .Artifacts.Where(artifact => artifact.Kind == R.ArtifactKind.Screenshot && artifact.Actor is not null)
+            .ToList();
+        Assert.Equal(["launch-1", "launch-1"], shots.Select(shot => shot.Actor));
+        Assert.Equal(2, shots.Select(shot => shot.Path).Distinct().Count());
+        foreach (var shot in shots)
+        {
+            Assert.True(File.Exists(Path.Combine(Results, shot.Path!)));
+        }
+
+        Assert.Equal(
+            [
+                [("launch-1", "/first"), ("launch-1", "first")],
+                [("launch-1", "/second"), ("launch-1", "second")],
+            ],
+            attempt.Members.Select(member =>
+                member.Steps.Where(step => step.Actor is not null).Select(step => (step.Actor, step.Label)).ToList()
             )
         );
     }
