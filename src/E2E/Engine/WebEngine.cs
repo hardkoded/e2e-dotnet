@@ -6596,7 +6596,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     Pressed: dto.Pressed,
                     Focused: dto.Focused ? true : null,
                     Readonly: dto.Readonly,
-                    Empty: located && dto.EmptyBox ? true : null
+                    Empty: located && !dto.Secure ? dto.Empty : null
                 ),
                 located ? dto.Text : dto.OwnText ?? dto.Text,
                 dto.Secure ? null : dto.Value,
@@ -6958,7 +6958,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         public bool Mixed { get; set; }
 
-        public bool EmptyBox { get; set; }
+        public bool Empty { get; set; }
 
         public bool Selected { get; set; }
 

@@ -81,6 +81,10 @@ public sealed class SoftLocatorExpect
     public Task ToBeFocusedAsync(TimeSpan? timeout = null, CancellationToken cancellationToken = default) =>
         KeepAsync(_expect.ToBeFocusedAsync(timeout, cancellationToken));
 
+    /// <inheritdoc cref="LocatorExpect.ToBeEmptyAsync"/>
+    public Task ToBeEmptyAsync(TimeSpan? timeout = null, CancellationToken cancellationToken = default) =>
+        KeepAsync(_expect.ToBeEmptyAsync(timeout, cancellationToken));
+
     public Task ToHaveTextAsync(
         TextMatch expected,
         bool? ignoreCase = null,

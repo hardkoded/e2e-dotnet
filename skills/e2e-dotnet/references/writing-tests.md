@@ -463,7 +463,7 @@ Full reference: docs/api/E2E/Locator.md, docs/api/E2E/Screen.md, docs/api/E2E/Te
 
 `Expect.That(locator)` polls until the assertion timeout, then fails:
 `ToBeVisibleAsync`, `ToBeHiddenAsync`, `ToBeInViewportAsync`, `ToBeAttachedAsync`,
-`ToBeEnabledAsync`, `ToBeDisabledAsync`, `ToBeEditableAsync`, `ToBeCheckedAsync`,
+`ToBeEnabledAsync`, `ToBeDisabledAsync`, `ToBeEditableAsync`, `ToBeEmptyAsync`, `ToBeCheckedAsync`,
 `ToContainTextAsync`, `ToHaveTextAsync`, `ToHaveValueAsync`,
 `ToHaveCountAsync`, `ToHaveAttributeAsync`, and more. `.Not` inverts a
 matcher. A negated matcher passes on the first read that satisfies the

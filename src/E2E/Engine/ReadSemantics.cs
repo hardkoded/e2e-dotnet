@@ -935,8 +935,7 @@ internal static class ReadSemantics
     /// upstream's reader is one function with a mode, this one a fragment that follows <see cref="Prelude"/>. A node is hidden when
     /// it is (<c>hidden</c>), or an ancestor in the flat tree hides its subtree (<c>display: none</c>, <c>content-visibility: hidden</c>),
     /// which is the verdict the tree walk carries down as <c>parentHidden</c>; it is not shown when it lays out a box with no size
-    /// either (the tree's <c>emptyBox</c>), except an <c>option</c>. The engine's own <c>isNodeVisible</c> (<c>!Hidden &amp;&amp; !EmptyBox</c>)
-    /// reads the same two facts.
+    /// either (the tree's <c>emptyBox</c>), except an <c>option</c>. The engine's own <c>isNodeVisible</c> reads <c>Hidden</c> and a located node's box with no size.
     /// </summary>
     public const string HiddenMode = """
           const shownInTree = (el) => {
@@ -1036,8 +1035,8 @@ internal static class ReadSemantics
               checked: checkedOf(el),
               checkedReported: checkedReportedOf(el),
               mixed: mixedOf(el),
-              // A box with no width or height; an option has none while its select is closed.
-              emptyBox: !isHidden && el.tagName !== "OPTION" && (() => { const box = rectOf(el); return box !== null && (box.width <= 0 || box.height <= 0); })(),
+              // Playwright's toBeEmpty: an input or textarea by its value as it is, any other element by its trimmed text content.
+              empty: !secure && ((el.localName === "input" || el.localName === "textarea") && isHtml(el) ? el.value === "" : (el.textContent ?? "").trim() === ""),
               expandedAbsent: !["true", "false"].includes(el.getAttribute("aria-expanded") || ""),
               expanded: el.getAttribute("aria-expanded") === "true",
               selected: el.tagName === "OPTION" ? !!el.selected : (el.getAttribute("aria-selected") || "").toLowerCase() === "true",

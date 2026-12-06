@@ -44,6 +44,7 @@ public sealed class ScriptedEngineExpectLocatorMatchersTests
         await Expect.That(screen.GetByTestId("card")).ToContainTextAsync("body");
         await Expect.That(screen.GetByLabel("Search")).ToHaveValueAsync("hello-value");
         await Expect.That(screen.GetByLabel("Email")).ToHaveValueAsync("");
+        await Expect.That(screen.GetByLabel("Email")).ToBeEmptyAsync();
         await Expect.That(screen.GetByLabel("Notes")).ToHaveValueAsync("line1\n\nline2  ");
         await Expect.That(screen.GetByLabel("Notes")).ToHaveValueAsync(new Regex("^line1\n\nline2 {2}$"));
         await Expect.That(screen.GetByTestId("card")).ToHaveAttributeAsync("data-state");
@@ -133,6 +134,11 @@ public sealed class ScriptedEngineExpectLocatorMatchersTests
                 "toHaveValue never normalizes the value",
                 () => Expect.That(screen.GetByLabel("Notes")).ToHaveValueAsync("line1 line2", timeout: Fast),
                 ["observed: value \"line1\\n\\nline2  \""]
+            ),
+            (
+                "toBeEmpty fails on a node with text",
+                () => Expect.That(screen.GetByRole("heading", new RoleOptions { Level = 1 })).ToBeEmptyAsync(timeout: Fast),
+                ["expect.toBeEmpty failed", "expected: empty", "observed: not empty"]
             ),
             (
                 "toHaveAttribute fails on an absent attribute",

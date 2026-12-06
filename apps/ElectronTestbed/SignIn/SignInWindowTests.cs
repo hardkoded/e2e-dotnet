@@ -63,19 +63,21 @@ public sealed class SignInWindowTests : TestbedTest
     }
 
     [Fact]
-    public async Task Partial_Reads_controls_by_test_id_and_placeholder_and_refuses_an_empty_password()
+    public async Task Reads_controls_by_test_id_and_placeholder_and_refuses_an_empty_password()
     {
         await Screen.GetByPlaceholder("ada").FillAsync("grace");
         await Expect.That(Screen.GetByTestId("username")).ToHaveValueAsync("grace");
-        // Left out: toBeEmpty / not.toBeEmpty, which the port's matchers do not have; toHaveValue("") stands in for the empty ones.
+        await Expect.That(Screen.GetByTestId("username")).Not.ToBeEmptyAsync();
         await Screen.GetByTestId("username").ClearAsync();
         await Expect.That(Screen.GetByTestId("username")).ToHaveValueAsync("");
+        await Expect.That(Screen.GetByTestId("username")).ToBeEmptyAsync();
+        await Expect.That(Screen.GetByTestId("wide-result")).ToBeEmptyAsync();
         await Screen.GetByTestId("sign-in").TapAsync();
         await Expect.That(Screen.GetByTestId("status")).ToHaveTextAsync("Password is required");
     }
 
     [Fact]
-    public async Task Partial_Reads_what_a_control_submits_a_select_its_option_value_a_checkbox_on()
+    public async Task Reads_what_a_control_submits_a_select_its_option_value_a_checkbox_on()
     {
         var region = Screen.GetByTestId("region");
         await Expect.That(region).ToHaveValueAsync("eu-1");
@@ -97,7 +99,7 @@ public sealed class SignInWindowTests : TestbedTest
         await Expect.That(seats).ToHaveValueAsync("12");
         await Expect.That(Screen.GetByTestId("notes")).ToHaveValueAsync("Bring the badge");
         // A select holds its options' text, so it is not empty, and with no readonly attribute it is editable.
-        // Left out: not.toBeEmpty on the select, which the port has no matcher for.
+        await Expect.That(region).Not.ToBeEmptyAsync();
         await Expect.That(region).ToBeEditableAsync();
     }
 

@@ -478,6 +478,28 @@ public sealed class LocatorExpect
     }
 
     /// <summary>
+    /// Waits for the one match to be empty, as the engine reports it. On the web, as Playwright's <c>toBeEmpty</c> reads it: an input or
+    /// textarea by its value as it is (a space is not empty), any other element by its trimmed text content, hidden text included. A
+    /// node the engine reports no empty state for fails either way, and a secure field is <c>POLICY_DENIED</c>, negated too.
+    /// </summary>
+    public Task ToBeEmptyAsync(TimeSpan? timeout = null, CancellationToken cancellationToken = default)
+    {
+        return PollSingleAsync(
+            "toBeEmpty",
+            "empty",
+            timeout,
+            node =>
+            {
+                _locator.DenySecureRead([node]);
+                return node.States?.Empty is not { } empty
+                    ? new Verdict(null, "no empty state, which this engine does not report")
+                    : new Verdict(empty, empty ? "empty" : "not empty");
+            },
+            cancellationToken
+        );
+    }
+
+    /// <summary>
     /// Waits for exact normalized text: the node's rendered text (<c>innerText</c> on the web), not its label.
     /// <paramref name="ignoreCase"/> folds a string's case, and adds or removes a pattern's.
     /// </summary>
