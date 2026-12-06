@@ -21,7 +21,7 @@ internal static class RedactionSite
     public static Task<E2ESession> StartAsync(
         TinySite site,
         string title,
-        Func<string?, string?>? snapshotDirectoryOf = null
+        Func<string?, string?>? snapshotTestFileOf = null
     )
     {
         return E2ESession.StartAsync(
@@ -33,7 +33,7 @@ internal static class RedactionSite
                 TestTitle = title,
                 ActionTimeout = TimeSpan.FromSeconds(5),
                 TestTimeout = TimeSpan.FromSeconds(30),
-                SnapshotDirectoryOf = snapshotDirectoryOf,
+                SnapshotTestFileOf = snapshotTestFileOf,
             }
         );
     }

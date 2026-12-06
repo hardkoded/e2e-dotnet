@@ -23,8 +23,11 @@ internal sealed class ScreenshotContext
     /// <summary>The project root; stored screenshots are reported relative to it.</summary>
     public required string ProjectRoot { get; init; }
 
-    /// <summary>Appended to every name so each target and operating system keeps its own: <c>-target-os</c>.</summary>
-    public required string Suffix { get; init; }
+    /// <summary>The target's name, which <c>{target}</c> of <see cref="PathTemplate"/> stands for.</summary>
+    public required string TargetName { get; init; }
+
+    /// <summary>The config's <c>snapshotPathTemplate</c>: where a stored screenshot goes, from the project root.</summary>
+    public string PathTemplate { get; init; } = SnapshotPath.DefaultSnapshotPathTemplate;
 
     /// <summary>The test's title, which names a screenshot the test does not name.</summary>
     public required string Title { get; init; }
@@ -47,8 +50,64 @@ internal sealed class ScreenshotContext
     /// <summary>Whether the engine can scroll a node into view before it is captured.</summary>
     public bool ScrollsIntoView { get; init; }
 
-    /// <summary>Directory of the stored screenshots of the test file a call was made from.</summary>
-    public Func<string?, string?> DirectoryOf { get; init; } = static file => file is null ? null : file + "-snapshots";
+    /// <summary>The test file a call was made from, project-relative with <c>/</c> separators (<c>{testFilePath}</c>); null when it is not known.</summary>
+    public Func<string?, string?>? TestFileOf { get; init; }
+
+    /// <summary>
+    /// The absolute path of the stored screenshot named <paramref name="stem"/>, as <see cref="PathTemplate"/> places it for the test file a call was
+    /// made from (upstream's <c>ScreenshotContext.file</c>); null when that file is not known.
+    /// </summary>
+    public string? FileOf(string stem, string? callerFile)
+    {
+        var testFile = (TestFileOf ?? RelativeToProjectRoot)(callerFile);
+        if (testFile is null)
+        {
+            return null;
+        }
+
+        // A test file outside the project has no path from its root. The default template keeps its screenshots beside it,
+        // as before; a configured template is a path inside the project, so it cannot place them.
+        if (testFile.StartsWith('/') || Path.IsPathRooted(testFile) || testFile.Split('/').Contains(".."))
+        {
+            return PathTemplate == SnapshotPath.DefaultSnapshotPathTemplate
+                ? (callerFile ?? testFile)
+                    + "-snapshots"
+                    + Path.DirectorySeparatorChar
+                    + stem
+                    + "-"
+                    + TargetName
+                    + "-"
+                    + OperatingSystemName()
+                    + ".png"
+                : throw new TestException(
+                    "INVALID_ARGUMENT",
+                    "snapshotPathTemplate keeps screenshots inside the project, so a test file outside "
+                        + ProjectRoot
+                        + " cannot use it: "
+                        + testFile
+                );
+        }
+
+        var segments = SnapshotPath.RenderSnapshotPath(PathTemplate, testFile, stem, TargetName).Split('/');
+        var file = Path.GetFullPath(Path.Combine([ProjectRoot, .. segments]));
+        // A token value can still climb out of the project (a target named `..`, or `..\\x` on Windows): check where the
+        // rendered path lands by the platform's own rules, before any screenshot I/O.
+        var fromRoot = Path.GetRelativePath(ProjectRoot, file);
+        return
+            fromRoot == ".."
+            || fromRoot.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            || Path.IsPathRooted(fromRoot)
+            ? throw new TestException(
+                "INVALID_ARGUMENT",
+                "snapshotPathTemplate rendered a path outside the project: " + string.Join('/', segments)
+            )
+            : file;
+    }
+
+    private string? RelativeToProjectRoot(string? callerFile) =>
+        callerFile is null
+            ? null
+            : Path.GetRelativePath(ProjectRoot, callerFile).Replace(Path.DirectorySeparatorChar, '/');
 
     /// <summary>One look at the screen with its pixels, taken in a state fit for comparing (upstream's <c>observe(operation, { pixels: true, comparable: true, fullPage? })</c>, the options it is given), within the budget it is given.</summary>
     public required Func<ObserveOptions, TimeSpan, CancellationToken, Task<Observation>> Observe { get; init; }

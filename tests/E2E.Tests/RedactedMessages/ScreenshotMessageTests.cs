@@ -14,10 +14,11 @@ public sealed class ScreenshotMessageTests
     public async Task Redacts_a_secret_the_locator_names_in_the_failure_after_a_secret_is_known()
     {
         using var site = await TinySite.StartAsync(RedactionSite.Page);
-        var snapshots = Path.Combine(Path.GetTempPath(), "e2e-screenshot-message-" + Guid.NewGuid().ToString("N"));
+        var testFile = "e2e-screenshot-message-" + Guid.NewGuid().ToString("N") + ".cs";
+        var snapshots = Path.Combine(Directory.GetCurrentDirectory(), testFile + "-snapshots");
         try
         {
-            await using var session = await RedactionSite.StartAsync(site, "screenshot message", _ => snapshots);
+            await using var session = await RedactionSite.StartAsync(site, "screenshot message", _ => testFile);
             await session.App.OpenAsync("/");
             RedactionSite.Know(session);
 

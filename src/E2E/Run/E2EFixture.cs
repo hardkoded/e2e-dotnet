@@ -488,6 +488,7 @@ public abstract class E2EFixture
                     ProjectRoot = ProjectRoot,
                     TargetName = TargetName,
                     UpdateSnapshots = UpdateSnapshots,
+                    SnapshotPathTemplate = HostedConfig.SnapshotPathTemplate,
                     IgnoreSnapshots = IgnoreSnapshots,
                     ResultsDirectory = ResultsDirectory,
                     RerunDir = HostRun.RerunDir,

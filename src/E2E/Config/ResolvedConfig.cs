@@ -104,6 +104,8 @@ internal sealed record ResolvedConfig
         "filters",
         "artifacts",
         "output",
+        // Where a screenshot is stored never changes what a step records.
+        "snapshotPathTemplate",
         "trace",
         "video",
         "targets",

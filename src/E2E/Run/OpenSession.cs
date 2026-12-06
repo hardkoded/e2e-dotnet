@@ -342,6 +342,7 @@ public sealed class E2EHost : IAsyncDisposable
             Engine = _engine,
             EngineHandle = _handle,
             Services = RunApps.ServicesOf(_config),
+            SnapshotPathTemplate = _config.SnapshotPathTemplate,
             Registry = _config.Secrets,
             Config = HostTestFilters.Resolve(_config, [], target: _target),
             AppIdentity = identity,

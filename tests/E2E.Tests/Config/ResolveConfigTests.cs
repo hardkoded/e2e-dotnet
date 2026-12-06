@@ -519,6 +519,71 @@ public sealed class ResolveConfigTests
     }
 
     [Fact]
+    public void Keeps_snapshotPathTemplate_as_written_defaults_it_beside_the_test_file_and_leaves_it_out_of_the_config_digest()
+    {
+        static string Resolve(string template) =>
+            E2EConfig.Parse("{ \"snapshotPathTemplate\": \"" + template + "\" }", Root, Env()).SnapshotPathTemplate;
+
+        Assert.Equal(
+            "{testFilePath}-snapshots/{arg}-{target}-{platform}{ext}",
+            E2EConfig.Parse("{}", Root, Env()).SnapshotPathTemplate
+        );
+        const string Moved = "__screenshots__/{testFileDir}/{testFileName}/{arg}.png";
+        Assert.Equal(Moved, Resolve(Moved));
+        Assert.Equal(Digest("{}"), Digest("{ \"snapshotPathTemplate\": \"" + Moved + "\" }"));
+        Assert.Equal("{testFileDir}/__screenshots__/{arg}{ext}", Resolve("{testFileDir}/__screenshots__/{arg}{ext}"));
+    }
+
+    [Theory]
+    [InlineData("42", "snapshotPathTemplate must be a non-empty string, got 42")]
+    [InlineData("\" \"", "snapshotPathTemplate must be a non-empty string, got \" \"")]
+    [InlineData(
+        "\"{testDir}/{arg}{ext}\"",
+        "snapshotPathTemplate has unknown token {testDir}; expected one of {testFilePath}, {testFileDir}, {testFileName}, {arg}, {target}, {platform}, {ext}"
+    )]
+    [InlineData(
+        "\"{platfrom}/{arg}{ext}\"",
+        "snapshotPathTemplate has unknown token {platfrom}; did you mean \"platform\"?"
+    )]
+    [InlineData(
+        "\"shots/{testFileName}{ext}\"",
+        "snapshotPathTemplate must contain {arg}, the screenshot's name, or every screenshot of a test file would share one file"
+    )]
+    [InlineData("\"shots/{arg}\"", "snapshotPathTemplate must end with {ext} or .png, got \"shots/{arg}\"")]
+    [InlineData(
+        "\"/shots/{arg}{ext}\"",
+        "snapshotPathTemplate must be a path inside the project, relative to its root, got \"/shots/{arg}{ext}\""
+    )]
+    [InlineData(
+        "\".{testFileDir}./{arg}{ext}\"",
+        "snapshotPathTemplate must be a path inside the project, relative to its root, got \".{testFileDir}./{arg}{ext}\""
+    )]
+    [InlineData(
+        "\"shots/{target}:{arg}{ext}\"",
+        "snapshotPathTemplate must not contain <, >, :, \", |, ?, *, or a control character, which Windows refuses in a file name, got \"shots/{target}:{arg}{ext}\""
+    )]
+    [InlineData(
+        "\"C:\\\\shots\\\\{arg}{ext}\"",
+        "snapshotPathTemplate must not contain <, >, :, \", |, ?, *, or a control character, which Windows refuses in a file name, got \"C:\\\\shots\\\\{arg}{ext}\""
+    )]
+    [InlineData(
+        "\"../shots/{arg}{ext}\"",
+        "snapshotPathTemplate must be a path inside the project, relative to its root, got \"../shots/{arg}{ext}\""
+    )]
+    [InlineData(
+        "\"shots/{target}/../../{arg}{ext}\"",
+        "snapshotPathTemplate must be a path inside the project, relative to its root, got \"shots/{target}/../../{arg}{ext}\""
+    )]
+    public void Refuses_invalid_snapshotPathTemplate_config(string value, string message)
+    {
+        var error = Assert.Throws<ConfigurationException>(() =>
+            E2EConfig.Parse("{ \"snapshotPathTemplate\": " + value + " }", Root, Env())
+        );
+        Assert.Equal("INVALID_CONFIG", error.Code);
+        Assert.Equal(message, error.Message);
+    }
+
+    [Fact]
     public void Rejects_config_timeouts_a_timer_cannot_wait_for()
     {
         foreach (var key in new[] { "timeout", "launchTimeout", "actionTimeout", "assertionTimeout", "cleanupTimeout" })

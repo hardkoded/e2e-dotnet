@@ -70,6 +70,7 @@ public sealed class E2EConfig
         "credentials",
         "artifacts",
         "output",
+        "snapshotPathTemplate",
         "trace",
         "video",
         "testAssembly",
@@ -302,6 +303,13 @@ public sealed class E2EConfig
     public string Output => ResolveOutput(null);
 
     private JsonElement? _rawOutput;
+
+    /// <summary>
+    /// Where <c>ToHaveScreenshotAsync</c> keeps a stored screenshot, from the project root: <c>snapshotPathTemplate</c>, else beside the test file.
+    /// Upstream's <c>ResolvedConfig.snapshotPathTemplate</c>. Tokens: <c>{testFilePath}</c>, <c>{testFileDir}</c>, <c>{testFileName}</c>,
+    /// <c>{arg}</c>, <c>{target}</c>, <c>{platform}</c>, and <c>{ext}</c>. Throws <c>INVALID_CONFIG</c> for a template it refuses, when the config loads.
+    /// </summary>
+    public string SnapshotPathTemplate { get; private init; } = SnapshotPath.DefaultSnapshotPathTemplate;
 
     /// <summary>
     /// The config as written, the JSON object <see cref="Parse(string, string, Func{string, string?}?)"/> read. .NET-only: upstream's
@@ -864,6 +872,7 @@ public sealed class E2EConfig
                 Cache = cache,
                 Reporters = ReadReporters(Property(root, "reporters")),
                 _rawOutput = Property(root, "output")?.Clone(),
+                SnapshotPathTemplate = SnapshotPath.ResolveSnapshotPathTemplate(Property(root, "snapshotPathTemplate")),
                 RawConfig = root.Clone(),
                 Secrets = ReadSecrets(
                     Property(root, "secrets"),
