@@ -69,3 +69,14 @@ Every upstream `tests/*.e2e.ts` suite is ported, with its helpers: `support.ts` 
 
 
 The five agent tests upstream declares with `skip: UNRECORDED` are not skipped here: they are real-model tests (`[Category("RealModel")]`), which CI does not run, and the .NET agent does not replay upstream recordings (see above). Upstream's `recordings.ts` is not ported for that reason.
+
+## The `live` category
+
+Upstream's `recordings.ts` `LIVE` tag (tester-army/e2e#2648) is `Recordings.Live`, a NUnit category. It marks the tests whose `act` cannot replay whole, because it types a value read off the page (`shadow-dom-form`, `lying-labels`, `iframe-form`, `async-states`, `new-tab-flow`) or the check after it fails on purpose (the cart-totals and wishlist planted bugs). A strict pass leaves them out and a second pass runs them alone with the model:
+
+```bash
+dotnet test apps/WebBenchmark.E2ETests --filter "TestCategory=RealModel&TestCategory!=live"
+dotnet test apps/WebBenchmark.E2ETests --filter "TestCategory=live"
+```
+
+Not ported: upstream's `benchmark.yml` and `mobile.yml` strict passes, the `E2E_WEB_BENCHMARK_COMMENT` reporter key, and the mobile `scenarios.e2e.ts` `live` flags. The port has no benchmark workflow, its agentic tests do not read upstream's recordings, and the mobile agentic scenarios are not ported at all.

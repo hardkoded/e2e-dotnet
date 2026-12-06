@@ -9,7 +9,7 @@ namespace E2E.XUnit.V3.Tests.TestSlow;
 
 /// <summary>
 /// <c>describe('test.slow')</c> of upstream's <c>tests/integration/test-slow.test.ts</c> (tester-army/e2e#2381). Upstream runs the CLI over a project; these
-/// run each fixture class in a test process of its own and read each result. The port's clock starts before the engine launches, so the timeouts are longer
+/// run each fixture class in a test process of its own and read each result. The port's clock once started before the engine launched (it now starts after it, as upstream's does), so the timeouts are longer
 /// than upstream's (8 s for 300 ms) and the bodies sleep past them. The first <c>it</c> is <c>Partial_</c>: it leaves out the <c>beforeAll</c> and <c>afterAll</c>
 /// hooks (the port has no suite hooks that <c>E2E</c> times: #2567, #2586), the retry checks (xUnit v3 has no retry policy: <c>slows a retry again</c> and <c>starts a retry from its
 /// own timeout</c>) and the run's <c>report.json</c>; each timeout is read from the failure message or the run's <c>report.json</c> (a run where xUnit's cancellation outruns the message shows only the failure). The <c>rejects %s at collection</c> <c>it</c> is

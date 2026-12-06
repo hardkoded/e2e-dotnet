@@ -19,6 +19,9 @@ public sealed class Budget
     private readonly TimeSpan _timeout;
     private bool _sent;
 
+    /// <summary>Set when the timeout fired. The timer and the deadline read different clocks, so the timer can fire before the deadline says it expired.</summary>
+    private volatile bool _ended;
+
     /// <summary>Creates the budget of <paramref name="operation"/>, named <paramref name="label"/> in its errors.</summary>
     /// <param name="operation">The operation. Its <see cref="OperationContext.Timeout"/> is the budget; none means unbounded.</param>
     /// <param name="label">What the operation does, for its errors.</param>
@@ -60,7 +63,7 @@ public sealed class Budget
             throw new EngineException(EngineErrorCodes.Cancelled, $"{Label} was cancelled", retryable: false);
         }
 
-        if (Deadline.Expired(Clock.GetUtcNow()))
+        if (_ended || Deadline.Expired(Clock.GetUtcNow()))
         {
             throw TimedOut();
         }
@@ -96,7 +99,7 @@ public sealed class Budget
                         Time.WithTimeout(
                             work(),
                             Max(TimeSpan.FromMilliseconds(1), Deadline.Remaining(Clock.GetUtcNow())),
-                            TimedOut
+                            End
                         ),
                     Operation.Signal,
                     Label
@@ -119,6 +122,12 @@ public sealed class Budget
             .ConfigureAwait(false);
 
     private static TimeSpan Max(TimeSpan first, TimeSpan second) => first >= second ? first : second;
+
+    private EngineException End()
+    {
+        _ended = true;
+        return TimedOut();
+    }
 
     private EngineException TimedOut() =>
         new(

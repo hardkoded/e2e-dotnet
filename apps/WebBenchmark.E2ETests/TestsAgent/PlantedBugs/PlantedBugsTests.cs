@@ -11,7 +11,7 @@ namespace WebBenchmark.E2ETests.TestsAgent.PlantedBugs;
 /// </summary>
 public sealed class PlantedBugsTests : TestsAgentTest
 {
-    [Test]
+    [Test, Category(Recordings.Live)]
     public async Task Cart_totals_a_judgment_catches_the_stale_order_summary()
     {
         await App.OpenAsync("/e/cart-totals");
@@ -37,7 +37,7 @@ public sealed class PlantedBugsTests : TestsAgentTest
         Assert.That(caught, Is.True);
     }
 
-    [Test]
+    [Test, Category(Recordings.Live)]
     public async Task Wishlist_a_judgment_catches_the_lost_saved_items()
     {
         await App.OpenAsync("/e/wishlist");

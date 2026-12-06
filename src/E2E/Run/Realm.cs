@@ -127,14 +127,15 @@ internal sealed class RealmManager(
         return ordered;
     }
 
-    /// <summary>Enters, outermost first, each of the scopes <paramref name="test"/> sits in that the realm has not entered yet and runs its <c>beforeAll</c> hooks (upstream's <c>enterScopes</c>). Returns the failure of the first hook that failed, or null.</summary>
+    /// <summary>Enters, outermost first, each of the scopes <paramref name="test"/> sits in that the realm has not entered yet and runs its <c>beforeAll</c> hooks (upstream's <c>enterScopes</c>). Returns the failure of the first hook that failed, or null. <paramref name="shared"/> is the attempt already open on the engine (a serial group's), which the hooks run on (upstream's <c>shared</c>, a <c>TargetSession</c>).</summary>
     public async Task<Exception?> EnterScopesAsync(
         Realm realm,
         RegisteredTest test,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        ISuiteAttemptSession? shared = null
     )
     {
-        var hooks = new SuiteAttempt(_suiteAttempts);
+        var hooks = new SuiteAttempt(_suiteAttempts, shared);
         try
         {
             foreach (var scope in Registry.ScopeChain(test))
@@ -181,19 +182,28 @@ internal sealed class RealmManager(
     /// reverse declaration order (upstream's <c>leaveFinished</c>), so a scope's <c>afterAll</c> runs when its last runnable member leaves it, not when the file ends. Returns the first
     /// <c>afterAll</c> failure. Every failure is a run error, and the remaining hooks and scopes still run.
     /// </summary>
-    public Task<Exception?> LeaveFinishedAsync(Realm realm, IEnumerable<IReadOnlyList<string>> remaining) =>
+    public Task<Exception?> LeaveFinishedAsync(
+        Realm realm,
+        IEnumerable<IReadOnlyList<string>> remaining,
+        ISuiteAttemptSession? shared = null
+    ) =>
         // A test the realm cannot find never runs here, so it holds nothing open.
         LeaveFinishedAsync(
             realm,
-            remaining.Select(titlePath => FindRegistered(realm, titlePath)).OfType<RegisteredTest>()
+            remaining.Select(titlePath => FindRegistered(realm, titlePath)).OfType<RegisteredTest>(),
+            shared
         );
 
-    /// <summary><see cref="LeaveFinishedAsync(Realm, IEnumerable{IReadOnlyList{string}})"/> for the tests themselves (.NET-only: an in-memory run keeps the tests it registered, whose titles need not be unique).</summary>
-    public async Task<Exception?> LeaveFinishedAsync(Realm realm, IEnumerable<RegisteredTest> remaining)
+    /// <summary><see cref="LeaveFinishedAsync(Realm, IEnumerable{IReadOnlyList{string}}, ISuiteAttemptSession)"/> for the tests themselves (.NET-only: an in-memory run keeps the tests it registered, whose titles need not be unique).</summary>
+    public async Task<Exception?> LeaveFinishedAsync(
+        Realm realm,
+        IEnumerable<RegisteredTest> remaining,
+        ISuiteAttemptSession? shared = null
+    )
     {
         var needed = remaining.SelectMany(Registry.ScopeChain).ToHashSet();
         var failure = default(Exception);
-        var hooks = new SuiteAttempt(_suiteAttempts);
+        var hooks = new SuiteAttempt(_suiteAttempts, shared);
         try
         {
             foreach (var entered in Enumerable.Reverse(realm.Entered.ToList()))
@@ -227,8 +237,8 @@ internal sealed class RealmManager(
     }
 
     /// <summary>Closes every entered scope: the realm ends here (upstream's <c>leave</c>).</summary>
-    public async Task<Exception?> LeaveAsync(Realm realm) =>
-        await LeaveFinishedAsync(realm, Array.Empty<RegisteredTest>()).ConfigureAwait(false);
+    public async Task<Exception?> LeaveAsync(Realm realm, ISuiteAttemptSession? shared = null) =>
+        await LeaveFinishedAsync(realm, Array.Empty<RegisteredTest>(), shared).ConfigureAwait(false);
 
     /// <summary>One scope's hooks of one kind, in declaration order (upstream's <c>scopeHooks</c>).</summary>
     private static List<SuiteHook> ScopeHooks(Realm realm, GroupNode? scope, string kind) =>
@@ -296,7 +306,12 @@ internal sealed class RealmManager(
             {
                 var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 await using var registration = timedOut.Register(() => cancelled.TrySetResult()).ConfigureAwait(false);
-                if (await Task.WhenAny(work, cancelled.Task).ConfigureAwait(false) != work)
+                var settled = await Task.WhenAny(work, cancelled.Task).ConfigureAwait(false);
+
+                // A step that failed as the deadline arrived was cut by the timeout, which cancelled it first: upstream's timer rejects the race
+                // before the step throws, so the timeout is the verdict. The port's two completions race on the thread pool, so the cut step's
+                // cancellation can be seen first.
+                if (settled != work || (timedOut.IsCancellationRequested && IsCutByTimeout(work)))
                 {
                     throw expired();
                 }
@@ -344,6 +359,12 @@ internal sealed class RealmManager(
             return ex is OperationCanceledException or TestException { Code: ErrorSerializer.Cancelled };
         }
     }
+
+    /// <summary>Whether <paramref name="work"/> failed with the cancellation a phase's timeout cuts a step with (<c>TimeOutIfDue</c>).</summary>
+    private static bool IsCutByTimeout(Task work) =>
+        work.IsFaulted
+        && work.Exception?.GetBaseException() is { } error
+        && string.Equals(ErrorSerializer.Classify(error).Code, ErrorSerializer.Cancelled, StringComparison.Ordinal);
 
     private static async Task RunHookAsync(
         string label,
