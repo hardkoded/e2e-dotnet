@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -450,7 +451,12 @@ internal static partial class Doctor
             try
             {
                 // A handle is checked as it is, with its own doctor, not through an IEngine built for it.
-                if (target.EngineHandle is null || options.CreateEngine is not null)
+                if (target.EngineHandle is { } held && options.CreateEngine is null)
+                {
+                    // TargetEngines.Create is not reached for a handle, so its app check is made here, as explore makes it.
+                    TargetApps.CheckTargetApp(target, held);
+                }
+                else
                 {
                     engine = create(target, options.Headed);
                 }
@@ -673,6 +679,9 @@ internal static partial class Doctor
             {
                 agent.Provider,
                 judge ? agent.Judge : agent.Model,
+                judge
+                    ? RuntimeHelpers.GetHashCode(agent.JudgeInstance)
+                    : RuntimeHelpers.GetHashCode(agent.ModelInstance),
                 agent.BaseUrl,
                 agent.ApiKeyEnv,
                 agent.ProviderOptions,
@@ -689,8 +698,10 @@ internal static partial class Doctor
         CancellationToken cancellationToken
     )
     {
-        var judge = agent.Judge is null || agent.Judge == agent.Model ? null : agent.Judge;
-        if (agent.Model is null && judge is null)
+        // A model an instance gave (config.WithModel) is named by the instance, one the config names by its id.
+        var model = agent.ModelInstance?.Name ?? agent.Model;
+        var judge = agent.HasSeparateJudge ? agent.JudgeInstance?.Name ?? agent.Judge : null;
+        if (model is null && judge is null)
         {
             return new DoctorCheck("model", DoctorStatus.Skip)
             {
@@ -704,7 +715,7 @@ internal static partial class Doctor
             new("model", status)
             {
                 Agent = name,
-                Model = agent.Model is null ? null : new DoctorModel(agent.Provider, agent.Model),
+                Model = model is null ? null : new DoctorModel(agent.Provider, model),
                 Judge = judge is null ? null : new DoctorModel(agent.Provider, judge),
                 Login = login,
                 Code = code,
@@ -726,7 +737,7 @@ internal static partial class Doctor
         if (call is not null)
         {
             var roles = new List<(string Role, bool Judge)>();
-            if (agent.Model is not null)
+            if (model is not null)
             {
                 roles.Add(("model", false));
             }
@@ -863,7 +874,15 @@ internal static partial class Doctor
         }
         finally
         {
-            (model as IDisposable)?.Dispose();
+            // A model the config supplied (WithModel) stays usable after the check; only a model built for it is disposed.
+            if (
+                model is not null
+                && !ReferenceEquals(model, agent.ModelInstance)
+                && !ReferenceEquals(model, agent.JudgeInstance)
+            )
+            {
+                (model as IDisposable)?.Dispose();
+            }
         }
     }
 
