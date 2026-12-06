@@ -525,6 +525,53 @@ public sealed class ToHaveScreenshotTests
     }
 
     [Fact]
+    public async Task Partial_Passes_every_call_without_reading_the_screen_under_ignoreSnapshots_from_the_config_or_the_run_and_still_checks_its_arguments()
+    {
+        var engine = new ScreenEngine();
+        using var project = new ScreenProject(engine);
+        var steps = new List<E2E.Reports.ReportStep>();
+
+        var ignored = await project.RunAsync(
+            "home",
+            "ignored",
+            async screen =>
+            {
+                await Expect.That(screen).ToHaveScreenshotAsync("home.png");
+                await Expect.That(screen.GetByRole("button")).Not.ToHaveScreenshotAsync("home.png");
+            },
+            ignore: true,
+            steps: steps
+        );
+        Assert.Null(ignored);
+        var shots = steps.Where(step => step.Api.EndsWith("toHaveScreenshot", StringComparison.Ordinal)).ToList();
+        Assert.Equal(2, shots.Count);
+        Assert.Equal("screen vs home.png (ignored)", shots[0].Label);
+        Assert.Contains("vs home.png (ignored)", shots[1].Label, StringComparison.Ordinal);
+        Assert.All(shots, step => Assert.Equal(E2E.Reports.StepStatus.Passed, step.Status));
+
+        var checkedCall = await project.RunAsync(
+            "home",
+            "still checked",
+            screen =>
+                Expect.That(screen).ToHaveScreenshotAsync("home.png", new ScreenshotOptions { MaxDiffPixels = -1 }),
+            ignore: true
+        );
+        Assert.Equal("INVALID_ARGUMENT", checkedCall?.Code);
+        Assert.Empty(engine.Asked);
+        Assert.False(Directory.Exists(Path.Combine(project.Directory, "tests", "home.e2e.ts-snapshots")));
+
+        var compared = await project.RunAsync("home", "ignored", Home);
+        Assert.Contains("no stored screenshot", compared!.Message, StringComparison.Ordinal);
+        var stored = project.Snapshots("home");
+        var files = Directory.GetFiles(stored).Order().ToArray();
+        var reads = engine.Asked.Count;
+        var byFlag = await project.RunAsync("home", "ignored", Home, update: true, ignore: true);
+        Assert.Null(byFlag);
+        Assert.Equal(reads, engine.Asked.Count);
+        Assert.Equal(files, Directory.GetFiles(stored).Order().ToArray());
+    }
+
+    [Fact]
     public async Task Passes_a_not_on_the_first_capture_that_differs()
     {
         var engine = new ScreenEngine();

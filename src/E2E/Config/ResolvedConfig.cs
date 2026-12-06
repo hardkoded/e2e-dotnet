@@ -89,11 +89,12 @@ internal sealed record ResolvedConfig
     internal const int MaxFilterName = 256;
 
     // Upstream's computeConfigDigest takes these out of `raw` before the plain rest is cloned: they are reduced below, or never enter.
-    // `failOnSkippedFailure`, `maxDuration`, `filters`, `artifacts`, and `output` stay out, as do `trace` and `video` at the top
+    // `failOnSkippedFailure`, `ignoreSnapshots`, `maxDuration`, `filters`, `artifacts`, and `output` stay out, as do `trace` and `video` at the top
     // (a target's own enter nowhere, since a target digests by name, platform, and app).
     private static readonly HashSet<string> DigestedApart = new(StringComparer.Ordinal)
     {
         "failOnSkippedFailure",
+        "ignoreSnapshots",
         "maxDuration",
         "filters",
         "artifacts",

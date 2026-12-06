@@ -33,6 +33,26 @@ public sealed class ResolveConfigTests
     }
 
     [Fact]
+    public void Resolves_ignoreSnapshots_the_flag_over_the_config_without_invalidating_recordings()
+    {
+        static bool Resolved(string json, CliOverrides? cli = null) =>
+            E2EConfig.Parse(json, Root, Env(), cli ?? new CliOverrides()).IgnoreSnapshots;
+
+        Assert.False(Resolved("{}"));
+        Assert.True(Resolved("""{ "ignoreSnapshots": true }"""));
+        Assert.True(Resolved("""{ "ignoreSnapshots": false }""", new CliOverrides { IgnoreSnapshots = true }));
+        Assert.Equal(Digest("{}"), Digest("""{ "ignoreSnapshots": true }"""));
+        foreach (var value in new[] { "\"true\"", "1", "null" })
+        {
+            var error = Assert.Throws<ConfigurationException>(() =>
+                Resolved($$"""{ "ignoreSnapshots": {{value}} }""", new CliOverrides { IgnoreSnapshots = true })
+            );
+            Assert.Equal("INVALID_CONFIG", error.Code);
+            Assert.StartsWith("ignoreSnapshots must be a boolean", error.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public void Validates_maxDuration_as_milliseconds_without_invalidating_recordings()
     {
         Assert.Null(E2EConfig.Parse("{}", Root, Env()).MaxDuration);
