@@ -862,12 +862,9 @@ internal sealed partial class ActionDispatcher : IExecutorActions
             }
 
             // Only the list being paged is read while it is on screen; once it is gone the whole screen is.
-            var within = list is null
-                ? null
-                : LocatorResolver
-                    .Walk(observation.Roots())
-                    .Where(node => node.Ref.Id == list.Id.TrimStart('#'))
-                    .FirstOrDefault();
+            // The list is re-found as paging re-finds it, `#` prefix, renumbered tree, and renamed scroll view included, so the
+            // two read one node.
+            var within = list is null ? null : ScrollTargetOrLost(list)?.Node;
             var found = Reading.NodeReading(observation, text, _scope.Redactor, within);
             if (found is not null)
             {

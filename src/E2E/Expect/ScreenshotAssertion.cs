@@ -571,9 +571,13 @@ internal static partial class ScreenshotAssertion
         var relative = name.EndsWith(".png", StringComparison.Ordinal)
             ? name
             : Path.Combine("screenshots", name + ".png");
-        var absolute = Path.Combine(run.Store.ResultsDirectory, relative);
-        Directory.CreateDirectory(Path.GetDirectoryName(absolute)!);
-        System.IO.File.WriteAllBytes(absolute, ImageOps.EncodePng(image));
+        // A name an earlier attach took gets a number, so the image another artifact points to is never overwritten.
+        var taken = ArtifactPaths.WriteNumberedArtifact(
+            run.Store.ResultsDirectory,
+            relative,
+            ImageOps.EncodePng(image)
+        );
+        var absolute = Path.Combine(run.Store.ResultsDirectory, taken);
         return Shown(run.Store, absolute);
     }
 

@@ -187,7 +187,8 @@ public virtual Task<string> AttachScreenshotAsync(ExecutorPixels pixels, string 
 
 
 Keeps pixels the executor or one of its tools observed as a `screenshot` artifact of the step in progress, and
-returns the artifact's report id. The file is named by `label` and lands in the attempt's results
+returns the artifact's report id. The file is named by `label` (`<label>.png`, numbered `-2`, `-3`
+when the label was used before, so an earlier image is never overwritten) and lands in the attempt's artifacts
 directory, and the report's artifact records it like every screenshot the runner takes. For a tool with evidence worth keeping.
 
 **Parameters**

@@ -26,6 +26,13 @@ internal enum Turning
 /// <param name="Found">What the list read when the scroll ended.</param>
 internal sealed record Paged(IReadOnlyList<int> CapturesPerPage, int Swipes, string? Error, string? Found);
 
+/// <summary>
+/// A scroll scoped to the list by <paramref name="Within"/>, as the model names it, beside a heading that already reads
+/// <paramref name="Heading"/>. <paramref name="Renumbered"/> gives the list a new id and a name after its first row on every page, as a
+/// device does.
+/// </summary>
+internal sealed record Scoped(string Within, string Heading, bool Renumbered = false);
+
 /// <summary>What a row reads: "Row 7", or a half-hourly slot ("9:00", "9:30") for a timetable whose rows differ by a clock-like value alone.</summary>
 internal delegate string RowText(int index);
 
@@ -68,7 +75,8 @@ internal static class ScrollPagesKit
         Turning turning,
         bool withClock = false,
         RowText? textOf = null,
-        bool withCounter = false
+        bool withCounter = false,
+        Scoped? scoped = null
     )
     {
         textOf ??= Numbered;
@@ -79,7 +87,19 @@ internal static class ScrollPagesKit
         // The observation that finds the rows drawn: the one after the first look at the thin page.
         var drawnAt = -1;
         var drawnPage = 0;
-        var list = new DocumentElement { Role = "list", Name = "Ledger" };
+        var list = new DocumentElement
+        {
+            Role = "list",
+            Name = "Ledger",
+            Rect = new BoundingBox(0, 20, 100, 120),
+        };
+        var heading = new DocumentElement
+        {
+            Role = "heading",
+            Name = scoped?.Heading,
+            Text = scoped?.Heading,
+            Rect = new BoundingBox(0, 0, 100, 20),
+        };
         var clock = new DocumentElement
         {
             Role = "status",
@@ -100,6 +120,11 @@ internal static class ScrollPagesKit
         {
             page = to;
             RowsOf(list, to, count, textOf);
+            if (scoped?.Renumbered == true)
+            {
+                // A device names the list after its first row as the page turns.
+                list.Name = list.Children.Count > 0 ? list.Children[0].Text : "";
+            }
         }
 
         void After(TimeSpan delay, Action turn) =>
@@ -124,8 +149,13 @@ internal static class ScrollPagesKit
                 document.Roots.Add(counter);
             }
 
+            if (scoped is not null)
+            {
+                document.Roots.Add(heading);
+            }
+
             document.Roots.Add(list);
-            document.OnScroll = _ =>
+            Action<ScrollDirection> onScroll = _ =>
             {
                 lock (gate)
                 {
@@ -153,18 +183,28 @@ internal static class ScrollPagesKit
                     }
                 }
             };
+            // A swipe on the list reaches the list, and one on the viewport the document.
+            document.OnScroll = onScroll;
+            list.OnScroll = onScroll;
         });
-        var engine = new ObservedDocumentEngine(world, gate, () =>
-        {
-            observations++;
-            if (observations == drawnAt)
+        var engine = new ObservedDocumentEngine(
+            world,
+            gate,
+            () =>
             {
-                Turn(drawnPage);
-            }
+                observations++;
+                if (observations == drawnAt)
+                {
+                    Turn(drawnPage);
+                }
 
-            clock.Text = ClockText(observations);
-            counter.Text = observations.ToString(CultureInfo.InvariantCulture) + " unread";
-        });
+                clock.Text = ClockText(observations);
+                counter.Text = observations.ToString(CultureInfo.InvariantCulture) + " unread";
+            },
+            scoped?.Renumbered == true
+                ? () => page == 0 ? "list" : "list-" + page.ToString(CultureInfo.InvariantCulture)
+                : null
+        );
 
         string? error = null;
         string? found = null;
@@ -174,7 +214,11 @@ internal static class ScrollPagesKit
             await context.ObserveAsync();
             try
             {
-                await context.Actions.ScrollUntilAsync(text, ScrollDirection.Down);
+                await context.Actions.ScrollUntilAsync(
+                    text,
+                    ScrollDirection.Down,
+                    scoped is null ? null : new ExecutorTarget(scoped.Within)
+                );
                 lock (gate)
                 {
                     found = string.Join(", ", list.Children.Select(row => row.Text));
