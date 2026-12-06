@@ -344,30 +344,27 @@ public sealed class ToHaveScreenshotTests
     }
 
     [Fact]
-    public async Task Partial_Keeps_stored_screenshots_where_snapshotPathTemplate_puts_them_with_no_empty_segment_for_a_test_file_at_the_root_of_its_directory()
+    public async Task Keeps_stored_screenshots_where_snapshotPathTemplate_puts_them_with_no_empty_segment_for_a_test_file_at_the_root_of_its_directory()
     {
         using var project = new ScreenProject(new ScreenEngine());
-        const string Template = "__screenshots__/{testFileDir}/{testFileName}/{arg}-{target}{ext}";
-        async Task<E2EException?[]> RunBothAsync() =>
+        var config = E2EConfig.Parse(
+            """
+            { "snapshotPathTemplate": "__screenshots__/{testFileDir}/{testFileName}/{arg}-{target}{ext}",
+              "targets": [{ "name": "fake", "platform": "web", "app": { "url": "https://screen.test" } }] }
+            """,
+            project.Directory,
+            _ => null
+        );
+        var home = project.WriteTestFile("tests", "home.e2e.ts");
+        var root = project.WriteTestFile("", "root.e2e.ts");
+
+        async Task<E2EException?[]> RunBothAsync(bool newRun) =>
             [
-                await project.RunAsync(
-                    "home",
-                    "home",
-                    Home,
-                    testFile: "tests/home.e2e.ts",
-                    snapshotPathTemplate: Template
-                ),
-                await project.RunAsync(
-                    "root",
-                    "root",
-                    Home,
-                    newRun: false,
-                    testFile: "root.e2e.ts",
-                    snapshotPathTemplate: Template
-                ),
+                await ProjectFixture.RunAsync(config, project, home, "home", newRun),
+                await ProjectFixture.RunAsync(config, project, root, "root", newRun: false),
             ];
 
-        var errors = await RunBothAsync();
+        var errors = await RunBothAsync(newRun: true);
         Assert.Contains(
             "no stored screenshot at __screenshots__/tests/home.e2e.ts/home-fake.png",
             errors[0]?.Message,
@@ -384,7 +381,7 @@ public sealed class ToHaveScreenshotTests
         Assert.True(File.Exists(Path.Combine(project.Directory, "__screenshots__", "root.e2e.ts", "home-fake.png")));
         Assert.False(Directory.Exists(Path.Combine(project.Directory, "tests", "home.e2e.ts-snapshots")));
 
-        Assert.All(await RunBothAsync(), Assert.Null);
+        Assert.All(await RunBothAsync(newRun: true), Assert.Null);
     }
 
     [Fact]

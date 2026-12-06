@@ -185,7 +185,7 @@ internal sealed record InMemoryTests(string File, IReadOnlyList<InMemoryTest> Te
 /// <summary>
 /// What <see cref="Runner.RunAsync"/> runs and how. Upstream's <c>RunOptions</c> (<c>run/runner.ts</c>), with the options the port's run has:
 /// it has no file collection, selection, or scheduling (a failed test runs again while the config's <c>retries</c> allow), so only <c>cwd</c>, <c>rawConfig</c>, <c>tests</c>, <c>env</c>, <c>noCache</c>,
-/// <c>cacheDir</c>, <c>strictCache</c>, <c>maxFailures</c>, and <c>output</c> exist, plus the engine and agents a config file cannot hold.
+/// <c>actionTimeout</c>, <c>assertionTimeout</c>, <c>cacheDir</c>, <c>strictCache</c>, <c>maxFailures</c>, and <c>output</c> exist, plus the engine and agents a config file cannot hold.
 /// </summary>
 internal sealed record RunOptions
 {
@@ -209,6 +209,12 @@ internal sealed record RunOptions
 
     /// <summary>Turns <c>cache.strict</c> on (<c>--strict-cache</c>).</summary>
     public bool StrictCache { get; init; }
+
+    /// <summary>The budget of every engine operation (<c>--action-timeout</c>), in milliseconds, over the config's <c>actionTimeout</c>; a call's own timeout still wins.</summary>
+    public double? ActionTimeout { get; init; }
+
+    /// <summary>The default <c>Expect</c> deadline (<c>--assertion-timeout</c>), in milliseconds, over the config's <c>assertionTimeout</c> and <c>expect.timeout</c>; a matcher's own timeout still wins.</summary>
+    public double? AssertionTimeout { get; init; }
 
     /// <summary>Stops the run once this many tests have failed (upstream's <c>maxFailures</c>): the tests not yet run are skipped with the cause <c>failure-limit</c>, and the worker's fixtures end with no attempt opened for them.</summary>
     public int? MaxFailures { get; init; }
@@ -333,6 +339,8 @@ internal static partial class Runner
             name => env is null ? Environment.GetEnvironmentVariable(name) : env.GetValueOrDefault(name),
             new CliOverrides
             {
+                ActionTimeout = options.ActionTimeout,
+                AssertionTimeout = options.AssertionTimeout,
                 NoCache = options.NoCache,
                 CacheDir = options.CacheDir,
                 CacheStrict = options.StrictCache,

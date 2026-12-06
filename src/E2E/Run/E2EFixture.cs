@@ -186,6 +186,9 @@ public abstract class E2EFixture
     /// </summary>
     protected virtual bool UpdateSnapshots => Environment.GetEnvironmentVariable("E2E_UPDATE_SNAPSHOTS")?.Trim() == "1";
 
+    /// <summary>Whether the run is in CI, where a missing screenshot is not written into the project. Defaults to the <c>CI</c> variable. .NET-only: a test fixture runs a project as a local run.</summary>
+    internal virtual bool? Ci => null;
+
     /// <summary>
     /// <c>ignoreSnapshots</c> (or <c>E2E_IGNORE_SNAPSHOTS=1</c>, upstream's <c>--ignore-snapshots</c>): every <c>ToHaveScreenshotAsync</c> passes without
     /// reading the screen or a stored screenshot, and writes nothing, <see cref="UpdateSnapshots"/> too.
@@ -497,6 +500,7 @@ public abstract class E2EFixture
                     ProjectRoot = ProjectRoot,
                     TargetName = TargetName,
                     UpdateSnapshots = UpdateSnapshots,
+                    Ci = Ci,
                     SnapshotPathTemplate = HostedConfig.SnapshotPathTemplate,
                     IgnoreSnapshots = IgnoreSnapshots,
                     ResultsDirectory = ResultsDirectory,
