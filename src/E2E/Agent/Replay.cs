@@ -335,7 +335,8 @@ internal static class Replay
                                     .ConfigureAwait(false);
                                 if (list.Node is null)
                                 {
-                                    if (!FilledTheScreen(action))
+                                    // A list refused as the twin of the recorded one is not lost: scrolling the screen would scroll the twin.
+                                    if (list.TwinLeft || !FilledTheScreen(action))
                                     {
                                         return Stop(list.Failure, Partial());
                                     }
@@ -785,6 +786,8 @@ internal static class Replay
             Selector = action.Selector,
             InputPurpose = action.InputPurpose,
             Position = action.Position,
+            TwinsWithoutTestId = action.TwinsWithoutTestId,
+            CountedOnEarlierLook = action.CountedOnEarlierLook,
         };
 
     /// <summary>
@@ -798,6 +801,7 @@ internal static class Replay
         var last = new Relocated(null, ReplayHandOffReason.TargetNotFound, [], null);
         var deadline = host.Time.GetUtcNow() + host.ReplayTimeout;
         var first = true;
+        var refused = false;
         while (true)
         {
             var observation =
@@ -814,8 +818,21 @@ internal static class Replay
 
             if (result is RelocationResult.Failed failed)
             {
-                last = Failure(failed, observation);
-                if (!Retryable(last.Failure, descriptor))
+                // Keep the refusal while looking for the recorded test id. Later looks can show more twins or none, and neither justifies a fallback.
+                refused |= failed.Failure == RelocationFailure.TargetAmbiguous && failed.TwinLeft;
+                var kept =
+                    refused && failed.Failure == RelocationFailure.TargetAmbiguous
+                        ? failed with
+                        {
+                            TwinLeft = true,
+                        }
+                        : failed;
+                if (kept.Failure == RelocationFailure.TargetAmbiguous || !refused)
+                {
+                    last = Failure(kept, observation);
+                }
+
+                if (!Retryable(kept, descriptor))
                 {
                     return last;
                 }
@@ -841,25 +858,29 @@ internal static class Replay
                         .Select(id => RelocateRules.NodeOf(observation, id))
                         .OfType<SemanticNode>(),
                 ],
-                observation
+                observation,
+                failed.TwinLeft
             )
             : new Relocated(null, ReplayHandOffReason.TargetNotFound, [], null);
 
     /// <summary>
     /// Upstream's <c>retryable</c>: whether a failed relocation is worth another look. A missing target is: the screen may still be settling.
     /// So is ambiguity for a descriptor that recorded its position among twins: a form still rendering shows fewer of them than the recording
-    /// counted, and the count catches up. Ambiguity for a descriptor without a position never is: two matching nodes will not become one by
-    /// waiting, and acting on either would be a guess.
+    /// counted, and the count catches up. So is a named match refused as a twin of the recorded node (<see cref="RelocationResult.Failed.TwinLeft"/>):
+    /// the recorded test id may come back, or the count catch up, as for two of three. A count that catches up picks by order, so a twin that
+    /// rendered ahead of the recorded node takes its place; that is the price of not failing a form that renders in steps. Other ambiguity never
+    /// is: two matching nodes will not become one by waiting, and acting on either would be a guess.
     /// </summary>
-    private static bool Retryable(ReplayHandOffReason failure, RecordedTarget descriptor) =>
-        failure == ReplayHandOffReason.TargetNotFound || descriptor.Position is not null;
+    private static bool Retryable(RelocationResult.Failed result, RecordedTarget descriptor) =>
+        result.Failure == RelocationFailure.TargetNotFound || result.TwinLeft || descriptor.Position is not null;
 
     // A relocation that keeps the look-alikes it found with the screen they are on, for a replay that needs boxes.
     private readonly record struct Relocated(
         SemanticNode? Node,
         ReplayHandOffReason Failure,
         IReadOnlyList<SemanticNode> Candidates,
-        PreparedObservation? Screen
+        PreparedObservation? Screen,
+        bool TwinLeft = false
     );
 
     /// <summary>Whether a recorded action acts on a bare viewport point, which takes its own look and reads its viewport.</summary>
@@ -972,7 +993,7 @@ internal static class Replay
             if ((from as RelocationResult.Failed ?? to as RelocationResult.Failed) is { } failed)
             {
                 last = Failure(failed, observation).Failure;
-                if (!Retryable(last, from is RelocationResult.Failed ? source : destination))
+                if (!Retryable(failed, from is RelocationResult.Failed ? source : destination))
                 {
                     return (null, null, last);
                 }
@@ -1006,11 +1027,14 @@ internal static class Replay
 
         if (relocated.Node is { } node)
         {
-            return Usable(node.Rect) is { } box ? Inside(box) : null;
+            // A hidden node is no place to put a point (upstream's visibleBox): the hit test skips it.
+            return node.States?.Hidden != true && Usable(node.Rect) is { } box ? Inside(box) : null;
         }
 
+        // A named match refused as a twin of the recorded node is no choice to settle: the point may sit on the twin.
         if (
             relocated.Failure != ReplayHandOffReason.TargetAmbiguous
+            || relocated.TwinLeft
             || relocated.Screen?.Viewport is not { } live
             || live.Width != viewport.Width
             || live.Height != viewport.Height

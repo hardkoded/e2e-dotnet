@@ -59,10 +59,15 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
         string? value = null,
         string? key = null,
         string? within = null,
-        TracePosition? position = null
+        TracePosition? position = null,
+        bool twinsWithoutTestId = false,
+        bool countedOnEarlierLook = false
     )
     {
-        var action = ActionOf(kind, DescribeTarget(node, redactor(), within, position));
+        var action = ActionOf(
+            kind,
+            DescribeTarget(node, redactor(), within, position, twinsWithoutTestId, countedOnEarlierLook)
+        );
         action.Value = value;
         action.Key = key;
         return Record(action);
@@ -110,7 +115,16 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
 
     /// <summary>Upstream's <c>describePlaced</c> for a point: the listed node that held it, described whether or not a replay could re-find it, for the summary alone.</summary>
     private RecordedTarget? DescribePlaced(PlacedPoint placed) =>
-        placed.Under is null ? null : DescribeTarget(placed.Under, redactor(), placed.Within, placed.Position);
+        placed.Under is null
+            ? null
+            : DescribeTarget(
+                placed.Under,
+                redactor(),
+                placed.Within,
+                placed.Position,
+                placed.TwinsWithoutTestId,
+                placed.CountedOnEarlierLook
+            );
 
     /// <summary>
     /// Upstream's <c>withinOf</c>: a bare point's place inside the box of the listed node that contained it. The point replays as given on a
@@ -125,7 +139,14 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
             return null;
         }
 
-        var target = DescribeTarget(under, redactor(), placed.Within, placed.Position);
+        var target = DescribeTarget(
+            under,
+            redactor(),
+            placed.Within,
+            placed.Position,
+            placed.TwinsWithoutTestId,
+            placed.CountedOnEarlierLook
+        );
         if (target.Name is null && target.TestId is null)
         {
             return null;
@@ -160,6 +181,8 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
             Selector = target.Selector,
             InputPurpose = target.InputPurpose,
             Position = target.Position,
+            TwinsWithoutTestId = target.TwinsWithoutTestId,
+            CountedOnEarlierLook = target.CountedOnEarlierLook,
         };
 
     /// <summary>Records one committed grammar action as given, replayed ones included. Returns it.</summary>
@@ -265,6 +288,8 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
             Selector = action.Selector,
             InputPurpose = action.InputPurpose,
             Position = action.Position,
+            TwinsWithoutTestId = action.TwinsWithoutTestId,
+            CountedOnEarlierLook = action.CountedOnEarlierLook,
         };
 
     /// <summary>Upstream's <c>require</c>: poisons the trace when <paramref name="descriptor"/> is missing or is one no replay could re-find a node by.</summary>
@@ -320,9 +345,7 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
             _actions.Count > 0
             && _actions[^1] is { Kind: "scroll" } last
             && string.Equals(last.Direction, scroll.Direction, StringComparison.Ordinal)
-            && string.Equals(last.Role, scroll.Role, StringComparison.Ordinal)
-            && string.Equals(last.Name, scroll.Name, StringComparison.Ordinal)
-            && string.Equals(last.TestId, scroll.TestId, StringComparison.Ordinal)
+            && SameTarget(last, scroll)
         )
         {
             // The smallest coverage of the repeats decides the viewport fallback, so a list that shrank on the way is never
@@ -338,6 +361,24 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
         Push(scroll);
         _lastActionAtMs = _time.GetUtcNow().ToUnixTimeMilliseconds();
     }
+
+    /// <summary>
+    /// Upstream's <c>sameTarget</c>: two recorded scrolls name the same target when every descriptor field, the place among twins, and the flags
+    /// that qualify it agree. A scroll that saw twins beside its test id, or counted on an earlier look, is not the one before it.
+    /// </summary>
+    private static bool SameTarget(RecordedAction a, RecordedAction b) =>
+        string.Equals(a.Role, b.Role, StringComparison.Ordinal)
+        && string.Equals(a.Name, b.Name, StringComparison.Ordinal)
+        && string.Equals(a.TestId, b.TestId, StringComparison.Ordinal)
+        && string.Equals(a.Within, b.Within, StringComparison.Ordinal)
+        && string.Equals(a.Text, b.Text, StringComparison.Ordinal)
+        && string.Equals(a.Placeholder, b.Placeholder, StringComparison.Ordinal)
+        && string.Equals(a.Selector, b.Selector, StringComparison.Ordinal)
+        && string.Equals(a.InputPurpose, b.InputPurpose, StringComparison.Ordinal)
+        && a.Position?.Index == b.Position?.Index
+        && a.Position?.Of == b.Position?.Of
+        && a.TwinsWithoutTestId == b.TwinsWithoutTestId
+        && a.CountedOnEarlierLook == b.CountedOnEarlierLook;
 
     /// <summary>
     /// Records one mutating project-tool call as a gap. Replay ends here rather than skipping it: the grammar cannot reproduce the
@@ -484,7 +525,9 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
         SemanticNode node,
         Redactor redactor,
         string? within = null,
-        TracePosition? position = null
+        TracePosition? position = null,
+        bool twinsWithoutTestId = false,
+        bool countedOnEarlierLook = false
     )
     {
         ArgumentNullException.ThrowIfNull(node);
@@ -512,6 +555,8 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
             InputPurpose = node.InputPurpose is null or "none" or "" ? null : node.InputPurpose,
             Within = within is null ? null : TextRules.Bound(redactor.Redact(within), AgentActions.MaxWithinChars),
             Position = position,
+            TwinsWithoutTestId = twinsWithoutTestId ? true : null,
+            CountedOnEarlierLook = countedOnEarlierLook ? true : null,
         };
     }
 
