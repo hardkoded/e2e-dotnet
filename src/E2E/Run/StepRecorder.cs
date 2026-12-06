@@ -946,7 +946,12 @@ internal sealed class StepRecorder
         async Task AllEndedAsync() => await Task.WhenAll(tasks).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 
         // The registration wait and this one share the limit.
-        TimeSpan Left() => limit > registration.Elapsed ? limit - registration.Elapsed : TimeSpan.Zero;
+        TimeSpan Left()
+        {
+            // Read the clock once: two reads can straddle the limit and go negative, which Task.Delay turns into an infinite wait or a throw.
+            var remaining = limit - registration.Elapsed;
+            return remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
+        }
 
         using var bound = new CancellationTokenSource();
         var ended = AllEndedAsync();
