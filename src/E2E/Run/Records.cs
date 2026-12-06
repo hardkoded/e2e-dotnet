@@ -44,7 +44,15 @@ internal static class Records
     public static bool IsOffTarget(string? cause) => cause is "platform-unavailable" or "target-unavailable";
 
     /// <summary>Whether a skip cause is one a test gives itself rather than one the runner gives it (upstream's <c>skippedItself</c>).</summary>
-    private static bool SkippedItself(string? cause) => cause is not null && SelfSkipCauses.Contains(cause);
+    public static bool SkippedItself(string? cause) => cause is not null && SelfSkipCauses.Contains(cause);
+
+    /// <summary><see cref="SkippedItself(string?)"/> for the cause of a report's skip.</summary>
+    public static bool SkippedItself(E2E.Reports.SkipCause? cause) =>
+        cause is E2E.Reports.SkipCause.Explicit or E2E.Reports.SkipCause.Fixme;
+
+    /// <summary><see cref="IsOffTarget(string?)"/> for the cause of a report's skip.</summary>
+    public static bool IsOffTarget(E2E.Reports.SkipCause? cause) =>
+        cause is E2E.Reports.SkipCause.PlatformUnavailable or E2E.Reports.SkipCause.TargetUnavailable;
 
     /// <summary>
     /// The failure a test's <c>Skip(...)</c> or <c>test.fixme(...)</c> followed: the last attempt that failed before a skipped retry, or an error the skipped attempt

@@ -66,6 +66,15 @@ internal sealed record ResolvedConfig
 
     public bool Ci { get; init; }
 
+    /// <summary>The absolute output directory (upstream's <c>output</c>): where the run writes what <c>OutputLayout</c> names. Empty when the resolver did not set one.</summary>
+    public string Output { get; init; } = "";
+
+    /// <summary>The replay cache (upstream's <c>cache</c>), of which <see cref="SinceLastRun"/> reads the directory.</summary>
+    public CacheConfig Cache { get; init; } = new();
+
+    /// <summary>Whether the run passes every screenshot assertion without comparing (upstream's <c>ignoreSnapshots</c>).</summary>
+    public bool IgnoreSnapshots { get; init; }
+
     /// <summary>The <c>toPass</c> defaults (upstream's <c>toPass</c>, <c>config/resolve.ts</c>).</summary>
     public PassOptions ToPass { get; init; } =
         new() { Timeout = TimeSpan.Zero, Intervals = ExpectRetry.DefaultIntervals };
@@ -480,6 +489,9 @@ internal sealed record ResolvedConfig
             ProjectRoot = config.ProjectRoot,
             ConfigPath = config.ConfigPath,
             Ci = config.Ci,
+            Output = config.Output,
+            Cache = config.Cache,
+            IgnoreSnapshots = config.IgnoreSnapshots,
             ToPass = config.ToPass,
             ToHaveScreenshot = config.ToHaveScreenshot,
             Targets = targets,

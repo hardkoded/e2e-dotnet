@@ -119,7 +119,7 @@ internal static class LastRun
     private static string RerunId(ReportResult result) => Ids.ResultId(result.TestId, result.TargetId, result.Agent);
 
     /// <summary>Whether a run error is a failed <c>beforeAll</c> or <c>afterAll</c>, the failures <c>--last-failed</c> runs the scope of again.</summary>
-    private static bool IsSuiteHookFailure(ReportError error) =>
+    internal static bool IsSuiteHookFailure(ReportError error) =>
         error.Phase is ErrorPhase.BeforeAll or ErrorPhase.AfterAll;
 
     /// <summary>Whether a result is one <c>--last-failed</c> runs again: it did not pass, or the run never got to it.</summary>

@@ -131,7 +131,8 @@ internal static partial class Git
         string cwd,
         IReadOnlyList<string> args,
         CancellationToken cancellationToken = default,
-        int maxBuffer = 1024 * 1024
+        int maxBuffer = 1024 * 1024,
+        IReadOnlyDictionary<string, string>? environment = null
     )
     {
         var info = new ProcessStartInfo("git")
@@ -150,12 +151,17 @@ internal static partial class Git
         }
 
         info.Environment["GIT_TERMINAL_PROMPT"] = "0";
+        foreach (var (key, value) in environment ?? new Dictionary<string, string>())
+        {
+            info.Environment[key] = value;
+        }
+
         foreach (var arg in args)
         {
             info.ArgumentList.Add(arg);
         }
 
-        var name = args.Count > 0 ? args[0] : "";
+        var name = CommandOf(args);
         Process? process = null;
         try
         {
@@ -209,6 +215,103 @@ internal static partial class Git
                 KillTree(process);
                 process.Dispose();
             }
+        }
+    }
+
+    /// <summary>How much one git call that lists files may print: a diff's file list on a large monorepo runs to megabytes (upstream's <c>GIT_MAX_BUFFER</c>, in characters).</summary>
+    public const int GitMaxBuffer = 256 * 1024 * 1024;
+
+    /// <summary>The git command <paramref name="args"/> run, as a failure names it: the first that is no option of git itself, such as <c>--literal-pathspecs</c>.</summary>
+    private static string CommandOf(IReadOnlyList<string> args) =>
+        args.FirstOrDefault(arg => !arg.StartsWith('-')) ?? "";
+
+    /// <summary>A git call's stdout, under <paramref name="environment"/> when set; a non-zero exit is a <see cref="GitFailure"/> quoting what git said (upstream's <c>gitOutput</c>).</summary>
+    public static async Task<string> GitOutputAsync(
+        string cwd,
+        IReadOnlyList<string> args,
+        CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, string>? environment = null
+    )
+    {
+        var result = await RunGitAsync(cwd, args, cancellationToken, GitMaxBuffer, environment).ConfigureAwait(false);
+        return result.ExitCode == 0 ? result.Stdout : throw new GitFailure(FailureText(args, result));
+    }
+
+    /// <summary>
+    /// <c>git rev-parse: not a git repository</c>: the command and what git said went wrong, without its <c>fatal:</c> prefix and cut to
+    /// 200 code points. That is the first line git marked <c>fatal:</c> or <c>error:</c>, since a warning may come before it, else the first
+    /// line it wrote (upstream's <c>gitFailureText</c>).
+    /// </summary>
+    public static string FailureText(IReadOnlyList<string> args, GitResult result)
+    {
+        var lines = result.Stderr.Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0).ToList();
+        var said = lines.Find(line =>
+            line.StartsWith("fatal: ", StringComparison.Ordinal) || line.StartsWith("error: ", StringComparison.Ordinal)
+        )
+            ?? lines.FirstOrDefault()
+            ?? $"exited with code {result.ExitCode}";
+        foreach (var prefix in new[] { "fatal: ", "error: " })
+        {
+            if (said.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                said = said[prefix.Length..];
+                break;
+            }
+        }
+
+        return $"git {CommandOf(args)}: {ReportFormat.Ellipsize(said, 200)}";
+    }
+
+    /// <summary>The repository <paramref name="cwd"/> is in, by its absolute root (upstream's <c>repositoryRoot</c>).</summary>
+    public static async Task<string> RepositoryRootAsync(string cwd, CancellationToken cancellationToken)
+    {
+        var root = (
+            await GitOutputAsync(cwd, ["rev-parse", "--show-toplevel"], cancellationToken).ConfigureAwait(false)
+        )
+            .TrimEnd('\n')
+            .TrimEnd('\r');
+        return root.Length == 0
+            ? throw new GitFailure("git rev-parse --show-toplevel printed no repository root")
+            : root;
+    }
+
+    /// <summary>
+    /// Runs <paramref name="work"/>, every git call of which takes its token, within <paramref name="budget"/> and the caller's
+    /// <paramref name="interrupt"/> (upstream's <c>withGitBudget</c>). A cancel of <paramref name="interrupt"/> surfaces as a cancellation,
+    /// where upstream rejects with <c>INTERRUPTED</c>. Otherwise an <see cref="E2EException"/> stands, and anything else is
+    /// <paramref name="failure"/> given the reason, which is the budget once it ran out.
+    /// </summary>
+    public static async Task<T> WithGitBudgetAsync<T>(
+        CancellationToken interrupt,
+        TimeSpan budget,
+        Func<CancellationToken, Task<T>> work,
+        Func<string, Exception, Exception> failure
+    )
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(interrupt);
+        if (budget == TimeSpan.Zero)
+        {
+            deadline.Cancel();
+        }
+        else
+        {
+            deadline.CancelAfter(budget);
+        }
+
+        try
+        {
+            interrupt.ThrowIfCancellationRequested();
+            return await work(deadline.Token).ConfigureAwait(false);
+        }
+        catch (Exception cause) when (cause is not E2EException)
+        {
+            interrupt.ThrowIfCancellationRequested();
+            var why =
+                cause is OperationCanceledException
+                    ? "git did not answer within " + Time.BudgetText((long)budget.TotalMilliseconds)
+                : cause is GitFailure ? cause.Message
+                : cause.ToString();
+            throw failure(why, cause);
         }
     }
 
