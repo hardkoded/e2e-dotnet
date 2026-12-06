@@ -31,9 +31,6 @@ internal static class Changes
     /// <summary>Upstream's <c>GIT_BUDGET_MS</c>.</summary>
     internal static readonly TimeSpan GitBudget = TimeSpan.FromSeconds(30);
 
-    /// <summary>How much one git call may print: a diff's file list on a large monorepo runs to megabytes (upstream's <c>GIT_MAX_BUFFER</c>, in characters).</summary>
-    private const int GitMaxBuffer = 256 * 1024 * 1024;
-
     /// <summary>
     /// A <c>changedSince</c> that is empty or reads as a git option is <c>INVALID_CHANGED_SINCE</c> before git is asked (upstream's
     /// <c>validateChangedSince</c>; a <c>string?</c> cannot be anything but a string, so upstream's type check has no counterpart).
@@ -81,7 +78,7 @@ internal static class Changes
     /// <summary>The change since <paramref name="reference"/>, asking git within <paramref name="token"/>.</summary>
     private static async Task<TestFilterChanges> LookUp(string reference, string cwd, CancellationToken token)
     {
-        var root = await RepositoryRoot(cwd, token).ConfigureAwait(false);
+        var root = await Git.RepositoryRootAsync(cwd, token).ConfigureAwait(false);
         var quoted = JsonQuote.Of(reference);
         var commit = await CommitOf(root, reference, token).ConfigureAwait(false)
             ?? throw InvalidChangedSince(
@@ -106,12 +103,16 @@ internal static class Changes
     /// </summary>
     private static async Task<TestFilterChanges> ChangesSince(string root, string mergeBase, CancellationToken token)
     {
-        var diff = GitOutput(
+        var diff = Git.GitOutputAsync(
             root,
             ["diff", "--name-only", "--no-renames", "--no-ext-diff", "-z", mergeBase, "--"],
             token
         );
-        var untracked = GitOutput(root, ["ls-files", "--others", "--exclude-standard", "--full-name", "-z"], token);
+        var untracked = Git.GitOutputAsync(
+            root,
+            ["ls-files", "--others", "--exclude-standard", "--full-name", "-z"],
+            token
+        );
         var outputs = await Task.WhenAll(diff, untracked).ConfigureAwait(false);
         var files = outputs[0]
             .Split('\0')
@@ -125,24 +126,13 @@ internal static class Changes
         return new TestFilterChanges(mergeBase, Paths.OnDiskPath(root), files);
     }
 
-    /// <summary>The repository <paramref name="cwd"/> is in, by its absolute root.</summary>
-    private static async Task<string> RepositoryRoot(string cwd, CancellationToken token)
-    {
-        var root = (await GitOutput(cwd, ["rev-parse", "--show-toplevel"], token).ConfigureAwait(false))
-            .TrimEnd('\n')
-            .TrimEnd('\r');
-        return root.Length == 0
-            ? throw new GitFailure("git rev-parse --show-toplevel printed no repository root")
-            : root;
-    }
-
     /// <summary>
     /// The commit <paramref name="rev"/> names in the checkout, or null when it names none here. The object is found first and peeled
     /// after, so a rev whose syntax takes the rest of the text, as <c>:/message</c> does, is not handed <c>^{commit}</c>.
     /// </summary>
     private static async Task<string?> CommitOf(string root, string rev, CancellationToken token)
     {
-        var found = await Git.RunGitAsync(root, ["rev-parse", "--verify", "--quiet", rev], token, GitMaxBuffer)
+        var found = await Git.RunGitAsync(root, ["rev-parse", "--verify", "--quiet", rev], token, Git.GitMaxBuffer)
             .ConfigureAwait(false);
         var obj = found.Stdout.Trim();
         if (found.ExitCode != 0 || !Git.CommitHash.IsMatch(obj))
@@ -154,7 +144,7 @@ internal static class Changes
                 root,
                 ["rev-parse", "--verify", "--quiet", obj + "^{commit}"],
                 token,
-                GitMaxBuffer
+                Git.GitMaxBuffer
             )
             .ConfigureAwait(false);
         var commit = peeled.Stdout.Trim();
@@ -164,7 +154,7 @@ internal static class Changes
     /// <summary>The merge base of <paramref name="commit"/> and HEAD, or null when the checkout holds no shared history.</summary>
     private static async Task<string?> MergeBase(string root, string commit, CancellationToken token)
     {
-        var result = await Git.RunGitAsync(root, ["merge-base", commit, "HEAD"], token, GitMaxBuffer)
+        var result = await Git.RunGitAsync(root, ["merge-base", commit, "HEAD"], token, Git.GitMaxBuffer)
             .ConfigureAwait(false);
         if (result.ExitCode == 1)
         {
@@ -173,7 +163,7 @@ internal static class Changes
 
         if (result.ExitCode != 0)
         {
-            throw new GitFailure(FailureText(["merge-base"], result));
+            throw new GitFailure(Git.FailureText(["merge-base"], result));
         }
 
         var mergeBase = result.Stdout.Trim();
@@ -182,33 +172,8 @@ internal static class Changes
 
     /// <summary>Whether the checkout is shallow, so a missing merge base may be history it has not fetched.</summary>
     private static async Task<bool> IsShallow(string root, CancellationToken token) =>
-        (await GitOutput(root, ["rev-parse", "--is-shallow-repository"], token).ConfigureAwait(false)).Trim() == "true";
-
-    /// <summary>A git call's stdout; a non-zero exit is a <see cref="GitFailure"/> quoting what git said.</summary>
-    private static async Task<string> GitOutput(string cwd, IReadOnlyList<string> args, CancellationToken token)
-    {
-        var result = await Git.RunGitAsync(cwd, args, token, GitMaxBuffer).ConfigureAwait(false);
-        return result.ExitCode == 0 ? result.Stdout : throw new GitFailure(FailureText(args, result));
-    }
-
-    /// <summary><c>git rev-parse: not a git repository</c>: the command and the first line git wrote, without its <c>fatal:</c> prefix.</summary>
-    private static string FailureText(IReadOnlyList<string> args, GitResult result)
-    {
-        var said = result.Stderr.Split('\n').Select(line => line.Trim()).FirstOrDefault(line => line.Length > 0);
-        if (said is not null)
-        {
-            foreach (var prefix in new[] { "fatal: ", "error: " })
-            {
-                if (said.StartsWith(prefix, StringComparison.Ordinal))
-                {
-                    said = said[prefix.Length..];
-                    break;
-                }
-            }
-        }
-
-        return $"git {(args.Count > 0 ? args[0] : "")}: {ReportFormat.Ellipsize(said ?? $"exited with code {result.ExitCode}", 200)}";
-    }
+        (await Git.GitOutputAsync(root, ["rev-parse", "--is-shallow-repository"], token).ConfigureAwait(false)).Trim()
+        == "true";
 
     /// <summary><c>--changed-since</c> named something git cannot measure a change from.</summary>
     private static ConfigurationException InvalidChangedSince(string message, Exception? cause = null) =>

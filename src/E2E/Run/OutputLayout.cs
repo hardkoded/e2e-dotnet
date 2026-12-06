@@ -16,6 +16,7 @@ internal sealed class OutputLayout
     {
         Results = Path.Combine(output, "results");
         Sessions = Path.Combine(output, "sessions");
+        SinceLastRun = Path.Combine(output, "since-last-run.json");
         Videos = sessionId => Path.Combine(output, "videos", sessionId);
     }
 
@@ -24,6 +25,9 @@ internal sealed class OutputLayout
 
     /// <summary>The per-run encrypted session stores.</summary>
     public string Sessions { get; }
+
+    /// <summary><c>since-last-run.json</c>, written by a <c>--since-last-run</c> run: the working tree each test last passed against.</summary>
+    public string SinceLastRun { get; }
 
     /// <summary>Where <c>e2e mcp</c> saves one session's recordings.</summary>
     public Func<string, string> Videos { get; }
