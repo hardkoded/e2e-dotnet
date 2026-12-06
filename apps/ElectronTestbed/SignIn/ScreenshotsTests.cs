@@ -98,7 +98,9 @@ public sealed class ScreenshotsTests : TestbedTest
         Assert.Equal("POLICY_DENIED", refused.Code);
         // The observation's pixels, what an agent and toHaveScreenshot read, are withheld too.
         var compared = await RefusedAsync(() =>
-            Expect.That(Screen).ToHaveScreenshotAsync("vault.png", new ScreenshotOptions { Timeout = TimeSpan.FromSeconds(2) })
+            Expect
+                .That(Screen)
+                .ToHaveScreenshotAsync("vault.png", new ScreenshotOptions { Timeout = TimeSpan.FromSeconds(2) })
         );
         Assert.Equal("POLICY_DENIED", compared.Code);
     }
