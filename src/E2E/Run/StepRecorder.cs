@@ -905,28 +905,57 @@ internal sealed class StepRecorder
     /// </summary>
     public async Task WaitForRunningAsync(TimeSpan limit, bool named = true)
     {
-        Task[] tasks;
-        lock (_gate)
+        // A step is running from `Open`, but its task is registered a moment later, on the thread that called it: under load that thread can be
+        // preempted in between, and a step with no task yet would be skipped and then recorded as not awaited. Wait (bounded) for the task to appear.
+        var registration = Stopwatch.StartNew();
+        var tasks = new HashSet<Task>();
+        while (true)
         {
-            tasks =
-            [
-                .. _steps
-                    .Where(step => _running.Contains(step.Id) && (!named || _named.ContainsKey(step.Id)))
-                    .Select(step => _pending.GetValueOrDefault(step.Id))
-                    .OfType<Task>(),
-            ];
+            var unregistered = false;
+            lock (_gate)
+            {
+                var running = _steps.Where(step =>
+                    _running.Contains(step.Id) && (!named || _named.ContainsKey(step.Id))
+                );
+                foreach (var step in running)
+                {
+                    if (_pending.TryGetValue(step.Id, out var pending))
+                    {
+                        tasks.Add(pending);
+                    }
+                    else
+                    {
+                        unregistered = true;
+                    }
+                }
+            }
+
+            if (!unregistered || registration.Elapsed >= limit)
+            {
+                break;
+            }
+
+            await Task.Delay(1).ConfigureAwait(false);
         }
 
-        if (tasks.Length == 0)
+        if (tasks.Count == 0)
         {
             return;
         }
 
         async Task AllEndedAsync() => await Task.WhenAll(tasks).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 
+        // The registration wait and this one share the limit.
+        TimeSpan Left()
+        {
+            // Read the clock once: two reads can straddle the limit and go negative, which Task.Delay turns into an infinite wait or a throw.
+            var remaining = limit - registration.Elapsed;
+            return remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
+        }
+
         using var bound = new CancellationTokenSource();
         var ended = AllEndedAsync();
-        if (await Task.WhenAny(ended, Task.Delay(limit, bound.Token)).ConfigureAwait(false) == ended)
+        if (await Task.WhenAny(ended, Task.Delay(Left(), bound.Token)).ConfigureAwait(false) == ended)
         {
             await bound.CancelAsync().ConfigureAwait(false);
         }
