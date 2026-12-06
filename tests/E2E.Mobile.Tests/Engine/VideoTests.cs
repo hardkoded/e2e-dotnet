@@ -55,7 +55,7 @@ public sealed class VideoTests : IDisposable
 
     private static int Records(Harness h) => h.Fake.Methods().Count(method => method == DeviceMethods.RecordingRecord);
 
-    private void AssertStart(Harness h, string selection, bool hideTouches = false)
+    private void AssertStart(Harness h, string selection, bool hideTouches = true)
     {
         var expected = Selection(selection);
         expected["action"] = "start";
@@ -158,13 +158,13 @@ public sealed class VideoTests : IDisposable
     }
 
     [Fact]
-    public async Task Records_without_the_touch_indicator_when_videoTouches_is_false()
+    public async Task Draws_the_touch_indicator_only_when_videoTouches_is_true()
     {
-        var h = Harness.Create(options => options with { VideoTouches = false });
+        var h = Harness.Create(options => options with { VideoTouches = true });
         Recorder(h);
         var session = await OpenAttempt(h, _artifactsDir);
         await session.StartVideoAsync(CancellationToken.None);
-        AssertStart(h, """{"platform":"ios"}""", hideTouches: true);
+        AssertStart(h, """{"platform":"ios"}""", hideTouches: false);
     }
 
     [Fact]

@@ -254,7 +254,7 @@ public sealed class DeviceProviderRecordingTests : IDisposable
         var (worker, session) = await LeasedWorker(new PlainCloud());
         await session.StartVideoAsync(CancellationToken.None);
         JsonAssert.Args(
-            $$"""{"platform":"ios","device":"sim-0","action":"start","path":{{JsonValue.Create(Path.Combine(VideoDir, "video.mp4"))!.ToJsonString()}},"quality":"medium","recordingScope":"device"}""",
+            $$"""{"platform":"ios","device":"sim-0","action":"start","path":{{JsonValue.Create(Path.Combine(VideoDir, "video.mp4"))!.ToJsonString()}},"quality":"medium","recordingScope":"device","hideTouches":true}""",
             worker.Fake.LastArgs(DeviceMethods.RecordingRecord)
         );
         await session.StopVideoAsync(CancellationToken.None);
