@@ -154,8 +154,8 @@ public sealed class Dashboard : E2ETest
 - `Expect.Soft(locator)` and `Expect.Soft(screen)` keep each failure on the session. The test body
   runs on, and the test fails when it is disposed, with every failure in
   one message.
-- `Expect.Poll(read)` retries a value with `ToBeAsync` or
-  `ToSatisfyAsync(predicate)`: `await Expect.Poll(() => ReadCountAsync()).ToSatisfyAsync(count => count > 3);`.
+- `Expect.Poll(read)` retries a value with `ToSatisfyAsync(predicate)` or any value matcher
+  with an `Async` suffix (`ToBeAsync`, `ToEqualAsync`, `ToHaveLengthAsync`, ...): `await Expect.Poll(() => ReadCountAsync()).ToSatisfyAsync(count => count > 3);`.
 
 ## A complete example
 

@@ -61,6 +61,13 @@ internal sealed class SteppingTime : FakeTimeProvider
         await pending;
     }
 
+    /// <summary>Runs the clock until <paramref name="pending"/> ends, then returns its result.</summary>
+    public async Task<T> RunAsync<T>(Task<T> pending)
+    {
+        await RunAsync((Task)pending);
+        return await pending;
+    }
+
     private DateTimeOffset? NextDue()
     {
         lock (_pending)

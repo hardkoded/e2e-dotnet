@@ -3,16 +3,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace E2E.Tests.ExpectPoll;
 
 /// <summary>
-/// The port's poll has the toBe, toSatisfy, toStrictEqual, toContainEqual, toBeInstanceOf and toThrow matchers, and NUnit constraints through <c>ToMatchAsync</c>. So "runs every
-/// value matcher" and "polls the new matchers until they hold and reports their last failure" are ported with NUnit
-/// constraints, in <c>E2E.NUnit.Tests.ExpectPoll</c>. "Treats a matcher type complaint as not yet, like any other
-/// failing sample" is ported too, in the same place. "A negated global regexp never passes on an unchanged matching value" is not
+/// Upstream's <c>describe('expect.poll')</c>. "A negated global regexp never passes on an unchanged matching value" is not
 /// ported: a .NET regular expression has no global flag. The nested "inside an attempt" describe is in
-/// <see cref="InsideAnAttemptTests"/>.
+/// <see cref="InsideAnAttemptTests"/>. The tests run on a stepping clock, so no test waits for a real pause.
 /// </summary>
 public sealed class ExpectPollTests
 {
@@ -213,6 +211,96 @@ public sealed class ExpectPollTests
                 .ToBeAsync(true)
         );
         Assert.EndsWith("timed out after 10 ms\nlast: no read completed", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Runs_every_value_matcher()
+    {
+        var rows = new Settling<Dictionary<string, object?>[]>(
+            [],
+            [new() { ["title"] = "a" }, new() { ["title"] = "b" }],
+            1
+        );
+        await _time.RunAsync(
+            Expect
+                .Poll(rows.Read, Every(5))
+                .ToEqualAsync(
+                    new[]
+                    {
+                        new Dictionary<string, object?> { ["title"] = "a" },
+                        new() { ["title"] = "b" },
+                    }
+                )
+        );
+        await _time.RunAsync(
+            Expect.Poll(rows.Read, Every(5)).ToContainAsync(new Dictionary<string, object?> { ["title"] = "b" })
+        );
+        await _time.RunAsync(Expect.Poll(() => rows.Read().Length, Every(5)).ToBeGreaterThanAsync(1));
+        await _time.RunAsync(Expect.Poll(() => "order #42", Every(5)).ToMatchAsync(new Regex(@"#\d+")));
+        await _time.RunAsync(Expect.Poll(() => (string?)null, Every(5)).ToBeNullAsync());
+        await _time.RunAsync(Expect.Poll(() => Expect.Undefined, Every(5)).ToBeUndefinedAsync());
+        await _time.RunAsync(Expect.Poll(() => 0, Every(5)).ToBeFalsyAsync());
+        await _time.RunAsync(Expect.Poll(() => 1, Every(5)).ToBeTruthyAsync());
+        await _time.RunAsync(Expect.Poll(() => "x", Every(5)).ToBeDefinedAsync());
+        await _time.RunAsync(Expect.Poll(() => 1, Every(5)).ToBeLessThanAsync(2));
+        await _time.RunAsync(
+            Expect.Poll(rows.Read, Every(5)).ToMatchObjectAsync(new object[] { new { title = "a" }, new { } })
+        );
+        await _time.RunAsync(Expect.Poll(rows.Read, Every(5)).ToHaveLengthAsync(2));
+        await _time.RunAsync(Expect.Poll(rows.Read, Every(5)).ToHavePropertyAsync("1.title", "b"));
+        await _time.RunAsync(Expect.Poll(rows.Read, Every(5)).ToHavePropertyAsync(new object[] { 0, "title" }));
+        await _time.RunAsync(
+            Expect
+                .Poll(rows.Read, Every(5))
+                .ToEqualAsync(
+                    Expect.ArrayContaining([new Dictionary<string, object?> { ["title"] = Expect.Any(typeof(string)) }])
+                )
+        );
+    }
+
+    [Fact]
+    public async Task Polls_the_new_matchers_until_they_hold_and_reports_their_last_failure()
+    {
+        var rows = new Settling<string[]>(["a"], ["a", "b"], 2);
+        await _time.RunAsync(Expect.Poll(rows.Read, Every(5)).ToHaveLengthAsync(2));
+        Assert.Equal(3, rows.Reads);
+        var running = await FailsWith(() =>
+            Expect
+                .Poll(() => new Dictionary<string, object?> { ["status"] = "running" }, Options(60, 10))
+                .ToHavePropertyAsync("status", "done")
+        );
+        Assert.Matches(@"\Aexpect\.poll\(\.\.\.\)\.toHaveProperty\(\.\.\.\) timed out after 60 ms", running);
+        Assert.Contains(
+            "last: expected property \"status\" of {\"status\":\"running\"} to equal \"done\", got \"running\"",
+            running,
+            StringComparison.Ordinal
+        );
+        var held = await FailsWith(() =>
+            Expect
+                .Poll(() => new Dictionary<string, object?> { ["a"] = 1 }, Options(60, 10))
+                .Not.ToMatchObjectAsync(new Dictionary<string, object?> { ["a"] = 1 })
+        );
+        Assert.Contains("last: expected {\"a\":1} not to match object {\"a\":1}", held, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Treats_a_matcher_type_complaint_as_not_yet_like_any_other_failing_sample()
+    {
+        var value = new Settling<object>(42, "hello world", 1);
+        await _time.RunAsync(Expect.Poll(value.Read, Every(5)).ToContainAsync("world"));
+        Assert.Equal(2, value.Reads);
+    }
+
+    [Fact]
+    public async Task Resolves_to_the_schema_output_of_the_first_read_that_passes()
+    {
+        var read = new Settling<object?>("pending", 7, 2);
+        StandardSchemaV1<int> number = value =>
+            value is int n
+                ? StandardSchemaV1Result<int>.Success(n)
+                : StandardSchemaV1Result<int>.Failure([new StandardSchemaV1Issue("expected a number")]);
+        var output = await _time.RunAsync(Expect.Poll(read.Read, Every(1)).ToMatchSchemaAsync(number));
+        Assert.Equal(7, output);
     }
 
 #pragma warning disable CS0618 // The deprecated Interval option is what these tests cover.
