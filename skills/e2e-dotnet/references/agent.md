@@ -306,8 +306,9 @@ tool that changes state: it takes a slot of the action budget and the replay
 cache cannot replay it. Outside a fixture, `AgentOptions.Tools` and
 `E2ESession.AgentTools` take the same dictionary. A tool with an
 `AgentToolContext` can keep a screenshot as evidence with
-`AttachScreenshotAsync(pixels, label)`: a reused label gets a numbered file
-(`evidence-2.png`) and never overwrites the earlier image.
+`AttachScreenshotAsync(pixels, label)`. It writes `<label>.png` into the
+attempt's artifact directory and returns the artifact id; a reused label gets a
+numbered file (`evidence-2.png`) and never overwrites the earlier image.
 
 Full reference: docs/features/project-tools.md.
 
