@@ -258,6 +258,8 @@ internal static class SinceLastRunRecord
         File.SetLastWriteTimeUtc(to, seconds.UtcDateTime);
     }
 
+    private static readonly string NotARecord = $"the last run's record is not a {SchemaVersion} document";
+
     /// <summary>What <see cref="ReadRecord"/> found: the record, or why there is none to measure from.</summary>
     private sealed record RecordRead(LastRunRecord? Found, string? Missing);
 
@@ -331,10 +333,10 @@ internal static class SinceLastRunRecord
         }
         catch (JsonException)
         {
-            // Not JSON: no record, as below.
+            return new RecordRead(null, NotARecord);
         }
 
-        return new RecordRead(null, $"the last run's record is not a {SchemaVersion} document");
+        return new RecordRead(null, NotARecord);
     }
 
     /// <summary>A config digest as <c>since-last-run-1</c> allows it: a SHA-256 in hex (upstream's <c>CONFIG_DIGEST</c>).</summary>

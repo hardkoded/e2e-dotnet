@@ -60,13 +60,9 @@ public abstract class TempDirTests : IDisposable
     {
         foreach (var dir in _dirs)
         {
-            try
+            if (Directory.Exists(dir))
             {
                 GitRepo.RemoveRepo(dir);
-            }
-            catch (DirectoryNotFoundException)
-            {
-                // Already gone.
             }
         }
 
