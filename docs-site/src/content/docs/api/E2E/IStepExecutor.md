@@ -127,6 +127,21 @@ The version this executor reports. Upstream's `version`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_IStepExecutor_Tools_"></a>
+<a id="E2E_IStepExecutor_Tools"></a>
+
+### Tools
+
+
+```csharp
+bool Tools { get; }
+```
+
+
+Whether the executor offers the tools of [Tools](/api/E2E/ActOptions/#E2E_ActOptions_Tools) to its model: they reach it as [Tools](/api/E2E/ExecutorStep/#E2E_ExecutorStep_Tools). Without this, the option fails the call with `UNSUPPORTED_CAPABILITY`, since a tool the model never sees is a step that cannot do what the test asked. Upstream's `tools`.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_IStepExecutor_Vision_"></a>
 <a id="E2E_IStepExecutor_Vision"></a>
 

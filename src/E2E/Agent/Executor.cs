@@ -50,6 +50,13 @@ public interface IStepExecutor
     bool Vision => false;
 
     /// <summary>
+    /// Whether the executor offers the tools of <see cref="ActOptions.Tools"/> to its model: they reach it as <see cref="ExecutorStep.Tools"/>.
+    /// Without this, the option fails the call with <c>UNSUPPORTED_CAPABILITY</c>, since a tool the model never sees is a step that cannot
+    /// do what the test asked. Upstream's <c>tools</c>.
+    /// </summary>
+    bool Tools => false;
+
+    /// <summary>
     /// Whether <see cref="AnswerAsync"/> answers judgment questions on this executor's own model. With it, <c>WaitFor</c> and
     /// <c>Extract</c> run on the executor when the agent has no <c>Judge</c> or <c>Model</c>; without it they need one of the two.
     /// Upstream's optional <c>answer</c>: a member that is there or not has no C# form, so the executor says so here.
@@ -216,6 +223,13 @@ public sealed class ExecutorStep
     /// <see cref="VisionMode.On"/> shows pixels beside the tree, <see cref="VisionMode.Only"/> pixels alone; null when the call passed none.
     /// </summary>
     public VisionMode? Vision { get; init; }
+
+    /// <summary>
+    /// Act only: the tools the call passed in <see cref="ActOptions.Tools"/>, set only for an executor whose <see cref="IStepExecutor.Tools"/> is
+    /// true. <see cref="AgentTools.CreateProjectTools(StepExecutorContext, IReadOnlyDictionary{string, AgentTool})"/> runs them under the
+    /// step's accounting.
+    /// </summary>
+    public IReadOnlyDictionary<string, AgentTool>? Tools { get; init; }
 }
 
 /// <summary>Upstream's <c>ExecutorStep.kind</c>.</summary>
@@ -751,7 +765,9 @@ public interface IExecutorBudgets
 
     /// <summary>
     /// Runs one project tool under the step's accounting. A mutating tool reserves an action slot before its body runs, and may
-    /// throw <c>STEP_BUDGET_EXHAUSTED</c>. It ends replay of the step, since the grammar cannot reproduce it.
+    /// throw <c>STEP_BUDGET_EXHAUSTED</c>. It ends replay of the step, since the grammar cannot reproduce it. What the body returns, or
+    /// fails with, is kept as what the model read, so a new recording does not replay a value typed from it (<c>Derived</c> has the rules):
+    /// return what you hand the model.
     /// </summary>
     Task<T> RunToolAsync<T>(string name, bool mutates, Func<Task<T>> body);
 }

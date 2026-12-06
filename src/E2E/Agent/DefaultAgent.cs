@@ -97,7 +97,9 @@ public static class DefaultAgent
 
         public IAgentModel? Judge => act.Judge;
 
-        public bool Vision => true;
+        public bool Vision => BuiltInAgent.Vision;
+
+        public bool Tools => BuiltInAgent.Tools;
 
         public Task<StepVerdict> RunStepAsync(StepExecutorContext context, CancellationToken cancellationToken) =>
             (context.Step.Kind == ExecutorStepKind.Assert ? assertion : act).RunStepAsync(context, cancellationToken);
@@ -120,7 +122,7 @@ public static class DefaultAgent
                 Tools = (context, _) =>
                     AgentTools.GrammarTools(
                         context,
-                        options.Tools,
+                        WithCallTools(options.Tools, context),
                         new GrammarToolsOptions { SecretsListedByCaller = true }
                     ),
                 BuildMessages = Opening,
@@ -141,6 +143,30 @@ public static class DefaultAgent
                 BuildMessages = Opening,
             }
         );
+
+    // The agent's tools, then the call's: a tool passed to the call replaces a configured one of the same name (upstream's loopTools spread
+    // of `context.step.tools`).
+    private static IReadOnlyDictionary<string, AgentTool>? WithCallTools(
+        IReadOnlyDictionary<string, AgentTool>? tools,
+        StepExecutorContext context
+    )
+    {
+        if (context.Step.Tools is not { Count: > 0 } call)
+        {
+            return tools;
+        }
+
+        var merged = new Dictionary<string, AgentTool>(
+            tools ?? new Dictionary<string, AgentTool>(),
+            StringComparer.Ordinal
+        );
+        foreach (var (name, tool) in call)
+        {
+            merged[name] = tool;
+        }
+
+        return merged;
+    }
 
     // A loop's rules, then the agents entry's `system` when it has one.
     private static string Rules(string baseRules, string? system) =>

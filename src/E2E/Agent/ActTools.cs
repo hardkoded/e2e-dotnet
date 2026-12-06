@@ -951,16 +951,22 @@ internal sealed partial class ActTools(
         }
         catch (E2EException ex) when (!StepExecutors.IsRuntimeHardStop(ex))
         {
+            // The loop hands a failure to the model as text, so a value in it is read like a result (upstream's runTool wrapper).
+            _feed.NoteToolOutput(ex.Message);
             return ToolOutcome.Fail(ex);
         }
         catch (Exception ex) when (!token.IsCancellationRequested && ex is not E2EException)
         {
+            _feed.NoteToolOutput(ex.Message);
             return ToolOutcome.Fail(call.Name + " failed: " + ex.Message);
         }
         finally
         {
             budget.ClearPrepaid();
         }
+
+        // What the body returned is what the model reads: a value typed from it is this run's data, so a new recording does not replay it.
+        _feed.NoteToolOutput(output);
 
         // A text result is bounded like every other thing the model reads (upstream's default-agent wrapper). Redacted first, so a cut
         // cannot split a secret in two (upstream bounds before it redacts; a deliberate difference, as in ToolLoop.Clipped).

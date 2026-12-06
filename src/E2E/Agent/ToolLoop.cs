@@ -713,7 +713,14 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
                 {
                     await traced
                         .ExecuteToolAsync(async () =>
-                            outcome = await RunToolAsync(toolCall, tools, verdictTool, token).ConfigureAwait(false)
+                            outcome = await RunToolAsync(
+                                    toolCall,
+                                    tools,
+                                    verdictTool,
+                                    ToolOutput.GetSink(context),
+                                    token
+                                )
+                                .ConfigureAwait(false)
                         )
                         .ConfigureAwait(false);
                     verdictSent |= isVerdict;
@@ -1037,6 +1044,7 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
         ModelToolCall call,
         IReadOnlyList<ToolLoopTool> tools,
         VerdictTool verdict,
+        Action<string>? noteToolOutput,
         CancellationToken token
     )
     {
@@ -1060,9 +1068,13 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
             );
         }
 
+        // A grammar tool answers with the screen, which the step already keeps; any other tool's result, or the message it fails with,
+        // is its own evidence: the trace cache never replays a value typed from it (upstream's noteToolOutput in the loop).
+        var note = ActionNames.GrammarToolNames.Contains(call.Name) ? null : noteToolOutput;
         try
         {
             var result = await tool.ExecuteAsync(call, token).ConfigureAwait(false);
+            note?.Invoke(result.Content);
             return new ToolOutcome
             {
                 Content = result.Content,
@@ -1073,10 +1085,12 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
         }
         catch (E2EException ex) when (!StepExecutors.IsRuntimeHardStop(ex))
         {
+            note?.Invoke(ex.Message);
             return ToolOutcome.Fail(ex);
         }
         catch (Exception ex) when (ex is not (OperationCanceledException or E2EException))
         {
+            note?.Invoke(ex.Message);
             return ToolOutcome.Fail(call.Name + " failed: " + ex.Message);
         }
     }

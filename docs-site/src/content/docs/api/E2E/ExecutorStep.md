@@ -102,6 +102,21 @@ The secrets declared in the params, which `TypeSecretAsync` may fill.
 
 **Value:** [IReadOnlyList&lt;ExecutorSecret&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 
+<a id="E2E_ExecutorStep_Tools_"></a>
+<a id="E2E_ExecutorStep_Tools"></a>
+
+### Tools
+
+
+```csharp
+public IReadOnlyDictionary<string, AgentTool>? Tools { get; init; }
+```
+
+
+Act only: the tools the call passed in [Tools](/api/E2E/ActOptions/#E2E_ActOptions_Tools), set only for an executor whose [Tools](/api/E2E/IStepExecutor/#E2E_IStepExecutor_Tools) is true. `AgentTools.CreateProjectTools` runs them under the step's accounting.
+
+**Value:** IReadOnlyDictionary<[string](https://learn.microsoft.com/dotnet/api/system.string), [AgentTool](/api/E2E/AgentTool/)>?
+
 <a id="E2E_ExecutorStep_Vision_"></a>
 <a id="E2E_ExecutorStep_Vision"></a>
 

@@ -1562,6 +1562,13 @@ public class ActOptions
     public string? Agent { get; init; }
 
     /// <summary>
+    /// Tools offered for this call only, beside the agent's configured <see cref="AgentOptions.Tools"/>; a tool here replaces a configured one
+    /// of the same name. A null entry offers nothing, as upstream's <c>undefined</c> entry, and leaves a configured tool of that name in place. A custom <see cref="IStepExecutor"/> receives them as <see cref="ExecutorStep.Tools"/>
+    /// only when it declares <see cref="IStepExecutor.Tools"/>; otherwise the call fails with <c>UNSUPPORTED_CAPABILITY</c>.
+    /// </summary>
+    public IReadOnlyDictionary<string, AgentTool?>? Tools { get; init; }
+
+    /// <summary>
     /// Runs after each action the step completes, once the screen settles, and before the next one. It also runs for the
     /// actions the replay cache replays. Awaited, and its time counts toward <see cref="Timeout"/>. Observe only: drive
     /// nothing from it. A throw fails the step.

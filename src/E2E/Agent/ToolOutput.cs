@@ -3,8 +3,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace E2E;
 
@@ -125,4 +127,95 @@ internal static class ToolOutput
         bytes < 1024
             ? bytes.ToString(CultureInfo.InvariantCulture) + " B"
             : (bytes / 1024.0).ToString("F1", CultureInfo.InvariantCulture) + " KB";
+
+    /// <summary>Characters of one string of a tool result kept as evidence (upstream's <c>MAX_TOOL_TEXT_CHARS</c>).</summary>
+    private const int MaxToolTextChars = MaxToolOutputBytes;
+
+    // Where a step keeps what its tools returned (upstream's `toolOutputSinks`): by executor context, so the tool loop can report the
+    // results of tools that never pass through `budgets.runTool`.
+    private static readonly ConditionalWeakTable<StepExecutorContext, Action<string>> Sinks = [];
+
+    /// <summary>Registers where a step keeps what its tools returned (upstream's <c>toolOutputSinks.set</c>).</summary>
+    internal static void SetSink(StepExecutorContext context, Action<string> sink) => Sinks.AddOrUpdate(context, sink);
+
+    /// <summary>The step's sink for what its tools returned, or null for a context the runtime did not open (upstream's <c>toolOutputSinks.get</c>).</summary>
+    internal static Action<string>? GetSink(StepExecutorContext context) =>
+        Sinks.TryGetValue(context, out var sink) ? sink : null;
+
+    /// <summary>
+    /// The strings and numbers a tool result holds as the model reads them, as text (upstream's <c>toolOutputTexts</c>). An object key with
+    /// a digit in it is listed too: a result keyed by id shows the id as a key, while a key like <c>name</c> is the tool's wording and would
+    /// only make the word unreplayable. <c>Truncated</c> says the list is not the whole result: it held more than <paramref name="limit"/>
+    /// texts, or a string longer than the kept length.
+    /// </summary>
+    internal static (IReadOnlyList<string> Texts, bool Truncated) ToolOutputTexts(JsonNode? value, int limit)
+    {
+        var texts = new List<string>();
+        var truncated = false;
+
+        // False once the limit is reached, which stops the walk.
+        bool Keep(string text)
+        {
+            if (texts.Count >= limit)
+            {
+                truncated = true;
+                return false;
+            }
+
+            if (text.Length > MaxToolTextChars)
+            {
+                truncated = true;
+            }
+
+            texts.Add(text.Length > MaxToolTextChars ? text[..MaxToolTextChars] : text);
+            return true;
+        }
+
+        bool Walk(JsonNode? node)
+        {
+            switch (node)
+            {
+                case JsonObject map:
+                    foreach (var (key, entry) in map)
+                    {
+                        if (HasDigit(key) && !Keep(key))
+                        {
+                            return false;
+                        }
+
+                        if (!Walk(entry))
+                        {
+                            return false;
+                        }
+                    }
+
+                    return true;
+                case JsonArray list:
+                    return list.All(Walk);
+                case JsonValue leaf when leaf.GetValueKind() == JsonValueKind.String:
+                    var text = leaf.GetValue<string>();
+                    return text.Length == 0 || Keep(text);
+                case JsonValue leaf when leaf.GetValueKind() == JsonValueKind.Number:
+                    return Keep(leaf.ToJsonString());
+                default:
+                    return true;
+            }
+        }
+
+        Walk(value);
+        return (texts, truncated);
+    }
+
+    private static bool HasDigit(string text)
+    {
+        foreach (var rune in text.EnumerateRunes())
+        {
+            if (Rune.IsNumber(rune))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }

@@ -16,6 +16,7 @@ namespace E2E.Tests.ToolLoopToolChoice;
 /// <param name="ProviderOptions">The request-level provider options sent with the request, if any (upstream's <c>providerOptions</c>).</param>
 /// <param name="PromptText">The text of every message the history held, one per line (upstream's <c>prompt</c> as the model reads it).</param>
 /// <param name="LastToolResult">The text of the newest tool result in the history (upstream's <c>lastToolResult</c>).</param>
+/// <param name="ToolResults">The text of every tool result in the history, oldest first (upstream's <c>toolResults</c>).</param>
 internal sealed record LoopCall(
     int Turn,
     string ToolChoice,
@@ -27,7 +28,8 @@ internal sealed record LoopCall(
     IReadOnlyList<string> AssistantText,
     string? LastToolResult,
     string PromptText,
-    IReadOnlyDictionary<string, System.Text.Json.JsonElement>? ProviderOptions = null
+    IReadOnlyDictionary<string, System.Text.Json.JsonElement>? ProviderOptions = null,
+    IReadOnlyList<string>? ToolResults = null
 );
 
 /// <summary>The port's counterpart of upstream's <c>installFakeLoopModel</c> and <c>loopCalls</c>.</summary>
@@ -62,7 +64,8 @@ internal sealed class FakeLoopModel
                 ],
                 request.Messages.LastOrDefault(message => message.Role == "tool")?.Content,
                 string.Join('\n', request.Messages.Select(message => message.Content ?? "")),
-                request.ProviderOptions
+                request.ProviderOptions,
+                [.. request.Messages.Where(message => message.Role == "tool").Select(message => message.Content ?? "")]
             );
             Calls.Add(call);
             return respond(call);

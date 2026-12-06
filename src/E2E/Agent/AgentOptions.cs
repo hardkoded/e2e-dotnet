@@ -423,7 +423,41 @@ internal sealed class ResolvedAgent
         }
     }
 
-    internal static void CheckTools(IReadOnlyDictionary<string, AgentTool>? tools, string label)
+    internal static void CheckTools(IReadOnlyDictionary<string, AgentTool>? tools, string label) =>
+        CheckTools(tools, label, message => new ConfigurationException("INVALID_CONFIG", message));
+
+    /// <summary>
+    /// Upstream's <c>resolveTools</c> for the tools of one <c>agent.act</c> call: the same checks as an agents entry's, failing
+    /// <c>INVALID_ARGUMENT</c>. A null entry is the tool left out; null when the call offers none.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, AgentTool>? ResolveCallTools(
+        IReadOnlyDictionary<string, AgentTool?>? tools,
+        string label
+    )
+    {
+        if (tools is null)
+        {
+            return null;
+        }
+
+        var defined = new Dictionary<string, AgentTool>(StringComparer.Ordinal);
+        foreach (var (name, tool) in tools)
+        {
+            if (tool is not null)
+            {
+                defined[name] = tool;
+            }
+        }
+
+        CheckTools(defined, label, message => new TestException("INVALID_ARGUMENT", message));
+        return defined.Count == 0 ? null : defined;
+    }
+
+    private static void CheckTools(
+        IReadOnlyDictionary<string, AgentTool>? tools,
+        string label,
+        Func<string, Exception> invalid
+    )
     {
         if (tools is null)
         {
@@ -432,18 +466,22 @@ internal sealed class ResolvedAgent
 
         foreach (var (name, tool) in tools)
         {
+            // A toolset is a plain object by name upstream: this key would set its prototype and the tool would never be offered.
+            if (name == "__proto__")
+            {
+                throw invalid(label + ".tools." + name + ": __proto__ cannot name a tool; rename it");
+            }
+
             if (AgentTools.IsReserved(name))
             {
-                throw new ConfigurationException(
-                    "INVALID_CONFIG",
+                throw invalid(
                     label + ".tools." + name + ": the " + name + " tool name is reserved for the agent's own tools"
                 );
             }
 
             if (!tool.IsHarness && AgentTools.HarnessToolNames.TryGetValue(name, out var surface))
             {
-                throw new ConfigurationException(
-                    "INVALID_CONFIG",
+                throw invalid(
                     label
                         + ".tools."
                         + name

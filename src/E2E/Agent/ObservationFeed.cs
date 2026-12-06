@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Runtime.CompilerServices;
+using System.Text.Json.Nodes;
 using E2E.Cache;
 using E2E.Engine;
 using E2E.Internal;
@@ -83,6 +84,64 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
 
     /// <summary>What the step's screens have shown so far, one string per node; what a typed value is checked against (upstream's <c>shownText</c>).</summary>
     public IReadOnlyCollection<string> ShownText() => _shown;
+
+    // Strings the tools of a step returned, kept apart from the screens' so neither pushes the other out. Past this many the step's tool
+    // evidence is incomplete, and every typed value that is not literal counts as derived (upstream's MAX_TOOL_OUTPUT_TEXTS).
+    private const int MaxToolOutputTexts = 1_024;
+
+    // What the step's tools returned (upstream's `toolTexts`), and whether it is known to miss part of what a tool returned
+    // (upstream's `toolTextsCut`).
+    private readonly HashSet<string> _toolTexts = new(StringComparer.Ordinal);
+    private bool _toolTextsCut;
+
+    /// <summary>
+    /// What a typed value is judged against (upstream's <c>evidence</c>, <c>derived.ts</c>): the step's screens, its tools' results, and
+    /// whether pixels were shown.
+    /// </summary>
+    public StepEvidence Evidence()
+    {
+        // A snapshot: a tool the model called alongside may note its result while the value is judged.
+        lock (_toolTexts)
+        {
+            return new StepEvidence([.. _shown], _pixelsSent, null, [.. _toolTexts], _toolTextsCut);
+        }
+    }
+
+    /// <summary>
+    /// Remembers what a tool returned to the model, or the message it failed with: a value read off a tool result is this run's data as
+    /// much as one read off a node, so typing it must not replay (upstream's <c>noteToolOutput</c>).
+    /// </summary>
+    public void NoteToolOutput(string? output)
+    {
+        var (texts, truncated) = ToolOutput.ToolOutputTexts(
+            output is null ? null : JsonValue.Create(output),
+            MaxToolOutputTexts
+        );
+        lock (_toolTexts)
+        {
+            if (truncated)
+            {
+                _toolTextsCut = true;
+            }
+
+            // A result can be noted twice (by `budgets.RunToolAsync` and by the loop), so only a text not yet kept counts against the cap.
+            foreach (var text in texts)
+            {
+                if (_toolTexts.Contains(text))
+                {
+                    continue;
+                }
+
+                if (_toolTexts.Count >= MaxToolOutputTexts)
+                {
+                    _toolTextsCut = true;
+                    break;
+                }
+
+                _toolTexts.Add(text);
+            }
+        }
+    }
 
     // Upstream's noteShown on a look read as the feed prepares it.
     internal void NoteShown(SessionObservation observation, bool pixels = false)
