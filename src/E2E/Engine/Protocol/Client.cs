@@ -692,7 +692,61 @@ public static partial class ProtocolClient
                     ["signal"] = WireCodec.Write(link.Signals.Encode(info.Signal)),
                 };
                 AddHost(parameters, info.HostId, info.ProjectRoot, info.App);
-                await CallAsync(link, "lifecycle/init", parameters).ConfigureAwait(false);
+                try
+                {
+                    await CallAsync(link, "lifecycle/init", parameters).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // .NET-only: the port retries a failed init (PreparedEngines.InitEngineOnceAsync), and the one dispose
+                    // of the handle ends only the oldest worker, so a failed one is retired here, not left open.
+                    lock (_gate)
+                    {
+                        _workers.Remove(pending);
+                    }
+
+                    try
+                    {
+                        // The failed worker still gets its dispose, as upstream's one dispose would give it, so what init acquired before it threw is released.
+                        if (manifest.Methods.Contains("lifecycle/dispose"))
+                        {
+                            await CleanupCallAsync(
+                                    link,
+                                    "lifecycle/dispose",
+                                    new JsonObject
+                                    {
+                                        ["signal"] = WireCodec.Write(link.Signals.Encode(CancellationToken.None)),
+                                        ["timeoutMs"] = DefaultClose.TotalMilliseconds,
+                                    },
+                                    CancellationToken.None,
+                                    DefaultClose
+                                )
+                                .ConfigureAwait(false);
+                        }
+                    }
+                    catch (Exception cleanup)
+                    {
+                        // The init failure is the error that propagates, not a failed cleanup of it; the log names only the type, as the message may carry server text.
+                        info.Log(
+                            $"engine server {cleanup.GetType().Name} while disposing the worker whose init failed"
+                        );
+                    }
+                    finally
+                    {
+                        try
+                        {
+                            await CloseAsync(link, DefaultClose).ConfigureAwait(false);
+                        }
+                        catch (Exception close)
+                        {
+                            info.Log(
+                                $"engine server {close.GetType().Name} while closing the worker whose init failed"
+                            );
+                        }
+                    }
+
+                    throw;
+                }
             }
         }
 

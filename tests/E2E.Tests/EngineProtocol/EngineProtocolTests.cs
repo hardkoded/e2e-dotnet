@@ -463,6 +463,58 @@ public sealed class EngineProtocolTests
         Assert.Equal([0, 1], slots.ToArray());
     }
 
+    // .NET-only (no upstream it): the port retries a failed init, so the failed worker connection is retired before the retry.
+    [Fact]
+    public async Task Retires_the_worker_connection_of_a_failed_init_so_one_dispose_ends_the_retry()
+    {
+        var calls = 0;
+        var disposed = 0;
+        var (_, remote) = Of(
+            Toy(toy =>
+                toy with
+                {
+                    Init = _ =>
+                        Interlocked.Increment(ref calls) == 1
+                            ? Task.FromException(new InvalidOperationException("boot failed"))
+                            : Task.CompletedTask,
+                    Dispose = _ =>
+                    {
+                        Interlocked.Increment(ref disposed);
+                        return Task.CompletedTask;
+                    },
+                }
+            )
+        );
+        await Assert.ThrowsAnyAsync<Exception>(() => remote.Init!(InitInfo()));
+        Assert.Equal(1, Volatile.Read(ref disposed));
+        await remote.Init!(InitInfo());
+        await remote.Dispose!(DisposeContext());
+
+        var refused = await Assert.ThrowsAsync<EngineException>(() => remote.Observe!(Operation(), null));
+
+        Assert.Equal("INVALID_STATE", refused.Code);
+    }
+
+    // .NET-only (no upstream it): a failed cleanup of a failed init never replaces the init error.
+    [Fact]
+    public async Task Keeps_the_init_error_when_the_dispose_of_a_failed_init_fails_too()
+    {
+        var (_, remote) = Of(
+            Toy(toy =>
+                toy with
+                {
+                    Init = _ => Task.FromException(new InvalidOperationException("boot failed")),
+                    Dispose = _ => Task.FromException(new InvalidOperationException("dispose failed")),
+                }
+            )
+        );
+
+        var failure = await Assert.ThrowsAnyAsync<Exception>(() => remote.Init!(InitInfo()));
+
+        Assert.Contains("boot failed", failure.Message);
+        Assert.DoesNotContain("dispose failed", failure.Message);
+    }
+
     [Fact]
     public async Task Keeps_one_signal_per_id_within_an_attempt_and_forgets_the_attempts_signals_when_it_ends()
     {
