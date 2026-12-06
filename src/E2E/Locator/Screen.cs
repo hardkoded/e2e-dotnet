@@ -1627,8 +1627,7 @@ public sealed class Locator
             options,
             null,
             () => _screen.Engine.CheckAction(action),
-            cancellationToken,
-            anyState: action is LocatorAction.ScrollIntoView
+            cancellationToken
         );
 
     /// <summary>
@@ -1641,8 +1640,7 @@ public sealed class Locator
         ActionOptions? options,
         string? label,
         Action? check,
-        CancellationToken cancellationToken,
-        bool anyState = false
+        CancellationToken cancellationToken
     ) => _screen.RunStepAsync(StepKind.Locator, api, label ?? Query.Describe(), () =>
         {
             check?.Invoke();
@@ -1650,8 +1648,7 @@ public sealed class Locator
                 Query,
                 build,
                 options?.Timeout,
-                _screen.Token(cancellationToken),
-                anyState
+                _screen.Token(cancellationToken)
             );
         });
 
@@ -1832,9 +1829,8 @@ public sealed class Locator
     internal Task PerformUntilAsync(
         LocatorAction action,
         Deadline deadline,
-        CancellationToken token,
-        bool anyState = false
-    ) => _screen.Engine.PerformUntilAsync(Query, action, deadline, token, anyState);
+        CancellationToken token
+    ) => _screen.Engine.PerformUntilAsync(Query, action, deadline, token);
 
     /// <summary>A secure field's text, value, and attributes are withheld, so reading them is denied rather than read as empty.</summary>
     internal void DenySecureRead(IReadOnlyList<SemanticNode> nodes) =>

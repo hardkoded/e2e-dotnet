@@ -214,8 +214,7 @@ internal static partial class ScreenshotAssertion
                             match.Query,
                             new LocatorAction.ScrollIntoView(),
                             reads.Deadline,
-                            cancellationToken,
-                            anyState: true
+                            cancellationToken
                         )
                         .ConfigureAwait(false);
                 }
