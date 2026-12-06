@@ -48,6 +48,16 @@ internal sealed record StandaloneHostOptions
     public bool Headed { get; init; }
 }
 
+/// <summary>
+/// What one kind of attempt adds to the shared lifecycle of <see cref="Standalone.OpenWorkerAsync"/>. Upstream's <c>AttemptPolicy</c>
+/// (<c>run/standalone-attempt.ts</c>), of which the port has the <c>launched</c> hook.
+/// </summary>
+internal sealed record AttemptPolicy
+{
+    /// <summary>Runs once the attempt's session is open; a throw ends the session and fails the launch. Upstream's <c>launched</c>.</summary>
+    public Action<E2ESession>? Launched { get; init; }
+}
+
 /// <summary>One attempt on a standalone host. Upstream's <c>StandaloneAttempt</c> (<c>run/standalone-attempt.ts</c>), over the port's session.</summary>
 internal sealed class StandaloneAttempt(E2ESession session, Func<Task<IReadOnlyList<Exception>>> close)
     : IAsyncDisposable
@@ -140,7 +150,10 @@ internal static class Standalone
     }
 
     /// <summary>Prepares the engine and returns the worker that opens attempts on it. Upstream's <c>openWorker</c>.</summary>
-    internal static async Task<StandaloneHost> OpenWorkerAsync(StandaloneHostOptions options)
+    internal static async Task<StandaloneHost> OpenWorkerAsync(
+        StandaloneHostOptions options,
+        AttemptPolicy? policy = null
+    )
     {
         ArgumentNullException.ThrowIfNull(options);
         if ((options.Engine is null) == (options.EngineHandle is null))
@@ -148,7 +161,7 @@ internal static class Standalone
             throw new ArgumentException("Set exactly one of Engine and EngineHandle.", nameof(options));
         }
 
-        var host = new StandaloneHost(options);
+        var host = new StandaloneHost(options, policy);
         try
         {
             await host.PrepareAsync().ConfigureAwait(false);
@@ -175,6 +188,7 @@ internal sealed class StandaloneHost
     private static readonly TimeSpan ExitGrace = TimeSpan.FromSeconds(2);
 
     private readonly StandaloneHostOptions _options;
+    private readonly AttemptPolicy? _policy;
     private readonly string _runId;
     private readonly IReadOnlyDictionary<string, string?> _env;
     private readonly PreparedEngines _engines = new();
@@ -191,9 +205,10 @@ internal sealed class StandaloneHost
     private bool _closed;
     private bool _unsafeToReuse;
 
-    internal StandaloneHost(StandaloneHostOptions options)
+    internal StandaloneHost(StandaloneHostOptions options, AttemptPolicy? policy = null)
     {
         _options = options;
+        _policy = policy;
         _runId = options.RunId ?? Guid.NewGuid().ToString("n");
         _env = options.Env ?? PreparedEngines.ProcessEnvironment();
         _workerEnv = options.Env;
@@ -371,19 +386,20 @@ internal sealed class StandaloneHost
                     EngineErrorCodes.Cancelled,
                     "opening the e2e session was cancelled"
                 );
-                started.Complete(cancelled, scope.Token);
-                try
-                {
-                    await started.DisposeAsync().ConfigureAwait(false);
-                }
-#pragma warning disable CA1031 // The cancel stays the launch's error; ending what it opened failing is reported by the host.
-                catch (Exception cleanupFailure)
-#pragma warning restore CA1031
-                {
-                    OnCleanupFailure(cleanupFailure);
-                }
+                await EndOpenedAsync(started, cancelled, scope.Token, OnCleanupFailure).ConfigureAwait(false);
 
                 throw cancelled;
+            }
+
+            try
+            {
+                _policy?.Launched?.Invoke(started);
+            }
+            catch (Exception failed)
+            {
+                // The attempt's fixtures failed: what the launch opened ends, and a failed ending retires the host.
+                await EndOpenedAsync(started, failed, scope.Token, OnCleanupFailure).ConfigureAwait(false);
+                throw;
             }
 
             var attempt = Wrap(started, scope, hosted);
@@ -414,6 +430,26 @@ internal sealed class StandaloneHost
             }
 
             result.SetException(cause);
+        }
+    }
+
+    private static async Task EndOpenedAsync(
+        E2ESession started,
+        Exception cause,
+        CancellationToken token,
+        Action<Exception> onCleanupFailure
+    )
+    {
+        started.Complete(cause, token);
+        try
+        {
+            await started.DisposeAsync().ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // The launch's own error stays; ending what it opened failing is reported by the host.
+        catch (Exception cleanupFailure)
+#pragma warning restore CA1031
+        {
+            onCleanupFailure(cleanupFailure);
         }
     }
 
