@@ -478,9 +478,13 @@ internal static class ModelAdapter
         {
             return System.Text.Json.Nodes.JsonNode.Parse(Unfence(text));
         }
-        catch (JsonException cause)
+        catch (Exception cause) when (cause is JsonException or ArgumentException)
         {
-            throw new AgentException("MODEL_OUTPUT_INVALID", "response text is not a single JSON value", cause);
+            // A duplicate key reads as ArgumentException on some runtimes; either way the text is no single JSON value.
+            throw new AgentException("MODEL_OUTPUT_INVALID", "response text is not a single JSON value", cause)
+            {
+                RawText = text,
+            };
         }
     }
 
@@ -497,7 +501,10 @@ internal static class ModelAdapter
         var validation = validate(ParseJsonObject(text));
         if (!validation.Ok)
         {
-            throw new AgentException("MODEL_OUTPUT_INVALID", validation.Issue ?? "response is invalid");
+            throw new AgentException("MODEL_OUTPUT_INVALID", validation.Issue ?? "response is invalid")
+            {
+                RawText = text,
+            };
         }
 
         return validation.Value!;

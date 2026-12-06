@@ -29,6 +29,7 @@ public sealed class ParseValidatedTests
         var started = Stopwatch.StartNew();
         var error = Assert.Throws<AgentException>(() => Parse("```" + new string(' ', 300_000) + "x"));
         Assert.Equal("MODEL_OUTPUT_INVALID", error.Code);
+        Assert.StartsWith("```", error.RawText, StringComparison.Ordinal);
         Assert.True(started.Elapsed < TimeSpan.FromSeconds(1));
     }
 }

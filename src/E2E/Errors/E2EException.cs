@@ -107,6 +107,9 @@ public sealed class AgentException : E2EException
     /// </summary>
     internal bool FromActionHook { get; init; }
 
+    /// <summary>The model reply a <c>MODEL_OUTPUT_INVALID</c> rejected, so a repair can show it (upstream's <c>ModelOutputInvalidError.rawText</c>). Not redacted: redact before it reaches a prompt or a log.</summary>
+    internal string? RawText { get; init; }
+
     /// <summary>The HTTP status of the provider's error answer that ended a model call; null for any other failure. Upstream reads it off the AI SDK's <c>APICallError</c>.</summary>
     internal int? ProviderStatus { get; init; }
 
