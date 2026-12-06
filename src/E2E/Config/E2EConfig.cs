@@ -845,7 +845,8 @@ public sealed class E2EConfig
             // CLI overrides obey the same bounds as the config keys they replace, and the config value is still checked (upstream's `timerMs(cli.x, '--x') ?? configX`).
             var configActionTimeout = Milliseconds(root, "actionTimeout", E2EDefaults.ActionTimeout);
             var actionTimeout = Command.PositiveMsFlag(cli.ActionTimeout, "--action-timeout") ?? configActionTimeout;
-            var assertionTimeout = Command.PositiveMsFlag(cli.AssertionTimeout, "--assertion-timeout") ?? expect.Timeout;
+            var assertionTimeout = Command.PositiveMsFlag(cli.AssertionTimeout, "--assertion-timeout")
+                ?? expect.Timeout;
             return new E2EConfig
             {
                 ConfigPath = configPath,

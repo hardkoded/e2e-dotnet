@@ -444,7 +444,9 @@ public sealed class ResolveConfigTests
         Assert.Equal(Ms(20_000), assertion.ActionTimeout);
         Assert.Equal(Ms(500), assertion.AssertionTimeout);
 
-        foreach (var (value, shown) in new (double, string)[] { (0, "0"), (-1, "-1"), (2.5, "2.5"), (double.NaN, "NaN") })
+        foreach (
+            var (value, shown) in new (double, string)[] { (0, "0"), (-1, "-1"), (2.5, "2.5"), (double.NaN, "NaN") }
+        )
         {
             var actionError = Assert.Throws<ConfigurationException>(() =>
                 ResolveWith("{}", new CliOverrides { ActionTimeout = value })
@@ -464,10 +466,7 @@ public sealed class ResolveConfigTests
             );
         }
 
-        Assert.Equal(
-            Ms(2147483647),
-            ResolveWith("{}", new CliOverrides { ActionTimeout = 2147483647 }).ActionTimeout
-        );
+        Assert.Equal(Ms(2147483647), ResolveWith("{}", new CliOverrides { ActionTimeout = 2147483647 }).ActionTimeout);
         Assert.Equal(
             "--action-timeout must be at most 2147483647 milliseconds, got 2147483648",
             Assert
