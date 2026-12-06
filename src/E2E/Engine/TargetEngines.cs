@@ -27,7 +27,7 @@ internal static class TargetEngines
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
-                $"target \"{target.Name}\" holds an engine handle, which explore, mcp, and doctor do not drive yet (e2e mcp drives an IEngine until #2341); the runner, E2EFixture, and E2EHost.OpenAsync run it"
+                $"target \"{target.Name}\" holds an engine handle, which explore and mcp do not drive yet (e2e mcp drives an IEngine until #2341); the runner, E2EFixture, and E2EHost.OpenAsync run it"
             );
         }
 
