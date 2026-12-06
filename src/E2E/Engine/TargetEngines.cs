@@ -61,6 +61,10 @@ internal static class TargetEngines
                     $"target \"{target.Name}\" has platform macos, but this host has no macOS desktop engine; use the e2e tool on macOS, or set ExploreOptions.Engine."
                 )
             ).Invoke(target),
+            "electron" => throw new ConfigurationException(
+                "INVALID_CONFIG",
+                $"target \"{target.Name}\" has platform electron, which only an ElectronTest runs (E2E.Electron.NUnit, .XUnit.V3 or .TUnit); the runner, explore, and MCP sessions do not start an Electron app yet"
+            ),
             _ => throw new ConfigurationException(
                 "INVALID_CONFIG",
                 $"target \"{target.Name}\" has platform {target.Platform}; the platform must be web, ios, android, windows, or macos"
