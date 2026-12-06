@@ -30,6 +30,16 @@ internal sealed class ScreenProject : IDisposable
     public string ResultsOf(string title, int attempt = 1) =>
         Path.Combine(Directory, ".e2e", "results", AttemptReport.ResultSegmentOf(null, title), "attempt-" + attempt);
 
+    /// <summary>Writes a test file under the project, where a caller file is, and returns its path.</summary>
+    public string WriteTestFile(string directory, string name)
+    {
+        var folder = Path.Combine(Directory, directory);
+        System.IO.Directory.CreateDirectory(folder);
+        var file = Path.Combine(folder, name);
+        File.WriteAllText(file, "// a test file");
+        return file;
+    }
+
     public string Snapshots(string file) => Path.Combine(Directory, "tests", file + ".e2e.ts-snapshots");
 
     /// <summary>Runs one test body and returns what it threw, or null when it passed. A new run, unless told otherwise, counts no screenshot as written.</summary>
