@@ -914,7 +914,9 @@ internal sealed class StepRecorder
             var unregistered = false;
             lock (_gate)
             {
-                var running = _steps.Where(step => _running.Contains(step.Id) && (!named || _named.ContainsKey(step.Id)));
+                var running = _steps.Where(step =>
+                    _running.Contains(step.Id) && (!named || _named.ContainsKey(step.Id))
+                );
                 var found = new List<Task>();
                 foreach (var step in running)
                 {
