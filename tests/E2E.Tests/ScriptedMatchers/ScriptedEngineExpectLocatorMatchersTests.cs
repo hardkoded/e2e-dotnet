@@ -137,7 +137,10 @@ public sealed class ScriptedEngineExpectLocatorMatchersTests
             ),
             (
                 "toBeEmpty fails on a node with text",
-                () => Expect.That(screen.GetByRole("heading", new RoleOptions { Level = 1 })).ToBeEmptyAsync(timeout: Fast),
+                () =>
+                    Expect
+                        .That(screen.GetByRole("heading", new RoleOptions { Level = 1 }))
+                        .ToBeEmptyAsync(timeout: Fast),
                 ["expect.toBeEmpty failed", "expected: empty", "observed: not empty"]
             ),
             (

@@ -73,7 +73,13 @@ public sealed class ToBeEmptyTests
     [Fact]
     public async Task Fails_either_way_on_a_node_the_engine_reports_no_empty_state_for()
     {
-        foreach (var run in new[] { () => At("no-state").ToBeEmptyAsync(Soon), () => At("no-state").Not.ToBeEmptyAsync(Soon) })
+        foreach (
+            var run in new[]
+            {
+                () => At("no-state").ToBeEmptyAsync(Soon),
+                () => At("no-state").Not.ToBeEmptyAsync(Soon),
+            }
+        )
         {
             var error = await Fails("ASSERTION_FAILED", run);
             Assert.Contains(
@@ -90,17 +96,16 @@ public sealed class ToBeEmptyTests
         foreach (var run in new[] { () => At("secret").ToBeEmptyAsync(), () => At("secret").Not.ToBeEmptyAsync() })
         {
             var error = await Fails("POLICY_DENIED", run);
-            Assert.Equal(
-                "reading values from a secure field is denied: getByTestId(\"secret\")",
-                error.Message
-            );
+            Assert.Equal("reading values from a secure field is denied: getByTestId(\"secret\")", error.Message);
         }
     }
 
     [Fact]
     public async Task Keeps_polling_while_nothing_matches_negated_or_not()
     {
-        foreach (var run in new[] { () => At("nowhere").ToBeEmptyAsync(Soon), () => At("nowhere").Not.ToBeEmptyAsync(Soon) })
+        foreach (
+            var run in new[] { () => At("nowhere").ToBeEmptyAsync(Soon), () => At("nowhere").Not.ToBeEmptyAsync(Soon) }
+        )
         {
             var error = await Fails("ASSERTION_FAILED", run);
             Assert.Contains("observed: no node", error.Message, StringComparison.Ordinal);

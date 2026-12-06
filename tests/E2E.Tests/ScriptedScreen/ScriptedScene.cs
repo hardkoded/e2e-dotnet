@@ -108,7 +108,9 @@ internal sealed class ScriptedScene : IDisposable
                 Selected: node.Selected,
                 Pressed: node.Pressed,
                 // The empty a real engine reports on a locate: a node with a value by that value, any other by its trimmed text; none on a secure field.
-                Empty: node.Secure ? null : node.Value is null ? (node.Text ?? "").Trim() == "" : node.Value == ""
+                Empty: node.Secure ? null
+                    : node.Value is null ? (node.Text ?? "").Trim() == ""
+                    : node.Value == ""
             ),
             Attributes: node.Attributes,
             Rect: node.Rect,
