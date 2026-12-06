@@ -724,7 +724,7 @@ public static partial class ProtocolClient
                                 .ConfigureAwait(false);
                         }
                     }
-                    catch (Exception cleanup) when (cleanup is not OperationCanceledException)
+                    catch (Exception cleanup)
                     {
                         // The init failure is the error that propagates, not a failed cleanup of it; the log names only the type, as the message may carry server text.
                         info.Log(
@@ -733,7 +733,16 @@ public static partial class ProtocolClient
                     }
                     finally
                     {
-                        await CloseAsync(link, DefaultClose).ConfigureAwait(false);
+                        try
+                        {
+                            await CloseAsync(link, DefaultClose).ConfigureAwait(false);
+                        }
+                        catch (Exception close)
+                        {
+                            info.Log(
+                                $"engine server {close.GetType().Name} while closing the worker whose init failed"
+                            );
+                        }
                     }
 
                     throw;

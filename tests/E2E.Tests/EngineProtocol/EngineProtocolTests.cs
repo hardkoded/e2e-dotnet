@@ -495,6 +495,26 @@ public sealed class EngineProtocolTests
         Assert.Equal("INVALID_STATE", refused.Code);
     }
 
+    // .NET-only (no upstream it): a failed cleanup of a failed init never replaces the init error.
+    [Fact]
+    public async Task Keeps_the_init_error_when_the_dispose_of_a_failed_init_fails_too()
+    {
+        var (_, remote) = Of(
+            Toy(toy =>
+                toy with
+                {
+                    Init = _ => Task.FromException(new InvalidOperationException("boot failed")),
+                    Dispose = _ => Task.FromException(new InvalidOperationException("dispose failed")),
+                }
+            )
+        );
+
+        var failure = await Assert.ThrowsAnyAsync<Exception>(() => remote.Init!(InitInfo()));
+
+        Assert.Contains("boot failed", failure.Message);
+        Assert.DoesNotContain("dispose failed", failure.Message);
+    }
+
     [Fact]
     public async Task Keeps_one_signal_per_id_within_an_attempt_and_forgets_the_attempts_signals_when_it_ends()
     {
