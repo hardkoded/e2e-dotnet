@@ -533,18 +533,18 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
         ArgumentNullException.ThrowIfNull(node);
         // Each field is bounded to the descriptor budget at record time, as upstream's describeTarget bounds it (`field`), so a recording
         // never holds a field the reader would reject. A blank field is absent, as upstream's `field` makes it.
-        // The label of a node with no name is its text (upstream records that text as the name's absence and a text), so a text is a second
-        // field only beside a name of its own, and only when it says something else. "Says something else" is compared before the bound, so two
+        // As upstream's describeTarget: the name is the node's name alone, and a text is a second field when it says something else.
+        // A node with no name records its text as the text, not as its name. "Says something else" is compared before the bound, so two
         // texts that agree in their first characters are still two fields.
-        var label = RedactLabel(node, redactor);
-        var text = node.Name is null ? null : NonEmpty(RedactField(node.Text, ObservationLimits.Text, redactor));
+        var name = node.Name is null ? null : RedactField(node.Name, ObservationLimits.Name, redactor);
+        var text = RedactField(node.Text, ObservationLimits.Text, redactor);
         return new RecordedTarget
         {
             Role = node.Role is null
                 ? null
                 : NonEmpty(Trace.BoundDescriptor(AgentObservation.RedactText(node.Role, redactor))),
-            Name = NonEmpty(Trace.BoundDescriptor(label)),
-            Text = text == label ? null : NonEmpty(Trace.BoundDescriptor(text)),
+            Name = NonEmpty(Trace.BoundDescriptor(name)),
+            Text = text == name ? null : NonEmpty(Trace.BoundDescriptor(text)),
             TestId = NonEmpty(Trace.BoundDescriptor(Redact(node.TestId, redactor))),
             Placeholder = NonEmpty(
                 Trace.BoundDescriptor(

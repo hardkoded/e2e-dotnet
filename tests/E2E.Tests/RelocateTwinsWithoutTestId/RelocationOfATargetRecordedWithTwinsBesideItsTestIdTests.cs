@@ -49,6 +49,52 @@ public sealed class RelocationOfATargetRecordedWithTwinsBesideItsTestIdTests
         );
     }
 
+    private static SemanticNode TextButton(string id, string text, string testId) =>
+        new(new NodeRef(id, "r"), Role: "button", Text: text, TestId: testId);
+
+    private static RecordedTarget Preview() =>
+        new()
+        {
+            Role = "button",
+            Text = "Preview",
+            TestId = "dup",
+            Position = new TracePosition { Index = 0, Of = 2 },
+        };
+
+    [Fact]
+    public void Still_re_finds_by_text_a_control_counted_among_a_shared_test_id_once_the_ids_change_as_main_does()
+    {
+        // Recorded as the first of two buttons sharing test id `dup`; their text told them apart all along.
+        var result = Relocate.RelocateDescriptor(
+            Preview(),
+            Screen(TextButton("a", "Preview", "new-1"), TextButton("b", "Publish", "new-2")),
+            Redactor.None
+        );
+
+        Assert.Equal(new RelocationResult.Found("a"), result);
+    }
+
+    [Fact]
+    public void Finds_the_one_left_of_two_controls_sharing_a_test_id_when_it_shows_the_recorded_text_and_stops_on_the_other()
+    {
+        // Recorded as the first of two buttons sharing test id `dup`, told apart only by their text.
+        Assert.Equal(
+            new RelocationResult.Found("a"),
+            Relocate.RelocateDescriptor(Preview(), Screen(TextButton("a", "Preview", "dup")), Redactor.None)
+        );
+        Assert.Equal(
+            new RelocationResult.Failed(RelocationFailure.TargetAmbiguous, ["b"], true),
+            Relocate.RelocateDescriptor(Preview(), Screen(TextButton("b", "Publish", "dup")), Redactor.None),
+            new FailedComparer()
+        );
+        // Two with the recorded text too: the text tells nothing apart.
+        var twinned = Preview();
+        twinned.TwinsWithoutTestId = true;
+        var both = Relocate.RelocateDescriptor(twinned, Screen(TextButton("a", "Preview", "dup")), Redactor.None);
+        var failed = Assert.IsType<RelocationResult.Failed>(both);
+        Assert.True(failed.TwinLeft);
+    }
+
     [Fact]
     public void Still_forgives_a_changed_test_id_on_a_control_recorded_without_twins()
     {
