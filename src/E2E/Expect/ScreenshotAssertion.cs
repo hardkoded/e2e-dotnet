@@ -57,10 +57,53 @@ internal static partial class ScreenshotAssertion
         ScreenScreenshotOptions? options,
         string? callerFile,
         CancellationToken cancellationToken
+    )
+    {
+        var api = "expect." + (negated ? "not." : "") + "toHaveScreenshot";
+        return screen.Screenshots is { Ignore: true } store
+            ? IgnoreScreenshotAsync(screen, store, api, subject, name, options)
+            : RunScreenshotAsync(screen, api, subject, negated, message, name, options, callerFile, cancellationToken);
+    }
+
+    // Upstream's `store.ignore` branch of `expectScreenshot`: the arguments are still checked, and the step stays so the report shows the comparison the run left out.
+    // It verifies like the pass it stands for, or the replay cache would evict every recording this was the only check of.
+    private static async Task IgnoreScreenshotAsync(
+        Screen screen,
+        ScreenshotContext store,
+        string api,
+        Locator? subject,
+        string? name,
+        ScreenScreenshotOptions? options
+    )
+    {
+        var call = ParseScreenshotCall(api[7..], store, subject, name, options);
+        await screen.RunStepAsync(
+            StepKind.Assertion,
+            api,
+            Subject(subject) + " vs " + call.Stem + ".png (ignored)",
+            () =>
+            {
+                screen.NotifyVerified();
+                return Task.CompletedTask;
+            },
+            verifies: true
+        );
+    }
+
+    private static Task RunScreenshotAsync(
+        Screen screen,
+        string api,
+        Locator? subject,
+        bool negated,
+        string? message,
+        string? name,
+        ScreenScreenshotOptions? options,
+        string? callerFile,
+        CancellationToken cancellationToken
     ) =>
         screen.RunStepAsync(
             StepKind.Assertion,
-            "expect." + (negated ? "not." : "") + "toHaveScreenshot",
+            api,
             Subject(subject),
             () =>
                 ExpectScreenshotCoreAsync(

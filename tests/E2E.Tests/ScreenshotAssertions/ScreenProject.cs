@@ -41,6 +41,8 @@ internal sealed class ScreenProject : IDisposable
         bool ci = false,
         int attempt = 1,
         bool newRun = true,
+        bool ignore = false,
+        List<E2E.Reports.ReportStep>? steps = null,
         string? config = null
     )
     {
@@ -65,6 +67,7 @@ internal sealed class ScreenProject : IDisposable
                         ToHaveScreenshot = E2EConfig.Parse(config, Directory, _ => null).ToHaveScreenshot,
                     },
                 UpdateSnapshots = update,
+                IgnoreSnapshots = ignore,
                 Ci = ci,
                 Attempt = attempt,
                 // The tests count the captures the matcher takes; a failed run's own look at the screen is not one of them.
@@ -81,6 +84,10 @@ internal sealed class ScreenProject : IDisposable
         catch (E2EException ex)
         {
             return ex;
+        }
+        finally
+        {
+            steps?.AddRange(session.Steps());
         }
     }
 

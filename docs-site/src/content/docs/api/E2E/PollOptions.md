@@ -89,7 +89,8 @@ public TimeSpan? Timeout { get; init; }
 ```
 
 
-Deadline for the matcher to hold. Inside a test or a hosted session the default is the config's `assertionTimeout`, elsewhere 5 seconds,
+Deadline for the matcher to hold. Inside a test or a hosted session the default is the config's expect timeout
+(`expect.timeout`, or its older spelling `assertionTimeout`), elsewhere 5 seconds,
 and the deadline of the session or test the poll runs in caps it. Zero sets no deadline of its own: the poll runs until that deadline or the cancellation token it is
 given ends, so it needs one that can end (`INVALID_CONFIG` otherwise). A negative value is `INVALID_CONFIG`.
 

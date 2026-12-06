@@ -368,6 +368,7 @@ public sealed class E2EHost : IAsyncDisposable
             LaunchArguments = _target.App.LaunchArguments,
             LaunchArgumentValues = LaunchArgumentRules.WithoutNulls(_target.App.LaunchArgumentValues),
             ProjectRoot = _config.ProjectRoot,
+            IgnoreSnapshots = _config.IgnoreSnapshots,
             ResultsDirectory = OutputLayout.Of(_config.Output).Results,
             TargetName = _target.Name,
             Cache =
