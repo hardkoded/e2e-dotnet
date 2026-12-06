@@ -729,11 +729,10 @@ public sealed class E2ESession : IAsyncDisposable
             screen.Screenshots = scope.Screenshots = new ScreenshotContext
             {
                 ProjectRoot = projectRoot,
-                Suffix =
-                    "-"
-                    + (string.IsNullOrWhiteSpace(options.TargetName) ? options.EnginePlatform : options.TargetName)
-                    + "-"
-                    + ScreenshotContext.OperatingSystemName(),
+                TargetName = string.IsNullOrWhiteSpace(options.TargetName)
+                    ? options.EnginePlatform
+                    : options.TargetName,
+                PathTemplate = options.SnapshotPathTemplate,
                 Title = options.TestTitle,
                 ResultsDirectory = attemptDir,
                 Update = options.UpdateSnapshots,
@@ -744,7 +743,7 @@ public sealed class E2ESession : IAsyncDisposable
                 ScrollsIntoView = options.EngineHandle is null
                     ? (options.EngineCapabilities & EngineCapabilities.Scroll) != 0
                     : target.Actions.Contains("scrollIntoView"),
-                DirectoryOf = options.SnapshotDirectoryOf ?? (static file => file is null ? null : file + "-snapshots"),
+                TestFileOf = options.SnapshotTestFileOf,
                 Observe = (observeOptions, budget, token) =>
                     TargetLocatorCalls.ObserveAsync(target, observeOptions, budget, token),
             };
@@ -2692,8 +2691,11 @@ public sealed class E2ESessionOptions
     /// </summary>
     internal Func<string, IReadOnlyList<string>>? ArtifactSegments { get; init; }
 
-    /// <summary>Where the stored screenshots of the test file a call was made from live. Null keeps them in <c>&lt;test file&gt;-snapshots</c>.</summary>
-    internal Func<string?, string?>? SnapshotDirectoryOf { get; init; }
+    /// <summary>The test file a call was made from, project-relative with <c>/</c> separators. Null derives it from the caller file and the project root.</summary>
+    internal Func<string?, string?>? SnapshotTestFileOf { get; init; }
+
+    /// <summary>The config's <c>snapshotPathTemplate</c>: where <c>ToHaveScreenshotAsync</c> keeps a stored screenshot, from the project root.</summary>
+    internal string SnapshotPathTemplate { get; init; } = SnapshotPath.DefaultSnapshotPathTemplate;
 
     /// <summary>Overrides the <c>CI</c> environment variable for <c>ToHaveScreenshotAsync</c>.</summary>
     internal bool? Ci { get; init; }

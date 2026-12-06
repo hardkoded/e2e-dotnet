@@ -173,11 +173,13 @@ public sealed record MobileOptions
     public int TransitionMilliseconds { get; init; } = DefaultTransitionMilliseconds;
 
     /// <summary>
-    /// Whether a video recording draws agent-device's touch indicator where a test tapped. Default true. False records the
-    /// plain screen and sends agent-device <c>hideTouches</c>, so agent-device skips the pass that draws the indicator once the
-    /// recording stops: on a hosted daemon such as Expo Simulators' that pass can outlast the attempt's <c>CleanupTimeout</c>.
+    /// Whether a video the engine records through agent-device draws its touch indicator where a test tapped. Default false,
+    /// which records the plain screen and sends agent-device <c>hideTouches</c>. True adds a pass that draws the indicator
+    /// while the recording stops, for every attempt recorded this way, including one whose video <c>retain-on-failure</c> then
+    /// discards; that pass counts against the attempt's <c>CleanupTimeout</c> and can outlast it on a slow host. A device
+    /// provider's own recording ignores this option.
     /// </summary>
-    public bool VideoTouches { get; init; } = true;
+    public bool VideoTouches { get; init; }
 
     public const int DefaultSettleMilliseconds = 150;
 

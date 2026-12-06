@@ -3,13 +3,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
+using E2E.Tests.TraceReplay;
 using static E2E.Tests.TraceReplay.ReplayTraceTests;
 using static E2E.Tests.TraceReplay.TestHost;
+using static E2E.Tests.TraceReplayPoints.PointFixtures;
 
-namespace E2E.Tests.TraceReplay;
+namespace E2E.Tests.TraceReplayPoints;
 
 /// <summary>
-/// <c>describe('replayTrace: bare-point taps')</c> of <c>trace-replay.test.ts</c>. A recorded point names its place by
+/// <c>describe('replayTrace: bare-point taps')</c> of <c>trace-replay-points.test.ts</c>. A recorded point names its place by
 /// <see cref="RecordedAction.Under"/> where upstream's reads <c>within</c>.
 /// </summary>
 public sealed class ReplayTraceBarePointTapsTests
@@ -429,5 +431,290 @@ public sealed class ReplayTraceBarePointTapsTests
         Assert.False(unknown.Completed);
         Assert.Equal(0, unknown.Executed);
         Assert.Equal(ReplayHandOffReason.TargetNotFound, unknown.StopReason);
+    }
+
+    private static RecordedPointPlace MapWithin(double fx = 0.5, double fy = 0.5) =>
+        PointFixtures.Within(new RecordedTarget { Role = "img", Name = "Map" }, fx, fy);
+
+    private static SemanticNode Map(double x, double y = 0, double width = 200, double height = 200) =>
+        Node("m", "img", "Map", Rect(x, y, width, height));
+
+    [Fact]
+    public async Task Waits_for_the_node_the_point_was_placed_in_while_it_is_listed_but_hidden_as_the_hit_test_that_recorded_the_point_skipped_hidden_nodes()
+    {
+        var shown = Map(200);
+        var covered = Hidden(Map(600));
+        var points = new List<object?>();
+        var host = Waiting(Collect(points, "tapAt"));
+        host.Capture = () => Screen(host.Looks.Count < 3 ? [covered] : [shown]);
+        var action = Pin();
+        action.Under = MapWithin();
+
+        var outcome = await Replay.ReplayTrace(host, [action]);
+
+        Assert.True(outcome.Completed);
+        Assert.Equal(1, outcome.Executed);
+        // Never the middle of the hidden box at (700, 100).
+        Assert.Equal(new object?[] { (300.0, 100.0) }, points);
+        var stuck = Waiting();
+        stuck.Capture = () => Screen([covered]);
+        var stopped = await Replay.ReplayTrace(stuck, [action]);
+        Assert.False(stopped.Completed);
+        Assert.Equal(0, stopped.Executed);
+        Assert.Equal(ReplayHandOffReason.TargetNotFound, stopped.StopReason);
+        Assert.Empty(stuck.Calls);
+        Assert.True(stuck.Looks.Count > 2);
+    }
+
+    [Fact]
+    public async Task Waits_for_a_node_that_lies_outside_the_viewport_where_the_point_verb_would_act_on_the_viewport_edge_instead()
+    {
+        var points = new List<object?>();
+        var host = Waiting(Collect(points, "tapAt"));
+        // Past the right edge of the 1280-wide viewport at first, then scrolled into view.
+        host.Capture = () => Screen([Map(host.Looks.Count < 3 ? 1300 : 200)]);
+        var action = Pin();
+        action.Under = MapWithin();
+
+        var outcome = await Replay.ReplayTrace(host, [action]);
+
+        Assert.True(outcome.Completed);
+        Assert.Equal(1, outcome.Executed);
+        Assert.Equal(new object?[] { (300.0, 100.0) }, points);
+        var away = Waiting();
+        away.Capture = () => Screen([Map(1300)]);
+        var stopped = await Replay.ReplayTrace(away, [action]);
+        Assert.False(stopped.Completed);
+        Assert.Equal(0, stopped.Executed);
+        Assert.Equal(ReplayHandOffReason.TargetNotFound, stopped.StopReason);
+        Assert.Empty(away.Calls);
+        // A node that straddles the edge still holds the point the verb keeps inside the viewport.
+        var straddling = Waiting(Collect(points, "tapAt"));
+        straddling.Capture = () => Screen([Map(1150)]);
+        var edge = Pin();
+        edge.Under = MapWithin(0.9);
+        var straddled = await Replay.ReplayTrace(straddling, [edge]);
+        Assert.True(straddled.Completed);
+        Assert.Equal(1, straddled.Executed);
+        Assert.Equal(new object?[] { (300.0, 100.0), (1330.0, 100.0) }, points);
+    }
+
+    [Theory]
+    [InlineData("tapAt")]
+    [InlineData("hoverAt")]
+    public async Task Waits_when_rounding_the_recorded_position_would_send_input_outside_the_control(string verb)
+    {
+        var points = new List<object?>();
+        var host = Waiting(Collect(points, verb));
+        host.Capture = () => Screen([Node("m", "img", "Map", Rect(200, 0, host.Looks.Count == 1 ? 20 : 100, 100))]);
+        var action = Pin(verb);
+        action.Under = MapWithin(0.99);
+
+        var outcome = await Replay.ReplayTrace(host, [action]);
+
+        Assert.True(outcome.Completed);
+        Assert.Equal(1, outcome.Executed);
+        Assert.Equal(new object?[] { (299.0, 50.0) }, points);
+    }
+
+    [Theory]
+    [InlineData("left", -300, 0)]
+    [InlineData("top", 0, -300)]
+    [InlineData("bottom", 0, 800)]
+    public async Task Sends_no_input_past_the_edge_of_the_viewport(string edge, double x, double y)
+    {
+        Assert.NotEmpty(edge);
+        var host = Waiting();
+        host.Capture = () => Screen([Node("m", "img", "Map", Rect(x, y, 200, 100))]);
+        var action = Pin();
+        action.Under = MapWithin();
+
+        var outcome = await Replay.ReplayTrace(host, [action]);
+
+        Assert.False(outcome.Completed);
+        Assert.Equal(0, outcome.Executed);
+        Assert.Equal(ReplayHandOffReason.TargetNotFound, outcome.StopReason);
+        Assert.DoesNotContain("tapAt", host.Calls);
+    }
+
+    [Fact]
+    public async Task Checks_the_dispatched_pixel_against_the_current_viewport_after_a_resize()
+    {
+        var host = Waiting(viewport: new TraceViewport(390, 844));
+        host.Capture = () => Screen([Node("m", "img", "Map", Rect(500, 0, 100, 100))], new TraceViewport(390, 844));
+        var action = Pin();
+        action.Under = MapWithin();
+
+        var outcome = await Replay.ReplayTrace(host, [action]);
+
+        Assert.False(outcome.Completed);
+        Assert.Equal(0, outcome.Executed);
+        Assert.Equal(ReplayHandOffReason.TargetNotFound, outcome.StopReason);
+        Assert.DoesNotContain("tapAt", host.Calls);
+    }
+
+    [Fact]
+    public async Task Replays_a_recorded_fraction_rounded_to_one_when_the_dispatched_pixel_still_lies_inside_the_control()
+    {
+        var host = MakeHost([Node("m", "img", "Map", Rect(200, 0, 200.015625, 100))]);
+        var action = Pin();
+        action.Point = new Point(400, 50);
+        action.Under = MapWithin(1);
+
+        var outcome = await Replay.ReplayTrace(host, [action]);
+
+        Assert.True(outcome.Completed);
+        Assert.Equal(1, outcome.Executed);
+        Assert.Contains("tapAt", host.Calls);
+    }
+
+    [Fact]
+    public async Task Waits_for_a_positioned_target_to_be_identifiable_again_after_it_was_found_hidden()
+    {
+        var original = Node("original", "img", "Map", Rect(200, 0, 200, 120));
+        var twin = Node("twin", "img", "Map", Rect(500, 0, 200, 120));
+        var host = Waiting();
+        host.Capture = () =>
+            Screen(
+                host.Looks.Count == 1
+                    ? [Hidden(original), twin]
+                    :
+                    [
+                        Node("new", "img", "Map", Rect(200, 0, 200, 120)),
+                        Node("original", "img", "Map", Rect(800, 0, 200, 120)),
+                        twin,
+                    ]
+            );
+        var action = Pin();
+        action.Under = PointFixtures.Within(
+            new RecordedTarget
+            {
+                Role = "img",
+                Name = "Map",
+                Position = new TracePosition { Index = 0, Of = 2 },
+            },
+            0.5,
+            0.5
+        );
+
+        var outcome = await Replay.ReplayTrace(host, [action]);
+
+        Assert.False(outcome.Completed);
+        Assert.Equal(0, outcome.Executed);
+        Assert.Equal(ReplayHandOffReason.TargetAmbiguous, outcome.StopReason);
+        Assert.DoesNotContain("tapAt", host.Calls);
+        // It kept looking past the look that turned ambiguous.
+        Assert.True(host.Looks.Count > 2);
+    }
+
+    [Fact]
+    public async Task Refuses_a_newly_visible_twin_when_the_unique_target_it_was_waiting_for_still_has_no_box()
+    {
+        var map = Node("m", "img", "Map");
+        var twin = Node("other", "img", "Map", Rect(200, 0, 200, 120));
+        var host = Waiting();
+        host.Capture = () => Screen(host.Looks.Count == 1 ? [map] : [map, twin]);
+        var action = Pin();
+        action.Under = MapWithin();
+
+        var outcome = await Replay.ReplayTrace(host, [action]);
+
+        Assert.False(outcome.Completed);
+        Assert.Equal(0, outcome.Executed);
+        Assert.Equal(ReplayHandOffReason.TargetAmbiguous, outcome.StopReason);
+        Assert.DoesNotContain("tapAt", host.Calls);
+    }
+
+    [Fact]
+    public async Task Never_places_the_point_from_an_earlier_look_once_the_node_turns_up_hidden()
+    {
+        // Recorded as the first of two maps. Three show at first, the point inside the first; then two are left and the first is hidden.
+        SemanticNode MapAt(string id, double x) => Node(id, "img", "Map", Rect(x, 0, 200, 200));
+        var host = Waiting();
+        host.Capture = () =>
+            Screen(
+                host.Looks.Count == 1
+                    ? [MapAt("a", 200), MapAt("b", 500), MapAt("c", 800)]
+                    : [Hidden(MapAt("a", 200)), MapAt("b", 500)]
+            );
+        var action = Pin();
+        action.Under = PointFixtures.Within(
+            new RecordedTarget
+            {
+                Role = "img",
+                Name = "Map",
+                Position = new TracePosition { Index = 0, Of = 2 },
+            },
+            0.5,
+            0.5
+        );
+
+        var outcome = await Replay.ReplayTrace(host, [action]);
+
+        Assert.False(outcome.Completed);
+        Assert.Equal(0, outcome.Executed);
+        Assert.Equal(ReplayHandOffReason.TargetNotFound, outcome.StopReason);
+        Assert.Empty(host.Calls);
+    }
+
+    [Fact]
+    public async Task Hands_off_on_that_look_without_waiting_when_the_look_alike_the_point_picks_is_too_narrow_for_the_dispatched_pixel()
+    {
+        // 170 + 0.99 * 20 = 189.8, which the dispatcher rounds to 190, outside a box that ends at 190.
+        var narrow = Node("a", "img", "Map", Rect(170, 0, 20, 100));
+        var wide = Node("a", "img", "Map", Rect(170, 0, 100, 100));
+        var other = Node("b", "img", "Map", Rect(400, 0, 200, 100));
+        var host = MakeHost();
+        // The control widens on the next look, where a tap would fit; a control the descriptor identifies would wait for it.
+        host.Capture = () => Screen(host.Looks.Count > 1 ? [wide, other] : [narrow, other]);
+        var action = Pin();
+        action.Point = new Point(185, 50);
+        action.Under = MapWithin(0.99);
+
+        var outcome = await Replay.ReplayTrace(host, [action]);
+
+        Assert.False(outcome.Completed);
+        Assert.Equal(0, outcome.Executed);
+        Assert.Equal(ReplayHandOffReason.TargetAmbiguous, outcome.StopReason);
+        Assert.Single(host.Looks);
+        Assert.DoesNotContain("tapAt", host.Calls);
+    }
+
+    [Fact]
+    public async Task Hands_off_when_the_pixel_placed_in_the_look_alike_the_point_picks_also_lies_in_a_sibling_that_overlaps_it()
+    {
+        // (300, 60) lies only in the left map; its middle, x 260, lies in the right one too.
+        var host = MakeHost([
+            Node("a", "img", "Map", Rect(120, 0, 280, 200)),
+            Node("b", "img", "Map", Rect(240, 0, 200, 50)),
+        ]);
+        var action = Pin();
+        action.Under = MapWithin(0.5, 0.1);
+
+        var outcome = await Replay.ReplayTrace(host, [action]);
+
+        Assert.False(outcome.Completed);
+        Assert.Equal(0, outcome.Executed);
+        Assert.Equal(ReplayHandOffReason.TargetAmbiguous, outcome.StopReason);
+        Assert.DoesNotContain("tapAt", host.Calls);
+    }
+
+    [Fact]
+    public async Task Hands_off_when_the_placed_pixel_lies_in_a_smaller_look_alike_inside_the_picked_one_which_may_be_a_sibling_drawn_on_top()
+    {
+        // (300, 60) lies only in the large map; its middle, (260, 100), lies in the small one inside it too.
+        var host = MakeHost([
+            Node("a", "img", "Map", Rect(120, 0, 280, 200)),
+            Node("b", "img", "Map", Rect(200, 80, 80, 40)),
+        ]);
+        var action = Pin();
+        action.Under = MapWithin();
+
+        var outcome = await Replay.ReplayTrace(host, [action]);
+
+        Assert.False(outcome.Completed);
+        Assert.Equal(0, outcome.Executed);
+        Assert.Equal(ReplayHandOffReason.TargetAmbiguous, outcome.StopReason);
+        Assert.DoesNotContain("tapAt", host.Calls);
     }
 }

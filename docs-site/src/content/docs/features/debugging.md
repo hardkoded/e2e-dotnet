@@ -85,8 +85,8 @@ v3 has no retry. The web engine records with Playwright's screencast into
 `.e2e/results/<result>/attempt-<n>/video/` (`video.webm`, then
 `video-part<n>.webm` per later page); `new WebEngineOptions { Screencast = ... }`
 sets the frame size and JPEG quality. `MobileEngine` writes `video/video.mp4`
-(`MobileOptions.VideoTouches = false` hides the touch indicator; on a hosted
-daemon such as Expo Simulators' the pass that draws it can outlast
+(the touch indicator is drawn only when `MobileOptions.VideoTouches` is `true`; on a hosted
+daemon such as Expo Simulators' that pass can outlast
 `CleanupTimeout`). A browser provider that records (Kernel, Revyl) writes its
 own file or gives a link instead. `retain-on-failure` deletes the recording of a
 passed attempt.

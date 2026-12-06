@@ -137,9 +137,8 @@ internal static partial class ScreenshotAssertion
                 api + " keeps screenshots beside a test file, so it runs only inside a test"
             );
         var call = ParseScreenshotCall(api, store, subject, name, options);
-        var directory = store.DirectoryOf(callerFile)
+        var file = store.FileOf(call.Stem, callerFile)
             ?? throw new TestException("INVALID_ARGUMENT", api + " could not tell which test file it was called from");
-        var file = Path.Combine(directory, call.Stem + store.Suffix + ".png");
         var shown = Shown(store, file);
         var token = screen.Token(cancellationToken);
         var deadline = screen.Engine.AssertionDeadlineFor(call.Timeout, api + " option");

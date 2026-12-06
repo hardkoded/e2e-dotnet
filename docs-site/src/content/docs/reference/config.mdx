@@ -59,7 +59,8 @@ The defaults of the matchers live under one `expect` key:
 
 - `expect.timeout` is the default `Expect` deadline in milliseconds (default 5000). A matcher's own `Timeout` wins over it. Its older spelling, top-level `assertionTimeout`, still works; setting a deadline under both spellings is `INVALID_CONFIG` (`assertionTimeout and expect.timeout are both set; keep expect.timeout`).
 - `expect.toPass` is the default `Timeout` and `Intervals` of `Expect.That(block).ToPassAsync()`: `timeout` defaults to 0 and `intervals` to `[100, 250, 500, 1000]`, whose last entry repeats. Its older spelling, top-level `toPass`, still works; setting it under both spellings is `INVALID_CONFIG` (`toPass and expect.toPass are both set; keep expect.toPass`). A wrong shape, a bad value, or an unknown key in either is `INVALID_CONFIG` at load.
-- `expect.toHaveScreenshot` is refused at load (`expect.toHaveScreenshot is not supported by the .NET port`): a screenshot tolerance is set per call today, with no config default.
+- `expect.toHaveScreenshot` is the tolerance every `ToHaveScreenshotAsync` call starts from: `threshold` (0 to 1, default 0.2), `maxDiffPixels`, and `maxDiffPixelRatio` (both unset by default; with neither, no pixel may differ, and with both the smaller applies). `{ "expect": { "toHaveScreenshot": { "maxDiffPixelRatio": 0.01 } } }` is an example. A call's `Threshold` replaces the config's; a call that sets `MaxDiffPixels` or `MaxDiffPixelRatio` uses neither of the config's budgets. A wrong shape, a bad value, or an unknown key is `INVALID_CONFIG` at load. There is no top-level spelling of it.
+- `ignoreSnapshots` (boolean, default `false`) passes every `ToHaveScreenshotAsync` without comparing, for a machine with no stored screenshots of its own. The matcher still checks its arguments, then passes without reading the screen or a stored screenshot, and `.Not` passes too. It writes nothing, with `E2E_UPDATE_SNAPSHOTS=1` too. `E2E_IGNORE_SNAPSHOTS=1` (upstream's `--ignore-snapshots`) turns it on for one run, and nothing turns it off. A non-boolean value is `INVALID_CONFIG` (`ignoreSnapshots must be a boolean`). See [Video and screenshots](/features/video/).
 - A default under `expect` digests as its top-level spelling, so moving a default between the spellings keeps existing recordings valid.
 
 ## Secrets and credentials
@@ -100,6 +101,32 @@ The defaults of the matchers live under one `expect` key:
 - `.e2e/` is output (`report.json`, `results/`, `cache/`); read it, never edit it. Commit `.e2e/cache/` to share replays. The cache key changed in the version that added the `trace-1` key: recordings from an older version no longer match and must be re-recorded once.
 - To show a run to people, a reporter (listed in `reporters` of `e2e.config.json`, topic `setup`) can turn `FinishedRun.Report` into one markdown page for a pull request comment or a job summary: `MarkdownReport.RenderMarkdownReport(run.Report, new MarkdownReportOptions { ArtifactsUrl = ..., SourceUrl = (file, line) => ..., Title = ... })` (`E2E.Reports`; upstream's `renderMarkdownReport`). It is a pure function of the report: it reads only the public `Report`, writes no file, and posts nothing. To post it as a pull request comment from GitHub Actions, add `E2E.GitHub` and list `"E2E.GitHub.GitHubReporter, E2E.GitHub"` in `reporters` of `e2e.config.json` (upstream's `github()` reporter): it writes the job summary and keeps one comment per project, workflow, and job, and `e2e explore` runs it too, with a comment of its own (the `e2e` tool ships `E2E.GitHub`), and needs `GITHUB_TOKEN` in the step's `env` and `permissions: pull-requests: write`; `options.key` of the entry, or `E2E_GITHUB_KEY`, tells matrix jobs apart.
 - To hand the artifacts an attempt registers (a download, a video file or link, a screenshot or log the test attaches) to your own store as it is produced, implement `IArtifactStore` and call `E2EConfig.WithArtifactStore` on the config (a fixture and `E2EHost.OpenAsync` read it), override `ArtifactStore` on the fixture, or set `E2ESessionOptions.ArtifactStore` (upstream's `artifacts.store`; code, not a config key). `PutAsync(StoredArtifact)` gets `Bytes`, `Sha256`, the report-relative `Path`, `Redaction` (`Complete` or `Incomplete`: a store that exports only what the runner vouches for keeps back an `Incomplete` artifact, a video or a download the runner did not rewrite) and the `RunId`, `TestId`, `AttemptId`, `StepId` it belongs to, and returns a reference the report records as `ref` beside the local path. `PutLinkAsync(StoredArtifactLink)` gets a provider-hosted video (a link, no bytes: `Url`, `MediaType`, the same identity fields, `Kind` always `Video` and `Redaction` always `Incomplete`); a passed attempt's link under `retain-on-failure` is never handed over. An artifact whose file never appeared or could not be read stays recorded without `path`, `size`, and `sha256` and carries `redaction: incomplete`; check for `path` before reading. Without a store files stay local only. The automatic failure screen text and failure screenshot are not handed to a store yet; they stay local. A failed or empty store call never fails the run; the artifact keeps its local path and has no `ref`.
+
+## Where screenshots are stored
+
+`snapshotPathTemplate` sets where `ToHaveScreenshotAsync` keeps each stored screenshot, as a path from the project root.
+
+```json
+{ "snapshotPathTemplate": "__screenshots__/{testFilePath}/{arg}-{target}{ext}" }
+```
+
+The default is `{testFilePath}-snapshots/{arg}-{target}-{platform}{ext}`, beside the test file.
+
+| Token | Value |
+| --- | --- |
+| `{testFilePath}` | The test file from the project root: `tests/CheckoutTests.cs` |
+| `{testFileDir}` | Its directory: `tests` |
+| `{testFileName}` | Its name: `CheckoutTests.cs` |
+| `{arg}` | The screenshot's name without `.png`, or the name an unnamed call gets |
+| `{target}` | The target's name |
+| `{platform}` | The operating system of the machine running the test: `darwin`, `linux`, `win32` |
+| `{ext}` | `.png` |
+
+- It must contain `{arg}`, end with `{ext}` or `.png`, and stay inside the project: an absolute path or a `..` segment is `INVALID_CONFIG`, and so is an unknown token or one of `< > : " | ? *` outside a token.
+- Without a test file token, two test files share a screenshot of the same name.
+- Without `{target}`, every target compares against the same file. Without `{platform}`, so does every operating system.
+- Keep it out of `output`: a run clears the results there.
+- It leaves the replay cache and the config digest alone.
 
 ## App identity and environment
 

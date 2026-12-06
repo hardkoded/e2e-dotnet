@@ -286,6 +286,15 @@ continues from the current screen when the app no longer matches.
   (rewrite that step; recording it again changes nothing).
   `AssertAsync`, `WaitForAsync`, and `ExtractAsync` still call theirs.
   Details: docs/reference/agent.mdx, "Replay keys and misses".
+- A cached tap, hover, or drag at a point recorded inside a control waits
+  until the point lands inside that control on screen, and a drag that
+  waits for one end stops if a control named like the other end appears
+  meanwhile, or leaves while the recorded point has to pick between them.
+  While it waits for a control it found by test ID, it never falls back to
+  a same-named control without that ID, and a drag whose drop point is
+  ambiguous stops even while a source already on screen is still loading
+  (hidden, without a box, or out of view); a source not on screen yet
+  still waits.
 
 Full reference: docs/features/caching.md.
 

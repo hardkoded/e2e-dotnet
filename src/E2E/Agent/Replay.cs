@@ -424,12 +424,17 @@ internal static class Replay
                         break;
                     case "drag":
                         // Both ends are re-found on one screen, so the nodes the drag joins come from the same look at the app.
-                        var pair = await RelocatePair(host, action, look).ConfigureAwait(false);
-                        if (pair.Source is null || pair.Destination is null)
+                        var ends = await RelocateEnds(host, DescriptorOf(action), action.Destination, look)
+                            .ConfigureAwait(false);
+                        if (
+                            ends?.Source?.Node is not { } dragSource
+                            || ends.Destination?.Node is not { } dragDestination
+                        )
                         {
-                            return Stop(pair.Failure);
+                            return Stop(EndsFailure(ends));
                         }
 
+                        host.MarkActing();
                         if (!await ReserveAsync(host).ConfigureAwait(false))
                         {
                             return Stop(ReplayHandOffReason.ActionBudget);
@@ -437,40 +442,20 @@ internal static class Replay
 
                         await host
                             .Actions.DragAsync(
-                                new ExecutorTarget(pair.Source),
-                                new ExecutorTarget(pair.Destination),
+                                new ExecutorTarget(dragSource),
+                                new ExecutorTarget(dragDestination),
                                 token
                             )
                             .ConfigureAwait(false);
                         break;
                     case "dragAt":
-                        // Points, not ids, reach the drag, so each end may take its own look: nothing acts between the two, and a renumbered
-                        // tree moves no box.
+                        // Both ends are placed on one look, so a box that moved while the other end loaded is read where it is now.
                         // A stored end always holds its point: TraceRead.ReadTraceEntry makes an end that lost it a miss before a replay starts.
-                        var start = await PlacePoint(
-                                host,
-                                action.From!.Point!.Value,
-                                action.From.Under,
-                                action.Viewport!,
-                                look
-                            )
+                        var dragPoints = await PlacePoints(host, action.From!, action.To!, action.Viewport!, look)
                             .ConfigureAwait(false);
-                        if (start.Failure is { } startFailure)
+                        if (dragPoints.Failure is { } dragFailure)
                         {
-                            return Stop(startFailure, null, start.Why);
-                        }
-
-                        var end = await PlacePoint(
-                                host,
-                                action.To!.Point!.Value,
-                                action.To.Under,
-                                action.Viewport!,
-                                look
-                            )
-                            .ConfigureAwait(false);
-                        if (end.Failure is { } endFailure)
-                        {
-                            return Stop(endFailure, null, end.Why);
+                            return Stop(dragFailure, null, dragPoints.Why);
                         }
 
                         if (!await ReserveAsync(host).ConfigureAwait(false))
@@ -478,7 +463,7 @@ internal static class Replay
                             return Stop(ReplayHandOffReason.ActionBudget);
                         }
 
-                        await host.Actions.DragAtAsync(start.Point, end.Point, token).ConfigureAwait(false);
+                        await host.Actions.DragAtAsync(dragPoints.From, dragPoints.To, token).ConfigureAwait(false);
                         break;
                     case "swipeAt":
                         // A swipe is its start and its path: the end moves by as much as the start did, wherever it lands.
@@ -791,17 +776,14 @@ internal static class Replay
         };
 
     /// <summary>
-    /// Upstream's <c>relocate</c>: relocates one descriptor against the settling screen, looking again while <see cref="Retryable"/> says the
-    /// failure may pass. The first look is the one in hand, or a capture settled as far as the previous action requires; the looks after it
-    /// read the screen as it is, until the replay timeout runs out. Exactly one match, or the recorded position picking one of several, is the
-    /// target.
+    /// Upstream's <c>pollSettled</c> for a relocation: probes the first look, then fresh raw captures until the probe answers or the replay
+    /// timeout runs out. The first look is the one in hand, or a capture settled as far as the previous action requires.
     /// </summary>
-    private static async Task<Relocated> Relocate(IReplayHost host, RecordedTarget descriptor, Look look)
+    private static async Task<T?> PollLooks<T>(IReplayHost host, Func<PreparedObservation, T?> probe, Look look)
+        where T : class
     {
-        var last = new Relocated(null, ReplayHandOffReason.TargetNotFound, [], null);
         var deadline = host.Time.GetUtcNow() + host.ReplayTimeout;
         var first = true;
-        var refused = false;
         while (true)
         {
             var observation =
@@ -809,46 +791,107 @@ internal static class Replay
                     ? inHand
                     : await host.ObserveAsync(first ? look.Settle : SettleMode.Raw).ConfigureAwait(false);
             first = false;
-            var result = RelocateRules.RelocateDescriptor(descriptor, observation, host.Redact);
-            if (result is RelocationResult.Found found && RelocateRules.NodeOf(observation, found.Id) is { } node)
+            if (probe(observation) is { } answer)
             {
-                host.MarkActing();
-                return new Relocated(node, default, [], observation);
-            }
-
-            if (result is RelocationResult.Failed failed)
-            {
-                // Keep the refusal while looking for the recorded test id. Later looks can show more twins or none, and neither justifies a fallback.
-                refused |= failed.Failure == RelocationFailure.TargetAmbiguous && failed.TwinLeft;
-                var kept =
-                    refused && failed.Failure == RelocationFailure.TargetAmbiguous
-                        ? failed with
-                        {
-                            TwinLeft = true,
-                        }
-                        : failed;
-                if (kept.Failure == RelocationFailure.TargetAmbiguous || !refused)
-                {
-                    last = Failure(kept, observation);
-                }
-
-                if (!Retryable(kept, descriptor))
-                {
-                    return last;
-                }
+                return answer;
             }
 
             if (host.Time.GetUtcNow() >= deadline)
             {
-                return last;
+                return null;
             }
 
             await Task.Delay(RetryDelay, host.Time, host.Signal).ConfigureAwait(false);
         }
     }
 
+    /// <summary>
+    /// Upstream's <c>relocate</c>: relocates one descriptor against the settling screen, looking again while <see cref="Retryable"/> says the
+    /// failure may pass. A caller that needs more of the node than its id says so in <paramref name="usable"/> (a point needs a place in the
+    /// node's box, <c>PlacePoint</c>): a node listed before it is usable is still loading. Exactly one match, or the recorded position picking
+    /// one of several, is the target.
+    /// </summary>
+    private static async Task<Relocated> Relocate(
+        IReplayHost host,
+        RecordedTarget descriptor,
+        Look look,
+        Func<Relocated, bool>? usable = null
+    )
+    {
+        var last = new Relocated(null, ReplayHandOffReason.TargetNotFound, [], null);
+        var refused = false;
+        var waitingForBox = false;
+        int? held = null;
+        var settled = await PollLooks<Relocated>(
+                host,
+                observation =>
+                {
+                    var rank = RelocateRules.MatchedTierRank(descriptor, observation, host.Redact);
+                    var result = HeldToTier(
+                        RelocateRules.RelocateDescriptor(descriptor, observation, host.Redact),
+                        held,
+                        rank
+                    );
+                    held = StrongerTier(held, rank);
+                    if (result is RelocationResult.Failed failed)
+                    {
+                        // Keep the refusal while looking for the recorded test id. Later looks can show more twins or none, and neither justifies a fallback.
+                        var ambiguous = failed.Failure == RelocationFailure.TargetAmbiguous;
+                        refused |= ambiguous && failed.TwinLeft;
+                        // A new look-alike cannot stand in for the unique control we saw without a usable box. A twin refusal is no such
+                        // look-alike: the recorded test id is gone from this look and may come back.
+                        if (waitingForBox && !refused && ambiguous)
+                        {
+                            last = Failure(failed, observation, withScreen: false);
+                            return descriptor.Position is null ? last : null;
+                        }
+
+                        var kept = refused && ambiguous ? failed with { TwinLeft = true } : failed;
+                        if (ambiguous || !refused)
+                        {
+                            last = Failure(kept, observation);
+                        }
+
+                        return Retryable(kept, descriptor) ? null : last;
+                    }
+
+                    var found =
+                        result is RelocationResult.Found hit && RelocateRules.NodeOf(observation, hit.Id) is { } node
+                            ? new Relocated(node, default, [], observation)
+                            : null;
+                    if (found is not null && (usable?.Invoke(found) ?? true))
+                    {
+                        return found;
+                    }
+
+                    waitingForBox |= found is not null;
+                    // The look-alikes of an earlier look no longer stand for a node this one found.
+                    if (!refused)
+                    {
+                        last = new Relocated(null, ReplayHandOffReason.TargetNotFound, [], null);
+                    }
+
+                    return null;
+                },
+                look
+            )
+            .ConfigureAwait(false);
+        if (settled?.Node is not null)
+        {
+            host.MarkActing();
+        }
+
+        return settled ?? last;
+    }
+
     // A failed relocation as the replay reads it: a missing node carries nothing, an ambiguous one the look-alikes and the screen they are on.
-    private static Relocated Failure(RelocationResult.Failed failed, PreparedObservation observation) =>
+    // An ambiguous result leaves the screen out on purpose when a unique control seen without a usable box gains a look-alike (Relocate,
+    // RelocateEnds): with no screen, PlaceWithin lets the recorded point pick none of them.
+    private static Relocated Failure(
+        RelocationResult.Failed failed,
+        PreparedObservation observation,
+        bool withScreen = true
+    ) =>
         failed.Failure == RelocationFailure.TargetAmbiguous
             ? new Relocated(
                 null,
@@ -858,10 +901,44 @@ internal static class Replay
                         .Select(id => RelocateRules.NodeOf(observation, id))
                         .OfType<SemanticNode>(),
                 ],
-                observation,
+                withScreen ? observation : null,
                 failed.TwinLeft
             )
             : new Relocated(null, ReplayHandOffReason.TargetNotFound, [], null);
+
+    /// <summary>
+    /// Upstream's <c>heldToTier</c>: holds a waiting end to the strongest tier any look matched it on (<c>MatchedTierRank</c>), found or among
+    /// several: a test id a look showed holds the wait to it, even when an earlier look matched by name only. Matches on a weaker tier (the same
+    /// name without the recorded test id) are controls a look told apart from it, one or several, so they are refused like twins of the recorded
+    /// node: the wait keeps looking for the end and hands off at its cap. A match on the held tier or a stronger one passes as it is.
+    /// </summary>
+    private static RelocationResult HeldToTier(RelocationResult result, int? held, int? rank)
+    {
+        if (held is not { } strongest || rank is not { } current || current <= strongest)
+        {
+            return result;
+        }
+
+        return result switch
+        {
+            RelocationResult.Found found => new RelocationResult.Failed(
+                RelocationFailure.TargetAmbiguous,
+                [found.Id],
+                true
+            ),
+            RelocationResult.Failed { Failure: RelocationFailure.TargetAmbiguous } failed => failed with
+            {
+                TwinLeft = true,
+            },
+            _ => result,
+        };
+    }
+
+    // The stronger of a held tier rank and this look's, lower being stricter. Upstream's strongerTier.
+    private static int? StrongerTier(int? held, int? rank) =>
+        rank is not { } current ? held
+        : held is { } strongest ? Math.Min(strongest, current)
+        : current;
 
     /// <summary>
     /// Upstream's <c>retryable</c>: whether a failed relocation is worth another look. A missing target is: the screen may still be settling.
@@ -875,7 +952,7 @@ internal static class Replay
         result.Failure == RelocationFailure.TargetNotFound || result.TwinLeft || descriptor.Position is not null;
 
     // A relocation that keeps the look-alikes it found with the screen they are on, for a replay that needs boxes.
-    private readonly record struct Relocated(
+    private sealed record Relocated(
         SemanticNode? Node,
         ReplayHandOffReason Failure,
         IReadOnlyList<SemanticNode> Candidates,
@@ -934,7 +1011,10 @@ internal static class Replay
             return new Placed(point);
         }
 
-        var relocated = await Relocate(host, recordedNode, look).ConfigureAwait(false);
+        var relocated = await Relocate(host, recordedNode, look, found =>
+                PlaceWithin(found, within, point, viewport) is not null
+            )
+            .ConfigureAwait(false);
         var at = PlaceWithin(relocated, within, point, viewport);
         return at is { } placedAt
             ? new Placed(placedAt)
@@ -947,72 +1027,341 @@ internal static class Replay
         + viewport.Height.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>
-    /// Upstream's <c>relocatePair</c>: re-finds a drag's two nodes on one screen, so the nodes the drag joins come from the same look
-    /// at the app. Waits like <c>Relocate</c> and gives up the same way: a missing node or a positioned twin is worth another look, an
-    /// unpositioned ambiguity is not (<see cref="Retryable"/>).
+    /// Both ends of a drag as one look found them (upstream's <c>Ends</c>), and whether an end refused as a twin is still not found on it. An
+    /// endpoint refused because its group lost a control leaves its slot empty.
     /// </summary>
-    private static async Task<(
-        SemanticNode? Source,
-        SemanticNode? Destination,
-        ReplayHandOffReason Failure
-    )> RelocatePair(IReplayHost host, RecordedAction action, Look look)
+    private sealed record Ends(PreparedObservation Screen, Relocated? Source, Relocated? Destination, bool Refused);
+
+    /// <summary>One end judged on one look, and whether it is worth another look.</summary>
+    private sealed record Judged(Relocated Relocated, bool Wait);
+
+    /// <summary>An end a look lists but cannot place a point in yet: not found on this look, and worth another. Upstream's <c>STILL_LOADING</c>.</summary>
+    private static readonly Judged StillLoading = new(
+        new Relocated(null, ReplayHandOffReason.TargetNotFound, [], null),
+        true
+    );
+
+    /// <summary>Whether an end's point has a place in what a look found of it (upstream's <c>placeWithin</c> check for a drag between points).</summary>
+    private sealed record EndPlaces(Func<Relocated, bool> Source, Func<Relocated, bool> Destination);
+
+    /// <summary>
+    /// Upstream's <c>relocateEnds</c>: re-finds a drag's two ends on one screen, so the nodes the drag joins come from the same look at the
+    /// app, each end judged as <c>Relocate</c> judges one and the first end judged first, as before: a source still loading is waited for
+    /// whatever the destination shows. An end with no descriptor (a bare point) needs no finding. Each end keeps its twin refusal on later looks,
+    /// as <c>Relocate</c> does.
+    /// <para>
+    /// A drag between points passes <paramref name="places"/>, which says whether an end's point has a place in what a look found of it
+    /// (<c>PlaceWithin</c>). An end listed before its point can be placed (mounted hidden, with no box yet, or outside the viewport) is still
+    /// loading, whichever look it turns up on, and is waited for like one that is not listed. An endpoint its point picks out of look-alikes, or
+    /// that is found alone, can wait for the other end.
+    /// </para>
+    /// <para>
+    /// Nothing tells two same-named controls apart across looks: an engine may renumber its nodes, so the guard (<c>PointGroupGuard</c>) works by
+    /// counts, as the <c>TwinLeft</c> refusal does. An end found alone stops the drag once a look-alike is listed beside it, shown or not, since
+    /// the newcomer may sit under the recorded point. A group the point picks from stops the drag when it gains or loses a visible candidate, or
+    /// when the end is re-found where its point cannot be placed. It cannot see a source and a twin that swap places at the same count; the
+    /// recorded point then picks the twin, as it does among look-alikes on a single look (<c>PlaceWithin</c>). Returns the last look judged;
+    /// null when no look could be read.
+    /// </para>
+    /// </summary>
+    private static async Task<Ends?> RelocateEnds(
+        IReplayHost host,
+        RecordedTarget? source,
+        RecordedTarget? destination,
+        Look look,
+        EndPlaces? places = null
+    )
     {
-        if (action.Destination is not { } destination)
-        {
-            return (null, null, ReplayHandOffReason.TargetNotFound);
-        }
+        var refused = new HashSet<RecordedTarget>();
+        Ends? latest = null;
+        var guardSource = PointGroupGuard(source, places?.Source, host);
+        var guardDestination = PointGroupGuard(destination, places?.Destination, host);
+        var waitingForBox = new HashSet<RecordedTarget>();
+        var held = new Dictionary<RecordedTarget, int>();
 
-        var source = DescriptorOf(action);
-        var last = ReplayHandOffReason.TargetNotFound;
-        var deadline = host.Time.GetUtcNow() + host.ReplayTimeout;
-        var first = true;
-        while (true)
+        Judged Judge(RecordedTarget descriptor, PreparedObservation screen)
         {
-            var observation =
-                first && look.InHand is { } inHand
-                    ? inHand
-                    : await host.ObserveAsync(first ? look.Settle : SettleMode.Raw).ConfigureAwait(false);
-            first = false;
-            // The end that fails decides: a missing node or a positioned twin is worth another look, an unpositioned ambiguity is not.
-            var from = RelocateRules.RelocateDescriptor(source, observation, host.Redact);
-            var to =
-                from is RelocationResult.Failed
-                    ? null
-                    : RelocateRules.RelocateDescriptor(destination, observation, host.Redact);
-            if (
-                from is RelocationResult.Found foundFrom
-                && to is RelocationResult.Found foundTo
-                && RelocateRules.NodeOf(observation, foundFrom.Id) is { } sourceNode
-                && RelocateRules.NodeOf(observation, foundTo.Id) is { } destinationNode
-            )
+            var rank = RelocateRules.MatchedTierRank(descriptor, screen, host.Redact);
+            held.TryGetValue(descriptor, out var heldRank);
+            var result = HeldToTier(
+                RelocateRules.RelocateDescriptor(descriptor, screen, host.Redact),
+                held.ContainsKey(descriptor) ? heldRank : null,
+                rank
+            );
+            if (StrongerTier(held.ContainsKey(descriptor) ? heldRank : null, rank) is { } strongest)
             {
-                host.MarkActing();
-                return (sourceNode, destinationNode, default);
+                held[descriptor] = strongest;
             }
 
-            if ((from as RelocationResult.Failed ?? to as RelocationResult.Failed) is { } failed)
+            if (result is RelocationResult.Found found)
             {
-                last = Failure(failed, observation).Failure;
-                if (!Retryable(failed, from is RelocationResult.Failed ? source : destination))
+                return RelocateRules.NodeOf(screen, found.Id) is { } node
+                    ? new Judged(new Relocated(node, default, [], screen), false)
+                    : new Judged(new Relocated(null, ReplayHandOffReason.TargetNotFound, [], null), true);
+            }
+
+            if (result is not RelocationResult.Failed failed)
+            {
+                return StillLoading;
+            }
+
+            var ambiguous = failed.Failure == RelocationFailure.TargetAmbiguous;
+            if (ambiguous && failed.TwinLeft)
+            {
+                refused.Add(descriptor);
+            }
+
+            // A twin refusal keeps looking for the recorded test id, also for an end found without a usable box.
+            if (ambiguous && !refused.Contains(descriptor) && waitingForBox.Contains(descriptor))
+            {
+                return new Judged(Failure(failed, screen, withScreen: false), descriptor.Position is not null);
+            }
+
+            var marked = refused.Contains(descriptor) && ambiguous ? failed with { TwinLeft = true } : failed;
+            return new Judged(Failure(marked, screen), Retryable(marked, descriptor));
+        }
+
+        bool Unplaced(Judged? judged, Func<Relocated, bool>? placed) =>
+            placed is not null && judged?.Relocated.Node is not null && !placed(judged.Relocated);
+
+        var settled = await PollLooks<Ends>(
+                host,
+                screen =>
                 {
-                    return (null, null, last);
-                }
-            }
+                    var listedSource = source is null ? null : Judge(source, screen);
+                    var listedDestination = destination is null ? null : Judge(destination, screen);
+                    var from = Unplaced(listedSource, places?.Source) ? StillLoading : listedSource;
+                    var to = Unplaced(listedDestination, places?.Destination) ? StillLoading : listedDestination;
+                    if (source is not null && ReferenceEquals(from, StillLoading))
+                    {
+                        waitingForBox.Add(source);
+                    }
 
-            if (host.Time.GetUtcNow() >= deadline)
-            {
-                return (null, null, last);
-            }
+                    if (destination is not null && ReferenceEquals(to, StillLoading))
+                    {
+                        waitingForBox.Add(destination);
+                    }
 
-            await Task.Delay(RetryDelay, host.Time, host.Signal).ConfigureAwait(false);
-        }
+                    // A drop target found without a usable box that now has a look-alike, with no recorded position to pick between them.
+                    var destinationLostIdentity =
+                        destination is not null
+                        && destination.Position is null
+                        && waitingForBox.Contains(destination)
+                        && !refused.Contains(destination)
+                        && to?.Relocated is { Node: null, Failure: ReplayHandOffReason.TargetAmbiguous };
+                    // A listed source still loading does not hold the drag past a drop target no wait can settle, as an unlisted one does.
+                    var destinationUnsettled =
+                        ReferenceEquals(from, StillLoading)
+                        && to is { Wait: false, Relocated.Node: null }
+                        && places?.Destination(to.Relocated) != true;
+                    var waitingForDestination =
+                        from?.Relocated.Node is null
+                        && from is not null
+                        && to?.Wait == true
+                        && places is not null
+                        && places.Source(from.Relocated)
+                        && !places.Destination(to.Relocated);
+                    var wait =
+                        from is not null && from.Relocated.Node is null
+                            ? from.Wait || waitingForDestination
+                            : to?.Wait == true;
+                    if (
+                        destinationLostIdentity
+                        || destinationUnsettled
+                        || guardSource(screen, from?.Relocated, ReferenceEquals(from, StillLoading), wait)
+                        || guardDestination(screen, to?.Relocated, ReferenceEquals(to, StillLoading), wait)
+                    )
+                    {
+                        return new Ends(screen, null, null, true);
+                    }
+
+                    bool Unresolved(RecordedTarget? descriptor, Judged? judged) =>
+                        descriptor is not null
+                        && refused.Contains(descriptor)
+                        && judged?.Relocated.Node is null
+                        && judged is not null;
+                    latest = new Ends(
+                        screen,
+                        from?.Relocated,
+                        to?.Relocated,
+                        Unresolved(source, from) || Unresolved(destination, to)
+                    );
+                    return wait ? null : latest;
+                },
+                look
+            )
+            .ConfigureAwait(false);
+        return settled ?? latest;
     }
 
     /// <summary>
-    /// Upstream's <c>placeWithin</c>: where a recorded point lands on the live screen: its place inside the re-found node's box, or among the
-    /// visible look-alikes inside the one that contains the recorded point on a viewport of the recorded size, as the hit test that recorded
-    /// it skipped hidden nodes. Null when the node is gone or has no box, or the point settles nothing: tapping the bare point could press
-    /// whatever now sits there.
+    /// Upstream's <c>pointGroupGuard</c>: once a point distinguishes twins, a later look must still contain the group it picked from, no larger
+    /// and no smaller. An end found alone must stay alone: it may leave and come back while the other end loads, as a unique control does on a
+    /// single look, but a look-alike listed beside it may be the one under the recorded point.
+    /// </summary>
+    private static Func<PreparedObservation, Relocated?, bool, bool, bool> PointGroupGuard(
+        RecordedTarget? descriptor,
+        Func<Relocated, bool>? places,
+        IReplayHost host
+    )
+    {
+        Func<PreparedObservation, Func<SemanticNode, bool>, int>? countGroup = null;
+        var previousCount = 0;
+        var startedAlone = false;
+        return (screen, end, unplaced, waiting) =>
+        {
+            bool Placeable(SemanticNode node)
+            {
+                if (VisibleBox(node) is not { } box || screen.Viewport is not { } viewport)
+                {
+                    return false;
+                }
+
+                // The first whole pixel inside the box must still be available in this viewport.
+                var first = new Point(Math.Ceiling(box.X), Math.Ceiling(box.Y));
+                return Geometry.ContainsPoint(box, Geometry.ClampToViewport(first, viewport));
+            }
+
+            if (countGroup is null)
+            {
+                var picked =
+                    end is not null && (end.Node is not null || end.Failure == ReplayHandOffReason.TargetAmbiguous);
+                if (
+                    !waiting
+                    || descriptor is null
+                    || descriptor.Position is not null
+                    || !picked
+                    || places is null
+                    || !places(end!)
+                )
+                {
+                    return false;
+                }
+
+                countGroup = RelocateRules.RelocationGroupCounter(descriptor, screen, host.Redact);
+                if (countGroup is null)
+                {
+                    return false;
+                }
+
+                startedAlone = end!.Node is not null;
+                previousCount = countGroup(screen, Placeable);
+                return false;
+            }
+
+            // Any look-alike listed beside it, shown or not, may have taken its place; a twin refusal keeps looking for the recorded test id.
+            if (startedAlone)
+            {
+                return end is { Node: null, Failure: ReplayHandOffReason.TargetAmbiguous, TwinLeft: false };
+            }
+
+            var count = countGroup(screen, Placeable);
+            var lost = unplaced || count != previousCount;
+            previousCount = count;
+            return lost;
+        };
+    }
+
+    // Why a drag's ends could not both be found: a twin refusal while its end is still missing, else the first end that failed.
+    private static ReplayHandOffReason EndsFailure(Ends? ends)
+    {
+        if (ends?.Refused == true)
+        {
+            return ReplayHandOffReason.TargetAmbiguous;
+        }
+
+        var failed = new[] { ends?.Source, ends?.Destination }.FirstOrDefault(end =>
+            end is not null && end.Node is null
+        );
+        return failed?.Failure ?? ReplayHandOffReason.TargetNotFound;
+    }
+
+    /// <summary>
+    /// Upstream's <c>placePoints</c>: where both recorded points of a bare-point drag land, placed on one look (<c>RelocateEnds</c>), so a box
+    /// that moved while the other end loaded is read where it is now. A failure names the hand-off.
+    /// </summary>
+    private static async Task<(Point From, Point To, ReplayHandOffReason? Failure, string? Why)> PlacePoints(
+        IReplayHost host,
+        RecordedPointEnd from,
+        RecordedPointEnd to,
+        TraceViewport viewport,
+        Look look
+    )
+    {
+        Point? Place(RecordedPointEnd end, Relocated? relocated) =>
+            end.Under is null || relocated is null
+                ? null
+                : PlaceWithin(relocated, end.Under, end.Point!.Value, viewport);
+        var ends = await RelocateEnds(
+                host,
+                from.Under?.Target,
+                to.Under?.Target,
+                look,
+                new EndPlaces(
+                    relocated => Place(from, relocated) is not null,
+                    relocated => Place(to, relocated) is not null
+                )
+            )
+            .ConfigureAwait(false);
+        if (ends is null)
+        {
+            return (
+                default,
+                default,
+                from.Under is null ? ReplayHandOffReason.ActionFailed : ReplayHandOffReason.TargetNotFound,
+                null
+            );
+        }
+
+        var live = ends.Screen.Viewport;
+        var points = new List<Point>();
+        foreach (var (end, relocated) in new[] { (from, ends.Source), (to, ends.Destination) })
+        {
+            if (end.Under is null)
+            {
+                if (live is not { } size || size.Width != viewport.Width || size.Height != viewport.Height)
+                {
+                    return (
+                        default,
+                        default,
+                        ReplayHandOffReason.ViewportChanged,
+                        "recorded at "
+                            + Size(viewport)
+                            + ", the screen is "
+                            + (live is { } l ? Size(l) : "of unknown size")
+                    );
+                }
+
+                points.Add(end.Point!.Value);
+                continue;
+            }
+
+            if (Place(end, relocated) is not { } at)
+            {
+                return (
+                    default,
+                    default,
+                    ends.Refused ? ReplayHandOffReason.TargetAmbiguous
+                    : relocated is { Node: null } ? relocated.Failure
+                    : ReplayHandOffReason.TargetNotFound,
+                    null
+                );
+            }
+
+            points.Add(at);
+        }
+
+        host.MarkActing();
+        return (points[0], points[1], null, null);
+    }
+
+    /// <summary>
+    /// Upstream's <c>placeWithin</c>: where a recorded point lands on the live screen: its place inside the re-found node's visible box, or
+    /// among the visible look-alikes inside the one that contains the recorded point on a viewport of the recorded size. Only a visible box
+    /// holds a point, as the hit test that recorded it skipped hidden nodes. The point verbs keep a point inside the viewport
+    /// (<c>ClampToViewport</c>), so a box holds a point only where the kept point still lies in it: a node wholly outside the viewport would be
+    /// acted on at the viewport's edge. Null when the node is gone, hidden, has no box or lies outside the viewport, or the point settles
+    /// nothing: tapping the bare point could press whatever now sits there.
     /// </summary>
     private static Point? PlaceWithin(
         Relocated relocated,
@@ -1021,14 +1370,17 @@ internal static class Replay
         TraceViewport viewport
     )
     {
-        static BoundingBox? Usable(BoundingBox? rect) =>
-            rect is null || rect.Width <= 0 || rect.Height <= 0 ? null : rect;
-        Point Inside(BoundingBox box) => new(box.X + within.Fx * box.Width, box.Y + within.Fy * box.Height);
+        Point? Inside(BoundingBox box, TraceViewport live)
+        {
+            var at = new Point(box.X + within.Fx * box.Width, box.Y + within.Fy * box.Height);
+            return Geometry.ContainsPoint(box, Geometry.ClampToViewport(at, live)) ? at : null;
+        }
 
         if (relocated.Node is { } node)
         {
-            // A hidden node is no place to put a point (upstream's visibleBox): the hit test skips it.
-            return node.States?.Hidden != true && Usable(node.Rect) is { } box ? Inside(box) : null;
+            return VisibleBox(node) is { } box && relocated.Screen?.Viewport is { } nodeViewport
+                ? Inside(box, nodeViewport)
+                : null;
         }
 
         // A named match refused as a twin of the recorded node is no choice to settle: the point may sit on the twin.
@@ -1043,15 +1395,24 @@ internal static class Replay
             return null;
         }
 
-        var containing = relocated
-            .Candidates.Where(candidate => candidate.States?.Hidden != true)
-            .Select(candidate => Usable(candidate.Rect))
-            .OfType<BoundingBox>()
-            .Where(box => Geometry.ContainsPoint(box, point))
-            .ToList();
+        var boxes = relocated.Candidates.Select(VisibleBox).ToList();
+        var containing = boxes.OfType<BoundingBox>().Where(box => Geometry.ContainsPoint(box, point)).ToList();
         if (containing.Count == 1)
         {
-            return Inside(containing[0]);
+            var picked = containing[0];
+            if (Inside(picked, live) is not { } at)
+            {
+                return null;
+            }
+
+            // The pixel sent must land in the picked look-alike alone. Another one there may be drawn on top, even one whose box lies inside
+            // the picked box: the tree carries no ancestry to call it a child. In an unchanged layout the pixel is the recorded point, which
+            // lies in no other box.
+            var kept = Geometry.ClampToViewport(at, live);
+            var overlapped = boxes.Any(box =>
+                box is not null && !ReferenceEquals(box, picked) && Geometry.ContainsPoint(box, kept)
+            );
+            return overlapped ? null : at;
         }
 
         // Several look-alikes hold the point and nest: a host view and the view inside it, a group inside a group, an anonymous container among
@@ -1059,6 +1420,10 @@ internal static class Replay
         // is acted on as a bare point would be. Siblings that merely overlap under the point stay ambiguous and hand off.
         return containing.Count > 1 && Nested(containing) ? point : null;
     }
+
+    // The box a recorded point can land in: the node's own, while the node shows. Upstream's visibleBox.
+    private static BoundingBox? VisibleBox(SemanticNode? node) =>
+        node?.States?.Hidden == true || node?.Rect is not { } rect || rect.Width <= 0 || rect.Height <= 0 ? null : rect;
 
     // Whether the boxes form one chain of containers, each holding the next smaller one, rather than siblings that overlap.
     private static bool Nested(List<BoundingBox> boxes)
