@@ -2304,7 +2304,7 @@ public sealed class TargetConfig
     /// The engine handle this target runs (upstream's <c>engine</c> of a target when it is an <c>EngineHandle</c>), the alternative to
     /// <see cref="Engine"/>; at most one is set. <see cref="E2EConfig.WithTarget(string, EngineHandle)"/> sets it. Config resolution serves it
     /// through <see cref="E2E.Engine.Protocol.ProtocolClient.ProtocolEngine"/>; the runner, <c>E2EFixture</c>, and <c>E2EHost.OpenAsync</c> run it as it
-    /// is. Explore and mcp refuse it with <c>INVALID_CONFIG</c>; doctor runs its <see cref="EngineHandle.Doctor"/>; <c>Launch.LaunchAsync</c> has no handle overload. .NET-only name: the port's <see cref="Engine"/> holds the
+    /// is. Explore, mcp, and doctor drive it as it is (doctor runs its <see cref="EngineHandle.Doctor"/>); <c>Launch.LaunchAsync</c> has no handle overload. .NET-only name: the port's <see cref="Engine"/> holds the
     /// in-process <see cref="IEngine"/> the runner drives.
     /// </summary>
     public EngineHandle? EngineHandle { get; init; }

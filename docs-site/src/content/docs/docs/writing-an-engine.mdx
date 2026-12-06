@@ -221,7 +221,7 @@ Run a test class against your engine. Check the lifecycle order, observations, a
 | `fixtures`, `context.fixture`, `expectable`, `requires: ['<name>']` | Not public. [#1197](https://github.com/hardkoded/e2e-dotnet/issues/1197) tracks contributed fixtures and [#1185](https://github.com/hardkoded/e2e-dotnet/issues/1185) the `requires` its. |
 | `observe(context, options)` `signal` on every call | Every call takes a `CancellationToken`. |
 | `serveEngine` | `ProtocolServer.ServeEngineAsync(handle, streams)`: see [Serve an engine](#serve-an-engine). |
-| `connectEngine`, `protocolEngine` | `ProtocolClient.ConnectEngine` and `ProtocolClient.ProtocolEngine`: see [Connect to an engine server](#connect-to-an-engine-server). The runner, `E2EFixture`, and `E2EHost.OpenAsync` serve a handle target through `ProtocolEngine`; explore and mcp do not yet; doctor runs a handle target's `Doctor` hook. |
+| `connectEngine`, `protocolEngine` | `ProtocolClient.ConnectEngine` and `ProtocolClient.ProtocolEngine`: see [Connect to an engine server](#connect-to-an-engine-server). The runner, `E2EFixture`, and `E2EHost.OpenAsync` serve a handle target through `ProtocolEngine`; explore and mcp drive it as it is, and doctor runs its `Doctor` hook. |
 | Project tools with `platforms` | Not a public extension point. |
 
 ## Serve an engine

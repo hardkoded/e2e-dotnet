@@ -133,7 +133,7 @@ internal sealed class SessionCatalog
             new TestLineOptions
             {
                 Newest = () => context.Session.Agent.Feed.Latest?.Tree.ToList(),
-                Resolve = () => LineResolver(context.Session.Engine),
+                Resolve = () => LineResolver(context.Session),
                 Redact = context.Session.Redactor.Redact,
                 // The point tools read their points off the screenshot the presenter last sent, scaled as the step scales them.
                 PointOf = (x, y) =>
@@ -1123,11 +1123,20 @@ internal sealed class SessionCatalog
             );
         }
 
+        var label = Path.GetFileNameWithoutExtension(destination);
         var source = Path.Combine(
             attemptDir,
-            await context
-                .Session.Engine.ScreenshotArtifactAsync(Path.GetFileNameWithoutExtension(destination), token)
-                .ConfigureAwait(false)
+            context.Session.EngineOrNull is { } engine
+                ? await engine.ScreenshotArtifactAsync(label, token).ConfigureAwait(false)
+                : await context
+                    .Session.TargetSession.Artifacts.ScreenshotAsync(
+                        label,
+                        OperationContext.Agent with
+                        {
+                            Signal = token,
+                        }
+                    )
+                    .ConfigureAwait(false)
         );
         var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
@@ -1184,7 +1193,7 @@ internal sealed class SessionCatalog
                     }
                 );
                 // The engine resolves the query itself, as the web engine does text and label queries as Playwright's engines read them.
-                var matches = await LineResolver(context.Session.Engine)(query.Query, token).ConfigureAwait(false);
+                var matches = await LineResolver(context.Session)(query.Query, token).ConfigureAwait(false);
                 return DescribeLocate(
                     query,
                     matches.Count,
@@ -1200,6 +1209,31 @@ internal sealed class SessionCatalog
     /// the action about to run; a plain observe would renew them, and a device would then refuse the agent's id as stale. Any other
     /// engine is looked at once, when the first locator is tried, and every locator is resolved on that look.
     /// </summary>
+    internal static Func<LocatorExpression, CancellationToken, Task<IReadOnlyList<SemanticNode>>> LineResolver(
+        E2ESession session
+    )
+    {
+        if (session.EngineOrNull is { } engine)
+        {
+            return LineResolver(engine);
+        }
+
+        // A session on an engine handle locates through its target session, which mints the refs the nodes are read back by.
+        var target = session.TargetSession;
+        return async (expression, token) =>
+        {
+            var operation = OperationContext.Agent with { Signal = token, Timeout = LineLocateBudget };
+            var refs = await target.LocateAsync(expression, operation).ConfigureAwait(false);
+            var nodes = new List<SemanticNode>(refs.Count);
+            foreach (var reference in refs)
+            {
+                nodes.Add(await target.ReadAsync(reference, operation).ConfigureAwait(false));
+            }
+
+            return nodes;
+        };
+    }
+
     internal static Func<LocatorExpression, CancellationToken, Task<IReadOnlyList<SemanticNode>>> LineResolver(
         IEngineSession engine
     )
