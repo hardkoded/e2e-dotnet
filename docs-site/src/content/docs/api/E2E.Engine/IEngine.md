@@ -93,6 +93,23 @@ file `app.url` at config load. Upstream's `Engine.fileApps`.
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
+<a id="E2E_Engine_IEngine_FixtureName_"></a>
+<a id="E2E_Engine_IEngine_FixtureName"></a>
+
+### FixtureName
+
+
+```csharp
+string? FixtureName { get; }
+```
+
+
+The name of the fixture this engine's sessions contribute (`browser` on a web engine, `device` on a mobile one), known before a session
+starts, so a handle can declare its factory up front as upstream's `fixtures` does (`run/fixtures.ts`). .NET-only and transitional,
+removed with [IEngine](./) (#2341). Null contributes none.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)?
+
 <a id="E2E_Engine_IEngine_FullPageScreenshots_"></a>
 <a id="E2E_Engine_IEngine_FullPageScreenshots"></a>
 

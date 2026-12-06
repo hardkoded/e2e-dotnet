@@ -686,7 +686,18 @@ public sealed class E2ESession : IAsyncDisposable
             IBrowserSession? browserSurface = null;
             foreach (var (fixtureName, factory) in launched.Starter.Fixtures ?? new Dictionary<string, Delegate>())
             {
-                var served = factory.DynamicInvoke(fixtureContext);
+                object? served;
+                try
+                {
+                    served = factory.DynamicInvoke(fixtureContext);
+                }
+                catch (System.Reflection.TargetInvocationException invocation)
+                    when (invocation.InnerException is not null)
+                {
+                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(invocation.InnerException).Throw();
+                    throw;
+                }
+
                 if (served is IBrowserSession surface)
                 {
                     browserSurface = surface;

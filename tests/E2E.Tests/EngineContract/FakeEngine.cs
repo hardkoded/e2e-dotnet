@@ -58,6 +58,8 @@ internal sealed class FakeEngine(IEngine inner, byte shade = 255) : IEngine
 
     public string Version => inner.Version;
 
+    public string? FixtureName => ((IEngine)inner).FixtureName;
+
     public EngineCapabilities Capabilities => inner.Capabilities | EngineCapabilities.Screenshot;
 
     public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)

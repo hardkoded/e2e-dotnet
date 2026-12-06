@@ -19,6 +19,8 @@ internal sealed class TapModifiersEngine(IEngine inner) : IEngine
 
     public string Version => inner.Version;
 
+    public string? FixtureName => ((IEngine)inner).FixtureName;
+
     public EngineCapabilities Capabilities => inner.Capabilities | EngineCapabilities.TapModifiers;
 
     public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
