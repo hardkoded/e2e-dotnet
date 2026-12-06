@@ -208,6 +208,8 @@ public sealed class ExplicitFixtureOperationsTests
 
         public string Platform => "fake";
 
+        public string? FixtureName => "gadget";
+
         public string Version => "1";
 
         public EngineCapabilities Capabilities => EngineCapabilities.None;
