@@ -90,13 +90,17 @@ public sealed class ScreenshotsTests : TestbedTest
     }
 
     [Fact]
-    public async Task Partial_Withholds_a_screenshot_of_a_window_whose_password_field_no_mask_reaches()
+    public async Task Withholds_a_screenshot_of_a_window_whose_password_field_no_mask_reaches()
     {
         await Electron.WaitForWindowAsync(() => Screen.GetByRole("button", "Open settings").TapAsync());
         await Expect.That(Screen.GetByRole("textbox", "Vault key")).ToHaveCountAsync(1);
         var refused = await RefusedAsync(() => App.ScreenshotAsync("vault"));
         Assert.Equal("POLICY_DENIED", refused.Code);
-        // Left out: toHaveScreenshot rejecting with POLICY_DENIED (#2983); the port says the engine returned no screenshot.
+        // The observation's pixels, what an agent and toHaveScreenshot read, are withheld too.
+        var compared = await RefusedAsync(() =>
+            Expect.That(Screen).ToHaveScreenshotAsync("vault.png", new ScreenshotOptions { Timeout = TimeSpan.FromSeconds(2) })
+        );
+        Assert.Equal("POLICY_DENIED", compared.Code);
     }
 
     /// <summary>The share of opaque black pixels inside a box given in CSS pixels, a pixel in from each edge so rounding never reaches outside it. Upstream's <c>blackShare</c>.</summary>

@@ -151,9 +151,14 @@ public sealed class CreateEngineSessionPixelsOnlyObservationTests
             await Look(Snapshot.Of([pin, label], maskedRegionCount: 0))
         );
 
-        // No screenshot taken, or one withheld on a screen with nothing to mask, withholds nothing.
+        // No screenshot taken withholds nothing.
         Assert.Equal((null, null), await Look(Snapshot.Of([pin, label])));
-        Assert.Equal((null, null), await Look(Snapshot.Of([label], maskedRegionCount: 0)));
+
+        // One the engine withheld is withheld even where the tree shows nothing to mask: a tree read in part can leave a secure field out.
+        Assert.Equal(
+            (null, PixelsWithheld.MaskingUnproven),
+            await Look(Snapshot.Of([label], maskedRegionCount: 0) with { Truncated = true })
+        );
 
         // A count no pixels request asked for withholds nothing either.
         raw = Snapshot.Of([pin, label], maskedRegionCount: 0);

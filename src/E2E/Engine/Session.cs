@@ -394,7 +394,7 @@ public static class EngineSessionFactory
             // node to count, so its fallback pixels rest on the engine's own proof.
             var captured =
                 options?.Pixels == true && (snapshot.Pixels is not null || snapshot.MaskedRegionCount is not null);
-            var proven = Secrecy.PixelsProvenMasked(redaction);
+            var proven = snapshot.Pixels is not null && Secrecy.PixelsProvenMasked(redaction);
             var observation = new SessionObservation
             {
                 Kind = "semantic",
@@ -408,7 +408,7 @@ public static class EngineSessionFactory
                 Tree = StampRevision(snapshot.Root, minted),
                 Truncated = snapshot.Truncated,
                 KeyboardVisible = snapshot.KeyboardVisible,
-                Pixels = snapshot.Pixels is null || !proven ? null : snapshot.Pixels,
+                Pixels = !proven ? null : snapshot.Pixels,
                 PixelsWithheld = captured && !proven ? PixelsWithheld.MaskingUnproven : null,
             };
             Screens.Push(snapshot);
