@@ -42,7 +42,7 @@ internal static class ActParams
             new HashSet<object>(ReferenceEqualityComparer.Instance),
             null,
             api,
-            floor: new Floor()
+            foundParams: new FoundParams()
         );
         var bytes = Encoding.UTF8.GetByteCount(projected?.ToJsonString(Json) ?? "null");
         if (bytes > MaxBytes)
@@ -59,8 +59,14 @@ internal static class ActParams
 
     /// <summary>The params as the JSON an executor reads them: a <see cref="Secret"/> as its name and purpose, a <see cref="UniqueValue"/> as its value.</summary>
     public static JsonObject? Projected(IReadOnlyDictionary<string, object?> parameters, string api = "agent.act") =>
-        Project(parameters, 0, new HashSet<object>(ReferenceEqualityComparer.Instance), null, api, floor: new Floor())
-        as JsonObject;
+        Project(
+            parameters,
+            0,
+            new HashSet<object>(ReferenceEqualityComparer.Instance),
+            null,
+            api,
+            foundParams: new FoundParams()
+        ) as JsonObject;
 
     /// <summary>
     /// Upstream's <c>validateParams</c> result: the params as the model reads them, and the JSON Pointer (RFC 6901) and value of every
@@ -82,7 +88,7 @@ internal static class ActParams
                 api,
                 "",
                 templates,
-                new Floor()
+                new FoundParams()
             ) as JsonObject;
         return (projected, templates);
     }
@@ -188,7 +194,7 @@ internal static class ActParams
                 new HashSet<object>(ReferenceEqualityComparer.Instance),
                 found,
                 "agent.act",
-                floor: new Floor()
+                foundParams: new FoundParams()
             );
         }
 
@@ -203,11 +209,11 @@ internal static class ActParams
         string api,
         string pointer = "",
         List<ParamTemplate>? templates = null,
-        Floor? floor = null,
+        FoundParams? foundParams = null,
         int keyBytes = 0
     )
     {
-        floor?.Charge(MinJsonBytes(value), keyBytes, api);
+        foundParams?.Charge(MinJsonBytes(value), keyBytes, api);
         if (depth > MaxDepth)
         {
             throw Invalid(
@@ -280,7 +286,7 @@ internal static class ActParams
                             api,
                             CacheKeys.ParamPointer(pointer, key),
                             templates,
-                            floor,
+                            foundParams,
                             key.Length + 3
                         );
                     }
@@ -299,7 +305,7 @@ internal static class ActParams
                                 api,
                                 CacheKeys.ParamPointer(pointer, list.Count),
                                 templates,
-                                floor
+                                foundParams
                             )
                         );
                     }
@@ -319,7 +325,7 @@ internal static class ActParams
                                 api,
                                 CacheKeys.ParamPointer(pointer, property.Name),
                                 templates,
-                                floor,
+                                foundParams,
                                 property.Name.Length + 3
                             );
                         }
@@ -345,8 +351,8 @@ internal static class ActParams
             null => 1,
             string text => text.Length + 2,
             UniqueValue unique => unique.Value.Length + 2,
-            // `{"kind":"secret","name":"","purpose":""}` is 40 characters.
-            Secret secret => secret.Name.Length + (secret.Purpose?.Length ?? 0) + 40,
+            // `{"kind":"secret","name":"","purpose":""}` is 40 characters; the `purpose` member is left out when there is none (27).
+            Secret secret => secret.Name.Length + (secret.Purpose is null ? 27 : secret.Purpose.Length + 40),
             JsonElement or JsonNode => 1,
             ICollection { Count: var count } when value is not IDictionary => 1 + Math.Max(1, count),
             IEnumerable => 2,
@@ -413,12 +419,12 @@ internal static class ActParams
     private static TestException Invalid(string message) => new("INVALID_ARGUMENT", message);
 
     /// <summary>
-    /// Upstream's <c>FoundParams.minBytes</c>: the fewest canonical bytes what the walk visited takes. The walk stops once it passes
+    /// Upstream's <c>FoundParams</c> as far as it holds <c>minBytes</c>: the fewest canonical bytes what the walk visited takes. The walk stops once it passes
     /// <see cref="MaxBytes"/>, before a shared structure is copied or written out past what memory holds.
     /// </summary>
-    private sealed class Floor
+    private sealed class FoundParams
     {
-        private long _bytes;
+        private long _minBytes;
 
         public void Charge(long bytes, int keyBytes, string api)
         {
@@ -427,8 +433,8 @@ internal static class ActParams
                 return;
             }
 
-            _bytes += bytes + keyBytes;
-            if (_bytes > MaxBytes)
+            _minBytes += bytes + keyBytes;
+            if (_minBytes > MaxBytes)
             {
                 throw Invalid(
                     api + " params exceed " + MaxBytes.ToString(CultureInfo.InvariantCulture) + " canonical bytes"

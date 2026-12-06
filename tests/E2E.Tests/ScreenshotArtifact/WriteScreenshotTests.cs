@@ -47,4 +47,14 @@ public sealed class WriteScreenshotTests : IDisposable
             await ArtifactPaths.WriteScreenshotAsync(_dir, new string('x', 300), [1])
         );
     }
+
+    // .NET-only: a label that names a Windows device keeps a file stem.
+    [Theory]
+    [InlineData("CON", "CON-.png")]
+    [InlineData("lpt1", "lpt1-.png")]
+    [InlineData("console", "console.png")]
+    public async Task Keeps_a_Windows_device_name_from_being_the_whole_file_stem(string label, string expected)
+    {
+        Assert.Equal(expected, await ArtifactPaths.WriteScreenshotAsync(_dir, label, [1]));
+    }
 }

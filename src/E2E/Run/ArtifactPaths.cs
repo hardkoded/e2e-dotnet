@@ -55,6 +55,13 @@ internal static partial class ArtifactPaths
     [GeneratedRegex(@"[^A-Za-z0-9_-]+", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 2000)]
     private static partial Regex UnsafeInLabel();
 
+    [GeneratedRegex(
+        @"^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])\z",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase,
+        matchTimeoutMilliseconds: 2000
+    )]
+    private static partial Regex WindowsDeviceName();
+
     /// <summary>
     /// Upstream's <c>writeNumberedArtifact</c>: writes <paramref name="bytes"/> into an artifact directory at <paramref name="relative"/>, a
     /// path under it, and returns the path it took: <paramref name="relative"/> itself, or the first free <c>-2</c>, <c>-3</c>, ... before the
@@ -131,12 +138,18 @@ internal static partial class ArtifactPaths
     )
     {
         var name = UnsafeInLabel().Replace(label, "-");
-        return WriteNumberedArtifactAsync(
-            dir,
-            (name.Length > MaxLabelChars ? name[..MaxLabelChars] : name) + ".png",
-            bytes,
-            cancellationToken
-        );
+        if (name.Length > MaxLabelChars)
+        {
+            name = name[..MaxLabelChars];
+        }
+
+        // Windows creates no file under a device name such as CON or LPT1; the .NET-only dash keeps the stem a file's.
+        if (WindowsDeviceName().IsMatch(name))
+        {
+            name += "-";
+        }
+
+        return WriteNumberedArtifactAsync(dir, name + ".png", bytes, cancellationToken);
     }
 
     private static string NumberedName(string relative, int copy)
