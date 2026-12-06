@@ -129,8 +129,12 @@ internal static partial class SnapshotPath
             ["platform"] = ScreenshotContext.OperatingSystemName(),
             ["ext"] = Extension,
         };
-        var rendered = TokenPattern().Replace(template, match => values[match.Groups[1].Value]);
-        return string.Join('/', rendered.Split('\\', '/').Where(segment => segment.Length > 0));
+        // Only the template's own separators split it: a backslash in a file name stays part of its segment.
+        var segments = template
+            .Split('\\', '/')
+            .SelectMany(piece => TokenPattern().Replace(piece, match => values[match.Groups[1].Value]).Split('/'))
+            .Where(segment => segment.Length > 0);
+        return string.Join('/', segments);
     }
 
     private static ConfigurationException Invalid(string message) => new("INVALID_CONFIG", message);

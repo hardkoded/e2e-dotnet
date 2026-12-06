@@ -235,7 +235,7 @@ your shell's. `open_session {test}` opens with how the test ended: `HOOK_FAILED 
   page is retried until the timeout; a locator takes neither), and
   `Expect.That(locator).ToHaveScreenshotAsync()` one element's box,
   against `<test file>-snapshots/<name>-<target>-<os>.png`, or where
-  [`snapshotPathTemplate`](/reference/config/#where-screenshots-are-stored) puts it (web only). The first
+  [`snapshotPathTemplate`](/reference/config/#where-screenshots-are-stored) puts it. The first
   run writes the file and fails: look at it, commit it, rerun. In CI nothing is
   written into the project; the file is attached under `.e2e/results/`. The
   config key `expect.toHaveScreenshot` (`threshold`, `maxDiffPixels`,

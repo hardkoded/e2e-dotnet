@@ -60,28 +60,46 @@ internal sealed class ScreenshotContext
     public string? FileOf(string stem, string? callerFile)
     {
         var testFile = (TestFileOf ?? RelativeToProjectRoot)(callerFile);
-        return testFile is null
-            ? null
-            : Path.GetFullPath(
-                Path.Combine([
-                    ProjectRoot,
-                    .. SnapshotPath.RenderSnapshotPath(PathTemplate, testFile, stem, TargetName).Split('/'),
-                ])
-            );
-    }
-
-    private string? RelativeToProjectRoot(string? callerFile)
-    {
-        if (callerFile is null)
+        if (testFile is null)
         {
             return null;
         }
 
-        var relative = Path.GetRelativePath(ProjectRoot, callerFile).Replace(Path.DirectorySeparatorChar, '/');
-        // A file on another drive has no path from the root: it keeps its name.
-        // One above the root keeps its `..` segments, so the default template still stores beside it.
-        return Path.IsPathRooted(relative) ? Path.GetFileName(callerFile) : relative;
+        // A test file outside the project has no path from its root. The default template keeps its screenshots beside it,
+        // as before; a configured template is a path inside the project, so it cannot place them.
+        if (testFile.StartsWith('/') || Path.IsPathRooted(testFile) || testFile.Split('/').Contains(".."))
+        {
+            return PathTemplate == SnapshotPath.DefaultSnapshotPathTemplate
+                ? (callerFile ?? testFile)
+                    + "-snapshots"
+                    + Path.DirectorySeparatorChar
+                    + stem
+                    + "-"
+                    + TargetName
+                    + "-"
+                    + OperatingSystemName()
+                    + ".png"
+                : throw new TestException(
+                    "INVALID_ARGUMENT",
+                    "snapshotPathTemplate keeps screenshots inside the project, so a test file outside "
+                        + ProjectRoot
+                        + " cannot use it: "
+                        + testFile
+                );
+        }
+
+        return Path.GetFullPath(
+            Path.Combine([
+                ProjectRoot,
+                .. SnapshotPath.RenderSnapshotPath(PathTemplate, testFile, stem, TargetName).Split('/'),
+            ])
+        );
     }
+
+    private string? RelativeToProjectRoot(string? callerFile) =>
+        callerFile is null
+            ? null
+            : Path.GetRelativePath(ProjectRoot, callerFile).Replace(Path.DirectorySeparatorChar, '/');
 
     /// <summary>One look at the screen with its pixels, taken in a state fit for comparing (upstream's <c>observe(operation, { pixels: true, comparable: true, fullPage? })</c>, the options it is given), within the budget it is given.</summary>
     public required Func<ObserveOptions, TimeSpan, CancellationToken, Task<Observation>> Observe { get; init; }
