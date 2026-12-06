@@ -27,7 +27,7 @@ public sealed class SignInWindowTests : TestbedTest
     private static string? CauseCode(Exception? error) => (error?.InnerException as E2EException)?.Code;
 
     [Fact]
-    public async Task Signs_in_through_the_preload_bridge_with_every_control_set()
+    public async Task Partial_Signs_in_through_the_preload_bridge_with_every_control_set()
     {
         var ada = Credentials.User("ada");
         await Expect.That(Screen.GetByRole("status").First()).ToHaveTextAsync("Not signed in");
