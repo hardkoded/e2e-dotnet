@@ -188,6 +188,8 @@ public sealed class MeasureSinceLastRunTests : TempDirTests
             record["settled"] = new JsonObject { ["result"] = entry };
         });
         Variant(record => record["extra"] = 1);
+        // A duplicate key: .NET refuses to read it, where JSON.parse keeps the last value.
+        notOne.Add(Json(Record())[..^1] + ",\"configDigest\":\"" + new string('f', 64) + "\"}");
         foreach (var content in notOne)
         {
             WriteRecord(dir, content);

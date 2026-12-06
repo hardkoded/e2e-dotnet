@@ -331,8 +331,9 @@ internal static class SinceLastRunRecord
                 }
             }
         }
-        catch (JsonException)
+        catch (Exception cause) when (cause is JsonException or ArgumentException)
         {
+            // A duplicate key throws ArgumentException on the first read of it: that is no record too.
             return new RecordRead(null, NotARecord);
         }
 
