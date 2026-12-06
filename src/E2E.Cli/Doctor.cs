@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -177,6 +178,13 @@ internal sealed class DoctorOptions
     /// config names a platform, as <c>e2e explore</c> and <c>e2e mcp</c> read it. Null builds the engine of the target's platform.
     /// </summary>
     public Func<TargetConfig, bool, IEngine>? CreateEngine { get; init; }
+
+    /// <summary>
+    /// A config value instead of a discovered file, for a host that builds one in code, as <c>ExploreOptions.RawConfig</c>: <see cref="Cwd"/>
+    /// is the project root then, and <see cref="Config"/> is not read. A target that holds an <see cref="EngineHandle"/> runs that handle's
+    /// <see cref="EngineHandle.Doctor"/>, as upstream's doctor runs the doctor of the engine the config holds.
+    /// </summary>
+    public E2EConfig? RawConfig { get; init; }
 }
 
 /// <summary>
@@ -247,7 +255,8 @@ internal static partial class Doctor
                         item.Target.Name,
                         item.Target.Platform,
                         // An engine that failed to build is named after the platform that chose it; its failure is the engine check's.
-                        item.Engine?.Name
+                        item.Handle?.Name
+                            ?? item.Engine?.Name
                             ?? item.Target.Platform
                     )),
                 ],
@@ -261,7 +270,8 @@ internal static partial class Doctor
             }
 
             checks.AddRange(
-                await EngineChecksAsync(item, loaded.Config, options, redactor, cancellationToken).ConfigureAwait(false)
+                await EngineChecksAsync(item, loaded.ProjectRoot, options, redactor, cancellationToken)
+                    .ConfigureAwait(false)
             );
         }
 
@@ -379,33 +389,44 @@ internal static partial class Doctor
         TargetConfig Config,
         ResolvedApp App,
         IEngine? Engine,
-        Exception? Failure
+        Exception? Failure,
+        EngineHandle? Handle = null
     );
 
-    private sealed record Loaded(E2EConfig Config, IReadOnlyList<TargetItem> Targets);
+    private sealed record Loaded(E2EConfig Config, string ProjectRoot, IReadOnlyList<TargetItem> Targets);
 
     /// <summary>Loads the config the way <c>e2e explore</c> does, selects the targets, and resolves their apps: a problem in any is the config's.</summary>
     private static Loaded Load(DoctorOptions options)
     {
         var cwd = Path.GetFullPath(options.Cwd);
-        string path;
-        if (options.Config is not null)
+        E2EConfig config;
+        if (options.RawConfig is { } raw)
         {
-            var absolute = Path.GetFullPath(options.Config, cwd);
-            path = File.Exists(absolute)
-                ? absolute
-                : throw E2EConfig.ExplicitConfigNotFound(cwd, options.Config, absolute);
+            config = raw;
         }
         else
         {
-            path = E2EConfig.Find(cwd)
-                ?? throw new ConfigurationException(
-                    "CONFIG_NOT_FOUND",
-                    "no " + E2EConfig.FileName + " found from " + cwd + " upward; create one"
-                );
+            string path;
+            if (options.Config is not null)
+            {
+                var absolute = Path.GetFullPath(options.Config, cwd);
+                path = File.Exists(absolute)
+                    ? absolute
+                    : throw E2EConfig.ExplicitConfigNotFound(cwd, options.Config, absolute);
+            }
+            else
+            {
+                path = E2EConfig.Find(cwd)
+                    ?? throw new ConfigurationException(
+                        "CONFIG_NOT_FOUND",
+                        "no " + E2EConfig.FileName + " found from " + cwd + " upward; create one"
+                    );
+            }
+
+            config = E2EConfig.Load(path, name => options.Env.GetValueOrDefault(name));
         }
 
-        var config = E2EConfig.Load(path, name => options.Env.GetValueOrDefault(name));
+        var projectRoot = options.RawConfig is null ? config.ProjectRoot : cwd;
         var declared = config
             .Targets.Select(target => new ResolvedTarget(target.Name, target.Platform, target.App))
             .ToList();
@@ -424,12 +445,21 @@ internal static partial class Doctor
         foreach (var selected in Selector.SelectTargets(declared, options.Targets))
         {
             var target = config.Targets.First(candidate => candidate.Name == selected.Name);
-            var app = TargetApps.ResolveTargetApp(target.Name, target.App, config.ProjectRoot);
+            var app = TargetApps.ResolveTargetApp(target.Name, target.App, projectRoot);
             IEngine? engine = null;
             Exception? failure = null;
             try
             {
-                engine = create(target, options.Headed);
+                // A handle is checked as it is, with its own doctor, not through an IEngine built for it.
+                if (target.EngineHandle is { } held && options.CreateEngine is null)
+                {
+                    // TargetEngines.Create is not reached for a handle, so its app check is made here, as explore makes it.
+                    TargetApps.CheckTargetApp(target, held);
+                }
+                else
+                {
+                    engine = create(target, options.Headed);
+                }
             }
 #pragma warning disable CA1031 // A target whose engine cannot be built is that target's failed engine check; the others still run.
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -438,16 +468,18 @@ internal static partial class Doctor
                 failure = ex;
             }
 
-            items.Add(new TargetItem(selected, target, app, engine, failure));
+            items.Add(
+                new TargetItem(selected, target, app, engine, failure, engine is null ? target.EngineHandle : null)
+            );
         }
 
-        return new Loaded(config, items);
+        return new Loaded(config, projectRoot, items);
     }
 
     /// <summary>What the target's engine reports through its doctor, each finding under the target.</summary>
     private static async Task<IReadOnlyList<DoctorCheck>> EngineChecksAsync(
         TargetItem item,
-        E2EConfig config,
+        string projectRoot,
         DoctorOptions options,
         Redactor redactor,
         CancellationToken cancellationToken
@@ -459,15 +491,23 @@ internal static partial class Doctor
             return [Failed("engine", item.Failure, name)];
         }
 
-        var engine = item.Engine!;
-        if (engine is not IDoctorEngine hook)
+        var engineName = item.Handle?.Name ?? item.Engine!.Name;
+        Func<EngineDoctorInfo, CancellationToken, Task<IReadOnlyList<EngineDoctorCheck>>>? hook = item.Handle
+            is { } held
+            ? held.Doctor is { } handleDoctor
+                ? (info, _) => handleDoctor(info)
+                : null
+            : item.Engine is IDoctorEngine doctorEngine
+                ? doctorEngine.DoctorAsync
+                : null;
+        if (hook is null)
         {
             return
             [
                 new DoctorCheck("engine", DoctorStatus.Skip)
                 {
                     Target = name,
-                    Message = $"engine \"{engine.Name}\" has no doctor checks",
+                    Message = $"engine \"{engineName}\" has no doctor checks",
                 },
             ];
         }
@@ -478,17 +518,18 @@ internal static partial class Doctor
         var info = new EngineDoctorInfo
         {
             TargetName = name,
-            ProjectRoot = config.ProjectRoot,
+            ProjectRoot = projectRoot,
+            Signal = linked.Token,
             App = TargetApps.EngineAppInfoOf(item.App),
             Env = options.Env,
             Headed = options.Headed,
             Log = line => options.Notice(name, redactor.Redact(line)),
         };
-        var pending = Task.Run(() => hook.DoctorAsync(info, linked.Token), CancellationToken.None);
+        var pending = Task.Run(() => hook(info, linked.Token), CancellationToken.None);
         try
         {
             var findings = await pending.WaitAsync(linked.Token).ConfigureAwait(false);
-            return Findings(engine.Name, name, findings);
+            return Findings(engineName, name, findings);
         }
 #pragma warning disable CA1031 // Whatever the hook throws is the target's failed engine check.
         catch (Exception ex)
@@ -500,7 +541,7 @@ internal static partial class Doctor
             Exception failure = timedOut
                 ? new EngineException(
                     EngineErrorCodes.EngineFailure,
-                    $"engine \"{engine.Name}\" did not finish its checks within {Time.BudgetText((long)timeout.TotalMilliseconds)}"
+                    $"engine \"{engineName}\" did not finish its checks within {Time.BudgetText((long)timeout.TotalMilliseconds)}"
                 )
                 : ex;
             return [Failed("engine", failure, name)];
@@ -638,6 +679,9 @@ internal static partial class Doctor
             {
                 agent.Provider,
                 judge ? agent.Judge : agent.Model,
+                judge
+                    ? RuntimeHelpers.GetHashCode(agent.JudgeInstance)
+                    : RuntimeHelpers.GetHashCode(agent.ModelInstance),
                 agent.BaseUrl,
                 agent.ApiKeyEnv,
                 agent.ProviderOptions,
@@ -654,8 +698,10 @@ internal static partial class Doctor
         CancellationToken cancellationToken
     )
     {
-        var judge = agent.Judge is null || agent.Judge == agent.Model ? null : agent.Judge;
-        if (agent.Model is null && judge is null)
+        // A model an instance gave (config.WithModel) is named by the instance, one the config names by its id.
+        var model = agent.ModelInstance?.Name ?? agent.Model;
+        var judge = agent.HasSeparateJudge ? agent.JudgeInstance?.Name ?? agent.Judge : null;
+        if (model is null && judge is null)
         {
             return new DoctorCheck("model", DoctorStatus.Skip)
             {
@@ -669,7 +715,7 @@ internal static partial class Doctor
             new("model", status)
             {
                 Agent = name,
-                Model = agent.Model is null ? null : new DoctorModel(agent.Provider, agent.Model),
+                Model = model is null ? null : new DoctorModel(agent.Provider, model),
                 Judge = judge is null ? null : new DoctorModel(agent.Provider, judge),
                 Login = login,
                 Code = code,
@@ -691,7 +737,7 @@ internal static partial class Doctor
         if (call is not null)
         {
             var roles = new List<(string Role, bool Judge)>();
-            if (agent.Model is not null)
+            if (model is not null)
             {
                 roles.Add(("model", false));
             }
@@ -828,7 +874,15 @@ internal static partial class Doctor
         }
         finally
         {
-            (model as IDisposable)?.Dispose();
+            // A model the config supplied (WithModel) stays usable after the check; only a model built for it is disposed.
+            if (
+                model is not null
+                && !ReferenceEquals(model, agent.ModelInstance)
+                && !ReferenceEquals(model, agent.JudgeInstance)
+            )
+            {
+                (model as IDisposable)?.Dispose();
+            }
         }
     }
 

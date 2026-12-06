@@ -401,7 +401,21 @@ internal sealed class SessionHost : IDisposable
         );
     }
 
-    private static string DescribeEngine(IEngine engine) => engine.Platform + " " + engine.Version;
+    private static string DescribeEngine(LiveSession live) =>
+        live.Engine is { } engine
+            ? engine.Platform + " " + engine.Version
+            : live.Handle!.Platform + " " + live.Handle.Version;
+
+    private static EngineCapabilities CapabilitiesOf(IEngine? engine, EngineHandle? handle) =>
+        engine?.Capabilities ?? EngineHandleCapabilities.Of(handle!);
+
+    /// <summary>Upstream's <c>launchesPinnedApp</c> (<c>config/targets.ts</c>), over the session's engine or its handle.</summary>
+    private static bool LaunchesPinnedApp(TargetConfig target, IEngine? engine, EngineHandle? handle) =>
+        engine is not null
+            ? TargetEngines.LaunchesPinnedApp(target, engine)
+            : TargetEngines.LaunchesPinnedApp(target, handle!);
+
+    private static InvalidOperationException NoVideo() => new("the session's engine declares no video recording");
 
     /// <summary>Logs a line for the operator and the client, redacted with every secret value the process knows.</summary>
     private void Log(string level, string message) => _options.Log(level, _secrets.Redact(message));
@@ -476,7 +490,14 @@ internal sealed class SessionHost : IDisposable
         try
         {
             abort.Token.ThrowIfCancellationRequested();
-            IEngine engine = null!;
+            IEngine? engine = null;
+            // A target that holds an engine handle is driven as it is, as upstream drives every engine: no IEngine stands in for it.
+            var handle = source.Engine is null ? target.EngineHandle : null;
+            if (handle is not null)
+            {
+                TargetApps.CheckTargetApp(target, handle);
+            }
+
             SessionTestOutcome? ran = null;
             var elapsed = TimeSpan.Zero;
             var declared = target;
@@ -510,16 +531,16 @@ internal sealed class SessionHost : IDisposable
                             + " ran with an E2E session (a test whose set-up failed before the session started has none); use the full name, Namespace.Class.Method"
                     );
                 elapsed = started.Elapsed;
-                if (ran.Session is { } ranSession && ran.Engine is { } ranEngine)
+                if (ran.Session is { } ranSession && (ran.Engine is not null || handle is not null))
                 {
-                    engine = ranEngine;
+                    engine = ran.Engine;
                     apps = testHold;
                     var liveRun = ran.Run;
                     var unload = loadedTests;
                     attempt = new StandaloneAttempt(ranSession, async () =>
                         await CloseRanAsync(ranSession, liveRun, unload).ConfigureAwait(false)
                     );
-                    if (engine.Capabilities.HasFlag(EngineCapabilities.PinnedApp))
+                    if (CapabilitiesOf(engine, handle).HasFlag(EngineCapabilities.PinnedApp))
                     {
                         _sessions.ClaimEngine(id, target.Name);
                     }
@@ -539,12 +560,13 @@ internal sealed class SessionHost : IDisposable
             if (attempt is null)
             {
                 engine =
-                    source.Engine is { } named && Config.DeviceProviderOf(named.Engine) is { } device
+                    handle is not null ? null
+                    : source.Engine is { } named && Config.DeviceProviderOf(named.Engine) is { } device
                         ? _options.CreateDeviceEngine(target, device)
                     : source.Engine is { } hosted && Config.BrowserProviderOf(hosted.Engine) is { } browser
                         ? _options.CreateBrowserEngine(target, browser, !headed)
                     : _options.CreateEngine(target, headed);
-                if (engine.Capabilities.HasFlag(EngineCapabilities.PinnedApp))
+                if (CapabilitiesOf(engine, handle).HasFlag(EngineCapabilities.PinnedApp))
                 {
                     _sessions.ClaimEngine(id, target.Name);
                 }
@@ -562,6 +584,7 @@ internal sealed class SessionHost : IDisposable
                         new E2ESessionOptions
                         {
                             Engine = engine,
+                            EngineHandle = handle,
                             Services = RunApps.ServicesOf(config),
                             Registry = config.Secrets,
                             Config = HostTestFilters.Resolve(config, [], target: target),
@@ -596,23 +619,31 @@ internal sealed class SessionHost : IDisposable
             // A device has no URL for the first screen to navigate to, so its pinned app launches here, as a test's app.open() launches it,
             // or the first observation finds no app open. The launch is bounded by the session's time limit (App links it) and by abort,
             // as upstream bounds it by the attempt's timeout and signal.
-            if (ran is null && TargetEngines.LaunchesPinnedApp(target, engine))
+            if (ran is null && LaunchesPinnedApp(target, engine, handle))
             {
                 await session.App.OpenAsync(null, abort.Token).ConfigureAwait(false);
             }
 
             var attemptDir = session.App.ArtifactsDir ?? config.ProjectRoot;
-            var live = new LiveSession(id, target.Name, origin, headed, engine, attempt, abort, apps!)
+            var live = new LiveSession(id, target.Name, origin, headed, engine, handle, attempt, abort, apps!)
             {
                 TestFailure = ran?.Failure,
                 CleanupTimeout = config.CleanupTimeout,
                 ScreenshotsDir = Path.Combine(OutputLayout.Of(config.Output).Results, "mcp", id),
             };
-            live.Recorder = !engine.Capabilities.HasFlag(EngineCapabilities.Video)
+            // A handle's video hooks are the ones its session declares (upstream's artifacts.startVideo); an engine's are its own.
+            var artifacts = session.EngineOrNull is null ? session.TargetSession.Artifacts : null;
+            live.Recorder = !live.Capabilities.HasFlag(EngineCapabilities.Video)
                 ? null
                 : new SessionRecorder(
-                    session.Engine.StartVideoAsync,
-                    session.Engine.StopVideoAsync,
+                    artifacts is null
+                        ? session.Engine.StartVideoAsync
+                        : token =>
+                            (artifacts.StartVideo ?? throw NoVideo())(OperationContext.Agent with { Signal = token }),
+                    artifacts is null
+                        ? session.Engine.StopVideoAsync
+                        : token =>
+                            (artifacts.StopVideo ?? throw NoVideo())(OperationContext.Agent with { Signal = token }),
                     attemptDir,
                     OutputLayout.Of(config.Output).Videos(id),
                     config.CleanupTimeout,
@@ -620,7 +651,7 @@ internal sealed class SessionHost : IDisposable
                 );
             live.Catalog = SessionCatalog.Create(
                 live,
-                engine.Capabilities,
+                live.Capabilities,
                 [.. secrets.Select(secret => secret.Name)],
                 config.ProjectRoot,
                 attemptDir,
@@ -637,9 +668,9 @@ internal sealed class SessionHost : IDisposable
                     ],
                     [.. config.Secrets.Names]
                 ),
-                session.Engine.ActionKinds,
-                session.Engine.PointerActionKinds,
-                session.Engine.CanDismissKeyboard,
+                session.EngineOrNull?.ActionKinds ?? session.TargetSession.Actions,
+                session.EngineOrNull?.PointerActionKinds ?? session.TargetSession.PointerActions,
+                session.EngineOrNull?.CanDismissKeyboard ?? handle?.Keyboard?.Dismiss is not null,
                 config.Agent.Tools,
                 target.Platform,
                 message => Log("warning", message),
@@ -918,7 +949,7 @@ internal sealed class SessionHost : IDisposable
         var agent = live.Session.Agent;
         var opening = "";
         var url = path ?? target.App.Url;
-        if (!testRan && path is not null && live.Engine.Capabilities.HasFlag(EngineCapabilities.PinnedApp))
+        if (!testRan && path is not null && live.Capabilities.HasFlag(EngineCapabilities.PinnedApp))
         {
             throw new ConfigurationException(
                 "INVALID_ARGUMENT",
@@ -960,7 +991,7 @@ internal sealed class SessionHost : IDisposable
                     + "\nUse navigate once the app is reachable.\n";
             }
         }
-        else if (!testRan && TargetEngines.LaunchesPinnedApp(target, live.Engine))
+        else if (!testRan && LaunchesPinnedApp(target, live.Engine, live.Handle))
         {
             live.Catalog.Lines.Opened();
         }
@@ -1001,14 +1032,14 @@ internal sealed class SessionHost : IDisposable
                 + "\" (platform "
                 + target.Platform
                 + ", engine "
-                + DescribeEngine(live.Engine)
+                + DescribeEngine(live)
                 + "), "
                 + (live.Headed ? "headed" : "headless")
                 + "; "
                 + live.Origin,
         };
         lines.AddRange(
-            AppLines.For(app, TargetEngines.LaunchesPinnedApp(target, live.Engine), [.. config.Services.Keys])
+            AppLines.For(app, LaunchesPinnedApp(target, live.Engine, live.Handle), [.. config.Services.Keys])
         );
 
         if (config.Credentials.Count > 0)
@@ -1241,7 +1272,8 @@ internal sealed class SessionHost : IDisposable
         string targetName,
         string origin,
         bool headed,
-        IEngine engine,
+        IEngine? engine,
+        EngineHandle? handle,
         StandaloneAttempt attempt,
         CancellationTokenSource abort,
         IAppProcesses apps
@@ -1255,7 +1287,13 @@ internal sealed class SessionHost : IDisposable
 
         public bool Headed { get; } = headed;
 
-        public IEngine Engine { get; } = engine;
+        /// <summary>The in-tree engine the session drives; null for a target that holds an <see cref="EngineHandle"/>.</summary>
+        public IEngine? Engine { get; } = engine;
+
+        /// <summary>The engine handle the session drives; null for an in-tree engine.</summary>
+        public EngineHandle? Handle { get; } = handle;
+
+        public EngineCapabilities Capabilities => CapabilitiesOf(Engine, Handle);
 
         public StandaloneAttempt Attempt { get; } = attempt;
 
