@@ -3,11 +3,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
+using E2E.Tests.TraceReplay;
 using static E2E.Tests.TraceReplay.TestHost;
+using static E2E.Tests.TraceReplayPoints.PointFixtures;
 
-namespace E2E.Tests.TraceReplay;
+namespace E2E.Tests.TraceReplayPoints;
 
-/// <summary><c>describe('replayTrace: bare-point drags')</c> of <c>trace-replay.test.ts</c>.</summary>
+/// <summary><c>describe('replayTrace: bare-point drags')</c> of <c>trace-replay-points.test.ts</c>.</summary>
 public sealed class ReplayTraceBarePointDragsTests
 {
     private static void CollectDrags(List<object?> drags, string name, object? detail)
@@ -154,5 +156,80 @@ public sealed class ReplayTraceBarePointDragsTests
         Assert.False(changed.Completed);
         Assert.Equal(0, changed.Executed);
         Assert.Equal(ReplayHandOffReason.ViewportChanged, changed.StopReason);
+    }
+
+    private static RecordedPointEnd EndOf(Point point, string role, string name, RecordedTarget? target = null) =>
+        new() { Point = point, Under = Within(target ?? new RecordedTarget { Role = role, Name = name }, 0.5, 0.5) };
+
+    [Fact]
+    public async Task Places_both_ends_of_a_bare_point_drag_on_the_same_look_when_one_end_waits_and_the_other_moves()
+    {
+        SemanticNode Card(double y) => Node("c", "button", "Card", Rect(0, y, 200, 100));
+        var lane = Node("l", "region", "Done", Rect(400, 0, 200, 400));
+        var drag = new RecordedAction
+        {
+            Kind = "dragAt",
+            Summary = "drag from the point (100, 50) on button \"Card\" to the point (500, 200) on region \"Done\"",
+            From = EndOf(new Point(100, 50), "button", "Card"),
+            To = EndOf(new Point(500, 200), "region", "Done"),
+            Viewport = Viewport,
+        };
+        foreach (var waits in new[] { "destination", "source" })
+        {
+            var drags = new List<object?>();
+            var host = Waiting((name, detail) => CollectDrags(drags, name, detail));
+            var captures = 0;
+            host.Capture = () =>
+            {
+                captures++;
+                // On the first look one end has not rendered and the other sits at the top; by the next look it moved down.
+                return captures < 2 ? Screen(waits == "destination" ? [Card(0)] : [lane]) : Screen([Card(300), lane]);
+            };
+
+            var outcome = await Replay.ReplayTrace(host, [drag]);
+
+            Assert.True(outcome.Completed, waits);
+            Assert.Equal(1, outcome.Executed);
+            Assert.Equal(new object?[] { (100.0, 350.0, 500.0, 200.0) }, drags);
+        }
+    }
+
+    [Fact]
+    public async Task Uses_the_current_observation_when_both_drag_points_already_identify_a_control()
+    {
+        SemanticNode Of(string id, string role, string name, double x) => Node(id, role, name, Rect(x, 0, 150, 100));
+        var card = Of("card", "button", "Card", 25);
+        var twin = Of("twin", "button", "Card", 225);
+        var lane = Of("lane", "region", "Done", 425);
+        var other = Of("other", "region", "Done", 645);
+        var extra = Of("extra", "region", "Done", 865);
+        var drag = new RecordedAction
+        {
+            Kind = "dragAt",
+            Summary = "drag Card to Done",
+            From = EndOf(new Point(100, 50), "button", "Card"),
+            To = EndOf(
+                new Point(500, 50),
+                "region",
+                "Done",
+                new RecordedTarget
+                {
+                    Role = "region",
+                    Name = "Done",
+                    Position = new TracePosition { Index = 0, Of = 2 },
+                }
+            ),
+            Viewport = Viewport,
+        };
+        var drags = new List<object?>();
+        var host = Waiting((name, detail) => CollectDrags(drags, name, detail));
+        host.Capture = () =>
+            host.Looks.Count == 1 ? Screen([card, twin, lane, other, extra]) : Screen([card, twin, other, extra]);
+
+        var outcome = await Replay.ReplayTrace(host, [drag]);
+
+        Assert.True(outcome.Completed);
+        Assert.Equal(1, outcome.Executed);
+        Assert.Equal(new object?[] { (100.0, 50.0, 500.0, 50.0) }, drags);
     }
 }
