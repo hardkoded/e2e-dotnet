@@ -20,6 +20,8 @@ internal sealed class ProjectFixture(E2EConfig config, ScreenEngine engine) : E2
 
     internal override bool? Ci => false;
 
+    protected override bool UpdateSnapshots => false;
+
     protected override CacheMode CacheMode => CacheMode.Off;
 
     protected override ResolvedRecording Trace => new(RecordingMode.Off, RecordingSource.Target);
