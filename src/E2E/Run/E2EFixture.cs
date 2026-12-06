@@ -38,6 +38,9 @@ public abstract class E2EFixture
 
     protected TestContext Context => Session.Context;
 
+    /// <summary>Whether the test is a member of a serial group, which shares one session (.NET-only: the session tells each member's start).</summary>
+    internal virtual bool InSerialGroup => false;
+
     /// <summary>The discovered <c>e2e.config.json</c>, or the defaults when there is none. Loaded once per test run.</summary>
     protected virtual E2EConfig Config => DiscoveredConfig.Value;
 
@@ -496,6 +499,7 @@ public abstract class E2EFixture
                     CacheStrictSource = HostedConfig.Cache.StrictSource,
                     TestTitle = title,
                     TestFile = TestFile,
+                    SerialGroup = InSerialGroup,
                     TestMethod = testMethod?.Name,
                     Debug = Debug,
                     AiTrace = AiTrace,

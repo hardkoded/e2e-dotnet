@@ -157,6 +157,17 @@ public sealed class TargetEngineChoiceTests
         Assert.Contains("has no Windows app engine", error.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>.NET-only (no upstream <c>it</c>): the Electron engine is started by <c>ElectronTest</c>, not by a target's platform.</summary>
+    [Fact]
+    public void Says_an_electron_target_is_run_by_ElectronTest_only()
+    {
+        var error = Assert.Throws<ConfigurationException>(() =>
+            TargetEngines.Create(Target("electron"), headless: null, mobile: _ => new DeviceEngine("electron"))
+        );
+        Assert.Equal("INVALID_CONFIG", error.Code);
+        Assert.Contains("only an ElectronTest runs", error.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Refuses_a_platform_that_is_not_web_ios_android_windows_or_macos()
     {

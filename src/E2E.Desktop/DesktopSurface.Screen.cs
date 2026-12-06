@@ -476,6 +476,11 @@ internal sealed partial class DesktopSurface
                 QueryKinds(expression.Right!, kinds);
                 break;
             case "selector":
+                if (expression.Parent is { } selectorScope)
+                {
+                    QueryKinds(selectorScope, kinds);
+                }
+
                 break;
             default:
                 // A query: its own kind, and the scope it searches in (`Parent`).

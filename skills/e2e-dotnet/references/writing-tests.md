@@ -319,7 +319,7 @@ Members of `E2ETest` in every framework:
   scrollable page (web and Electron; every secure field on the page is masked) and
   `Clip = new ScreenshotClip(x, y, width, height)` one rectangle in CSS pixels
   from the viewport's corner, or the page's with `FullPage`; `Expect.That(Screen).ToHaveScreenshotAsync`
-  takes the same two on a `ScreenScreenshotOptions`, a locator takes neither. A stored screenshot sits at `<test file>-snapshots/<name>-<target>-<os>.png`; `snapshotPathTemplate` in `e2e.config.json` moves it (tokens `{testFilePath}`, `{testFileDir}`, `{testFileName}`, `{arg}`, `{target}`, `{platform}`, `{ext}`; it needs `{arg}`, ends with `{ext}` or `.png`, stays inside the project). On a machine with no stored screenshots of its own, `ignoreSnapshots: true` in the config or `E2E_IGNORE_SNAPSHOTS=1` passes every `ToHaveScreenshotAsync` without comparing. `StartRecordingAsync(new RecordingOptions { Name = "dialog" })`
+  takes the same two on a `ScreenScreenshotOptions`, a locator takes neither. The config key `expect.toHaveScreenshot` (`threshold`, `maxDiffPixels`, `maxDiffPixelRatio`) sets the tolerance every call starts from; a call's `Threshold` replaces it, and a call that sets `MaxDiffPixels` or `MaxDiffPixelRatio` uses neither of the config's. A stored screenshot sits at `<test file>-snapshots/<name>-<target>-<os>.png`; `snapshotPathTemplate` in `e2e.config.json` moves it (tokens `{testFilePath}`, `{testFileDir}`, `{testFileName}`, `{arg}`, `{target}`, `{platform}`, `{ext}`; it needs `{arg}`, ends with `{ext}` or `.png`, stays inside the project). On a machine with no stored screenshots of its own, `ignoreSnapshots: true` in the config or `E2E_IGNORE_SNAPSHOTS=1` passes every `ToHaveScreenshotAsync` without comparing. `StartRecordingAsync(new RecordingOptions { Name = "dialog" })`
   records one span of the screen and `StopRecordingAsync()` returns its videos
   (`RecordedVideoFile.Path` or `RecordedVideoLink.Url`), one per page on the
   web when the page was replaced meanwhile. One recording at a time (a second
@@ -399,7 +399,10 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
 - `Browser.Locator(css)` and `Browser.FrameLocator(css)` (see the browser
   fixture) reach a control a role, label, or text query cannot name, and an
   iframe. Use a selector only when those can't find the element. A plain
-  query never enters an iframe.
+  query never enters an iframe. `Browser.Locator(css, new BrowserLocatorOptions { Within = row })`
+  runs the selector inside another locator (Playwright's `row.locator(css)`);
+  a position in the selector applies to the matches of every `Within` match
+  together. `FrameScreen.Locator` takes no options.
 - `Visible = true` (on `TextMatchOptions` or `RoleOptions`) drops nodes the
   page hides (a closed drawer) before the exactly-one rule, as
   `ToBeVisibleAsync` reads visibility: `display: none`, `visibility` other than

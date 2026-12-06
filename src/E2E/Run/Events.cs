@@ -165,7 +165,7 @@ public sealed record RunEventResult
 
 /// <summary>
 /// Upstream's <c>test-started</c> fact: a test began executing. A test that runs as several agents, on several targets, or under repeat-each
-/// starts once per pair. <c>SerialId</c> is the test's serial group; the list reporter reads it to hold a member's group.
+/// starts once per pair. <c>SerialId</c> is the test's serial group, null for a test outside one; each member of a serial group starts on its own with the group's id, and the list reporter reads it to hold a member's group.
 /// </summary>
 public sealed record TestStartedEvent(
     string TestId,

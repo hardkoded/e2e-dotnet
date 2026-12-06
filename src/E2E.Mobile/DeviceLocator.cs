@@ -35,7 +35,18 @@ internal static partial class DeviceLocator
             case "index":
                 return Pick(expression, index, platform);
             case "selector":
-                return [.. AgentDeviceSelector.Compile(expression.Selector!, platform)(index)];
+            {
+                // The selector parses even when the scope matches nothing.
+                var matcher = AgentDeviceSelector.Compile(expression.Selector!, platform);
+                return
+                [
+                    .. matcher(
+                        expression.Parent is null
+                            ? index
+                            : DescendantsOf(ResolveExpression(expression.Parent, index, platform), index)
+                    ),
+                ];
+            }
             case "frame":
                 throw new EngineException(
                     EngineErrorCodes.FrameNotFound,

@@ -25,6 +25,22 @@ public sealed class RecordedTarget
 
 ## Properties
 
+<a id="E2E_RecordedTarget_CountedOnEarlierLook_"></a>
+<a id="E2E_RecordedTarget_CountedOnEarlierLook"></a>
+
+### CountedOnEarlierLook
+
+
+```csharp
+public bool? CountedOnEarlierLook { get; set; }
+```
+
+
+Upstream's `countedOnEarlierLook` of the target descriptor: set when [Position](#E2E_RecordedTarget_Position) or [TwinsWithoutTestId](#E2E_RecordedTarget_TwinsWithoutTestId) was
+counted on the look an earlier action of the same step had already run from, so replay does not stop on a lone match for that count.
+
+**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_RecordedTarget_InputPurpose_"></a>
 <a id="E2E_RecordedTarget_InputPurpose"></a>
 
@@ -153,6 +169,23 @@ public string? Text { get; set; }
 An anchor's text when it differs from its name, with secrets redacted.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_RecordedTarget_TwinsWithoutTestId_"></a>
+<a id="E2E_RecordedTarget_TwinsWithoutTestId"></a>
+
+### TwinsWithoutTestId
+
+
+```csharp
+public bool? TwinsWithoutTestId { get; set; }
+```
+
+
+Upstream's `twinsWithoutTestId` of the target descriptor: set only on a target recorded by its test id when its other fields matched
+other controls too. Replay falls back to those fields once the test id is gone; this tells it a lone match there is as likely a twin, so it
+diverges instead. A target recorded before this field existed lacks it and is matched as it was.
+
+**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
 
 <a id="E2E_RecordedTarget_Value_"></a>
 <a id="E2E_RecordedTarget_Value"></a>

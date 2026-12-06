@@ -141,6 +141,21 @@ public sealed class EngineFixtureContext
         ArgumentNullException.ThrowIfNull(expression);
         return new Locator(_screen, expression);
     }
+
+    /// <summary>
+    /// The expression behind a test's locator, to build a new one on (a platform selector scoped inside it, say). Upstream's
+    /// <c>expressionOf</c>.
+    /// </summary>
+    /// <param name="api">The API the locator was given to, which an error names.</param>
+    /// <param name="locator">A locator made by this attempt's screen.</param>
+    /// <exception cref="TestException"><c>INVALID_LOCATOR</c>: <paramref name="locator"/> belongs to another target's screen or another engine session.</exception>
+    public LocatorExpression ExpressionOf(string api, Locator locator)
+    {
+        ArgumentNullException.ThrowIfNull(api);
+        ArgumentNullException.ThrowIfNull(locator);
+        _screen.OwnLocator(locator, api);
+        return locator.Query;
+    }
 }
 
 /// <summary>

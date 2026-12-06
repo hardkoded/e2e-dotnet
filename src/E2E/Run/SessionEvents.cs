@@ -22,14 +22,17 @@ internal sealed class SessionEvents
     private readonly string _title;
     private readonly string _agent;
     private readonly string _target;
+    private readonly string? _serialId;
 
-    private SessionEvents(string file, string title, string agent, string target)
+    private SessionEvents(string file, string title, string agent, string target, string? serialId, string? method)
     {
+        _serialId = serialId;
         _file = file;
         _title = title;
         _agent = agent;
         _target = target;
-        _testId = Ids.TestId(file, [title]);
+        // A serial member is reported under its method, as the group's report names it.
+        _testId = Ids.TestId(file, [serialId is null ? title : method ?? title]);
     }
 
     /// <summary>The events of the session <paramref name="options"/> starts on <paramref name="target"/>; null for a session that does not emit them.</summary>
@@ -39,12 +42,20 @@ internal sealed class SessionEvents
                 string.IsNullOrEmpty(options.TestFile) ? UnknownFile : options.TestFile,
                 options.TestTitle,
                 options.Agent ?? "default",
-                target
+                target,
+                options.SerialGroup
+                    ? AttemptReport.SerialIdOf(string.IsNullOrEmpty(options.TestFile) ? UnknownFile : options.TestFile)
+                    : null,
+                options.TestMethod
             )
             : null;
 
     /// <summary>The attempt began executing (<c>test-started</c>).</summary>
-    public void Started() => Emit(new TestStartedEvent(_testId, _agent, 0, _title, _file, null, _target));
+    public void Started() => Emit(new TestStartedEvent(_testId, _agent, 0, _title, _file, _serialId, _target));
+
+    /// <summary>A later member of the serial group began executing on the shared session (<c>test-started</c> with the group's id, so the list reporter holds only this member).</summary>
+    public void MemberStarted(string title, string? method) =>
+        Emit(new TestStartedEvent(Ids.TestId(_file, [method ?? title]), _agent, 0, title, _file, _serialId, _target));
 
     /// <summary>Feeds each step's progress to the events (<c>step</c>), then to <paramref name="inner"/>, the progress the session's own caller listens to.</summary>
     public Action<StepProgress>? Progress(Action<StepProgress>? inner) =>

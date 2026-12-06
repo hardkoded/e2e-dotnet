@@ -1,0 +1,19 @@
+{
+  "targets": [
+    {
+      "name": "electron",
+      "platform": "electron",
+      "app": { "appPath": ".", "launchArguments": ["--greeting=Hello from e2e"] }
+    }
+  ],
+  "actionTimeout": 15000,
+  "assertionTimeout": 10000,
+  "agents": {
+    "default": {
+      "model": "claude-sonnet-5.5",
+      "provider": "copilot",
+      "context": "This is an Electron desktop app with a sign-in form, read through Chromium's accessibility tree."
+    }
+  },
+  "cache": { "dir": ".e2e/cache" }
+}

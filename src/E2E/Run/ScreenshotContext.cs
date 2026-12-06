@@ -5,6 +5,7 @@
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using E2E.Engine;
+using E2E.Internal;
 
 namespace E2E;
 
@@ -42,6 +43,9 @@ internal sealed class ScreenshotContext
 
     /// <summary>Without <see cref="Update"/>, a CI run never writes into the project: a missing screenshot is only attached to the results.</summary>
     public bool Ci { get; init; }
+
+    /// <summary>The tolerance a call starts from; each of its own options wins (upstream's <c>tolerance</c>).</summary>
+    public ImageTolerance Tolerance { get; init; } = ScreenshotTolerance.Default;
 
     /// <summary>Whether the engine can scroll a node into view before it is captured.</summary>
     public bool ScrollsIntoView { get; init; }

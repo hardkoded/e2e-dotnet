@@ -179,6 +179,7 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
             {
                 AdoptSession(open);
                 HandOverAttempt();
+                open.StartSerialMember(CacheTitle(context), details.MethodName);
                 context.AddAsyncLocalValues();
                 return;
             }
@@ -241,6 +242,8 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
             }
         }
     }
+
+    internal override bool InSerialGroup => IsSerial;
 
     private bool IsSerial => GetType().IsDefined(typeof(SerialAttribute), true);
 

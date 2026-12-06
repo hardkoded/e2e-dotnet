@@ -237,7 +237,11 @@ your shell's. `open_session {test}` opens with how the test ended: `HOOK_FAILED 
   against `<test file>-snapshots/<name>-<target>-<os>.png`, or where
   [`snapshotPathTemplate`](/reference/config/#where-screenshots-are-stored) puts it (web only). The first
   run writes the file and fails: look at it, commit it, rerun. In CI nothing is
-  written into the project; the file is attached under `.e2e/results/`.
+  written into the project; the file is attached under `.e2e/results/`. The
+  config key `expect.toHaveScreenshot` (`threshold`, `maxDiffPixels`,
+  `maxDiffPixelRatio`) sets the default tolerance of every call: a call's own
+  `Threshold` replaces it, and a call that sets `MaxDiffPixels` or
+  `MaxDiffPixelRatio` uses neither of the config's.
   `E2E_UPDATE_SNAPSHOTS=1` writes missing and different files after an intended
   UI change. Files are per target and OS, so write CI's from a CI job with the
   update variable. The image masks secure fields only, so a secret the app shows

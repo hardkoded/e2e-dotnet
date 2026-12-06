@@ -156,6 +156,79 @@ public sealed class ToHaveScreenshotTests
     }
 
     [Fact]
+    public async Task Starts_every_call_from_the_config_tolerance_and_a_call_that_sets_a_pixel_budget_uses_its_own()
+    {
+        var engine = new ScreenEngine();
+        using var project = new ScreenProject(engine);
+        var pixels = ButtonPixels;
+        var all = (int)(ScreenEngine.Width * ScreenEngine.Height);
+        Func<Screen, Task>[] bodies =
+        [
+            screen => Expect.That(screen).ToHaveScreenshotAsync("home", Quick),
+            screen =>
+                Expect
+                    .That(screen)
+                    .ToHaveScreenshotAsync("home", new ScreenshotOptions { MaxDiffPixels = 0, Timeout = OneSecond }),
+            screen =>
+                Expect
+                    .That(screen)
+                    .ToHaveScreenshotAsync(
+                        "home",
+                        new ScreenshotOptions { MaxDiffPixelRatio = 0, Timeout = OneSecond }
+                    ),
+            screen =>
+                Expect
+                    .That(screen)
+                    .ToHaveScreenshotAsync(
+                        "home",
+                        new ScreenshotOptions { MaxDiffPixels = pixels, Timeout = OneSecond }
+                    ),
+        ];
+
+        // The first run writes the stored screenshot.
+        await project.RunAsync("tolerant", "writes", bodies[0], update: true);
+        engine.Current = () => ScreenEngine.Shot(ScreenEngine.White, ScreenEngine.Red);
+
+        // Which of the four tests pass under a config tolerance.
+        async Task<bool[]> Passes(string toHaveScreenshot)
+        {
+            var config = "{ \"expect\": { \"toHaveScreenshot\": " + toHaveScreenshot + " } }";
+            var results = new List<bool>();
+            foreach (var body in bodies)
+            {
+                results.Add(await project.RunAsync("tolerant", "from the config", body, config: config) is null);
+            }
+
+            return [.. results];
+        }
+
+        Assert.Equal(new[] { false, false, false, true }, await Passes("{}"));
+        // A call that sets either budget uses neither of the config's.
+        Assert.Equal(new[] { true, false, false, true }, await Passes("{ \"maxDiffPixels\": " + pixels + " }"));
+        Assert.Equal(
+            new[] { true, false, false, true },
+            await Passes(
+                "{ \"maxDiffPixelRatio\": "
+                    + ((double)pixels / all).ToString("R", System.Globalization.CultureInfo.InvariantCulture)
+                    + " }"
+            )
+        );
+        Assert.Equal(new[] { false, false, false, true }, await Passes("{ \"maxDiffPixelRatio\": 0 }"));
+        Assert.Equal(
+            new[] { false, false, false, true },
+            await Passes(
+                "{ \"maxDiffPixels\": "
+                    + pixels
+                    + ", \"maxDiffPixelRatio\": "
+                    + ((double)(pixels - 1) / all).ToString("R", System.Globalization.CultureInfo.InvariantCulture)
+                    + " }"
+            )
+        );
+        // No call sets a threshold, so every one takes the config's, under which no pixel differs.
+        Assert.Equal(new[] { true, true, true, true }, await Passes("{ \"threshold\": 1 }"));
+    }
+
+    [Fact]
     public async Task Fails_on_a_screen_that_never_holds_still_with_the_last_two_screenshots_and_their_diff_attached()
     {
         var frame = 0;

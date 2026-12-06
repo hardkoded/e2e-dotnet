@@ -10,7 +10,7 @@ using E2E.Internal;
 namespace E2E;
 
 /// <summary>
-/// The browser the attempt drives, showing one active tab. Navigation, reads, <see cref="Locator(string)"/>, <see cref="FrameLocator(string)"/>,
+/// The browser the attempt drives, showing one active tab. Navigation, reads, <see cref="Locator(string, BrowserLocatorOptions)"/>, <see cref="FrameLocator(string)"/>,
 /// <see cref="EvaluateAsync{T}(string, CancellationToken)"/>, <see cref="WaitForResponseAsync(string, TimeSpan?, CancellationToken)"/>, <see cref="WaitForRequestAsync(string, TimeSpan?, CancellationToken)"/>,
 /// <see cref="WaitForDownloadAsync"/>, the keyboard and mouse, <c>Expect(browser)</c>, and the screen act on the active tab; cookies, routes,
 /// and dialog handlers cover the whole browser, every tab included. A tab the app opens (a <c>target="_blank"</c> link,
@@ -283,12 +283,32 @@ public sealed class Browser
     /// locator. A selector that captures with <c>*</c> before its last part (<c>*css=article &gt;&gt; text=Hello</c>) is refused with
     /// <c>INVALID_LOCATOR</c> when the locator resolves: narrow with <see cref="Locator.Filter(Locator)"/> instead. Upstream's <c>browser.locator</c>.
     /// </summary>
-    /// <exception cref="TestException"><c>INVALID_LOCATOR</c>: <paramref name="selector"/> is empty.</exception>
-    public Locator Locator(string selector)
+    /// <remarks>
+    /// With <see cref="BrowserLocatorOptions.Within"/> the selector runs from each element that locator matches, like Playwright's
+    /// <c>within.locator(selector)</c>, and inside its frame. The locator matches every element it reaches from any of them, each one time,
+    /// in Playwright's order: the matches under the first <c>Within</c> match, then the new ones under the next. A position in the selector
+    /// (<c>&gt;&gt; nth=0</c>) applies to those combined matches, not to each <c>Within</c> match. A leading <c>//</c>, <c>:scope</c>, and
+    /// <c>xpath=..</c> start at that element. Under a <c>Within</c> inside a closed shadow root, a <c>:scope</c> combinator on the
+    /// root's direct child matches nothing: use <c>li</c> or <c>xpath=./li</c> there. A <c>GetByDisplayValue</c>
+    /// locator as <c>Within</c> is <c>UNSUPPORTED_CAPABILITY</c> when the locator resolves.
+    /// </remarks>
+    /// <param name="selector">A CSS or XPath selector.</param>
+    /// <param name="options">Scopes the selector inside another locator.</param>
+    /// <exception cref="TestException"><c>INVALID_LOCATOR</c>: <paramref name="selector"/> is empty, or <see cref="BrowserLocatorOptions.Within"/> belongs to another target's screen or another engine session.</exception>
+    public Locator Locator(string selector, BrowserLocatorOptions? options = null)
     {
         var chosen = FrameScreen.RequireSelector("browser.locator", selector);
         Require("locator");
-        return Fixture().Locator(new LocatorExpression { Kind = "selector", Selector = chosen });
+        var fixture = Fixture();
+        var within = options?.Within;
+        return fixture.Locator(
+            new LocatorExpression
+            {
+                Kind = "selector",
+                Selector = chosen,
+                Parent = within is null ? null : fixture.ExpressionOf("browser.locator({ within })", within),
+            }
+        );
     }
 
     /// <summary>
@@ -1689,4 +1709,14 @@ public sealed class BrowserClock
             })
             .ConfigureAwait(false);
     }
+}
+
+/// <summary>Options of <see cref="Browser.Locator(string, BrowserLocatorOptions)"/>. Upstream's <c>{ within }</c> options of <c>browser.locator</c>.</summary>
+public sealed class BrowserLocatorOptions
+{
+    /// <summary>
+    /// A locator from <see cref="Screen"/> or <see cref="Browser"/>, filtered or not: the selector runs from each element it matches. One
+    /// from <see cref="FrameScreen"/> keeps its frame, so the result is inside that frame.
+    /// </summary>
+    public Locator? Within { get; init; }
 }

@@ -103,6 +103,7 @@ For xUnit v3, use `E2E.XUnit.V3`, `[Fact]`, and `[Trait("TestCategory", "RealMod
 | `cy.visit(path)`, `cy.reload()`, `cy.viewport(w, h)`, `cy.setCookie()` | `App.OpenAsync(path)`, `Browser.ReloadAsync()`, `Browser.SetViewportAsync(...)`, `Browser.SetCookiesAsync(...)` |
 | `cy.get('[data-cy=x]')`, `.find('[data-cy=x]')` | `Screen.GetByTestId("x")`, `row.GetByTestId("x")` |
 | `cy.get('css')` | `Browser.Locator("css")`, web only; prefer a role or label |
+| `.find('css')` | `Browser.Locator("css", new BrowserLocatorOptions { Within = subject })`, where `subject` is a locator |
 | `cy.contains('text')`, `cy.contains('li', 'text')` | `Screen.GetByText("text", exact: false)`, `Screen.GetByRole("listitem").Filter("text")` |
 | `.click()`, `.dblclick()`, `.clear()`, `.check()`, `.uncheck()`, `.focus()`, `.blur()`, `.first()`, `.last()`, `.scrollIntoView()` | `.TapAsync()` (or `.ClickAsync()`), `.DoubleTapAsync()` (or `.DblClickAsync()`), `.ClearAsync()`, `.CheckAsync()`, `.UncheckAsync()`, `.FocusAsync()`, `.BlurAsync()`, `.First()`, `.Last()`, `.ScrollIntoViewAsync()` |
 | `.rightclick()`, `.eq(n)`, `.selectFile(path)` | `.SecondaryTapAsync()`, `.Nth(n)`, `.SetInputFilesAsync(path)` |
@@ -131,7 +132,7 @@ Planned gaps are on the roadmap, and Not yet gaps have no date. Not planned gaps
 
 | Cypress | Use today |
 | --- | --- |
-| `.find('css')`, `.filter('css')`, `.not('css')` | Chain a `GetBy*` query, or write one selector: `Browser.Locator("li.active >> .title")` |
+| `.filter('css')`, `.not('css')` | Write one selector: `Browser.Locator("li.active")`, `Browser.Locator("li:not(.disabled)")` |
 | `.invoke()`, `.its()`, `.then($el => ...)`, `.should($el => ...)` | `GetAttributeAsync()`, `TextContentAsync()`, `InputValueAsync()`, or `Browser.EvaluateAsync<T>` |
 | `have.class`, `have.css`, `have.prop`, `be.empty` | `Expect.That(Browser).ToHaveClassAsync(locator, new Regex("..."))`, `Expect.That(locator).ToHaveTextAsync("")`; else read the value with `Browser.EvaluateAsync<T>` |
 | `.trigger()` | `HoverAsync()`, `DragToAsync()`; for other synthetic events use `Browser.EvaluateAsync<T>` |

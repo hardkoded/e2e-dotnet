@@ -70,6 +70,9 @@ internal sealed record ResolvedConfig
     public PassOptions ToPass { get; init; } =
         new() { Timeout = TimeSpan.Zero, Intervals = ExpectRetry.DefaultIntervals };
 
+    /// <summary>The tolerance a <c>ToHaveScreenshotAsync</c> call starts from: the config's <c>expect.toHaveScreenshot</c> over the defaults (upstream's <c>toHaveScreenshot</c>).</summary>
+    internal ImageTolerance ToHaveScreenshot { get; init; } = ScreenshotTolerance.Default;
+
     public required IReadOnlyList<ResolvedTarget> Targets { get; init; }
 
     /// <summary>The test filters, in order; empty when unset. A run with <c>--changed-since</c> applies them.</summary>
@@ -93,6 +96,8 @@ internal sealed record ResolvedConfig
     // (a target's own enter nowhere, since a target digests by name, platform, and app).
     private static readonly HashSet<string> DigestedApart = new(StringComparer.Ordinal)
     {
+        // How two images compare never changes what a step records.
+        "expect",
         "failOnSkippedFailure",
         "ignoreSnapshots",
         "maxDuration",
@@ -476,6 +481,7 @@ internal sealed record ResolvedConfig
             ConfigPath = config.ConfigPath,
             Ci = config.Ci,
             ToPass = config.ToPass,
+            ToHaveScreenshot = config.ToHaveScreenshot,
             Targets = targets,
             ConfigDigest = ComputeConfigDigest(config),
             AllSecrets = [.. config.AllSecrets.Select(secret => (secret.Name, secret.Value))],

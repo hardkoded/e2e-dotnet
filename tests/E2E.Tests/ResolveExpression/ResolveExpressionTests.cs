@@ -471,6 +471,68 @@ public sealed class ResolveExpressionTests
         Assert.Empty(seen[1]);
     }
 
+    [Fact]
+    public void Hands_a_scoped_selector_the_descendants_of_every_scope_match_in_one_call_and_refuses_before_resolving_the_scope_without_a_hook()
+    {
+        var seen = new List<string[]>();
+        IReadOnlyList<SemanticNode> All(string _, IReadOnlyList<SemanticNode> candidates)
+        {
+            seen.Add([.. candidates.Select(candidate => candidate.Ref.Id)]);
+            return candidates;
+        }
+
+        static SemanticNode Leaf(string id, string? role = null, SemanticNode[]? children = null) =>
+            new(new NodeRef(id, ""), Role: role, Children: children);
+
+        SemanticNode[] lists =
+        [
+            Leaf("l1", "list", [Leaf("a"), Leaf("l2", "list", [Leaf("b")])]),
+            Leaf("c"),
+            Leaf("l3", "list", [Leaf("d")]),
+        ];
+        static LocatorExpression Scoped(LocatorExpression scope) =>
+            new()
+            {
+                Kind = "selector",
+                Selector = "*",
+                Parent = scope,
+            };
+        var options = new ResolveExpressionOptions { Selector = All };
+        var list = new LocatorExpression { Kind = "role", Role = "list" };
+
+        // Nested scopes merge, so `b` is a candidate once; `c` and the scope matches themselves are none.
+        Assert.Equal(
+            ["a", "l2", "b", "d"],
+            ExpressionResolution.ResolveExpression(Scoped(list), lists, options).Select(match => match.Ref.Id)
+        );
+        Assert.Equal(
+            [
+                ["a", "l2", "b", "d"],
+            ],
+            seen
+        );
+        // A scope that matches nothing still hands the hook its selector, so a malformed one fails.
+        Assert.Empty(
+            ExpressionResolution.ResolveExpression(
+                Scoped(new LocatorExpression { Kind = "role", Role = "table" }),
+                lists,
+                options
+            )
+        );
+        Assert.Empty(seen[^1]);
+        // A frame scope would throw FRAME_NOT_FOUND if it were resolved first.
+        var framed = new LocatorExpression
+        {
+            Kind = "frame",
+            Selector = "iframe",
+            Source = list,
+        };
+        Assert.Equal(
+            "UNSUPPORTED_CAPABILITY",
+            Assert.Throws<EngineException>(() => ExpressionResolution.ResolveExpression(Scoped(framed), lists)).Code
+        );
+    }
+
     private static async Task<IEnumerable<string>> Ids(Locator locator) =>
         (await locator.ResolveAsync(CancellationToken.None)).Select(match => match.Ref.Id);
 }

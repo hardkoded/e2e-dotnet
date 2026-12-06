@@ -68,7 +68,7 @@ public double? MaxDiffPixelRatio { get; init; }
 ```
 
 
-What share of the pixels may differ, from 0 to 1. Default 0. With [MaxDiffPixels](#E2E_ScreenshotOptions_MaxDiffPixels) also set, the smaller count wins.
+What share of the pixels may differ, from 0 to 1. Default 0, or the config's `expect.toHaveScreenshot.maxDiffPixelRatio` when the call sets no [MaxDiffPixels](#E2E_ScreenshotOptions_MaxDiffPixels) either. With [MaxDiffPixels](#E2E_ScreenshotOptions_MaxDiffPixels) also set, the smaller count wins.
 
 **Value:** [double?](https://learn.microsoft.com/dotnet/api/system.double)
 
@@ -83,7 +83,7 @@ public int? MaxDiffPixels { get; init; }
 ```
 
 
-How many pixels may differ. Default 0.
+How many pixels may differ. Default 0, or the config's `expect.toHaveScreenshot.maxDiffPixels` when the call sets no [MaxDiffPixelRatio](#E2E_ScreenshotOptions_MaxDiffPixelRatio) either.
 
 **Value:** [int?](https://learn.microsoft.com/dotnet/api/system.int32)
 
@@ -98,7 +98,7 @@ public double? Threshold { get; init; }
 ```
 
 
-How far one pixel's color may drift and still count as the same, from 0 (exact) to 1. Default 0.2.
+How far one pixel's color may drift and still count as the same, from 0 (exact) to 1. Default `expect.toHaveScreenshot.threshold` of the config, else 0.2.
 
 **Value:** [double?](https://learn.microsoft.com/dotnet/api/system.double)
 

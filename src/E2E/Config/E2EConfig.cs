@@ -83,7 +83,7 @@ public sealed class E2EConfig
     private static readonly string[] ReporterKeys = ["type", "options"];
 
     // The keys the `expect` group takes, in upstream's order: its unknown-key messages name them all, although the port reads
-    // only `timeout` and `toPass` today (`toHaveScreenshot` is refused below until its config tolerance is ported, #2920).
+    // `timeout`, `toPass`, and `toHaveScreenshot`.
     private static readonly string[] ExpectKeys = ["timeout", "toPass", "toHaveScreenshot"];
 
     private static readonly string[] TargetKeys = ["name", "platform", "app", "trace", "video"];
@@ -137,7 +137,7 @@ public sealed class E2EConfig
 
     private static readonly string[] Environments = ["test", "staging", "production"];
 
-    private static readonly string[] Platforms = ["web", "ios", "android", "windows", "macos"];
+    private static readonly string[] Platforms = ["web", "ios", "android", "windows", "macos", "electron"];
 
     private static readonly string[] AgentKeys =
     [
@@ -223,6 +223,12 @@ public sealed class E2EConfig
     /// </summary>
     public PassOptions ToPass { get; private init; } =
         new() { Timeout = TimeSpan.Zero, Intervals = ExpectRetry.DefaultIntervals };
+
+    /// <summary>
+    /// Upstream's <c>expect.toHaveScreenshot</c> resolved (<c>ResolvedConfig.toHaveScreenshot</c>): the tolerance a <c>ToHaveScreenshotAsync</c> call
+    /// starts from, 0.2 for <c>threshold</c> and no pixel budget by default. It stays out of <see cref="ResolvedConfig.ComputeConfigDigest"/>.
+    /// </summary>
+    internal ImageTolerance ToHaveScreenshot { get; private init; } = ScreenshotTolerance.Default;
 
     /// <summary>Engine shutdown timeout. Upstream <c>cleanupTimeout</c>, 30 s by default.</summary>
     public TimeSpan CleanupTimeout { get; private init; } = E2EDefaults.CleanupTimeout;
@@ -848,6 +854,7 @@ public sealed class E2EConfig
                 ActionTimeout = Milliseconds(root, "actionTimeout", E2EDefaults.ActionTimeout),
                 AssertionTimeout = expect.Timeout,
                 ToPass = expect.ToPass,
+                ToHaveScreenshot = expect.ToHaveScreenshot,
                 CleanupTimeout = Milliseconds(root, "cleanupTimeout", E2EDefaults.CleanupTimeout),
                 FailOnSkippedFailure = ReadFailOnSkippedFailure(Property(root, "failOnSkippedFailure")),
                 IgnoreSnapshots =
@@ -1000,7 +1007,7 @@ public sealed class E2EConfig
                 at
                     + ".platform \""
                     + platform
-                    + "\" is not supported; the .NET port drives \"web\", \"ios\", \"android\", and \"windows\""
+                    + "\" is not supported; the .NET port drives \"web\", \"ios\", \"android\", \"windows\", \"macos\", and \"electron\""
             );
         }
 
@@ -1043,7 +1050,7 @@ public sealed class E2EConfig
                 rawApp,
                 at + ".app",
                 !pinned ? AppKeys
-                    : platform is "windows" or "macos" ? WindowsAppKeys
+                    : platform is "windows" or "macos" or "electron" ? WindowsAppKeys
                     : MobileAppKeys,
                 UnsupportedAppKeys,
                 null,
@@ -2129,9 +2136,11 @@ public sealed class E2EConfig
     /// <summary>
     /// Upstream's <c>resolveExpectConfig</c> (#2676): the matcher defaults, read from the <c>expect</c> group or their older
     /// top-level spellings (<c>assertionTimeout</c> and <c>toPass</c>), with a default set under both spellings refused. The
-    /// group's <c>toHaveScreenshot</c> tolerance is not read yet (#2920), so it is refused rather than ignored.
+    /// group's <c>toHaveScreenshot</c> is the tolerance every screenshot call starts from (upstream's <c>resolveExpectConfig</c>, <c>config/expect-group.ts</c>).
     /// </summary>
-    private static (TimeSpan Timeout, PassOptions ToPass) ResolveExpectConfig(JsonElement root)
+    private static (TimeSpan Timeout, PassOptions ToPass, ImageTolerance ToHaveScreenshot) ResolveExpectConfig(
+        JsonElement root
+    )
     {
         var group = Property(root, "expect");
         if (group is { } raw)
@@ -2142,10 +2151,6 @@ public sealed class E2EConfig
             }
 
             CheckKeys(raw, "expect", ExpectKeys, [], null, namedAs: "expect");
-            if (Property(raw, "toHaveScreenshot") is not null)
-            {
-                throw Invalid("expect.toHaveScreenshot is not supported by the .NET port");
-            }
         }
 
         var timeout = group is { } grouped ? Property(grouped, "timeout") : null;
@@ -2164,7 +2169,8 @@ public sealed class E2EConfig
             Command.PositiveMs(timeout, "expect.timeout")
                 ?? Command.PositiveMs(Property(root, "assertionTimeout"), "assertionTimeout")
                 ?? E2EDefaults.AssertionTimeout,
-            toPass is not null ? ReadToPass(toPass, "expect.toPass") : ReadToPass(Property(root, "toPass"))
+            toPass is not null ? ReadToPass(toPass, "expect.toPass") : ReadToPass(Property(root, "toPass")),
+            ScreenshotTolerance.Resolve(group is { } screenshots ? Property(screenshots, "toHaveScreenshot") : null)
         );
     }
 

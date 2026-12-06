@@ -384,6 +384,7 @@ internal static class HostTestFilters
             ConfigPath = config.ConfigPath,
             Ci = config.Ci,
             ToPass = config.ToPass,
+            ToHaveScreenshot = config.ToHaveScreenshot,
             Targets = targets,
             Filters = ResolvedConfig.ResolveTestFilters(filters),
             ConfigDigest = ResolvedConfig.ComputeConfigDigest(config, agents),

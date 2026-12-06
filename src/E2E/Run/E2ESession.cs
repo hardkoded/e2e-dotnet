@@ -736,6 +736,7 @@ public sealed class E2ESession : IAsyncDisposable
                 Title = options.TestTitle,
                 ResultsDirectory = attemptDir,
                 Update = options.UpdateSnapshots,
+                Tolerance = options.Config?.ToHaveScreenshot ?? ScreenshotTolerance.Default,
                 Ignore = options.IgnoreSnapshots,
                 Ci = options.Ci ?? E2EConfig.IsCi(),
                 // A handle's swipe does not scroll a node into view: only the declared action does.
@@ -877,6 +878,9 @@ public sealed class E2ESession : IAsyncDisposable
             body,
             new StepGroupOptions { PassesThrough = IsSkipOfTest, Signal = _budget.Token }
         );
+
+    /// <summary>A later member of a serial group began executing on this shared session (<c>test-started</c>, with the group's <c>SerialId</c>).</summary>
+    internal void StartSerialMember(string title, string? method) => _events?.MemberStarted(title, method);
 
     /// <summary>
     /// Names this session's attempt in the flow of the caller, for a later test of a serial group that shares the session: its setup does not start
@@ -2638,6 +2642,12 @@ public sealed class E2ESessionOptions
     /// Whether the session reports its start, steps, and end to the process's run events. Off for a session whose run a test supplies.
     /// </summary>
     internal bool EmitRunEvents { get; init; } = true;
+
+    /// <summary>
+    /// Whether the session runs a serial group's members, which share it. Its <c>test-started</c> then carries the group's <c>SerialId</c>, and each later member
+    /// starts through <see cref="E2ESession.StartSerialMember"/>. .NET-only: upstream's scheduler tells each member's start itself.
+    /// </summary>
+    internal bool SerialGroup { get; init; }
 
     /// <summary>Live progress of the attempt's steps; null feeds none. Upstream's <c>onProgress</c> of the step recorder.</summary>
     internal Action<StepProgress>? OnProgress { get; init; }

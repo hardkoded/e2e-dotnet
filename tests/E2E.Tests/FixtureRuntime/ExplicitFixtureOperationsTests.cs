@@ -103,6 +103,44 @@ public sealed class ExplicitFixtureOperationsTests
         Assert.True(steps.LastVerifiedStepIndex > afterAssertion);
     }
 
+    // Partial: a value that is not an e2e locator (upstream passes `{}`) cannot be written against the port's `Locator` parameter.
+    [Fact]
+    public async Task Partial_Reads_the_expression_behind_a_locator_of_this_screen_and_refuses_anything_else_naming_the_api()
+    {
+        var engine = new GadgetEngine();
+        await using var session = await E2ESession.StartAsync(
+            new E2ESessionOptions
+            {
+                Engine = engine,
+                BaseUrl = "https://gadget.test",
+                TestTitle = "gadget",
+                CacheEnabled = false,
+            }
+        );
+        var row = session.Screen.GetByRole("row");
+        Assert.Same(row.Query, engine.Context!.ExpressionOf("gadget.scope", row));
+
+        var otherEngine = new GadgetEngine();
+        await using var other = await E2ESession.StartAsync(
+            new E2ESessionOptions
+            {
+                Engine = otherEngine,
+                BaseUrl = "https://gadget.test",
+                TestTitle = "gadget",
+                CacheEnabled = false,
+            }
+        );
+        var foreign = Assert.Throws<TestException>(() =>
+            engine.Context!.ExpressionOf("gadget.scope", other.Screen.GetByRole("row"))
+        );
+        Assert.Equal("INVALID_LOCATOR", foreign.Code);
+        Assert.Contains(
+            "gadget.scope requires a locator made by this screen",
+            foreign.Message,
+            StringComparison.Ordinal
+        );
+    }
+
     // .NET-only: upstream's `app` fixture goes through the same recorder as a contributed fixture; the port's App records its steps itself.
     [Fact]
     public async Task App_steps_map_the_engine_error_the_session_throws_with_the_operation_in_the_message()

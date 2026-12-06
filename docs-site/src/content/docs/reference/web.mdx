@@ -60,6 +60,42 @@ public async Task Copies_the_invite_link()
 - For the operating system, use `RuntimeInformation` when the browser runs on the runner's machine. For a hosted browser, read `navigator.platform` with `Browser.EvaluateAsync`.
 - To tell Chrome from Edge, read `navigator.userAgentData.brands` with `Browser.EvaluateAsync`. Chromium exposes it only in a secure context: an HTTPS, loopback, or `file:` page.
 
+#### `Locator`
+
+`Browser.Locator(css)` creates a web-only locator from a Playwright selector.
+
+```csharp
+var conditions = Browser.Locator(
+    "[data-testid=\"row\"] >> nth=2 >> [data-testid=\"conditions\"] > div"
+);
+```
+
+- The selector is CSS by default, XPath with `xpath=` or a leading `//`, and takes `>>` chains.
+- Use `Filter(has)` for an element that contains another.
+- Use a selector only when role, label, and test-id queries can't find the element. For a match made ambiguous by a hidden duplicate, try `Visible = true` first.
+- `Locator` stops at a closed shadow root, which `Screen` queries reach into.
+
+Pass `BrowserLocatorOptions.Within` to run the selector inside another locator, as Playwright's `within.locator(selector)` does:
+
+```csharp
+var row = Screen.GetByRole("row", new Regex("Ada Lovelace"));
+await Expect.That(Browser.Locator("td.price", new BrowserLocatorOptions { Within = row })).ToHaveTextAsync("$12");
+```
+
+- The selector runs from each element `Within` matches. The locator matches every element it reaches from any of them, each one time, in Playwright's order: the matches under the first `Within` match, then the new ones under the next. With nested `Within` matches that is not always document order.
+- A position in the selector applies to those combined matches, not to each `Within` match: `Browser.Locator(".price >> nth=0", new BrowserLocatorOptions { Within = rows })` is the first price of all rows, one element, as in Playwright.
+- A leading `//`, `:scope`, and `xpath=..` start at that element, as in Playwright.
+- `Within` is any locator from `Screen` or `Browser`, filtered or not. One from `FrameLocator` keeps its frame, so the result is inside that frame.
+- Under a `Within` inside a closed shadow root, a `:scope` combinator (`:scope > li`) on the root's direct child matches nothing. Use `li` or `xpath=./li` there.
+
+| Throws | When |
+| --- | --- |
+| `INVALID_LOCATOR` | An empty selector, or a `*` capture before the last part (`*css=article >> text=Hello`). |
+| `INVALID_LOCATOR` | `Within` belongs to another target's screen or another engine session. |
+| `UNSUPPORTED_CAPABILITY` | `Within` is a `GetByDisplayValue` query, when the locator resolves. |
+
+Upstream's refusals of a second argument that is not an options object, and of an options key other than `within`, are compile errors here: the options are a typed `BrowserLocatorOptions`.
+
 #### `FrameLocator`
 
 `Browser.FrameLocator(css)` scopes queries to a frame, and a plain `Screen` query never enters one:
@@ -69,7 +105,7 @@ var payment = Browser.FrameLocator("#payment-frame");
 await payment.GetByLabel("Card number").FillAsync("4242424242424242");
 ```
 
-Inside a frame, `Locator(css)` takes a CSS or XPath selector, and `FrameLocator(css)` enters a nested frame.
+Inside a frame, `Locator(css)` takes a CSS or XPath selector and no options, and `FrameLocator(css)` enters a nested frame. To scope a selector inside a locator in the frame, pass that locator to `Browser.Locator` as `Within`.
 
 The agent's observation shows a frame from another site, such as a hosted card field, as an `iframe` node with none of its content. A frame is from another site when its document is not on the app's site (the registrable domain of the app's URL). Frames inside the app's own site, and `about:blank` and `srcdoc` documents, are read as part of the page. The agent reaches an off-site frame's content through script steps with `Browser.FrameLocator`, or through pixels: judge its content with `Vision = VisionMode.On`. A frame from another site does not count toward the observation's node budget, and its absence is not truncation. An `Agent.ActAsync` whose only change is in that frame records no replay, so it runs live on every run.
 
