@@ -692,7 +692,22 @@ public static partial class ProtocolClient
                     ["signal"] = WireCodec.Write(link.Signals.Encode(info.Signal)),
                 };
                 AddHost(parameters, info.HostId, info.ProjectRoot, info.App);
-                await CallAsync(link, "lifecycle/init", parameters).ConfigureAwait(false);
+                try
+                {
+                    await CallAsync(link, "lifecycle/init", parameters).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // .NET-only: the port retries a failed init (PreparedEngines.InitEngineOnceAsync), and the one dispose
+                    // of the handle ends only the oldest worker, so a failed one is retired here, not left open.
+                    lock (_gate)
+                    {
+                        _workers.Remove(pending);
+                    }
+
+                    await CloseAsync(link, DefaultClose).ConfigureAwait(false);
+                    throw;
+                }
             }
         }
 
