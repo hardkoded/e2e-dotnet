@@ -2,96 +2,163 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Engine;
+using E2E.Internal;
+
 namespace E2E.Tests.AgentPrompts;
 
 /// <summary>
-/// How a judgment is shown where the screen is (upstream's <c>buildPrompt</c> tests in <c>agent-prompts.test.ts</c>). The port has no
-/// <c>buildPrompt</c>: the location a judgment reads is <see cref="E2E.AgentObservation.JudgeLocation"/>, and the request's header is the
-/// judge's own. The end-to-end form is in <c>AgentJudgmentTierTests</c>.
+/// <c>describe('buildPrompt')</c> of <c>agent-prompts.test.ts</c>, over <c>Prompts.BuildPrompt</c>. Not ported: "tells a judgment and an
+/// extraction what the location is evidence for", which reads upstream's <c>JUDGMENT_REQUEST</c> and <c>EXTRACT_REQUEST</c>; the port keeps
+/// the judge's rules in its own wording (#3025).
 /// </summary>
 public sealed class BuildPromptTests
 {
-    private const string App = "https://app.test";
+    private const string Request = "Decide whether the instruction is true for the observation right now.";
 
-    [Fact]
-    public void Partial_names_a_location_on_the_app_as_its_path()
-    {
-        Assert.Equal("/tasks", E2E.AgentObservation.JudgeLocation("https://app.test/tasks", App).Text);
-    }
+    // Upstream's REDACT: the registered value read as its marker.
+    private static readonly Redactor Redact = Redactor.For([("token", "hunter2")]);
 
-    [Fact]
-    public void Partial_keeps_the_origin_off_the_app_so_another_site_never_reads_as_an_app_route()
-    {
-        var judged = E2E.AgentObservation.JudgeLocation("https://idp.test/login", App);
-        Assert.Equal("https://idp.test/login", judged.Text);
-        Assert.True(judged.Url);
-    }
-
-    [Fact]
-    public void Partial_keeps_the_query_and_fragment_as_the_acting_agent_reads_them()
-    {
-        // The location arrives already redacted, so its secret marker reads percent-encoded in the address.
-        var judged = E2E.AgentObservation.JudgeLocation(
-            "https://app.test/tasks?status=active&token=%3Csecret:token%3E#done",
-            App
+    /// <summary>One capture at <paramref name="location"/>, prepared as a judgment prepares it.</summary>
+    private static PreparedObservation Capture(string? location) =>
+        global::E2E.AgentObservation.PrepareObservation(
+            new Observation
+            {
+                Route = "",
+                Location = location,
+                Revision = "r1",
+                Roots = [new SemanticNode(new NodeRef("root", "r1"), Role: "document")],
+                Viewport = new TraceViewport(800, 600),
+            }.ToSession(),
+            new PrepareObservationOptions
+            {
+                Redactor = Redact,
+                MaxBytes = 4_096,
+                AppOrigin = "https://app.test",
+            }
         );
-        Assert.Equal("/tasks?status=active&token=%3Csecret:token%3E#done", judged.Text);
+
+    /// <summary>The prompt for one capture at <paramref name="location"/>, as a judgment builds it.</summary>
+    private static string PromptAt(string? location, bool withholdTree = false) =>
+        Prompts.BuildPrompt(
+            new PromptInput
+            {
+                Request = Request,
+                Instruction = "the URL path is /tasks",
+                Observation = Capture(location),
+                WithholdTree = withholdTree,
+            }
+        );
+
+    [Fact]
+    public void Names_a_location_on_the_app_as_its_path() =>
+        Assert.Contains(
+            "<observation revision=\"r1\" location=\"/tasks\" viewport=\"800x600\">",
+            PromptAt("https://app.test/tasks"),
+            StringComparison.Ordinal
+        );
+
+    [Fact]
+    public void Keeps_the_origin_off_the_app_so_another_site_never_reads_as_an_app_route() =>
+        Assert.Contains(
+            "location=\"https://idp.test/login\"",
+            PromptAt("https://idp.test/login"),
+            StringComparison.Ordinal
+        );
+
+    [Fact]
+    public void Keeps_the_query_and_fragment_redacted_as_the_acting_agent_reads_them()
+    {
+        var prompt = PromptAt("https://app.test/tasks?status=active&token=hunter2#done");
+        Assert.Contains(
+            "location=\"/tasks?status=active&token=%3Csecret:token%3E#done\"",
+            prompt,
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain("hunter2", prompt, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Partial_never_shows_userinfo()
+    public void Never_shows_userinfo()
     {
-        var judged = E2E.AgentObservation.JudgeLocation("https://user:pw@idp.test/cb", App);
-        Assert.Equal("https://idp.test/cb", judged.Text);
-        Assert.DoesNotContain("user:pw", judged.Text, StringComparison.Ordinal);
-    }
-
-    [Theory]
-    [InlineData("about:blank")]
-    [InlineData("blob:https://other.test/x")]
-    [InlineData("chrome-error://chromewebdata/")]
-    public void Partial_keeps_a_location_that_is_no_http_URL_as_it_is(string location)
-    {
-        var judged = E2E.AgentObservation.JudgeLocation(location, App);
-        Assert.Equal(location, judged.Text);
-        Assert.False(judged.Url);
+        var prompt = PromptAt("https://user:pw@idp.test/cb");
+        Assert.Contains("location=\"https://idp.test/cb\"", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("user:pw", prompt, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Partial_cuts_a_long_location_so_a_long_query_cannot_overrun_the_request()
+    public void Keeps_a_location_that_is_no_http_s_URL_as_it_is()
     {
-        var judged = E2E.AgentObservation.JudgeLocation("https://app.test/tasks?state=" + new string('a', 3_000), App);
-        Assert.EndsWith("…", judged.Text, StringComparison.Ordinal);
-        Assert.DoesNotContain(new string('a', 300), judged.Text, StringComparison.Ordinal);
+        Assert.Contains("location=\"about:blank\"", PromptAt("about:blank"), StringComparison.Ordinal);
+        Assert.Contains(
+            "location=\"blob:https://other.test/x\"",
+            PromptAt("blob:https://other.test/x"),
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "location=\"chrome-error://chromewebdata/\"",
+            PromptAt("chrome-error://chromewebdata/"),
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]
-    public void Partial_cuts_a_long_device_location_too()
+    public void Cuts_a_long_location_so_a_long_query_cannot_overrun_the_request()
     {
-        var judged = E2E.AgentObservation.JudgeLocation("com.example / " + new string('x', 300), App);
-        Assert.EndsWith("…", judged.Text, StringComparison.Ordinal);
-        Assert.DoesNotContain(new string('x', 300), judged.Text, StringComparison.Ordinal);
+        var prompt = PromptAt("https://app.test/tasks?state=" + new string('a', 3_000));
+        Assert.Contains("…\" viewport", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain(new string('a', 300), prompt, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Partial_keeps_a_location_that_is_not_a_URL_inside_its_text()
+    public void Cuts_a_long_device_location_too()
     {
+        var prompt = PromptAt("com.example / " + new string('x', 300));
+        Assert.Contains("…\" viewport", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain(new string('x', 300), prompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Leaves_the_attribute_out_when_the_engine_reports_no_location() =>
+        Assert.Contains(
+            "<observation revision=\"r1\" viewport=\"800x600\">",
+            PromptAt(null),
+            StringComparison.Ordinal
+        );
+
+    [Fact]
+    public void Keeps_a_location_that_is_not_a_URL_inside_its_attribute() =>
         // A device reports `<app> / <screen title>`, and the title is the app's text.
-        Assert.Equal(
-            "com.example / Say \"hi\"",
-            E2E.AgentObservation.JudgeLocation("com.example / Say \"hi\"", App).Text
+        Assert.Contains(
+            "location=\"com.example / Say \\\"hi\\\"\" viewport",
+            PromptAt("com.example / Say \"hi\""),
+            StringComparison.Ordinal
         );
-    }
 
-    // Partial: upstream's `buildPrompt` test, through the repair text alone. The port has no `buildPrompt`.
     [Fact]
-    public void Partial_Repair_cuts_a_long_rejected_response_without_splitting_an_emoji_in_half_wherever_the_emoji_falls()
+    public void Sends_no_location_when_the_tree_is_withheld() =>
+        Assert.DoesNotContain(
+            "/tasks\"",
+            PromptAt("https://app.test/tasks", withholdTree: true),
+            StringComparison.Ordinal
+        );
+
+    [Fact]
+    public void Cuts_a_long_rejected_response_without_splitting_an_emoji_in_half_wherever_the_emoji_falls()
     {
         static string? ResponseLine(int before)
         {
             var rawText = new string('a', before) + "🙂" + new string('b', 100);
-            return E2E
-                .Agent.Repair("not JSON", rawText, [], "Return JSON.")
+            var prompt = Prompts.BuildPrompt(
+                new PromptInput
+                {
+                    Request = Request,
+                    Instruction = "the total",
+                    Observation = Capture(null),
+                    Repair = new PromptRepair { Issue = "not JSON", RawText = rawText },
+                }
+            );
+            return prompt
                 .Split('\n')
                 .FirstOrDefault(entry => entry.StartsWith("previous response: ", StringComparison.Ordinal));
         }

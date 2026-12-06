@@ -468,6 +468,64 @@ internal static class ModelAdapter
     private const int ImageTilePx = 28;
 
     /// <summary>
+    /// Parses exactly one JSON value from response text, tolerating a code fence (upstream's <c>parseJsonObject</c>). Model text is
+    /// never evaluated as code, and is read in linear time: no regular expression backtracks over it.
+    /// </summary>
+    /// <exception cref="AgentException"><c>MODEL_OUTPUT_INVALID</c>: the text is not a single JSON value.</exception>
+    internal static System.Text.Json.Nodes.JsonNode? ParseJsonObject(string text)
+    {
+        try
+        {
+            return System.Text.Json.Nodes.JsonNode.Parse(Unfence(text));
+        }
+        catch (JsonException cause)
+        {
+            throw new AgentException("MODEL_OUTPUT_INVALID", "response text is not a single JSON value", cause);
+        }
+    }
+
+    /// <summary>
+    /// A text reply as the call's value: one JSON value that passes the call's own validation (upstream's <c>parseValidated</c>).
+    /// </summary>
+    /// <exception cref="AgentException"><c>MODEL_OUTPUT_INVALID</c>: the text is no JSON value, or the validation refuses it.</exception>
+    internal static TValue ParseValidated<TValue>(
+        Func<System.Text.Json.Nodes.JsonNode?, ProtocolValidation<TValue>> validate,
+        string text
+    )
+    {
+        ArgumentNullException.ThrowIfNull(validate);
+        var validation = validate(ParseJsonObject(text));
+        if (!validation.Ok)
+        {
+            throw new AgentException("MODEL_OUTPUT_INVALID", validation.Issue ?? "response is invalid");
+        }
+
+        return validation.Value!;
+    }
+
+    /// <summary>A reply with the code fence around it taken off, which a model may add.</summary>
+    internal static string Unfence(string text)
+    {
+        var trimmed = text.Trim();
+        if (
+            trimmed.StartsWith("```", StringComparison.Ordinal)
+            && trimmed.EndsWith("```", StringComparison.Ordinal)
+            && trimmed.Length >= 6
+        )
+        {
+            var body = trimmed[3..^3];
+            if (body.StartsWith("json", StringComparison.Ordinal))
+            {
+                body = body[4..];
+            }
+
+            return body.Trim();
+        }
+
+        return trimmed;
+    }
+
+    /// <summary>
     /// Conservative token upper bound. UTF-8 byte length bounds every byte-level tokenizer from above, so it is used when a provider
     /// reports no usage and for the pre-flight ceiling. Every budget that mixes with this one (reserves, ledger size, observation size)
     /// is therefore in the same byte-scaled units, not in real tokens.

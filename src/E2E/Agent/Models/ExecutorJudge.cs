@@ -107,7 +107,7 @@ internal sealed class ExecutorJudge : IAgentModel
             ? ToolResponse(request, text, usage, answer.Reasoning)
             : new ModelResponse
             {
-                Content = Unfence(text),
+                Content = ModelAdapter.Unfence(text),
                 Usage = usage,
                 ReasoningText = answer.Reasoning,
             };
@@ -209,7 +209,7 @@ internal sealed class ExecutorJudge : IAgentModel
         JsonNode? parsed;
         try
         {
-            parsed = JsonNode.Parse(Unfence(text));
+            parsed = JsonNode.Parse(ModelAdapter.Unfence(text));
         }
         catch (JsonException)
         {
@@ -249,28 +249,6 @@ internal sealed class ExecutorJudge : IAgentModel
             Usage = usage,
             ReasoningText = reasoning,
         };
-    }
-
-    /// <summary>A reply with the code fence around it taken off, which a model may add. Model text is never evaluated as code.</summary>
-    internal static string Unfence(string text)
-    {
-        var trimmed = text.Trim();
-        if (
-            trimmed.StartsWith("```", StringComparison.Ordinal)
-            && trimmed.EndsWith("```", StringComparison.Ordinal)
-            && trimmed.Length >= 6
-        )
-        {
-            var body = trimmed[3..^3];
-            if (body.StartsWith("json", StringComparison.Ordinal))
-            {
-                body = body[4..];
-            }
-
-            return body.Trim();
-        }
-
-        return trimmed;
     }
 
     // The pre-flight ceiling of one request: its input upper bound, or STEP_BUDGET_EXHAUSTED before anything is sent when that is over
