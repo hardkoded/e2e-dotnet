@@ -30,6 +30,9 @@ internal sealed class GroupNode(string title)
 
     /// <summary>The group around it, when it is nested.</summary>
     public GroupNode? Parent { get; init; }
+
+    /// <summary>Whether the group is <c>describe.serial</c>: its tests run in order on one shared session (upstream's <c>serial</c>).</summary>
+    public bool Serial { get; init; }
 }
 
 /// <summary>

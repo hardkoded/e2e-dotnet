@@ -56,6 +56,9 @@ internal sealed record InMemoryScope(
     string? Title = null
 )
 {
+    /// <summary>Whether the describe is <c>describe.serial</c> (upstream's <c>serial</c> of <c>GroupNode</c>): its tests run in order, as one group, on one shared session.</summary>
+    public bool Serial { get; init; }
+
     /// <summary>The scope's <c>beforeEach</c> hooks, in declaration order (upstream's <c>TestHook</c> of kind <c>beforeEach</c>). A test reads them through <see cref="RealmManager.HooksFor"/>, with those of the scopes around it.</summary>
     public IReadOnlyList<TestHook> BeforeEach { get; init; } = [];
 
@@ -85,7 +88,7 @@ internal static class InMemoryRegistration
             {
                 if (!groups.TryGetValue(scope, out var group))
                 {
-                    group = new GroupNode(scope.Title ?? "") { Parent = parent };
+                    group = new GroupNode(scope.Title ?? "") { Parent = parent, Serial = scope.Serial };
                     groups[scope] = group;
                     hooks.AddRange(scope.BeforeAll.Select(hook => Placed(hook, group, hooks.Count)));
                     hooks.AddRange(scope.AfterAll.Select(hook => Placed(hook, group, hooks.Count)));
@@ -273,7 +276,7 @@ public enum RunStatus
 }
 
 /// <summary>The run's exit code and status, derived from the error that ended it, as upstream's runner derives them.</summary>
-internal static class Runner
+internal static partial class Runner
 {
     /// <summary>The title the short attempt of the suite hooks is cached under (upstream's <c>SUITE_HOOKS_DIR</c>).</summary>
     private const string SuiteHooksTitle = "suite-hooks";
@@ -420,6 +423,7 @@ internal static class Runner
             config.AssertionTimeout,
             config.ToPass
         );
+        ModuleRegistration? built = null;
         var realms = new RealmManager(
             workers,
             workerTarget,
@@ -429,10 +433,27 @@ internal static class Runner
             Redactor.For(config.AllSecrets).Redact,
             suiteRunErrors,
             config.AssertionTimeout,
-            config.ToPass
+            config.ToPass,
+            // A serial group attempt makes a realm of its own over the registration, as upstream's creates one from the file.
+            _ => Task.FromResult(built!)
         );
         var (registration, registeredTests) = InMemoryRegistration.Build(options.Tests.Tests);
+        built = registration;
         var realm = realms.Adopt(registration, options.Tests.File);
+        // The tests of each serial describe run as one unit on one shared session (upstream's `runSerialUnit`), when the unit's first member comes up.
+        var serialTarget = config.Targets.FirstOrDefault() is { } declaredTarget
+            ? new ResolvedTarget(declaredTarget.Name, declaredTarget.Platform, declaredTarget.App)
+            {
+                Trace = declaredTarget.Trace,
+                Video = declaredTarget.Video,
+            }
+            : new ResolvedTarget(workerTarget.Name, workerTarget.Platform, new AppConfig());
+        var serialUnits = SerialUnits(config, options, serialTarget, registeredTests);
+        var serialOf = serialUnits
+            .SelectMany(unit => unit.Value.Select(pair => (pair.Test.DeclarationIndex, unit.Key)))
+            .ToDictionary(entry => entry.DeclarationIndex, entry => entry.Key);
+        var ranUnits = new HashSet<string>(StringComparer.Ordinal);
+        var serialGroups = new List<ReportSerialGroup>();
         try
         {
             for (var index = 0; index < options.Tests.Tests.Count; index++)
@@ -440,6 +461,107 @@ internal static class Runner
                 var test = options.Tests.Tests[index];
                 var following = registeredTests.Skip(index + 1).ToList();
                 cancellationToken.ThrowIfCancellationRequested();
+                if (serialOf.TryGetValue(index, out var serialId) && ranUnits.Contains(serialId))
+                {
+                    // The unit ran with its first member.
+                    continue;
+                }
+
+                if (
+                    serialOf.ContainsKey(index)
+                    && !options.InterruptSignal.IsCancellationRequested
+                    && !interrupt.IsCancellationRequested
+                )
+                {
+                    ranUnits.Add(serialOf[index]);
+                    var unitErrors = new List<Exception>();
+                    var host = new InMemorySerialHost(
+                        config,
+                        options,
+                        prepared,
+                        serialTarget,
+                        realms,
+                        workers,
+                        workerTarget,
+                        resultsRoot,
+                        signal,
+                        AddSkipped,
+                        serialGroups.Add,
+                        (document, resolved, failure, cleanup) =>
+                        {
+                            first ??= document;
+                            resolvedConfig ??= resolved;
+                            if (failure is not null)
+                            {
+                                unitErrors.Add(failure);
+                            }
+
+                            exitCodes.AddRange(
+                                cleanup.Select(each =>
+                                    ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(each).Category)
+                                )
+                            );
+                        }
+                    );
+                    var unit = serialUnits[serialOf[index]];
+                    ReportSerialGroup group;
+                    try
+                    {
+                        group = await Serial
+                            .RunSerialUnitAsync(
+                                host,
+                                unit,
+                                new FileRef(options.Tests.File, Path.Combine(root, options.Tests.File))
+                            )
+                            .ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                        when (options.InterruptSignal.IsCancellationRequested
+                            && !cancellationToken.IsCancellationRequested
+                        )
+                    {
+                        // The interrupt cut the group short: its members that had no result end interrupted.
+                        interrupted = true;
+                        foreach (
+                            var member in unit.Where(pair => !results.Exists(result => result.TestId == pair.Test.Id))
+                        )
+                        {
+                            AddInterrupted(
+                                options.Tests.Tests[member.Test.DeclarationIndex],
+                                member.Test.DeclarationIndex
+                            );
+                        }
+
+                        continue;
+                    }
+
+                    interrupted |= group.Status == ResultStatus.Interrupted;
+                    errors.AddRange(unitErrors);
+                    exitCodes.AddRange(
+                        unitErrors.Select(failure =>
+                            failure is E2EException known
+                                ? ExitCodeOf(known)
+                                : ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category)
+                        )
+                    );
+                    if (group.Status is ResultStatus.Failed or ResultStatus.TimedOut)
+                    {
+                        if (unitErrors.Count == 0)
+                        {
+                            // A hook or a launch failed the group with no member's error behind it.
+                            exitCodes.Add(1);
+                        }
+
+                        failed += Math.Max(1, unitErrors.Count);
+                        if (options.MaxFailures is { } groupLimit && failed >= groupLimit)
+                        {
+                            interrupt.Cancel();
+                        }
+                    }
+
+                    continue;
+                }
+
                 if (options.InterruptSignal.IsCancellationRequested)
                 {
                     // The run was interrupted before the test started: it ends interrupted, with no attempt.
@@ -743,6 +865,7 @@ internal static class Runner
                     Status = runStatus,
                     ExitCode = exitCode,
                     Results = results,
+                    SerialGroups = serialGroups,
                     ReportTargets = first?.Run.Targets ?? [],
                     Limits = first?.Run.Limits,
                     RunErrors = [.. first?.Run.Errors ?? [], .. realms.RunErrors],
@@ -988,13 +1111,57 @@ internal static class Runner
         InMemoryTest registered
     ) : E2EFixture
     {
+        /// <summary>The shared session of the serial group attempt this fixture runs a member on (upstream's <c>AttemptContext</c> of kind <c>serial</c>).</summary>
+        public SharedSerialSession? SharedSession { get; init; }
+
+        /// <summary>The video the group attempt planned for the session this fixture launches as the group's.</summary>
+        public VideoRecording? PlannedVideo { get; init; }
+
+        /// <summary>The report segments of the group attempt's directory, which the session the group launches writes to.</summary>
+        public IReadOnlyList<string>? GroupSegments { get; init; }
+
+        /// <summary>Whether this fixture serves a serial group (its launching session or a member): the group keeps no trace page of its members' own.</summary>
+        public bool InGroup { get; init; }
+
+        internal override SharedSerialSession? Shared => SharedSession;
+
+        internal override VideoRecording? GivenVideo => PlannedVideo;
+
+        internal override IReadOnlyList<string>? ArtifactDirSegments => GroupSegments;
+
+        protected override ResolvedRecording Trace =>
+            InGroup ? new ResolvedRecording(RecordingMode.Off, RecordingSource.Test) : base.Trace;
+
         protected override E2EConfig Config => config;
 
         // The test's own options win over the config's, as upstream's per-test options do.
         protected override TimeSpan TestTimeout => registered.Timeout ?? config.Timeout;
 
         protected override ResolvedRecording Video =>
-            registered.Video is { } mode ? new ResolvedRecording(mode, RecordingSource.Test) : base.Video;
+            InGroup ? new ResolvedRecording(RecordingMode.Off, RecordingSource.Test)
+            : registered.Video is { } mode ? new ResolvedRecording(mode, RecordingSource.Test)
+            : base.Video;
+
+        /// <summary>
+        /// Starts the session a serial group attempt launches its engine session on (upstream's <c>launchSession</c> of <c>runSerialAttempt</c>, which has no
+        /// attempt of its own around it): the session stays open for the members and the group's suite hooks, and its engine session is lent to the group.
+        /// </summary>
+        public async Task<E2ESession> OpenGroupSessionAsync(
+            string title,
+            int attempt,
+            CancellationToken cancellationToken
+        )
+        {
+            await StartSessionAsync(title, attempt, null, () => false, cancellationToken).ConfigureAwait(false);
+            var session = TakeSession()!;
+            // The group's own timeouts bound what runs in it: the members' tests and the hooks.
+            _ = session.SetAttemptTimeout(Timeout.InfiniteTimeSpan);
+            return session;
+        }
+
+        /// <summary>The suite hooks of a serial group run on the session that launched it.</summary>
+        public ISuiteAttemptSession SuiteSessionOf(BuiltInTarget workerTarget, E2ESession session) =>
+            new InMemorySuiteSession(session, AttemptBuiltIns(workerTarget, "a suite hook", session));
 
         internal override PreparedEngines Prepared => prepared;
 

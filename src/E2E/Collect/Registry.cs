@@ -185,6 +185,10 @@ internal static class Registry
     public static IReadOnlyList<string> GroupTitles(GroupNode? group) =>
         [.. GroupChain(group).Select(node => node.Title)];
 
+    /// <summary>Finds the outermost serial group enclosing a node, if any (upstream's <c>outermostSerialGroup</c>).</summary>
+    public static GroupNode? OutermostSerialGroup(GroupNode? group) =>
+        GroupChain(group).FirstOrDefault(node => node.Serial);
+
     /// <summary>The suite scopes <paramref name="test"/> is in, outermost first: the file scope (null), then each describe group around it (upstream's <c>scopeChain</c>).</summary>
     public static IReadOnlyList<GroupNode?> ScopeChain(RegisteredTest test) => [null, .. GroupChain(test.Group)];
 

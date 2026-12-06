@@ -34,6 +34,7 @@ public sealed class E2ESession : IAsyncDisposable
     private ExecuteVideo? _video;
     private EngineSessions _engineSessions = null!;
     private LaunchedSession _launched = null!;
+    private bool _sharesLaunch;
     private TraceOutput? _trace;
     private AttemptSessions? _sessions;
     private int _evidenceTried;
@@ -341,7 +342,8 @@ public sealed class E2ESession : IAsyncDisposable
         var attemptId = Guid.CreateVersion7().ToString();
         var attemptDir = Path.Combine([
             Path.GetFullPath(options.ResultsDirectory ?? Path.Combine(projectRoot, ".e2e", "results")),
-            .. options.ArtifactSegments?.Invoke(attemptId)
+            .. options.Shared?.ArtifactSegments
+                ?? options.ArtifactSegments?.Invoke(attemptId)
                 ?? ArtifactPaths.AttemptSegments(
                     options.RerunDir,
                     AttemptReport.ResultSegmentOf(options.TestFile, options.TestTitle),
@@ -433,31 +435,33 @@ public sealed class E2ESession : IAsyncDisposable
         LaunchedSession launched;
         try
         {
-            launched = await debug
-                .Time("session.launch", () => engineSessions.LaunchSessionAsync(
-                        new SessionPlan
-                        {
-                            Session = options.State is null ? options.Sessions?.Restore : null,
-                            State = options.State,
-                            Store = options.Sessions?.Store,
-                            Identity = options.Sessions?.Identity,
-                            Video = recording,
-                            Traced = screens.Traced,
-                        },
-                        attemptId,
-                        attemptDir,
-                        new EngineAttemptSinks
-                        {
-                            AppLog = appLog.Push,
-                            Navigation = appLog.Navigated,
-                            Environment = environment.Push,
-                            Screen = screens.Push,
-                            Ledger = ledger,
-                        },
-                        timeout.Token,
-                        onCleanupFailure
-                    ))
-                .ConfigureAwait(false);
+            // A member of a serial group runs on the session its group launched.
+            launched = options.Shared?.Session
+                ?? await debug
+                    .Time("session.launch", () => engineSessions.LaunchSessionAsync(
+                            new SessionPlan
+                            {
+                                Session = options.State is null ? options.Sessions?.Restore : null,
+                                State = options.State,
+                                Store = options.Sessions?.Store,
+                                Identity = options.Sessions?.Identity,
+                                Video = recording,
+                                Traced = screens.Traced,
+                            },
+                            attemptId,
+                            attemptDir,
+                            new EngineAttemptSinks
+                            {
+                                AppLog = appLog.Push,
+                                Navigation = appLog.Navigated,
+                                Environment = environment.Push,
+                                Screen = screens.Push,
+                                Ledger = ledger,
+                            },
+                            timeout.Token,
+                            onCleanupFailure
+                        ))
+                    .ConfigureAwait(false);
         }
         catch
         {
@@ -484,7 +488,8 @@ public sealed class E2ESession : IAsyncDisposable
             // The attempt's target session, its recordings and its video came up with the engine (EngineSessions.LaunchSessionAsync).
             var target = launched.Target;
             var recordings = launched.Recordings;
-            var video = launched.Video;
+            // A shared session's video is the group's: its host starts it and keeps it.
+            var video = options.Shared is null ? launched.Video : null;
 
             // Outside strict mode, a later attempt never replays but still records, so the attempt number does not turn the cache off.
             // Strict mode treats the store as the reviewed source of truth: every attempt replays, and nothing is written or evicted.
@@ -584,6 +589,11 @@ public sealed class E2ESession : IAsyncDisposable
                 TestFailed = () => softFailures.Any || testFailed(),
             };
             created = scope;
+            if (options.Shared is { } shared)
+            {
+                scope.Steps.Prior = [.. shared.PriorSteps];
+            }
+
             budget.Reason = reason;
             // The attempt's steps ask its timeout whether a failure at the deadline lost to it (upstream's steps.timedBy, registered by the race).
             _ = scope.Steps.TimedBy(attemptTimeout);
@@ -808,6 +818,7 @@ public sealed class E2ESession : IAsyncDisposable
                     _video = video,
                     _engineSessions = engineSessions,
                     _launched = launched,
+                    _sharesLaunch = options.Shared is not null,
                     _trace = trace,
                     _sessions = options.Sessions,
                     _credentials = hold,
@@ -830,6 +841,8 @@ public sealed class E2ESession : IAsyncDisposable
                             new AttemptGuestOptions
                             {
                                 Keep = recording?.Keep,
+                                // A serial member's sessions share one directory with the other members', so each names its files with its own attempt.
+                                VideoPrefix = options.Shared is null ? "" : attemptId + "-",
                                 CleanupTimeout = Bounded(options.CleanupTimeout)
                                     ? options.CleanupTimeout
                                     : Timeout.InfiniteTimeSpan,
@@ -873,7 +886,10 @@ public sealed class E2ESession : IAsyncDisposable
             // A launch that fails ends what it opened; onCleanupFailure hears when that fails too, and the launch's own error is still the one thrown.
             try
             {
-                await engineSessions.EndAttemptAsync(launched, attemptId).ConfigureAwait(false);
+                if (options.Shared is null)
+                {
+                    await engineSessions.EndAttemptAsync(launched, attemptId).ConfigureAwait(false);
+                }
             }
 #pragma warning disable CA1031 // Reported to the host, which retires itself; the launch's own error is the one thrown.
             catch (Exception cleanupFailure)
@@ -1103,6 +1119,20 @@ public sealed class E2ESession : IAsyncDisposable
 
         await SettleOwnAsync(cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Lends the engine session this one launched to a serial group attempt (upstream's <c>launchSession</c> of <c>runSerialAttempt</c>, which launches no
+    /// attempt of its own around it): this session stops owning it, so releasing this session leaves it open, and the group's host closes it with
+    /// <see cref="EngineSessions"/>.
+    /// </summary>
+    internal LaunchedSession LendLaunch()
+    {
+        _sharesLaunch = true;
+        return _launched;
+    }
+
+    /// <summary>The engine side of this session, which closes a session it lent (<see cref="LendLaunch"/>).</summary>
+    internal EngineSessions EngineSessions => _engineSessions;
 
     private Task SettleOwnAsync(CancellationToken cancellationToken) =>
         _engineSessions.SettleAttemptAsync(_launched, cancellationToken);
@@ -1617,6 +1647,21 @@ public sealed class E2ESession : IAsyncDisposable
                     var record = new ClosingRecord { Status = _status };
                     try
                     {
+                        if (_sharesLaunch)
+                        {
+                            // The group's host closes the session the members shared; what this member opened beside it ends with the member.
+                            if (_guests is { } own)
+                            {
+                                foreach (var cause in await own.SettleAsync(_status).ConfigureAwait(false))
+                                {
+                                    _cleanupErrors.Add(cause);
+                                    CleanupFailed = true;
+                                }
+                            }
+
+                            return;
+                        }
+
                         videoFailure = await _engineSessions
                             .CloseSessionAsync(
                                 _launched,
@@ -2495,6 +2540,13 @@ public sealed class E2ESessionOptions
     /// the attempt's <c>assertionTimeout</c>, <c>toPass</c> defaults, and budget. A hosted session does (upstream's <c>openSession</c> publishes while it is open).
     /// </summary>
     internal bool PublishesAttempt { get; init; }
+
+    /// <summary>
+    /// The shared session of a serial group attempt this session runs one member on (upstream's <c>AttemptContext</c> of kind <c>serial</c>, <c>run/execute.ts</c>):
+    /// the session does not launch an engine session or close one, its artifacts go in the group attempt's directory, and the steps earlier members ran are
+    /// the ones before its own. The host that launched the shared session closes it.
+    /// </summary>
+    internal SharedSerialSession? Shared { get; init; }
 
     /// <summary>How many finished steps the session keeps, for a program whose session has no report. Upstream's <c>retainSteps</c> of <c>StandaloneSessionOptions</c>.</summary>
     internal int? RetainSteps { get; init; }

@@ -124,7 +124,9 @@ internal static class RunProject
     /// </summary>
     public static E2E.Reports.ReportResult ResultByTitle(RunOutcome outcome, string title)
     {
-        return outcome.Report.Run.Results.FirstOrDefault(candidate => candidate.TitlePath.SequenceEqual([title]))
+        return outcome.Report.Run.Results.FirstOrDefault(candidate =>
+            candidate.TitlePath is [.., var last] && last == title
+        )
             ?? throw new InvalidOperationException(
                 $"no result titled \"{title}\"; got: {string.Join(", ", outcome.Report.Run.Results.Select(result => string.Join(' ', result.TitlePath)))}; run errors: {string.Join("; ", outcome.Report.Run.Errors.Select(error => error.Message))}"
             );
