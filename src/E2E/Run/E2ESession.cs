@@ -682,7 +682,8 @@ public sealed class E2ESession : IAsyncDisposable
                         TargetLocatorCalls.PerformAtAsync(target, point, action, operation, token),
                     ScrollTo = (edge, operation, token) =>
                         TargetLocatorCalls.ScrollToAsync(target, edge, operation, token),
-                    TypeText = (text, replace, token) => TargetLocatorCalls.TypeTextAsync(target, text, replace, token),
+                    TypeText = (text, replace, operation, token) =>
+                        TargetLocatorCalls.TypeTextAsync(target, text, replace, operation, token),
                     Cancellation = () => budget.Token,
                     ActionTimeout = options.ActionTimeout,
                     AssertionTimeout = options.AssertionTimeout,

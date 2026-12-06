@@ -76,7 +76,7 @@ internal sealed class LocatorEngineOptions
     /// Types text into whatever holds focus, appending unless the flag asks to replace (upstream's <c>session.keyboard.type</c>); null when the
     /// engine has no keyboard.
     /// </summary>
-    public Func<string, bool, CancellationToken, Task>? TypeText { get; init; }
+    public Func<string, bool, OperationContext, CancellationToken, Task>? TypeText { get; init; }
 
     /// <summary>One engine screenshot of the screen, named by a label, as the path the engine kept it at (upstream's <c>session.artifacts.screenshot</c>); null when the engine keeps no screenshots.</summary>
     public Func<string?, OperationContext, CancellationToken, Task<string>>? ScreenshotArtifact { get; init; }
@@ -943,7 +943,9 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
 
             try
             {
-                await AppNotOpen.GuardAsync(() => typeText(chunks[index], false, token)).ConfigureAwait(false);
+                await AppNotOpen
+                    .GuardAsync(() => typeText(chunks[index], false, OperationWithin(deadline), token))
+                    .ConfigureAwait(false);
             }
             catch (Exception ex) when (!token.IsCancellationRequested)
             {

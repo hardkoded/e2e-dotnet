@@ -123,8 +123,13 @@ internal static class TargetLocatorCalls
     ) => target.SwipeAsync(direction, momentum, Operation(token));
 
     /// <summary>Upstream's <c>session.keyboard.type</c>.</summary>
-    internal static Task TypeTextAsync(ITargetSession target, string text, bool replace, CancellationToken token) =>
-        target.Keyboard.TypeAsync(text, replace, Operation(token));
+    internal static Task TypeTextAsync(
+        ITargetSession target,
+        string text,
+        bool replace,
+        OperationContext operation,
+        CancellationToken token
+    ) => target.Keyboard.TypeAsync(text, replace, Signalled(operation, token));
 
     /// <summary>Upstream's <c>session.artifacts.screenshot</c>.</summary>
     internal static Task<string> ScreenshotArtifactAsync(
