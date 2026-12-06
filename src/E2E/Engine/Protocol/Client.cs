@@ -705,7 +705,34 @@ public static partial class ProtocolClient
                         _workers.Remove(pending);
                     }
 
-                    await CloseAsync(link, DefaultClose).ConfigureAwait(false);
+                    try
+                    {
+                        // The failed worker still gets its dispose, as upstream's one dispose would give it, so what init acquired before it threw is released.
+                        if (manifest.Methods.Contains("lifecycle/dispose"))
+                        {
+                            await CleanupCallAsync(
+                                    link,
+                                    "lifecycle/dispose",
+                                    new JsonObject
+                                    {
+                                        ["signal"] = WireCodec.Write(link.Signals.Encode(CancellationToken.None)),
+                                        ["timeoutMs"] = DefaultClose.TotalMilliseconds,
+                                    },
+                                    CancellationToken.None,
+                                    DefaultClose
+                                )
+                                .ConfigureAwait(false);
+                        }
+                    }
+                    catch (Exception cleanup) when (cleanup is not OperationCanceledException)
+                    {
+                        // The init failure is the error that propagates, not a failed cleanup of it.
+                    }
+                    finally
+                    {
+                        await CloseAsync(link, DefaultClose).ConfigureAwait(false);
+                    }
+
                     throw;
                 }
             }

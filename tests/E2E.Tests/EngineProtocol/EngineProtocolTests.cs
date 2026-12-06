@@ -468,6 +468,7 @@ public sealed class EngineProtocolTests
     public async Task Retires_the_worker_connection_of_a_failed_init_so_one_dispose_ends_the_retry()
     {
         var calls = 0;
+        var disposed = 0;
         var (_, remote) = Of(
             Toy(toy =>
                 toy with
@@ -476,11 +477,16 @@ public sealed class EngineProtocolTests
                         Interlocked.Increment(ref calls) == 1
                             ? Task.FromException(new InvalidOperationException("boot failed"))
                             : Task.CompletedTask,
-                    Dispose = _ => Task.CompletedTask,
+                    Dispose = _ =>
+                    {
+                        Interlocked.Increment(ref disposed);
+                        return Task.CompletedTask;
+                    },
                 }
             )
         );
         await Assert.ThrowsAnyAsync<Exception>(() => remote.Init!(InitInfo()));
+        Assert.Equal(1, Volatile.Read(ref disposed));
         await remote.Init!(InitInfo());
         await remote.Dispose!(DisposeContext());
 
