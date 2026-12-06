@@ -65,6 +65,8 @@ public sealed class InputCancellationTests
             );
         }
 
+        // Upstream's 100 ms budget runs on vitest's fake timers; here the budget expires only when the test spends it, so a slow runner cannot cut the observe or the press off before it is sent.
+        h.Clock.ManualTimers = reason == "input deadline";
         var session = await OpenAttempt(
             h,
             actionTimeout: reason == "input deadline" ? TimeSpan.FromMilliseconds(100) : TimeSpan.FromSeconds(30)
@@ -73,8 +75,6 @@ public sealed class InputCancellationTests
         {
             var about = reason == "device fixture abort" ? null : await Observed(session, "About");
 
-            // Upstream's 100 ms budget runs on vitest's fake timers; here the budget expires only when the test spends it, so a slow runner cannot cut the press off before it is sent.
-            h.Clock.ManualTimers = reason == "input deadline";
             h.Fake.RespondAsync(DeviceMethods.InteractionsPress, async (_, token) =>
             {
                 started.TrySetResult();
