@@ -108,7 +108,9 @@ internal static class Prompts
                 sections.Add("</observation>");
                 if (observation.Kind == PreparedKind.Semantic && observation.Truncated)
                 {
-                    sections.Add("The observation above is incomplete: nodes past its cut are on screen but not listed.");
+                    sections.Add(
+                        "The observation above is incomplete: nodes past its cut are on screen but not listed."
+                    );
                 }
             }
 

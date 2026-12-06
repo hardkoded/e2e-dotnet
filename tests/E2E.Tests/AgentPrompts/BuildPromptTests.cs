@@ -120,11 +120,7 @@ public sealed class BuildPromptTests
 
     [Fact]
     public void Leaves_the_attribute_out_when_the_engine_reports_no_location() =>
-        Assert.Contains(
-            "<observation revision=\"r1\" viewport=\"800x600\">",
-            PromptAt(null),
-            StringComparison.Ordinal
-        );
+        Assert.Contains("<observation revision=\"r1\" viewport=\"800x600\">", PromptAt(null), StringComparison.Ordinal);
 
     [Fact]
     public void Keeps_a_location_that_is_not_a_URL_inside_its_attribute() =>

@@ -400,7 +400,7 @@ internal static partial class AgentObservation
         {
             Kind = PreparedKind.Semantic,
             Location = location,
-                JudgedLocation = judgedLocation,
+            JudgedLocation = judgedLocation,
             Path = path,
             Tabs = TabsOf(observation),
             Route = options.Redactor.Redact(RouteOf(observation)),
