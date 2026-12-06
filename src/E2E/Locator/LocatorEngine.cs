@@ -309,12 +309,18 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
 
     /// <summary>
     /// The context of an engine call bounded by <paramref name="deadline"/>, marked with the test origin: the engine may act without settling.
-    /// Upstream's <c>operationWithin</c>: the time left, never under 1 ms.
+    /// Upstream's <c>operationWithin</c>: the time left, never under 1 ms. Rounded up to whole milliseconds, which is what a timer waits: a fractional
+    /// budget is cut down by the timer, so the engine's own timer could end the call more than a millisecond before the deadline, and the step would fail
+    /// on its own timeout instead of being cut by the phase's (<c>TimeOutIfDue</c> only forgives a millisecond).
     /// </summary>
     internal OperationContext OperationWithin(Deadline deadline) =>
         OperationContext.Test with
         {
-            Timeout = Time.Between(deadline.Remaining(Clock.GetUtcNow()), TimeSpan.FromMilliseconds(1), Time.Unbounded),
+            Timeout = Time.Between(
+                TimeSpan.FromMilliseconds(Math.Ceiling(deadline.Remaining(Clock.GetUtcNow()).TotalMilliseconds)),
+                TimeSpan.FromMilliseconds(1),
+                Time.Unbounded
+            ),
         };
 
     /// <summary>One engine screenshot of the screen (upstream's <c>session.artifacts.screenshot</c>); <c>UNSUPPORTED_CAPABILITY</c> when the engine keeps none.</summary>
