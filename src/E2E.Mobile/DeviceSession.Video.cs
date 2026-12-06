@@ -70,10 +70,10 @@ public sealed partial class DeviceSession
     }
 
     /// <summary>
-    /// Asks the device to record its screen into the attempt directory. Taps stay visible in the recording
-    /// (agent-device's touch indicator), which is the closest a phone comes to a cursor, unless
-    /// <see cref="MobileOptions.VideoTouches"/> is <c>false</c>. A device provider that records its devices records the
-    /// attempt instead, when the slot rides one of its leases.
+    /// Asks the device to record its screen into the attempt directory. The recording is the plain screen unless
+    /// <see cref="MobileOptions.VideoTouches"/> is <c>true</c>: agent-device draws its touch indicator while the recording
+    /// stops, a pass that counts against the attempt's cleanup budget and is wasted on a video the run then discards. A
+    /// device provider that records its devices records the attempt instead, when the slot rides one of its leases.
     /// </summary>
     public async Task StartVideoAsync(CancellationToken cancellationToken)
     {
