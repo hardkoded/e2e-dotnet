@@ -4,6 +4,7 @@
 
 using System.Text.RegularExpressions;
 using E2E.Engine;
+using Microsoft.Extensions.Time.Testing;
 
 namespace E2E.Electron.Tests.Budget;
 
@@ -77,6 +78,25 @@ public sealed class BudgetTests
             });
         });
         Assert.Matches(new Regex("was cancelled"), cancelledError.Message);
+        Assert.False(sent);
+    }
+
+    [Fact]
+    public async Task Sends_nothing_after_its_timeout_fired_even_while_the_clock_still_reads_before_the_deadline()
+    {
+        // Timers run on a monotonic clock and the deadline on the wall clock, which can lag the timer by a millisecond.
+        var budget = new global::E2E.Electron.Budget(Operation(20), "type", new FakeTimeProvider());
+        Assert.Equal("OPERATION_TIMEOUT", await CodeOf(budget.RunAsync(() => Task.Delay(200))));
+        var sent = false;
+        var error = Assert.Throws<EngineException>(() =>
+        {
+            _ = budget.SendAsync(() =>
+            {
+                sent = true;
+                return Task.CompletedTask;
+            });
+        });
+        Assert.Matches(new Regex("timed out after 20ms"), error.Message);
         Assert.False(sent);
     }
 
