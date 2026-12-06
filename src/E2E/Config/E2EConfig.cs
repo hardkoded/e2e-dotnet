@@ -58,6 +58,7 @@ public sealed class E2EConfig
         "actionTimeout",
         "assertionTimeout",
         "toPass",
+        "expect",
         "cleanupTimeout",
         "retries",
         "failOnSkippedFailure",
@@ -209,6 +210,12 @@ public sealed class E2EConfig
     /// <summary>Upstream <c>toPass</c>: the default timeout (zero, so only the test's deadline applies) and pauses of <see cref="ValueExpectation{T}.ToPassAsync(PassOptions?, CancellationToken)"/>.</summary>
     public PassOptions ToPass { get; private init; } =
         new() { Timeout = TimeSpan.Zero, Intervals = ExpectRetry.DefaultIntervals };
+
+    /// <summary>
+    /// Upstream's <c>expect.toHaveScreenshot</c> resolved (<c>ResolvedConfig.toHaveScreenshot</c>): the tolerance a <c>ToHaveScreenshotAsync</c> call
+    /// starts from, 0.2 for <c>threshold</c> and no pixel budget by default. It stays out of <see cref="ResolvedConfig.ComputeConfigDigest"/>.
+    /// </summary>
+    internal ImageTolerance ToHaveScreenshot { get; private init; } = ScreenshotTolerance.Default;
 
     /// <summary>Engine shutdown timeout. Upstream <c>cleanupTimeout</c>, 30 s by default.</summary>
     public TimeSpan CleanupTimeout { get; private init; } = E2EDefaults.CleanupTimeout;
@@ -816,6 +823,7 @@ public sealed class E2EConfig
                 ActionTimeout = Milliseconds(root, "actionTimeout", E2EDefaults.ActionTimeout),
                 AssertionTimeout = Milliseconds(root, "assertionTimeout", E2EDefaults.AssertionTimeout),
                 ToPass = ReadToPass(Property(root, "toPass")),
+                ToHaveScreenshot = ExpectGroup.ResolveExpectConfig(Property(root, "expect")),
                 CleanupTimeout = Milliseconds(root, "cleanupTimeout", E2EDefaults.CleanupTimeout),
                 FailOnSkippedFailure = ReadFailOnSkippedFailure(Property(root, "failOnSkippedFailure")),
                 MaxDuration = Command.PositiveMs(Property(root, "maxDuration"), "maxDuration"),

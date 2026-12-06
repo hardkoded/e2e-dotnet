@@ -319,7 +319,7 @@ Members of `E2ETest` in every framework:
   scrollable page (web and Electron; every secure field on the page is masked) and
   `Clip = new ScreenshotClip(x, y, width, height)` one rectangle in CSS pixels
   from the viewport's corner, or the page's with `FullPage`; `Expect.That(Screen).ToHaveScreenshotAsync`
-  takes the same two on a `ScreenScreenshotOptions`, a locator takes neither. `StartRecordingAsync(new RecordingOptions { Name = "dialog" })`
+  takes the same two on a `ScreenScreenshotOptions`, a locator takes neither. The config key `expect.toHaveScreenshot` (`threshold`, `maxDiffPixels`, `maxDiffPixelRatio`) sets the tolerance every call starts from; a call's `Threshold` replaces it, and a call that sets `MaxDiffPixels` or `MaxDiffPixelRatio` uses neither of the config's. `StartRecordingAsync(new RecordingOptions { Name = "dialog" })`
   records one span of the screen and `StopRecordingAsync()` returns its videos
   (`RecordedVideoFile.Path` or `RecordedVideoLink.Url`), one per page on the
   web when the page was replaced meanwhile. One recording at a time (a second

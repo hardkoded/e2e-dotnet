@@ -13,8 +13,6 @@ namespace E2E;
 /// <summary>The arguments of a <c>toHaveScreenshot</c> call, checked, and the name its screenshot is kept under.</summary>
 internal static partial class ScreenshotAssertion
 {
-    private const double DefaultThreshold = 0.2;
-
     /// <summary>
     /// UTF-8 bytes a name may take. A file name holds 255 bytes on every common file system; the target and
     /// system suffix, an attachment's <c>-expected</c>, and a temporary suffix take the rest.
@@ -70,10 +68,16 @@ internal static partial class ScreenshotAssertion
         Time.CheckStepTimeout(options?.Timeout, api + " option");
 
         var stem = name is null ? UnnamedStem(store) : NamedStem(api, name);
+        var maxDiffPixelRatio = Fraction(api, "maxDiffPixelRatio", options?.MaxDiffPixelRatio);
+        // The two budgets combine as the smaller, so a call that sets either sets both: the config's other one would cap it.
+        var budget =
+            options?.MaxDiffPixels is null && maxDiffPixelRatio is null
+                ? store.Tolerance
+                : new ImageTolerance(0, options?.MaxDiffPixels, maxDiffPixelRatio);
         var tolerance = new ImageTolerance(
-            Fraction(api, "threshold", options?.Threshold) ?? DefaultThreshold,
-            options?.MaxDiffPixels,
-            Fraction(api, "maxDiffPixelRatio", options?.MaxDiffPixelRatio)
+            Fraction(api, "threshold", options?.Threshold) ?? store.Tolerance.Threshold,
+            budget.MaxDiffPixels,
+            budget.MaxDiffPixelRatio
         );
         var masks = options?.Mask ?? [];
         if (masks.Any(mask => mask is null))
@@ -101,7 +105,7 @@ internal static partial class ScreenshotAssertion
             return null;
         }
 
-        if (value is >= 0 and <= 1)
+        if (ScreenshotTolerance.IsFraction(value.Value))
         {
             return value;
         }

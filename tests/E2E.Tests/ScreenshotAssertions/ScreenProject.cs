@@ -40,7 +40,8 @@ internal sealed class ScreenProject : IDisposable
         bool update = false,
         bool ci = false,
         int attempt = 1,
-        bool newRun = true
+        bool newRun = true,
+        string? config = null
     )
     {
         if (newRun)
@@ -55,6 +56,14 @@ internal sealed class ScreenProject : IDisposable
                 TestTitle = title,
                 ProjectRoot = Directory,
                 TargetName = "fake",
+                Config = config is null
+                    ? null
+                    : new ResolvedConfig
+                    {
+                        ProjectRoot = Directory,
+                        Targets = [],
+                        ToHaveScreenshot = E2EConfig.Parse(config, Directory, _ => null).ToHaveScreenshot,
+                    },
                 UpdateSnapshots = update,
                 Ci = ci,
                 Attempt = attempt,

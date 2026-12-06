@@ -302,6 +302,85 @@ public sealed class ResolveConfigTests
     }
 
     [Fact]
+    public void Defaults_each_expect_toHaveScreenshot_tolerance_independently_and_keeps_it_out_of_the_config_digest()
+    {
+        static ImageTolerance Resolve(string json) => E2EConfig.Parse(json, Root, Env()).ToHaveScreenshot;
+        var defaults = new ImageTolerance(0.2, null, null);
+        Assert.Equal(defaults, Resolve("{}"));
+        Assert.Equal(defaults, Resolve("""{ "expect": { "toHaveScreenshot": {} } }"""));
+        Assert.Equal(
+            defaults with
+            {
+                MaxDiffPixels = 0,
+            },
+            Resolve("""{ "expect": { "toHaveScreenshot": { "maxDiffPixels": 0 } } }""")
+        );
+        const string Loose =
+            """{ "expect": { "toHaveScreenshot": { "threshold": 0, "maxDiffPixels": 50, "maxDiffPixelRatio": 1 } } }""";
+        Assert.Equal(new ImageTolerance(0, 50, 1), Resolve(Loose));
+        Assert.Equal(
+            ResolvedConfig.ComputeConfigDigest(E2EConfig.Parse("{}", Root, Env())),
+            ResolvedConfig.ComputeConfigDigest(E2EConfig.Parse(Loose, Root, Env()))
+        );
+    }
+
+    [Theory]
+    [InlineData("null", "expect.toHaveScreenshot must be an object, got null")]
+    [InlineData("0.1", "expect.toHaveScreenshot must be an object, got 0.1")]
+    [InlineData(
+        """{ "treshold": 0.1 }""",
+        "expect.toHaveScreenshot has unknown key \"treshold\"; did you mean \"threshold\"?"
+    )]
+    [InlineData(
+        """{ "mask": [] }""",
+        "expect.toHaveScreenshot has unknown key \"mask\"; expected one of threshold, maxDiffPixels, maxDiffPixelRatio"
+    )]
+    [InlineData("""{ "threshold": 1.5 }""", "expect.toHaveScreenshot.threshold must be a number from 0 to 1, got 1.5")]
+    [InlineData(
+        """{ "threshold": "0.1" }""",
+        "expect.toHaveScreenshot.threshold must be a number from 0 to 1, got \"0.1\""
+    )]
+    [InlineData(
+        """{ "maxDiffPixelRatio": -0.1 }""",
+        "expect.toHaveScreenshot.maxDiffPixelRatio must be a number from 0 to 1, got -0.1"
+    )]
+    [InlineData(
+        """{ "maxDiffPixelRatio": 1.5 }""",
+        "expect.toHaveScreenshot.maxDiffPixelRatio must be a number from 0 to 1, got 1.5"
+    )]
+    [InlineData(
+        """{ "maxDiffPixels": 1.5 }""",
+        "expect.toHaveScreenshot.maxDiffPixels must be a whole number of pixels, 0 or more, got 1.5"
+    )]
+    [InlineData(
+        """{ "maxDiffPixels": -1 }""",
+        "expect.toHaveScreenshot.maxDiffPixels must be a whole number of pixels, 0 or more, got -1"
+    )]
+    public void Refuses_invalid_expect_toHaveScreenshot_config(string value, string message)
+    {
+        var error = Assert.Throws<ConfigurationException>(() =>
+            E2EConfig.Parse("{ \"expect\": { \"toHaveScreenshot\": " + value + " } }", Root, Env())
+        );
+        Assert.Equal("INVALID_CONFIG", error.Code);
+        Assert.Equal(message, error.Message);
+    }
+
+    [Theory]
+    [InlineData("null", "expect must be an object, got null")]
+    [InlineData(
+        """{ "toHaveScreenshots": {} }""",
+        "expect has unknown key \"toHaveScreenshots\"; did you mean \"toHaveScreenshot\"?"
+    )]
+    public void Refuses_invalid_expect_config(string value, string message)
+    {
+        var error = Assert.Throws<ConfigurationException>(() =>
+            E2EConfig.Parse("{ \"expect\": " + value + " }", Root, Env())
+        );
+        Assert.Equal("INVALID_CONFIG", error.Code);
+        Assert.Equal(message, error.Message);
+    }
+
+    [Fact]
     public void Defaults_each_toPass_option_independently()
     {
         static string Resolve(string toPass)
