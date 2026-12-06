@@ -111,6 +111,27 @@ public sealed class OpenHostLifecycleTests : IDisposable
         Assert.Equal(1, toy.Lifecycle.Count(step => step == "finish"));
     }
 
+    /// <summary>
+    /// Upstream's launch policy is <c>launched: () => { throw ... }</c> over <c>EngineSessions</c>; the port's is <see cref="AttemptPolicy.Launched"/>.
+    /// </summary>
+    [Fact]
+    public async Task Retires_the_worker_when_a_launch_whose_fixtures_failed_cannot_end_its_attempt()
+    {
+        var toy = new ToyEngine { OnDispose = () => throw new InvalidOperationException("isolation did not close") };
+        var worker = await Standalone.OpenWorkerAsync(
+            HostOptions(toy),
+            new AttemptPolicy { Launched = _ => throw new InvalidOperationException("fixtures broke") }
+        );
+        var failed = await Assert.ThrowsAnyAsync<Exception>(() => worker.OpenAttemptAsync(Options(toy)));
+        Assert.Contains("fixtures broke", failed.Message);
+
+        var reuse = await Assert.ThrowsAsync<EngineException>(() => worker.OpenAttemptAsync(Options(toy)));
+        Assert.Equal("WORKER_PROTOCOL", reuse.Code);
+        Assert.Equal(1, toy.Lifecycle.Count(step => step == "init"));
+        Assert.Equal(1, toy.Lifecycle.Count(step => step == "dispose"));
+        Assert.Contains("isolation did not close", Messages(await worker.CloseAsync()));
+    }
+
     private StandaloneHostOptions HostOptions(LaunchFailureEngine engine) =>
         new()
         {
