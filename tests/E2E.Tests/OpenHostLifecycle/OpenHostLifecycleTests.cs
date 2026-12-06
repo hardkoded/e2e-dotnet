@@ -117,10 +117,7 @@ public sealed class OpenHostLifecycleTests : IDisposable
     [Fact]
     public async Task Retires_the_worker_when_a_launch_whose_fixtures_failed_cannot_end_its_attempt()
     {
-        var toy = new ToyEngine
-        {
-            OnDispose = () => throw new InvalidOperationException("isolation did not close"),
-        };
+        var toy = new ToyEngine { OnDispose = () => throw new InvalidOperationException("isolation did not close") };
         var worker = await Standalone.OpenWorkerAsync(
             HostOptions(toy),
             new AttemptPolicy { Launched = _ => throw new InvalidOperationException("fixtures broke") }
