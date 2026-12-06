@@ -34,7 +34,7 @@ internal sealed class ScriptedScene : IDisposable
             () => { },
             TimeSpan.FromMilliseconds(500),
             TimeSpan.FromMilliseconds(500),
-            typeText: (text, replace, _) =>
+            typeText: (text, replace, _, _) =>
             {
                 Type(text, replace);
                 return Task.CompletedTask;

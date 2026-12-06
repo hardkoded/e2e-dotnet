@@ -42,7 +42,7 @@ public class Screen
         Func<ScrollDirection, Momentum?, CancellationToken, Task>? swipe = null,
         Func<TimeSpan, CancellationToken, Task<Observation>>? observeWithin = null,
         Func<Point, PointerAction, CancellationToken, Task>? performAt = null,
-        Func<string, bool, CancellationToken, Task>? typeText = null,
+        Func<string, bool, OperationContext, CancellationToken, Task>? typeText = null,
         Func<ScrollEdge, OperationContext, CancellationToken, Task>? scrollTo = null
     )
         : this(
