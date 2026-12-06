@@ -10,7 +10,7 @@ namespace E2E.Tests.ScrollUntilVisible;
 /// </summary>
 public sealed class ALocatorMadeByAnotherTargetsScreenTests
 {
-    private const string Foreign = "the one given belongs to another target's screen or another attempt";
+    private const string Foreign = "the one given belongs to another target's screen or another engine session";
 
     private static (ScrollScreen Web, ScrollScreen Mobile) Targets() =>
         (

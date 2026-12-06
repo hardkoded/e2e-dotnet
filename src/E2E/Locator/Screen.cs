@@ -635,7 +635,7 @@ public class Screen
             throw new TestException(
                 "INVALID_LOCATOR",
                 api
-                    + " requires a locator made by this screen; the one given belongs to another target's screen or another attempt"
+                    + " requires a locator made by this screen; the one given belongs to another target's screen or another engine session"
             );
         }
     }
@@ -868,7 +868,7 @@ public sealed class Locator
         {
             throw new TestException(
                 "INVALID_LOCATOR",
-                "or requires a locator made by this screen; the one given belongs to another target's screen or another attempt"
+                "or requires a locator made by this screen; the one given belongs to another target's screen or another engine session"
             );
         }
 
@@ -2284,6 +2284,11 @@ public sealed record LocatorExpression
             "selector" => "locator(" + Quoted(Selector) + ")",
             _ => Kind,
         };
+        if (Kind == "selector")
+        {
+            return Parent is null ? core : Parent.Describe() + " >> " + core;
+        }
+
         return Parent is null ? core : Parent.Describe() + "." + core;
     }
 
@@ -2442,7 +2447,13 @@ internal static class LocatorResolver
             }
 
             case "selector" when tree.Selector is { } selector:
-                return selector(query.Selector!, tree.Candidates(within).ToList()).ToList();
+            {
+                // With a scope, the hook gets the descendants of the scope's matches in one call, even none, so it still parses the selector.
+                var ranges = query.Parent is null
+                    ? [within]
+                    : tree.DescendantSpans(Resolve(query.Parent, within, tree, includeHidden), within);
+                return selector(query.Selector!, ranges.SelectMany(tree.Candidates).ToList()).ToList();
+            }
 
             case "selector":
                 throw new EngineException(

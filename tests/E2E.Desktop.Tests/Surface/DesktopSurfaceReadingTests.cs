@@ -504,6 +504,15 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
             ),
             "UNSUPPORTED_CAPABILITY"
         );
+        // Under a selector too, before the selector itself is refused for want of a selector language.
+        var underSelector = new LocatorExpression
+        {
+            Kind = "selector",
+            Selector = "input",
+            Parent = placeholder,
+        };
+        var scoped = await Rejects(surface.LocateAsync(underSelector, Operation()), "UNSUPPORTED_CAPABILITY");
+        Assert.Contains("placeholder", scoped.Message, StringComparison.Ordinal);
         var named = LocatorExpression.ForRole("textbox", "Username", new RoleOptions());
         Assert.Single(await surface.LocateAsync(named, Operation()));
     }

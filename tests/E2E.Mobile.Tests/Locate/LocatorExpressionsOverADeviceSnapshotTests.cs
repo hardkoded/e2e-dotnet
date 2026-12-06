@@ -400,13 +400,32 @@ public sealed class LocatorExpressionsOverADeviceSnapshotTests
     [Fact]
     public void Routes_agent_device_selectors_to_the_selector_matcher_and_rejects_frames()
     {
-        static LocatorExpression Selector(string selector) => new() { Kind = "selector", Selector = selector };
+        static LocatorExpression Selector(string selector, LocatorExpression? scope = null) =>
+            new()
+            {
+                Kind = "selector",
+                Selector = selector,
+                Parent = scope,
+            };
 
         Assert.Equal(["About"], Names(Selector("id=ABOUT")));
         Assert.Equal(["Airplane Mode"], Names(Selector("id=NOPE || label=\"Airplane Mode\"")));
         Assert.Matches(
             "invalid agent-device selector",
             Assert.Throws<EngineException>(() => Names(Selector("@e3"))).Message
+        );
+        // A scoped selector matches among the scope's descendants only, and still parses when the scope matches nothing.
+        var bar = new LocatorExpression { Kind = "testid", Value = "General" };
+        Assert.Equal(["Back"], Names(Selector("label=\"Back\"", bar)));
+        Assert.Empty(Names(Selector("id=ABOUT", bar)));
+        Assert.Empty(Names(Selector("id=General", bar)));
+        Assert.Matches(
+            "invalid agent-device selector",
+            Assert
+                .Throws<EngineException>(() =>
+                    Names(Selector("@e3", new LocatorExpression { Kind = "testid", Value = "NOPE" }))
+                )
+                .Message
         );
         var frame = Assert.Throws<EngineException>(() =>
             Names(

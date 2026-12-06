@@ -28,6 +28,35 @@ What an engine's fixture gets from the attempt, once per attempt. Upstream's `En
 
 ## Methods
 
+<a id="E2E_Engine_EngineFixtureContext_ExpressionOf_"></a>
+<a id="E2E_Engine_EngineFixtureContext_ExpressionOf_System_String_E2E_Locator_"></a>
+
+### ExpressionOf(string, Locator)
+
+
+```csharp
+public LocatorExpression ExpressionOf(string api, Locator locator)
+```
+
+
+The expression behind a test's locator, to build a new one on (a platform selector scoped inside it, say). Upstream's
+`expressionOf`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `api` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The API the locator was given to, which an error names. |
+| `locator` | [Locator](/api/E2E/Locator/) | A locator made by this attempt's screen. |
+
+**Returns:** [LocatorExpression](/api/E2E/LocatorExpression/)
+
+**Exceptions**
+
+| Type | Condition |
+| --- | --- |
+| [TestException](/api/E2E/TestException/) | `INVALID_LOCATOR`: `locator` belongs to another target's screen or another engine session. |
+
 <a id="E2E_Engine_EngineFixtureContext_Locator_"></a>
 <a id="E2E_Engine_EngineFixtureContext_Locator_E2E_LocatorExpression_"></a>
 

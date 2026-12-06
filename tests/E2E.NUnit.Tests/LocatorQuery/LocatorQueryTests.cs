@@ -9,8 +9,8 @@ namespace E2E.NUnit.Tests.LocatorQuery;
 
 /// <summary>
 /// <c>test.describe('locator query')</c> of upstream's <c>apps/testbed/tests/locator-query.e2e.ts</c> (Playwright's
-/// <c>locator-query.spec.ts</c>). <c>locator(css, { hasText, has })</c> is a locator <c>Filter</c>, <c>div &gt;&gt; p</c> the CSS
-/// <c>div p</c>, <c>toHaveClass</c> the browser matcher, and <c>evaluate(e =&gt; e.outerHTML)</c> a text read. JavaScript regex flags
+/// <c>locator-query.spec.ts</c>). <c>locator(css, { hasText, has })</c> is a locator <c>Filter</c>, a nested <c>.locator(css)</c>
+/// <c>browser.Locator(css, new BrowserLocatorOptions { Within = ... })</c>, <c>toHaveClass</c> the browser matcher, and <c>evaluate(e =&gt; e.outerHTML)</c> a text read. JavaScript regex flags
 /// <c>u</c> map to nothing in .NET, so those patterns carry <see cref="RegexOptions.IgnoreCase"/> only. Not ported, as upstream:
 /// should throw on capture w/ nth(), should throw on due to strictness 2, should support locator.and, should support locator.locator
 /// with and/or, should support locator.within, should keep the capture when removing a common frame prefix, and count() should not
@@ -26,11 +26,16 @@ public sealed class LocatorQueryTests : PlaywrightTest
           </section>
         """;
 
+    private static BrowserLocatorOptions Within(Locator within) => new() { Within = within };
+
     [Test]
     public async Task Should_respect_first_and_last_smoke()
     {
         await Browser.GotoAsync(Content(Sections));
-        Assert.That(await Browser.Locator("div p").CountAsync(), Is.EqualTo(6));
+        Assert.That(await Browser.Locator("div >> p").CountAsync(), Is.EqualTo(6));
+        Assert.That(await Browser.Locator("p", Within(Browser.Locator("div"))).CountAsync(), Is.EqualTo(6));
+        Assert.That(await Browser.Locator("p", Within(Browser.Locator("div").First())).CountAsync(), Is.EqualTo(1));
+        Assert.That(await Browser.Locator("p", Within(Browser.Locator("div").Last())).CountAsync(), Is.EqualTo(3));
         Assert.That(await Browser.Locator("div").First().GetByText("A").CountAsync(), Is.EqualTo(1));
         Assert.That(await Browser.Locator("div").Last().GetByText("A").CountAsync(), Is.EqualTo(3));
     }
@@ -39,7 +44,9 @@ public sealed class LocatorQueryTests : PlaywrightTest
     public async Task Should_respect_nth()
     {
         await Browser.GotoAsync(Content(Sections));
-        Assert.That(await Browser.Locator("div p").Nth(0).CountAsync(), Is.EqualTo(1));
+        Assert.That(await Browser.Locator("div >> p").Nth(0).CountAsync(), Is.EqualTo(1));
+        Assert.That(await Browser.Locator("p", Within(Browser.Locator("div").Nth(1))).CountAsync(), Is.EqualTo(2));
+        Assert.That(await Browser.Locator("p", Within(Browser.Locator("div").Nth(2))).CountAsync(), Is.EqualTo(3));
         Assert.That(await Browser.Locator("div").Nth(1).GetByText("A").CountAsync(), Is.EqualTo(2));
         Assert.That(await Browser.Locator("div").Nth(2).GetByText("A").CountAsync(), Is.EqualTo(3));
     }

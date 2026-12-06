@@ -73,6 +73,35 @@ public sealed class FrameScreenTests
         );
     }
 
+    // Partial: upstream's `refuses an unknown option and a locator passed as the options` and `refuses a frame's locator() any options,
+    // rather than drop a within` pass a value the port's types cannot take (an unknown option key, a locator as the options, a second
+    // argument to a frame's Locator), so the compiler refuses them.
+    [Fact]
+    public async Task Scopes_browser_locator_within_another_locator_keeping_that_locators_frame()
+    {
+        await using var host = await HostAsync();
+        var row = host.Browser.FrameLocator("#grid").GetByRole("row");
+
+        Assert.Equal(
+            new LocatorExpression
+            {
+                Kind = "selector",
+                Selector = "td.price",
+                Parent = new LocatorExpression
+                {
+                    Kind = "frame",
+                    Selector = "#grid",
+                    Source = new LocatorExpression { Kind = "role", Role = "row" },
+                },
+            },
+            host.Browser.Locator("td.price", new BrowserLocatorOptions { Within = row }).Query
+        );
+        Assert.Equal(
+            new LocatorExpression { Kind = "selector", Selector = "td" },
+            host.Browser.Locator("td", new BrowserLocatorOptions { Within = null }).Query
+        );
+    }
+
     private sealed class Host(IEngineSession session, Browser browser) : IAsyncDisposable
     {
         public Browser Browser { get; } = browser;
