@@ -41,7 +41,7 @@ public E2EConfig? Config { get; init; }
 
 
 The config as a value, which the host uses instead of a file; its [ProjectRoot](/api/E2E/E2EConfig/#E2E_E2EConfig_ProjectRoot) is the project root. Upstream's
-`config` when it is an object. A value cannot hold a live engine here (see [EngineFactory](#E2E_OpenHostOptions_EngineFactory)).
+`config` when it is an object. An engine handle target (`WithTarget`) holds a live engine; an in-tree engine comes from [EngineFactory](#E2E_OpenHostOptions_EngineFactory).
 
 **Value:** [E2EConfig](/api/E2E/E2EConfig/)
 
