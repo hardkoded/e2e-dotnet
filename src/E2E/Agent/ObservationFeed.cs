@@ -103,7 +103,7 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
         // A snapshot: a tool the model called alongside may note its result while the value is judged.
         lock (_toolTexts)
         {
-            return new StepEvidence(_shown, _pixelsSent, null, [.. _toolTexts], _toolTextsCut);
+            return new StepEvidence([.. _shown], _pixelsSent, null, [.. _toolTexts], _toolTextsCut);
         }
     }
 

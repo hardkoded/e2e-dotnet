@@ -1566,7 +1566,7 @@ public class ActOptions
 
     /// <summary>
     /// Tools offered for this call only, beside the agent's configured <see cref="AgentOptions.Tools"/>; a tool here replaces a configured one
-    /// of the same name. A null entry is the tool left out. A custom <see cref="IStepExecutor"/> receives them as <see cref="ExecutorStep.Tools"/>
+    /// of the same name. A null entry offers nothing, as upstream's <c>undefined</c> entry, and leaves a configured tool of that name in place. A custom <see cref="IStepExecutor"/> receives them as <see cref="ExecutorStep.Tools"/>
     /// only when it declares <see cref="IStepExecutor.Tools"/>; otherwise the call fails with <c>UNSUPPORTED_CAPABILITY</c>.
     /// </summary>
     public IReadOnlyDictionary<string, AgentTool?>? Tools { get; init; }

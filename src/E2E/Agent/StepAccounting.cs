@@ -329,7 +329,7 @@ internal sealed class StepAccounting(int maxActions, int maxModelCalls, string a
         try
         {
             var value = await RunToolCoreAsync(name, mutates, body).ConfigureAwait(false);
-            ToolOutputSink?.Invoke(value as string);
+            ToolOutputSink?.Invoke(value as string ?? Serialized(value));
             return value;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -337,6 +337,19 @@ internal sealed class StepAccounting(int maxActions, int maxModelCalls, string a
             // The loop hands a failure to the model as text, so a value in it is read like a result.
             ToolOutputSink?.Invoke(ex.Message);
             throw;
+        }
+    }
+
+    // A result that is not text is noted as the JSON the model would read; one that cannot be written leaves no evidence beyond its failure.
+    private static string? Serialized<T>(T value)
+    {
+        try
+        {
+            return value is null ? null : System.Text.Json.JsonSerializer.Serialize(value);
+        }
+        catch (NotSupportedException)
+        {
+            return null;
         }
     }
 

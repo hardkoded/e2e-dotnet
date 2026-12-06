@@ -131,7 +131,7 @@ public IReadOnlyDictionary<string, AgentTool?>? Tools { get; init; }
 ```
 
 
-Tools offered for this call only, beside the agent's configured [Tools](/api/E2E/AgentOptions/#E2E_AgentOptions_Tools); a tool here replaces a configured tool of the same name. A null entry is the tool left out. A custom [IStepExecutor](/api/E2E/IStepExecutor/) receives them as [Tools](/api/E2E/ExecutorStep/#E2E_ExecutorStep_Tools) only when it declares [Tools](/api/E2E/IStepExecutor/#E2E_IStepExecutor_Tools); otherwise the call fails with `UNSUPPORTED_CAPABILITY`.
+Tools offered for this call only, beside the agent's configured [Tools](/api/E2E/AgentOptions/#E2E_AgentOptions_Tools); a tool here replaces a configured tool of the same name. A null entry offers nothing, as upstream's `undefined` entry, and leaves a configured tool of that name in place. A custom [IStepExecutor](/api/E2E/IStepExecutor/) receives them as [Tools](/api/E2E/ExecutorStep/#E2E_ExecutorStep_Tools) only when it declares [Tools](/api/E2E/IStepExecutor/#E2E_IStepExecutor_Tools); otherwise the call fails with `UNSUPPORTED_CAPABILITY`.
 
 **Value:** IReadOnlyDictionary<[string](https://learn.microsoft.com/dotnet/api/system.string), [AgentTool](/api/E2E/AgentTool/)?>?
 

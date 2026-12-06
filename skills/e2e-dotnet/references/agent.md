@@ -130,7 +130,7 @@ reads `agent.act failed: <summary>` or `agent.act blocked: <summary>` and whose
 - `Agent`: the named agent that runs the step.
 - `Tools`: project tools (`AgentTool`, by name) offered to this call only,
   beside the agent's own; one here replaces a configured tool of the same
-  name, and a `null` entry is left out. A custom executor takes them only
+  name, and a `null` entry offers nothing. A custom executor takes them only
   when it sets `IStepExecutor.Tools` (they arrive as `ExecutorStep.Tools`),
   else `UNSUPPORTED_CAPABILITY`. A value typed after a tool returned it is not
   replayed (`Cache.Derived` `tool-output`).

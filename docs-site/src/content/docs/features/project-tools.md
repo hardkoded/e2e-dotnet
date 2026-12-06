@@ -53,8 +53,8 @@ await Agent.ActAsync("seed the cart with SKU {sku}, then check out", new ActOpti
 ```
 
 The agent gets these tools beside the configured ones for that call only. A
-tool here replaces a configured tool of the same name, and a `null` entry is
-the tool left out. A custom executor takes them only when it declares
+tool here replaces a configured tool of the same name, and a `null` entry
+offers nothing (a configured tool of that name stays). A custom executor takes them only when it declares
 `IStepExecutor.Tools` (they arrive as `ExecutorStep.Tools`); otherwise the call
 fails with `UNSUPPORTED_CAPABILITY`. A reserved name, or `__proto__`, is
 `INVALID_ARGUMENT`.
