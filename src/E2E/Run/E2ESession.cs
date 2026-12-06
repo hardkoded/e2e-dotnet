@@ -117,6 +117,13 @@ public sealed class E2ESession : IAsyncDisposable
     /// <summary>The engine session of an in-tree engine; null for a session that runs an engine handle.</summary>
     internal IEngineSession? EngineOrNull => _engine;
 
+    /// <summary>
+    /// The attempt's <see cref="ITargetSession"/> (upstream's <c>TargetSession</c>), for a host that drives the app without a test body and reads the
+    /// engine's declared <see cref="ITargetSession.Actions"/>, <see cref="ITargetSession.PointerActions"/>, keyboard dismissal and
+    /// <see cref="ISessionArtifacts.StartVideo"/> instead of an <see cref="IEngineSession"/>.
+    /// </summary>
+    internal ITargetSession TargetSession => _launched.Target;
+
     /// <summary>The unique id of this attempt, the one its report names. Upstream's <c>attemptId</c>.</summary>
     public string AttemptId => _scope.AttemptId;
 
