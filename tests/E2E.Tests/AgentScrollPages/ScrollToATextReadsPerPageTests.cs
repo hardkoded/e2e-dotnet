@@ -54,6 +54,35 @@ public sealed class ScrollToATextReadsPerPageTests
         Assert.True(result.CapturesPerPage[0] >= 2);
     }
 
+    [Theory]
+    [InlineData("e2")]
+    [InlineData("#e2")]
+    public async Task Reads_only_the_list_it_pages_named_with_the_hash_the_tree_lists_it_by_past_a_heading_that_reads_the_same(
+        string within
+    )
+    {
+        var result = await ScrollToAsync("Row 7", Turning.Now, false, Numbered, false, new Scoped(within, "Row 7"));
+        Assert.Null(result.Error);
+        Assert.Contains("Row 7", result.Found, StringComparison.Ordinal);
+        Assert.Equal(2, result.Swipes);
+    }
+
+    [Fact]
+    public async Task Keeps_reading_only_that_list_when_a_device_renumbers_and_renames_it_on_every_page()
+    {
+        var result = await ScrollToAsync(
+            "Row 7",
+            Turning.Now,
+            false,
+            Numbered,
+            false,
+            new Scoped("#list", "Row 7", Renumbered: true)
+        );
+        Assert.Null(result.Error);
+        Assert.Contains("Row 7", result.Found, StringComparison.Ordinal);
+        Assert.Equal(2, result.Swipes);
+    }
+
     [Fact]
     public async Task Still_ends_a_list_that_stops_moving_with_LOCATOR_NOT_FOUND()
     {

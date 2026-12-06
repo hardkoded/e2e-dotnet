@@ -82,4 +82,23 @@ public sealed class BuildPromptTests
             E2E.AgentObservation.JudgeLocation("com.example / Say \"hi\"", App).Text
         );
     }
+
+    // Partial: upstream's `buildPrompt` test, through the repair text alone. The port has no `buildPrompt`.
+    [Fact]
+    public void Repair_cuts_a_long_rejected_response_without_splitting_an_emoji_in_half_wherever_the_emoji_falls()
+    {
+        static string? ResponseLine(int before)
+        {
+            var rawText = new string('a', before) + "🙂" + new string('b', 100);
+            return E2E
+                .Agent.Repair("not JSON", rawText, [], "Return JSON.")
+                .Split('\n')
+                .FirstOrDefault(entry => entry.StartsWith("previous response: ", StringComparison.Ordinal));
+        }
+
+        // A raw cut at 2,000 code units lands between the halves here.
+        Assert.Equal("previous response: " + new string('a', 1999) + "…", ResponseLine(1999));
+        // Here the cut before the ellipsis lands between them.
+        Assert.Equal("previous response: " + new string('a', 1998) + "…", ResponseLine(1998));
+    }
 }

@@ -64,6 +64,9 @@ same dictionary. A config file cannot declare one as code.
   `AttachScreenshotAsync`. A read-only tool can read a node's computed style
   with `context.ReadAsync(new ExecutorTarget(id), new ExecutorReadOptions { Style = ["color"] })`
   (the web engine; allow-listed properties in `ComputedStyles.ComputedStyleProperties`).
+  `AttachScreenshotAsync(pixels, label)` adds the image to the step's artifacts
+  and returns its artifact id. A reused label gets a numbered file
+  (`evidence-2.png`) and never overwrites the earlier image.
 - A JSON config declares command tools, which cannot read the screen. Code adds
   tools built with the second constructor: `config.WithTools(tools, agent)` puts
   them beside the declared ones (a tool of the same name replaces it). An MCP

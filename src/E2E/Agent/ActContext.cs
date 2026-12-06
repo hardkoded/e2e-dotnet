@@ -199,7 +199,7 @@ internal sealed partial class ActContext : StepExecutorContext
     /// <summary>The turns the executor attached, redacted; null when it attached none.</summary>
     public IReadOnlyList<StepTurn>? Turns => _turns is { Count: > 0 } ? _turns : null;
 
-    public override Task<string> AttachScreenshotAsync(
+    public override async Task<string> AttachScreenshotAsync(
         ExecutorPixels pixels,
         string label,
         CancellationToken cancellationToken = default
@@ -218,18 +218,12 @@ internal sealed partial class ActContext : StepExecutorContext
         }
 
         // Upstream writes the file, registers it as a `screenshot` artifact, and attaches it to the step in progress.
-        var kept = Path.GetFullPath(
-            Path.Combine(
-                screenshots.ProjectRoot,
-                screenshots.KeepEvidence(UnsafeInName().Replace(label, "-"), pixels.Data)
-            )
-        );
-        var id = artifacts.Sink.Register(
-            Reports.ArtifactKind.Screenshot,
-            Path.GetRelativePath(artifacts.Dir, kept).Replace('\\', '/')
-        );
+        var name = await ArtifactPaths
+            .WriteScreenshotAsync(artifacts.Dir, label, pixels.Data, cancellationToken)
+            .ConfigureAwait(false);
+        var id = artifacts.Sink.Register(Reports.ArtifactKind.Screenshot, name);
         _scope.Steps.AttachArtifact(id);
-        return Task.FromResult(id);
+        return id;
     }
 
     /// <summary>Persists the executor transcript as a step-attributed <c>log</c> artifact, redacted like any log. Best effort: a transcript never fails the step. Upstream's <c>writeTranscript</c>.</summary>

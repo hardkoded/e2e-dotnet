@@ -49,6 +49,111 @@ internal static partial class ArtifactPaths
     [GeneratedRegex(@"[^a-z0-9]+", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 2000)]
     private static partial Regex NotAlphanumeric();
 
+    /// <summary>Characters of a label a screenshot's file name keeps, well inside a file system's 255-byte name limit (upstream's <c>MAX_LABEL_CHARS</c>).</summary>
+    private const int MaxLabelChars = 100;
+
+    [GeneratedRegex(@"[^A-Za-z0-9_-]+", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 2000)]
+    private static partial Regex UnsafeInLabel();
+
+    /// <summary>
+    /// Upstream's <c>writeNumberedArtifact</c>: writes <paramref name="bytes"/> into an artifact directory at <paramref name="relative"/>, a
+    /// path under it, and returns the path it took: <paramref name="relative"/> itself, or the first free <c>-2</c>, <c>-3</c>, ... before the
+    /// extension when that is taken. Each name is created exclusively, so a file an earlier artifact record names is never replaced, even by a
+    /// write racing this one across an await.
+    /// </summary>
+    internal static async Task<string> WriteNumberedArtifactAsync(
+        string dir,
+        string relative,
+        byte[] bytes,
+        CancellationToken cancellationToken = default
+    )
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(dir, relative))!);
+        for (var copy = 1; ; copy++)
+        {
+            var taken = NumberedName(relative, copy);
+            var stream = CreateExclusive(Path.Combine(dir, taken));
+            if (stream is null)
+            {
+                continue;
+            }
+
+            await using (stream.ConfigureAwait(false))
+            {
+                await stream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+            }
+
+            return taken;
+        }
+    }
+
+    /// <summary><see cref="WriteNumberedArtifactAsync"/> for a caller that cannot await.</summary>
+    internal static string WriteNumberedArtifact(string dir, string relative, byte[] bytes)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(dir, relative))!);
+        for (var copy = 1; ; copy++)
+        {
+            var taken = NumberedName(relative, copy);
+            var stream = CreateExclusive(Path.Combine(dir, taken));
+            if (stream is null)
+            {
+                continue;
+            }
+
+            using (stream)
+            {
+                stream.Write(bytes, 0, bytes.Length);
+            }
+
+            return taken;
+        }
+    }
+
+    /// <summary>
+    /// Upstream's <c>writeScreenshot</c>: writes a screenshot an executor or tool attaches into an artifact directory as
+    /// <c>&lt;label&gt;.png</c>, the label cut to file-name characters and to <see cref="MaxLabelChars"/>, numbered when the name is taken
+    /// (<see cref="WriteNumberedArtifactAsync"/>). Returns the file's name.
+    /// </summary>
+    internal static Task<string> WriteScreenshotAsync(
+        string dir,
+        string label,
+        byte[] bytes,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var name = UnsafeInLabel().Replace(label, "-");
+        return WriteNumberedArtifactAsync(
+            dir,
+            (name.Length > MaxLabelChars ? name[..MaxLabelChars] : name) + ".png",
+            bytes,
+            cancellationToken
+        );
+    }
+
+    private static string NumberedName(string relative, int copy)
+    {
+        if (copy == 1)
+        {
+            return relative;
+        }
+
+        var extension = Path.GetExtension(relative);
+        return relative[..^extension.Length] + "-" + copy.ToString(CultureInfo.InvariantCulture) + extension;
+    }
+
+    // The new file, or null when the name is taken.
+    private static FileStream? CreateExclusive(string path)
+    {
+        try
+        {
+            return new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, useAsync: true);
+        }
+        catch (IOException) when (File.Exists(path))
+        {
+            return null;
+        }
+    }
+
     /// <summary>What a <c>--last-failed</c> rerun's attempt directory is called, <c>rerun-&lt;n&gt;</c>, numbered from 1 (upstream's <c>RERUN_DIR</c>).</summary>
     [GeneratedRegex(@"^rerun-([1-9][0-9]*)\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 2000)]
     private static partial Regex RerunDir();

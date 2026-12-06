@@ -4,6 +4,7 @@
 
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 
 namespace E2E;
 
@@ -101,6 +102,23 @@ internal static class ToolOutput
             $"[tool output truncated: showing {kept.Count} of {totalLines} lines, {FormatBytes(bytes)} of {FormatBytes(totalBytes)}; the {by} limit was reached. Ask for a narrower result if you need the rest.]"
         );
         return new BoundToolOutput(string.Join('\n', kept) + "\n" + notice, true, by, totalLines, totalBytes);
+    }
+
+    /// <summary>
+    /// A project tool's result as the model may read it (upstream's <c>boundToolResult</c>): text cut by <see cref="BoundToolOutput"/>, and a
+    /// structured result as it is while its JSON fits the byte limit. A larger one is sent as its JSON text, cut to the byte limit with the
+    /// same notice. The JSON is compact, one line, so the line limit never cuts it short of the bytes. A project tool of the port returns text,
+    /// which <c>ActTools</c> bounds; this is the one bound for both.
+    /// </summary>
+    internal static object? BoundToolResult(object? result)
+    {
+        if (result is string text)
+        {
+            return BoundToolOutput(text).Text;
+        }
+
+        var json = JsonSerializer.Serialize(result);
+        return Encoding.UTF8.GetByteCount(json) <= MaxToolOutputBytes ? result : BoundToolOutput(json).Text;
     }
 
     private static string FormatBytes(int bytes) =>
