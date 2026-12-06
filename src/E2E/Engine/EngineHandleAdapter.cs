@@ -95,6 +95,9 @@ public static class EngineHandleAdapter
             GrantsAllPermissions = engine.GrantsAllPermissions ? true : null,
             Secrets = engine.Secrets.Count == 0 ? null : engine.Secrets,
             ValidateApp = engine.ValidateApp,
+            Fixtures = engine.FixtureName is { } fixture
+                ? new Dictionary<string, Delegate> { [fixture] = holder.FixtureFactory() }
+                : null,
             StartAttempt = bound ? null : holder.StartAttemptAsync,
             SettleAttempt = bound ? null : holder.SettleAsync,
             EndAttempt = bound ? null : holder.EndAsync,
@@ -244,6 +247,24 @@ public static class EngineHandleAdapter
         private readonly bool _bound = started is not null;
 
         internal IEngineSession? Session { get; private set; } = started;
+
+        /// <summary>
+        /// The factory of the fixture the engine contributes, called with the attempt's context. The browser surface of a web session is the
+        /// fixture <c>browser</c> (upstream's <c>createBrowserFixture(surface, context)</c>); a session that builds its own fixture from the context
+        /// (<see cref="IEngineFixtureHost"/>) is told it, and is the fixture's surface.
+        /// </summary>
+        internal Func<EngineFixtureContext, object> FixtureFactory() =>
+            context =>
+            {
+                var session = Require();
+                if (EngineSession.Unwrap(session) is IBrowserSession surface)
+                {
+                    return surface;
+                }
+
+                (session as IEngineFixtureHost)?.CreateFixtures(context);
+                return EngineSession.Unwrap(session);
+            };
 
         /// <summary>The start options of the target, when the caller built them (<see cref="ToHandle(IEngine, EngineStartOptions, Func{IEngineSession, IEngineSession}, Action{Observation})"/>).</summary>
         internal EngineStartOptions? Template { get; init; }

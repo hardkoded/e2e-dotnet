@@ -286,6 +286,9 @@ public sealed partial class MobileEngine : IPreparableEngine, IDisposableEngine,
 
     public string Name => "mobile";
 
+    /// <inheritdoc/>
+    public string? FixtureName => "device";
+
     public string Platform => Options.Platform.WireName();
 
     public string Version => EngineVersion;

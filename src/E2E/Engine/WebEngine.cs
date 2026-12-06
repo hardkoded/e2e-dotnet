@@ -381,6 +381,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
     public string Platform => "web";
 
+    /// <inheritdoc/>
+    public string? FixtureName => "browser";
+
     /// <summary>The secret the options hold: the <see cref="WebBasicAuth"/> password when it is a <see cref="Secret"/>. Upstream's <c>web()</c> declares it as <c>secrets</c>.</summary>
     public IReadOnlyList<Secret> Secrets => _options.BasicAuth?.Password is Secret password ? [password] : [];
 

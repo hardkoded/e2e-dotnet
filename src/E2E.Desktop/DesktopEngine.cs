@@ -74,6 +74,9 @@ public sealed partial class DesktopEngine : IEngine<DesktopFixtures>, IDoctorEng
     /// <inheritdoc />
     public string Name => "desktop";
 
+    /// <inheritdoc/>
+    public string? FixtureName => "desktop";
+
     /// <inheritdoc />
     public string Platform => DesktopOptionsResolver.Platform;
 

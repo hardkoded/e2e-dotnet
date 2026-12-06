@@ -338,6 +338,13 @@ public interface IEngine
     /// </summary>
     bool CanDismissKeyboard => false;
 
+    /// <summary>
+    /// The name of the fixture this engine's sessions contribute (<c>browser</c> on a web engine, <c>device</c> on a mobile one), known before a session
+    /// starts, so a handle can declare its factory up front as upstream's <c>fixtures</c> does (<c>run/fixtures.ts</c>). .NET-only and transitional,
+    /// removed with <see cref="IEngine"/> (#2341). Null contributes none.
+    /// </summary>
+    string? FixtureName => null;
+
     EngineCapabilities Capabilities { get; }
 
     /// <summary>
