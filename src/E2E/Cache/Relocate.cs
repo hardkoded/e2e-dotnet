@@ -409,6 +409,48 @@ internal static class Relocate
         return ([], null);
     }
 
+    /// <summary>
+    /// Upstream's <c>relocationGroupCounter</c>: a counter of the group a descriptor matched on <paramref name="observation"/>: how many nodes
+    /// of a later observation the tier that matched here still matches, even when a stronger or weaker tier matches there. The caller defines
+    /// which nodes count. Null when no tier matches.
+    /// </summary>
+    public static Func<PreparedObservation, Func<SemanticNode, bool>, int>? RelocationGroupCounter(
+        RecordedTarget descriptor,
+        PreparedObservation observation,
+        Redactor redactor
+    )
+    {
+        ArgumentNullException.ThrowIfNull(descriptor);
+        var (_, tier) = MatchingIds(descriptor, observation, redactor);
+        if (tier is null)
+        {
+            return null;
+        }
+
+        return (current, eligible) =>
+            TierMatches(tier, CandidatesWithin(descriptor.Within, current, redactor))
+                .Count(id => NodeOf(current, id) is { } node && eligible(node));
+    }
+
+    /// <summary>
+    /// Upstream's <c>matchedTierRank</c>: how strict the tier a descriptor matches on <paramref name="observation"/> is: its place in
+    /// <see cref="DescriptorTiers"/>, 0 for the strict tier. Tiers are not nested (the semantic tier of a nameless target compares its text,
+    /// the strict tier does not), so whether a match is on a weaker tier than another look's is read from this rank, never from whether that
+    /// look's tier still matches. Null when no tier matches.
+    /// </summary>
+    public static int? MatchedTierRank(RecordedTarget descriptor, PreparedObservation observation, Redactor redactor)
+    {
+        ArgumentNullException.ThrowIfNull(descriptor);
+        var (_, tier) = MatchingIds(descriptor, observation, redactor);
+        if (tier is null)
+        {
+            return null;
+        }
+
+        var rank = DescriptorTiers(descriptor).ToList().FindIndex(rung => rung.Kind == tier.Kind);
+        return rank < 0 ? null : rank;
+    }
+
     /// <summary>The candidates in the recorded container.</summary>
     private static IReadOnlyList<DescribedNode> CandidatesWithin(
         string? within,
