@@ -62,7 +62,7 @@ public sealed class E2eExploreTests
         );
         Assert.Equal(
             ["finding-1.png", "finding-2.png"],
-            paths.Select(path => Path.GetFileName(path)![4..]).Order(StringComparer.Ordinal)
+            paths.Select(path => Path.GetFileName(path)!).Order(StringComparer.Ordinal)
         );
     }
 
@@ -231,7 +231,7 @@ public sealed class E2eExploreTests
         Assert.Equal(E2E.Reports.ArtifactProducerKind.Step, artifact.Producer.Kind);
         Assert.Equal(
             AttemptReport.ResultSegmentOf(E2E.Explore.ExploreFile, "Explore the home page and find bugs")
-                + "/attempt-1/screenshots/001-finding-1.png",
+                + "/attempt-1/finding-1.png",
             artifact.Path
         );
         Assert.Equal(
