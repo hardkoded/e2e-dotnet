@@ -272,14 +272,23 @@ public static class Explore
         // The explorer replaces the agent for the exploration alone. The exploration pins no retries and runs with the cache off.
         entries[agentName] = explorer;
         var defaultAgent = entries["default"];
-        var engine = options.Engine
-            ?? TargetEngines.Create(
-                target,
-                options.Headed ? false : null,
-                options.CreateMobileEngine,
-                options.CreateWindowsEngine,
-                options.CreateMacosEngine
-            );
+        // A target that holds an engine handle is driven as it is, as upstream drives every engine.
+        var handle = options.Engine is null ? target.EngineHandle : null;
+        if (handle is not null)
+        {
+            TargetApps.CheckTargetApp(target, handle);
+        }
+
+        var engine = handle is not null
+            ? null
+            : options.Engine
+                ?? TargetEngines.Create(
+                    target,
+                    options.Headed ? false : null,
+                    options.CreateMobileEngine,
+                    options.CreateWindowsEngine,
+                    options.CreateMacosEngine
+                );
         var trace = options.Trace is { } traceFlag
             ? new ResolvedRecording(traceFlag, RecordingSource.Run)
             : target.Trace;
@@ -290,9 +299,9 @@ public static class Explore
             var message in RecordingNotices(
                 trace.Mode,
                 video,
-                (engine.Capabilities & EngineCapabilities.Video) != 0,
+                ((engine?.Capabilities ?? EngineHandleCapabilities.Of(handle!)) & EngineCapabilities.Video) != 0,
                 target.Name,
-                engine.Platform
+                engine?.Platform ?? handle!.Platform
             )
         )
         {
@@ -316,6 +325,7 @@ public static class Explore
             var sessionOptions = new E2ESessionOptions
             {
                 Engine = engine,
+                EngineHandle = handle,
                 Services = RunApps.ServicesOf(config),
 
                 // The report carries the config's digest as upstream's report does: the agents built in code stand in for the file's, as a fixture's do.
@@ -383,7 +393,12 @@ public static class Explore
                 new ExploreBodyOptions(
                     state,
                     StepTimeout,
-                    target.App.Url is not null || TargetEngines.LaunchesPinnedApp(target, engine),
+                    target.App.Url is not null
+                        || (
+                            engine is not null
+                                ? TargetEngines.LaunchesPinnedApp(target, engine)
+                                : TargetEngines.LaunchesPinnedApp(target, handle!)
+                        ),
                     credentials,
                     string.Equals(agentName, "default", StringComparison.Ordinal) ? null : agentName,
                     Session: options.Session,
