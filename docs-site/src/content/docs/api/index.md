@@ -43,6 +43,6 @@ Generated from the XML documentation of `E2E`, `E2E.NUnit`, `E2E.XUnit.V3`, and 
 
 ## E2E.Electron
 
-- [E2E.Electron](/api/E2E.Electron/) — Public types in the `E2E.Electron` namespace.
+- [E2E.Electron](/api/E2E.Electron/) — The Electron engine: an Electron app's windows and captures, driven with trusted input through the DevTools protocol.
 - [E2E.Electron.Cdp](/api/E2E.Electron.Cdp/) — Public types in the `E2E.Electron.Cdp` namespace.
 - [E2E.Electron.InPage](/api/E2E.Electron.InPage/) — Public types in the `E2E.Electron.InPage` namespace.
