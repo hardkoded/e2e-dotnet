@@ -1,6 +1,6 @@
 ---
 title: "E2E.Electron"
-description: "Public types in the `E2E.Electron` namespace."
+description: "The Electron engine: an Electron app's windows and captures, driven with trusted input through the DevTools protocol."
 editUrl: false
 sidebar:
   label: "E2E.Electron"
@@ -8,7 +8,7 @@ sidebar:
 
 [API reference](/api/)
 
-Public types in the `E2E.Electron` namespace.
+The Electron engine: an Electron app's windows and captures, driven with trusted input through the DevTools protocol.
 
 ## Classes
 

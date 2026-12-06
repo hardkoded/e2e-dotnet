@@ -35,6 +35,7 @@ const memberGroups = [
 ];
 const namespaceBlurbs = {
     E2E: "The core. Agent, Screen, Expect, the engines, model clients, config, and the replay cache.",
+    "E2E.Electron": "The Electron engine: an Electron app's windows and captures, driven with trusted input through the DevTools protocol.",
     "E2E.NUnit": "The NUnit runner. Subclass E2ETest to get a session per test.",
     "E2E.XUnit.V3": "The xUnit v3 runner. Subclass E2ETest to get a session per test.",
     "E2E.TUnit": "The TUnit runner. Subclass E2ETest to get a session per test.",
