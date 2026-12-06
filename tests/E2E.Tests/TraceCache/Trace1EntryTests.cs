@@ -719,12 +719,14 @@ public sealed class Trace1EntryTests
             {
                 Kind = "fill",
                 Role = target.Role,
-                Name = target.Name,
+                Name = "Code",
                 Value = "x",
             }
         );
 
-        Assert.True(target.Name?.Length <= Trace.MaxTraceDescriptorChars);
+        // Upstream's describeTarget records a nameless node's text as its text, not as its name.
+        Assert.Null(target.Name);
+        Assert.True(target.Text?.Length <= Trace.MaxTraceDescriptorChars);
         Assert.Equal("password", target.InputPurpose);
         Assert.NotNull(TraceRead.ReadTraceEntry(entry));
 
