@@ -58,6 +58,7 @@ public sealed class E2EConfig
         "actionTimeout",
         "assertionTimeout",
         "toPass",
+        "expect",
         "cleanupTimeout",
         "retries",
         "failOnSkippedFailure",
@@ -79,6 +80,10 @@ public sealed class E2EConfig
     private static readonly string[] UnsupportedTopLevelKeys = ["projectId", "tests", "workers"];
 
     private static readonly string[] ReporterKeys = ["type", "options"];
+
+    // The keys the `expect` group takes, in upstream's order: its unknown-key messages name them all, although the port reads
+    // only `timeout` and `toPass` today (`toHaveScreenshot` is refused below until its config tolerance is ported, #2920).
+    private static readonly string[] ExpectKeys = ["timeout", "toPass", "toHaveScreenshot"];
 
     private static readonly string[] TargetKeys = ["name", "platform", "app", "trace", "video"];
 
@@ -205,9 +210,16 @@ public sealed class E2EConfig
 
     public TimeSpan ActionTimeout { get; private init; } = E2EDefaults.ActionTimeout;
 
+    /// <summary>
+    /// The default <c>expect</c> deadline, 5 s by default: upstream's <c>expect.timeout</c>, or its older spelling
+    /// <c>assertionTimeout</c>. Setting both is <c>INVALID_CONFIG</c>.
+    /// </summary>
     public TimeSpan AssertionTimeout { get; private init; } = E2EDefaults.AssertionTimeout;
 
-    /// <summary>Upstream <c>toPass</c>: the default timeout (zero, so only the test's deadline applies) and pauses of <see cref="ValueExpectation{T}.ToPassAsync(PassOptions?, CancellationToken)"/>.</summary>
+    /// <summary>
+    /// Upstream's <c>toPass</c> defaults (its older spelling, or <c>expect.toPass</c>; setting both is <c>INVALID_CONFIG</c>): the
+    /// default timeout (zero, so only the test's deadline applies) and pauses of <see cref="ValueExpectation{T}.ToPassAsync(PassOptions?, CancellationToken)"/>.
+    /// </summary>
     public PassOptions ToPass { get; private init; } =
         new() { Timeout = TimeSpan.Zero, Intervals = ExpectRetry.DefaultIntervals };
 
@@ -815,6 +827,7 @@ public sealed class E2EConfig
             // The port's `--agent` is one name in E2E_AGENT; flags passed by code win over it.
             var selected = cli.Agents ?? (environment("E2E_AGENT")?.Trim() is { Length: > 0 } run ? [run] : null);
             var agents = ResolveAgents(Property(root, "agents"), selected, projectRoot);
+            var expect = ResolveExpectConfig(root);
             return new E2EConfig
             {
                 ConfigPath = configPath,
@@ -825,8 +838,8 @@ public sealed class E2EConfig
                 Timeout = Milliseconds(root, "timeout", E2EDefaults.TestTimeout),
                 LaunchTimeout = Milliseconds(root, "launchTimeout", E2EDefaults.LaunchTimeout),
                 ActionTimeout = Milliseconds(root, "actionTimeout", E2EDefaults.ActionTimeout),
-                AssertionTimeout = Milliseconds(root, "assertionTimeout", E2EDefaults.AssertionTimeout),
-                ToPass = ReadToPass(Property(root, "toPass")),
+                AssertionTimeout = expect.Timeout,
+                ToPass = expect.ToPass,
                 CleanupTimeout = Milliseconds(root, "cleanupTimeout", E2EDefaults.CleanupTimeout),
                 FailOnSkippedFailure = ReadFailOnSkippedFailure(Property(root, "failOnSkippedFailure")),
                 IgnoreSnapshots =
@@ -2104,8 +2117,50 @@ public sealed class E2EConfig
         return property.GetString();
     }
 
+    /// <summary>
+    /// Upstream's <c>resolveExpectConfig</c> (#2676): the matcher defaults, read from the <c>expect</c> group or their older
+    /// top-level spellings (<c>assertionTimeout</c> and <c>toPass</c>), with a default set under both spellings refused. The
+    /// group's <c>toHaveScreenshot</c> tolerance is not read yet (#2920), so it is refused rather than ignored.
+    /// </summary>
+    private static (TimeSpan Timeout, PassOptions ToPass) ResolveExpectConfig(JsonElement root)
+    {
+        var group = Property(root, "expect");
+        if (group is { } raw)
+        {
+            if (raw.ValueKind != JsonValueKind.Object)
+            {
+                throw Invalid("expect must be an object, got " + Command.DescribeValue(raw));
+            }
+
+            CheckKeys(raw, "expect", ExpectKeys, [], null, namedAs: "expect");
+            if (Property(raw, "toHaveScreenshot") is not null)
+            {
+                throw Invalid("expect.toHaveScreenshot is not supported by the .NET port");
+            }
+        }
+
+        var timeout = group is { } grouped ? Property(grouped, "timeout") : null;
+        var toPass = group is { } groupedToPass ? Property(groupedToPass, "toPass") : null;
+        if (timeout is not null && Property(root, "assertionTimeout") is not null)
+        {
+            throw Invalid("assertionTimeout and expect.timeout are both set; keep expect.timeout");
+        }
+
+        if (toPass is not null && Property(root, "toPass") is not null)
+        {
+            throw Invalid("toPass and expect.toPass are both set; keep expect.toPass");
+        }
+
+        return (
+            Command.PositiveMs(timeout, "expect.timeout")
+                ?? Command.PositiveMs(Property(root, "assertionTimeout"), "assertionTimeout")
+                ?? E2EDefaults.AssertionTimeout,
+            toPass is not null ? ReadToPass(toPass, "expect.toPass") : ReadToPass(Property(root, "toPass"))
+        );
+    }
+
     /// <summary>Upstream's <c>resolvePassOptions</c>: <c>timeout</c> 0 or a positive safe integer, <c>intervals</c> a non-empty list of them.</summary>
-    private static PassOptions ReadToPass(JsonElement? value)
+    private static PassOptions ReadToPass(JsonElement? value, string label = "toPass")
     {
         if (value is not { } raw)
         {
@@ -2114,7 +2169,7 @@ public sealed class E2EConfig
 
         if (raw.ValueKind != JsonValueKind.Object)
         {
-            throw Invalid("toPass must be an object, got " + Command.DescribeValue(raw));
+            throw Invalid(label + " must be an object, got " + Command.DescribeValue(raw));
         }
 
         foreach (var member in raw.EnumerateObject())
@@ -2122,7 +2177,8 @@ public sealed class E2EConfig
             if (member.Name is not ("timeout" or "intervals"))
             {
                 throw Invalid(
-                    "toPass has unknown key \""
+                    label
+                        + " has unknown key \""
                         + member.Name
                         + "\""
                         + Suggestions.DidYouMean(member.Name, ["timeout", "intervals"])
@@ -2135,13 +2191,13 @@ public sealed class E2EConfig
             && zero.TryGetDouble(out var z)
             && z == 0
                 ? TimeSpan.Zero
-                : Command.PositiveMs(Property(raw, "timeout"), "toPass.timeout");
+                : Command.PositiveMs(Property(raw, "timeout"), label + ".timeout");
         IReadOnlyList<TimeSpan> intervals = ExpectRetry.DefaultIntervals;
         if (Property(raw, "intervals") is { } list)
         {
             if (list.ValueKind != JsonValueKind.Array || list.GetArrayLength() == 0)
             {
-                throw Invalid("toPass.intervals must be a non-empty array of milliseconds");
+                throw Invalid(label + ".intervals must be a non-empty array of milliseconds");
             }
 
             var index = 0;
@@ -2151,7 +2207,7 @@ public sealed class E2EConfig
                 pauses.Add(
                     Command.PositiveMs(
                         entry,
-                        "toPass.intervals[" + index++.ToString(CultureInfo.InvariantCulture) + "]"
+                        label + ".intervals[" + index++.ToString(CultureInfo.InvariantCulture) + "]"
                     ) ?? TimeSpan.Zero
                 );
             }

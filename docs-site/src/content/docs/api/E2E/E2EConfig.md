@@ -131,6 +131,9 @@ public TimeSpan AssertionTimeout { get; }
 ```
 
 
+The default `expect` deadline, 5 s by default: upstream's `expect.timeout`, or its older spelling
+`assertionTimeout`. Setting both is `INVALID_CONFIG`.
+
 **Value:** [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan)
 
 <a id="E2E_E2EConfig_Cache_"></a>
@@ -421,7 +424,8 @@ public PassOptions ToPass { get; }
 ```
 
 
-Upstream `toPass`: the default timeout (zero, so only the test's deadline applies) and pauses of `ToPassAsync`.
+Upstream's `toPass` defaults (its older spelling, or `expect.toPass`; setting both is `INVALID_CONFIG`): the
+default timeout (zero, so only the test's deadline applies) and pauses of `ToPassAsync`.
 
 **Value:** [PassOptions](/api/E2E/PassOptions/)
 
