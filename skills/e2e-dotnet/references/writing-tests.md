@@ -319,7 +319,7 @@ Members of `E2ETest` in every framework:
   scrollable page (web and Electron; every secure field on the page is masked) and
   `Clip = new ScreenshotClip(x, y, width, height)` one rectangle in CSS pixels
   from the viewport's corner, or the page's with `FullPage`; `Expect.That(Screen).ToHaveScreenshotAsync`
-  takes the same two on a `ScreenScreenshotOptions`, a locator takes neither. `StartRecordingAsync(new RecordingOptions { Name = "dialog" })`
+  takes the same two on a `ScreenScreenshotOptions`, a locator takes neither. A stored screenshot sits at `<test file>-snapshots/<name>-<target>-<os>.png`; `snapshotPathTemplate` in `e2e.config.json` moves it (tokens `{testFilePath}`, `{testFileDir}`, `{testFileName}`, `{arg}`, `{target}`, `{platform}`, `{ext}`; it needs `{arg}`, ends with `{ext}` or `.png`, stays inside the project). `StartRecordingAsync(new RecordingOptions { Name = "dialog" })`
   records one span of the screen and `StopRecordingAsync()` returns its videos
   (`RecordedVideoFile.Path` or `RecordedVideoLink.Url`), one per page on the
   web when the page was replaced meanwhile. One recording at a time (a second

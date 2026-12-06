@@ -40,7 +40,9 @@ internal sealed class ScreenProject : IDisposable
         bool update = false,
         bool ci = false,
         int attempt = 1,
-        bool newRun = true
+        bool newRun = true,
+        string? testFile = null,
+        string? snapshotPathTemplate = null
     )
     {
         if (newRun)
@@ -61,7 +63,8 @@ internal sealed class ScreenProject : IDisposable
                 // The tests count the captures the matcher takes; a failed run's own look at the screen is not one of them.
                 Trace = new ResolvedRecording(RecordingMode.Off, RecordingSource.Target),
                 AssertionTimeout = TimeSpan.FromSeconds(5),
-                SnapshotDirectoryOf = _ => Snapshots(file),
+                SnapshotTestFileOf = _ => testFile ?? "tests/" + file + ".e2e.ts",
+                SnapshotPathTemplate = snapshotPathTemplate ?? SnapshotPath.DefaultTemplate,
             }
         );
         try
@@ -99,10 +102,10 @@ internal sealed class ScreenProject : IDisposable
                 Screenshots = new ScreenshotContext
                 {
                     ProjectRoot = Directory,
-                    Suffix = Suffix,
+                    TargetName = "fake",
                     Title = title,
                     ResultsDirectory = ResultsOf(title),
-                    DirectoryOf = _ => Snapshots(file),
+                    TestFileOf = _ => "tests/" + file + ".e2e.ts",
                     Observe = (options, budget, token) => session.ObserveAsync(options, budget, token),
                 },
             }

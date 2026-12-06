@@ -479,6 +479,7 @@ public abstract class E2EFixture
                     ProjectRoot = ProjectRoot,
                     TargetName = TargetName,
                     UpdateSnapshots = UpdateSnapshots,
+                    SnapshotPathTemplate = HostedConfig.SnapshotPathTemplate,
                     ResultsDirectory = ResultsDirectory,
                     RerunDir = HostRun.RerunDir,
                     Cache = cacheMode == CacheMode.Off ? null : CacheStore ?? new FileStepCache(CacheDirectory),

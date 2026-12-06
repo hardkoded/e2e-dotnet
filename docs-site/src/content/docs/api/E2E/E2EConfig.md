@@ -301,6 +301,23 @@ public int Retries { get; }
 
 **Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)
 
+<a id="E2E_E2EConfig_SnapshotPathTemplate_"></a>
+<a id="E2E_E2EConfig_SnapshotPathTemplate"></a>
+
+### SnapshotPathTemplate
+
+
+```csharp
+public string SnapshotPathTemplate { get; }
+```
+
+
+Where `ToHaveScreenshotAsync` keeps a stored screenshot, from the project root: `snapshotPathTemplate`, else beside the test file.
+Upstream's `ResolvedConfig.snapshotPathTemplate`. Tokens: `{testFilePath}`, `{testFileDir}`, `{testFileName}`,
+`{arg}`, `{target}`, `{platform}`, and `{ext}`. Throws `INVALID_CONFIG` for a template it refuses, when the config loads.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 <a id="E2E_E2EConfig_Secrets_"></a>
 <a id="E2E_E2EConfig_Secrets"></a>
 

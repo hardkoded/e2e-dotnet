@@ -294,7 +294,7 @@ public sealed class ScriptedEngineExpectLocatorMatchersTests
         scene.Screen.Screenshots = new ScreenshotContext
         {
             ProjectRoot = Path.GetTempPath(),
-            Suffix = "-fake",
+            TargetName = "fake",
             Title = "ambiguous",
             ResultsDirectory = Path.Combine(Path.GetTempPath(), "e2e-ambiguous-results"),
             Observe = (_, _, _) =>

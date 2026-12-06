@@ -22,8 +22,11 @@ internal sealed class ScreenshotContext
     /// <summary>The project root; stored screenshots are reported relative to it.</summary>
     public required string ProjectRoot { get; init; }
 
-    /// <summary>Appended to every name so each target and operating system keeps its own: <c>-target-os</c>.</summary>
-    public required string Suffix { get; init; }
+    /// <summary>The target's name, which <c>{target}</c> of <see cref="PathTemplate"/> stands for.</summary>
+    public required string TargetName { get; init; }
+
+    /// <summary>The config's <c>snapshotPathTemplate</c>: where a stored screenshot goes, from the project root.</summary>
+    public string PathTemplate { get; init; } = SnapshotPath.DefaultTemplate;
 
     /// <summary>The test's title, which names a screenshot the test does not name.</summary>
     public required string Title { get; init; }
@@ -40,8 +43,32 @@ internal sealed class ScreenshotContext
     /// <summary>Whether the engine can scroll a node into view before it is captured.</summary>
     public bool ScrollsIntoView { get; init; }
 
-    /// <summary>Directory of the stored screenshots of the test file a call was made from.</summary>
-    public Func<string?, string?> DirectoryOf { get; init; } = static file => file is null ? null : file + "-snapshots";
+    /// <summary>The test file a call was made from, project-relative with <c>/</c> separators (<c>{testFilePath}</c>); null when it is not known.</summary>
+    public Func<string?, string?>? TestFileOf { get; init; }
+
+    /// <summary>
+    /// The absolute path of the stored screenshot named <paramref name="stem"/>, as <see cref="PathTemplate"/> places it for the test file a call was
+    /// made from (upstream's <c>ScreenshotContext.file</c>); null when that file is not known.
+    /// </summary>
+    public string? FileOf(string stem, string? callerFile)
+    {
+        var testFile = (TestFileOf ?? RelativeToProjectRoot)(callerFile);
+        return testFile is null
+            ? null
+            : Path.Combine([ProjectRoot, .. SnapshotPath.Render(PathTemplate, testFile, stem, TargetName).Split('/')]);
+    }
+
+    private string? RelativeToProjectRoot(string? callerFile)
+    {
+        if (callerFile is null)
+        {
+            return null;
+        }
+
+        var relative = Path.GetRelativePath(ProjectRoot, callerFile).Replace(Path.DirectorySeparatorChar, '/');
+        // A test file outside the project keeps its place beside the root, never above it.
+        return string.Join('/', relative.Split('/').Where(segment => segment != ".."));
+    }
 
     /// <summary>One look at the screen with its pixels, taken in a state fit for comparing (upstream's <c>observe(operation, { pixels: true, comparable: true, fullPage? })</c>, the options it is given), within the budget it is given.</summary>
     public required Func<ObserveOptions, TimeSpan, CancellationToken, Task<Observation>> Observe { get; init; }

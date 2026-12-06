@@ -41,7 +41,7 @@ public sealed class SoftScreenTests
                 TargetName = "fake",
                 Trace = new ResolvedRecording(RecordingMode.Off, RecordingSource.Target),
                 AssertionTimeout = TimeSpan.FromSeconds(5),
-                SnapshotDirectoryOf = _ => project.Snapshots("soft"),
+                SnapshotTestFileOf = _ => "tests/soft.e2e.ts",
             }
         );
 }
