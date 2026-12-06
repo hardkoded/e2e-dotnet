@@ -39,11 +39,15 @@ public sealed class DoctorTests : IDisposable
                 Doctor = async info =>
                 {
                     entered?.TrySetResult();
+                    // Upstream resolves with no findings when the signal aborts.
                     try
                     {
                         await Task.Delay(Timeout.Infinite, info.Signal);
                     }
-                    catch (OperationCanceledException) { }
+                    catch (OperationCanceledException)
+                    {
+                        return [];
+                    }
 
                     return [];
                 },
