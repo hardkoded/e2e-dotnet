@@ -43,7 +43,11 @@ internal sealed class ProjectFixture(E2EConfig config, ScreenEngine engine) : E2
         {
             await Expect
                 .That(session.Screen)
-                .ToHaveScreenshotAsync("home.png", new ScreenScreenshotOptions { Timeout = TimeSpan.FromSeconds(1) }, callerFile);
+                .ToHaveScreenshotAsync(
+                    "home.png",
+                    new ScreenScreenshotOptions { Timeout = TimeSpan.FromSeconds(1) },
+                    callerFile
+                );
             session.Complete();
             return null;
         }
