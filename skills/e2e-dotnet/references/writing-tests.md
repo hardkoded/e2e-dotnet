@@ -399,7 +399,10 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
 - `Browser.Locator(css)` and `Browser.FrameLocator(css)` (see the browser
   fixture) reach a control a role, label, or text query cannot name, and an
   iframe. Use a selector only when those can't find the element. A plain
-  query never enters an iframe.
+  query never enters an iframe. `Browser.Locator(css, new BrowserLocatorOptions { Within = row })`
+  runs the selector inside another locator (Playwright's `row.locator(css)`);
+  a position in the selector applies to the matches of every `Within` match
+  together. `FrameScreen.Locator` takes no options.
 - `Visible = true` (on `TextMatchOptions` or `RoleOptions`) drops nodes the
   page hides (a closed drawer) before the exactly-one rule, as
   `ToBeVisibleAsync` reads visibility: `display: none`, `visibility` other than

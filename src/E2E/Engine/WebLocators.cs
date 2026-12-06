@@ -451,7 +451,12 @@ internal static class WebLocators
 
                 if (source.Steps.Count > 0)
                 {
-                    return source with { Steps = [.. source.Steps, new PostStep.Filter(filter)] };
+                    // A scope or `has` composes this locator, so it carries the filter too.
+                    return source with
+                    {
+                        Composable = source.Composable?.Filter(filter),
+                        Steps = [.. source.Steps, new PostStep.Filter(filter)],
+                    };
                 }
 
                 return source with
@@ -479,7 +484,13 @@ internal static class WebLocators
             }
 
             case "selector":
-                return Plain(scope.Locator(expression.Selector!));
+            {
+                var inner = expression.Parent is null
+                    ? scope
+                    : PwScope.Of(RequireComposable(Project(scope, expression.Parent, options)));
+                return Plain(inner.Locator(expression.Selector!));
+            }
+
             case "frame":
                 return Project(scope.FrameLocator(expression.Selector!), expression.Source!, options);
             default:
@@ -607,8 +618,6 @@ internal static class WebLocators
             case "filter"
             or "index":
                 return FrameSelectors(expression.Source!);
-            case "selector":
-                return [];
             case "frame":
                 return [expression.Selector!, .. FrameSelectors(expression.Source!)];
             default:

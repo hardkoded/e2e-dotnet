@@ -1,6 +1,6 @@
 ---
 title: "Browser"
-description: "The browser the attempt drives, showing one active tab. Navigation, reads, Locator(string), FrameLocator(string), EvaluateAsync<T>, WaitForResponseAsync, Wai..."
+description: "The browser the attempt drives, showing one active tab. Navigation, reads, Locator, FrameLocator(string), EvaluateAsync<T>, WaitForResponseAsync, WaitForRequ..."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public sealed class Browser
 ```
 
 
-The browser the attempt drives, showing one active tab. Navigation, reads, [Locator(string)](#E2E_Browser_Locator_System_String_), [FrameLocator(string)](#E2E_Browser_FrameLocator_System_String_),
+The browser the attempt drives, showing one active tab. Navigation, reads, `Locator`, [FrameLocator(string)](#E2E_Browser_FrameLocator_System_String_),
 `EvaluateAsync&lt;T&gt;`, `WaitForResponseAsync`, `WaitForRequestAsync`,
 `WaitForDownloadAsync`, the keyboard and mouse, `Expect(browser)`, and the screen act on the active tab; cookies, routes,
 and dialog handlers cover the whole browser, every tab included. A tab the app opens (a `target="_blank"` link,
@@ -460,13 +460,13 @@ and waits for [WaitUntil](/api/E2E/GotoOptions/#E2E_GotoOptions_WaitUntil) withi
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_Browser_Locator_"></a>
-<a id="E2E_Browser_Locator_System_String_"></a>
+<a id="E2E_Browser_Locator_System_String_E2E_BrowserLocatorOptions_"></a>
 
-### Locator(string)
+### Locator(string, BrowserLocatorOptions?)
 
 
 ```csharp
-public Locator Locator(string selector)
+public Locator Locator(string selector, BrowserLocatorOptions? options = null)
 ```
 
 
@@ -478,7 +478,8 @@ locator. A selector that captures with `*` before its last part (`*css=article >
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `selector` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `selector` | [string](https://learn.microsoft.com/dotnet/api/system.string) | A CSS or XPath selector. |
+| `options` | [BrowserLocatorOptions](/api/E2E/BrowserLocatorOptions/) | Scopes the selector inside another locator. |
 
 **Returns:** [Locator](/api/E2E/Locator/)
 
@@ -486,7 +487,15 @@ locator. A selector that captures with `*` before its last part (`*css=article >
 
 | Type | Condition |
 | --- | --- |
-| [TestException](/api/E2E/TestException/) | `INVALID_LOCATOR`: `selector` is empty. |
+| [TestException](/api/E2E/TestException/) | `INVALID_LOCATOR`: `selector` is empty, or [Within](/api/E2E/BrowserLocatorOptions/#E2E_BrowserLocatorOptions_Within) belongs to another target's screen or another engine session. |
+
+With [Within](/api/E2E/BrowserLocatorOptions/#E2E_BrowserLocatorOptions_Within) the selector runs from each element that locator matches, like Playwright's
+`within.locator(selector)`, and inside its frame. The locator matches every element it reaches from any of them, each one time,
+in Playwright's order: the matches under the first `Within` match, then the new ones under the next. A position in the selector
+(`>> nth=0`) applies to those combined matches, not to each `Within` match. A leading `//`, `:scope`, and
+`xpath=..` start at that element. Under a `Within` inside a closed shadow root, a `:scope` combinator on the
+root's direct child matches nothing: use `li` or `xpath=./li` there. A `GetByDisplayValue`
+locator as `Within` is `UNSUPPORTED_CAPABILITY` when the locator resolves.
 
 <a id="E2E_Browser_NewTabAsync_"></a>
 <a id="E2E_Browser_NewTabAsync_System_Threading_CancellationToken_"></a>

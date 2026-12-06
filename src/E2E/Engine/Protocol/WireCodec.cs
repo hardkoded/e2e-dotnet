@@ -584,7 +584,15 @@ internal static class WireCodec
                     ["index"] = expression.Index == LocatorExpression.LastIndex ? "last" : expression.Index,
                 };
             case "selector":
-                return new JsonObject { ["kind"] = "selector", ["selector"] = expression.Selector };
+            {
+                var selector = new JsonObject { ["kind"] = "selector", ["selector"] = expression.Selector };
+                if (expression.Parent is not null)
+                {
+                    selector["scope"] = EncodeExpression(expression.Parent);
+                }
+
+                return selector;
+            }
             case "frame":
                 return new JsonObject
                 {
@@ -695,7 +703,12 @@ internal static class WireCodec
                     },
                 };
             case "selector":
-                return new LocatorExpression { Kind = "selector", Selector = Required(node, "selector") };
+                return new LocatorExpression
+                {
+                    Kind = "selector",
+                    Selector = Required(node, "selector"),
+                    Parent = node!["scope"] is null ? null : DecodeExpression(node["scope"]),
+                };
             case "frame":
                 return new LocatorExpression
                 {
