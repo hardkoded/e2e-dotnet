@@ -794,15 +794,13 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
     /// <summary>
     /// Performs exactly one action against exactly one enabled match. Stale nodes are re-resolved while the deadline remains; a possibly
     /// committed action is never repeated. An action that itself names other nodes (dragTo) is built per attempt, so its nodes are
-    /// re-resolved together with the source. With <paramref name="anyState"/> a hidden or disabled match is acted on too, as for a scroll into view,
-    /// which needs no visibility.
+    /// re-resolved together with the source. A hidden or disabled match is acted on too: the engine refuses it, as upstream's resolve does not look at the state.
     /// </summary>
     internal async Task PerformAsync(
         LocatorExpression expression,
         Func<Deadline, CancellationToken, Task<LocatorAction>> build,
         TimeSpan? timeout,
-        CancellationToken token,
-        bool anyState = false
+        CancellationToken token
     )
     {
         var started = Clock.GetUtcNow();
@@ -823,10 +821,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
                 )
                 .ConfigureAwait(false);
             rounds++;
-            if (
-                node is not null
-                && (anyState || (node.States?.Disabled is not true && node.States?.Hidden is not true))
-            )
+            if (node is not null)
             {
                 var waitedMs = rounds > 1 ? (long)Stopwatch.GetElapsedTime(resolveStamp).TotalMilliseconds : 0;
                 var action = await build(window, token).ConfigureAwait(false);
@@ -881,12 +876,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
 
             if (Clock.GetUtcNow() >= deadline)
             {
-                throw node is null
-                    ? await NotFoundAsync(expression, Clock.GetUtcNow() - started, token).ConfigureAwait(false)
-                    : new TestException(
-                        "NOT_ACTIONABLE",
-                        expression.Describe() + (node.States?.Hidden is true ? " is hidden." : " is disabled.")
-                    );
+                throw await NotFoundAsync(expression, Clock.GetUtcNow() - started, token).ConfigureAwait(false);
             }
 
             await Task.Delay(Time.PollDelay(Clock.GetElapsedTime(pollStarted)), Clock, token).ConfigureAwait(false);
@@ -966,14 +956,13 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
 
     /// <summary>
     /// Performs one action on the one enabled match, waiting for it until <paramref name="deadline"/> a caller shares across steps (upstream's
-    /// <c>performUntil</c>). With <paramref name="anyState"/> a hidden or disabled match is acted on too, as upstream's resolve does not look at the state.
+    /// <c>performUntil</c>). A hidden or disabled match is acted on too: the engine refuses it, as upstream's resolve does not look at the state.
     /// </summary>
     internal async Task PerformUntilAsync(
         LocatorExpression expression,
         LocatorAction action,
         Deadline deadline,
         CancellationToken token,
-        bool anyState = false,
         Func<Exception, Exception?>? performFailure = null
     )
     {
@@ -986,10 +975,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
             var node = await ResolveCountedAsync(expression, token, reads, sampled, () => Clock.GetElapsedTime(started))
                 .ConfigureAwait(false);
             sampled = true;
-            if (
-                node is not null
-                && (anyState || (node.States?.Disabled is not true && node.States?.Hidden is not true))
-            )
+            if (node is not null)
             {
                 if (deadline.Expired(Clock.GetUtcNow()))
                 {
@@ -1026,12 +1012,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
 
             if (deadline.Expired(Clock.GetUtcNow()))
             {
-                throw node is null
-                    ? await NotFoundAsync(expression, Clock.GetElapsedTime(started), token).ConfigureAwait(false)
-                    : new TestException(
-                        "NOT_ACTIONABLE",
-                        expression.Describe() + (node.States?.Hidden is true ? " is hidden." : " is disabled.")
-                    );
+                throw await NotFoundAsync(expression, Clock.GetElapsedTime(started), token).ConfigureAwait(false);
             }
 
             await Task.Delay(Time.PollDelay(Clock.GetElapsedTime(pollStarted)), Clock, token).ConfigureAwait(false);
@@ -1248,7 +1229,7 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
         var started = Clock.GetTimestamp();
         if (ActionKinds is not { } declared || declared.Contains("scrollIntoView"))
         {
-            await PerformUntilAsync(expression, new LocatorAction.ScrollIntoView(), deadline, token, anyState: true)
+            await PerformUntilAsync(expression, new LocatorAction.ScrollIntoView(), deadline, token)
                 .ConfigureAwait(false);
         }
 

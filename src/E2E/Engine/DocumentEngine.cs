@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics;
 using E2E.Internal;
 
 namespace E2E.Engine;
@@ -158,6 +159,29 @@ public sealed class DocumentEngine : IEngine
             var observation = await ObserveAsync(cancellationToken).ConfigureAwait(false);
             TraceFeed.Show(_screen, observation);
             return [.. LocatorResolver.Resolve(observation, expression, expression.IncludeHidden)];
+        }
+
+        // Upstream's document engine waits for the element within the operation's time, as a real engine's actionability does; the
+        // locator engine no longer filters a disabled match itself.
+        public async Task PerformAsync(
+            SemanticNode node,
+            LocatorAction action,
+            OperationContext context,
+            CancellationToken cancellationToken
+        )
+        {
+            ArgumentNullException.ThrowIfNull(node);
+            ArgumentNullException.ThrowIfNull(context);
+            if (_refs.TryGetValue(node.Ref.Id, out var element))
+            {
+                var wait = Stopwatch.StartNew();
+                while (element.Disabled && wait.Elapsed < (context.Timeout ?? TimeSpan.FromSeconds(5)))
+                {
+                    await Task.Delay(10, cancellationToken).ConfigureAwait(false);
+                }
+            }
+
+            await PerformAsync(node, action, cancellationToken).ConfigureAwait(false);
         }
 
         public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)

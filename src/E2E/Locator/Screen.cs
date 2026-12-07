@@ -1627,8 +1627,7 @@ public sealed class Locator
             options,
             null,
             () => _screen.Engine.CheckAction(action),
-            cancellationToken,
-            anyState: action is LocatorAction.ScrollIntoView
+            cancellationToken
         );
 
     /// <summary>
@@ -1641,18 +1640,11 @@ public sealed class Locator
         ActionOptions? options,
         string? label,
         Action? check,
-        CancellationToken cancellationToken,
-        bool anyState = false
+        CancellationToken cancellationToken
     ) => _screen.RunStepAsync(StepKind.Locator, api, label ?? Query.Describe(), () =>
         {
             check?.Invoke();
-            return _screen.Engine.PerformAsync(
-                Query,
-                build,
-                options?.Timeout,
-                _screen.Token(cancellationToken),
-                anyState
-            );
+            return _screen.Engine.PerformAsync(Query, build, options?.Timeout, _screen.Token(cancellationToken));
         });
 
     /// <summary>
@@ -1829,12 +1821,8 @@ public sealed class Locator
     ) => _screen.Engine.PerformWithinAsync(Query, offset, action, timeout, _screen.Token(cancellationToken));
 
     /// <summary>Performs one action on the one enabled match, waiting for it until <paramref name="deadline"/> (upstream's <c>performUntil</c>, <see cref="LocatorEngine.PerformUntilAsync"/>).</summary>
-    internal Task PerformUntilAsync(
-        LocatorAction action,
-        Deadline deadline,
-        CancellationToken token,
-        bool anyState = false
-    ) => _screen.Engine.PerformUntilAsync(Query, action, deadline, token, anyState);
+    internal Task PerformUntilAsync(LocatorAction action, Deadline deadline, CancellationToken token) =>
+        _screen.Engine.PerformUntilAsync(Query, action, deadline, token);
 
     /// <summary>A secure field's text, value, and attributes are withheld, so reading them is denied rather than read as empty.</summary>
     internal void DenySecureRead(IReadOnlyList<SemanticNode> nodes) =>

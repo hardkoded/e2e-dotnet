@@ -254,6 +254,18 @@ public sealed class ControlsPageTests : TestbedTest
     }
 
     [Fact]
+    public async Task Checks_a_box_its_app_replaces_unchecks_a_custom_radio_and_refuses_to_fill_a_field_no_user_reaches()
+    {
+        await Screen.GetByTestId("replace-box").CheckAsync();
+        await Expect.That(Screen.GetByText("Saved", exact: true)).ToBeVisibleAsync();
+        await Screen.GetByTestId("aria-radio").UncheckAsync();
+        await Expect.That(Screen.GetByTestId("aria-radio")).ToHaveAttributeAsync("aria-checked", "false");
+        var hidden = await RefusedAsync(() => Screen.GetByTestId("hidden-date").FillAsync("2026-01-01", Within(500)));
+        Assert.Matches(new Regex("it is not visible"), hidden.InnerException?.Message ?? "");
+        await Expect.That(Screen.GetByTestId("hidden-date")).ToHaveValueAsync("");
+    }
+
+    [Fact]
     public async Task Gives_files_to_the_chooser_a_button_opens()
     {
         await Screen.GetByTestId("upload-button").SetInputFilesAsync("app/settings.html");

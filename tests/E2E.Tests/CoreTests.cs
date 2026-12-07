@@ -206,7 +206,7 @@ public sealed class CoreTests
         );
 
         var error = Assert.IsType<TestException>(result.Error);
-        Assert.Equal("NOT_ACTIONABLE", error.Code);
+        Assert.Equal("ACTION_FAILED", error.Code);
         Assert.True(waited >= TimeSpan.FromMilliseconds(300));
     }
 
