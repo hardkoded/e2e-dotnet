@@ -845,7 +845,10 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
 #pragma warning disable CA1031 // The hook must not throw; a throwing one is not a failure of the process.
                 catch (Exception)
 #pragma warning restore CA1031
-                { }
+                {
+                    // Nothing to report.
+                    return;
+                }
             },
             CancellationToken.None,
             TaskContinuationOptions.None,

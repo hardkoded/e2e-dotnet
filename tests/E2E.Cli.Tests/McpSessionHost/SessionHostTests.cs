@@ -1143,7 +1143,9 @@ public sealed class SessionHostTests : IAsyncLifetime
 #pragma warning disable CA1031 // Upstream's `.catch(() => undefined)`: the first session may already be gone.
             catch (Exception)
 #pragma warning restore CA1031
-            { }
+            {
+                _ = first;
+            }
         }
     }
 
