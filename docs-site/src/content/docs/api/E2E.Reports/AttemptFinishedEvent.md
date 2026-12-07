@@ -20,8 +20,8 @@ public sealed record AttemptFinishedEvent : RunEventFact, IEquatable<RunEventFac
 
 
 Upstream's `attempt-finished` fact: an attempt of an ordinary or setup test ended, before the next retry starts and before the test's
-`test-finished`, which carries every attempt in full. An attempt has none when its test never reported one, as when a hook failed
-before the attempt began; `test-finished` says why.
+`test-finished`, which carries every attempt in full. An attempt has none when it never began, as when a `beforeAll` hook
+failed before the test's session opened; the final report records that skip.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [RunEventFact](/api/E2E.Reports/RunEventFact/)
 
@@ -43,8 +43,8 @@ public AttemptFinishedEvent(string TestId, string Agent, int Repeat, string Targ
 
 
 Upstream's `attempt-finished` fact: an attempt of an ordinary or setup test ended, before the next retry starts and before the test's
-`test-finished`, which carries every attempt in full. An attempt has none when its test never reported one, as when a hook failed
-before the attempt began; `test-finished` says why.
+`test-finished`, which carries every attempt in full. An attempt has none when it never began, as when a `beforeAll` hook
+failed before the test's session opened; the final report records that skip.
 
 **Parameters**
 

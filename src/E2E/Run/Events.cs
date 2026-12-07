@@ -235,8 +235,8 @@ public sealed record RunEventAttempt(
 
 /// <summary>
 /// Upstream's <c>attempt-finished</c> fact: an attempt of an ordinary or setup test ended, before the next retry starts and before the test's
-/// <c>test-finished</c>, which carries every attempt in full. An attempt has none when its test never reported one, as when a hook failed
-/// before the attempt began; <c>test-finished</c> says why.
+/// <c>test-finished</c>, which carries every attempt in full. An attempt has none when it never began, as when a <c>beforeAll</c> hook
+/// failed before the test's session opened; the final report records that skip.
 /// </summary>
 public sealed record AttemptFinishedEvent(
     string TestId,

@@ -811,6 +811,8 @@ internal sealed class AttemptArtifacts
         {
             running = call(deadline.Token);
             var reference = await running.WaitAsync(deadline.Token).ConfigureAwait(false);
+            // A call that answered only after its time records no reference, even when it finished synchronously.
+            deadline.Token.ThrowIfCancellationRequested();
             return string.IsNullOrEmpty(reference) ? null : reference;
         }
 #pragma warning disable CA1031 // Best-effort by contract: the store's failure never fails the run. A cancel of the caller still surfaces.

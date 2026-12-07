@@ -443,6 +443,10 @@ internal static class BuildReport
             )
             .ToList();
         var summary = ComputeSummary(options.Results, options.SerialGroups);
+        // The checkout and the CI run carry text a person wrote, so both are redacted like the rest of what the run writes: with the
+        // config's fixed secret values and the provider keys, as upstream's runner does before it builds the report.
+        var configured = Redactor.For(options.Config?.AllSecrets ?? []);
+        string redact(string text) => Secrecy.RedactProviderKeys(configured.Redact(text));
         var finishedAt = options.FinishedAt ?? DateTimeOffset.UtcNow;
         var durationMs = Math.Max(0, (long)(finishedAt - options.StartedAt).TotalMilliseconds - options.HeldMs);
         return new Report1Document(
@@ -461,8 +465,8 @@ internal static class BuildReport
                 FinishedAt = finishedAt,
                 DurationMs = durationMs,
                 Environment = ReportEnvironment.Of(RunContext.MachineInfo()),
-                Git = options.Git,
-                Ci = options.Ci,
+                Git = GitInfoDetection.Redact(options.Git, redact),
+                Ci = CiDetection.Redact(options.Ci, redact),
                 Errors = options.RunErrors,
                 Summary = summary,
                 Limits = options.Limits ?? ReportLimits.Default,
