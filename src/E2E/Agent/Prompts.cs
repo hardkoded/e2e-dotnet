@@ -56,6 +56,36 @@ internal sealed record PromptRepair
 internal static class Prompts
 {
     /// <summary>
+    /// Request text for a judgment. The judge sees the instruction and the current observation with its location, and nothing about how
+    /// the screen was reached: no prior steps, no acting agent's account of what it did. A judgment is evidence-only, and the third verdict
+    /// is what keeps it honest when the evidence is thin. Upstream's <c>JUDGMENT_REQUEST</c>.
+    /// </summary>
+    internal const string JudgmentRequest =
+        "Decide whether the instruction is true for the observation right now.\n"
+        + "Answer \"holds\" only when the observation shows it is true, and \"fails\" only when the observation shows it is false.\n"
+        + "Answer \"inconclusive\" when the observation does not contain enough evidence to decide either way: the relevant part is not on screen, is still loading, or cannot be read. Never guess.\n"
+        + "When the same value or state is shown in more than one place, such as an order total in a summary and again as the amount on a pay button, the instruction holds only when every place agrees with it; one place that contradicts it is a \"fails\", even if another agrees.\n"
+        + "This applies only when the instruction does not say where to look: an instruction that names the place, such as \"the order summary total\", is judged on that place alone.\n"
+        + "It is about one value shown twice, not about different items: a claim about some item, such as \"a todo is marked done\", holds when one item matches.\n"
+        + "The observation's location is the address of the screen: it is evidence only for an instruction about the address or route, never for or against what the screen shows.\n"
+        + "Quotation marks in the instruction delimit the words to look for; the marks themselves, their style (straight or curly), and the punctuation around them are not part of those words, so text that reads the same holds.\n"
+        + "Write the explanation first and let the verdict follow from it: the two must agree.\n"
+        + "Respond with { \"protocolVersion\": \"agent-judgment-2\", \"explanation\": <short reason grounded in the observation>, \"verdict\": \"holds\" | \"fails\" | \"inconclusive\" }.";
+
+    /// <summary>
+    /// Request text for structured extraction, upstream's <c>EXTRACT_REQUEST</c>. The port extracts through the <c>extract</c> and
+    /// <c>complete_step</c> tools, not upstream's <c>found</c> envelope, so the lines about the answer's shape name those tools; the rest
+    /// (what to do about a gap, a default the instruction names, and the location) is upstream's wording.
+    /// </summary>
+    internal const string ExtractRequest =
+        "Extract the requested data from the observation. Call extract with the data when the observation shows it. "
+        + "Call complete_step only when it does not: the data is not on screen, is still loading, or cannot be read; say what is missing in summary. "
+        + "Never fill a gap with a placeholder such as an empty string or 0. "
+        + "An instruction that says what to answer when the data is absent, such as \"or null when none is shown\", is answered by calling extract with that value. "
+        + "Take every value from the observation as it reads; never invent data. "
+        + "The observation's location is the address of the screen: take a value from it only when the instruction asks about the address or route.";
+
+    /// <summary>
     /// The line naming the test a step runs in, <c>Test: billing &gt; upgrades the tier</c>, or null outside one. It goes in the user
     /// message, never the system message, so the prefix a provider's prompt cache serves stays the same across tests. Upstream's
     /// <c>testTitleLine</c>. Upstream puts it after the fixed request text of the user message; the port keeps that text in the judgment's

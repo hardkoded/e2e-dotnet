@@ -8,9 +8,7 @@ using E2E.Internal;
 namespace E2E.Tests.AgentPrompts;
 
 /// <summary>
-/// <c>describe('buildPrompt')</c> of <c>agent-prompts.test.ts</c>, over <c>Prompts.BuildPrompt</c>. Not ported: "tells a judgment and an
-/// extraction what the location is evidence for", which reads upstream's <c>JUDGMENT_REQUEST</c> and <c>EXTRACT_REQUEST</c>; the port keeps
-/// the judge's rules in its own wording (#3025).
+/// <c>describe('buildPrompt')</c> of <c>agent-prompts.test.ts</c>, over <c>Prompts.BuildPrompt</c>.
 /// </summary>
 public sealed class BuildPromptTests
 {
@@ -138,6 +136,21 @@ public sealed class BuildPromptTests
             PromptAt("https://app.test/tasks", withholdTree: true),
             StringComparison.Ordinal
         );
+
+    [Fact]
+    public void Tells_a_judgment_and_an_extraction_what_the_location_is_evidence_for()
+    {
+        Assert.Contains(
+            "The observation's location is the address of the screen: it is evidence only for an instruction about the address or route",
+            Prompts.JudgmentRequest,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "The observation's location is the address of the screen: take a value from it only when the instruction asks about the address or route.",
+            Prompts.ExtractRequest,
+            StringComparison.Ordinal
+        );
+    }
 
     [Fact]
     public void Cuts_a_long_rejected_response_without_splitting_an_emoji_in_half_wherever_the_emoji_falls()
