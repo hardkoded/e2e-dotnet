@@ -21,7 +21,6 @@ public sealed class E2ESession : IAsyncDisposable
     private readonly CancellationTokenSource _timeout;
     private readonly AttemptBudget _budget;
     private CancelsOnClose? _cancelsOnClose;
-    private readonly IEngineSession? _engine;
     private readonly IDisposable _errorRedaction;
     private IDisposable? _credentials;
     private ResolvedConfig? _config;
@@ -74,7 +73,6 @@ public sealed class E2ESession : IAsyncDisposable
         AttemptScope scope,
         CancellationTokenSource timeout,
         AttemptBudget budget,
-        IEngineSession? engine,
         App app,
         Browser browser,
         Agent agent,
@@ -90,7 +88,6 @@ public sealed class E2ESession : IAsyncDisposable
         _scope = scope;
         _timeout = timeout;
         _budget = budget;
-        _engine = engine;
         App = app;
         Browser = browser;
         Agent = agent;
@@ -110,13 +107,13 @@ public sealed class E2ESession : IAsyncDisposable
 
     /// <summary>The engine session, for a host that drives the app without a test body.</summary>
     internal IEngineSession Engine =>
-        _engine
+        _launched.Engine
         ?? throw new InvalidOperationException(
             "The session runs an engine handle, which has no engine session to drive: use Target."
         );
 
     /// <summary>The engine session of an in-tree engine; null for a session that runs an engine handle.</summary>
-    internal IEngineSession? EngineOrNull => _engine;
+    internal IEngineSession? EngineOrNull => _launched.Engine;
 
     /// <summary>
     /// The attempt's <see cref="ITargetSession"/> (upstream's <c>TargetSession</c>), for a host that drives the app without a test body and reads the
@@ -480,8 +477,6 @@ public sealed class E2ESession : IAsyncDisposable
             throw;
         }
 
-        var engine = launched.Engine;
-
         AttemptScope? created = null;
         try
         {
@@ -818,7 +813,6 @@ public sealed class E2ESession : IAsyncDisposable
                     scope,
                     timeout,
                     budget,
-                    engine,
                     app,
                     browser,
                     agent,
@@ -1918,9 +1912,9 @@ public sealed class E2ESession : IAsyncDisposable
                     {
                         // An in-tree engine's own observation carries the page's full URL, which the target's snapshot reduces to its location.
                         Observe = token =>
-                            _engine is null
-                                ? TargetLocatorCalls.ObserveAsync(_scope.Target, token)
-                                : _engine.ObserveAsync(OperationContext.Test, token),
+                            _launched.Engine is { } engine
+                                ? engine.ObserveAsync(OperationContext.Test, token)
+                                : TargetLocatorCalls.ObserveAsync(_scope.Target, token),
                         Screenshot = token =>
                             _scope.Target.Artifacts.ScreenshotAsync("failure", _scope.AgentOperation(token)),
                         Error = error,

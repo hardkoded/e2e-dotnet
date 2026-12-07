@@ -95,10 +95,10 @@ internal sealed class SessionCatalog
     /// resolves, and <paramref name="attemptDir"/> the attempt's artifact directory, where the engine writes a screenshot before <c>screenshot</c>
     /// copies it out. <paramref name="recorder"/> is the session's video recorder, which adds <c>start_recording</c> and <c>stop_recording</c>.
     /// <paramref name="testRan"/> is the full name of the test the session ran first, which the test lines continue. <paramref name="hasAgent"/> whether its agent has a model or executor, so the test lines advise <c>Agent.ActAsync</c>.
-    /// <paramref name="actionKinds"/> is what the engine declared (<see cref="IEngineSession.ActionKinds"/>): <c>long_press</c>, <c>right_click</c>,
+    /// <paramref name="actionKinds"/> is what the engine declared (<see cref="ITargetSession.Actions"/>): <c>long_press</c>, <c>right_click</c>,
     /// <c>hover</c>, and <c>drag</c> are tools only where their kind is named. <paramref name="pointerKinds"/> is what the engine takes at a bare point
-    /// (<see cref="IEngineSession.PointerActionKinds"/>), which the point tools (<c>tap_at</c> and the other <c>_at</c> tools) follow.
-    /// <paramref name="canDismissKeyboard"/> is <see cref="IEngineSession.CanDismissKeyboard"/>: <c>dismiss_keyboard</c> is a tool only where it is true.
+    /// (<see cref="ITargetSession.PointerActions"/>), which the point tools (<c>tap_at</c> and the other <c>_at</c> tools) follow.
+    /// <paramref name="canDismissKeyboard"/> is the handle's <c>Keyboard.Dismiss</c>: <c>dismiss_keyboard</c> is a tool only where it is true.
     /// </summary>
     public static SessionCatalog Create(
         ISessionContext context,
@@ -1251,14 +1251,6 @@ internal sealed class SessionCatalog
 
             return nodes;
         };
-    }
-
-    internal static Func<LocatorExpression, CancellationToken, Task<IReadOnlyList<SemanticNode>>> LineResolver(
-        IEngineSession engine
-    )
-    {
-        return async (expression, token) =>
-            (await engine.LocateAsync(expression, LineLocateBudget, token).ConfigureAwait(false)).ToArray();
     }
 
     private static string? Text(JsonElement args, string name) =>
