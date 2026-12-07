@@ -343,6 +343,9 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
         // Upstream's LoopRun.noticedWindDown: a turn asked again (a refused forced choice, an overflow) resends the request that already carries the notice.
         var noticedWindDown = false;
 
+        // Upstream's LoopRun.narrowedTools: the first forced turn left out the reasoning made under the full tool list; a repair turn keeps its own.
+        var narrowedTools = false;
+
         // The waits already warned in this step, by key: other notices in between do not make a wait warned again.
         var noticedWaits = new HashSet<string>(StringComparer.Ordinal);
 
@@ -547,6 +550,23 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
             // Near the budget, after a loop guard stop, or on a low clock only the conclusion tool is offered. Two forced turns, not one,
             // so a rejected verdict (blocked without an errorCode) can be repaired.
             var forced = turnsLeft <= ForcedConclusionTurns || stopped || lowClock;
+            if (forced && !narrowedTools)
+            {
+                var withoutReasoning = ProviderHints.AfterEdit(model, messages, 0);
+                if (!ReferenceEquals(withoutReasoning, messages))
+                {
+                    turns.Note(
+                        "before turn "
+                            + turns.Next.ToString(CultureInfo.InvariantCulture)
+                            + ": only complete_step is offered, so the earlier reasoning is not sent again"
+                    );
+                    messages.Clear();
+                    messages.AddRange(withoutReasoning);
+                }
+
+                narrowedTools = true;
+            }
+
             var offered = forced
                 ? definitions
                     .Where(tool => string.Equals(tool.Name, VerdictTool.Name, StringComparison.Ordinal))
