@@ -19,12 +19,16 @@ internal sealed record ToolResult(string Text, (string Data, string MimeType)? I
 /// <summary>One tool the agent can call: a closed input schema and its handler. Upstream's <c>ServedTool</c> (<c>mcp.ts</c>).</summary>
 internal sealed record ServedTool(
     string Name,
-    string Description,
+    Func<string> Describe,
     JsonElement InputSchema,
     bool ReadOnly,
     bool OpenWorld,
     Func<JsonElement, CancellationToken, Task<ToolResult>> RunAsync
-);
+)
+{
+    /// <summary>The tool's description, read each time the agent lists its tools: masked with what the run knows at that read (upstream's <c>description</c> getter).</summary>
+    public string Description => Describe();
+}
 
 /// <summary>
 /// Serves the step tools to the agent as one MCP server over streamable HTTP on 127.0.0.1. An ACP agent takes tools only as MCP

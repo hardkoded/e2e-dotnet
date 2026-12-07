@@ -179,7 +179,9 @@ public sealed record TodoSummary(IReadOnlyList<string> Titles, int Remaining);
 - `ExtractAsync<T>`: the type is the schema; the answer must deserialize into
   `T`. Data the screen does not show is `ASSERTION_INCONCLUSIVE`, never `""`
   or `0`; to accept absence, make the member nullable and ask for it
-  (`"the phone, or null when none is shown"`).
+  (`"the phone, or null when none is shown"`). A `[Description]` on a member
+  or the type is the schema's `description`, which the model reads; secret
+  values in it are masked.
 - `AssertAsync` keeps a redacted screenshot under
   `.e2e/results/<result>/attempt-<n>/screenshots/`, named by
   `AgentException.Screenshot` on a failure. `AssertOptions.Screenshot = false`
@@ -311,7 +313,10 @@ Full reference: docs/features/caching.md.
 3. **`system`.** How carefully the agent verifies and what it never does.
 4. **Tools.** A test API the agent may call mid-flow (seed a cart, mint a
    coupon), as a project tool (below), on the agent or for one step:
-   `ActAsync(goal, new ActOptions { Tools = ... })`.
+   `ActAsync(goal, new ActOptions { Tools = ... })`. Keep secret values out of
+   a tool's definition: only its description and the `description`, `title`
+   and `$comment` texts of its input schema are masked, and under the ACP
+   executor only the tool's own description.
 5. **The model and its options.** `providerOptions` for reasoning effort
    (wire names, such as `reasoning_effort`), or another model for one
    agent.

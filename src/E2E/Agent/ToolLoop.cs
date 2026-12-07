@@ -1035,7 +1035,10 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
                     {
                         System = redactor.Redact(system),
                         Messages = RedactAssistantText(messages, redactor),
-                        Tools = tools,
+                        // The tools go out with every request, like the instructions, and their descriptions are read through the same redactor.
+                        Tools = ToolDefinitions.MaskToolDescriptions(tools, text =>
+                            ProviderKeys.RedactStepText(context, text)
+                        ),
                         ToolChoice = toolChoice,
                         ProviderOptions = options.ProviderOptions ?? context.ProviderOptions,
                         MarkLatest = true,
