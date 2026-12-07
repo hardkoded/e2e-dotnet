@@ -549,17 +549,36 @@ internal static class ModelAdapter
             && trimmed.Length >= 6
         )
         {
-            var body = trimmed[3..^3];
-            if (body.StartsWith("json", StringComparison.Ordinal))
-            {
-                body = body[4..];
-            }
-
-            return body.Trim();
+            var inner = trimmed[3..^3];
+            return inner[FenceTagLength(inner)..].Trim();
         }
 
         return trimmed;
     }
+
+    /// <summary>Fence tags read as JSON in any case, longest first so <c>jsonc</c> isn't read as <c>json</c>.</summary>
+    private static readonly string[] JsonFenceTags = ["jsonc", "json"];
+
+    /// <summary>
+    /// The length of the JSON tag that opens a fence's text, or 0. A tag must end there: <c>jsontrue</c> is an unknown tag, and stays in the body.
+    /// </summary>
+    private static int FenceTagLength(string inner)
+    {
+        foreach (var tag in JsonFenceTags)
+        {
+            if (
+                inner.StartsWith(tag, StringComparison.OrdinalIgnoreCase)
+                && !(inner.Length > tag.Length && IsTagChar(inner[tag.Length]))
+            )
+            {
+                return tag.Length;
+            }
+        }
+
+        return 0;
+    }
+
+    private static bool IsTagChar(char c) => c is (>= 'a' and <= 'z') or (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '_' or '-';
 
     /// <summary>
     /// Conservative token upper bound. UTF-8 byte length bounds every byte-level tokenizer from above, so it is used when a provider
