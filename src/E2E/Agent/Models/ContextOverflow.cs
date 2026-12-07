@@ -20,6 +20,7 @@ internal static class ContextOverflow
     [
         Pattern("prompt is too long"), // Anthropic
         Pattern("request_too_large"), // Anthropic (HTTP 413)
+        Pattern("exceed context limit"), // Anthropic: input plus max_tokens over the window, the input alone fits
         Pattern("input is too long for requested model"), // Amazon Bedrock
         Pattern("exceeds the context window"), // OpenAI
         Pattern(@"exceeds (?:the )?(?:model'?s )?maximum context length(?: of [\d,]+ tokens?|\s*\([\d,]+\))"), // OpenAI-compatible proxies
