@@ -74,7 +74,7 @@ internal static class FallbackRun
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(setup.Engine),
+                Engine = setup.Engine,
                 Model = setup.Model,
                 Judge = setup.Judge,
                 AgentExecutor = setup.Executor,

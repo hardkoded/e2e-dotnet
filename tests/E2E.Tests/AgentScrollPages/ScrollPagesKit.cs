@@ -241,7 +241,7 @@ internal static class ScrollPagesKit
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                Engine = engine,
                 AgentExecutor = executor,
                 BaseUrl = "https://ledger.test",
                 CacheEnabled = false,

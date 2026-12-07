@@ -108,7 +108,7 @@ public sealed class RouteAnnouncerCacheTests
         return E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new WebEngine(headless: true)),
+                Engine = new WebEngine(headless: true),
                 Model = new ScriptedModel(request =>
                 {
                     onAct();

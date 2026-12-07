@@ -60,7 +60,7 @@ public sealed class TraceCacheAOneTimeCodeTypedIntoEachFocusedBoxTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new WebEngine(headless: true)),
+                Engine = new WebEngine(headless: true),
                 AgentExecutor = FocusedCodeExecutor(record),
                 BaseUrl = appUrl,
                 AppIdentity = "fixture-app",

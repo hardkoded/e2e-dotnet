@@ -121,9 +121,7 @@ internal static class ToolLoopPrefixHelpers
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new DocumentEngine(world ?? new DocumentWorld().Map("/start", page => page.Button("Peek")))
-                ),
+                Engine = new DocumentEngine(world ?? new DocumentWorld().Map("/start", page => page.Button("Peek"))),
                 Model = model,
                 AgentExecutor = executor,
                 BaseUrl = "https://billing.test",

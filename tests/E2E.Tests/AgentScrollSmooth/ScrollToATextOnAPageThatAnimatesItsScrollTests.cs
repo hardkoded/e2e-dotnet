@@ -48,7 +48,7 @@ public sealed class ScrollToATextOnAPageThatAnimatesItsScrollTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new WebEngine(headless: true)),
+                Engine = new WebEngine(headless: true),
                 AgentExecutor = Executor,
                 BaseUrl = site.Url,
                 CacheEnabled = false,
