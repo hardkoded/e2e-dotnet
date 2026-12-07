@@ -20,6 +20,8 @@ internal sealed class ListedNodesOnlyEngine(string actionKind, SemanticNode[] ro
 
     public EngineCapabilities Capabilities => EngineCapabilities.None;
 
+    public IReadOnlyCollection<string> ActionKinds => [actionKind];
+
     public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
         Task.FromResult<IEngineSession>(new Session(this, actionKind, roots));
 
