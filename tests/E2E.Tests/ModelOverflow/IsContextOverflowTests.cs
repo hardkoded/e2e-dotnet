@@ -81,6 +81,37 @@ public sealed class IsContextOverflowTests
     }
 
     [Fact]
+    public void Never_reads_a_429_as_an_overflow_as_Bedrock_Converse_throttling_arrives_without_the_exception_name()
+    {
+        var throttled = new AgentException("MODEL_PROVIDER_FAILED", "Too many tokens, please wait before trying again.")
+        {
+            ProviderStatus = 429,
+        };
+        Assert.False(ContextOverflow.IsContextOverflow(throttled));
+        Assert.False(
+            ContextOverflow.DescribesOverflow(
+                429,
+                "Too many tokens, please wait before trying again.",
+                """{"message":"Too many tokens, please wait before trying again."}"""
+            )
+        );
+        Assert.False(
+            ContextOverflow.IsContextOverflow(
+                new Exception(
+                    "Failed after 3 attempts. Last error: Too many tokens, please wait before trying again.",
+                    throttled
+                )
+            )
+        );
+        // The 429 on the outer error rules out overflow text deeper in the chain too.
+        var outer429 = new AgentException("MODEL_PROVIDER_FAILED", "rate limited", new Exception(Overflow))
+        {
+            ProviderStatus = 429,
+        };
+        Assert.False(ContextOverflow.IsContextOverflow(outer429));
+    }
+
+    [Fact]
     public void Looks_through_a_cause_chain()
     {
         Assert.True(ContextOverflow.IsContextOverflow(new Exception("gateway failed", new Exception(Overflow))));

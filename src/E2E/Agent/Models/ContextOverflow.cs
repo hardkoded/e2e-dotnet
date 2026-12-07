@@ -9,7 +9,7 @@ namespace E2E.Internal;
 /// <summary>
 /// Recognizes a context-window overflow in a provider failure. Providers say it in as many ways as there are
 /// providers, and a gateway forwards their words; the patterns below are the ones seen in the wild (upstream
-/// ported them from the pi agent harness), plus the HTTP 413 some of them answer with instead of a message.
+/// ported them from the pi agent harness), plus the HTTP 413 some of them answer with instead of a message. An HTTP 429 is a rate limit whatever the text says.
 /// </summary>
 internal static class ContextOverflow
 {
@@ -47,7 +47,7 @@ internal static class ContextOverflow
     /// <summary>Failures that mention tokens without being an overflow: throttling and its cousins.</summary>
     private static readonly Regex[] NonOverflowPatterns =
     [
-        Pattern("throttl"), // Amazon Bedrock: "ThrottlingException: Too many tokens, please wait…"
+        Pattern("throttl"), // a status-less wrapper or streamed text that names a throttle; a 429 status is vetoed before these run
         Pattern("service unavailable"),
         Pattern("rate limit"),
         Pattern("too many requests"),
@@ -56,31 +56,52 @@ internal static class ContextOverflow
     /// <summary>
     /// Whether a provider failure says the request exceeded the model's context window. Reads the message of
     /// the error and of everything it wraps, so a gateway or retry wrapper does not hide the provider's words.
+    /// An HTTP 429 anywhere in that chain rules an overflow out: Bedrock's Converse API answers a throttle with a
+    /// 429 whose message is only "Too many tokens, please wait before trying again.", and a retry wrapper
+    /// repeats that message in its own.
     /// </summary>
     public static bool IsContextOverflow(Exception? error)
     {
-        var current = error;
-        for (var depth = 0; depth < MaxCauseDepth && current is not null; depth++)
+        var chain = CauseChain(error);
+        if (chain.Any(link => StatusOf(link) == 429))
         {
-            if (DescribesOverflow(null, current.Message, null))
-            {
-                return true;
-            }
-
-            current = current.InnerException;
+            return false;
         }
 
-        return false;
+        return chain.Any(link => DescribesOverflow(StatusOf(link), link.Message, null));
     }
 
     /// <summary>
-    /// One failure, read on its own. HTTP 413 is an overflow whatever the text says. A text counts when it
-    /// matches an overflow pattern and no throttling pattern; the veto is per text, so a wrapper's "rate limit"
-    /// message cannot hide the provider's "prompt is too long" in the body.
+    /// One failure, read on its own. HTTP 413 is an overflow whatever the text says, and HTTP 429 never is. A
+    /// text counts when it matches an overflow pattern and no throttling pattern; the veto is per text, so a
+    /// wrapper's "rate limit" message cannot hide the provider's "prompt is too long" in the body.
     /// </summary>
     public static bool DescribesOverflow(int? status, string? message, string? body)
     {
+        if (status == 429)
+        {
+            return false;
+        }
+
         return status == 413 || Matches(message) || Matches(body);
+    }
+
+    /// <summary>The error and what it wraps, outermost first, up to <see cref="MaxCauseDepth"/> exceptions.</summary>
+    private static List<Exception> CauseChain(Exception? error)
+    {
+        var chain = new List<Exception>();
+        for (var current = error; chain.Count < MaxCauseDepth && current is not null; current = current.InnerException)
+        {
+            chain.Add(current);
+        }
+
+        return chain;
+    }
+
+    /// <summary>The HTTP status an error carries, when it is a provider failure.</summary>
+    private static int? StatusOf(Exception error)
+    {
+        return (error as AgentException)?.ProviderStatus;
     }
 
     private static bool Matches(string? text)

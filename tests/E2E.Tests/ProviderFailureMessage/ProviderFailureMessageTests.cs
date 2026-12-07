@@ -114,6 +114,17 @@ public sealed class ProviderFailureMessageTests
     }
 
     [Fact]
+    public async Task Fails_a_throttled_step_as_a_provider_failure_even_when_the_429_says_too_many_tokens()
+    {
+        var message = await FailureOf(
+            HttpStatusCode.TooManyRequests,
+            """{"error":{"message":"Too many tokens, please wait before trying again."}}"""
+        );
+
+        Assert.StartsWith("The model provider failed: HTTP 429", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Names_the_status_and_the_body_in_a_failed_judgment()
     {
         var error = await Assert.ThrowsAsync<AgentException>(() =>
