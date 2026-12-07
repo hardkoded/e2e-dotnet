@@ -204,6 +204,17 @@ public static class CoreAgents
             throw new TestException("INVALID_ARGUMENT", "CreateAgent options must be an object with a model");
         }
 
+        // A program starts no services for a tool factory to read (upstream's CreateAgentOptions holds `defineTool` values only).
+        if (options.ToolFactories is { } factories && factories.Keys.FirstOrDefault() is { } factory)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                "createAgent.tools."
+                    + factory
+                    + " is a function; createAgent takes tools from defineTool only, since no services run for a tool factory to read"
+            );
+        }
+
         var resolved = ResolvedAgent.From(AgentName, options);
         var cache = options.Cache is null ? null : ResolveAgentCache(options.Cache, internals.ProjectRoot);
         if (cache is null)
