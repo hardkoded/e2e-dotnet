@@ -38,7 +38,7 @@ public sealed class DismissKeyboardTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(device),
+                Engine = device,
                 Model = model,
                 BaseUrl = "https://device.test",
                 Cache = cache,
@@ -99,7 +99,7 @@ public sealed class DismissKeyboardTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(device),
+                Engine = device,
                 Model = model,
                 BaseUrl = "https://device.test",
                 CacheEnabled = false,

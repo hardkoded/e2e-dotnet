@@ -47,7 +47,7 @@ public sealed class TraceCacheKeyEngineNameTests
             var session = await E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new NamedEngine(new DocumentEngine(world))),
+                    Engine = new NamedEngine(new DocumentEngine(world)),
                     Model = BillingSession.UpgradeModel(() => { }),
                     BaseUrl = "https://app.test",
                     Cache = new FileStepCache(directory),

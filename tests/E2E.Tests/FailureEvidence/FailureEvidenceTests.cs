@@ -267,7 +267,7 @@ public sealed class FailureEvidenceTests : IDisposable
         var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                Engine = engine,
                 TestTitle = title,
                 TestFile = file,
                 BaseUrl = "http://127.0.0.1:4599",

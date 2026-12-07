@@ -476,9 +476,7 @@ public sealed class ConfigTests
             E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                        new E2E.Tests.EngineContract.RunnerEngineContractTests.HangingEngine()
-                    ),
+                    Engine = new E2E.Tests.EngineContract.RunnerEngineContractTests.HangingEngine(),
                     TestTitle = "base url",
                     BaseUrl = "http://example.test",
                 }
@@ -538,7 +536,7 @@ public sealed class ConfigTests
         return E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(BillingWorld.Create(button))),
+                Engine = new DocumentEngine(BillingWorld.Create(button)),
                 Model = new ScriptedModel(request =>
                 {
                     var text = string.Join('\n', request.Messages.Select(message => message.Content));

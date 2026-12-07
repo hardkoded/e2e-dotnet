@@ -1140,9 +1140,7 @@ public sealed class StepCachePipelineTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    wrap is null ? new DocumentEngine(world) : wrap(new DocumentEngine(world))
-                ),
+                Engine = wrap is null ? new DocumentEngine(world) : wrap(new DocumentEngine(world)),
                 Model = model,
                 AgentExecutor = executor,
                 BaseUrl = "https://billing.test",

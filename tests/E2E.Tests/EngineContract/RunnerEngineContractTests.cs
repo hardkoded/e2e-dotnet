@@ -41,7 +41,7 @@ public sealed class RunnerEngineContractTests : IDisposable
             E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                    Engine = engine,
                     TestTitle = "launch hang",
                     LaunchTimeout = TimeSpan.FromMilliseconds(50),
                 }
@@ -60,7 +60,7 @@ public sealed class RunnerEngineContractTests : IDisposable
             E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new HangingEngine()),
+                    Engine = new HangingEngine(),
                     TestTitle = "artifact",
                     TargetName = "fake",
                     Video = new ResolvedRecording(RecordingMode.On, RecordingSource.Target),
@@ -80,9 +80,7 @@ public sealed class RunnerEngineContractTests : IDisposable
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new SettlingEngine(new DocumentEngine(BillingWorld.Create()))
-                ),
+                Engine = new SettlingEngine(new DocumentEngine(BillingWorld.Create())),
                 BaseUrl = "https://billing.test",
                 TestTitle = "taps a node",
             }
@@ -284,7 +282,7 @@ public sealed class RunnerEngineContractTests : IDisposable
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(BillingWorld.Create())),
+                Engine = new DocumentEngine(BillingWorld.Create()),
                 BaseUrl = "https://billing.test",
                 TestTitle = "needs browser",
             }
@@ -307,7 +305,7 @@ public sealed class RunnerEngineContractTests : IDisposable
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                Engine = engine,
                 Model = model,
                 BaseUrl = "https://billing.test",
                 TestTitle = "observe deadline",
@@ -362,7 +360,7 @@ public sealed class RunnerEngineContractTests : IDisposable
         E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                Engine = engine,
                 BaseUrl = "https://billing.test",
                 TestTitle = title,
                 ResultsDirectory = _results,
@@ -398,7 +396,7 @@ public sealed class RunnerEngineContractTests : IDisposable
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                Engine = engine,
                 Judge = model,
                 BaseUrl = "https://billing.test",
                 TestTitle = "inconclusive judgment",

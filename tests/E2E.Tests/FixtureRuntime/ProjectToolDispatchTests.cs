@@ -181,7 +181,7 @@ public sealed class ProjectToolDispatchTests
         E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                Engine = engine,
                 AgentExecutor = executor,
                 Model = model,
                 AgentTools = tools,
@@ -587,7 +587,7 @@ public sealed class ProjectToolDispatchTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                Engine = engine,
                 AgentExecutor = executor,
                 BaseUrl = "https://counter.test",
                 TestTitle = "keyboard",
@@ -629,7 +629,7 @@ public sealed class ProjectToolDispatchTests
             await using var session = await E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                    Engine = engine,
                     AgentExecutor = executor,
                     BaseUrl = "https://settings.test",
                     Cache = new FileStepCache(directory),

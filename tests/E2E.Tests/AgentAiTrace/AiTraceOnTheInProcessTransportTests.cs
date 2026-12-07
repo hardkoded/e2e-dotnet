@@ -24,7 +24,7 @@ public sealed class AiTraceOnTheInProcessTransportTests : IAsyncLifetime
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(CounterPage.World())),
+                Engine = new DocumentEngine(CounterPage.World()),
                 Model = new ScriptedModel(request =>
                     request.Messages.Any(message => message.Role == "tool")
                         ? ModelResponses.Done("passed", "tapped once; the counter shows 1")
