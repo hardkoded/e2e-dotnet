@@ -41,6 +41,33 @@ internal sealed record EngineSessionsOptions
     /// <see cref="IEngine.StartAsync"/> takes them. Upstream's engines read them from <c>engineAppInfo(target.app)</c> and <c>init</c>.
     /// </summary>
     public required EngineStartOptions Start { get; init; }
+
+    /// <summary>The <c>launch()</c> host this worker belongs to; see <see cref="EngineInitInfo.HostId"/>. Upstream's <c>hostId</c>.</summary>
+    public string? HostId { get; init; }
+
+    /// <summary>Whether the run asked for a visible surface. Upstream's <c>headed</c>.</summary>
+    public bool Headed { get; init; }
+
+    /// <summary>This worker's slot among the target's workers; see <see cref="EngineInitInfo.WorkerSlot"/>. Upstream's <c>workerSlot</c>.</summary>
+    public int WorkerSlot { get; init; }
+
+    /// <summary>This worker's environment, what prepare left in it included; see <see cref="EngineInitInfo.Env"/>. Upstream's <c>env</c>.</summary>
+    public IReadOnlyDictionary<string, string?>? Env { get; init; }
+
+    /// <summary>What the engine's <c>init</c> is told about the target's app. Upstream's <c>engineAppInfo(target.app)</c>.</summary>
+    public EngineAppInfo? App { get; init; }
+
+    /// <summary>The directory relative paths in the config resolve against. Upstream's <c>config.projectRoot</c>.</summary>
+    public string? ProjectRoot { get; init; }
+
+    /// <summary>Aborts the worker's engine init when the run is interrupted. Upstream's <c>interruptSignal</c>.</summary>
+    public CancellationToken InterruptSignal { get; init; }
+
+    /// <summary>Takes a progress line an engine hook logs. Upstream's <c>events.onNotice</c>, which gets the target and worker in front of the line; the port's notice sink names the target itself.</summary>
+    public Action<string>? OnNotice { get; init; }
+
+    /// <summary>Redacts a message before a run error keeps it. Upstream's run-wide redaction of <c>serializeError</c>.</summary>
+    public Func<string, string>? Redact { get; init; }
 }
 
 /// <summary>
@@ -118,13 +145,18 @@ internal sealed record LaunchedSession(
 
 /// <summary>
 /// The engine side of one worker: the engine's init and dispose, and each attempt's session from launch to close. Upstream's <c>EngineSessions</c>
-/// (<c>run/engine-sessions.ts</c>). The harness's runner and the <c>launch()</c> host drive it directly. The engine's <c>init</c> and <c>dispose</c> belong
-/// to <see cref="IEngine"/> in the port (<c>PreparedEngines</c>, <c>WebEngine</c>), so <c>initEngineOnce</c> and <c>dispose</c> have no body here yet
-/// (#2341).
+/// (<c>run/engine-sessions.ts</c>). The harness's runner and the <c>launch()</c> host drive it directly. The engine's <c>init</c> and <c>dispose</c> are
+/// those of its <see cref="EngineHandle"/>; an in-tree <see cref="IEngine"/> has neither here (it goes with <c>IEngine</c>).
 /// </summary>
 internal sealed class EngineSessions
 {
     private readonly EngineSessionsOptions _options;
+    private readonly List<ReportError> _runErrors = [];
+    private readonly object _initGate = new();
+
+    // Memoized for the worker's lifetime, failure included.
+    private Task? _engineReady;
+    private bool _engineInitFailed;
 
     public EngineSessions(EngineSessionsOptions options)
     {
@@ -134,6 +166,125 @@ internal sealed class EngineSessions
 
     /// <summary>The target's name. Upstream's <c>target.name</c>.</summary>
     public string TargetName => _options.TargetName;
+
+    /// <summary>Run-level errors recorded so far, in order. Upstream's <c>collectedRunErrors</c>.</summary>
+    public IReadOnlyList<ReportError> CollectedRunErrors()
+    {
+        lock (_runErrors)
+        {
+            return [.. _runErrors];
+        }
+    }
+
+    /// <summary>
+    /// Whether another attempt on this worker can end differently. False once the engine failed to boot: the failure is memoized, so a retry would
+    /// only record it again. Upstream's <c>canRetry</c>.
+    /// </summary>
+    public bool CanRetry => !Volatile.Read(ref _engineInitFailed);
+
+    /// <summary>
+    /// Runs the engine's init hook once per worker, before the first session. Boot work is bounded by the launch timeout but never charged against a
+    /// step budget. Memoized for the worker's lifetime, failure included: an engine that could not boot fails every attempt on this worker with the
+    /// same cause. Init outlives any single attempt, so it aborts on <see cref="EngineSessionsOptions.InterruptSignal"/>, not on one test's deadline.
+    /// Upstream's <c>initEngineOnce</c>.
+    /// </summary>
+    public Task InitEngineOnceAsync()
+    {
+        if (_options.Handle is not { Init: { } init } handle)
+        {
+            return Task.CompletedTask;
+        }
+
+        lock (_initGate)
+        {
+            if (_engineReady is null)
+            {
+                _engineReady = InitAsync(handle, init);
+            }
+
+            return _engineReady;
+        }
+    }
+
+    private async Task InitAsync(EngineHandle handle, Func<EngineInitInfo, Task> init)
+    {
+        try
+        {
+            await Lifecycle(
+                    "initializing engine " + handle.Name,
+                    _options.LaunchTimeout,
+                    "launch",
+                    _options.InterruptSignal,
+                    signal =>
+                        init(
+                            new EngineInitInfo
+                            {
+                                RunId = _options.RunId,
+                                TargetName = _options.TargetName,
+                                HostId = _options.HostId,
+                                WorkerSlot = _options.WorkerSlot,
+                                Env = _options.Env ?? new Dictionary<string, string?>(),
+                                Headed = _options.Headed,
+                                ProjectRoot = _options.ProjectRoot,
+                                App = _options.App,
+                                Log = line => _options.OnNotice?.Invoke(line),
+                                Signal = signal,
+                            }
+                        )
+                )
+                .ConfigureAwait(false);
+        }
+        catch
+        {
+            Volatile.Write(ref _engineInitFailed, true);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Disposes the engine at worker end of life, bounded by the cleanup budget. A failure is a run error, and <paramref name="onFailure"/> (.NET-only)
+    /// hears it too. Upstream's <c>dispose</c>.
+    /// </summary>
+    public async Task DisposeAsync(CancellationToken? reuseSignal = null, Action<Exception>? onFailure = null)
+    {
+        if (_options.Handle?.Dispose is not { } dispose)
+        {
+            return;
+        }
+
+        try
+        {
+            await Lifecycle(
+                    "disposing the engine",
+                    _options.CleanupTimeout,
+                    "cleanup",
+                    CancellationToken.None,
+                    signal =>
+                        dispose(
+                            new EngineDisposeContext
+                            {
+                                CleanupTimeout = _options.CleanupTimeout,
+                                Signal = signal,
+                                ReuseSignal = reuseSignal,
+                            }
+                        )
+                )
+                .ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // A failed dispose is a run error; the worker's end goes on.
+        catch (Exception cause)
+#pragma warning restore CA1031
+        {
+            lock (_runErrors)
+            {
+                _runErrors.Add(
+                    ReportError.Of(ErrorSerializer.Serialize(cause, _options.ProjectRoot, _options.Redact), "cleanup")
+                );
+            }
+
+            onFailure?.Invoke(cause);
+        }
+    }
 
     /// <summary>
     /// Starts one attempt on the engine, restores the planned session, and starts the planned video. A launch that fails ends what it opened;
@@ -514,17 +665,35 @@ internal sealed class EngineSessions
     /// runs out fails with <c>ENVIRONMENT_UNAVAILABLE</c>, a caller's cancel stays a cancel, and whatever the engine threw outside its contract is
     /// an infrastructure <c>ENGINE_FAILURE</c>. Upstream's <c>lifecycle</c> (<c>LAUNCH_TIMEOUT</c>).
     /// </summary>
-    private async Task<T> Launch<T>(string label, CancellationToken parent, Func<CancellationToken, Task<T>> run)
+    private Task<T> Launch<T>(string label, CancellationToken parent, Func<CancellationToken, Task<T>> run) =>
+        Lifecycle(label, _options.LaunchTimeout, "launch", parent, run);
+
+    /// <summary>
+    /// <see cref="Launch{T}"/> for any budget: <paramref name="kind"/> is <c>launch</c> or <c>cleanup</c>, upstream's <c>LAUNCH_TIMEOUT</c> and
+    /// <c>CLEANUP_TIMEOUT</c>. The signal handed to <paramref name="run"/> is canceled the moment the call fails, so a hook that outlived its budget is
+    /// told to stop. Upstream's <c>lifecycle</c>.
+    /// </summary>
+    private async Task<T> Lifecycle<T>(
+        string label,
+        TimeSpan timeout,
+        string kind,
+        CancellationToken parent,
+        Func<CancellationToken, Task<T>> run
+    )
     {
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(parent);
-        if (Bounded(_options.LaunchTimeout))
+        if (Bounded(timeout))
         {
-            budget.CancelAfter(_options.LaunchTimeout);
+            budget.CancelAfter(timeout);
         }
 
+        Task<T>? running = null;
         try
         {
-            return await run(budget.Token).ConfigureAwait(false);
+            running = run(budget.Token);
+
+            // A hook that ignores its token is abandoned when the budget ends; a late fault is observed so it cannot go unobserved.
+            return await running.WaitAsync(budget.Token).ConfigureAwait(false);
         }
         catch (Exception ex)
             when ((ex is OperationCanceledException || ex is EngineException { Code: EngineErrorCodes.Cancelled })
@@ -532,12 +701,33 @@ internal sealed class EngineSessions
                 && !parent.IsCancellationRequested
             )
         {
+            if (running is { IsCompleted: false })
+            {
+                _ = running.ContinueWith(
+                    static done => done.Exception,
+                    CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default
+                );
+            }
+
+            if (kind == "cleanup")
+            {
+                throw new EngineException(
+                    "CLEANUP_TIMEOUT",
+                    label + " timed out; what its workers held may stay billed until its own time limit",
+                    ex
+                );
+            }
+
             throw new EngineException(
                 "ENVIRONMENT_UNAVAILABLE",
                 "The engine did not finish "
                     + label
-                    + " within the launch timeout ("
-                    + Milliseconds(_options.LaunchTimeout)
+                    + " within the "
+                    + kind
+                    + " timeout ("
+                    + Milliseconds(timeout)
                     + " ms).",
                 ex
             );
@@ -548,6 +738,18 @@ internal sealed class EngineSessions
             throw ErrorSerializer.TranslateEngineError(cause);
         }
     }
+
+    private Task Lifecycle(
+        string label,
+        TimeSpan timeout,
+        string kind,
+        CancellationToken parent,
+        Func<CancellationToken, Task> run
+    ) => Lifecycle<bool>(label, timeout, kind, parent, async token =>
+        {
+            await run(token).ConfigureAwait(false);
+            return true;
+        });
 
     private Task LaunchStep(string label, CancellationToken parent, Func<CancellationToken, Task> run) =>
         Launch<bool>(label, parent, async token =>
