@@ -2131,7 +2131,11 @@ public sealed class E2ESession : IAsyncDisposable
 
     // The group attempt keeps one trace: its members share the group's directory, so the first member's result stands for the page and the members it
     // tells do not overwrite each other's. Every member's result points to it.
-    private async Task WriteSerialTracePageAsync(Report1Document document, TraceOutput trace, Func<string, string> redact)
+    private async Task WriteSerialTracePageAsync(
+        Report1Document document,
+        TraceOutput trace,
+        Func<string, string> redact
+    )
     {
         var first = document.Run.Results[0];
         var pages = await TracePages
