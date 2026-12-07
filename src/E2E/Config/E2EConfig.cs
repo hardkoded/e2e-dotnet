@@ -547,32 +547,9 @@ public sealed class E2EConfig
     }
 
     /// <summary>
-    /// A copy of the config whose target <c>name</c> runs the <c>engine</c>, in place of the target of the same
-    /// name (which keeps its app, trace, and video) or after the others when none has it. .NET-only: the config file cannot hold an engine
-    /// (upstream's <c>targets: [{ engine: web(...) }]</c> builds it in code), so code puts one in a target. The target's platform is the
-    /// engine's. The engine's secrets are checked against <c>secrets</c> when the run resolves the config (<c>checkEngineSecrets</c>).
-    /// </summary>
-    public E2EConfig WithTarget(string name, IEngine engine)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(name);
-        ArgumentNullException.ThrowIfNull(engine);
-        var existing = Targets.FirstOrDefault(target => string.Equals(target.Name, name, StringComparison.Ordinal));
-        return WithTarget(
-            new TargetConfig
-            {
-                Name = name,
-                Platform = engine.Platform,
-                App = existing?.App ?? new AppConfig(),
-                Trace = existing?.Trace ?? new(RecordingMode.RetainOnFailure, RecordingSource.Default),
-                Video = existing?.Video ?? new(RecordingMode.Off, RecordingSource.Default),
-                Engine = engine,
-            }
-        );
-    }
-
-    /// <summary>
-    /// <see cref="WithTarget(string, IEngine)"/> for an engine handle (upstream's <c>engine</c> of a target, <c>defineEngine(...)</c> or
-    /// <c>connectEngine(...)</c>). Config resolution serves it through <see cref="E2E.Engine.Protocol.ProtocolClient.ProtocolEngine"/>, so a
+    /// A copy of the config whose target <c>name</c> runs the engine handle, in place of the target of the same name (which keeps its app, trace, and
+    /// video) or after the others when none has it (upstream's <c>engine</c> of a target, <c>defineEngine(...)</c> or
+    /// <c>connectEngine(...)</c>). .NET-only: the config file cannot hold an engine, so code puts one in a target. Config resolution serves it through <see cref="E2E.Engine.Protocol.ProtocolClient.ProtocolEngine"/>, so a
     /// connected engine stays as declared. The runner, <c>E2EFixture</c>, <c>E2EHost.OpenAsync</c>, explore, mcp, and doctor run a handle target as
     /// it is. The target's platform is the handle's, which every engine declares.
     /// </summary>
@@ -2294,23 +2271,15 @@ public sealed class TargetConfig
             App = app,
             Trace = Trace,
             Video = Video,
-            Engine = Engine,
             EngineHandle = EngineHandle,
         };
 
     /// <summary>
-    /// The engine this target runs, built in code (upstream's <c>engine</c> of a target, <c>defineEngine(...)</c>); null for a JSON target, whose
-    /// engine its platform chooses. <see cref="E2EConfig.WithTarget(string, IEngine)"/> sets it. A run resolves the config with it: the secrets its options
-    /// hold are checked against <c>secrets</c>, and its name, version, platform, and capabilities enter the config digest.
-    /// </summary>
-    public IEngine? Engine { get; init; }
-
-    /// <summary>
-    /// The engine handle this target runs (upstream's <c>engine</c> of a target when it is an <c>EngineHandle</c>), the alternative to
-    /// <see cref="Engine"/>; at most one is set. <see cref="E2EConfig.WithTarget(string, EngineHandle)"/> sets it. Config resolution serves it
+    /// The engine handle this target runs (upstream's <c>engine</c> of a target, <c>defineEngine(...)</c> or <c>connectEngine(...)</c>); null for a JSON
+    /// target, whose engine its platform chooses. <see cref="E2EConfig.WithTarget(string, EngineHandle)"/> sets it. Config resolution serves it
     /// through <see cref="E2E.Engine.Protocol.ProtocolClient.ProtocolEngine"/>; the runner, <c>E2EFixture</c>, and <c>E2EHost.OpenAsync</c> run it as it
-    /// is. Explore, mcp, and doctor drive it as it is (doctor runs its <see cref="EngineHandle.Doctor"/>); <c>Launch.LaunchAsync</c> has no handle overload. .NET-only name: the port's <see cref="Engine"/> holds the
-    /// in-process <see cref="IEngine"/> the runner drives.
+    /// is. Explore, mcp, and doctor drive it as it is (doctor runs its <see cref="EngineHandle.Doctor"/>); <c>Launch.LaunchAsync</c> has no handle overload.
+    /// .NET-only name: <c>Engine</c> is also the namespace of the engine types.
     /// </summary>
     public EngineHandle? EngineHandle { get; init; }
 

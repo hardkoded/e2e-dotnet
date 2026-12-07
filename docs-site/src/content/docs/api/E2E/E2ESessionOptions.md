@@ -356,21 +356,6 @@ and action phases, writes the table to stderr when it is released, and keeps eac
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
-<a id="E2E_E2ESessionOptions_Engine_"></a>
-<a id="E2E_E2ESessionOptions_Engine"></a>
-
-### Engine
-
-
-```csharp
-public IEngine? Engine { get; init; }
-```
-
-
-The engine the session drives; set this or [EngineHandle](#E2E_E2ESessionOptions_EngineHandle).
-
-**Value:** [IEngine](/api/E2E.Engine/IEngine/)
-
 <a id="E2E_E2ESessionOptions_EngineHandle_"></a>
 <a id="E2E_E2ESessionOptions_EngineHandle"></a>
 
@@ -383,7 +368,7 @@ public EngineHandle? EngineHandle { get; init; }
 
 
 The engine handle the session drives (upstream's `engine` of a target when it is an `EngineHandle`), served as it is: every call crosses the
-handle's own hooks. Set this or [Engine](#E2E_E2ESessionOptions_Engine).
+handle's own hooks. Set this or `Engine`.
 
 **Value:** [EngineHandle](/api/E2E.Engine/EngineHandle/)
 

@@ -112,7 +112,7 @@ protected virtual bool SinceLastRun { get; }
 
 Whether to leave out every test that has passed against the working tree as it is (upstream's `--since-last-run`). Unset, the `E2E_SINCE_LAST_RUN`
 environment variable (`1` or `true`). The run records the working tree as a git tree object and keeps `<output>/since-last-run.json`; a project
-outside a git repository is `SINCE_LAST_RUN_UNAVAILABLE`. No configured filter is called, and naming a [ChangedSince](/api/E2E.NUnit/E2ERunFixture/#E2E_NUnit_E2ERunFixture_ChangedSince) beside it is `INVALID_CONFIG`.
+outside a git repository is `SINCE_LAST_RUN_UNAVAILABLE`. No configured filter is called, and naming a [ChangedSince](#E2E_NUnit_E2ERunFixture_ChangedSince) beside it is `INVALID_CONFIG`.
 A run without it still takes the tests it saw fail out of an existing record.
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)

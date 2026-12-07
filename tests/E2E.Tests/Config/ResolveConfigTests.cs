@@ -883,7 +883,10 @@ public sealed class ResolveConfigTests
         );
         void Check(string name)
         {
-            var held = config.WithTarget("web", new SecretHoldingEngine(Secret.Create(name, "synthetic-value")));
+            var held = config.WithTarget(
+                "web",
+                E2E.Engine.EngineHandleAdapter.ToHandle(new SecretHoldingEngine(Secret.Create(name, "synthetic-value")))
+            );
             ResolvedConfig.Resolve(held);
             HostTestFilters.Resolve(held, []);
         }
@@ -912,13 +915,14 @@ public sealed class ResolveConfigTests
     public void A_target_engine_enters_the_config_digest_and_the_run_uses_it()
     {
         var plain = E2EConfig.Parse("{}", Root, Env());
-        var engine = new SecretHoldingEngine(Secret.Create("stagingPassword", "synthetic-value"));
+        var handle = E2E.Engine.EngineHandleAdapter.ToHandle(
+            new SecretHoldingEngine(Secret.Create("stagingPassword", "synthetic-value"))
+        );
         var held = E2EConfig
             .Parse("""{ "secrets": { "stagingPassword": "staging-pass" } }""", Root, Env())
-            .WithTarget("web", engine);
+            .WithTarget("web", handle);
 
-        Assert.Same(engine, held.Target.Engine);
-        Assert.Same(engine, E2E.Engine.TargetEngines.Create(held.Target, null, null));
+        Assert.Same(handle, held.Target.EngineHandle);
         Assert.NotEqual(Digest(plain), Digest(held));
         Assert.Equal(Digest(held), HostTestFilters.Resolve(held, []).ConfigDigest);
         Assert.Single(held.Targets);
@@ -929,7 +933,12 @@ public sealed class ResolveConfigTests
     {
         var config = E2EConfig
             .Parse("""{ "secrets": { "stagingPassword": "staging-pass" } }""", Root, Env())
-            .WithTarget("other", new SecretHoldingEngine(Secret.Create("stagingPasword", "synthetic-value")));
+            .WithTarget(
+                "other",
+                E2E.Engine.EngineHandleAdapter.ToHandle(
+                    new SecretHoldingEngine(Secret.Create("stagingPasword", "synthetic-value"))
+                )
+            );
         var error = Assert.Throws<ConfigurationException>(() =>
             HostTestFilters.Resolve(config, [], target: config.Targets[0])
         );
@@ -1525,7 +1534,7 @@ public sealed class ResolveConfigTests
                 Name = "web",
                 Platform = "ios",
                 App = declared.App,
-                Engine = engine,
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
             };
 
         // An engine that predates 'all' would read the string as a map of names.
@@ -1617,7 +1626,7 @@ public sealed class ResolveConfigTests
 
     /// <summary>
     /// Partial: the port's target names its platform (the field is required), so a named target cannot inherit its engine's; the test checks that the
-    /// engine's declared platform enters the digest, the target's own held constant. The engine is set in code on the internal <see cref="TargetConfig.Engine"/> (#1339).
+    /// engine's declared platform enters the digest, the target's own held constant. The engine is set in code on <see cref="TargetConfig.EngineHandle"/> (#1339).
     /// </summary>
     [Fact]
     public void Partial_Digests_the_platform_an_engine_declares_which_a_named_target_inherits()
@@ -1633,7 +1642,9 @@ public sealed class ResolveConfigTests
                                 Name = "app",
                                 Platform = "web",
                                 App = new AppConfig(),
-                                Engine = new SecretHoldingEngine(platform: platform),
+                                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
+                                    new SecretHoldingEngine(platform: platform)
+                                ),
                             }
                         )
                 )
@@ -1662,7 +1673,7 @@ public sealed class ResolveConfigTests
         Assert.NotEqual(a, c);
     }
 
-    /// <summary>The engine is set in code on the internal <see cref="TargetConfig.Engine"/> (#1339), holding the secret the way <c>defineEngine({ secrets })</c> does.</summary>
+    /// <summary>The engine is set in code on <see cref="TargetConfig.EngineHandle"/> (#1339), holding the secret the way <c>defineEngine({ secrets })</c> does.</summary>
     [Fact]
     public void Keeps_an_engine_options_secret_out_of_the_config_digest()
     {
@@ -1677,7 +1688,9 @@ public sealed class ResolveConfigTests
                             Name = "web",
                             Platform = "web",
                             App = new AppConfig(),
-                            Engine = new SecretHoldingEngine(Secret.Create("key", value)),
+                            EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
+                                new SecretHoldingEngine(Secret.Create("key", value))
+                            ),
                         }
                     )
                 )

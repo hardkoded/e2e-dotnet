@@ -816,8 +816,9 @@ public E2EConfig WithTarget(string name, EngineHandle engine)
 ```
 
 
-`WithTarget` for an engine handle (upstream's `engine` of a target, `defineEngine(...)` or
-`connectEngine(...)`). Config resolution serves it through [ProtocolEngine(EngineHandle)](/api/E2E.Engine.Protocol/ProtocolClient/#E2E_Engine_Protocol_ProtocolClient_ProtocolEngine_E2E_Engine_EngineHandle_), so a
+A copy of the config whose target `name` runs the engine handle, in place of the target of the same name (which keeps its app, trace, and
+video) or after the others when none has it (upstream's `engine` of a target, `defineEngine(...)` or
+`connectEngine(...)`). .NET-only: the config file cannot hold an engine, so code puts one in a target. Config resolution serves it through [ProtocolEngine(EngineHandle)](/api/E2E.Engine.Protocol/ProtocolClient/#E2E_Engine_Protocol_ProtocolClient_ProtocolEngine_E2E_Engine_EngineHandle_), so a
 connected engine stays as declared. The runner, `E2EFixture`, `E2EHost.OpenAsync`, explore, mcp, and doctor run a handle target as
 it is. The target's platform is the handle's, which every engine declares.
 
@@ -827,30 +828,6 @@ it is. The target's platform is the handle's, which every engine declares.
 | --- | --- | --- |
 | `name` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 | `engine` | [EngineHandle](/api/E2E.Engine/EngineHandle/) |  |
-
-**Returns:** [E2EConfig](./)
-
-<a id="E2E_E2EConfig_WithTarget_System_String_E2E_Engine_IEngine_"></a>
-
-### WithTarget(string, IEngine)
-
-
-```csharp
-public E2EConfig WithTarget(string name, IEngine engine)
-```
-
-
-A copy of the config whose target `name` runs the `engine`, in place of the target of the same
-name (which keeps its app, trace, and video) or after the others when none has it. .NET-only: the config file cannot hold an engine
-(upstream's `targets: [{ engine: web(...) }]` builds it in code), so code puts one in a target. The target's platform is the
-engine's. The engine's secrets are checked against `secrets` when the run resolves the config (`checkEngineSecrets`).
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `name` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
-| `engine` | [IEngine](/api/E2E.Engine/IEngine/) |  |
 
 **Returns:** [E2EConfig](./)
 

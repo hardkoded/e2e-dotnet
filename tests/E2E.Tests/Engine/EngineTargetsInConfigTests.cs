@@ -42,7 +42,9 @@ public sealed class EngineTargetsInConfigTests
     [Fact]
     public void Resolves_an_engine_target_on_any_platform_without_an_app_url()
     {
-        var config = E2EConfig.Parse("{}", Root).WithTarget("ios-simulator", new ToyEngine("ios"));
+        var config = E2EConfig
+            .Parse("{}", Root)
+            .WithTarget("ios-simulator", E2E.Engine.EngineHandleAdapter.ToHandle(new ToyEngine("ios")));
         var target = ResolvedConfig.Resolve(config).Targets.Single(item => item.Name == "ios-simulator");
         Assert.Equal("toy", target.Engine?.Name);
         Assert.Equal("ios", target.Platform);

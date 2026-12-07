@@ -31,12 +31,6 @@ internal static class TargetEngines
             );
         }
 
-        if (target.Engine is { } held)
-        {
-            TargetApps.CheckTargetApp(target, held);
-            return held;
-        }
-
         IEngine engine = target.Platform switch
         {
             "web" => new WebEngine(new WebEngineOptions { Headless = headless, Browser = browser }),

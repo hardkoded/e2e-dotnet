@@ -57,7 +57,7 @@ public abstract class E2EFixture
     protected Secrets Secrets => Config.Secrets;
 
     /// <summary>Browser engine. Override to supply a <see cref="DocumentEngine"/> or a custom engine.</summary>
-    protected virtual IEngine CreateEngine() => DeclaredTarget.Engine ?? new WebEngine();
+    protected virtual IEngine CreateEngine() => new WebEngine();
 
     /// <summary>The engines this fixture prepares. Defaults to the process's, so a declared engine is prepared once for every test it runs. .NET-only.</summary>
     internal virtual PreparedEngines Prepared => HostRun.Prepared;
@@ -458,8 +458,8 @@ public abstract class E2EFixture
         }
 
         // An engine this fixture built lives for this one attempt, so its browser closes with the attempt instead of waiting for the run to end.
-        // Only the target's declared engine is shared by every test of the run (upstream's one connection per worker).
-        if (engine is WebEngine perTest && !ReferenceEquals(engine, DeclaredTarget.Engine))
+        // Only the target's declared engine handle is shared by every test of the run (upstream's one connection per worker).
+        if (engine is WebEngine perTest)
         {
             perTest.DisposeOwned = false;
         }

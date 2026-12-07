@@ -40,23 +40,6 @@ public required AppConfig App { get; init; }
 
 **Value:** [AppConfig](/api/E2E/AppConfig/)
 
-<a id="E2E_TargetConfig_Engine_"></a>
-<a id="E2E_TargetConfig_Engine"></a>
-
-### Engine
-
-
-```csharp
-public IEngine? Engine { get; init; }
-```
-
-
-The engine this target runs, built in code (upstream's `engine` of a target, `defineEngine(...)`); null for a JSON target, whose
-engine its platform chooses. `WithTarget` sets it. A run resolves the config with it: the secrets its options
-hold are checked against `secrets`, and its name, version, platform, and capabilities enter the config digest.
-
-**Value:** [IEngine](/api/E2E.Engine/IEngine/)
-
 <a id="E2E_TargetConfig_EngineHandle_"></a>
 <a id="E2E_TargetConfig_EngineHandle"></a>
 
@@ -68,11 +51,11 @@ public EngineHandle? EngineHandle { get; init; }
 ```
 
 
-The engine handle this target runs (upstream's `engine` of a target when it is an `EngineHandle`), the alternative to
-[Engine](#E2E_TargetConfig_Engine); at most one is set. `WithTarget` sets it. Config resolution serves it
+The engine handle this target runs (upstream's `engine` of a target, `defineEngine(...)` or `connectEngine(...)`); null for a JSON
+target, whose engine its platform chooses. `WithTarget` sets it. Config resolution serves it
 through [ProtocolEngine(EngineHandle)](/api/E2E.Engine.Protocol/ProtocolClient/#E2E_Engine_Protocol_ProtocolClient_ProtocolEngine_E2E_Engine_EngineHandle_); the runner, `E2EFixture`, and `E2EHost.OpenAsync` run it as it
-is. Explore, mcp, and doctor drive it as it is (doctor runs its [Doctor](/api/E2E.Engine/EngineHandle/#E2E_Engine_EngineHandle_Doctor)); `Launch.LaunchAsync` has no handle overload. .NET-only name: the port's [Engine](#E2E_TargetConfig_Engine) holds the
-in-process [IEngine](/api/E2E.Engine/IEngine/) the runner drives.
+is. Explore, mcp, and doctor drive it as it is (doctor runs its [Doctor](/api/E2E.Engine/EngineHandle/#E2E_Engine_EngineHandle_Doctor)); `Launch.LaunchAsync` has no handle overload.
+.NET-only name: `Engine` is also the namespace of the engine types.
 
 **Value:** [EngineHandle](/api/E2E.Engine/EngineHandle/)
 

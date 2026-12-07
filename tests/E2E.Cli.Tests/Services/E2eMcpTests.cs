@@ -86,7 +86,7 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
                 _dir,
                 _ => null
             )
-            .WithTarget("fake", new FakeEngine())
+            .WithTarget("fake", E2E.Engine.EngineHandleAdapter.ToHandle(new FakeEngine()))
             .WithCredential("admin", "ada", _ => Task.FromResult("admin-password-1"))
             .WithSecretProvider("apiKey", _ => Task.FromResult("api-key-value-1"))
             .WithService("inbox", Define.DefineService(_ => Reading(reads)));
@@ -487,7 +487,7 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
         );
         if (held)
         {
-            config = config.WithTarget("independent", new FakeEngine());
+            config = config.WithTarget("independent", E2E.Engine.EngineHandleAdapter.ToHandle(new FakeEngine()));
         }
 
         return config
