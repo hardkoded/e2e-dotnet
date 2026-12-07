@@ -108,6 +108,48 @@ public sealed class FoldListingTests
         Assert.Contains("  … 12 more rows like these (24 lines folded)", folded);
     }
 
+    [Theory]
+    [InlineData("hidden siblings")]
+    [InlineData("descendants of a hidden node")]
+    public void Keeps_a_visible_selection_when_hidden_nodes_are_selected(string hiddenCase)
+    {
+        string[] hidden =
+            hiddenCase == "hidden siblings"
+                ? Enumerable.Range(1, 3).Select(id => $"  #h{N(id)} row [selected hidden]").ToArray()
+                : ["  #h1 row [hidden]", "   #h2 cell [selected]", "   #h3 cell [selected]", "   #h4 cell [selected]"];
+        var marked = Rows(20)
+            .Select(line =>
+                line.Replace("#r10 row \"Row 10\"", "#r10 row \"Row 10\" [selected]", StringComparison.Ordinal)
+            )
+            .ToArray();
+        var folded = ScreenFold.FoldListing(
+            string.Join('\n', Lines(["#w1 window \"Files\"", " #l1 list", .. marked, .. hidden]))
+        );
+        Assert.Contains("  #r10 row \"Row 10\" [selected]", folded.Text.Split('\n'));
+        Assert.Contains($"  … {N(hidden.Length)} hidden nodes (scrolled out or collapsed)", folded.Text);
+        Assert.Equal(42 + hidden.Length, folded.Total);
+    }
+
+    [Theory]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void Keeps_selected_rows_only_if_at_most_three_visible_rows_carry_the_mark(int count)
+    {
+        var marked = Rows(20)
+            .Select(
+                (line, index) =>
+                    index >= 9 && index < 9 + count
+                        ? line.Replace("\n", " [selected]\n", StringComparison.Ordinal)
+                        : line
+            )
+            .ToArray();
+        var folded = ScreenFold.FoldListing(string.Join('\n', Lines(["#w1 window \"Files\"", " #l1 list", .. marked])));
+        Assert.Equal(
+            count == 3 ? 3 : 0,
+            Regex.Matches(folded.Text, "\\[selected\\]", RegexOptions.None, TimeSpan.FromSeconds(1)).Count
+        );
+    }
+
     [Fact]
     public void Keeps_a_run_of_controls_such_as_a_keypad_or_a_soft_keyboard_whole_up_to_60_and_folds_a_longer_one()
     {

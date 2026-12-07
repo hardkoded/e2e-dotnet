@@ -25,7 +25,7 @@ internal sealed record FoldedListing(string Text, int Shown, int Total, bool Ove
 /// <item>
 /// A run of more than <c>FoldRun</c> siblings of one role keeps its first <c>FoldHead</c> and its last <c>FoldTail</c>, and one line
 /// counts the rest. A member that holds the focus or a selection stays listed, since the whole screen is the only place focus shows
-/// (diffs leave it out): the stretches on either side of it fold on their own. A state on more than <c>MaxMarked</c> nodes marks
+/// (diffs leave it out): the stretches on either side of it fold on their own. A state on more than <c>MaxMarked</c> visible nodes marks
 /// nothing (the desktop engine can report every cell of a focused outline focused), so it keeps nothing listed.
 /// </item>
 /// <item>A run of controls folds only past <c>FoldControlRun</c>: each control is something to act on, and a keypad folded at twelve hides the keys.</item>
@@ -57,7 +57,7 @@ internal static partial class ScreenFold
     // The most characters a folded listing has: a line holds up to a few hundred characters of text.
     private const int MaxChars = 24_000;
 
-    // A marking state carried by more nodes than this picks out none of them.
+    // A marking state carried by more visible nodes than this picks out none of them.
     private const int MaxMarked = 3;
 
     // The roles of controls, which fold only in far longer runs. `key` is a key of the iOS soft keyboard, as the mobile engine lists it.
@@ -309,6 +309,11 @@ internal static partial class ScreenFold
 
         void Count(ListedNode node)
         {
+            if (node.Hidden)
+            {
+                return;
+            }
+
             foreach (var mark in node.Marks)
             {
                 counts[mark] = counts.GetValueOrDefault(mark) + 1;
