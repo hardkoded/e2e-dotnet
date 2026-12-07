@@ -452,6 +452,9 @@ public sealed class SoftValueExpectation<T>
     public void ToBeLessThanOrEqual(double expected) => Keep(() => _expect.ToBeLessThanOrEqual(expected));
 
     /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>, with a failure kept.</summary>
+    public void ToBeOK() => Keep(() => _expect.ToBeOK());
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>, with a failure kept.</summary>
     public void ToBeCloseTo(double expected, int digits = 2) => Keep(() => _expect.ToBeCloseTo(expected, digits));
 
     /// <summary>

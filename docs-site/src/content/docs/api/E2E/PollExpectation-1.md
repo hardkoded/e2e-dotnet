@@ -297,6 +297,27 @@ The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toBeNull`.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
+<a id="E2E_PollExpectation_1_ToBeOKAsync_"></a>
+<a id="E2E_PollExpectation_1_ToBeOKAsync_System_Threading_CancellationToken_"></a>
+
+### ToBeOKAsync(CancellationToken)
+
+
+```csharp
+public Task ToBeOKAsync(CancellationToken cancellationToken = default)
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toBeOK`, on a read that returns a [WebResponse](/api/E2E/WebResponse/).
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_PollExpectation_1_ToBeTruthyAsync_"></a>
 <a id="E2E_PollExpectation_1_ToBeTruthyAsync_System_Threading_CancellationToken_"></a>
 

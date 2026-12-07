@@ -178,6 +178,10 @@ public sealed class PollExpectation<T>
     public Task ToBeLessThanOrEqualAsync(double expected, CancellationToken cancellationToken = default) =>
         PollValueAsync("toBeLessThanOrEqual", value => value.ToBeLessThanOrEqual(expected), cancellationToken);
 
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toBeOK</c>, on a read that returns a <see cref="WebResponse"/>.</summary>
+    public Task ToBeOKAsync(CancellationToken cancellationToken = default) =>
+        PollValueAsync("toBeOK", value => value.ToBeOK(), cancellationToken);
+
     /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>: <c>toBeCloseTo</c>.</summary>
     public Task ToBeCloseToAsync(double expected, int digits = 2, CancellationToken cancellationToken = default) =>
         PollValueAsync("toBeCloseTo", value => value.ToBeCloseTo(expected, digits), cancellationToken);

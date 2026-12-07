@@ -272,6 +272,19 @@ public void ToBeNull()
 
 The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
 
+<a id="E2E_SoftValueExpectation_1_ToBeOK_"></a>
+<a id="E2E_SoftValueExpectation_1_ToBeOK"></a>
+
+### ToBeOK()
+
+
+```csharp
+public void ToBeOK()
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`, with a failure kept.
+
 <a id="E2E_SoftValueExpectation_1_ToBeTruthy_"></a>
 <a id="E2E_SoftValueExpectation_1_ToBeTruthy"></a>
 

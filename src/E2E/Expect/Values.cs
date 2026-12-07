@@ -456,6 +456,28 @@ public sealed class ValueExpectation<T>
     }
 
     /// <summary>
+    /// Requires a <see cref="WebResponse"/> whose status is 2xx (200 to 299), as <c>request</c>, <c>WaitForResponseAsync</c>, and a route's
+    /// <c>FetchAsync</c> return it. The failure names the status and the URL's origin and path; the body is never read. A value that is not
+    /// a <see cref="WebResponse"/> fails with <c>toBeOK requires a response</c>, negated too, and its text is never printed.
+    /// </summary>
+    public void ToBeOK()
+    {
+        if (_actual is not WebResponse response)
+        {
+            throw Failure("toBeOK requires a response, got " + KindOf(_actual));
+        }
+
+        var status = response.Status;
+        var url = response.Url;
+        Check(
+            status >= 200 && status <= 299,
+            () => $"expected a 2xx status, got {status.ToString(CultureInfo.InvariantCulture)}{ResponseSource(url)}",
+            () =>
+                $"expected a status outside 2xx, got {status.ToString(CultureInfo.InvariantCulture)}{ResponseSource(url)}"
+        );
+    }
+
+    /// <summary>
     /// Validates the value with <paramref name="schema"/>, synchronously. Returns the schema's output (defaults applied, transforms run). A
     /// failure lists every issue, one line each, by its path. A negated check returns <c>null</c> (the default) instead of an output.
     /// </summary>
@@ -563,6 +585,25 @@ public sealed class ValueExpectation<T>
             throw Failure(positive());
         }
     }
+
+    /// <summary>A value's kind for a message that must not print the value itself (upstream's <c>kindOf</c>).</summary>
+    private static string KindOf(object? value) =>
+        value switch
+        {
+            null => "null",
+            UndefinedValue => "undefined",
+            string => "a string",
+            bool => "a boolean",
+            sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal =>
+                "a number",
+            _ => "an object without a numeric status and a string url",
+        };
+
+    /// <summary><c> from &lt;origin&gt;&lt;path&gt;</c> of an http(s) URL, never its credentials, query, or fragment; nothing for any other URL (upstream's <c>responseSource</c>).</summary>
+    private static string ResponseSource(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var parsed) && (parsed.Scheme == "http" || parsed.Scheme == "https")
+            ? " from " + Urls.PrintableUrl(url)
+            : "";
 
     private TestException Failure(string detail) =>
         new("ASSERTION_FAILED", _message is null ? detail : _message + ": " + detail);

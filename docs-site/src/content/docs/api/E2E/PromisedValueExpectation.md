@@ -263,6 +263,21 @@ The matcher of the same name on `ValueExpectation&lt;T&gt;`.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
+<a id="E2E_PromisedValueExpectation_ToBeOKAsync_"></a>
+<a id="E2E_PromisedValueExpectation_ToBeOKAsync"></a>
+
+### ToBeOKAsync()
+
+
+```csharp
+public Task ToBeOKAsync()
+```
+
+
+The matcher of the same name on `ValueExpectation&lt;T&gt;`.
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_PromisedValueExpectation_ToBeTruthyAsync_"></a>
 <a id="E2E_PromisedValueExpectation_ToBeTruthyAsync"></a>
 
