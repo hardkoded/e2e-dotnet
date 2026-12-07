@@ -923,6 +923,7 @@ public sealed class ResolveConfigTests
             .WithTarget("web", handle);
 
         Assert.Same(handle, held.Target.EngineHandle);
+        Assert.Equal("fake", ResolvedConfig.ResolveTarget(held.Target).Engine?.Name);
         Assert.NotEqual(Digest(plain), Digest(held));
         Assert.Equal(Digest(held), HostTestFilters.Resolve(held, []).ConfigDigest);
         Assert.Single(held.Targets);
@@ -1528,16 +1529,18 @@ public sealed class ResolveConfigTests
     public void Partial_Takes_all_only_on_an_engine_that_declares_GrantsAllPermissions_which_receives_it_as_AllPermissions()
     {
         var declared = AppOn("ios", """{ "bundleId": "dev.shop.app", "permissions": "all" }""").Target;
-        var target = new TargetConfig
-        {
-            Name = "web",
-            Platform = "ios",
-            App = declared.App,
-        };
+        TargetConfig With(IEngine engine) =>
+            new()
+            {
+                Name = "web",
+                Platform = "ios",
+                App = declared.App,
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+            };
 
         // An engine that predates 'all' would read the string as a map of names.
         var refused = Assert.Throws<ConfigurationException>(() =>
-            TargetApps.CheckTargetApp(target, new AllPermissionsEngine(grants: false))
+            ResolvedConfig.ResolveTarget(With(new AllPermissionsEngine(grants: false)))
         );
         Assert.Equal("INVALID_CONFIG", refused.Code);
         Assert.Equal(
@@ -1546,7 +1549,7 @@ public sealed class ResolveConfigTests
         );
 
         var granting = new AllPermissionsEngine(grants: true);
-        TargetApps.CheckTargetApp(target, granting);
+        ResolvedConfig.ResolveTarget(With(granting));
         var seen = Assert.IsType<EngineAppDeclaration>(Assert.Single(granting.Declared));
         Assert.Equal("dev.shop.app", seen.BundleId);
         Assert.True(seen.AllPermissions);
