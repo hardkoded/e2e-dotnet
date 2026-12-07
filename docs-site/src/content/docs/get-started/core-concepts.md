@@ -184,7 +184,10 @@ await Agent.ActAsync("move the pin to Warsaw", new ActOptions
 ```csharp
 await Agent.ActAsync("open settings and turn on dark mode", new ActOptions
 {
-    OnBeforeAction = e => App.ScreenshotAsync($"before {e.Index}"),
+    OnBeforeAction = async e =>
+    {
+        await App.ScreenshotAsync($"before {e.Index}");
+    },
 });
 ```
 
