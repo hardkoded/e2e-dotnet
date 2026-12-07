@@ -114,6 +114,7 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
 - **Secrets:** never in test code. Declare them under `secrets` or
   `credentials` and hand `Secrets.Get(name)` or `Credentials.User(name)` only
   to `FillAsync` or `ActOptions.Params`.
+  The agent reads `<secret:name>` for a value in a tool's description and its schema's `description`, `title` and `$comment`; keep secrets out of the rest of a tool definition.
 - **Reuse existing code:** extend the existing tests, helpers, and page
   objects instead of duplicating setup or locators.
 - **Agent instructions:** one goal per test, the wording on screen, real
