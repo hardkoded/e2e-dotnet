@@ -877,7 +877,11 @@ internal static partial class Runner
                     ReportTargets = first?.Run.Targets ?? [],
                     Limits = first?.Run.Limits,
                     RunErrors = [.. first?.Run.Errors ?? [], .. realms.RunErrors],
-                    Ci = await CiDetection.DetectAsync(Environment.GetEnvironmentVariable).ConfigureAwait(false),
+                    Ci = await CiDetection
+                        .DetectAsync(name =>
+                            env is null ? Environment.GetEnvironmentVariable(name) : env.GetValueOrDefault(name)
+                        )
+                        .ConfigureAwait(false),
                 }
             ),
             nodes,

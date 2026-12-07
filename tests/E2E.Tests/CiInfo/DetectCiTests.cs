@@ -96,7 +96,8 @@ public sealed class DetectCiTests : IDisposable
                 )
             )
         );
-        Assert.Null(job?.PullRequest);
+        Assert.NotNull(job);
+        Assert.Null(job.PullRequest);
     }
 
     [Fact]
@@ -218,7 +219,8 @@ public sealed class DetectCiTests : IDisposable
         var job = await CiDetection.DetectAsync(
             Env(With(("GITHUB_RUN_ATTEMPT", "0"), ("GITHUB_REF", "refs/pull/0/merge")))
         );
-        Assert.Null(job?.Attempt);
-        Assert.Null(job?.PullRequest);
+        Assert.NotNull(job);
+        Assert.Null(job.Attempt);
+        Assert.Null(job.PullRequest);
     }
 }

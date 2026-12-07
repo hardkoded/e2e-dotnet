@@ -142,7 +142,7 @@ public sealed class SessionEventsTests : IDisposable
     }
 
     [Fact]
-    public async Task Brackets_each_ordinary_attempt_before_its_test_finishes_and_carries_the_outcome_test_finished_holds()
+    public async Task Partial_Brackets_each_ordinary_attempt_before_its_test_finishes_and_carries_the_outcome_test_finished_holds()
     {
         var events = new List<RunEventFact>();
         using var listening = E2E.RunEvents.Subscribe(
