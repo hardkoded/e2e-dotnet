@@ -101,7 +101,7 @@ public sealed partial class Agent
         CancellationToken cancellationToken = default
     )
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(statement);
+        ActParams.RequireInstruction(statement, "agent.assert");
         if (options?.Explore != true && (options?.MaxSteps is not null || options?.MaxModelCalls is not null))
         {
             throw new TestException("INVALID_ARGUMENT", "assert budgets require Explore = true");
@@ -152,7 +152,7 @@ public sealed partial class Agent
 
     private async Task WaitForStepAsync(string statement, WaitForOptions? options, CancellationToken cancellationToken)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(statement);
+        ActParams.RequireInstruction(statement, "agent.waitFor");
         var agent = Select(options?.Agent);
         var parameters = JudgmentParams(options?.Params, "agent.waitFor");
         await StepAsync("agent.waitFor", statement, agent, verifies: true, () =>
@@ -168,7 +168,6 @@ public sealed partial class Agent
         CancellationToken cancellationToken
     )
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(statement);
         var agent = Select(options?.Agent);
         var interval = Interval(options?.Interval);
         var timeout = ResolveTimeout(options?.Timeout, agent.JudgmentTimeout);
@@ -351,7 +350,7 @@ public sealed partial class Agent
         CancellationToken cancellationToken
     )
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(instruction);
+        ActParams.RequireInstruction(instruction, "agent.extract");
         var agent = Select(options?.Agent);
         return await StepAsync("agent.extract", instruction, agent, verifies: false, () =>
                 ExtractCoreAsync<T>(instruction, options, cancellationToken)
@@ -365,7 +364,6 @@ public sealed partial class Agent
         CancellationToken cancellationToken
     )
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(instruction);
         var agent = Select(options?.Agent);
         var vision = ResolveVision(options?.Vision ?? VisionMode.Off);
         var extractTimeout = ResolveTimeout(options?.Timeout, agent.JudgmentTimeout);

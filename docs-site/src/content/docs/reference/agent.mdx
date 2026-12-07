@@ -159,6 +159,9 @@ tools: `observe`, `tap`, `double_tap`, `long_press`, `right_click`, `hover`,
   `holds`, `fails`, or `inconclusive` in one `agent-judgment-2` JSON object;
   an answer outside that grammar gets one repair round, then
   `MODEL_OUTPUT_INVALID`.
+- A statement or instruction that is null, empty, or only whitespace is
+  `INVALID_ARGUMENT` before any model call, for `AssertAsync`, `WaitForAsync`
+  and `ExtractAsync`. Any other one goes to the judge as written.
 - `AssertAsync` and `WaitForAsync` take `Params` like `ActAsync`, and the
   statement refers to a value as `{name}`. The judge sees a `Secret` by name
   only, so check a secret's value with a locator assertion.

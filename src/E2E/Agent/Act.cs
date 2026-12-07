@@ -29,7 +29,7 @@ public sealed partial class Agent
         CancellationToken cancellationToken
     )
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(instruction);
+        ActParams.RequireInstruction(instruction, "agent.act");
         CheckInstruction(instruction);
         ActParams.Validate(options?.Params, "agent.act");
         var tools = ResolvedAgent.ResolveCallTools(options?.Tools, "agent.act options");
