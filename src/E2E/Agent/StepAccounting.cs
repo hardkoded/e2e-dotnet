@@ -325,6 +325,9 @@ internal sealed class StepAccounting(int maxActions, int maxModelCalls, string a
     /// <summary>Where what a tool returned or failed with is kept (upstream's <c>feed.noteToolOutput</c> in the <c>runTool</c> of <c>step-execution.ts</c>).</summary>
     public Action<JsonNode?>? ToolOutputSink { get; set; }
 
+    /// <summary>Whether a project tool reads <c>services</c>, so its read-only calls still record a trace gap (upstream's <c>serviceTool</c> of <c>ActionDispatcherOptions</c>).</summary>
+    public Func<string, bool>? ServiceTool { get; set; }
+
     public async Task<T> RunToolAsync<T>(string name, bool mutates, Func<Task<T>> body)
     {
         try
@@ -368,6 +371,13 @@ internal sealed class StepAccounting(int maxActions, int maxModelCalls, string a
         if (!mutates)
         {
             Checkpoint();
+            // A read-only call of a tool that reads `services` ends replay too: it reads data the replay cannot check. It takes no
+            // action slot and arms no change wait, since it changes nothing on screen (upstream's `serviceTool` of `runTool`).
+            if (ServiceTool?.Invoke(name) == true)
+            {
+                Recorder.RecordGap(name);
+            }
+
             return await body().ConfigureAwait(false);
         }
 

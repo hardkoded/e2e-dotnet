@@ -670,7 +670,16 @@ internal sealed class SessionHost : IDisposable
                 session.TargetSession.Actions,
                 session.TargetSession.PointerActions,
                 session.TargetHandle.Keyboard?.Dismiss is not null,
-                config.Agent.Tools,
+                config.Agent.ToolFactories is { } factories
+                    ? ResolvedAgent
+                        .ResolveAgentTools(
+                            config.AgentNames[0],
+                            config.Agent.Tools,
+                            factories,
+                            RunApps.ServicesOf(config)
+                        )
+                        .Tools
+                    : config.Agent.Tools,
                 target.Platform,
                 message => Log("warning", message),
                 [.. secrets.Select(secret => new ExecutorSecret(secret.Name, secret.Purpose))],

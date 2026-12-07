@@ -1309,6 +1309,8 @@ internal static partial class Runner
 
         protected override IReadOnlyDictionary<string, AgentTool>? AgentTools => Default.Tools;
 
+        protected override IReadOnlyDictionary<string, AgentToolFactory>? AgentToolFactories => Default.ToolFactories;
+
         protected override string? AgentContext => Default.Context;
 
         protected override IReadOnlyDictionary<string, AgentOptions> CreateAgents()
