@@ -998,28 +998,17 @@ public sealed partial class Agent
         }
     }
 
-    internal static string Repair(string issue, string? previous, IReadOnlyList<string> fields, string outlet)
-    {
-        var builder = new StringBuilder();
-        builder.Append("<previous-attempt-rejected>\n");
-        builder.Append("Your previous response was rejected. Do not repeat it.\n");
-        if (previous is not null)
-        {
-            builder.Append("previous response: ").Append(TextRules.Bound(previous, 2000)).Append('\n');
-        }
-
-        builder.Append("validation errors: ").Append(issue).Append('\n');
-        builder.Append(
-            fields.Count == 0
-                ? "Field paths in the errors describe the exact output shape required."
-                : "The value must be a JSON object whose top-level fields include: " + string.Join(", ", fields) + "."
+    // The repair message of one rejected response (upstream's buildPrompt repair, which the port sends as its own message).
+    private static string Repair(string issue, string? previous, IReadOnlyList<string> fields, string outlet) =>
+        Prompts.RepairSection(
+            new PromptRepair
+            {
+                Issue = issue,
+                RawText = previous,
+                RequiredFields = fields,
+                Outlet = outlet,
+            }
         );
-        builder.Append('\n');
-        builder.Append("Return a corrected response that satisfies every error above.\n");
-        builder.Append(outlet).Append('\n');
-        builder.Append("</previous-attempt-rejected>");
-        return builder.ToString();
-    }
 
     // The first member of a JSON path such as $.price or $['unit price'][0].
     private static IReadOnlyList<string> TopLevelField(string? path)

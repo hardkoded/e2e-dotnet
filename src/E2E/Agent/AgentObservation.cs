@@ -94,6 +94,9 @@ internal sealed record PreparedObservation
     /// </summary>
     public required string Path { get; init; }
 
+    /// <summary>The location as a judgment is shown it (upstream's <c>judgedLocation</c>, <see cref="AgentObservation.JudgeLocation"/>); null when there is no location.</summary>
+    public JudgedLocation? JudgedLocation { get; init; }
+
     /// <summary>The open tabs when there is more than one, the active one numbered from 1 in opening order (upstream's <c>tabs</c>).</summary>
     public ExecutorTabs? Tabs { get; init; }
 
@@ -355,6 +358,9 @@ internal static partial class AgentObservation
         var location = observation.Location is null ? null : options.Redactor.Redact(observation.Location);
         var path = PathOf(observation, options.Redactor);
         var pixels = ClearPixels(observation);
+        var judgedLocation = location is null
+            ? null
+            : JudgeLocation(location, options.AppOrigin, text => options.Redactor.Redact(text));
         if (observation.IsPixelsOnly())
         {
             if (!options.PixelsAllowed || pixels.Pixels is null)
@@ -369,6 +375,7 @@ internal static partial class AgentObservation
             {
                 Kind = PreparedKind.Pixels,
                 Location = location,
+                JudgedLocation = judgedLocation,
                 Path = path,
                 Tabs = TabsOf(observation),
                 Route = options.Redactor.Redact(RouteOf(observation)),
@@ -393,6 +400,7 @@ internal static partial class AgentObservation
         {
             Kind = PreparedKind.Semantic,
             Location = location,
+            JudgedLocation = judgedLocation,
             Path = path,
             Tabs = TabsOf(observation),
             Route = options.Redactor.Redact(RouteOf(observation)),
