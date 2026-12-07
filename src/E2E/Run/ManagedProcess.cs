@@ -751,13 +751,13 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
                     }
 
                     await RememberDescendantsAsync(process).ConfigureAwait(false);
-                    Watch(process, exited, logOffset);
-                    if (exited.IsCompleted && Interlocked.Exchange(ref _watching, 0) == 1)
+                    if (exited.IsCompleted)
                     {
-                        // The exit slipped in before the watch: it is a failure to become ready, reported by the loop.
+                        // The exit came before the watch: a failure to become ready, reported by the loop.
                         continue;
                     }
 
+                    Watch(process, exited, logOffset, _pump);
                     return;
                 }
             }
@@ -803,11 +803,11 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
     }
 
     // Reports an exit after readiness, unless stop was requested first.
-    private void Watch(Process process, Task exited, long? logOffset)
+    private void Watch(Process process, Task exited, long? logOffset, OutputPump? pump)
     {
         Volatile.Write(ref _watching, 1);
         _ = exited.ContinueWith(
-            _ =>
+            async _ =>
             {
                 if (Interlocked.Exchange(ref _watching, 0) != 1)
                 {
@@ -822,6 +822,12 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
                 catch (InvalidOperationException)
                 {
                     return;
+                }
+
+                // What the process printed last is in the log before the message quotes it.
+                if (pump is not null)
+                {
+                    await pump.DrainAsync(OutputDrain).ConfigureAwait(false);
                 }
 
                 try
@@ -842,7 +848,7 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
                 { }
             },
             CancellationToken.None,
-            TaskContinuationOptions.ExecuteSynchronously,
+            TaskContinuationOptions.None,
             TaskScheduler.Default
         );
     }

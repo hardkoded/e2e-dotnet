@@ -291,7 +291,7 @@ internal sealed class SharedAppProcesses : IProcessPool
     private Task TrackAbandoned(string key, Task<IAppProcesses> started)
     {
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var tracked = Drain(key, done.Task);
+        _ = Drain(key, done.Task);
         _ = Task.Run(async () =>
         {
             try
@@ -303,7 +303,9 @@ internal sealed class SharedAppProcesses : IProcessPool
                 done.TrySetResult();
             }
         });
-        return tracked;
+
+        // Only this start's own cleanup, so a cancel never waits on an earlier drain.
+        return done.Task;
     }
 
     // Takes a process that exited on its own out of the pool, so the next attempt starts it afresh rather than getting the dead one. Its holders
