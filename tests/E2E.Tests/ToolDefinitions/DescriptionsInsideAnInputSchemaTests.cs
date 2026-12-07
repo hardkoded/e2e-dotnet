@@ -85,12 +85,13 @@ public sealed class DescriptionsInsideAnInputSchemaTests
     }
 
     [Theory]
-    [InlineData("null")]
-    [InlineData($$$"""[{"type":"string","description":"Like {{{Value}}}"}]""")]
-    [InlineData("\"text\"")]
-    [InlineData("7")]
-    public void Leaves_a_name_map_whose_value_is_not_an_object_as_written(string value)
+    [InlineData("null", "null")]
+    [InlineData("a list", $$$"""[{"type":"string","description":"Like {{{Value}}}"}]""")]
+    [InlineData("a word", "\"text\"")]
+    [InlineData("a number", "7")]
+    public void Leaves_a_name_map_whose_value_is_a_label_as_written(string label, string value)
     {
+        Assert.NotEmpty(label);
         var schema = $$$"""{"properties":{{{value}}}}""";
 
         AssertJson(schema, SchemaAfter(schema));
