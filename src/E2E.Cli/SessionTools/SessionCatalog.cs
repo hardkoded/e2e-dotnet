@@ -1159,13 +1159,7 @@ internal sealed class SessionCatalog
         var source = Path.Combine(
             attemptDir,
             await context
-                .Session.TargetSession.Artifacts.ScreenshotAsync(
-                    label,
-                    OperationContext.Agent with
-                    {
-                        Signal = token,
-                    }
-                )
+                .Session.TargetSession.Artifacts.ScreenshotAsync(label, OperationContext.Agent with { Signal = token })
                 .ConfigureAwait(false)
         );
         var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
