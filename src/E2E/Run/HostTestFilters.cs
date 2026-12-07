@@ -54,6 +54,9 @@ internal sealed record DiscoveredTest(
 /// <param name="Collected">The tests the host found, which decide what a rerun still carries; set with <paramref name="Previous"/>.</param>
 /// <param name="RerunDir">The directory the rerun's attempts go in, inside each test's (<c>rerun-&lt;n&gt;</c>); set with <paramref name="Previous"/>.</param>
 /// <param name="Relevance">The highest score any filter gave each test, by the test's key (<c>Type.FullName.method</c>); empty when no filter scored one.</param>
+/// <param name="SinceLastRun">What <c>--since-last-run</c> measured, once it selected: the run's results then settle the record the next such run measures from; null for a run without the flag.</param>
+/// <param name="Pairs">The pairs the filters left selected, which say what session each test starts from and which setup saves it, for the <c>--since-last-run</c> record (upstream's <c>selectedPairs</c>).</param>
+/// <param name="CollectedIds">The id of every test the host found (upstream's <c>rerunCollection.testIds</c>), which the <c>--since-last-run</c> record keeps its tests to.</param>
 internal sealed record HostSelection(
     IReadOnlyDictionary<string, string> Excluded,
     IReadOnlyList<ReportResult> Results,
@@ -62,7 +65,10 @@ internal sealed record HostSelection(
     PreviousRun? Previous = null,
     RerunCollection? Collected = null,
     string? RerunDir = null,
-    IReadOnlyDictionary<string, double>? Relevance = null
+    IReadOnlyDictionary<string, double>? Relevance = null,
+    SinceLastRun? SinceLastRun = null,
+    IReadOnlyList<TestTargetPair>? Pairs = null,
+    IReadOnlySet<string>? CollectedIds = null
 );
 
 /// <summary>
@@ -94,6 +100,19 @@ internal static class HostTestFilters
         || (environment ?? Environment.GetEnvironmentVariable)(LastFailedVariable)?.Trim() is { } value
             && (value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>The environment variable that asks for a <c>--since-last-run</c> run when the host does not (<c>1</c> or <c>true</c>). .NET-only: upstream has the flag.</summary>
+    public const string SinceLastRunVariable = "E2E_SINCE_LAST_RUN";
+
+    /// <summary>Whether the run is a <c>--since-last-run</c> run: <paramref name="configured"/>, else <c>E2E_SINCE_LAST_RUN</c> set to <c>1</c> or <c>true</c>.</summary>
+    public static bool ResolveSinceLastRun(bool configured, Func<string, string?>? environment = null) =>
+        configured
+        || (environment ?? Environment.GetEnvironmentVariable)(SinceLastRunVariable)?.Trim() is { } value
+            && (value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Whether a <c>--since-last-run</c> record exists where this run would settle it, so a run without the flag takes the tests it saw fail out of it (.NET-only: upstream's runner always selects).</summary>
+    public static bool HasSinceLastRunRecord(E2EConfig config) =>
+        File.Exists(OutputLayout.Of(config.Output).SinceLastRun);
+
     /// <summary>The base ref to measure the change from: <paramref name="configured"/>, else <c>E2E_CHANGED_SINCE</c>; null when neither is set.</summary>
     public static string? ResolveChangedSince(string? configured, Func<string, string?>? environment = null)
     {
@@ -117,13 +136,16 @@ internal static class HostTestFilters
         Action<string> notice,
         CancellationToken cancellationToken,
         bool lastFailed = false,
-        bool ordered = false
+        bool ordered = false,
+        bool sinceLastRun = false
     )
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(filters);
         ArgumentNullException.ThrowIfNull(discovered);
         ArgumentNullException.ThrowIfNull(notice);
+        // Refused before anything runs, as upstream's `validateRunOptions` does.
+        var since = TestFilters.ChangeBase(changedSince, sinceLastRun);
         var resolved = Resolve(config, filters);
 
         // Each line also goes to the run's events (upstream's runner emits the filter's notices as `notice` events with target `filter`).
@@ -154,7 +176,7 @@ internal static class HostTestFilters
             LastFailed = previous is null ? null : LastRun.LastFailedIds(previous.Report),
         };
         var first = Selector.Select(collection, resolved, selectionFilters, passWithNoTests: true);
-        var filtered = changedSince is null
+        var filtered = since is null
             ? new FilteredSelection(first, [], null, new Dictionary<string, double>())
             : await TestFilters
                 .FilterSelection(
@@ -162,7 +184,7 @@ internal static class HostTestFilters
                     new FilterSelectionOptions
                     {
                         Config = resolved,
-                        ChangedSince = changedSince,
+                        Since = since,
                         CancellationToken = cancellationToken,
                         Notice = Say,
                         Collection = collection,
@@ -222,7 +244,10 @@ internal static class HostTestFilters
                     new HashSet<string>(StringComparer.Ordinal)
                 ),
             rerunDir,
-            relevance
+            relevance,
+            filtered.SinceLastRun,
+            filtered.Selection.Pairs,
+            new HashSet<string>(collection.Tests.Select(test => test.Id), StringComparer.Ordinal)
         );
     }
 
@@ -382,6 +407,9 @@ internal static class HostTestFilters
         {
             ProjectRoot = config.ProjectRoot,
             ConfigPath = config.ConfigPath,
+            Output = config.Output,
+            Cache = config.Cache,
+            IgnoreSnapshots = config.IgnoreSnapshots,
             Ci = config.Ci,
             ToPass = config.ToPass,
             ToHaveScreenshot = config.ToHaveScreenshot,

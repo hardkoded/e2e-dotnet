@@ -573,6 +573,23 @@ internal static class ReportFile
         return finished;
     }
 
+    /// <summary>
+    /// The result ids of the results of the run that wrote <paramref name="resultsRoot"/> that skipped themselves after a failure (upstream's
+    /// <c>failedSkipIds</c> over the run's <c>results</c> and <c>serialGroups</c>); empty for a run this process wrote no report for.
+    /// </summary>
+    internal static IReadOnlySet<string> FailedSkipIds(string resultsRoot)
+    {
+        lock (Gate)
+        {
+            return Runs.TryGetValue(resultsRoot, out var state)
+                ? SinceLastRunRecord.FailedSkipIds(
+                    [.. state.Results.Values.Select(entry => entry.Result)],
+                    [.. state.SerialGroups.Values.Select(entry => entry.Group)]
+                )
+                : new HashSet<string>(StringComparer.Ordinal);
+        }
+    }
+
     /// <summary>The commit of the project at <paramref name="projectRoot"/>, or null when it cannot be told (see <see cref="DetectGit"/>).</summary>
     internal static Task<GitInfo?> DetectGitSafeAsync(string projectRoot) => GitOf(DetectGit(projectRoot));
 

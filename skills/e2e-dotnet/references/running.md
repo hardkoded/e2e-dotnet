@@ -157,7 +157,13 @@ Full reference: docs/integrations/github.mdx, docs/integrations/gitlab.mdx, docs
 
 ## Test filters
 
-`E2E_LAST_FAILED=1` reruns what the last run did not pass. Overriding `Filters`
+`E2E_LAST_FAILED=1` reruns what the last run did not pass.
+`E2E_SINCE_LAST_RUN=1` (or the `SinceLastRun` fixture property) is the local
+loop after each edit: with nothing changed since the last run with the flag,
+only the tests that have not passed yet run; after any file change every test
+runs again, and no filter is called. Run once without it before you finish.
+Not with `ChangedSince` (`INVALID_CONFIG`); outside a git repository it is
+`SINCE_LAST_RUN_UNAVAILABLE`. Overriding `Filters`
 and `ChangedSince` on the run fixture skips tests a pull request cannot affect.
 Details: docs/docs/test-filters.mdx.
 

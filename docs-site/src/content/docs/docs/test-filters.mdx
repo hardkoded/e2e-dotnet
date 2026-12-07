@@ -59,6 +59,21 @@ Set `E2E_LAST_FAILED=1` (or `true`), or override `protected virtual bool LastFai
 - Reporters get the previous report as `FinishedRun.LastRun`. The GitHub reporter folds the rerun into it.
 - When nothing is owed, every test skips itself. Upstream ends that run with `NO_TESTS`.
 
+## Skip what already passed
+
+Set `E2E_SINCE_LAST_RUN=1` (or `true`), or override `protected virtual bool SinceLastRun` on the run fixture, to leave out every test that has passed against the working tree as it is, whatever ref the checkout is on. It is for the local loop after each edit: on a fresh checkout, as in CI, there is no record and every test runs. Run once without it before you finish.
+
+- Each run with the flag writes the working tree as a git tree object, untracked files included, and `since-last-run.json` under the output folder: every test that has passed, per target and agent, with the tree it passed against. The trees stay in the repository's object store, unreferenced and never pushed, until `git gc` prunes them: the contents of an untracked file that git does not ignore are among them.
+- Without a record, with a file that is not one, or with the record of another config, every test runs. A run with `ignoreSnapshots` on keeps a record of its own, so its passes leave out no test of a run that compares.
+- A test whose tree is the working tree as it is skips itself, and the report names `since-last-run` as the filter that left it out. Every other selected test runs: one that passed against other files, did not pass, was not reached, or is new. After any edit, every test that passed before it runs again.
+- No configured filter is called, and the report has no `run.changes`. To narrow a run by what a change can affect, set a base ref.
+- A test enters the record, or moves to this run's tree, when it passes or skips itself. It leaves the record when it does not pass, when its cleanup or its serial group's fails, when it skips itself after a failure under `failOnSkippedFailure`, or when collection no longer finds it. A run without the flag adds nothing to the record, and takes out the tests it saw fail or did not reach.
+- Only files count. Files git ignores are in no tree, and neither is anything under the output or the cache directory.
+- The project must be in a git repository, and `git add` must take every file: otherwise `SINCE_LAST_RUN_UNAVAILABLE`. The run leaves the index and the branch as they are. Naming a base ref beside it is `INVALID_CONFIG`.
+- On a `LastFailed` rerun the flag does nothing: the tests the last run owes run, whatever has passed since.
+
+The port has no `e2e run` or `e2e list` command, so there is no `--since-last-run` flag: the variable and the fixture property stand in for it.
+
 ## What happens
 
 1. The fixture finds the tests of the assembly by reflection: every public method of a non-abstract `E2ETest` that has `[Test]`, `[TestCase]`, `[TestCaseSource]`, or `[Theory]` (NUnit), or `[Fact]` or `[Theory]` (xUnit v3). `[Explicit]` classes and methods are not judged. A parameterized method is one test.

@@ -81,13 +81,21 @@ internal sealed class TestFilterScope
     public Func<string, Func<Task<FilterCall>>, Task<FilterCall>> Step { get; init; } = (_, work) => work();
 }
 
+/// <summary>What a run measures its change from: the git ref <c>--changed-since</c> named, or with <c>--since-last-run</c> the working tree each test last passed against (upstream's <c>ChangeBase</c>).</summary>
+/// <param name="Ref">The git ref; null for <c>--since-last-run</c>.</param>
+internal sealed record ChangeBase(string? Ref = null)
+{
+    /// <summary>Whether the change is measured from the working tree each test last passed against (upstream's <c>{ kind: 'last-run' }</c>).</summary>
+    public bool IsLastRun => Ref is null;
+}
+
 /// <summary>What <see cref="TestFilters.FilterSelection"/> judges a selection with, and where each line about what the gate and the filters decided goes (upstream's <c>FilterSelectionOptions</c>).</summary>
 internal sealed class FilterSelectionOptions
 {
     public required ResolvedConfig Config { get; init; }
 
-    /// <summary>The base ref <c>--changed-since</c> named.</summary>
-    public required string ChangedSince { get; init; }
+    /// <summary>What the change is measured from (upstream's <c>since</c>).</summary>
+    public required ChangeBase Since { get; init; }
 
     /// <summary>The run's interrupt (upstream's <c>signal</c>).</summary>
     public CancellationToken CancellationToken { get; init; }
@@ -111,11 +119,17 @@ internal sealed class FilterSelectionOptions
 /// A selection once the test filters had their say, the report's record of them, the change they judged (none when the config has no filter),
 /// and how likely they rated each test to fail, by test id: empty when no filter ran or none scored a test (upstream's <c>FilteredSelection</c>).
 /// </summary>
+/// <param name="Selection">The selection once the filters had their say.</param>
+/// <param name="Records">The report's record of each filter's decision.</param>
+/// <param name="Changes">The change the filters judged; null when the config has no filter or no change was measured.</param>
+/// <param name="Relevance">How likely the filters rated each test to fail, by test id.</param>
+/// <param name="SinceLastRun">What <c>--since-last-run</c> measured, for the run to settle its record with; null with <c>--changed-since</c>.</param>
 internal sealed record FilteredSelection(
     Selection Selection,
     IReadOnlyList<ReportFilter> Records,
     ReportChanges? Changes,
-    IReadOnlyDictionary<string, double> Relevance
+    IReadOnlyDictionary<string, double> Relevance,
+    SinceLastRun? SinceLastRun = null
 );
 
 /// <summary>Test filters: what they are given, calling them, and what they decided (upstream's <c>run/test-filters.ts</c>).</summary>
@@ -139,6 +153,39 @@ internal static class TestFilters
     /// <summary>What <c>--changed-since</c> says when the config has no test filter for it to run.</summary>
     private const string NoFilters = "warning: --changed-since: the config has no filters, so every test runs";
 
+    /// <summary>What a <c>--last-failed</c> rerun says of the filters it does not call.</summary>
+    private const string LastFailed = "--last-failed: the tests the last run owes run without filters";
+
+    /// <summary>The name the report and <c>e2e list</c> give what left a test out for having passed against the working tree as it is (<c>--since-last-run</c>). No configured filter runs beside it, so one may share the name.</summary>
+    private const string SinceLastRunFilter = "since-last-run";
+
+    /// <summary>Why <c>since-last-run</c> left a test out.</summary>
+    private const string Unchanged = "no file changed since the test last passed";
+
+    /// <summary>
+    /// What the options measure the change from for the test filters; null when they name neither, and no filter runs. A <paramref name="changedSince"/>
+    /// git cannot take as a ref is <c>INVALID_CHANGED_SINCE</c>; both at once, <c>INVALID_CONFIG</c> (upstream's <c>changeBase</c>; a <c>bool</c> cannot
+    /// be anything but a boolean, so upstream's type check has no counterpart).
+    /// </summary>
+    public static ChangeBase? ChangeBase(string? changedSince, bool sinceLastRun = false)
+    {
+        Changes.ValidateChangedSince(changedSince);
+        if (sinceLastRun && changedSince is not null)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                "--since-last-run and --changed-since each name what the change is measured from; pass one"
+            );
+        }
+
+        if (sinceLastRun)
+        {
+            return new ChangeBase();
+        }
+
+        return changedSince is null ? null : new ChangeBase(changedSince);
+    }
+
     /// <summary>
     /// The second selection pass. <paramref name="first"/> is the selection every flag made. Without a filter in the config, <paramref name="first"/>
     /// stands, and so it does, with <c>Changes.Skipped</c> saying why, on a <c>--last-failed</c> rerun, whose tests are owed, with no test to
@@ -148,12 +195,40 @@ internal static class TestFilters
     /// </summary>
     public static async Task<FilteredSelection> FilterSelection(Selection first, FilterSelectionOptions options)
     {
-        var (config, collection, selectionFilters, notice) = (
-            options.Config,
-            options.Collection,
-            options.SelectionFilters,
-            options.Notice
-        );
+        if (!options.Since.IsLastRun)
+        {
+            return await FilterSinceRef(first, options, options.Since.Ref!).ConfigureAwait(false);
+        }
+
+        var measured = await SinceLastRunRecord
+            .MeasureSinceLastRunAsync(options.Config, options.CancellationToken)
+            .ConfigureAwait(false);
+        return FilterSinceLastRun(first, options, measured) with { SinceLastRun = measured };
+    }
+
+    /// <summary><paramref name="first"/> as it stands, for <c>record.Skipped</c>, said as <paramref name="message"/> or <c>&lt;why&gt;, so no filter ran</c> (upstream's <c>keepFirst</c>).</summary>
+    private static FilteredSelection KeepFirst(
+        Selection first,
+        Action<string> notice,
+        ReportChanges record,
+        string? message = null
+    )
+    {
+        notice(message ?? $"{record.Skipped}, so no filter ran");
+        return new FilteredSelection(first, [], record, NoRelevance);
+    }
+
+    /// <summary>
+    /// <c>--changed-since &lt;ref&gt;</c>: the filters judge every test <paramref name="first"/> runs against the change since the merge base. Without a
+    /// filter in the config <paramref name="first"/> stands, and git is asked for nothing; so it does when no file changed (upstream's <c>filterSinceRef</c>).
+    /// </summary>
+    private static async Task<FilteredSelection> FilterSinceRef(
+        Selection first,
+        FilterSelectionOptions options,
+        string reference
+    )
+    {
+        var (config, selectionFilters, notice) = (options.Config, options.SelectionFilters, options.Notice);
         if (config.Filters.Count == 0)
         {
             if (!options.CancellationToken.IsCancellationRequested)
@@ -164,42 +239,32 @@ internal static class TestFilters
             return new FilteredSelection(first, [], null, NoRelevance);
         }
 
-        // `first` stands, for `record.Skipped`, said as `message` or `<why>, so no filter ran`.
-        FilteredSelection Skip(ReportChanges record, string? message = null)
-        {
-            notice(message ?? $"{record.Skipped}, so no filter ran");
-            return new FilteredSelection(first, [], record, NoRelevance);
-        }
-
         if (selectionFilters.LastFailed is not null)
         {
-            return Skip(
-                new ReportChanges(Skipped: "--last-failed"),
-                "--last-failed: the tests the last run owes run without filters"
-            );
+            return KeepFirst(first, notice, new ReportChanges(Skipped: "--last-failed"), LastFailed);
         }
 
         var candidates = FilterCandidates(first);
         if (candidates.Count == 0)
         {
-            return Skip(new ReportChanges(Skipped: "no tests to judge"));
+            return KeepFirst(first, notice, new ReportChanges(Skipped: "no tests to judge"));
         }
 
-        // Spelled as on disk, as `Changes.Root` is, so a filter can join the two.
-        var projectRoot = Paths.OnDiskPath(config.ProjectRoot);
         var changes = await Changes
             .FindChangesAsync(
                 new ChangeOptions
                 {
-                    Cwd = projectRoot,
-                    ChangedSince = options.ChangedSince,
+                    Cwd = Paths.OnDiskPath(config.ProjectRoot),
+                    ChangedSince = reference,
                     CancellationToken = options.CancellationToken,
                 }
             )
             .ConfigureAwait(false);
         if (changes.Files.Count == 0)
         {
-            return Skip(
+            return KeepFirst(
+                first,
+                notice,
                 new ReportChanges(changes.Base, 0, $"no files changed since {ReportFormat.ShortCommit(changes.Base)}")
             );
         }
@@ -207,26 +272,97 @@ internal static class TestFilters
         notice(
             $"judging {MarkdownText.Plural(changes.Files.Count, "file")} changed since {ReportFormat.ShortCommit(changes.Base)}"
         );
-        var applied = await ApplyTestFilters(
-                config.Filters,
-                candidates,
-                new TestFilterScope
-                {
-                    ProjectRoot = projectRoot,
-                    Changes = changes,
-                    ConfigFile = config.ConfigPath is null ? null : RepoConfigFile(config.ConfigPath, changes.Root),
-                    Secrets = config.AllSecrets,
-                    CollectedIds = new HashSet<string>(
-                        collection.Tests.Select(test => test.Id),
-                        StringComparer.Ordinal
-                    ),
-                    Timeout = options.Timeout ?? FilterTimeout,
-                    CancellationToken = options.CancellationToken,
-                    Notice = notice,
-                    Step = options.Step ?? ((_, work) => work()),
-                }
-            )
+        var applied = await ApplyTestFilters(config.Filters, candidates, FilterScope(options, changes))
             .ConfigureAwait(false);
+        return Decided(options, applied, new ReportChanges(changes.Base, changes.Files.Count));
+    }
+
+    /// <summary>
+    /// <c>--since-last-run</c>: a test <paramref name="first"/> runs that has passed against the working tree as <paramref name="measured"/> found it
+    /// is left out, by <c>since-last-run</c> itself; every other test runs. No configured filter is called: the record says a file changed, not which
+    /// tests the change can reach. On a <c>--last-failed</c> rerun, or with no test to leave out, as without a record, <paramref name="first"/> stands.
+    /// The report gets no <c>run.changes</c>, since no change is measured (upstream's <c>filterSinceLastRun</c>).
+    /// </summary>
+    private static FilteredSelection FilterSinceLastRun(
+        Selection first,
+        FilterSelectionOptions options,
+        SinceLastRun measured
+    )
+    {
+        var (selectionFilters, notice) = (options.SelectionFilters, options.Notice);
+        FilteredSelection Stands(string message)
+        {
+            notice(message);
+            return new FilteredSelection(first, [], null, NoRelevance);
+        }
+
+        if (selectionFilters.LastFailed is not null)
+        {
+            return Stands("--last-failed: the tests the last run owes run, whatever has passed since");
+        }
+
+        if (measured.Missing is not null)
+        {
+            return Stands($"--since-last-run: {measured.Missing}, so every test runs");
+        }
+
+        var candidates = FilterCandidates(first);
+        var unchanged = SinceLastRunRecord.UnchangedSinceLastRun(candidates, first.Pairs, measured);
+        if (unchanged.Count == 0)
+        {
+            return Stands(
+                "--since-last-run: no selected test has passed against the working tree as it is, so they all run"
+            );
+        }
+
+        // Counted against every test the selection runs, so its line says what it kept beside what it left out.
+        return Decided(
+            options,
+            new AppliedTestFilters(
+                unchanged.ToDictionary(
+                    test => test.Id,
+                    _ => new TestExclusion(SinceLastRunFilter, Unchanged),
+                    StringComparer.Ordinal
+                ),
+                NoRelevance,
+                [new FilterDecision(SinceLastRunFilter, candidates.Count)]
+            ),
+            null
+        );
+    }
+
+    /// <summary>What <see cref="ApplyTestFilters"/> hands each filter of <c>options.Config</c> judging <paramref name="changes"/> (upstream's <c>filterScope</c>).</summary>
+    private static TestFilterScope FilterScope(FilterSelectionOptions options, TestFilterChanges changes)
+    {
+        var (config, collection) = (options.Config, options.Collection);
+        return new TestFilterScope
+        {
+            // Spelled as on disk, as `Changes.Root` is, so a filter can join the two.
+            ProjectRoot = Paths.OnDiskPath(config.ProjectRoot),
+            Changes = changes,
+            ConfigFile = config.ConfigPath is null ? null : RepoConfigFile(config.ConfigPath, changes.Root),
+            Secrets = config.AllSecrets,
+            CollectedIds = new HashSet<string>(collection.Tests.Select(test => test.Id), StringComparer.Ordinal),
+            Timeout = options.Timeout ?? FilterTimeout,
+            CancellationToken = options.CancellationToken,
+            Notice = options.Notice,
+            Step = options.Step ?? ((_, work) => work()),
+        };
+    }
+
+    /// <summary>The selection <paramref name="applied"/> leaves, with the report's records of it, saying what each filter decided (upstream's <c>decided</c>).</summary>
+    private static FilteredSelection Decided(
+        FilterSelectionOptions options,
+        AppliedTestFilters applied,
+        ReportChanges? changes
+    )
+    {
+        var (config, collection, selectionFilters, notice) = (
+            options.Config,
+            options.Collection,
+            options.SelectionFilters,
+            options.Notice
+        );
         var selection = Selector.Select(
             collection,
             config,
@@ -253,12 +389,7 @@ internal static class TestFilters
             }
         }
 
-        return new FilteredSelection(
-            selection,
-            records,
-            new ReportChanges(changes.Base, changes.Files.Count),
-            applied.Relevance
-        );
+        return new FilteredSelection(selection, records, changes, applied.Relevance);
     }
 
     /// <summary>
