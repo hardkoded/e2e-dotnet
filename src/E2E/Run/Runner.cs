@@ -1257,6 +1257,10 @@ internal static partial class Runner
 
         internal override string? TestFile => file;
 
+        // A run given an environment resolves CI against it, not against the process's, as its other settings do.
+        internal override bool? Ci =>
+            options.Env is { } env ? E2EConfig.IsCi(name => env.GetValueOrDefault(name)) : null;
+
         protected override IEngine CreateEngine() =>
             options.Engine ?? TargetEngines.Create(Config.Target, null, null, null);
 

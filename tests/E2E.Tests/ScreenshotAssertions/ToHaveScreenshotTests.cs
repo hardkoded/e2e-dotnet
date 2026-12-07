@@ -343,37 +343,40 @@ public sealed class ToHaveScreenshotTests
         Assert.Equal(ScreenEngine.Width, ReadPng(kept).Width);
     }
 
+    /// <summary>
+    /// Partial: the port has no test-file loader, so the config's <c>tests</c> globs (<c>tests/**/*.e2e.ts</c>, <c>*.e2e.ts</c>) do not find the two
+    /// files; each is an <see cref="InMemoryTest.File"/> run through <c>Runner.RunAsync</c>, with the caller files written on disk (tester-army/e2e-dotnet#3020).
+    /// </summary>
     [Fact]
-    public async Task Keeps_stored_screenshots_where_snapshotPathTemplate_puts_them_with_no_empty_segment_for_a_test_file_at_the_root_of_its_directory()
+    public async Task Partial_Keeps_stored_screenshots_where_snapshotPathTemplate_puts_them_with_no_empty_segment_for_a_test_file_at_the_root_of_its_directory()
     {
         using var project = new ScreenProject(new ScreenEngine());
-        var config = E2EConfig.Parse(
-            """
-            { "snapshotPathTemplate": "__screenshots__/{testFileDir}/{testFileName}/{arg}-{target}{ext}",
-              "targets": [{ "name": "fake", "platform": "web", "app": { "url": "https://screen.test" } }] }
-            """,
-            project.Directory,
-            _ => null
-        );
         var home = project.WriteTestFile("tests", "home.e2e.ts");
         var root = project.WriteTestFile("", "root.e2e.ts");
 
-        async Task<E2EException?[]> RunBothAsync(bool newRun) =>
-            [
-                await ProjectFixture.RunAsync(config, project, home, "home", newRun),
-                await ProjectFixture.RunAsync(config, project, root, "root", newRun: false),
-            ];
+        async Task<RunOutcome> RunBothAsync() =>
+            await ProjectFixture.RunProjectAsync(
+                project,
+                """
+                { "snapshotPathTemplate": "__screenshots__/{testFileDir}/{testFileName}/{arg}-{target}{ext}",
+                  "targets": [{ "name": "fake", "platform": "web", "app": { "url": "https://screen.test" } }] }
+                """,
+                [("tests/home.e2e.ts", home), ("root.e2e.ts", root)]
+            );
 
-        var errors = await RunBothAsync(newRun: true);
-        Assert.Contains(
-            "no stored screenshot at __screenshots__/tests/home.e2e.ts/home-fake.png",
-            errors[0]?.Message,
-            StringComparison.Ordinal
+        var outcome = await RunBothAsync();
+        var errors = outcome.Report.Run.Results.Select(result => result.Attempts[^1].Error?.Message ?? "").ToList();
+        Assert.Contains(errors, message =>
+            message.Contains(
+                "no stored screenshot at __screenshots__/tests/home.e2e.ts/home-fake.png",
+                StringComparison.Ordinal
+            )
         );
-        Assert.Contains(
-            "no stored screenshot at __screenshots__/root.e2e.ts/home-fake.png",
-            errors[1]?.Message,
-            StringComparison.Ordinal
+        Assert.Contains(errors, message =>
+            message.Contains(
+                "no stored screenshot at __screenshots__/root.e2e.ts/home-fake.png",
+                StringComparison.Ordinal
+            )
         );
         Assert.True(
             File.Exists(Path.Combine(project.Directory, "__screenshots__", "tests", "home.e2e.ts", "home-fake.png"))
@@ -381,7 +384,9 @@ public sealed class ToHaveScreenshotTests
         Assert.True(File.Exists(Path.Combine(project.Directory, "__screenshots__", "root.e2e.ts", "home-fake.png")));
         Assert.False(Directory.Exists(Path.Combine(project.Directory, "tests", "home.e2e.ts-snapshots")));
 
-        Assert.All(await RunBothAsync(newRun: true), Assert.Null);
+        var second = await RunBothAsync();
+        Assert.All(second.Report.Run.Results, result => Assert.Null(result.Attempts[^1].Error));
+        Assert.Equal(2, second.Report.Run.Results.Count);
     }
 
     [Fact]
