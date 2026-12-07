@@ -436,17 +436,15 @@ internal sealed class PreparedEngines
         {
             // The dispose is upstream's EngineSessions.dispose; it needs no init state, so a fresh EngineSessions runs it.
             await new EngineSessions(
-                    new EngineSessionsOptions
-                    {
-                        Handle = disposable,
-                        TargetName = targetName,
-                        RunId = scope.RunId,
-                        CleanupTimeout = disposeBudget,
-                        Start = new EngineStartOptions { TargetName = targetName, RunId = scope.RunId },
-                    }
-                )
-                .DisposeAsync(onFailure: scope.OnFailure)
-                .ConfigureAwait(false);
+                new EngineSessionsOptions
+                {
+                    Handle = disposable,
+                    TargetName = targetName,
+                    RunId = scope.RunId,
+                    CleanupTimeout = disposeBudget,
+                    Start = new EngineStartOptions { TargetName = targetName, RunId = scope.RunId },
+                }
+            ).DisposeAsync(onFailure: scope.OnFailure).ConfigureAwait(false);
         }
         else if (engine is IDisposableEngine disposableEngine)
         {

@@ -278,10 +278,7 @@ internal sealed class EngineSessions
             lock (_runErrors)
             {
                 _runErrors.Add(
-                    ReportError.Of(
-                        ErrorSerializer.Serialize(cause, _options.ProjectRoot, _options.Redact),
-                        "cleanup"
-                    )
+                    ReportError.Of(ErrorSerializer.Serialize(cause, _options.ProjectRoot, _options.Redact), "cleanup")
                 );
             }
 
@@ -748,8 +745,7 @@ internal sealed class EngineSessions
         string kind,
         CancellationToken parent,
         Func<CancellationToken, Task> run
-    ) =>
-        Lifecycle<bool>(label, timeout, kind, parent, async token =>
+    ) => Lifecycle<bool>(label, timeout, kind, parent, async token =>
         {
             await run(token).ConfigureAwait(false);
             return true;
