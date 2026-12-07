@@ -352,12 +352,8 @@ public sealed class ReplayTraceBarePointTapsTests
         );
     }
 
-    /// <summary>
-    /// Partial: the port relocates on its own cadence (a look every 20 ms until the replay timeout) where upstream backs off over 14 s,
-    /// so the looks and the time of the one wait are the port's.
-    /// </summary>
     [Fact]
-    public async Task Partial_waits_for_a_lost_list_that_filled_the_screen_once_per_folded_scroll_not_once_per_repeat()
+    public async Task Waits_for_a_lost_list_that_filled_the_screen_once_per_folded_scroll_not_once_per_repeat()
     {
         var targets = new List<object?>();
         var host = MakeHost([Email], (name, detail) =>
@@ -367,7 +363,6 @@ public sealed class ReplayTraceBarePointTapsTests
                 targets.Add(detail);
             }
         });
-        host.Time = new AutoAdvanceClock();
         var started = host.Time.GetUtcNow();
         var scroll = Scroll("group", "Rows 1 to 12", "down", 4);
         scroll.Spans = 0.92;
@@ -377,12 +372,12 @@ public sealed class ReplayTraceBarePointTapsTests
         Assert.True(outcome.Completed);
         Assert.Equal(1, outcome.Executed);
         Assert.Equal(Enumerable.Repeat<object?>((ScrollDirection.Down, (string?)null), 4), targets);
-        // One relocation wait (the first look and a raw one each 20 ms until the replay timeout), then one settled look before each later repeat.
-        Assert.Equal(host.ReplayTimeout, host.Time.GetUtcNow() - started);
+        // One relocation backoff (the first look and eight raw ones over 14 s), then one settled look before each later repeat.
+        Assert.Equal(TimeSpan.FromSeconds(14), host.Time.GetUtcNow() - started);
         Assert.Equal(
             [
                 SettleMode.HeldStill,
-                .. Enumerable.Repeat(SettleMode.Raw, 5),
+                .. Enumerable.Repeat(SettleMode.Raw, 8),
                 .. Enumerable.Repeat(SettleMode.HeldStill, 3),
             ],
             host.Looks
