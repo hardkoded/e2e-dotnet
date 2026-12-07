@@ -823,6 +823,13 @@ public sealed class DeviceKeyboard
         });
     }
 
+    /// <summary>The caller's token linked with the signal of the fixture operation in force, as upstream's <c>context.operation()</c> supplies it.</summary>
+    private CancellationTokenSource LinkedWithOperation(CancellationToken cancellationToken) =>
+        CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken,
+            _device.Session.FixtureContextOrNull?.Operation().Signal ?? CancellationToken.None
+        );
+
     /// <summary>
     /// The step label of <see cref="PressAsync"/>: a named key as written, since it says nothing of what was typed; a character, or a
     /// string that is no key, by its length only, like <see cref="TypeAsync"/>, so a run of single presses never spells a value into the
