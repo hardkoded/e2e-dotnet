@@ -111,6 +111,7 @@ internal sealed record LaunchedSession(
     EngineHandle Starter,
     ITargetSession Target,
     IEngineSession? Engine,
+    EngineHandle Handle,
     SessionRecordings Recordings,
     ExecuteVideo? Video
 );
@@ -218,10 +219,11 @@ internal sealed class EngineSessions
                 ? EngineHandleAdapter.StartedSession(starter)
                     ?? throw new EngineException("ENGINE_FAILURE", "the engine declared no session for the attempt.")
                 : null;
+            var bound = started is null ? starter : EngineHandleAdapter.ToHandle(engine!, started);
             target = EngineSessionFactory.CreateEngineSession(
                 new EngineSessionOptions
                 {
-                    Engine = started is null ? starter : EngineHandleAdapter.ToHandle(engine!, started),
+                    Engine = bound,
                     TargetName = TargetName,
                     Traced = plan.Traced,
                 }
@@ -248,7 +250,7 @@ internal sealed class EngineSessions
             var video = await ExecuteVideo
                 .StartAsync(plan.Video, recordings, artifactsDir, _options.LaunchTimeout, signal)
                 .ConfigureAwait(false);
-            return new LaunchedSession(starter, target, started, recordings, video);
+            return new LaunchedSession(starter, target, started, bound, recordings, video);
         }
         catch
         {

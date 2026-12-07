@@ -1158,17 +1158,15 @@ internal sealed class SessionCatalog
         var label = Path.GetFileNameWithoutExtension(destination);
         var source = Path.Combine(
             attemptDir,
-            context.Session.EngineOrNull is { } engine
-                ? await engine.ScreenshotArtifactAsync(label, token).ConfigureAwait(false)
-                : await context
-                    .Session.TargetSession.Artifacts.ScreenshotAsync(
-                        label,
-                        OperationContext.Agent with
-                        {
-                            Signal = token,
-                        }
-                    )
-                    .ConfigureAwait(false)
+            await context
+                .Session.TargetSession.Artifacts.ScreenshotAsync(
+                    label,
+                    OperationContext.Agent with
+                    {
+                        Signal = token,
+                    }
+                )
+                .ConfigureAwait(false)
         );
         var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
@@ -1245,12 +1243,7 @@ internal sealed class SessionCatalog
         E2ESession session
     )
     {
-        if (session.EngineOrNull is { } engine)
-        {
-            return LineResolver(engine);
-        }
-
-        // A session on an engine handle locates through its target session, which mints the refs the nodes are read back by.
+        // A session locates through its target session, which mints the refs the nodes are read back by.
         var target = session.TargetSession;
         return async (expression, token) =>
         {

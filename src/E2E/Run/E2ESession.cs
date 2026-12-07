@@ -125,6 +125,9 @@ public sealed class E2ESession : IAsyncDisposable
     /// </summary>
     internal ITargetSession TargetSession => _launched.Target;
 
+    /// <summary>The handle the attempt's target session runs: what declares the engine's pointer actions and keyboard dismissal.</summary>
+    internal EngineHandle TargetHandle => _launched.Handle;
+
     /// <summary>The unique id of this attempt, the one its report names. Upstream's <c>attemptId</c>.</summary>
     public string AttemptId => _scope.AttemptId;
 
@@ -1910,11 +1913,7 @@ public sealed class E2ESession : IAsyncDisposable
                 .CaptureAsync(
                     new FailureEvidenceOptions
                     {
-                        // An in-tree engine's own observation carries the page's full URL, which the target's snapshot reduces to its location.
-                        Observe = token =>
-                            _engine is null
-                                ? TargetLocatorCalls.ObserveAsync(_scope.Target, token)
-                                : _engine.ObserveAsync(OperationContext.Test, token),
+                        Observe = token => TargetLocatorCalls.ObserveAsync(_scope.Target, token),
                         Screenshot = token =>
                             _scope.Target.Artifacts.ScreenshotAsync("failure", _scope.AgentOperation(token)),
                         Error = error,

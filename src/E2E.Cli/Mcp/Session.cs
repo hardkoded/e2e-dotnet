@@ -632,18 +632,12 @@ internal sealed class SessionHost : IDisposable
                 ScreenshotsDir = Path.Combine(OutputLayout.Of(config.Output).Results, "mcp", id),
             };
             // A handle's video hooks are the ones its session declares (upstream's artifacts.startVideo); an engine's are its own.
-            var artifacts = session.EngineOrNull is null ? session.TargetSession.Artifacts : null;
+            var artifacts = session.TargetSession.Artifacts;
             live.Recorder = !live.Capabilities.HasFlag(EngineCapabilities.Video)
                 ? null
                 : new SessionRecorder(
-                    artifacts is null
-                        ? session.Engine.StartVideoAsync
-                        : token =>
-                            (artifacts.StartVideo ?? throw NoVideo())(OperationContext.Agent with { Signal = token }),
-                    artifacts is null
-                        ? session.Engine.StopVideoAsync
-                        : token =>
-                            (artifacts.StopVideo ?? throw NoVideo())(OperationContext.Agent with { Signal = token }),
+                    token => (artifacts.StartVideo ?? throw NoVideo())(OperationContext.Agent with { Signal = token }),
+                    token => (artifacts.StopVideo ?? throw NoVideo())(OperationContext.Agent with { Signal = token }),
                     attemptDir,
                     OutputLayout.Of(config.Output).Videos(id),
                     config.CleanupTimeout,
@@ -668,9 +662,9 @@ internal sealed class SessionHost : IDisposable
                     ],
                     [.. config.Secrets.Names]
                 ),
-                session.EngineOrNull?.ActionKinds ?? session.TargetSession.Actions,
-                session.EngineOrNull?.PointerActionKinds ?? session.TargetSession.PointerActions,
-                session.EngineOrNull?.CanDismissKeyboard ?? handle?.Keyboard?.Dismiss is not null,
+                session.TargetSession.Actions,
+                session.TargetSession.PointerActions,
+                session.TargetHandle.Keyboard?.Dismiss is not null,
                 config.Agent.Tools,
                 target.Platform,
                 message => Log("warning", message),
