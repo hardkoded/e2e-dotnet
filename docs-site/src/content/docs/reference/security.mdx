@@ -7,7 +7,11 @@ This page ports the parts of upstream's `docs/reference/security.mdx` (tester-ar
 
 ## Redaction
 
-Text a model, a report, or a log would carry is redacted: a configured secret's value shows as its `<secret:name>` marker. Redaction matches strings, so these pass through:
+Text a model, a report, or a log would carry is redacted: a configured secret's value shows as its `<secret:name>` marker. Model input is redacted too: tool results, error messages, a tool's description with the `description`, `title` and `$comment` texts of its input schema, and the same three texts in an `ExtractAsync` schema (a `[Description]` on the type or a member). Under the ACP executor, only the tool's own description is masked. A schema nested deeper than 512 levels is not sent: the step fails with `POLICY_DENIED` before the request, naming the tool, or the response schema for an `ExtractAsync` schema.
+
+Redaction matches strings, so these pass through:
+
+- a tool's definition outside its descriptions: its name, its input schema's field names, allowed and default values, limits, patterns and keys JSON Schema does not define. The model repeats them to call the tool, so masking them would change the tool,
 
 - a value a secret provider returns, in titles and in an `e2e explore --changed-since` brief: both are redacted before any provider runs, so the provider's value is not yet known,
 - on the web engine, a password field that a page script hides from e2e, for example by replacing `Element.prototype.matches`. e2e reads it as a plain field: the observed screen and `InputValueAsync` show its value, and a failed `ToHaveValueAsync` prints it. `GetAttributeAsync` and `ToHaveAttributeAsync` do the same when the HTML `value` attribute holds it. A configured secret's value is still `<secret:name>`. Screenshots still mask the field, unless it is in a closed shadow root and the page also replaces `querySelectorAll`,

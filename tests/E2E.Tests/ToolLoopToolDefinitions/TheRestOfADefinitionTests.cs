@@ -81,7 +81,11 @@ public sealed class TheRestOfADefinitionTests
         "description",
         """{"type":"object","properties":{"item":{"type":"string"},"description":{"type":"string"}},"required":["item"]}"""
     )]
-    public async Task Keeps_the_schema_beside(string beside, string secret, string schema)
+    public async Task Partial_Keeps_the_schema_the_SDK_wrote_for_a_Zod_tool_beside(
+        string beside,
+        string secret,
+        string schema
+    )
     {
         Assert.NotEmpty(beside);
 
