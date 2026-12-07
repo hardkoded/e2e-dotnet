@@ -540,7 +540,7 @@ public sealed class ConfigTests
                 Model = new ScriptedModel(request =>
                 {
                     var text = string.Join('\n', request.Messages.Select(message => message.Content));
-                    if (text.Contains("Statement:", StringComparison.Ordinal))
+                    if (text.Contains("Decide whether the instruction is true", StringComparison.Ordinal))
                     {
                         return text.Contains("Prorated", StringComparison.Ordinal)
                             ? ModelResponses.Done("passed", "The invoice is prorated.")
