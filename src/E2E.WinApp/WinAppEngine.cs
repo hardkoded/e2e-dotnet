@@ -42,8 +42,10 @@ public static class WinAppEngine
         EngineInitInfo? init = null;
         EngineAttemptContext? attempt = null;
         WindowSession? session = null;
-        // Admission: one attempt at a time on a handle. `busy` is taken before the start awaits, so two starts cannot both pass; the
-        // runner ends a start it was refused, and that end must not close the attempt that holds the handle.
+        // Admission: one attempt at a time on a handle. `busy` is taken before the start awaits, so two starts cannot both pass, and
+        // it is released by the end of the attempt that holds it, started or not. The runner ends a start it was refused too: those
+        // ends only count down `refused`, so the last end of the group is the holder's and closes the session. No attempt starts
+        // while the handle is held, so an end can never close another attempt's session.
         var gate = new object();
         var busy = false;
         var refused = 0;
@@ -84,39 +86,29 @@ public static class WinAppEngine
 
                     attempt = context;
                     var starting = AppOf(init?.App) is { } app ? engine.WithApp(app) : engine;
-                    try
-                    {
-                        session = (WindowSession)
-                            await starting
-                                .StartAsync(
-                                    new EngineStartOptions
-                                    {
-                                        RunId = init?.RunId,
-                                        AttemptId = context.AttemptId,
-                                        TargetName = init?.TargetName,
-                                        ProjectRoot = init?.ProjectRoot,
-                                        Env = init?.Env,
-                                        Headed = init?.Headed ?? false,
-                                        ArtifactsDir = context.ArtifactsDir,
-                                        Screen = context.Screen is { } sink
-                                            ? observation => sink(ToSnapshot(observation))
-                                            : null,
-                                        Environment = context.Environment,
-                                        AppLog = context.AppLog,
-                                    },
-                                    context.Signal
-                                )
-                                .ConfigureAwait(false);
-                    }
-                    catch
-                    {
-                        lock (gate)
-                        {
-                            busy = false;
-                        }
-
-                        throw;
-                    }
+                    // The handle stays held by this attempt until its end, which the runner calls after a failed start: a start
+                    // admitted now would share the session that end closes.
+                    session = (WindowSession)
+                        await starting
+                            .StartAsync(
+                                new EngineStartOptions
+                                {
+                                    RunId = init?.RunId,
+                                    AttemptId = context.AttemptId,
+                                    TargetName = init?.TargetName,
+                                    ProjectRoot = init?.ProjectRoot,
+                                    Env = init?.Env,
+                                    Headed = init?.Headed ?? false,
+                                    ArtifactsDir = context.ArtifactsDir,
+                                    Screen = context.Screen is { } sink
+                                        ? observation => sink(ToSnapshot(observation))
+                                        : null,
+                                    Environment = context.Environment,
+                                    AppLog = context.AppLog,
+                                },
+                                context.Signal
+                            )
+                            .ConfigureAwait(false);
                 },
                 EndAttempt = async context =>
                 {

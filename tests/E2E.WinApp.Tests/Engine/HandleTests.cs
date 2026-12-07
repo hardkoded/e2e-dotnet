@@ -104,4 +104,36 @@ public sealed class HandleTests
         Assert.Single(harness.Engine.ActiveSessions);
         await handle.EndAttempt!(cleanup);
     }
+
+    [Fact]
+    public async Task Holds_the_handle_until_the_end_of_an_attempt_whose_start_failed()
+    {
+        await using var harness = new Harness();
+        harness.Driver.Trees[FakeWindowDriver.MainHandle] = RawElements.Settings();
+        var handle = WinAppEngine.Create(harness.Engine);
+        EngineAttemptContext Context(CancellationToken signal) =>
+            new()
+            {
+                AttemptId = "a",
+                ArtifactsDir = Path.Combine(Harness.Root, "artifacts"),
+                ResolveSecret = (_, _) => throw new InvalidOperationException("no secrets"),
+                AppLog = _ => { },
+                Navigation = _ => { },
+                Environment = _ => { },
+                Signal = signal,
+            };
+        var cleanup = new EngineCleanupContext(CancellationToken.None, TimeSpan.FromSeconds(5));
+        await handle.Init!(Init());
+        using var canceled = new CancellationTokenSource();
+        await canceled.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => handle.StartAttempt!(Context(canceled.Token)));
+        // A start before the failed one's end is refused, whichever end runs first.
+        await Assert.ThrowsAsync<EngineException>(() => handle.StartAttempt!(Context(CancellationToken.None)));
+        await handle.EndAttempt!(cleanup);
+        await handle.EndAttempt!(cleanup);
+        await handle.StartAttempt!(Context(CancellationToken.None));
+        Assert.Single(harness.Engine.ActiveSessions);
+        await handle.EndAttempt!(cleanup);
+        Assert.Empty(harness.Engine.ActiveSessions);
+    }
 }
