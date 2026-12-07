@@ -83,6 +83,9 @@ public static partial class SnapshotProjection
 
     private static readonly HashSet<string> TextInputRoles = ["textbox", "searchbox", "combobox"];
 
+    /// <summary>Roles <c>ToBeEmpty</c> reads by value, as Playwright reads an input or textarea.</summary>
+    private static readonly HashSet<string> FieldRoles = ["textbox", "searchbox"];
+
     private static readonly HashSet<string> CheckableRoles = ["switch", "checkbox"];
 
     private static readonly HashSet<string> CheckedValues = ["1", "on", "true", "checked", "selected"];
@@ -958,6 +961,45 @@ public static partial class SnapshotProjection
         }
 
         return new Folded(label[..^(placeholder.Length + 2)], placeholder, child);
+    }
+
+    /// <summary>
+    /// The node a locate hands the harness, with the <c>empty</c> state <c>ToBeEmpty</c> reads: empty when it holds no content
+    /// (<see cref="HoldsContent"/>). A secure field gets no state, as it withholds its value. Observations leave the state out: it is
+    /// no use to the model. Maps to <c>withEmptyState</c> in <c>packages/mobile/src/nodes.ts</c>.
+    /// </summary>
+    public static SemanticNode WithEmptyState(SemanticNode node)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        if (node.States?.Secure == true)
+        {
+            return node;
+        }
+
+        return node with { States = (node.States ?? new SemanticNodeStates()) with { Empty = !HoldsContent(node) } };
+    }
+
+    /// <summary>
+    /// Whether the node holds content: a text field its value, as it is, so its label or hint never counts; a secure field nothing,
+    /// so a container does not tell whether one is filled; any other node its own text or value, or any node below it that holds
+    /// content. Fields go by role, not <see cref="MayTakeText"/>: an iOS <c>other</c> holding only text is as often a container as a
+    /// drawn field.
+    /// </summary>
+    private static bool HoldsContent(SemanticNode node)
+    {
+        if (node.States?.Secure == true)
+        {
+            return false;
+        }
+
+        if (node.Role is not null && FieldRoles.Contains(node.Role))
+        {
+            return !string.IsNullOrEmpty(node.Value);
+        }
+
+        return !string.IsNullOrWhiteSpace(node.Text)
+            || !string.IsNullOrWhiteSpace(node.Value)
+            || (node.Children?.Any(HoldsContent) ?? false);
     }
 
     /// <summary>

@@ -232,7 +232,7 @@ your shell's. `open_session {test}` opens with how the test ended: `HOOK_FAILED 
   its value is `""`, read as it is, so a space is not empty. Any other element
   is empty when its text content, trimmed, is `""`. Hidden text counts, unlike
   `ToHaveTextAsync`, so a `select` with options is never empty, and neither is a
-  `<div>` whose only text is hidden. The mobile and desktop engines report no empty state yet, and there the matcher fails either way, with a message that says so. A secure
+  `<div>` whose only text is hidden. The mobile engine reads a text field (`textbox`, `searchbox`) by its value, so its label or hint never counts, and any other node by its text and values, or by any node below it that holds content. The desktop engine reports no empty state yet, and there the matcher fails either way, with a message that says so. A secure
   field is `POLICY_DENIED`, negated too, as for `ToHaveValueAsync`.
 - `Expect.That(Screen).ToHaveScreenshotAsync("home.png")` compares the whole
   screen (`FullPage = true` on a `ScreenScreenshotOptions` compares the whole

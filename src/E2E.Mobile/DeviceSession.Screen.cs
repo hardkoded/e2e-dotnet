@@ -192,7 +192,7 @@ public sealed partial class DeviceSession
             }
         }
 
-        return [.. matches.Select(entry => entry.Node)];
+        return [.. matches.Select(entry => SnapshotProjection.WithEmptyState(entry.Node))];
     }
 
     /// <summary>
