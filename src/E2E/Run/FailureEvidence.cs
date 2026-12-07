@@ -121,16 +121,21 @@ internal sealed partial record FailureEvidence
         {
             return new FailureEvidence
             {
-                Url = TextRules.TruncateUtf8(options.Redactor.Redact(observation.Route), MaxUrlBytes),
+                Url = TextRules.TruncateUtf8(options.Redactor.Redact(observation.Location!), MaxUrlBytes),
             };
         }
 
         if (observation is not null)
         {
-            evidence = evidence with
+            // The location rides on the observation when the platform has one.
+            if (observation.Location is { } location)
             {
-                Url = TextRules.TruncateUtf8(options.Redactor.Redact(observation.Route), MaxUrlBytes),
-            };
+                evidence = evidence with
+                {
+                    Url = TextRules.TruncateUtf8(options.Redactor.Redact(location), MaxUrlBytes),
+                };
+            }
+
             var (lines, nodes) = Listing(observation, options.Redactor, options.AppOrigin, options.MaxObservationBytes);
             evidence = evidence with { Nodes = nodes };
             try
