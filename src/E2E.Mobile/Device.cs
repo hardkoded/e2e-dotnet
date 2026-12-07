@@ -134,6 +134,8 @@ public sealed class Device
 
     private readonly DeviceSession _session;
 
+    internal DeviceSession Session => _session;
+
     internal Device(DeviceSession session)
     {
         _session = session;
@@ -701,6 +703,15 @@ public sealed class Device
         RunAsync("device.isKeyboardShown", "", () => _session.KeyboardShownAsync(cancellationToken));
 
     /// <summary>
+    /// Input to whatever field holds focus, with no locator, as a person types on the soft keyboard once a field has it. Prefer
+    /// <c>FillAsync</c> and <c>PressAsync</c> on the field's locator when the tree lists it; these are for a field it leaves out, or for
+    /// input after the app moved focus on its own.
+    /// </summary>
+    public DeviceKeyboard Keyboard => _keyboard ??= new DeviceKeyboard(this);
+
+    private DeviceKeyboard? _keyboard;
+
+    /// <summary>
     /// Reads the clipboard. Fails with <c>UNSUPPORTED_CAPABILITY</c> on an Android build with no shell command for the
     /// clipboard service (the Android 16 emulator is one); paste into a field and read the field back instead.
     /// </summary>
@@ -741,7 +752,7 @@ public sealed class Device
     }
 
     /// <summary>Runs one fixture call as a recorded <c>resource</c> step of the attempt, or as it is for a session no test harness started.</summary>
-    private async Task RunAsync(string api, string label, Func<Task> body) =>
+    internal async Task RunAsync(string api, string label, Func<Task> body) =>
         await RunAsync(api, label, async () =>
             {
                 await body().ConfigureAwait(false);
@@ -764,4 +775,59 @@ public sealed class Device
 
     private static string? Text(JsonNode? node) =>
         node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+}
+
+/// <summary>
+/// <see cref="Device.Keyboard"/>: input to the focused field. Each call is a recorded step labelled without the typed text, so typed
+/// input never reaches the report.
+/// </summary>
+public sealed class DeviceKeyboard
+{
+    private readonly Device _device;
+
+    internal DeviceKeyboard(Device device) => _device = device;
+
+    /// <summary>
+    /// Types plain text into the focused field through the device's text input. A <c>Secret</c> is never typed here: fill it into its
+    /// field with <c>FillAsync</c> on the locator.
+    /// </summary>
+    public Task TypeAsync(string text, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return _device.RunAsync("device.keyboard.type", $"{text.Length} chars", () =>
+            _device.Session.TypeTextAsync(text, false, "device.keyboard.type", cancellationToken)
+        );
+    }
+
+    /// <summary>
+    /// Presses one key on the focused field: <c>Enter</c> presses the soft keyboard's return key, <c>Backspace</c> deletes the
+    /// character before the cursor, and <c>Space</c> or one character is typed. Any other named key and any modifier is
+    /// <c>UNSUPPORTED_CAPABILITY</c>, since agent-device sends no other key event; a string outside the key grammar is
+    /// <c>INVALID_ARGUMENT</c>. On an Android device leased from BrowserStack, TestMu AI, or Revyl, Backspace is
+    /// <c>UNSUPPORTED_CAPABILITY</c>.
+    /// </summary>
+    public Task PressAsync(string key, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        return _device.RunAsync("device.keyboard.press", PressLabel(key), () =>
+        {
+            if (KeyGrammar.ParseKey(key) is null)
+            {
+                throw new TestException(
+                    "INVALID_ARGUMENT",
+                    $"device.keyboard.press(a string of {key.Length} chars): not a key; press Enter, Space, Backspace, or one character"
+                );
+            }
+
+            return _device.Session.PressFocusedKeyAsync(key, cancellationToken);
+        });
+    }
+
+    /// <summary>
+    /// The step label of <see cref="PressAsync"/>: a named key as written, since it says nothing of what was typed; a character, or a
+    /// string that is no key, by its length only, like <see cref="TypeAsync"/>, so a run of single presses never spells a value into the
+    /// report. Upstream's <c>pressLabel</c>.
+    /// </summary>
+    private static string PressLabel(string key) =>
+        KeyGrammar.ParseKey(key) is { Name: not null } ? key : $"{key.Length} chars";
 }

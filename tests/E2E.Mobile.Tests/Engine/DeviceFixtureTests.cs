@@ -1328,6 +1328,80 @@ public sealed class DeviceFixtureTests
         JsonAssert.Calls(h.Fake.Calls, before, ("command.tvRemote", $$"""{"platform":"ios","button":"{{button}}"}"""));
     }
 
+    private static async Task<(Harness H, DeviceSession Session, Screen Screen)> WithSteps()
+    {
+        var h = Harness.Create();
+        var session = await OpenAttempt(h);
+        var screen = new Screen(
+            session.ObserveAsync,
+            session.PerformAsync,
+            () => CancellationToken.None,
+            () => { },
+            TimeSpan.FromSeconds(5),
+            TimeSpan.FromSeconds(5),
+            locate: async (expression, timeout, token) =>
+                (await session.LocateAsync(expression, timeout, token)).ToArray()
+        )
+        {
+            Steps = new StepRecorder("attempt"),
+        };
+        ((IEngineFixtureHost)session).CreateFixtures(new EngineFixtureContext(screen));
+        return (h, session, screen);
+    }
+
+    // Upstream reads the labels off the declared `keyboard.type` and `keyboard.press` operations. The port records each fixture call as a step, so the labels are read off the steps. The null and numeric labels upstream checks cannot be passed to a string parameter.
+    [Fact]
+    public async Task DeviceKeyboard_types_and_presses_into_the_focused_field_labelling_each_step_without_the_text()
+    {
+        var (h, session, screen) = await WithSteps();
+        var device = session.Device;
+        var before = h.Fake.Calls.Count;
+        await device.Keyboard.TypeAsync("hello");
+        await device.Keyboard.PressAsync("Backspace");
+        await device.Keyboard.PressAsync("Enter");
+        JsonAssert.Calls(
+            h.Fake.Calls,
+            before,
+            ("interactions.type", """{"text":"hello"}"""),
+            ("interactions.type", """{"text":"\b"}"""),
+            ("command.keyboard", """{"action":"enter"}""")
+        );
+        Assert.Equal("5 chars", screen.Steps!.All()[^3].Label);
+        Assert.Equal("Backspace", screen.Steps!.All()[^2].Label);
+        await device.Keyboard.PressAsync("a");
+        // A character is typed input, so its label keeps only the length.
+        Assert.Equal("1 chars", screen.Steps!.All()[^1].Label);
+        await device.Keyboard.PressAsync("7");
+        await Assert.ThrowsAsync<TestException>(() => device.Keyboard.PressAsync("hunter2"));
+        Assert.Equal("7 chars", screen.Steps!.All()[^1].Label);
+    }
+
+    [Theory]
+    [InlineData("Tab", "UNSUPPORTED_CAPABILITY")]
+    [InlineData("Control+a", "UNSUPPORTED_CAPABILITY")]
+    [InlineData("Backspace2", "INVALID_ARGUMENT")]
+    [InlineData("", "INVALID_ARGUMENT")]
+    public async Task Partial_DeviceKeyboardPress_fails_before_any_device_call(string key, string code)
+    {
+        var h = Harness.Create();
+        var session = await OpenAttempt(h);
+        var before = h.Fake.Calls.Count;
+        var failure = await Assert.ThrowsAnyAsync<Exception>(() => session.Device.Keyboard.PressAsync(key));
+        Assert.Equal(code, failure is TestException test ? test.Code : ((EngineException)failure).Code);
+        Assert.Equal(before, h.Fake.Calls.Count);
+    }
+
+    [Fact]
+    public async Task DeviceKeyboardPress_names_a_string_that_is_no_key_by_its_length_only_since_it_may_be_typed_input()
+    {
+        var h = Harness.Create();
+        var session = await OpenAttempt(h);
+        var failure = await Assert.ThrowsAsync<TestException>(() => session.Device.Keyboard.PressAsync("hunter2"));
+        Assert.Equal("INVALID_ARGUMENT", failure.Code);
+        Assert.Contains("a string of 7 chars", failure.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("hunter2", failure.Message, StringComparison.Ordinal);
+    }
+
     // Upstream also refuses text names such as "Menu" and "toString"; a RemoteKey enum cannot hold those, so only a value outside the enum reaches this check.
     [Theory]
     [InlineData(16)]
