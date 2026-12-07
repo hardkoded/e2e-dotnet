@@ -35,14 +35,10 @@ public sealed class AgentPolicyAndErrorClassificationTests
         var model = new ScriptedModel(request =>
         {
             var text = string.Join('\n', request.Messages.Select(message => message.Content));
-            return ModelResponses.Call(
-                "extract",
-                new
-                {
-                    data = text.Contains("<previous-attempt-rejected>", StringComparison.Ordinal)
-                        ? (object)new { counter = "0" }
-                        : "0",
-                }
+            return ModelResponses.Extraction(
+                text.Contains("<previous-attempt-rejected>", StringComparison.Ordinal)
+                    ? (object)new { counter = "0" }
+                    : "0"
             );
         });
         CounterReading? reading = null;
@@ -66,7 +62,7 @@ public sealed class AgentPolicyAndErrorClassificationTests
     [Fact]
     public async Task Partial_Judges_with_the_model_a_custom_executor_brought_with_no_entry_model()
     {
-        var brought = new ScriptedModel(_ => ModelResponses.Call("extract", new { data = new { counter = "0" } }));
+        var brought = new ScriptedModel(_ => ModelResponses.Extraction(new { counter = "0" }));
         var executor = new TestExecutor("house-brain", (_, _) => Task.FromResult(Passed("unused"))) { Model = brought };
         CounterReading? reading = null;
 

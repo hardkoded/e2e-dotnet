@@ -55,7 +55,7 @@ public sealed class ModelRefusalTests
     {
         var model = new ScriptedModel(_ => new ModelResponse
         {
-            ToolCalls = ModelResponses.Call("extract", new { data = new { found = true } }).ToolCalls,
+            Content = ModelResponses.Extraction(new { found = true }).Content,
             FinishReason = ModelResponse.ContentFilter,
             RawFinishReason = "refusal",
         });

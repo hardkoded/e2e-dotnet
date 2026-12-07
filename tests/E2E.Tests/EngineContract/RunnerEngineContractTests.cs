@@ -385,7 +385,9 @@ public sealed class RunnerEngineContractTests : IDisposable
     private static async Task<AgentException> InconclusiveAsync(IEngine engine, bool vision = false)
     {
         var model = new ScriptedModel(request =>
-            request.Messages[0].Content!.Contains("Statement: the Submit button is visible", StringComparison.Ordinal)
+            request
+                .Messages[0]
+                .Content!.Contains("<instruction>\nthe Submit button is visible", StringComparison.Ordinal)
                 ? ModelResponses.Done("passed", "the Submit button is listed")
                 : ModelResponses.Done(
                     "failed",

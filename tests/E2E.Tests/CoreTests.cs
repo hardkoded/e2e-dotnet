@@ -262,7 +262,7 @@ public sealed class CoreTests
             return new ScriptedModel(request =>
             {
                 var text = string.Join('\n', request.Messages.Select(message => message.Content));
-                if (text.Contains("Statement:", StringComparison.Ordinal))
+                if (request.SchemaName == "agent-judgment-2")
                 {
                     return text.Contains("Prorated", StringComparison.Ordinal)
                         ? ModelResponses.Done("passed", "The invoice is prorated.")
@@ -633,8 +633,8 @@ public sealed class CoreTests
         var model = new ScriptedModel(request =>
         {
             var text = string.Join('\n', request.Messages.Select(message => message.Content));
-            return text.Contains("Instruction:", StringComparison.Ordinal)
-                ? ModelResponses.Call("extract", new { data = "ok" })
+            return request.SchemaName == "agent-extract-2"
+                ? ModelResponses.Extraction("ok")
                 : ModelResponses.Done("passed", "ok");
         });
         var world = new DocumentWorld().Map("/login", page =>
@@ -670,8 +670,8 @@ public sealed class CoreTests
             model.Requests.SelectMany(request => request.Messages.Select(message => message.Content))
         );
         Assert.DoesNotContain("s3cret", prompt, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("Statement: the hint says <secret:password>", prompt, StringComparison.Ordinal);
-        Assert.Contains("Instruction: read <secret:password> from the hint", prompt, StringComparison.Ordinal);
+        Assert.Contains("<instruction>\nthe hint says <secret:password>", prompt, StringComparison.Ordinal);
+        Assert.Contains("<instruction>\nread <secret:password> from the hint", prompt, StringComparison.Ordinal);
     }
 
     [Fact]
