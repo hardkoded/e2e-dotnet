@@ -17,7 +17,8 @@ public sealed class ModelCallUsageTests
             ToolCalls =
                 request.Messages.Any(message => message.Role == "tool")
                 || request.Messages.Any(message =>
-                    message.Content?.Contains("Statement:", StringComparison.Ordinal) == true
+                    message.Content?.Contains("Decide whether the instruction is true", StringComparison.Ordinal)
+                    == true
                 )
                     ? ModelResponses.Done("passed", "ok").ToolCalls
                     : ModelResponses.Tap("button", "Increment").ToolCalls,

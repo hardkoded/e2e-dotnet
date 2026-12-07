@@ -12,7 +12,7 @@ namespace E2E.Tests.AgentExecutorJudgment;
 /// Upstream's "judgments on a custom executor" describe (agent-executor-judgment.test.ts, tester-army/e2e#2441): <c>WaitFor</c> and
 /// <c>Extract</c> on a custom executor that answers judgment questions itself, with no model configured. Upstream runs a test file
 /// against its fixture app through the CLI; the port runs the same calls in a session over the in-memory document engine, whose
-/// late arrival is a timer. The port's <c>Extract</c> is a tool call, so the executor names the tool in its answer.
+/// late arrival is a timer. The executor answers an extraction with the <c>agent-extract-2</c> envelope.
 /// </summary>
 public sealed class JudgmentsOnACustomExecutorTests : IAsyncLifetime
 {
@@ -76,7 +76,7 @@ public sealed class JudgmentsOnACustomExecutorTests : IAsyncLifetime
                     {
                         Text = repairing
                             ? "The counter reads 0."
-                            : $"```json\n{{\"tool\":\"extract\",\"arguments\":{{\"data\":{{\"counter\":\"0\"}}}}}}\n```",
+                            : ModelResponses.Extraction(new { counter = "0" }).Content!,
                         ModelId = "house-1",
                     }
                 );

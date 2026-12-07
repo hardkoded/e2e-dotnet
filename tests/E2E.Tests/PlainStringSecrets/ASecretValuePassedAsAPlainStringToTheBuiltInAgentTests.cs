@@ -27,7 +27,7 @@ public sealed class ASecretValuePassedAsAPlainStringToTheBuiltInAgentTests
         var model = new ScriptedModel(request =>
         {
             var text = string.Join('\n', request.Messages.Select(message => message.Content));
-            return text.Contains("Statement:", StringComparison.Ordinal)
+            return text.Contains("Decide whether the instruction is true", StringComparison.Ordinal)
                 ? ModelResponses.Done("passed", "nothing secret is shown")
                 : ModelResponses.Done("passed", "inspected");
         });

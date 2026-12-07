@@ -50,7 +50,7 @@ public sealed class VisionOnWaitForAndExtractTests
     [Fact]
     public async Task Sends_the_screenshot_beside_the_tree_to_an_extraction_that_asks_for_vision()
     {
-        var judge = new ScriptedModel(_ => ModelResponses.Call("extract", new { data = new { heading = "About" } }));
+        var judge = new ScriptedModel(_ => ModelResponses.Extraction(new { heading = "About" }));
         var result = await RunAsync(
             async ctx =>
             {
@@ -83,7 +83,7 @@ public sealed class VisionOnWaitForAndExtractTests
     [Fact]
     public async Task Sends_an_extraction_that_asks_for_pixels_only_the_screenshot_alone()
     {
-        var judge = new ScriptedModel(_ => ModelResponses.Call("extract", new { data = new { heading = "About" } }));
+        var judge = new ScriptedModel(_ => ModelResponses.Extraction(new { heading = "About" }));
         var result = await RunAsync(
             async ctx =>
             {

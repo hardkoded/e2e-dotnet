@@ -4,6 +4,7 @@
 
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using E2E.Internal;
 
@@ -263,6 +264,34 @@ public static class ModelResponses
                 },
                 JsonDefaults.Options
             ),
+        };
+    }
+
+    /// <summary>An extractor's answer: one <c>agent-extract-2</c> object with the data found as the content of the turn.</summary>
+    public static ModelResponse Extraction(object? value)
+    {
+        return new ModelResponse
+        {
+            Content = new JsonObject
+            {
+                ["found"] = true,
+                ["value"] = JsonSerializer.SerializeToNode(value, JsonDefaults.Options),
+                ["missing"] = null,
+            }.ToJsonString(),
+        };
+    }
+
+    /// <summary>An extractor's answer for data the screen does not show: <c>found: false</c> and what is missing.</summary>
+    public static ModelResponse NotFound(string missing)
+    {
+        return new ModelResponse
+        {
+            Content = new JsonObject
+            {
+                ["found"] = false,
+                ["value"] = null,
+                ["missing"] = missing,
+            }.ToJsonString(),
         };
     }
 

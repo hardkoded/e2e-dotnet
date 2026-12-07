@@ -73,23 +73,30 @@ internal static class Prompts
         + "Respond with { \"protocolVersion\": \"agent-judgment-2\", \"explanation\": <short reason grounded in the observation>, \"verdict\": \"holds\" | \"fails\" | \"inconclusive\" }.";
 
     /// <summary>
-    /// Request text for structured extraction, upstream's <c>EXTRACT_REQUEST</c>. The port extracts through the <c>extract</c> and
-    /// <c>complete_step</c> tools, not upstream's <c>found</c> envelope, so the lines about the answer's shape name those tools; the rest
-    /// (what to do about a gap, a default the instruction names, and the location) is upstream's wording.
+    /// Request text for structured extraction. The envelope's <c>found: false</c> is the answer for data the screen does not show, so
+    /// a required field is never filled with a placeholder to fit the type. Upstream's <c>EXTRACT_REQUEST</c>.
     /// </summary>
     internal const string ExtractRequest =
-        "Extract the requested data from the observation. Call extract with the data when the observation shows it. "
-        + "Call complete_step only when it does not: the data is not on screen, is still loading, or cannot be read; say what is missing in summary. "
-        + "Never fill a gap with a placeholder such as an empty string or 0. "
-        + "An instruction that says what to answer when the data is absent, such as \"or null when none is shown\", is answered by calling extract with that value. "
-        + "Take every value from the observation as it reads; never invent data. "
-        + "The observation's location is the address of the screen: take a value from it only when the instruction asks about the address or route.";
+        "Extract the requested data from the observation.\n"
+        + "Respond with one JSON object and nothing else: no prose, no code fence.\n"
+        + "When the observation shows the requested data, respond with { \"found\": true, \"value\": <the data>, \"missing\": null }.\n"
+        + "When it does not (the data is not on screen, still loading, or unreadable), respond with { \"found\": false, \"value\": null, \"missing\": <what the observation lacks> }.\n"
+        + "Never fill a gap with a placeholder such as an empty string or 0.\n"
+        + "An instruction that says what to answer when the data is absent, such as \"or null when none is shown\", is answered by that: respond with \"found\": true and that value.\n"
+        + "Take every value from the observation as it reads; never invent data.\n"
+        + "The observation's location is the address of the screen: take a value from it only when the instruction asks about the address or route.\n"
+        + "The value is checked against the caller's schema. An attached response schema gives the value's shape, its types and fields;\n"
+        + "the caller's rules on values, such as ranges, lengths, and patterns, are not shown. Without an attached schema, follow\n"
+        + "the shape the instruction implies. Rejections list the errors and the required field paths.";
+
+    /// <summary>The extraction's answer to a rejection the screen cannot satisfy: say so rather than change the data (upstream's <c>EXTRACT_REPAIR_OUTLET</c>).</summary>
+    internal const string ExtractRepairOutlet =
+        "Correct a misread or a wrong shape. When the data the observation shows cannot satisfy the errors, respond with \"found\": false and say why in \"missing\" rather than change a value to fit.";
 
     /// <summary>
     /// The line naming the test a step runs in, <c>Test: billing &gt; upgrades the tier</c>, or null outside one. It goes in the user
     /// message, never the system message, so the prefix a provider's prompt cache serves stays the same across tests. Upstream's
-    /// <c>testTitleLine</c>. Upstream puts it after the fixed request text of the user message; the port keeps that text in the judgment's
-    /// system message, so the title opens the user message.
+    /// <c>testTitleLine</c>.
     /// </summary>
     internal static string? TestTitleLine(IReadOnlyList<string> titlePath)
     {

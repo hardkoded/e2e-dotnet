@@ -25,29 +25,17 @@ public sealed class ExploreHostedDeviceTests : IDisposable
 
     /// <summary>A planner that has seen enough: it finishes at once.</summary>
     private static ScriptedModel Finishing() =>
-        new(_ => new ModelResponse
-        {
-            ToolCalls =
-            [
-                new ModelToolCall
+        new(_ =>
+            ModelResponses.Extraction(
+                new
                 {
-                    Id = "call_extract",
-                    Name = "extract",
-                    Arguments = JsonSerializer.SerializeToElement(
-                        new
-                        {
-                            data = new
-                            {
-                                decision = "finish",
-                                title = "",
-                                instruction = "",
-                                summary = "Looked.",
-                            },
-                        }
-                    ),
-                },
-            ],
-        });
+                    decision = "finish",
+                    title = "",
+                    instruction = "",
+                    summary = "Looked.",
+                }
+            )
+        );
 
     private ExploreOptions Options(FakeCloud cloud, ScriptedModel model, string? target = null)
     {

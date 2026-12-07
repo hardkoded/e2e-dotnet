@@ -56,7 +56,7 @@ public sealed class AgentJudgmentTierTests
     {
         // A reasoning model that ran out of output mid-answer: no verdict.
         var judge = new ScriptedModel(request =>
-            request.Messages.Count == 1
+            !request.Messages[0].Content!.Contains("<previous-attempt-rejected>", StringComparison.Ordinal)
                 ? new ModelResponse { Content = "thinking" }
                 : ModelResponses.Judgment("holds", "the Home heading is visible")
         );
@@ -73,11 +73,12 @@ public sealed class AgentJudgmentTierTests
         Assert.Equal(2, judge.CallCount);
         Assert.Equal(2, result.ModelCalls);
         Assert.Contains(
-            "Statement: the About heading is visible after a malformed first answer",
+            "<instruction>\nthe About heading is visible after a malformed first answer\n</instruction>",
             judge.Requests[1].Messages[0].Content,
             StringComparison.Ordinal
         );
-        var repair = judge.Requests[1].Messages[^1].Content;
+        var repair = judge.Requests[1].Messages[0].Content;
+        Assert.Single(judge.Requests[1].Messages);
         Assert.Contains("<previous-attempt-rejected>", repair, StringComparison.Ordinal);
         Assert.Contains("previous response: thinking", repair, StringComparison.Ordinal);
         Assert.Contains("validation errors: response is not a JSON object", repair, StringComparison.Ordinal);
@@ -185,7 +186,9 @@ public sealed class AgentJudgmentTierTests
     public async Task Names_vision_outright_once_a_step_of_the_attempt_has_received_pixels()
     {
         var judge = new ScriptedModel(request =>
-            request.Messages[0].Content!.Contains("Statement: the Home heading is visible", StringComparison.Ordinal)
+            request
+                .Messages[0]
+                .Content!.Contains("<instruction>\nthe Home heading is visible", StringComparison.Ordinal)
                 ? ModelResponses.Done("passed", "the Home heading is listed")
                 : ModelResponses.Done(
                     "failed",
@@ -279,8 +282,8 @@ public sealed class AgentJudgmentTierTests
         var judge = new ScriptedModel(request =>
         {
             var text = string.Join('\n', request.Messages.Select(message => message.Content));
-            return text.Contains("Return data matching", StringComparison.Ordinal)
-                ? ModelResponses.Call("extract", new { data = new { counter = "0" } })
+            return request.SchemaName == "agent-extract-2"
+                ? ModelResponses.Extraction(new { counter = "0" })
                 : ModelResponses.Done("passed", "the observation supports the assertion");
         });
         var result = await RunAsync(
@@ -325,7 +328,7 @@ public sealed class AgentJudgmentTierTests
         Assert.Null(result.Error);
         var polled = judge.Requests[1];
         Assert.Contains(
-            "Statement: the Late arrival button exists",
+            "<instruction>\nthe Late arrival button exists",
             polled.Messages[0].Content,
             StringComparison.Ordinal
         );
@@ -385,7 +388,7 @@ public sealed class AgentJudgmentTierTests
         Assert.DoesNotContain("hunter2-secret", observation, StringComparison.Ordinal);
     }
 
-    /// <summary>.NET-only: the judgment path prints a <c>Screen (route):</c> line before the <c>#id</c> lines (upstream sends the route as the observation's attributes), and the route goes through the redactor.</summary>
+    /// <summary>.NET-only: the route in the observation's location attribute goes through the redactor.</summary>
     [Fact]
     public async Task Redacts_a_secret_in_the_route_of_the_screen_heading_the_judge_reads()
     {
@@ -409,7 +412,11 @@ public sealed class AgentJudgmentTierTests
         session.Complete(null);
 
         var observation = judge.Requests[0].Messages[0].Content!;
-        Assert.Contains("Screen (\"/reset?token=<secret:reset.token>\"):\n#", observation, StringComparison.Ordinal);
+        Assert.Contains(
+            " location=\"/reset?token=<secret:reset.token>\" viewport",
+            observation,
+            StringComparison.Ordinal
+        );
         Assert.DoesNotContain("hunter2-secret", observation, StringComparison.Ordinal);
     }
 
@@ -417,7 +424,7 @@ public sealed class AgentJudgmentTierTests
     public async Task A_judgment_reads_the_current_path()
     {
         var judge = new ScriptedModel(request =>
-            request.Messages[0].Content!.Contains("Screen (\"/about\"):", StringComparison.Ordinal)
+            request.Messages[0].Content!.Contains(" location=\"/about\" ", StringComparison.Ordinal)
                 ? ModelResponses.Done("passed", "the location is /about")
                 : ModelResponses.Done("failed", "the judge was not shown the location")
         );
@@ -439,7 +446,7 @@ public sealed class AgentJudgmentTierTests
         // A path on another site would read as the app's own route, so the judge is shown the whole address.
         var engine = new LocationEngine(new DocumentEngine(World()), "https://idp.test/login");
         var judge = new ScriptedModel(request =>
-            request.Messages[0].Content!.Contains("Screen (\"https://idp.test/login\"):", StringComparison.Ordinal)
+            request.Messages[0].Content!.Contains(" location=\"https://idp.test/login\" ", StringComparison.Ordinal)
                 ? ModelResponses.Done("passed", "the judge read the whole address")
                 : ModelResponses.Done("failed", "the origin was lost")
         );
@@ -479,7 +486,7 @@ public sealed class AgentJudgmentTierTests
         session.Complete(null);
 
         var observation = judge.Requests[0].Messages[0].Content!;
-        Assert.Contains("Screen (\"https://idp.test/cb?code=", observation, StringComparison.Ordinal);
+        Assert.Contains(" location=\"https://idp.test/cb?code=", observation, StringComparison.Ordinal);
         Assert.DoesNotContain("hunter2-secret", observation, StringComparison.Ordinal);
     }
 
@@ -507,7 +514,7 @@ public sealed class AgentJudgmentTierTests
         session.Complete(null);
 
         var observation = judge.Requests[0].Messages[0].Content!;
-        Assert.Contains("Screen (\"https://idp.test/cb?user=", observation, StringComparison.Ordinal);
+        Assert.Contains(" location=\"https://idp.test/cb?user=", observation, StringComparison.Ordinal);
         Assert.DoesNotContain("p%40ss", observation, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("p@ss", observation, StringComparison.Ordinal);
     }
@@ -535,7 +542,7 @@ public sealed class AgentJudgmentTierTests
         session.Complete(null);
         var observation = judge.Requests[0].Messages[0].Content!;
         Assert.DoesNotContain("hunter2", observation, StringComparison.Ordinal);
-        Assert.Contains("Screen (\"https://idp.test/cb?k=", observation, StringComparison.Ordinal);
+        Assert.Contains(" location=\"https://idp.test/cb?k=", observation, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -548,7 +555,7 @@ public sealed class AgentJudgmentTierTests
         );
         var judge = new ScriptedModel(request =>
         {
-            if (request.Messages[0].Content!.Contains("Screen (\"/moved\"):", StringComparison.Ordinal))
+            if (request.Messages[0].Content!.Contains(" location=\"/moved\" ", StringComparison.Ordinal))
             {
                 return ModelResponses.Done("passed", "the URL moved to /moved");
             }
@@ -591,7 +598,7 @@ public sealed class AgentJudgmentTierTests
         var judge = new ScriptedModel(request =>
         {
             engine.Moved = true;
-            return request.Messages[0].Content!.Contains("Screen (\"/moved\"):", StringComparison.Ordinal)
+            return request.Messages[0].Content!.Contains(" location=\"/moved\" ", StringComparison.Ordinal)
                 ? ModelResponses.Done("passed", "read the location")
                 : ModelResponses.Done("failed", "read the location");
         });
@@ -735,7 +742,7 @@ public sealed class AgentJudgmentTierTests
         );
 
         Assert.Null(result.Error);
-        Assert.Contains("Screen (\"/about\"):", judge.Requests[0].Messages[0].Content!, StringComparison.Ordinal);
+        Assert.Contains(" location=\"/about\" ", judge.Requests[0].Messages[0].Content!, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -755,7 +762,7 @@ public sealed class AgentJudgmentTierTests
         );
 
         Assert.Null(result.Error);
-        Assert.DoesNotContain("Screen (", judge.Requests[0].Messages[0].Content!, StringComparison.Ordinal);
+        Assert.DoesNotContain(" location=\"", judge.Requests[0].Messages[0].Content!, StringComparison.Ordinal);
     }
 
     private static DocumentWorld World() => CounterPage.World().Map("/about", page => page.Heading("About"));

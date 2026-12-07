@@ -35,7 +35,7 @@ public sealed partial class JudgmentParamsOnTheBuiltInJudgeTests
         );
 
         Assert.Contains(
-            "Statement: the table shows company {name} on the {plan} plan\nParameters: {\"name\":\"acme-4821\",\"plan\":\"pro\"}\n\n",
+            "<instruction>\nthe table shows company {name} on the {plan} plan\nParameters: {\"name\":\"acme-4821\",\"plan\":\"pro\"}\n</instruction>",
             judge.Requests[0].Messages[0].Content,
             StringComparison.Ordinal
         );
@@ -57,7 +57,7 @@ public sealed partial class JudgmentParamsOnTheBuiltInJudgeTests
         );
 
         Assert.Contains(
-            "Statement: the table shows company {name}\nParameters: {\"name\":\"acme-7310\"}\n\n",
+            "<instruction>\nthe table shows company {name}\nParameters: {\"name\":\"acme-7310\"}\n</instruction>",
             judge.Requests[0].Messages[0].Content,
             StringComparison.Ordinal
         );
