@@ -55,6 +55,7 @@ public sealed class TheRestOfADefinitionTests
         );
 
         Assert.Null(run.Error);
+        Assert.Equal("done", run.Summary);
         Assert.Contains(Value, run.Sent("inspect"), StringComparison.Ordinal);
         Assert.DoesNotContain(Marker, run.Sent("inspect"), StringComparison.Ordinal);
         Assert.Single(run.Ran);
@@ -96,6 +97,7 @@ public sealed class TheRestOfADefinitionTests
         );
 
         Assert.Null(run.Error);
+        Assert.Equal("done", run.Summary);
         Assert.True(
             JsonNode.DeepEquals(JsonNode.Parse(schema), JsonNode.Parse(run.Offered("inspect")!.Parameters.GetRawText()))
         );
@@ -116,6 +118,7 @@ public sealed class TheRestOfADefinitionTests
         );
 
         Assert.Null(run.Error);
+        Assert.Equal("done", run.Summary);
         var sent = run.Offered("inspect")!.Parameters;
         Assert.Equal(
             "#/definitions/__schema0",
@@ -125,7 +128,9 @@ public sealed class TheRestOfADefinitionTests
             "object",
             sent.GetProperty("definitions").GetProperty("__schema0").GetProperty("type").GetString()
         );
-        Assert.Equal("inspect", Assert.Single(run.Ran).Name);
+        var ran = Assert.Single(run.Ran);
+        Assert.Equal("inspect", ran.Name);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"tree":{"label":"root","children":[]}}"""), ran.Input));
     }
 
     [Theory]
@@ -144,6 +149,7 @@ public sealed class TheRestOfADefinitionTests
                 );
 
         Assert.Null(run.Error);
+        Assert.Equal("done", run.Summary);
         Assert.Equal(Contract(reference), Contract(run));
         Assert.Contains("observe", run.Requests[0].Select(tool => tool.Name));
         Assert.Contains("complete_step", run.Requests[0].Select(tool => tool.Name));
@@ -166,6 +172,7 @@ public sealed class TheRestOfADefinitionTests
             ]);
 
         Assert.Null(run.Error);
+        Assert.Equal("done", run.Summary);
         var names = run.Requests[0].Select(tool => tool.Name).ToList();
         Assert.Contains("observe", names);
         Assert.Contains("inspect", names);

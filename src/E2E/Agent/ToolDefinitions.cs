@@ -122,23 +122,22 @@ internal static class ToolDefinitions
     public static JsonElement MaskSchemaDescriptions(JsonElement schema, Func<string, string> redact, string subject)
     {
         ArgumentNullException.ThrowIfNull(redact);
-        JsonNode? masked;
         try
         {
-            masked = MaskAnnotations(schema, redact, 1);
+            var masked = MaskAnnotations(schema, redact, 1);
+            if (masked is null)
+            {
+                return schema;
+            }
+
+            using var document = JsonDocument.Parse(masked.ToJsonString(WriterOptions), DocumentOptions);
+            return document.RootElement.Clone();
         }
-        catch (TooDeepException)
+        catch (Exception error) when (error is TooDeepException or JsonException)
         {
+            // Data the walk does not read (a default) can still be nested past what the copy and the serializer take: it cannot be shown to be masked either.
             throw TooDeep(subject);
         }
-
-        if (masked is null)
-        {
-            return schema;
-        }
-
-        using var document = JsonDocument.Parse(masked.ToJsonString(WriterOptions), DocumentOptions);
-        return document.RootElement.Clone();
     }
 
     /// <summary>

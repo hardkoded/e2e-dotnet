@@ -11,10 +11,12 @@ namespace E2E.Tests.ToolLoopToolDefinitions;
 
 /// <summary>What a run saw: how <c>act</c> ended, the tools of every request, and the inputs the project tools ran with.</summary>
 /// <param name="Error">What <c>agent.act</c> settled with, or null when it returned.</param>
+/// <param name="Summary">The summary <c>agent.act</c> returned, or null.</param>
 /// <param name="Requests">The tools of every model request, oldest first.</param>
 /// <param name="Ran">The inputs the project tools ran with, by tool name.</param>
 internal sealed record ToolLoopRun(
     Exception? Error,
+    string? Summary,
     IReadOnlyList<IReadOnlyList<ModelTool>> Requests,
     IReadOnlyList<(string Name, JsonObject Input)> Ran
 )
@@ -97,6 +99,7 @@ internal static class ToolLoopToolDefinitionsHelpers
                     Tools = (context, _) => executorTools(context),
                 }
             );
+        string? summary = null;
         var attempt = await RunAsync(
             async ctx =>
             {
@@ -107,7 +110,7 @@ internal static class ToolLoopToolDefinitionsHelpers
                 }
                 else
                 {
-                    await ctx.Agent.ActAsync(
+                    var result = await ctx.Agent.ActAsync(
                         "Inspect a record",
                         perCall
                             ? new ActOptions
@@ -116,6 +119,7 @@ internal static class ToolLoopToolDefinitionsHelpers
                             }
                             : null
                     );
+                    summary = result.Summary;
                 }
             },
             new DocumentWorld().Map("/start", page => page.Button("Peek")),
@@ -124,6 +128,6 @@ internal static class ToolLoopToolDefinitionsHelpers
             executor: executor,
             secrets: [Secret.Create("sample", secret)]
         );
-        return new ToolLoopRun(attempt.Error, requests, ran);
+        return new ToolLoopRun(attempt.Error, summary, requests, ran);
     }
 }

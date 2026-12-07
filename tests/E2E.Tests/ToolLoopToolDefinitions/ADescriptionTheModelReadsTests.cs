@@ -88,6 +88,7 @@ public sealed class ADescriptionTheModelReadsTests
         );
         Assert.Equal("item", run.Offered("inspect")!.Parameters.GetProperty("required")[0].GetString());
         Assert.Null(run.Error);
+        Assert.Equal("done", run.Summary);
         Assert.Equal("item", Assert.Single(run.Ran).Input.First().Key);
     }
 
@@ -109,6 +110,7 @@ public sealed class ADescriptionTheModelReadsTests
         var run = await ActAsync(Value, new Dictionary<string, (string, JsonObject)> { ["inspect"] = ("", schema) });
 
         Assert.Null(run.Error);
+        Assert.Equal("done", run.Summary);
         Assert.Contains($"\"description\":\"Like {Marker}\"", run.Sent("inspect"), StringComparison.Ordinal);
         Assert.DoesNotContain(Value, run.Sent("inspect"), StringComparison.Ordinal);
     }
@@ -149,6 +151,7 @@ public sealed class ADescriptionTheModelReadsTests
         Assert.Contains(described, text => text.Contains(Marker, StringComparison.Ordinal));
         Assert.DoesNotContain(described, text => text.Contains("screen", StringComparison.OrdinalIgnoreCase));
         Assert.Null(run.Error);
+        Assert.Equal("done", run.Summary);
     }
 
     [Fact]
@@ -168,6 +171,7 @@ public sealed class ADescriptionTheModelReadsTests
 
         Assert.Equal($"Inspect {Marker}", run.Offered("inspect")!.Description);
         Assert.Null(run.Error);
+        Assert.Equal("done", run.Summary);
     }
 
     [Fact]
