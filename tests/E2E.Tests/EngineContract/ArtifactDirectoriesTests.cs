@@ -63,7 +63,9 @@ public sealed class ArtifactDirectoriesTests : IDisposable
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = new FakeEngine(new DocumentEngine(BillingWorld.Create("Submit")), shade),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
+                    new FakeEngine(new DocumentEngine(BillingWorld.Create("Submit")), shade)
+                ),
                 BaseUrl = "https://billing.test",
                 TestTitle = title,
                 ResultsDirectory = _results,

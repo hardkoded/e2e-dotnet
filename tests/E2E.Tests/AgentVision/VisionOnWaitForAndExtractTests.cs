@@ -174,7 +174,7 @@ public sealed class VisionOnWaitForAndExtractTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = engine,
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
                 Judge = judge,
                 BaseUrl = "https://app.test",
                 TestTitle = "vision on waitFor and extract",

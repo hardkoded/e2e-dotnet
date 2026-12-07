@@ -85,7 +85,7 @@ public sealed class ArtifactStorePutLinkTests : IDisposable
         E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = new FakeVideoEngine(),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new FakeVideoEngine()),
                 TestTitle = "taps a node",
                 Video = video,
                 Attempt = 1,

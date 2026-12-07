@@ -142,7 +142,7 @@ public sealed class ProviderFailureMessageTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = new DocumentEngine(BillingWorld.Create()),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(BillingWorld.Create())),
                 Model = model,
                 BaseUrl = "https://billing.test",
                 CacheEnabled = false,

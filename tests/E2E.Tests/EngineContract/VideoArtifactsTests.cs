@@ -209,7 +209,7 @@ public sealed class VideoArtifactsTests : IDisposable
         E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = fake,
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(fake),
                 TestTitle = title,
                 Video = video,
                 Attempt = attempt,

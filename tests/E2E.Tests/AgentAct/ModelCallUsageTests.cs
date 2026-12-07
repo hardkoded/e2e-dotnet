@@ -34,7 +34,7 @@ public sealed class ModelCallUsageTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = new DocumentEngine(CounterPage.World()),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(CounterPage.World())),
                 Model = model,
                 BaseUrl = "https://billing.test",
                 TestTitle = "usage > case",

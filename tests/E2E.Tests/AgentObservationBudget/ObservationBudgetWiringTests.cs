@@ -73,7 +73,7 @@ public sealed class ObservationBudgetWiringTests
         await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = new DocumentEngine(World()),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(World())),
                 Model = actor,
                 Judge = judge,
                 MaxObservationBytes = maxObservationBytes ?? E2EDefaults.MaxObservationBytes,

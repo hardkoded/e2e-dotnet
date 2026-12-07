@@ -62,7 +62,7 @@ public sealed class ActionsDragAtOnAnEngineThatDragsListedNodesOnlyTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = engine,
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
                 AgentExecutor = executor,
                 BaseUrl = "https://fixture.test",
                 CacheEnabled = false,
