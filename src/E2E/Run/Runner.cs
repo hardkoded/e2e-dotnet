@@ -877,6 +877,7 @@ internal static partial class Runner
                     ReportTargets = first?.Run.Targets ?? [],
                     Limits = first?.Run.Limits,
                     RunErrors = [.. first?.Run.Errors ?? [], .. realms.RunErrors],
+                    Redact = Redactor.For(config.AllSecrets).Redact,
                     Ci = await CiDetection
                         .DetectAsync(name =>
                             env is null ? Environment.GetEnvironmentVariable(name) : env.GetValueOrDefault(name)
@@ -1105,6 +1106,7 @@ internal static partial class Runner
                 ExitCode = exitCode,
                 Results = results,
                 RunErrors = errors,
+                Redact = Redactor.For(config.AllSecrets).Redact,
                 Ci = await CiDetection.DetectAsync(Environment.GetEnvironmentVariable).ConfigureAwait(false),
             }
         );

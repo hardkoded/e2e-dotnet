@@ -58,6 +58,9 @@ internal sealed record BuildReportOptions
     /// <summary>The test filters the run applied, in order; written only when there is one (upstream's <c>filters</c>).</summary>
     public IReadOnlyList<ReportFilter> Filters { get; init; } = [];
 
+    /// <summary>Redacts the text the run's git and CI blocks quote, for a caller that holds no resolved config (a hosted session, a run that began no attempt).</summary>
+    public Func<string, string>? Redact { get; init; }
+
     /// <summary>The CI run the tests ran in; null outside CI (upstream's <c>ci</c>).</summary>
     public CiInfo? Ci { get; init; }
 
@@ -446,7 +449,8 @@ internal static class BuildReport
         // The checkout and the CI run carry text a person wrote, so both are redacted like the rest of what the run writes: with the
         // config's fixed secret values and the provider keys, as upstream's runner does before it builds the report.
         var configured = Redactor.For(options.Config?.AllSecrets ?? []);
-        string redact(string text) => Secrecy.RedactProviderKeys(configured.Redact(text));
+        string redact(string text) =>
+            Secrecy.RedactProviderKeys(configured.Redact(options.Redact is null ? text : options.Redact(text)));
         var finishedAt = options.FinishedAt ?? DateTimeOffset.UtcNow;
         var durationMs = Math.Max(0, (long)(finishedAt - options.StartedAt).TotalMilliseconds - options.HeldMs);
         return new Report1Document(

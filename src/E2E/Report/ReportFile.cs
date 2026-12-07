@@ -213,6 +213,7 @@ internal static class ReportFile
                 Explore = report.Run.Explore,
                 Limits = report.Run.Limits,
                 Git = await GitOf(DetectGit(projectRoot)).ConfigureAwait(false),
+                Redact = redact,
                 Ci = await CiDetection.DetectAsync(Environment.GetEnvironmentVariable).ConfigureAwait(false),
                 Config = config,
             }

@@ -42,4 +42,32 @@ public sealed class RunGitAndCiRedactionTests
         Assert.DoesNotContain(secret, written, StringComparison.Ordinal);
         Assert.Equal("9", document.Run.Ci?.RunId);
     }
+
+    [Fact]
+    public void Redacts_the_same_text_for_a_report_built_without_a_resolved_config()
+    {
+        const string secret = "s3cr3t-value-9f3a";
+        var document = BuildReport.Build(
+            new BuildReportOptions
+            {
+                RunId = Guid.CreateVersion7().ToString(),
+                ProjectRoot = "/p",
+                StartedAt = DateTimeOffset.UtcNow,
+                Status = E2E.ReportRunStatus.Passed,
+                ExitCode = 0,
+                Results = [],
+                Redact = text => text.Replace(secret, "[redacted]", StringComparison.Ordinal),
+                Git = new E2E.Reports.GitInfo(new string('a', 40), "fix/" + secret),
+                Ci = new E2E.Reports.CiInfo
+                {
+                    Provider = "gitlab",
+                    RunId = "9",
+                    Job = "e2e " + secret,
+                },
+            }
+        );
+
+        var written = ReportWire.Document(document, "results").ToJsonString();
+        Assert.DoesNotContain(secret, written, StringComparison.Ordinal);
+    }
 }
