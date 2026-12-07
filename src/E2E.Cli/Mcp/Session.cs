@@ -632,12 +632,18 @@ internal sealed class SessionHost : IDisposable
                 ScreenshotsDir = Path.Combine(OutputLayout.Of(config.Output).Results, "mcp", id),
             };
             // A handle's video hooks are the ones its session declares (upstream's artifacts.startVideo); an engine's are its own.
-            var artifacts = session.TargetSession.Artifacts;
+            var artifacts = session.EngineOrNull is null ? session.TargetSession.Artifacts : null;
             live.Recorder = !live.Capabilities.HasFlag(EngineCapabilities.Video)
                 ? null
                 : new SessionRecorder(
-                    token => (artifacts.StartVideo ?? throw NoVideo())(OperationContext.Agent with { Signal = token }),
-                    token => (artifacts.StopVideo ?? throw NoVideo())(OperationContext.Agent with { Signal = token }),
+                    artifacts is null
+                        ? session.Engine.StartVideoAsync
+                        : token =>
+                            (artifacts.StartVideo ?? throw NoVideo())(OperationContext.Agent with { Signal = token }),
+                    artifacts is null
+                        ? session.Engine.StopVideoAsync
+                        : token =>
+                            (artifacts.StopVideo ?? throw NoVideo())(OperationContext.Agent with { Signal = token }),
                     attemptDir,
                     OutputLayout.Of(config.Output).Videos(id),
                     config.CleanupTimeout,

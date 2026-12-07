@@ -1913,7 +1913,11 @@ public sealed class E2ESession : IAsyncDisposable
                 .CaptureAsync(
                     new FailureEvidenceOptions
                     {
-                        Observe = token => TargetLocatorCalls.ObserveAsync(_scope.Target, token),
+                        // An in-tree engine's own observation carries the page's full URL, which the target's snapshot reduces to its location.
+                        Observe = token =>
+                            _engine is null
+                                ? TargetLocatorCalls.ObserveAsync(_scope.Target, token)
+                                : _engine.ObserveAsync(OperationContext.Test, token),
                         Screenshot = token =>
                             _scope.Target.Artifacts.ScreenshotAsync("failure", _scope.AgentOperation(token)),
                         Error = error,
