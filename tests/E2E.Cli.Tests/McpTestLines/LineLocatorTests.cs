@@ -32,7 +32,7 @@ public sealed class LineLocatorTests
         };
         await using var context = await SessionContext.StartAsync(engine);
 
-        var matches = await SessionCatalog.LineResolver(context.Session.Engine)(Save, CancellationToken.None);
+        var matches = await SessionCatalog.LineResolver(context.Session)(Save, CancellationToken.None);
 
         Assert.Equal(["bound-1"], matches.Select(node => node.Ref.Id));
         Assert.Equal([(Save, TimeSpan.FromSeconds(2))], asked);
@@ -49,7 +49,7 @@ public sealed class LineLocatorTests
         await using var context = await SessionContext.StartAsync(engine);
 
         var failure = await Assert.ThrowsAsync<EngineException>(() =>
-            SessionCatalog.LineResolver(context.Session.Engine)(Save, CancellationToken.None)
+            SessionCatalog.LineResolver(context.Session)(Save, CancellationToken.None)
         );
 
         Assert.Equal("TIMEOUT", failure.Code);
