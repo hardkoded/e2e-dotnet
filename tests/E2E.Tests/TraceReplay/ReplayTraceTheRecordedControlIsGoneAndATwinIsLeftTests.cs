@@ -194,12 +194,8 @@ public sealed class ReplayTraceTheRecordedControlIsGoneAndATwinIsLeftTests
         }
     }
 
-    /// <summary>
-    /// Upstream also pins <c>host.observations</c> to 9, the looks its settling backoff takes before the wait runs out. The port polls
-    /// every 20 ms until the replay timeout instead, so the test pins that the wait looked again.
-    /// </summary>
     [Fact]
-    public async Task Partial_hands_off_after_the_wait_when_one_of_two_recorded_twins_stays_alone_and_picks_by_order_when_a_twin_renders_ahead()
+    public async Task Hands_off_after_the_wait_when_one_of_two_recorded_twins_stays_alone_and_picks_by_order_when_a_twin_renders_ahead()
     {
         var alone = Waiting();
         alone.Capture = () => Screen([SetUp("a")]);
@@ -210,7 +206,7 @@ public sealed class ReplayTraceTheRecordedControlIsGoneAndATwinIsLeftTests
         Assert.Equal(0, outcome.Executed);
         Assert.Equal(ReplayHandOffReason.TargetAmbiguous, outcome.StopReason);
         Assert.Empty(alone.Calls);
-        Assert.True(alone.Looks.Count > 2);
+        Assert.Equal(9, alone.Looks.Count);
         // The price of waiting: a twin that renders ahead of the recorded button takes its place, as for two of three.
         var taps = new List<object?>();
         var ahead = Waiting(Collect(taps, "tap"));

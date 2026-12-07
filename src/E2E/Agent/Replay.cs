@@ -136,8 +136,8 @@ internal sealed class ReplayOutcome
 /// </summary>
 internal static class Replay
 {
-    /// <summary>The wait between two looks for a target, where upstream backs off on a list of delays.</summary>
-    private static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(20);
+    /// <summary>The answer of a yes-or-no probe in <see cref="PollSettled{T}"/>: upstream returns <c>true</c> where the probe holds (.NET-only: a reference answer).</summary>
+    private static readonly object Held = new();
 
     /// <summary>
     /// The screen a look starts from: one already in hand, which nothing has happened to since it was captured, or a fresh
@@ -603,12 +603,12 @@ internal static class Replay
         try
         {
             if (
-                await PollSettled(
+                await PollSettled<object>(
                         host,
-                        holds,
+                        screen => holds(screen) ? Held : null,
                         options?.Initial is { } initial ? new Look(initial, SettleMode.Raw) : HeldStill
                     )
-                    .ConfigureAwait(false)
+                    .ConfigureAwait(false) is not null
             )
             {
                 return true;
@@ -646,42 +646,6 @@ internal static class Replay
         catch (E2EException ex) when (!StepExecutors.IsRuntimeHardStop(ex) && !host.Signal.IsCancellationRequested)
         {
             return false;
-        }
-    }
-
-    /// <summary>
-    /// Upstream's <c>pollSettled</c> for a yes or no answer: probes the first look, then re-probes fresh raw captures on a fixed
-    /// backoff until the probe holds or the wait runs out, so a screen mid-transition gets a few looks before replay gives the step up.
-    /// A screen the caller already settled (the step's start capture) is read as it is.
-    /// </summary>
-    private static async Task<bool> PollSettled(IReplayHost host, Func<PreparedObservation, bool> probe, Look look)
-    {
-        var started = host.Time.GetUtcNow();
-        var screen = look.InHand ?? await host.ObserveAsync(look.Settle).ConfigureAwait(false);
-        for (var attempt = 0; ; attempt++)
-        {
-            if (!host.TraceEligible)
-            {
-                return false;
-            }
-
-            if (probe(screen))
-            {
-                return true;
-            }
-
-            // The backoff's last delay repeats until the wait runs out: the list shapes the first looks, the timeout bounds them.
-            var delay = RetryDelays[Math.Min(attempt, RetryDelays.Length - 1)];
-            if (
-                host.Time.GetUtcNow() - started + delay > host.ReplayTimeout
-                || host.RemainingMs() <= delay.TotalMilliseconds
-            )
-            {
-                return false;
-            }
-
-            await Task.Delay(delay, host.Time, host.Signal).ConfigureAwait(false);
-            screen = await host.ObserveAsync(SettleMode.Raw).ConfigureAwait(false);
         }
     }
 
@@ -776,32 +740,39 @@ internal static class Replay
         };
 
     /// <summary>
-    /// Upstream's <c>pollSettled</c> for a relocation: probes the first look, then fresh raw captures until the probe answers or the replay
-    /// timeout runs out. The first look is the one in hand, or a capture settled as far as the previous action requires.
+    /// Upstream's <c>pollSettled</c>: probes the first look, then re-probes fresh raw captures on the <see cref="RetryDelays"/> backoff until
+    /// the probe answers or the wait runs out, so a screen mid-transition gets a few looks before replay gives the step up. The first look
+    /// is the one in hand, or a capture settled as far as the previous action requires. The backoff's last delay repeats until the wait
+    /// runs out: the list shapes the first looks, the timeout bounds them. A pixel screen or a trace no longer eligible ends the wait.
     /// </summary>
-    private static async Task<T?> PollLooks<T>(IReplayHost host, Func<PreparedObservation, T?> probe, Look look)
+    private static async Task<T?> PollSettled<T>(IReplayHost host, Func<PreparedObservation, T?> probe, Look look)
         where T : class
     {
-        var deadline = host.Time.GetUtcNow() + host.ReplayTimeout;
-        var first = true;
-        while (true)
+        var started = host.Time.GetUtcNow();
+        var screen = look.InHand ?? await host.ObserveAsync(look.Settle).ConfigureAwait(false);
+        for (var attempt = 0; ; attempt++)
         {
-            var observation =
-                first && look.InHand is { } inHand
-                    ? inHand
-                    : await host.ObserveAsync(first ? look.Settle : SettleMode.Raw).ConfigureAwait(false);
-            first = false;
-            if (probe(observation) is { } answer)
-            {
-                return answer;
-            }
-
-            if (host.Time.GetUtcNow() >= deadline)
+            if (screen.Kind == PreparedKind.Pixels || !host.TraceEligible)
             {
                 return null;
             }
 
-            await Task.Delay(RetryDelay, host.Time, host.Signal).ConfigureAwait(false);
+            if (probe(screen) is { } answer)
+            {
+                return answer;
+            }
+
+            var delay = RetryDelays[Math.Min(attempt, RetryDelays.Length - 1)];
+            if (
+                host.Time.GetUtcNow() - started + delay > host.ReplayTimeout
+                || host.RemainingMs() <= delay.TotalMilliseconds
+            )
+            {
+                return null;
+            }
+
+            await Task.Delay(delay, host.Time, host.Signal).ConfigureAwait(false);
+            screen = await host.ObserveAsync(SettleMode.Raw).ConfigureAwait(false);
         }
     }
 
@@ -822,7 +793,7 @@ internal static class Replay
         var refused = false;
         var waitingForBox = false;
         int? held = null;
-        var settled = await PollLooks<Relocated>(
+        var settled = await PollSettled<Relocated>(
                 host,
                 observation =>
                 {
@@ -1124,7 +1095,7 @@ internal static class Replay
         bool Unplaced(Judged? judged, Func<Relocated, bool>? placed) =>
             placed is not null && judged?.Relocated.Node is not null && !placed(judged.Relocated);
 
-        var settled = await PollLooks<Ends>(
+        var settled = await PollSettled<Ends>(
                 host,
                 screen =>
                 {
