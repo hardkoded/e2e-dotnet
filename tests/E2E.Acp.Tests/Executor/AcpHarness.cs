@@ -255,7 +255,7 @@ internal static class AcpHarness
         var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine ?? new DocumentEngine(world)),
+                Engine = engine ?? new DocumentEngine(world),
                 AgentExecutor = executor,
                 Agents = agents,
                 BaseUrl = baseUrl,
