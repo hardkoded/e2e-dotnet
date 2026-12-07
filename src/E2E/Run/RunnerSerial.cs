@@ -127,6 +127,8 @@ internal static partial class Runner
             var fixture = new InMemoryFixture(config, options, options.Tests.File, prepared, GroupSession)
             {
                 InGroup = true,
+                Launcher = true,
+                Traced = plan.Traced,
                 PlannedVideo = plan.Video,
                 GroupSegments = Path.GetRelativePath(resultsRoot, artifactsDir)
                     .Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]),

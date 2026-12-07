@@ -862,34 +862,95 @@ internal static partial class Runner
         }
 
         // The document of the whole run, built as the host's is from the results of the attempts (.NET-only: each attempt wrote its own).
+        var runReport = BuildReport.Build(
+            new BuildReportOptions
+            {
+                RunId = first?.Run.Id ?? Guid.CreateVersion7().ToString(),
+                ProjectRoot = config.ProjectRoot,
+                StartedAt = first?.Run.StartedAt ?? startedAt,
+                Config = resolvedConfig,
+                Status = runStatus,
+                ExitCode = exitCode,
+                Results = results,
+                SerialGroups = serialGroups,
+                ReportTargets = first?.Run.Targets ?? [],
+                Limits = first?.Run.Limits,
+                RunErrors = [.. first?.Run.Errors ?? [], .. realms.RunErrors],
+                Redact = Redactor.For(config.AllSecrets).Redact,
+                Ci = await CiDetection
+                    .DetectAsync(name =>
+                        env is null ? Environment.GetEnvironmentVariable(name) : env.GetValueOrDefault(name)
+                    )
+                    .ConfigureAwait(false),
+            }
+        );
+        await WriteSerialTracePagesAsync(runReport, serialGroups, config, resultsRoot).ConfigureAwait(false);
         var wire = ReportWire.Document(
-            BuildReport.Build(
-                new BuildReportOptions
-                {
-                    RunId = first?.Run.Id ?? Guid.CreateVersion7().ToString(),
-                    ProjectRoot = config.ProjectRoot,
-                    StartedAt = first?.Run.StartedAt ?? startedAt,
-                    Config = resolvedConfig,
-                    Status = runStatus,
-                    ExitCode = exitCode,
-                    Results = results,
-                    SerialGroups = serialGroups,
-                    ReportTargets = first?.Run.Targets ?? [],
-                    Limits = first?.Run.Limits,
-                    RunErrors = [.. first?.Run.Errors ?? [], .. realms.RunErrors],
-                    Redact = Redactor.For(config.AllSecrets).Redact,
-                    Ci = await CiDetection
-                        .DetectAsync(name =>
-                            env is null ? Environment.GetEnvironmentVariable(name) : env.GetValueOrDefault(name)
-                        )
-                        .ConfigureAwait(false),
-                }
-            ),
+            runReport,
             nodes,
             serialGroups: [.. serialGroups.Select(group => (JsonNode)ReportWire.SerialGroup(group, resultsRoot))]
         );
         var merged = ReportSerializer.Read(wire);
         return new RunOutcome(exitCode, status, merged) { Document = wire };
+    }
+
+    /// <summary>
+    /// Writes the trace page of each member of a serial group whose attempt kept its trace, from the run's report, as upstream's <c>writeTraces</c> does with
+    /// <c>tracedResultIds</c> (a serial member's attempts are its group's). Like the other pages it adds nothing the report lacks, so a page that cannot be written is a line on stderr.
+    /// </summary>
+    private static async Task WriteSerialTracePagesAsync(
+        Report1Document report,
+        IReadOnlyList<ReportSerialGroup> serialGroups,
+        E2EConfig config,
+        string resultsRoot
+    )
+    {
+        var groups = serialGroups.ToDictionary(group => group.Id, StringComparer.Ordinal);
+        HashSet<string> traced = new(StringComparer.Ordinal);
+        foreach (var result in report.Run.Results)
+        {
+            if (
+                result.SerialGroupId is { } groupId
+                && groups.TryGetValue(groupId, out var group)
+                && group.Attempts.Any(attempt =>
+                    attempt.Trace is { } keep && RecordingModes.Keeps(keep, attempt.Status)
+                )
+            )
+            {
+                _ = traced.Add(result.Id);
+            }
+        }
+
+        if (traced.Count == 0)
+        {
+            return;
+        }
+
+        var redactor = Redactor.For(config.AllSecrets);
+        try
+        {
+            var pages = await TracePages
+                .WriteTracePagesAsync(
+                    report,
+                    traced,
+                    new WriteTracePagesOptions(config.ProjectRoot, resultsRoot),
+                    redactor.Redact
+                )
+                .ConfigureAwait(false);
+            // Each member's result tells where its page is, as a session's own does.
+            // The sessions' report.json names a member's result by `AttemptReport.ResultId`, so the page is told under that id (the coordinator's own ids differ).
+            foreach (var result in report.Run.Results)
+            {
+                if (pages.TryGetValue(result.Id, out var page))
+                {
+                    ReportFile.SetTrace(resultsRoot, AttemptReport.ResultId(result.File, result.TitlePath[^1]), page);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Console.Error.WriteLine("e2e: the trace pages could not be written: " + redactor.Redact(ex.Message));
+        }
     }
 
     /// <summary>Runs <paramref name="restore"/> when disposed.</summary>
@@ -1138,6 +1199,14 @@ internal static partial class Runner
         /// <summary>Whether this fixture serves a serial group (its launching session or a member): the group keeps no trace page of its members' own.</summary>
         public bool InGroup { get; init; }
 
+        /// <summary>Whether the group attempt takes a trace (upstream's <c>recordings.trace</c> of the session plan): the session that launches the group then takes the screens.</summary>
+        public bool Traced { get; init; }
+
+        /// <summary>Whether this fixture starts the session that launches a serial group.</summary>
+        public bool Launcher { get; init; }
+
+        internal override bool LaunchesSerialGroup => Launcher;
+
         internal override SharedSerialSession? Shared => SharedSession;
 
         internal override VideoRecording? GivenVideo => PlannedVideo;
@@ -1145,7 +1214,10 @@ internal static partial class Runner
         internal override IReadOnlyList<string>? ArtifactDirSegments => GroupSegments;
 
         protected override ResolvedRecording Trace =>
-            InGroup ? new ResolvedRecording(RecordingMode.Off, RecordingSource.Test) : base.Trace;
+            // The plan already holds the attempt's decision (`PairRecordings` of the group's attempt): the launching session takes the screens whenever it says traced, on any attempt.
+            InGroup
+                ? new ResolvedRecording(Traced ? RecordingMode.On : RecordingMode.Off, RecordingSource.Test)
+                : base.Trace;
 
         protected override E2EConfig Config => config;
 
