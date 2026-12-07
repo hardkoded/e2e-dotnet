@@ -130,7 +130,10 @@ internal sealed partial record FailureEvidence
             // The location rides on the observation when the platform has one.
             if (observation.Location is { } location)
             {
-                evidence = evidence with { Url = TextRules.TruncateUtf8(options.Redactor.Redact(location), MaxUrlBytes) };
+                evidence = evidence with
+                {
+                    Url = TextRules.TruncateUtf8(options.Redactor.Redact(location), MaxUrlBytes),
+                };
             }
 
             var (lines, nodes) = Listing(observation, options.Redactor, options.AppOrigin, options.MaxObservationBytes);
