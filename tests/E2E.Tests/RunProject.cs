@@ -53,6 +53,12 @@ internal sealed record RunProjectOptions
     /// <summary>Upstream's <c>runOptions.maxFailures</c>.</summary>
     public int? MaxFailures { get; init; }
 
+    /// <summary>The <c>--action-timeout</c> flag, in milliseconds.</summary>
+    public double? ActionTimeout { get; init; }
+
+    /// <summary>The <c>--assertion-timeout</c> flag, in milliseconds.</summary>
+    public double? AssertionTimeout { get; init; }
+
     /// <summary>The services given in code, by name (upstream's <c>config.services</c>).</summary>
     public IReadOnlyDictionary<string, Service>? Services { get; init; }
 
@@ -93,6 +99,8 @@ internal static class RunProject
                 NoCache = options.NoCache,
                 StrictCache = options.StrictCache,
                 MaxFailures = options.MaxFailures,
+                ActionTimeout = options.ActionTimeout,
+                AssertionTimeout = options.AssertionTimeout,
                 Engine = options.Engine,
                 EngineFixtures = options.EngineFixtures,
                 Agents = options.Agents,

@@ -80,6 +80,15 @@ internal static class AppProgram
         {
             return false;
         }
+        catch (System.Net.Sockets.SocketException)
+        {
+            // A child dying mid-connect surfaces the raw socket error ("Transport endpoint is not connected") instead of an HttpRequestException.
+            return false;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Resolves once <paramref name="condition"/> holds (upstream's <c>expect.poll</c> with a 5 s timeout).</summary>
