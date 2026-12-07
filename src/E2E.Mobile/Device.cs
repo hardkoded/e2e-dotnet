@@ -794,9 +794,13 @@ public sealed class DeviceKeyboard
     public Task TypeAsync(string text, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(text);
-        return _device.RunAsync("device.keyboard.type", $"{text.Length} chars", () =>
-            _device.Session.TypeTextAsync(text, false, "device.keyboard.type", cancellationToken)
-        );
+        return _device.RunAsync("device.keyboard.type", $"{text.Length} chars", async () =>
+        {
+            using var linked = LinkedWithOperation(cancellationToken);
+            await _device
+                .Session.TypeTextAsync(text, false, "device.keyboard.type", linked.Token)
+                .ConfigureAwait(false);
+        });
     }
 
     /// <summary>
@@ -809,7 +813,7 @@ public sealed class DeviceKeyboard
     public Task PressAsync(string key, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(key);
-        return _device.RunAsync("device.keyboard.press", PressLabel(key), () =>
+        return _device.RunAsync("device.keyboard.press", PressLabel(key), async () =>
         {
             if (KeyGrammar.ParseKey(key) is null)
             {
@@ -819,7 +823,8 @@ public sealed class DeviceKeyboard
                 );
             }
 
-            return _device.Session.PressFocusedKeyAsync(key, cancellationToken);
+            using var linked = LinkedWithOperation(cancellationToken);
+            await _device.Session.PressFocusedKeyAsync(key, linked.Token).ConfigureAwait(false);
         });
     }
 
