@@ -189,9 +189,7 @@ internal sealed class VisionRun
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new WebEngine(new WebEngineOptions { Headless = true })
-                ),
+                Engine = new WebEngine(new WebEngineOptions { Headless = true }),
                 Judge = Judge,
                 BaseUrl = _site.Url,
                 CacheEnabled = false,

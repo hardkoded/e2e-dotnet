@@ -56,7 +56,7 @@ public sealed partial class AgentActToolsTests
     ) =>
         new()
         {
-            EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new WebEngine(headless: true)),
+            Engine = new WebEngine(headless: true),
             Model = model,
             AgentExecutor = executor,
             AgentTools = tools,

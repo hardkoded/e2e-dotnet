@@ -87,9 +87,7 @@ public sealed class BrowserClearCookiesTests
             var session = await E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                        new WebEngine(new WebEngineOptions { Headless = true })
-                    ),
+                    Engine = new WebEngine(new WebEngineOptions { Headless = true }),
                     BaseUrl = site.Url,
                     ProjectRoot = projectRoot,
                     TestTitle = "browser.clearCookies",

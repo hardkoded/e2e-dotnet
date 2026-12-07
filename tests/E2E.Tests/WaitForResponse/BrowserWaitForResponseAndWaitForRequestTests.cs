@@ -461,7 +461,7 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new WebEngine(headless: true)),
+                Engine = new WebEngine(headless: true),
                 Model = new ScriptedModel(_ => throw new InvalidOperationException("no model call expected")),
                 BaseUrl = site.Origin + "/",
                 TestTitle = "browser.waitForResponse and waitForRequest",

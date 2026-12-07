@@ -276,9 +276,7 @@ public sealed class BrowserEvaluateErrorBoundariesTests
         var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new WebEngine(new WebEngineOptions { Headless = true })
-                ),
+                Engine = new WebEngine(new WebEngineOptions { Headless = true }),
                 BaseUrl = site.Url,
                 TestTitle = "browser.evaluate error boundaries",
                 AssertionTimeout = TimeSpan.FromSeconds(5),

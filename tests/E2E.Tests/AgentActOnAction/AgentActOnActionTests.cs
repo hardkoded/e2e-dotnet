@@ -39,9 +39,7 @@ public sealed class AgentActOnActionTests
         E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new DocumentEngine(world ?? CounterPage.World())
-                ),
+                Engine = new DocumentEngine(world ?? CounterPage.World()),
                 AgentExecutor = executor,
                 BaseUrl = "https://counter.test",
                 Cache = new FileStepCache(directory),
@@ -132,7 +130,7 @@ public sealed class AgentActOnActionTests
             await using var session = await E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new WebEngine(headless: true)),
+                    Engine = new WebEngine(headless: true),
                     AgentExecutor = executor,
                     BaseUrl = site.Url,
                     Cache = new FileStepCache(directory),
