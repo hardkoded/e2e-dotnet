@@ -42,6 +42,16 @@ public sealed class SerialTraceTests
             {
                 Assert.Contains(pages, page => File.ReadAllText(page).Contains(title, StringComparison.Ordinal));
             }
+
+            // A reporter reads the pages beside the report.json of the run: each member's result has its page.
+            var finished = (await ReportFile.FinishedRunsAsync()).Single(run =>
+                run.Report.Run.Results.Any(result => result.TitlePath.Contains("first step"))
+            );
+            foreach (var title in new[] { "first step", "second step" })
+            {
+                var result = finished.Report.Run.Results.Single(result => result.TitlePath.Contains(title));
+                Assert.True(finished.Traces.ContainsKey(result.Id), $"no trace page for {title}");
+            }
         }
         finally
         {

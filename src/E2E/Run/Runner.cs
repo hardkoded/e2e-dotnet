@@ -938,9 +938,13 @@ internal static partial class Runner
                 )
                 .ConfigureAwait(false);
             // Each member's result tells where its page is, as a session's own does.
-            foreach (var (resultId, page) in pages)
+            // The sessions' report.json names a member's result by `AttemptReport.ResultId`, so the page is told under that id (the coordinator's own ids differ).
+            foreach (var result in report.Run.Results)
             {
-                ReportFile.SetTrace(resultsRoot, resultId, page);
+                if (pages.TryGetValue(result.Id, out var page))
+                {
+                    ReportFile.SetTrace(resultsRoot, AttemptReport.ResultId(result.File, result.TitlePath[^1]), page);
+                }
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
