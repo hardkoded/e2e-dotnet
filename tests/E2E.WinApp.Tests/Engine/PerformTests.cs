@@ -82,6 +82,47 @@ public sealed class PerformTests
     }
 
     [Fact]
+    public async Task A_tap_on_a_disabled_node_is_refused_by_the_engine_as_disabled()
+    {
+        var (harness, session, observation) = await OpenAsync();
+        await using var _ = harness;
+        var disabled = Harness.Walk(observation.Roots).First(node => node.States?.Disabled == true);
+        var error = await Assert.ThrowsAsync<EngineException>(() =>
+            session.PerformAsync(
+                disabled,
+                new LocatorAction.Tap(),
+                OperationContext.Test with
+                {
+                    Timeout = TimeSpan.Zero,
+                },
+                CancellationToken.None
+            )
+        );
+        Assert.Equal(EngineErrorCodes.NotActionable, error.Code);
+        Assert.Contains("it is disabled", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(harness.Driver.Calls, call => call.StartsWith("click", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_tap_on_a_node_that_is_enabled_by_now_is_performed()
+    {
+        var (harness, session, observation) = await OpenAsync();
+        await using var _ = harness;
+        var disabled = Harness.Walk(observation.Roots).First(node => node.States?.Disabled == true);
+        harness.Driver.Trees[FakeWindowDriver.MainHandle] = RawElements.Settings(enableFooter: true);
+        await session.PerformAsync(
+            disabled,
+            new LocatorAction.Tap(),
+            OperationContext.Test with
+            {
+                Timeout = TimeSpan.FromSeconds(1),
+            },
+            CancellationToken.None
+        );
+        Assert.Contains(harness.Driver.Calls, call => call.StartsWith("click", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Settle_can_be_switched_off()
     {
         var (harness, session, observation) = await OpenAsync(Harness.Options(settle: false));

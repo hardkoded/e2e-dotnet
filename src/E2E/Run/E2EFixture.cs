@@ -41,6 +41,9 @@ public abstract class E2EFixture
     /// <summary>Whether the test is a member of a serial group, which shares one session (.NET-only: the session tells each member's start).</summary>
     internal virtual bool InSerialGroup => false;
 
+    /// <summary>Whether the session launches a serial group's engine session and runs no test of its own (<see cref="E2ESessionOptions.LaunchesSerialGroup"/>).</summary>
+    internal virtual bool LaunchesSerialGroup => false;
+
     /// <summary>The discovered <c>e2e.config.json</c>, or the defaults when there is none. Loaded once per test run.</summary>
     protected virtual E2EConfig Config => DiscoveredConfig.Value;
 
@@ -513,6 +516,7 @@ public abstract class E2EFixture
                     TestTitle = title,
                     TestFile = TestFile,
                     SerialGroup = InSerialGroup,
+                    LaunchesSerialGroup = LaunchesSerialGroup,
                     TestMethod = testMethod?.Name,
                     Debug = Debug,
                     AiTrace = AiTrace,

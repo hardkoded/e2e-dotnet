@@ -33,6 +33,7 @@ internal sealed class HostRun : IDisposable
 
     private readonly IReadOnlyList<Reporter> _reporters;
     private readonly List<IDisposable> _subscriptions = [];
+    private (E2EConfig Config, HostSelection Selection)? _selected;
 
     private HostRun(IReadOnlyList<Reporter> reporters)
     {
@@ -209,7 +210,7 @@ internal sealed class HostRun : IDisposable
     /// </summary>
     public async Task FinishAsync(TimeSpan? timeout = null, CancellationToken force = default)
     {
-        if (_reporters.Count == 0 && !RunEvents.HasSubscribers)
+        if (_reporters.Count == 0 && !RunEvents.HasSubscribers && _selected is null)
         {
             return;
         }
@@ -218,6 +219,8 @@ internal sealed class HostRun : IDisposable
         {
             foreach (var finished in await ReportFile.FinishedRunsAsync().ConfigureAwait(false))
             {
+                // Once the report is final, whether or not a test started: a run the filters left empty has still judged the change, and one that stopped before its tests owes them a run.
+                await RecordSinceLastRunAsync(finished, force).ConfigureAwait(false);
                 RunEvents.Emit(
                     new RunFinishedEvent
                     {
@@ -251,6 +254,59 @@ internal sealed class HostRun : IDisposable
         {
             Console.Error.WriteLine($"e2e: reporters failed: {ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// What the run selected, for the <c>--since-last-run</c> record to settle (.NET-only: upstream's runner holds <c>sinceLastRun</c> and
+    /// <c>selectedPairs</c> itself). A run fixture calls this once the selection is made, whether or not the run has the flag.
+    /// </summary>
+    public void Selected(E2EConfig config, HostSelection selection)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(selection);
+        _selected = (config, selection);
+    }
+
+    // Keeps `since-last-run.json` in step with the final report (upstream's `recordSinceLastRun` call in `finish`); it never fails the run.
+    private async Task RecordSinceLastRunAsync(FinishedRun finished, CancellationToken force)
+    {
+        if (_selected is not { } chosen)
+        {
+            return;
+        }
+
+        var (config, selection) = chosen;
+
+        // Only the report of this selection's own output: the process may hold the reports of other configs too.
+        if (
+            !string.Equals(
+                Path.TrimEndingDirectorySeparator(finished.ArtifactsRoot),
+                Path.TrimEndingDirectorySeparator(OutputLayout.Of(config.Output).Results),
+                StringComparison.Ordinal
+            )
+        )
+        {
+            return;
+        }
+
+        if (selection.Pairs is null || selection.CollectedIds is null)
+        {
+            return;
+        }
+
+        var failedSkips = config.FailOnSkippedFailure
+            ? ReportFile.FailedSkipIds(finished.ArtifactsRoot)
+            : new HashSet<string>(StringComparer.Ordinal);
+        await SinceLastRunRecord
+            .RecordSinceLastRunAsync(
+                OutputLayout.Of(config.Output).SinceLastRun,
+                selection.SinceLastRun,
+                finished.Report,
+                selection.CollectedIds,
+                new RunOwes(selection.Pairs, failedSkips),
+                force
+            )
+            .ConfigureAwait(false);
     }
 
     /// <summary>Stops the reporters listening to the run's events.</summary>

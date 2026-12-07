@@ -99,7 +99,7 @@ public static class RawElements
         Element("root", "Window", title, null, new Rect(100, 50, 800, 600), children);
 
     /// <summary>A settings window with one of each control.</summary>
-    public static RawElement Settings() =>
+    public static RawElement Settings(bool enableFooter = false) =>
         Window(
             "Settings",
             Button("btn-save", "Save", "save-button", new Rect(500, 600, 80, 30)),
@@ -118,7 +118,7 @@ public static class RawElements
             Element("txt-note", "Text", "Settings are saved on exit", null, new Rect(120, 20, 300, 20)),
             Element("grp-footer", "Pane", null, null, new Rect(100, 600, 800, 50)) with
             {
-                IsEnabled = false,
+                IsEnabled = enableFooter,
             }
         );
 }

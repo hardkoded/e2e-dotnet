@@ -18,6 +18,15 @@ public interface IWindowActions
         CancellationToken cancellationToken
     );
 
+    /// <summary><see cref="PerformAsync(WindowSession, SemanticNode, LocatorAction, CancellationToken)"/> with the operation's context: its timeout bounds the wait for an enabled control.</summary>
+    Task PerformAsync(
+        WindowSession session,
+        SemanticNode node,
+        LocatorAction action,
+        OperationContext context,
+        CancellationToken cancellationToken
+    ) => PerformAsync(session, node, action, cancellationToken);
+
     Task PressAsync(WindowSession session, string key, CancellationToken cancellationToken);
 
     Task SwipeAsync(WindowSession session, ScrollDirection direction, CancellationToken cancellationToken);

@@ -172,6 +172,16 @@ public sealed partial class WindowSession : IEngineSession
     public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
         _engine.Actions.PerformAsync(this, node, action, cancellationToken);
 
+    public Task PerformAsync(
+        SemanticNode node,
+        LocatorAction action,
+        OperationContext context,
+        CancellationToken cancellationToken
+    ) => _engine.Actions.PerformAsync(this, node, action, context, cancellationToken);
+
+    /// <summary>Waits through the engine's clock, so a test steps it.</summary>
+    internal Task Delay(TimeSpan span, CancellationToken cancellationToken) => _engine.Delay(span, cancellationToken);
+
     public Task PressAsync(string key, CancellationToken cancellationToken) =>
         _engine.Actions.PressAsync(this, key, cancellationToken);
 
