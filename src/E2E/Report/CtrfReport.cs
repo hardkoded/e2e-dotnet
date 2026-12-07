@@ -502,12 +502,12 @@ public static partial class CtrfReport
     private static JsonObject Environment(ReportRun run, Func<string, string> clean)
     {
         var environment = new JsonObject();
-        if (run.Vcs is { } vcs)
+        if (run.Git is { } git)
         {
-            environment["commit"] = clean(vcs.Commit);
-            if (vcs.Branch is not null)
+            environment["commit"] = clean(git.Commit);
+            if (git.Branch is not null)
             {
-                environment["branchName"] = clean(vcs.Branch);
+                environment["branchName"] = clean(git.Branch);
             }
         }
 

@@ -59,6 +59,22 @@ The change the test filters judged, or why none ran. Null when the run has no fi
 
 **Value:** [ReportChanges](/api/E2E.Reports/ReportChanges/)
 
+<a id="E2E_Reports_ReportRun_Ci_"></a>
+<a id="E2E_Reports_ReportRun_Ci"></a>
+
+### Ci
+
+
+```csharp
+public CiInfo? Ci { get; init; }
+```
+
+
+The CI run the tests ran in: its provider, the run id the jobs of one pipeline share, and the pull request, as far as the provider
+says (upstream's `run.ci`). Null outside CI; an empty [CiInfo](/api/E2E.Reports/CiInfo/) on a CI the port does not know.
+
+**Value:** [CiInfo](/api/E2E.Reports/CiInfo/)
+
 <a id="E2E_Reports_ReportRun_DurationMs_"></a>
 <a id="E2E_Reports_ReportRun_DurationMs"></a>
 
@@ -159,6 +175,21 @@ public DateTimeOffset? FinishedAt { get; init; }
 
 
 **Value:** [DateTimeOffset?](https://learn.microsoft.com/dotnet/api/system.datetimeoffset)
+
+<a id="E2E_Reports_ReportRun_Git_"></a>
+<a id="E2E_Reports_ReportRun_Git"></a>
+
+### Git
+
+
+```csharp
+public GitInfo? Git { get; init; }
+```
+
+
+The commit, branch, and cleanliness of the checkout the run tested. Null outside git and CI.
+
+**Value:** [GitInfo](/api/E2E.Reports/GitInfo/)
 
 <a id="E2E_Reports_ReportRun_Id_"></a>
 <a id="E2E_Reports_ReportRun_Id"></a>
@@ -319,18 +350,3 @@ public ReportUsage Usage { get; init; }
 
 
 **Value:** [ReportUsage](/api/E2E.Reports/ReportUsage/)
-
-<a id="E2E_Reports_ReportRun_Vcs_"></a>
-<a id="E2E_Reports_ReportRun_Vcs"></a>
-
-### Vcs
-
-
-```csharp
-public VcsInfo? Vcs { get; init; }
-```
-
-
-The commit, branch, and cleanliness of the checkout the run tested. Null outside git and CI.
-
-**Value:** [VcsInfo](/api/E2E.Reports/VcsInfo/)

@@ -2806,7 +2806,7 @@ public enum CacheMode
 }
 
 /// <summary>
-/// One artifact handed to <see cref="IArtifactStore.PutAsync"/> (upstream's <c>StoredArtifact</c>): the file's bytes, its digest, and the
+/// One artifact handed to <see cref="IArtifactStore.PutAsync"/> (upstream's <c>StoredArtifact</c>): the file, its digest, and the
 /// identity the report files it under. <see cref="Path"/> is the report-relative path the record carries, stable across runs of the same
 /// test, so a host may use it as its own key.
 /// </summary>
@@ -2817,7 +2817,23 @@ public sealed record StoredArtifact
 
     public required string MediaType { get; init; }
 
-    public required ReadOnlyMemory<byte> Bytes { get; init; }
+    /// <summary>
+    /// The absolute path of the finished file, there until the store's call settles or runs out of time. Stream it from here
+    /// (<see cref="System.IO.File.OpenRead(string)"/>), so a long video never sits in memory whole.
+    /// </summary>
+    public required string File { get; init; }
+
+    /// <summary>
+    /// The whole file, read synchronously the first time it is accessed. Deprecated: read <see cref="File"/> instead. Removed no earlier
+    /// than April 1, 2027.
+    /// </summary>
+    public ReadOnlyMemory<byte> Bytes
+    {
+        get => _bytes ??= System.IO.File.ReadAllBytes(File);
+        init => _bytes = value.ToArray();
+    }
+
+    private byte[]? _bytes;
 
     public required long Size { get; init; }
 
@@ -2883,14 +2899,19 @@ public sealed record StoredArtifactLink
 /// </summary>
 public interface IArtifactStore
 {
-    /// <summary>Stores the artifact and returns the reference to record (upstream's <c>put</c>, which returns <c>{ ref }</c>). An empty reference is not recorded.</summary>
+    /// <summary>
+    /// Stores the artifact and returns the reference to record (upstream's <c>put</c>, which returns <c>{ ref }</c>). An empty reference is
+    /// not recorded. The attempt waits at most five minutes for the call, then cancels <paramref name="cancellationToken"/> (upstream's
+    /// <c>signal</c>) and records no reference, so a store that hangs delays its test by five minutes at most; a store that retries does so
+    /// within that time. Hand the token to the upload so nothing runs on.
+    /// </summary>
     Task<string> PutAsync(StoredArtifact artifact, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Receives a video a hosted service keeps (a browser or device provider's own recording): a link with no bytes, so <see cref="PutAsync"/>
     /// never sees it. Returns a reference the report records as the artifact's <c>ref</c> beside its <c>url</c>; the default returns none, so
     /// a link is only recorded (upstream's optional <c>putLink</c>). A passed attempt's link under <c>retain-on-failure</c> is never handed
-    /// over, since the report leaves it out. A failed call never fails the run, like <see cref="PutAsync"/>.
+    /// over, since the report leaves it out. A failed call never fails the run, like <see cref="PutAsync"/>, and the same five-minute deadline applies.
     /// </summary>
     Task<string?> PutLinkAsync(StoredArtifactLink link, CancellationToken cancellationToken = default) =>
         Task.FromResult<string?>(null);

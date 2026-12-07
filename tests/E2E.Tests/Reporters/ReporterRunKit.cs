@@ -86,7 +86,7 @@ internal sealed class ReporterRunKit : IDisposable
         try
         {
             using var run = HostRun.Begin(reporters);
-            HostRun.Started(E2EConfig.Default(_output));
+            await HostRun.StartedAsync(E2EConfig.Default(_output));
             HostRun.Planned(
                 "web",
                 [new DiscoveredTest("case", "E2E.Tests.Reporters", "ReporterRun", "shows the submit button", [])],

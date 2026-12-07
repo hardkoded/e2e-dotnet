@@ -309,7 +309,7 @@ public static class Explore
         }
 
         // The exploration is a run of one test on one target: its start is announced before the app command's setup, its plan after it.
-        HostRun.Started(config, [target.Name], agentName);
+        await HostRun.StartedAsync(config, [target.Name], agentName).ConfigureAwait(false);
 
         // The target's app command starts before the session opens, and the URL is on the port it was started on.
         var (appTarget, appProcesses) = await RunApps

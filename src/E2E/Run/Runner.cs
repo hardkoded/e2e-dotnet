@@ -877,7 +877,7 @@ internal static partial class Runner
                     ReportTargets = first?.Run.Targets ?? [],
                     Limits = first?.Run.Limits,
                     RunErrors = [.. first?.Run.Errors ?? [], .. realms.RunErrors],
-                    Ci = config.Ci,
+                    Ci = await CiDetection.DetectAsync(Environment.GetEnvironmentVariable).ConfigureAwait(false),
                 }
             ),
             nodes,
@@ -1101,7 +1101,7 @@ internal static partial class Runner
                 ExitCode = exitCode,
                 Results = results,
                 RunErrors = errors,
-                Ci = config.Ci,
+                Ci = await CiDetection.DetectAsync(Environment.GetEnvironmentVariable).ConfigureAwait(false),
             }
         );
         var wire = ReportWire.Document(document, "results");

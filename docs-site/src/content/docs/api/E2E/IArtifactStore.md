@@ -41,7 +41,10 @@ Task<string> PutAsync(StoredArtifact artifact, CancellationToken cancellationTok
 ```
 
 
-Stores the artifact and returns the reference to record (upstream's `put`, which returns `{ ref }`). An empty reference is not recorded.
+Stores the artifact and returns the reference to record (upstream's `put`, which returns `{ ref }`). An empty reference is
+not recorded. The attempt waits at most five minutes for the call, then cancels `cancellationToken` (upstream's
+`signal`) and records no reference, so a store that hangs delays its test by five minutes at most; a store that retries does so
+within that time. Hand the token to the upload so nothing runs on.
 
 **Parameters**
 
@@ -66,7 +69,7 @@ Task<string?> PutLinkAsync(StoredArtifactLink link, CancellationToken cancellati
 Receives a video a hosted service keeps (a browser or device provider's own recording): a link with no bytes, so `PutAsync`
 never sees it. Returns a reference the report records as the artifact's `ref` beside its `url`; the default returns none, so
 a link is only recorded (upstream's optional `putLink`). A passed attempt's link under `retain-on-failure` is never handed
-over, since the report leaves it out. A failed call never fails the run, like `PutAsync`.
+over, since the report leaves it out. A failed call never fails the run, like `PutAsync`, and the same five-minute deadline applies.
 
 **Parameters**
 

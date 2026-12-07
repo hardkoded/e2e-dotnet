@@ -28,13 +28,12 @@ public sealed class RenderCtrfReportTests
                     Runner = new P.ReportRunner { Name = "e2e", Version = "1.2.3" },
                     Environment = new P.ReportEnvironment
                     {
-                        Ci = true,
                         TrustNoticeShown = false,
                         Os = "darwin 25.1.0",
                         Arch = "arm64",
                         Runtime = "node",
                     },
-                    Vcs = new P.VcsInfo(new string('a', 40), "main"),
+                    Git = new P.GitInfo(new string('a', 40), "main"),
                     Usage = new P.ReportUsage
                     {
                         ModelTokens = 10,

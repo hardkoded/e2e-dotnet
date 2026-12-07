@@ -210,7 +210,7 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [StepExecutorContext](/api/E2E/StepExecutorContext/) | What an executor receives for one step (upstream's StepExecutorContext). The runtime builds it. A test of an executor can build its own and override the members it reads: each one that does work throws until it is overridden. |
 | [StepExecutors](/api/E2E/StepExecutors/) | Upstream's RUNTIME_CODES, BLOCKABLE_CODES and isRuntimeHardStop (agent/executor.ts). |
 | [StepTurn](/api/E2E/StepTurn/) | One model turn of an agent step: the tool calls the model made and what came back, each bounded (upstream's StepTurn). |
-| [StoredArtifact](/api/E2E/StoredArtifact/) | One artifact handed to PutAsync (upstream's StoredArtifact): the file's bytes, its digest, and the identity the report files it under. Path is the report-relative path the record carries, stable across runs of the same test, so a host may use it as its own key. |
+| [StoredArtifact](/api/E2E/StoredArtifact/) | One artifact handed to PutAsync (upstream's StoredArtifact): the file, its digest, and the identity the report files it under. Path is the report-relative path the record carries, stable across runs of the same test, so a host may use it as its own key. |
 | [StoredArtifactLink](/api/E2E/StoredArtifactLink/) | One provider-hosted recording, handed to PutLinkAsync once the attempt stopped it (upstream's StoredArtifactLink). |
 | [SwipeAtActionEvent](/api/E2E/SwipeAtActionEvent/) | A swipeAt the step dispatched. Only engines with the swipeTo pointer kind have swipeAt. |
 | [SwipeOptions](/api/E2E/SwipeOptions/) | Options for SwipeAsync and SwipeAsync. Upstream's SwipeOptions. |

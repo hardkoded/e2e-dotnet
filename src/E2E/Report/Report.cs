@@ -45,7 +45,13 @@ public sealed record ReportRun
     public ReportEnvironment Environment { get; init; } = new();
 
     /// <summary>The commit, branch, and cleanliness of the checkout the run tested. Null outside git and CI.</summary>
-    public VcsInfo? Vcs { get; init; }
+    public GitInfo? Git { get; init; }
+
+    /// <summary>
+    /// The CI run the tests ran in: its provider, the run id the jobs of one pipeline share, and the pull request, as far as the provider
+    /// says (upstream's <c>run.ci</c>). Null outside CI; an empty <see cref="CiInfo"/> on a CI the port does not know.
+    /// </summary>
+    public CiInfo? Ci { get; init; }
 
     public IReadOnlyList<ReportTarget> Targets { get; init; } = [];
 
@@ -113,8 +119,6 @@ public sealed record ReportProject
 /// <summary>What a run ran on (upstream's <c>run.environment</c>).</summary>
 public sealed record ReportEnvironment
 {
-    public bool Ci { get; init; }
-
     public bool TrustNoticeShown { get; init; }
 
     /// <summary>The platform and its release, such as <c>darwin 24.1.0</c>.</summary>
@@ -126,11 +130,36 @@ public sealed record ReportEnvironment
     public string Runtime { get; init; } = "";
 }
 
-/// <summary>Where the code under test came from (upstream's <c>VcsInfo</c>, <c>internal/vcs.ts</c>).</summary>
+/// <summary>Where the code under test came from (upstream's <c>GitInfo</c>, <c>internal/git-info.ts</c>).</summary>
 /// <param name="Commit">The commit the working tree is checked out at.</param>
 /// <param name="Branch">The branch name; null on a detached HEAD or when only the commit is known.</param>
 /// <param name="Dirty">True when tracked files differ from the commit; null when git could not say.</param>
-public sealed record VcsInfo(string Commit, string? Branch = null, bool? Dirty = null);
+public sealed record GitInfo(string Commit, string? Branch = null, bool? Dirty = null);
+
+/// <summary>
+/// The CI run the tests ran in (upstream's <c>CiInfo</c>, <c>internal/ci.ts</c>): present in CI mode or when a provider names its run, empty
+/// when none does. The jobs of one CI run share <see cref="RunId"/>.
+/// </summary>
+public sealed record CiInfo
+{
+    /// <summary>The CI service the port recognized, such as <c>github-actions</c>; null on another CI. An open set: more names may appear.</summary>
+    public string? Provider { get; init; }
+
+    /// <summary>The CI run the jobs of one pipeline share: a workflow run, pipeline, workflow, or build id. Present with <see cref="Provider"/>.</summary>
+    public string? RunId { get; init; }
+
+    /// <summary>Which attempt of the run this is, from 1, on GitHub Actions. A rerun of failed jobs raises it on those jobs only.</summary>
+    public int? Attempt { get; init; }
+
+    /// <summary>The job's name in the pipeline.</summary>
+    public string? Job { get; init; }
+
+    /// <summary>The CI page of the run.</summary>
+    public string? Url { get; init; }
+
+    /// <summary>The pull or merge request the run is for.</summary>
+    public int? PullRequest { get; init; }
+}
 
 /// <summary>A line in a file of the project (upstream's <c>ReportSource</c>).</summary>
 public sealed record ReportSource
@@ -1129,3 +1158,9 @@ public sealed record ReportFilter
     /// <summary>Set when the filter left nothing out because the call did not answer; null when it answered.</summary>
     public FilterOutcome? Outcome { get; init; }
 }
+
+/// <summary>The machine and runtime a run executes on (upstream's <c>MachineInfo</c>, <c>report/run-context.ts</c>).</summary>
+/// <param name="Os">The platform and its release, such as <c>darwin 25.0.0</c>.</param>
+/// <param name="Arch">The processor architecture, in Node's spelling (<c>x64</c>, <c>arm64</c>).</param>
+/// <param name="Runtime">The runtime, such as <c>.NET 10.0.0</c>.</param>
+public sealed record MachineInfo(string Os, string Arch, string Runtime);

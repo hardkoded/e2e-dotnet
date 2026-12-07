@@ -73,7 +73,7 @@ public class E2ERunFixture : IAsyncLifetime
         var token = Xunit.TestContext.Current.CancellationToken;
         try
         {
-            HostRun.Started(config);
+            await HostRun.StartedAsync(config).ConfigureAwait(false);
             var discovered = HostRun.Collect(() => RunSelection.Discover(testAssembly));
             IReadOnlyDictionary<string, string> excluded = new Dictionary<string, string>(StringComparer.Ordinal);
             var changedSince = HostTestFilters.ResolveChangedSince(ChangedSince);

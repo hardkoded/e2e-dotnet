@@ -1,46 +1,46 @@
 ---
-title: "VcsInfo"
-description: "Where the code under test came from (upstream's VcsInfo, internal/vcs.ts)."
+title: "GitInfo"
+description: "Where the code under test came from (upstream's GitInfo, internal/git-info.ts)."
 editUrl: false
 prev: false
 next: false
 sidebar:
-  label: "VcsInfo"
+  label: "GitInfo"
   hidden: true
 ---
 
-<a id="E2E_Reports_VcsInfo"></a>
+<a id="E2E_Reports_GitInfo"></a>
 
 Namespace: [E2E.Reports](/api/E2E.Reports/)
 
 
 ```csharp
-public sealed record VcsInfo : IEquatable<VcsInfo>
+public sealed record GitInfo : IEquatable<GitInfo>
 ```
 
 
-Where the code under test came from (upstream's `VcsInfo`, `internal/vcs.ts`).
+Where the code under test came from (upstream's `GitInfo`, `internal/git-info.ts`).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
-**Implements:** [IEquatable&lt;VcsInfo&gt;](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+**Implements:** [IEquatable&lt;GitInfo&gt;](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Report/Report.cs)
 
 ## Constructors
 
-<a id="E2E_Reports_VcsInfo__ctor_"></a>
-<a id="E2E_Reports_VcsInfo__ctor_System_String_System_String_System_Nullable_System_Boolean__"></a>
+<a id="E2E_Reports_GitInfo__ctor_"></a>
+<a id="E2E_Reports_GitInfo__ctor_System_String_System_String_System_Nullable_System_Boolean__"></a>
 
-### VcsInfo(string, string?, bool?)
+### GitInfo(string, string?, bool?)
 
 
 ```csharp
-public VcsInfo(string Commit, string? Branch = null, bool? Dirty = null)
+public GitInfo(string Commit, string? Branch = null, bool? Dirty = null)
 ```
 
 
-Where the code under test came from (upstream's `VcsInfo`, `internal/vcs.ts`).
+Where the code under test came from (upstream's `GitInfo`, `internal/git-info.ts`).
 
 **Parameters**
 
@@ -52,8 +52,8 @@ Where the code under test came from (upstream's `VcsInfo`, `internal/vcs.ts`).
 
 ## Properties
 
-<a id="E2E_Reports_VcsInfo_Branch_"></a>
-<a id="E2E_Reports_VcsInfo_Branch"></a>
+<a id="E2E_Reports_GitInfo_Branch_"></a>
+<a id="E2E_Reports_GitInfo_Branch"></a>
 
 ### Branch
 
@@ -67,8 +67,8 @@ The branch name; null on a detached HEAD or when only the commit is known.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
-<a id="E2E_Reports_VcsInfo_Commit_"></a>
-<a id="E2E_Reports_VcsInfo_Commit"></a>
+<a id="E2E_Reports_GitInfo_Commit_"></a>
+<a id="E2E_Reports_GitInfo_Commit"></a>
 
 ### Commit
 
@@ -82,8 +82,8 @@ The commit the working tree is checked out at.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
-<a id="E2E_Reports_VcsInfo_Dirty_"></a>
-<a id="E2E_Reports_VcsInfo_Dirty"></a>
+<a id="E2E_Reports_GitInfo_Dirty_"></a>
+<a id="E2E_Reports_GitInfo_Dirty"></a>
 
 ### Dirty
 

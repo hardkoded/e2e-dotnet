@@ -114,7 +114,7 @@ public sealed class OpenHostReportTests : IDisposable
         Assert.Equal(written.Run.ExitCode, report.Run.ExitCode);
         Assert.Equal(ReportJsonWriter.Write(written.Run.Project), ReportJsonWriter.Write(report.Run.Project));
         Assert.Equal(ReportJsonWriter.Write(written.Run.Environment), ReportJsonWriter.Write(report.Run.Environment));
-        Assert.Equal(ReportJsonWriter.Write(written.Run.Vcs), ReportJsonWriter.Write(report.Run.Vcs));
+        Assert.Equal(ReportJsonWriter.Write(written.Run.Git), ReportJsonWriter.Write(report.Run.Git));
         Assert.Equal(ReportJsonWriter.Write(written.Run.Targets), ReportJsonWriter.Write(report.Run.Targets));
         Assert.Equal(ReportJsonWriter.Write(written.Run.Summary), ReportJsonWriter.Write(report.Run.Summary));
         Assert.Equal(ReportJsonWriter.Write(written.Run.Limits), ReportJsonWriter.Write(report.Run.Limits));

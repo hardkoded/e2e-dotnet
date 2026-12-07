@@ -1,6 +1,6 @@
 ---
 title: "StoredArtifact"
-description: "One artifact handed to PutAsync (upstream's StoredArtifact): the file's bytes, its digest, and the identity the report files it under. Path is the report-rel..."
+description: "One artifact handed to PutAsync (upstream's StoredArtifact): the file, its digest, and the identity the report files it under. Path is the report-relative pa..."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public sealed record StoredArtifact : IEquatable<StoredArtifact>
 ```
 
 
-One artifact handed to `PutAsync` (upstream's `StoredArtifact`): the file's bytes, its digest, and the
+One artifact handed to `PutAsync` (upstream's `StoredArtifact`): the file, its digest, and the
 identity the report files it under. [Path](#E2E_StoredArtifact_Path) is the report-relative path the record carries, stable across runs of the same
 test, so a host may use it as its own key.
 
@@ -51,11 +51,30 @@ public required string AttemptId { get; init; }
 
 
 ```csharp
-public required ReadOnlyMemory<byte> Bytes { get; init; }
+public ReadOnlyMemory<byte> Bytes { get; init; }
 ```
 
 
+The whole file, read synchronously the first time it is accessed. Deprecated: read [File](#E2E_StoredArtifact_File) instead. Removed no earlier
+than April 1, 2027.
+
 **Value:** [ReadOnlyMemory&lt;byte&gt;](https://learn.microsoft.com/dotnet/api/system.readonlymemory-1)
+
+<a id="E2E_StoredArtifact_File_"></a>
+<a id="E2E_StoredArtifact_File"></a>
+
+### File
+
+
+```csharp
+public required string File { get; init; }
+```
+
+
+The absolute path of the finished file, there until the store's call settles or runs out of time. Stream it from here
+([OpenRead(string)](https://learn.microsoft.com/dotnet/api/system.io.file.openread)), so a long video never sits in memory whole.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 <a id="E2E_StoredArtifact_Kind_"></a>
 <a id="E2E_StoredArtifact_Kind"></a>

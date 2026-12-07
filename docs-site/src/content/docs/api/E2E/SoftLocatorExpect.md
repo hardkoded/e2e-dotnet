@@ -146,7 +146,9 @@ public Task ToBeEmptyAsync(TimeSpan? timeout = null, CancellationToken cancellat
 ```
 
 
-Waits for the one match to be empty, as the engine reports it. On the web, as Playwright's `toBeEmpty` reads it: an input or textarea by its value as it is (a space is not empty), any other element by its trimmed text content, hidden text included. A node the engine reports no empty state for fails either way, and a secure field is `POLICY_DENIED`, negated too.
+Waits for the one match to be empty, as the engine reports it. On the web, as Playwright's `toBeEmpty` reads it: an input or
+textarea by its value as it is (a space is not empty), any other element by its trimmed text content, hidden text included. A
+node the engine reports no empty state for fails either way, and a secure field is `POLICY_DENIED`, negated too.
 
 **Parameters**
 

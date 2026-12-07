@@ -483,7 +483,7 @@ internal sealed partial class ListReporter
             );
         }
 
-        if (started.Ci)
+        if (started.Ci is not null)
         {
             details.Add("CI");
         }

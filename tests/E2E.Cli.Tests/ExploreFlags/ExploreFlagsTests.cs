@@ -309,6 +309,8 @@ public sealed class ExploreFlagsTests
                         ProjectId = "p",
                         ProjectRoot = "/p",
                         ArtifactsRoot = "/p/.e2e",
+                        Runner = new global::E2E.Reports.ReportRunner { Version = "0.0.0" },
+                        Environment = new global::E2E.Reports.MachineInfo("linux 6.0.0", "x64", ".NET 10.0.0"),
                         Targets = ["web"],
                     }
                 );

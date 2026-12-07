@@ -548,6 +548,9 @@ internal sealed class AttemptArtifactsOptions
     /// <summary>Host store every artifact is handed to once complete; null keeps files local only.</summary>
     public IArtifactStore? Store { get; init; }
 
+    /// <summary>How long each store call may take; null is five minutes. Only tests shorten it (upstream's <c>storeTimeoutMs</c>).</summary>
+    public TimeSpan? StoreTimeout { get; init; }
+
     /// <summary>
     /// The ledger of the session the attempt runs on, read when a download is registered; null (no session open yet) leaves every download
     /// as served. While it holds a value (<c>Secrecy.RedactsDownloads</c>), a text-like download is rewritten through it before it is hashed
@@ -565,6 +568,9 @@ internal sealed class AttemptArtifactsOptions
 /// <summary>The artifacts of one attempt (upstream's <c>AttemptArtifacts</c>, <c>run/artifacts.ts</c>).</summary>
 internal sealed class AttemptArtifacts
 {
+    /// <summary>How long the attempt waits for one store call before it records no <c>Ref</c> and moves on (upstream's <c>STORE_CALL_TIMEOUT_MS</c>).</summary>
+    private static readonly TimeSpan StoreCallTimeout = TimeSpan.FromMinutes(5);
+
     private readonly AttemptArtifactsOptions _options;
     private readonly object _gate = new();
     private readonly List<ArtifactRecord> _records = [];
@@ -740,119 +746,109 @@ internal sealed class AttemptArtifacts
             redaction = ArtifactPaths.RedactDownload(absolute, ledger);
         }
 
-        // Without a store the file is streamed for its size and digest only; with one it is read whole, since the store needs the bytes
-        // anyway, and hashed from that same buffer. A file that never appeared stays without path, size, or digest, and keeps its incomplete
-        // redaction either way.
-        if (_options.Store is not { } store)
-        {
-            if (await ArtifactPaths.MeasureAsync(absolute, token).ConfigureAwait(false) is not { } measured)
-            {
-                return;
-            }
-
-            Update(index, record =>
-                record with
-                {
-                    Path = reportPath,
-                    Size = measured.Size,
-                    Sha256 = measured.Sha256,
-                    Redaction = redaction,
-                }
-            );
-            return;
-        }
-
-        byte[] bytes;
-        try
-        {
-            bytes = await File.ReadAllBytesAsync(absolute, token).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-            when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        // The file is streamed for its size and digest, and a store reads it from its path, so no artifact is held in memory whole. A file
+        // that never appeared stays without path, size, or digest, and keeps its incomplete redaction.
+        if (await ArtifactPaths.MeasureAsync(absolute, token).ConfigureAwait(false) is not { } measured)
         {
             return;
         }
 
-        var sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes));
         Update(index, record =>
             record with
             {
                 Path = reportPath,
-                Size = bytes.LongLength,
-                Sha256 = sha256,
+                Size = measured.Size,
+                Sha256 = measured.Sha256,
                 Redaction = redaction,
             }
         );
+        if (_options.Store is not { } store)
+        {
+            return;
+        }
+
         ArtifactRedaction labelled;
         lock (_gate)
         {
             labelled = _records[index].Redaction;
         }
 
-        // The store's failure is its own: the record keeps its local path and simply carries no ref, and the run is never failed by
-        // evidence that did not upload.
+        var artifact = new StoredArtifact
+        {
+            Kind = kind,
+            MediaType = mediaType,
+            File = absolute,
+            Size = measured.Size,
+            Sha256 = measured.Sha256,
+            Path = reportPath,
+            Redaction = labelled,
+            RunId = _options.Identity?.RunId ?? "",
+            TestId = _options.Identity?.TestId ?? "",
+            AttemptId = AttemptIdOf(),
+            StepId = stepId,
+            StartedAt = startedAt,
+        };
+        var reference = await StoreRefAsync(async call => await store.PutAsync(artifact, call).ConfigureAwait(false))
+            .ConfigureAwait(false);
+        if (reference is not null)
+        {
+            Update(index, record => record with { Ref = reference });
+        }
+    }
+
+    /// <summary>
+    /// The reference one store call returns, or null when it failed, ran past <see cref="AttemptArtifactsOptions.StoreTimeout"/>, or
+    /// returned none (upstream's <c>storeRef</c>). The store's failure is its own: the record keeps its local path, and evidence that did
+    /// not upload never fails the run. A call past its time is abandoned with its token cancelled. A cancel of the caller still surfaces.
+    /// </summary>
+    private async Task<string?> StoreRefAsync(Func<CancellationToken, Task<string?>> call)
+    {
+        var token = _options.CancellationToken;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(_options.StoreTimeout ?? StoreCallTimeout);
+        Task<string?>? running = null;
         try
         {
-            var reference = await store
-                .PutAsync(
-                    new StoredArtifact
-                    {
-                        Kind = kind,
-                        MediaType = mediaType,
-                        Bytes = bytes,
-                        Size = bytes.LongLength,
-                        Sha256 = sha256,
-                        Path = reportPath,
-                        Redaction = labelled,
-                        RunId = _options.Identity?.RunId ?? "",
-                        TestId = _options.Identity?.TestId ?? "",
-                        AttemptId = AttemptIdOf(),
-                        StepId = stepId,
-                        StartedAt = startedAt,
-                    },
-                    token
-                )
-                .ConfigureAwait(false);
-            if (!string.IsNullOrEmpty(reference))
-            {
-                Update(index, record => record with { Ref = reference });
-            }
+            running = call(deadline.Token);
+            var reference = await running.WaitAsync(deadline.Token).ConfigureAwait(false);
+            return string.IsNullOrEmpty(reference) ? null : reference;
         }
 #pragma warning disable CA1031 // Best-effort by contract: the store's failure never fails the run. A cancel of the caller still surfaces.
         catch (Exception) when (!token.IsCancellationRequested)
 #pragma warning restore CA1031
-        { }
+        {
+            if (running is { IsCompleted: false })
+            {
+                // Abandoned: nobody awaits it any more, so observe a later failure instead of leaving it unobserved.
+                _ = running.ContinueWith(
+                    static task => _ = task.Exception,
+                    CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default
+                );
+            }
+
+            return null;
+        }
     }
 
     // Best-effort like a put: the record keeps its URL either way.
     private async Task PutLinkAsync(IArtifactStore store, int index, string url, ArtifactLink link, string? stepId)
     {
-        var token = _options.CancellationToken;
-        try
+        var storedLink = new StoredArtifactLink
         {
-            var reference = await store
-                .PutLinkAsync(
-                    new StoredArtifactLink
-                    {
-                        Url = url,
-                        MediaType = link.MediaType,
-                        RunId = _options.Identity?.RunId ?? "",
-                        TestId = _options.Identity?.TestId ?? "",
-                        AttemptId = AttemptIdOf(),
-                        StartedAt = link.StartedAt,
-                        StepId = stepId,
-                    },
-                    token
-                )
-                .ConfigureAwait(false);
-            if (!string.IsNullOrEmpty(reference))
-            {
-                Update(index, record => record with { Ref = reference });
-            }
+            Url = url,
+            MediaType = link.MediaType,
+            RunId = _options.Identity?.RunId ?? "",
+            TestId = _options.Identity?.TestId ?? "",
+            AttemptId = AttemptIdOf(),
+            StartedAt = link.StartedAt,
+            StepId = stepId,
+        };
+        var reference = await StoreRefAsync(call => store.PutLinkAsync(storedLink, call)).ConfigureAwait(false);
+        if (reference is not null)
+        {
+            Update(index, record => record with { Ref = reference });
         }
-#pragma warning disable CA1031 // Best-effort by contract: the store's failure never fails the run. A cancel of the caller still surfaces.
-        catch (Exception) when (!token.IsCancellationRequested)
-#pragma warning restore CA1031
-        { }
     }
 }

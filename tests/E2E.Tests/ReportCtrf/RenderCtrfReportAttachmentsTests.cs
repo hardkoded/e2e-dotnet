@@ -185,7 +185,7 @@ public sealed class RenderCtrfReportAttachmentsTests
                 run with
                 {
                     Runner = new P.ReportRunner { Name = "e2e", Version = $"1.0.0-{S}" },
-                    Vcs = new P.VcsInfo(new string('a', 40) + S, $"branch-{S}"),
+                    Git = new P.GitInfo(new string('a', 40) + S, $"branch-{S}"),
                     Environment = new P.ReportEnvironment
                     {
                         Os = $"os-{S} release-{S}",

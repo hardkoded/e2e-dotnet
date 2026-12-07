@@ -152,6 +152,68 @@ public sealed class CreateAttemptArtifactsWithAnArtifactStoreTests : ArtifactSto
     }
 
     [Fact]
+    public async Task Hands_the_store_the_file_path_and_the_deprecated_bytes_still_read_the_file()
+    {
+        var seen = new List<(string File, long Size, string Bytes)>();
+        var artifacts = ArtifactPaths.CreateAttemptArtifacts(
+            new AttemptArtifactsOptions
+            {
+                ArtifactsRoot = Root(),
+                Segments = ["web", "t", "attempt-0"],
+                AttemptId = "a",
+                Store = new DelegateStore(artifact =>
+                {
+                    seen.Add(
+                        (
+                            artifact.File,
+                            new FileInfo(artifact.File).Length,
+                            Encoding.UTF8.GetString(artifact.Bytes.Span)
+                        )
+                    );
+                    return Task.FromResult("r");
+                }),
+            }
+        );
+        File.WriteAllText(Path.Combine(artifacts.Dir, "video.webm"), "webm bytes");
+        artifacts.Sink.Register(ArtifactKind.Video, "video.webm");
+        await artifacts.SettleAsync();
+
+        Assert.Equal([(Path.Combine(artifacts.Dir, "video.webm"), 10L, "webm bytes")], seen);
+        Assert.Equal("r", artifacts.Records[0].Ref);
+    }
+
+    [Fact]
+    public async Task Stops_waiting_for_a_store_call_past_its_time_aborts_its_signal_and_records_no_ref()
+    {
+        var store = new HangingStore();
+        var artifacts = ArtifactPaths.CreateAttemptArtifacts(
+            new AttemptArtifactsOptions
+            {
+                ArtifactsRoot = Root(),
+                Segments = ["web", "t", "attempt-0"],
+                AttemptId = "a",
+                StoreTimeout = TimeSpan.FromMilliseconds(50),
+                Store = store,
+            }
+        );
+        File.WriteAllText(Path.Combine(artifacts.Dir, "shot.png"), "x");
+        artifacts.Sink.Register(ArtifactKind.Screenshot, "shot.png");
+        artifacts.Sink.Link(
+            "https://provider.test/video.mp4",
+            new ArtifactLink(
+                "video/mp4",
+                DateTimeOffset.Parse("2026-09-09T10:00:00.000Z", System.Globalization.CultureInfo.InvariantCulture)
+            )
+        );
+        await artifacts.SettleAsync();
+
+        Assert.Equal(2, store.Signals.Count);
+        Assert.All(store.Signals, signal => Assert.True(signal.IsCancellationRequested));
+        Assert.Equal([null, null], artifacts.Records.Select(record => record.Ref));
+        Assert.Equal("web/t/attempt-0/shot.png", artifacts.Records[0].Path);
+    }
+
+    [Fact]
     public async Task Ignores_an_empty_ref_and_never_records_a_missing_file()
     {
         var artifacts = ArtifactPaths.CreateAttemptArtifacts(

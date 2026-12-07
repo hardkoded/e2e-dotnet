@@ -7,7 +7,7 @@ using System.Text.Json.Nodes;
 using E2E.Engine;
 using E2E.Internal;
 using E2E.Tests.Traces;
-using VcsInfo = E2E.Reports.VcsInfo;
+using GitInfo = E2E.Reports.GitInfo;
 
 namespace E2E.Tests.ReportJson;
 
@@ -559,15 +559,15 @@ public sealed class ReportFileTests : IDisposable
     {
         var root = Path.Combine(_output, "project");
         var asked = 0;
-        var info = new VcsInfo("abc123", "main", false);
-        Task<VcsInfo?> Detect(string _)
+        var info = new global::E2E.Reports.GitInfo("abc123", "main", false);
+        Task<global::E2E.Reports.GitInfo?> Detect(string _)
         {
             Interlocked.Increment(ref asked);
-            return Task.FromResult<VcsInfo?>(info);
+            return Task.FromResult<global::E2E.Reports.GitInfo?>(info);
         }
 
         var all = await Task.WhenAll(
-            Enumerable.Range(0, 20).Select(_ => Task.Run(() => ReportFile.DetectVcs(root, Detect)))
+            Enumerable.Range(0, 20).Select(_ => Task.Run(() => ReportFile.DetectGit(root, Detect)))
         );
 
         Assert.All(all, found => Assert.Same(info, found));
@@ -575,11 +575,13 @@ public sealed class ReportFileTests : IDisposable
 
         var failing = Path.Combine(_output, "failing");
         var attempts = 0;
-        Task<VcsInfo?> Fail(string _) =>
-            ++attempts == 1 ? Task.FromException<VcsInfo?>(new IOException("no git")) : Task.FromResult<VcsInfo?>(info);
+        Task<global::E2E.Reports.GitInfo?> Fail(string _) =>
+            ++attempts == 1
+                ? Task.FromException<global::E2E.Reports.GitInfo?>(new IOException("no git"))
+                : Task.FromResult<global::E2E.Reports.GitInfo?>(info);
 
-        await Assert.ThrowsAsync<IOException>(() => ReportFile.DetectVcs(failing, Fail));
-        Assert.Same(info, await ReportFile.DetectVcs(failing, Fail));
+        await Assert.ThrowsAsync<IOException>(() => ReportFile.DetectGit(failing, Fail));
+        Assert.Same(info, await ReportFile.DetectGit(failing, Fail));
         Assert.Equal(2, attempts);
     }
 

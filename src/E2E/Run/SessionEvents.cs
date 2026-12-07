@@ -23,9 +23,19 @@ internal sealed class SessionEvents
     private readonly string _agent;
     private readonly string _target;
     private readonly string? _serialId;
+    private readonly int _attemptIndex;
 
-    private SessionEvents(string file, string title, string agent, string target, string? serialId, string? method)
+    private SessionEvents(
+        string file,
+        string title,
+        string agent,
+        string target,
+        string? serialId,
+        string? method,
+        int attemptIndex
+    )
     {
+        _attemptIndex = attemptIndex;
         _serialId = serialId;
         _file = file;
         _title = title;
@@ -46,12 +56,21 @@ internal sealed class SessionEvents
                 options.SerialGroup
                     ? AttemptReport.SerialIdOf(string.IsNullOrEmpty(options.TestFile) ? UnknownFile : options.TestFile)
                     : null,
-                options.TestMethod
+                options.TestMethod,
+                options.Attempt - 1
             )
             : null;
 
     /// <summary>The attempt began executing (<c>test-started</c>).</summary>
-    public void Started() => Emit(new TestStartedEvent(_testId, _agent, 0, _title, _file, _serialId, _target));
+    public void Started()
+    {
+        Emit(new TestStartedEvent(_testId, _agent, 0, _title, _file, _serialId, _target));
+        // A serial group's members report through the group, not through attempts of their own.
+        if (_serialId is null)
+        {
+            Emit(new AttemptStartedEvent(_testId, _agent, 0, _target, _attemptIndex));
+        }
+    }
 
     /// <summary>A later member of the serial group began executing on the shared session (<c>test-started</c> with the group's id, so the list reporter holds only this member).</summary>
     public void MemberStarted(string title, string? method) =>
@@ -85,10 +104,23 @@ internal sealed class SessionEvents
         }
 
         Emit(() =>
-            new TestFinishedEvent(
-                EventWire.Result(result, identity ?? new TestIdentity([_title], _testId, _file, 0), resultsRoot, redact)
-            )
-        );
+        {
+            var finished = EventWire.Result(
+                result,
+                identity ?? new TestIdentity([_title], _testId, _file, 0),
+                resultsRoot,
+                redact
+            );
+            // The attempt that just ended is the result's last, told before the test, which carries every attempt in full.
+            if (_serialId is null && finished.Attempts.Count > 0)
+            {
+                RunEvents.Emit(
+                    new AttemptFinishedEvent(_testId, _agent, 0, _target, RunEventAttempt.Of(finished.Attempts[^1]))
+                );
+            }
+
+            return new TestFinishedEvent(finished);
+        });
     }
 
     /// <summary>A serial group ended (<c>serial-group</c>): told before its members' <c>test-finished</c>, which carry no attempts of their own.</summary>

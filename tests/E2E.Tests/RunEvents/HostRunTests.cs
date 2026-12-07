@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Internal;
 using E2E.Reports;
 using E2E.Tests.ScreenTree;
 
@@ -82,7 +83,7 @@ public sealed class HostRunTests
     }
 
     [Fact]
-    public void Tells_the_run_start_with_its_targets_and_where_its_artifacts_go()
+    public async Task Tells_the_run_start_with_its_targets_and_where_its_artifacts_go()
     {
         var facts = Listen(out var listening);
         var root = Directory.CreateTempSubdirectory("e2e-host-run-").FullName;
@@ -90,7 +91,7 @@ public sealed class HostRunTests
         {
             using (listening)
             {
-                HostRun.Started(E2EConfig.Default(root));
+                await HostRun.StartedAsync(E2EConfig.Default(root));
             }
         }
         finally
@@ -103,6 +104,50 @@ public sealed class HostRunTests
         Assert.Equal(Path.Combine(root, ".e2e", "results"), started.ArtifactsRoot);
         Assert.NotEmpty(started.Targets);
         Assert.Null(started.Agents);
+    }
+
+    [Fact]
+    public async Task Describes_the_runner_machine_checkout_and_CI_run_on_run_started_as_the_report_does()
+    {
+        var facts = Listen(out var listening);
+        var root = Directory.CreateTempSubdirectory("e2e-host-run-").FullName;
+        try
+        {
+            using (listening)
+            {
+                await HostRun.StartedAsync(E2EConfig.Default(root));
+            }
+
+            var started = Assert.IsType<RunStartedEvent>(Assert.Single(facts));
+            var document = BuildReport.Build(
+                new BuildReportOptions
+                {
+                    RunId = started.RunId,
+                    ProjectRoot = root,
+                    StartedAt = DateTimeOffset.UtcNow,
+                    Status = E2E.ReportRunStatus.Passed,
+                    ExitCode = 0,
+                    Results = [],
+                    Git = await ReportFile.DetectGitSafeAsync(root),
+                    Ci = await CiDetection.DetectAsync(Environment.GetEnvironmentVariable),
+                }
+            );
+            Assert.Equal(("e2e", document.Run.RunnerVersion), (started.Runner.Name, started.Runner.Version));
+            Assert.Equal(
+                new MachineInfo(
+                    document.Run.Environment!.Os,
+                    document.Run.Environment.Arch,
+                    document.Run.Environment.Runtime
+                ),
+                started.Environment
+            );
+            Assert.Equal(document.Run.Git, started.Git);
+            Assert.Equal(document.Run.Ci, started.Ci);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 
     [Fact]
