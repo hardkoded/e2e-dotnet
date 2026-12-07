@@ -929,7 +929,7 @@ internal static partial class Runner
         var redactor = Redactor.For(config.AllSecrets);
         try
         {
-            _ = await TracePages
+            var pages = await TracePages
                 .WriteTracePagesAsync(
                     report,
                     traced,
@@ -937,6 +937,11 @@ internal static partial class Runner
                     redactor.Redact
                 )
                 .ConfigureAwait(false);
+            // Each member's result tells where its page is, as a session's own does.
+            foreach (var (resultId, page) in pages)
+            {
+                ReportFile.SetTrace(resultsRoot, resultId, page);
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
