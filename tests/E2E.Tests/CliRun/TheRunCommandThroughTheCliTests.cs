@@ -29,20 +29,21 @@ public sealed class TheRunCommandThroughTheCliTests
                     Config = """{ "actionTimeout": 30000, "assertionTimeout": 30000, "retries": 0 }""",
                     ActionTimeout = 400,
                     AssertionTimeout = 300,
-                    Tests =
-                    [
-                        new("taps a button that is not there", session =>
-                            session.Screen.GetByRole("button", "Submit now").TapAsync()
-                        ),
-                        new("expects a heading that is not there", session =>
-                            Expect.That(session.Screen.GetByRole("heading", "Welcome")).ToBeVisibleAsync()
-                        ),
-                        new("taps with its own timeout", session =>
-                            session
+                    Tests = [new("taps a button that is not there", async session =>
+                        {
+                            await session.App.OpenAsync("/");
+                            await session.Screen.GetByRole("button", "Submit now").TapAsync();
+                        }), new("expects a heading that is not there", async session =>
+                        {
+                            await session.App.OpenAsync("/");
+                            await Expect.That(session.Screen.GetByRole("heading", "Welcome")).ToBeVisibleAsync();
+                        }), new("taps with its own timeout", async session =>
+                        {
+                            await session.App.OpenAsync("/");
+                            await session
                                 .Screen.GetByRole("button", "Submit now")
-                                .TapAsync(new ActionOptions { Timeout = TimeSpan.FromMilliseconds(1_500) })
-                        ),
-                    ],
+                                .TapAsync(new ActionOptions { Timeout = TimeSpan.FromMilliseconds(1_500) });
+                        })],
                 }
             );
 
