@@ -1430,6 +1430,52 @@ public sealed class SnapshotProjectionTests
     }
 
     [Fact]
+    public void Reads_a_field_empty_by_its_value_and_any_other_node_by_the_text_or_value_below_it_on_a_located_node_only()
+    {
+        var projected = Project(
+            N("e1", index: 0, depth: 0, type: "other", rect: new Rect(0, 0, 390, 844)),
+            N("e2", index: 1, parentIndex: 0, depth: 1, type: "text-field", label: "Email"),
+            N("e3", index: 2, parentIndex: 0, depth: 1, type: "text-field", label: "Name", value: "Ada"),
+            N("e4", index: 3, parentIndex: 0, depth: 1, type: "secure-text-field", label: "Password"),
+            N("e5", index: 4, parentIndex: 0, depth: 1, type: "other", identifier: "cart"),
+            N("e6", index: 5, parentIndex: 4, depth: 2, type: "static-text", label: "1 item"),
+            N("e7", index: 6, parentIndex: 0, depth: 1, type: "other", identifier: "toolbar"),
+            N("e8", index: 7, parentIndex: 6, depth: 2, type: "image"),
+            N("e9", index: 8, parentIndex: 0, depth: 1, type: "other", identifier: "sign-in"),
+            N("e10", index: 9, parentIndex: 8, depth: 2, type: "text-field", label: "Username"),
+            N(
+                "e11",
+                index: 10,
+                parentIndex: 8,
+                depth: 2,
+                type: "secure-text-field",
+                label: "Password",
+                value: "hunter2"
+            )
+        );
+        var nodes = projected.Index.Select(entry => entry.Node).ToList();
+        var (email, name, password, cart, toolbar, signIn) = (
+            nodes[1],
+            nodes[2],
+            nodes[3],
+            nodes[4],
+            nodes[6],
+            nodes[8]
+        );
+        // A field's label is not what it holds.
+        Assert.Equal(true, SnapshotProjection.WithEmptyState(email).States?.Empty);
+        Assert.Equal(false, SnapshotProjection.WithEmptyState(name).States?.Empty);
+        Assert.Null(SnapshotProjection.WithEmptyState(password).States?.Empty);
+        // A container shows what its children show.
+        Assert.Equal(false, SnapshotProjection.WithEmptyState(cart).States?.Empty);
+        Assert.Equal(true, SnapshotProjection.WithEmptyState(toolbar).States?.Empty);
+        // A field below counts by its value alone, and a secure one not at all.
+        Assert.Equal(true, SnapshotProjection.WithEmptyState(signIn).States?.Empty);
+        // The observation tree carries no empty state.
+        Assert.DoesNotContain(projected.Index, entry => entry.Node.States?.Empty is not null);
+    }
+
+    [Fact]
     public void Keeps_a_role_that_already_takes_text_when_the_platform_reports_it_editable_and_trusts_the_flag_on_a_control_role()
     {
         var projected = Project(
