@@ -112,7 +112,9 @@ A locator also takes `SecondaryTapAsync` (a right click), `LongPressAsync`, `Hov
 
 ```csharp
 await Screen.ScrollUntilVisibleAsync(Screen.GetByRole("button", "Accept"));
-await Screen.GetByTestId("feed").ScrollUntilVisibleAsync(row, new ScrollUntilVisibleOptions { Momentum = Momentum.Fast });
+
+var feed = Screen.GetByTestId("feed");
+await feed.ScrollUntilVisibleAsync(feed.GetByText("Design review"), new ScrollUntilVisibleOptions { Momentum = Momentum.Fast });
 ```
 
 | Option | Type | Default |
