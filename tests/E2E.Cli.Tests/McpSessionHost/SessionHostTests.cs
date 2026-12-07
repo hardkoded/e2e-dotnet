@@ -743,7 +743,14 @@ public sealed class SessionHostTests : IAsyncLifetime
             """,
             configure: (config, engine) =>
                 config
-                    .WithTarget("kiosk", E2E.Engine.EngineHandleAdapter.ToHandle(engine))
+                    .WithTarget(
+                        new TargetConfig
+                        {
+                            Name = "kiosk",
+                            Platform = engine.Platform,
+                            App = new AppConfig(),
+                        }
+                    )
                     .WithTools(
                         new Dictionary<string, AgentTool>
                         {
