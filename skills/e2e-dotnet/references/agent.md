@@ -164,6 +164,9 @@ public sealed record TodoSummary(IReadOnlyList<string> Titles, int Remaining);
 - `AssertAsync` does not poll. False is `ASSERTION_FAILED` with the model's
   explanation. Too little on screen is `ASSERTION_INCONCLUSIVE`, also a
   failure, so reach the right screen first and ask about what is visible.
+- An instruction that is null, empty, or only whitespace is
+  `INVALID_ARGUMENT` before any model call, for `AssertAsync`, `WaitForAsync`
+  and `ExtractAsync`.
 - `Vision`: `VisionMode.Off` (default) is the text snapshot, `On` adds a
   masked screenshot, `Only` sends the screenshot alone (docs/reference/agent.mdx,
   "Vision and agreement").

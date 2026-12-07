@@ -29,6 +29,15 @@ internal static class ActParams
         TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
     };
 
+    /// <summary>Upstream's <c>requireInstruction</c>: rejects an instruction that is null or holds only whitespace, before any step opens.</summary>
+    public static void RequireInstruction(string? instruction, string api)
+    {
+        if (string.IsNullOrWhiteSpace(instruction))
+        {
+            throw Invalid(api + " requires a non-empty instruction");
+        }
+    }
+
     public static void Validate(IReadOnlyDictionary<string, object?>? parameters, string api)
     {
         if (parameters is null)
