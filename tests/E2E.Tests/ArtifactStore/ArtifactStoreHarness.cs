@@ -51,4 +51,24 @@ public abstract class ArtifactStoreHarness : IDisposable
         public Task<string> PutAsync(StoredArtifact artifact, CancellationToken cancellationToken = default) =>
             put(artifact);
     }
+
+    /// <summary>A store whose calls never answer, and that keeps the token each was given (upstream's <c>hang</c>).</summary>
+    protected sealed class HangingStore : IArtifactStore
+    {
+        private readonly ConcurrentQueue<CancellationToken> _signals = new();
+
+        public IReadOnlyList<CancellationToken> Signals => [.. _signals];
+
+        public Task<string> PutAsync(StoredArtifact artifact, CancellationToken cancellationToken = default)
+        {
+            _signals.Enqueue(cancellationToken);
+            return new TaskCompletionSource<string>().Task;
+        }
+
+        public Task<string?> PutLinkAsync(StoredArtifactLink link, CancellationToken cancellationToken = default)
+        {
+            _signals.Enqueue(cancellationToken);
+            return new TaskCompletionSource<string?>().Task;
+        }
+    }
 }

@@ -36,13 +36,20 @@ public sealed class SessionEventsTests : IDisposable
         var testId = E2E.Internal.Ids.TestId(File, [Title]);
         Assert.Equal(new TestStartedEvent(testId, "default", 0, Title, File, null, "document"), started);
         var finished = Assert.IsType<TestFinishedEvent>(facts[^1]).Result;
-        Assert.All(facts[1..^1], fact =>
+        Assert.Equal(new AttemptStartedEvent(testId, "default", 0, "document", 0), facts[1]);
+        var attemptFinished = Assert.IsType<AttemptFinishedEvent>(facts[^2]);
+        Assert.Equal(
+            (testId, "default", 0, "document"),
+            (attemptFinished.TestId, attemptFinished.Agent, attemptFinished.Repeat, attemptFinished.Target)
+        );
+        Assert.Equal(RunEventAttempt.Of(finished.Attempts[0]), attemptFinished.Attempt);
+        Assert.All(facts[2..^2], fact =>
             Assert.Equal(
                 new StepProgressEvent(testId, "default", 0, "document", ((StepProgressEvent)fact).Progress),
                 fact
             )
         );
-        Assert.NotEmpty(facts[1..^1]);
+        Assert.NotEmpty(facts[2..^2]);
         Assert.Equal([Title], finished.Test.TitlePath);
         Assert.Equal((testId, File, 0), (finished.Test.Id, finished.Test.File, finished.Test.DeclarationIndex));
         Assert.Equal(("document", "document"), finished.Target);
@@ -132,6 +139,53 @@ public sealed class SessionEventsTests : IDisposable
             finished.Select(result => result.Status)
         );
         Assert.Equal([1, 2], finished.Select(result => result.Attempts.Count));
+    }
+
+    [Fact]
+    public async Task Partial_Brackets_each_ordinary_attempt_before_its_test_finishes_and_carries_the_outcome_test_finished_holds()
+    {
+        var events = new List<RunEventFact>();
+        using var listening = E2E.RunEvents.Subscribe(
+            new RunEventSubscriber("test", runEvent => events.Add(runEvent.Fact))
+        );
+
+        await using (var failing = await _kit.StartAsync(Title))
+        {
+            failing.Complete(new TestException("TEST_FAILED", "nope"));
+        }
+
+        await using (var passing = await _kit.StartAsync(Title, attempt: 2))
+        {
+            passing.Complete();
+        }
+
+        var testId = E2E.Internal.Ids.TestId(File, [Title]);
+        var bracket = events
+            .Where(fact => fact is AttemptStartedEvent or AttemptFinishedEvent)
+            .Select(fact =>
+                fact switch
+                {
+                    AttemptStartedEvent started => ("attempt-started", started.TestId, started.Index),
+                    AttemptFinishedEvent done => ("attempt-finished", done.TestId, done.Attempt.Index),
+                    _ => throw new InvalidOperationException(),
+                }
+            )
+            .ToList();
+        Assert.Equal(
+            [
+                ("attempt-started", testId, 0),
+                ("attempt-finished", testId, 0),
+                ("attempt-started", testId, 1),
+                ("attempt-finished", testId, 1),
+            ],
+            bracket
+        );
+        // Each attempt is told before the test it belongs to finishes, and carries the outcome the later result holds for it.
+        var finished = events.OfType<TestFinishedEvent>().Select(done => done.Result).ToList();
+        var lastFinishedAttempt = events.FindLastIndex(fact => fact is AttemptFinishedEvent);
+        Assert.True(lastFinishedAttempt < events.FindLastIndex(fact => fact is TestFinishedEvent));
+        var told = events.OfType<AttemptFinishedEvent>().Select(done => done.Attempt).ToList();
+        Assert.Equal(finished[^1].Attempts.Select(RunEventAttempt.Of), told);
     }
 
     [Fact]

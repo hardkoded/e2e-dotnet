@@ -5,7 +5,9 @@
 using E2E.Internal;
 using ArtifactProducer = E2E.Reports.ArtifactProducer;
 using ArtifactRedaction = E2E.Reports.ArtifactRedaction;
-using VcsInfo = E2E.Reports.VcsInfo;
+using CiInfo = E2E.Reports.CiInfo;
+using GitInfo = E2E.Reports.GitInfo;
+using MachineInfo = E2E.Reports.MachineInfo;
 
 namespace E2E;
 
@@ -53,7 +55,10 @@ internal sealed record ReportRun(
     public ReportEnvironment? Environment { get; init; }
 
     /// <summary>The commit, branch, and cleanliness of the checkout the run tested; null outside git and CI.</summary>
-    public VcsInfo? Vcs { get; init; }
+    public GitInfo? Git { get; init; }
+
+    /// <summary>The CI run the tests ran in; null outside CI.</summary>
+    public CiInfo? Ci { get; init; }
 
     /// <summary>The errors of the run itself, such as a report that could not be written.</summary>
     public IReadOnlyList<ReportError> Errors { get; init; } = [];
@@ -471,12 +476,15 @@ internal sealed record ReportProject(string Id, string ConfigDigest)
 }
 
 /// <summary>What a run ran on (upstream's <c>environment</c> block of the run).</summary>
-/// <param name="Ci">Whether the run was in CI.</param>
 /// <param name="TrustNoticeShown">Upstream records the trust model here and never prints it, so it is false.</param>
 /// <param name="Os">The platform and its release, as <c>darwin 24.1.0</c>.</param>
 /// <param name="Arch">The processor architecture, in Node's spelling (<c>x64</c>, <c>arm64</c>).</param>
 /// <param name="Runtime">The runtime, as <c>.NET 10.0.0</c>.</param>
-internal sealed record ReportEnvironment(bool Ci, bool TrustNoticeShown, string Os, string Arch, string Runtime);
+internal sealed record ReportEnvironment(bool TrustNoticeShown, string Os, string Arch, string Runtime)
+{
+    /// <summary>The environment block of <paramref name="machine"/>.</summary>
+    public static ReportEnvironment Of(MachineInfo machine) => new(false, machine.Os, machine.Arch, machine.Runtime);
+}
 
 /// <summary>The run's counts by result (upstream's <c>ReportSummary</c>). The status counts are over the selected results and add up to <paramref name="Selected"/>.</summary>
 internal sealed record ReportSummary(

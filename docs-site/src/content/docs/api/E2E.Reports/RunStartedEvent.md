@@ -66,11 +66,43 @@ Absolute directory the report's artifact paths are relative to.
 
 
 ```csharp
-public bool Ci { get; init; }
+public CiInfo? Ci { get; init; }
 ```
 
 
-**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+The CI run, as the report's `run.ci`: present whenever the run is in CI.
+
+**Value:** [CiInfo](/api/E2E.Reports/CiInfo/)
+
+<a id="E2E_Reports_RunStartedEvent_Environment_"></a>
+<a id="E2E_Reports_RunStartedEvent_Environment"></a>
+
+### Environment
+
+
+```csharp
+public required MachineInfo Environment { get; init; }
+```
+
+
+The machine the run executes on, as the report's `run.environment` has it.
+
+**Value:** [MachineInfo](/api/E2E.Reports/MachineInfo/)
+
+<a id="E2E_Reports_RunStartedEvent_Git_"></a>
+<a id="E2E_Reports_RunStartedEvent_Git"></a>
+
+### Git
+
+
+```csharp
+public GitInfo? Git { get; init; }
+```
+
+
+The commit, branch, and cleanliness of the checkout, as the report's `run.git`; null outside git and CI.
+
+**Value:** [GitInfo](/api/E2E.Reports/GitInfo/)
 
 <a id="E2E_Reports_RunStartedEvent_Judge_"></a>
 <a id="E2E_Reports_RunStartedEvent_Judge"></a>
@@ -140,6 +172,21 @@ public required string RunId { get; init; }
 
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_Reports_RunStartedEvent_Runner_"></a>
+<a id="E2E_Reports_RunStartedEvent_Runner"></a>
+
+### Runner
+
+
+```csharp
+public required ReportRunner Runner { get; init; }
+```
+
+
+The e2e that runs, as the report's `run.runner`: its version says which events and fields to expect.
+
+**Value:** [ReportRunner](/api/E2E.Reports/ReportRunner/)
 
 <a id="E2E_Reports_RunStartedEvent_Targets_"></a>
 <a id="E2E_Reports_RunStartedEvent_Targets"></a>

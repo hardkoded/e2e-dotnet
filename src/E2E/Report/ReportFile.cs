@@ -7,10 +7,10 @@ using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 using E2E.Internal;
 using FinishedRun = E2E.Reports.FinishedRun;
+using GitInfo = E2E.Reports.GitInfo;
 using LastRun = E2E.Reports.LastRun;
 using PreviousRun = E2E.Reports.PreviousRun;
 using RerunCollection = E2E.Reports.RerunCollection;
-using VcsInfo = E2E.Reports.VcsInfo;
 
 namespace E2E;
 
@@ -28,7 +28,7 @@ internal static class ReportFile
 
     private static readonly Lock Gate = new();
     private static readonly Dictionary<string, RunState> Runs = new(StringComparer.Ordinal);
-    private static readonly ConcurrentDictionary<string, Lazy<Task<VcsInfo?>>> Detections = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, Lazy<Task<GitInfo?>>> Detections = new(StringComparer.Ordinal);
 
     private sealed class Entry(ReportResult result)
     {
@@ -43,7 +43,7 @@ internal static class ReportFile
         public Func<string, string> Redact { get; set; } = text => text;
     }
 
-    private sealed class RunState(string runId, string projectRoot, DateTimeOffset startedAt, Task<VcsInfo?> vcs)
+    private sealed class RunState(string runId, string projectRoot, DateTimeOffset startedAt, Task<GitInfo?> git)
     {
         public string ProjectRoot { get; } = projectRoot;
 
@@ -54,7 +54,7 @@ internal static class ReportFile
         /// <summary>The earliest start of an attempt added so far: tests that run in parallel finish in any order.</summary>
         public DateTimeOffset StartedAt { get; set; } = startedAt;
 
-        public Task<VcsInfo?> Vcs { get; } = vcs;
+        public Task<GitInfo?> Git { get; } = git;
 
         /// <summary>The resolved config the run holds, once the host (<see cref="WriteLeftOutAsync"/>) or a session (<see cref="WriteAsync"/>) passes one; the document's <c>project.configDigest</c> reads it.</summary>
         public ResolvedConfig? Config { get; set; }
@@ -105,12 +105,12 @@ internal static class ReportFile
     /// The commit of the project at <paramref name="projectRoot"/>, asked of the version control once per process and root, so a run of many
     /// sessions starts no process per session. A lookup that failed is not kept: the next call asks again. <paramref name="detect"/> is for tests.
     /// </summary>
-    internal static async Task<VcsInfo?> DetectVcs(string projectRoot, Func<string, Task<VcsInfo?>>? detect = null)
+    internal static async Task<GitInfo?> DetectGit(string projectRoot, Func<string, Task<GitInfo?>>? detect = null)
     {
         // The lazy keeps two sessions that ask together from both starting a lookup; the task inside keeps no exception, so a failure is evicted below.
-        var detection = Detections.GetOrAdd(projectRoot, root => new Lazy<Task<VcsInfo?>>(async () =>
+        var detection = Detections.GetOrAdd(projectRoot, root => new Lazy<Task<GitInfo?>>(async () =>
             detect is null
-                ? await Vcs.DetectAsync(root, EnvironmentVariables()).ConfigureAwait(false)
+                ? await GitInfoDetection.DetectAsync(root, EnvironmentVariables()).ConfigureAwait(false)
                 : await detect(root).ConfigureAwait(false)
         ));
         try
@@ -119,7 +119,7 @@ internal static class ReportFile
         }
         catch (Exception)
         {
-            Detections.TryRemove(new KeyValuePair<string, Lazy<Task<VcsInfo?>>>(projectRoot, detection));
+            Detections.TryRemove(new KeyValuePair<string, Lazy<Task<GitInfo?>>>(projectRoot, detection));
             throw;
         }
     }
@@ -212,8 +212,9 @@ internal static class ReportFile
                 ReportTargets = report.Run.Targets,
                 Explore = report.Run.Explore,
                 Limits = report.Run.Limits,
-                Vcs = await VcsOf(DetectVcs(projectRoot)).ConfigureAwait(false),
-                Ci = E2EConfig.IsCi(),
+                Git = await GitOf(DetectGit(projectRoot)).ConfigureAwait(false),
+                Redact = redact,
+                Ci = await CiDetection.DetectAsync(Environment.GetEnvironmentVariable).ConfigureAwait(false),
                 Config = config,
             }
         );
@@ -403,7 +404,7 @@ internal static class ReportFile
         {
             if (!Runs.TryGetValue(resultsRoot, out var state))
             {
-                state = Runs[resultsRoot] = new RunState(runId, projectRoot, startedAt, DetectVcs(projectRoot));
+                state = Runs[resultsRoot] = new RunState(runId, projectRoot, startedAt, DetectGit(projectRoot));
             }
 
             return state;
@@ -430,8 +431,10 @@ internal static class ReportFile
                 SerialGroups = [.. state.SerialGroups.Values.Select(held => held.Group)],
                 Explore = state.Explore,
                 Limits = state.Limits,
-                Vcs = await VcsOf(state.Vcs).ConfigureAwait(false),
-                Ci = E2EConfig.IsCi(),
+                Git = await GitOf(state.Git).ConfigureAwait(false),
+                // The sessions' redactors know the secrets each learned, so the run-level git and CI text goes through them all.
+                Redact = text => state.Results.Values.Aggregate(text, (current, entry) => entry.Redact(current)),
+                Ci = await CiDetection.DetectAsync(Environment.GetEnvironmentVariable).ConfigureAwait(false),
                 Changes = state.Changes,
                 Filters = state.Filters,
             }
@@ -570,8 +573,11 @@ internal static class ReportFile
         return finished;
     }
 
+    /// <summary>The commit of the project at <paramref name="projectRoot"/>, or null when it cannot be told (see <see cref="DetectGit"/>).</summary>
+    internal static Task<GitInfo?> DetectGitSafeAsync(string projectRoot) => GitOf(DetectGit(projectRoot));
+
     // Detection never fails a run: a task that faulted reads as no commit.
-    private static async Task<VcsInfo?> VcsOf(Task<VcsInfo?> detection)
+    private static async Task<GitInfo?> GitOf(Task<GitInfo?> detection)
     {
         try
         {

@@ -135,7 +135,8 @@ See [Caching and self-healing](/features/caching/).
 | Variable | Example | Reading | Effect |
 | --- | --- | --- | --- |
 | `NO_COLOR` | `NO_COLOR=1` | value | Plain output from `ListReporter`, `e2e explore`, and `e2e doctor`. Without it, colors are on for a terminal and off when output is redirected |
-| `GITHUB_SHA`, `GITHUB_HEAD_REF`, `GITHUB_REF_NAME` | `GITHUB_REF_NAME=main` | value | The commit and branch the report records under `run.vcs` when `git` cannot read the project root. `GITHUB_HEAD_REF` wins over `GITHUB_REF_NAME` |
+| `GITHUB_SHA`, `GITHUB_HEAD_REF`, `GITHUB_REF_NAME` | `GITHUB_REF_NAME=main` | value | The commit and branch the report records under `run.git` when `git` cannot read the project root. `GITHUB_HEAD_REF` wins over `GITHUB_REF_NAME` |
+| `GITHUB_ACTIONS`, `GITLAB_CI`, `CIRCLECI`, `BUILDKITE` | `GITLAB_CI=true` | `true` | The CI provider the report records under `run.ci`, with its run id, job, run page, and pull request from that provider's own variables, and on GitHub Actions the run attempt. `RunStartedEvent.Ci` carries it too |
 
 `NO_COLOR` is honored only when colors would otherwise be on for the terminal: a live window (`ListReporterOptions.Live`) always draws in color.
 

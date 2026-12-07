@@ -102,12 +102,26 @@ internal sealed class HostRun : IDisposable
     }
 
     /// <summary>
-    /// The run began (<c>run-started</c>). The run's id is the process's: every report this process writes carries it. A run that explores
+    /// The run began (<c>run-started</c>), describing the runner, machine, checkout, and CI run as the report does. The run's id is the process's: every report this process writes carries it. A run that explores
     /// one target as one agent names them: <paramref name="targets"/> are the targets it runs on, and <paramref name="agentName"/> the agent whose model it shows.
     /// </summary>
-    public static void Started(E2EConfig config, IReadOnlyList<string>? targets = null, string agentName = "default")
+    public static async Task StartedAsync(
+        E2EConfig config,
+        IReadOnlyList<string>? targets = null,
+        string agentName = "default"
+    )
     {
         ArgumentNullException.ThrowIfNull(config);
+        // The checkout and the CI run carry text a person wrote, so both are redacted like the rest of what the run writes.
+        var redact = Secrecy.StaticOutputLedger(config.AllSecrets).Redact;
+        var git = GitInfoDetection.Redact(
+            await ReportFile.DetectGitSafeAsync(config.ProjectRoot).ConfigureAwait(false),
+            redact
+        );
+        var ci = CiDetection.Redact(
+            await CiDetection.DetectAsync(Environment.GetEnvironmentVariable).ConfigureAwait(false),
+            redact
+        );
         var agent = config.Agents.GetValueOrDefault(agentName);
         var judge =
             agent?.Judge is { } judged && judged != agent.Model
@@ -120,7 +134,10 @@ internal sealed class HostRun : IDisposable
                 ProjectId = Path.GetFileName(Path.TrimEndingDirectorySeparator(config.ProjectRoot)),
                 ProjectRoot = config.ProjectRoot,
                 ArtifactsRoot = OutputLayout.Of(config.Output).Results,
-                Ci = config.Ci,
+                Runner = RunContext.RunnerInfo(),
+                Environment = RunContext.MachineInfo(),
+                Git = git,
+                Ci = ci,
                 Targets = targets ?? [.. config.Targets.Select(target => target.Name)],
                 Agents = agentName == "default" ? null : [agentName],
                 Model = agent?.Model is { } model

@@ -10,6 +10,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using E2E.Internal;
 using ArtifactRedaction = E2E.Reports.ArtifactRedaction;
+using CiInfo = E2E.Reports.CiInfo;
 
 namespace E2E;
 
@@ -103,6 +104,17 @@ internal static partial class ReportWire
 
         return text;
     }
+
+    /// <summary>The <c>run.ci</c> block: the ids and links the provider set, each left out when absent.</summary>
+    private static JsonObject Ci(CiInfo ci) =>
+        Compose(
+            ("provider", ClipOrNull(ci.Provider, 256)),
+            ("runId", ClipOrNull(ci.RunId, 256)),
+            ("attempt", ci.Attempt),
+            ("job", ClipOrNull(ci.Job, 512)),
+            ("url", ClipOrNull(ci.Url, 2048)),
+            ("pullRequest", ci.PullRequest)
+        );
 
     private static string? ClipOrNull(string? text, int max) => string.IsNullOrEmpty(text) ? null : Clip(text, max);
 
@@ -944,7 +956,6 @@ internal static partial class ReportWire
                 run.Environment is { } environment
                     ? new JsonObject
                     {
-                        ["ci"] = environment.Ci,
                         ["trustNoticeShown"] = environment.TrustNoticeShown,
                         ["os"] = environment.Os,
                         ["arch"] = environment.Arch,
@@ -952,7 +963,6 @@ internal static partial class ReportWire
                     }
                     : new JsonObject
                     {
-                        ["ci"] = false,
                         ["trustNoticeShown"] = false,
                         ["os"] = "unknown",
                         ["arch"] = "unknown",
@@ -960,11 +970,12 @@ internal static partial class ReportWire
                     }
             ),
             (
-                "vcs",
-                run.Vcs is { } vcs && Git.CommitHash.IsMatch(vcs.Commit)
-                    ? Compose(("commit", vcs.Commit), ("branch", ClipOrNull(vcs.Branch, 512)), ("dirty", vcs.Dirty))
+                "git",
+                run.Git is { } git && Git.CommitHash.IsMatch(git.Commit)
+                    ? Compose(("commit", git.Commit), ("branch", ClipOrNull(git.Branch, 512)), ("dirty", git.Dirty))
                     : null
-            )
+            ),
+            ("ci", run.Ci is { } ci ? Ci(ci) : null)
         );
         wire["targets"] = new JsonArray([.. run.Targets.Select(target => (JsonNode?)Target(target))]);
         wire["serialGroups"] = new JsonArray([.. (serialGroups ?? []).Select(group => group.DeepClone())]);

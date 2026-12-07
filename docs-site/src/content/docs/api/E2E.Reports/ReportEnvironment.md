@@ -42,19 +42,6 @@ public string Arch { get; init; }
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
-<a id="E2E_Reports_ReportEnvironment_Ci_"></a>
-<a id="E2E_Reports_ReportEnvironment_Ci"></a>
-
-### Ci
-
-
-```csharp
-public bool Ci { get; init; }
-```
-
-
-**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
-
 <a id="E2E_Reports_ReportEnvironment_Os_"></a>
 <a id="E2E_Reports_ReportEnvironment_Os"></a>
 

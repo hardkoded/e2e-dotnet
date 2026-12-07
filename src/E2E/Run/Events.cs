@@ -34,7 +34,17 @@ public sealed record RunStartedEvent : RunEventFact
     /// <summary>Absolute directory the report's artifact paths are relative to.</summary>
     public required string ArtifactsRoot { get; init; }
 
-    public bool Ci { get; init; }
+    /// <summary>The e2e that runs, as the report's <c>run.runner</c>: its version says which events and fields to expect.</summary>
+    public required ReportRunner Runner { get; init; }
+
+    /// <summary>The machine the run executes on, as the report's <c>run.environment</c> has it.</summary>
+    public required MachineInfo Environment { get; init; }
+
+    /// <summary>The commit, branch, and cleanliness of the checkout, as the report's <c>run.git</c>; null outside git and CI.</summary>
+    public GitInfo? Git { get; init; }
+
+    /// <summary>The CI run, as the report's <c>run.ci</c>: present whenever the run is in CI.</summary>
+    public CiInfo? Ci { get; init; }
 
     public required IReadOnlyList<string> Targets { get; init; }
 
@@ -189,6 +199,52 @@ public sealed record StepProgressEvent(string TestId, string Agent, int Repeat, 
 /// finding the moment it is reported, and the end. The record is <c>run.explore</c> in the report.
 /// </summary>
 public sealed record ExploreEvent(ExploreProgress Progress) : RunEventFact;
+
+/// <summary>
+/// Upstream's <c>attempt-started</c> fact: an attempt of an ordinary or setup test began, the first or a retry, after <c>test-started</c>. A
+/// serial group's members report through <see cref="SerialGroupEvent"/> instead. <paramref name="Index"/> is counted from 0, as the attempt's
+/// <c>Index</c> in the result.
+/// </summary>
+public sealed record AttemptStartedEvent(string TestId, string Agent, int Repeat, string Target, int Index)
+    : RunEventFact;
+
+/// <summary>What <see cref="AttemptFinishedEvent"/> carries of the attempt: its outcome, not its steps or artifacts (upstream's <c>RunEventAttempt</c>).</summary>
+public sealed record RunEventAttempt(
+    string Id,
+    int Index,
+    AttemptStatus Status,
+    DateTimeOffset StartedAt,
+    long DurationMs,
+    ReportError? Error = null
+)
+{
+    /// <summary>The outcome of a finished attempt, as <c>attempt-finished</c> carries it (upstream's <c>toEventAttempt</c>).</summary>
+    public static RunEventAttempt Of(ReportAttempt attempt)
+    {
+        ArgumentNullException.ThrowIfNull(attempt);
+        return new RunEventAttempt(
+            attempt.Id,
+            attempt.Index,
+            attempt.Status,
+            attempt.StartedAt,
+            attempt.DurationMs,
+            attempt.Error
+        );
+    }
+}
+
+/// <summary>
+/// Upstream's <c>attempt-finished</c> fact: an attempt of an ordinary or setup test ended, before the next retry starts and before the test's
+/// <c>test-finished</c>, which carries every attempt in full. An attempt has none when it never began, as when a <c>beforeAll</c> hook
+/// failed before the test's session opened; the final report records that skip.
+/// </summary>
+public sealed record AttemptFinishedEvent(
+    string TestId,
+    string Agent,
+    int Repeat,
+    string Target,
+    RunEventAttempt Attempt
+) : RunEventFact;
 
 /// <summary>Upstream's <c>test-finished</c> fact.</summary>
 public sealed record TestFinishedEvent(RunEventResult Result) : RunEventFact;

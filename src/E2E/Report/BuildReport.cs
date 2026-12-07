@@ -5,7 +5,8 @@
 using System.Runtime.InteropServices;
 using E2E.Engine;
 using E2E.Internal;
-using VcsInfo = E2E.Reports.VcsInfo;
+using CiInfo = E2E.Reports.CiInfo;
+using GitInfo = E2E.Reports.GitInfo;
 
 namespace E2E;
 
@@ -49,7 +50,7 @@ internal sealed record BuildReportOptions
     public ReportExplore? Explore { get; init; }
 
     /// <summary>The commit the code under test came from; null outside git and CI.</summary>
-    public VcsInfo? Vcs { get; init; }
+    public GitInfo? Git { get; init; }
 
     /// <summary>The change the test filters judged, or why none ran; null when the run has no filters to apply (upstream's <c>changes</c>).</summary>
     public ReportChanges? Changes { get; init; }
@@ -57,7 +58,11 @@ internal sealed record BuildReportOptions
     /// <summary>The test filters the run applied, in order; written only when there is one (upstream's <c>filters</c>).</summary>
     public IReadOnlyList<ReportFilter> Filters { get; init; } = [];
 
-    public bool Ci { get; init; }
+    /// <summary>Redacts the text the run's git and CI blocks quote, for a caller that holds no resolved config (a hosted session, a run that began no attempt).</summary>
+    public Func<string, string>? Redact { get; init; }
+
+    /// <summary>The CI run the tests ran in; null outside CI (upstream's <c>ci</c>).</summary>
+    public CiInfo? Ci { get; init; }
 
     /// <summary>The run's resolved limits (upstream's <c>config.limits</c>); the defaults when null (upstream's <c>DEFAULT_LIMITS</c>).</summary>
     public ReportLimits? Limits { get; init; }
@@ -441,10 +446,15 @@ internal static class BuildReport
             )
             .ToList();
         var summary = ComputeSummary(options.Results, options.SerialGroups);
+        // The checkout and the CI run carry text a person wrote, so both are redacted like the rest of what the run writes: with the
+        // config's fixed secret values and the provider keys, as upstream's runner does before it builds the report.
+        var configured = Redactor.For(options.Config?.AllSecrets ?? []);
+        string redact(string text) =>
+            Secrecy.RedactProviderKeys(configured.Redact(options.Redact is null ? text : options.Redact(text)));
         var finishedAt = options.FinishedAt ?? DateTimeOffset.UtcNow;
         var durationMs = Math.Max(0, (long)(finishedAt - options.StartedAt).TotalMilliseconds - options.HeldMs);
         return new Report1Document(
-            new ReportRun(options.RunId, ModelHttp.PackageVersion(), targets, results, options.Explore)
+            new ReportRun(options.RunId, RunContext.RunnerInfo().Version, targets, results, options.Explore)
             {
                 SerialGroups = serialGroups,
                 Status = DeriveRunStatus(options.Status, options.Results, options.RunErrors, options.SerialGroups),
@@ -458,14 +468,9 @@ internal static class BuildReport
                     : ReportProject.Unknown,
                 FinishedAt = finishedAt,
                 DurationMs = durationMs,
-                Environment = new ReportEnvironment(
-                    options.Ci,
-                    false,
-                    OperatingSystemName() + " " + OsRelease(),
-                    ArchitectureName(),
-                    RuntimeInformation.FrameworkDescription
-                ),
-                Vcs = options.Vcs,
+                Environment = ReportEnvironment.Of(RunContext.MachineInfo()),
+                Git = GitInfoDetection.Redact(options.Git, redact),
+                Ci = CiDetection.Redact(options.Ci, redact),
                 Errors = options.RunErrors,
                 Summary = summary,
                 Limits = options.Limits ?? ReportLimits.Default,
@@ -475,23 +480,4 @@ internal static class BuildReport
             }
         );
     }
-
-    private static string OsRelease()
-    {
-        var version = Environment.OSVersion.Version;
-        return version.Major + "." + version.Minor + "." + Math.Max(0, version.Build);
-    }
-
-    private static string OperatingSystemName() => ScreenshotContext.OperatingSystemName();
-
-    // Node's os.arch() spelling.
-    private static string ArchitectureName() =>
-        RuntimeInformation.ProcessArchitecture switch
-        {
-            Architecture.X64 => "x64",
-            Architecture.X86 => "ia32",
-            Architecture.Arm64 => "arm64",
-            Architecture.Arm => "arm",
-            var other => other.ToString().ToLowerInvariant(),
-        };
 }

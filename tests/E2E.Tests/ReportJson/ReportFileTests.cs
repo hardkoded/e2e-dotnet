@@ -7,7 +7,7 @@ using System.Text.Json.Nodes;
 using E2E.Engine;
 using E2E.Internal;
 using E2E.Tests.Traces;
-using VcsInfo = E2E.Reports.VcsInfo;
+using GitInfo = E2E.Reports.GitInfo;
 
 namespace E2E.Tests.ReportJson;
 
@@ -336,6 +336,86 @@ public sealed class ReportFileTests : IDisposable
         Assert.Contains("wrong password <secret:password>", json, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task Redacts_the_secrets_of_a_test_from_the_branch_the_report_names()
+    {
+        await ReportFile.DetectGit(_output, _ =>
+            Task.FromResult<global::E2E.Reports.GitInfo?>(
+                new global::E2E.Reports.GitInfo(new string('a', 40), "fix/hunter2")
+            )
+        );
+        var report = new Report1Document(
+            new ReportRun(
+                Guid.CreateVersion7().ToString(),
+                "1.0.0",
+                [new ReportTarget("web", 0, "web", BuildReport.DescribeTarget(null))],
+                [
+                    ReportBuilders.Result(
+                        id: new string('a', 64),
+                        attempts:
+                        [
+                            ReportBuilders.Attempt(
+                                AttemptStatus.Failed,
+                                ReportBuilders.Error(message: "wrong password hunter2")
+                            ),
+                        ]
+                    ) with
+                    {
+                        Status = ResultStatus.Failed,
+                    },
+                ]
+            )
+        );
+
+        await ReportFile.WriteAsync(report, _output, Results, text =>
+            text.Replace("hunter2", "<secret:password>", StringComparison.Ordinal)
+        );
+
+        var json = File.ReadAllText(Path.Combine(_output, "report.json"));
+        Assert.DoesNotContain("hunter2", json, StringComparison.Ordinal);
+        Assert.Contains("fix/<secret:password>", json, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Redacts_the_secrets_of_a_test_from_the_branch_a_hosted_report_names()
+    {
+        await ReportFile.DetectGit(_output, _ =>
+            Task.FromResult<global::E2E.Reports.GitInfo?>(
+                new global::E2E.Reports.GitInfo(new string('a', 40), "fix/hunter2")
+            )
+        );
+        var report = new Report1Document(
+            new ReportRun(
+                Guid.CreateVersion7().ToString(),
+                "1.0.0",
+                [new ReportTarget("web", 0, "web", BuildReport.DescribeTarget(null))],
+                [
+                    ReportBuilders.Result(
+                        id: new string('a', 64),
+                        attempts:
+                        [
+                            ReportBuilders.Attempt(
+                                AttemptStatus.Failed,
+                                ReportBuilders.Error(message: "wrong password hunter2")
+                            ),
+                        ]
+                    ) with
+                    {
+                        Status = ResultStatus.Failed,
+                    },
+                ]
+            )
+        );
+
+        var wire = await ReportFile.SingleAsync(report, _output, Results, text =>
+            text.Replace("hunter2", "<secret:password>", StringComparison.Ordinal)
+        );
+
+        var json = wire.ToJsonString();
+        Assert.DoesNotContain("hunter2", json, StringComparison.Ordinal);
+        Assert.Equal("fix/<secret:password>", (string)wire["run"]!["git"]!["branch"]!);
+    }
+
     [Theory]
     [InlineData("test", 1, "Failed")]
     [InlineData("configuration", 2, "Error")]
@@ -559,15 +639,15 @@ public sealed class ReportFileTests : IDisposable
     {
         var root = Path.Combine(_output, "project");
         var asked = 0;
-        var info = new VcsInfo("abc123", "main", false);
-        Task<VcsInfo?> Detect(string _)
+        var info = new global::E2E.Reports.GitInfo("abc123", "main", false);
+        Task<global::E2E.Reports.GitInfo?> Detect(string _)
         {
             Interlocked.Increment(ref asked);
-            return Task.FromResult<VcsInfo?>(info);
+            return Task.FromResult<global::E2E.Reports.GitInfo?>(info);
         }
 
         var all = await Task.WhenAll(
-            Enumerable.Range(0, 20).Select(_ => Task.Run(() => ReportFile.DetectVcs(root, Detect)))
+            Enumerable.Range(0, 20).Select(_ => Task.Run(() => ReportFile.DetectGit(root, Detect)))
         );
 
         Assert.All(all, found => Assert.Same(info, found));
@@ -575,11 +655,13 @@ public sealed class ReportFileTests : IDisposable
 
         var failing = Path.Combine(_output, "failing");
         var attempts = 0;
-        Task<VcsInfo?> Fail(string _) =>
-            ++attempts == 1 ? Task.FromException<VcsInfo?>(new IOException("no git")) : Task.FromResult<VcsInfo?>(info);
+        Task<global::E2E.Reports.GitInfo?> Fail(string _) =>
+            ++attempts == 1
+                ? Task.FromException<global::E2E.Reports.GitInfo?>(new IOException("no git"))
+                : Task.FromResult<global::E2E.Reports.GitInfo?>(info);
 
-        await Assert.ThrowsAsync<IOException>(() => ReportFile.DetectVcs(failing, Fail));
-        Assert.Same(info, await ReportFile.DetectVcs(failing, Fail));
+        await Assert.ThrowsAsync<IOException>(() => ReportFile.DetectGit(failing, Fail));
+        Assert.Same(info, await ReportFile.DetectGit(failing, Fail));
         Assert.Equal(2, attempts);
     }
 

@@ -89,6 +89,20 @@ Full reference: docs/features/caching.md, docs/reference/environment.mdx.
   test process, passing ones included, written again after each attempt, so a
   run that stops early leaves the attempts so far. Processes that share an
   output directory overwrite one another's report.
+- `run.git` holds the checkout's `commit`, and its `branch` and `dirty` when
+  git says. `run.ci` is present in CI mode: `provider` (`github-actions`,
+  `gitlab`, `circleci`, `buildkite`; an open set), `runId` (the jobs of one CI
+  run share it), `attempt` (GitHub Actions; a rerun of failed jobs raises it),
+  `job`, `url`, and `pullRequest`. It is `{}` on a CI the port does not know.
+  Secrets are redacted from `git.branch`, `ci.job`, and `ci.url`.
+- A reporter's `OnEvent` gets `RunStartedEvent` with `Runner`, `Environment`,
+  `Git`, and `Ci` as the report has them, and an `AttemptStartedEvent` and
+  `AttemptFinishedEvent` around each ordinary attempt (serial members report
+  through `SerialGroupEvent`).
+- An `IArtifactStore` gets `StoredArtifact.File`, the finished file's path:
+  stream it. `Bytes` is deprecated (read lazily; removed no earlier than April
+  1, 2027). Each `PutAsync` or `PutLinkAsync` call has 5 minutes; then its
+  `CancellationToken` is cancelled and the record has no `Ref`.
 
 Full reference: docs/features/caching.md, docs/features/video.md.
 

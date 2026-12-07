@@ -124,3 +124,9 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   app: {url}}` still works (topic `mcp`).
 - **Output:** `.e2e/` is generated (`report.json`, `results/`, `cache/`): read
   it, never edit it. Commit `.e2e/cache/` to share replays.
+- **Run facts:** `report.json` names the checkout in `run.git` and the CI run
+  in `run.ci` (`provider`, `runId`, `attempt`, `job`, `url`, `pullRequest`).
+  A reporter's `RunStartedEvent` carries them, and each ordinary attempt emits
+  `AttemptStartedEvent` and `AttemptFinishedEvent`. An `IArtifactStore` reads
+  `StoredArtifact.File` (`Bytes` is deprecated) and has 5 minutes per call
+  (topic `running`).
