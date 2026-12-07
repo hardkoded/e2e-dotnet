@@ -30,7 +30,7 @@ public sealed class FilterSelectionTests
                 Config = cfg,
                 Collection = col,
                 SelectionFilters = selectionFilters ?? new SelectionFilters(),
-                ChangedSince = "no-such-ref",
+                Since = new ChangeBase("no-such-ref"),
                 CancellationToken = cancellationToken,
                 Notice = notices.Add,
             },

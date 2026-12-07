@@ -370,6 +370,9 @@ internal sealed record ReportSerialAttempt
     public IReadOnlyDictionary<string, string>? Environment { get; init; }
 
     public AttemptCleanup Cleanup { get; init; } = AttemptCleanup.Complete;
+
+    /// <summary>The keep decision of the group attempt's trace (upstream's <c>trace</c> of <c>SerialAttemptRecord</c>); null when the attempt took none.</summary>
+    public Keep? Trace { get; init; }
 }
 
 /// <summary>A serial group over all its attempts (upstream's <c>SerialGroupRecord</c>).</summary>

@@ -4,6 +4,7 @@
 
 using E2E.Reports;
 using E2E.Tests.Changes;
+using Wire = E2E.Reports;
 
 namespace E2E.Tests.HostFilterSeam;
 
@@ -77,6 +78,130 @@ public sealed class HostTestFiltersTests : IDisposable
         );
         Assert.Equal("other", E2E.HostTestFilters.ResolveChangedSince(" ", _ => "other"));
         Assert.Null(E2E.HostTestFilters.ResolveChangedSince(null, _ => ""));
+    }
+
+    // .NET-only: the variable and the fixture property stand in for upstream's `--since-last-run` flag.
+    [Fact]
+    public void Takes_since_last_run_from_the_host_else_from_E2E_SINCE_LAST_RUN()
+    {
+        Assert.True(E2E.HostTestFilters.ResolveSinceLastRun(true, _ => null));
+        Assert.True(E2E.HostTestFilters.ResolveSinceLastRun(false, name => name == "E2E_SINCE_LAST_RUN" ? "1" : null));
+        Assert.True(E2E.HostTestFilters.ResolveSinceLastRun(false, _ => " TRUE "));
+        Assert.False(E2E.HostTestFilters.ResolveSinceLastRun(false, _ => "0"));
+        Assert.False(E2E.HostTestFilters.ResolveSinceLastRun(false, _ => null));
+    }
+
+    // .NET-only: the host seam over `filterSinceLastRun` and `recordSinceLastRun`, which upstream's integration test runs through the runner.
+    [Fact]
+    public async Task Leaves_out_the_tests_that_passed_against_the_working_tree_and_runs_them_again_once_a_file_changes()
+    {
+        var (dir, config) = Repo();
+        DiscoveredTest[] discovered =
+        [
+            Found("App.Tests.Cart", "CartTests", "Adds_an_item"),
+            Found("App.Tests.Login", "LoginTests", "Signs_in"),
+        ];
+        var notices = new List<string>();
+        var first = await E2E.HostTestFilters.ExcludeAsync(
+            config,
+            [],
+            null,
+            discovered,
+            notices.Add,
+            CancellationToken.None,
+            sinceLastRun: true
+        );
+        Assert.Empty(first.Excluded);
+        Assert.Null(first.Changes);
+        Assert.NotNull(first.SinceLastRun);
+        Assert.Equal(["--since-last-run: no run has recorded the working tree yet, so every test runs"], notices);
+
+        // Both passed: the report settles them against the tree the run measured.
+        var report = new Wire.Report
+        {
+            Run = new Wire.ReportRun
+            {
+                Results =
+                [
+                    .. first.Pairs!.Select(pair => new Wire.ReportResult
+                    {
+                        TestId = pair.Test.Id,
+                        TitlePath = [pair.Test.Id],
+                        File = pair.Test.File,
+                        TargetId = pair.Target.Name,
+                        Agent = pair.Agent,
+                        Selected = true,
+                        Status = Wire.ResultStatus.Passed,
+                    }),
+                ],
+            },
+        };
+        await SinceLastRunRecord.RecordSinceLastRunAsync(
+            OutputLayout.Of(config.Output).SinceLastRun,
+            first.SinceLastRun,
+            report,
+            first.CollectedIds!,
+            new RunOwes(first.Pairs!, new HashSet<string>())
+        );
+
+        notices.Clear();
+        var second = await E2E.HostTestFilters.ExcludeAsync(
+            config,
+            [],
+            null,
+            discovered,
+            notices.Add,
+            CancellationToken.None,
+            sinceLastRun: true
+        );
+        Assert.Equal(
+            ["App.Tests.Cart.CartTests.Adds_an_item", "App.Tests.Login.LoginTests.Signs_in"],
+            [.. second.Excluded.Keys.Order()]
+        );
+        Assert.All(second.Excluded.Values, reason =>
+            Assert.Equal("no file changed since the test last passed", reason)
+        );
+        Assert.Equal(["since-last-run left out all 2 tests"], notices);
+        Assert.Equal([new ReportFilter("since-last-run", 2, 2)], second.Filters);
+        Assert.Null(second.Changes);
+
+        // Any change runs every test again: the record does not say which tests a file reaches.
+        await File.WriteAllTextAsync(Path.Combine(dir, "tests", "Cart", "CartTests.cs"), "changed\n");
+        notices.Clear();
+        var third = await E2E.HostTestFilters.ExcludeAsync(
+            config,
+            [],
+            null,
+            discovered,
+            notices.Add,
+            CancellationToken.None,
+            sinceLastRun: true
+        );
+        Assert.Empty(third.Excluded);
+        Assert.Equal(
+            ["--since-last-run: no selected test has passed against the working tree as it is, so they all run"],
+            notices
+        );
+    }
+
+    // .NET-only: the host seam over upstream's `refuses both ways of naming the change at once, before anything runs`.
+    [Fact]
+    public async Task Refuses_since_last_run_beside_a_base_ref_before_anything_runs()
+    {
+        var (_, config) = Repo();
+        var failure = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            E2E.HostTestFilters.ExcludeAsync(
+                config,
+                [],
+                "main",
+                [Found("App.Tests.Cart", "CartTests")],
+                _ => { },
+                CancellationToken.None,
+                sinceLastRun: true
+            )
+        );
+        Assert.Equal("INVALID_CONFIG", failure.Code);
+        Assert.False(File.Exists(OutputLayout.Of(config.Output).SinceLastRun));
     }
 
     [Fact]

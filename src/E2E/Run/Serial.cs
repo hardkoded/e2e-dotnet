@@ -353,6 +353,8 @@ internal static class Serial
 
         public AttemptCleanup Cleanup { get; set; } = AttemptCleanup.Complete;
 
+        public Keep? Trace { get; set; }
+
         /// <summary>The record, with the retry decision on it before it is streamed or consumed (upstream's <c>finishedSerialAttempt</c>).</summary>
         public ReportSerialAttempt Finish(bool reachedMembers) =>
             new()
@@ -368,6 +370,7 @@ internal static class Serial
                 SecondaryErrors = [.. SecondaryErrors],
                 Environment = Environment,
                 Cleanup = Cleanup,
+                Trace = Trace,
             };
     }
 
@@ -384,6 +387,7 @@ internal static class Serial
         var record = new AttemptBuilder(attemptId, attemptIndex, DateTimeOffset.UtcNow);
         var first = members[0];
         var recordings = Selector.PairRecordings(first, attemptIndex);
+        record.Trace = recordings.Trace;
         var artifactSegments = ArtifactPaths.AttemptSegments(
             host.RerunDir,
             // The group's own directory, named like a result's from the group's id and describe titles: one session ran every member.

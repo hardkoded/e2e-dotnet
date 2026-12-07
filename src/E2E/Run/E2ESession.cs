@@ -797,7 +797,10 @@ public sealed class E2ESession : IAsyncDisposable
                 Services = options.Services,
                 CancellationToken = timeout.Token,
             };
-            var keep = RecordingModes.AttemptKeep(options.Trace.Mode, options.Attempt - 1);
+            // The session that launches a serial group only takes the group's screens: the group's trace is read from its attempt record, once the group is decided.
+            var keep = options.LaunchesSerialGroup
+                ? null
+                : RecordingModes.AttemptKeep(options.Trace.Mode, options.Attempt - 1);
             var trace = new TraceOutput(
                 keep,
                 attemptDir,
@@ -2730,6 +2733,12 @@ public sealed class E2ESessionOptions
     /// starts through <see cref="E2ESession.StartSerialMember"/>. .NET-only: upstream's scheduler tells each member's start itself.
     /// </summary>
     internal bool SerialGroup { get; init; }
+
+    /// <summary>
+    /// Whether the session launches a serial group's engine session for its members (<c>InMemorySerialHost</c>) and runs nothing of its own. It takes the screens
+    /// of a traced group attempt and writes no trace page: the group's are written from its attempt record. .NET-only.
+    /// </summary>
+    internal bool LaunchesSerialGroup { get; init; }
 
     /// <summary>Live progress of the attempt's steps; null feeds none. Upstream's <c>onProgress</c> of the step recorder.</summary>
     internal Action<StepProgress>? OnProgress { get; init; }
