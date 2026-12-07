@@ -68,6 +68,27 @@ public static ModelResponse Done(string status, string summary, string? errorCod
 
 **Returns:** [ModelResponse](/api/E2E/ModelResponse/)
 
+<a id="E2E_ModelResponses_Extraction_"></a>
+<a id="E2E_ModelResponses_Extraction_System_Object_"></a>
+
+### Extraction(object)
+
+
+```csharp
+public static ModelResponse Extraction(object? value)
+```
+
+
+An extractor's answer: one `agent-extract-2` object with the data found as the content of the turn.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `value` | [object](https://learn.microsoft.com/dotnet/api/system.object) |  |
+
+**Returns:** [ModelResponse](/api/E2E/ModelResponse/)
+
 <a id="E2E_ModelResponses_Fill_"></a>
 <a id="E2E_ModelResponses_Fill_System_String_System_String_System_String_"></a>
 
@@ -109,6 +130,27 @@ A judge's answer: one `agent-judgment-2` object as the content of the turn. `ver
 | --- | --- | --- |
 | `verdict` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 | `explanation` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+
+**Returns:** [ModelResponse](/api/E2E/ModelResponse/)
+
+<a id="E2E_ModelResponses_NotFound_"></a>
+<a id="E2E_ModelResponses_NotFound_System_String_"></a>
+
+### NotFound(string)
+
+
+```csharp
+public static ModelResponse NotFound(string missing)
+```
+
+
+An extractor's answer for data the screen does not show: `found: false` and what is missing.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `missing` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 
 **Returns:** [ModelResponse](/api/E2E/ModelResponse/)
 

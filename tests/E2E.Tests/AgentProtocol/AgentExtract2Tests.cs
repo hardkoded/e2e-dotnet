@@ -63,7 +63,7 @@ public sealed class AgentExtract2Tests
     }
 
     [Fact]
-    public void Moves_a_recursive_root_into_the_envelope_definitions_so_its_self_refs_do_not_name_the_envelope()
+    public void Partial_Moves_a_recursive_root_into_the_envelope_definitions_so_its_self_refs_do_not_name_the_envelope()
     {
         var shape = JsonSchemaExporter.GetJsonSchemaAsNode(JsonSerializerOptions.Default, typeof(Category));
 
@@ -82,7 +82,7 @@ public sealed class AgentExtract2Tests
     }
 
     [Fact]
-    public void Names_the_moved_root_so_it_clashes_with_no_definition_the_caller_already_has()
+    public void Partial_Names_the_moved_root_so_it_clashes_with_no_definition_the_caller_already_has()
     {
         var shape = JsonNode.Parse(
             """

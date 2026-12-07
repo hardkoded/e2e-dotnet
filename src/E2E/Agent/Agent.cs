@@ -622,7 +622,17 @@ public sealed partial class Agent
                     schemaName: schemaName
                 )
                 .ConfigureAwait(false);
-            var validation = read(response);
+            ProtocolValidation<TValue> validation;
+            try
+            {
+                validation = read(response);
+            }
+            catch (ArgumentException)
+            {
+                // Repeated property names parse, and fail when a property is read.
+                validation = ProtocolValidation<TValue>.Fail("response repeats a property name");
+            }
+
             if (validation.Ok)
             {
                 return validation.Value!;
@@ -853,7 +863,10 @@ public sealed partial class Agent
         return new Look(
             tree,
             image,
-            prepared,
+            prepared with
+            {
+                Pixels = pixels,
+            },
             withhold,
             shape + "\n<pixels " + AgentObservation.PixelDigest(pixels.Png) + ">"
         );
@@ -993,7 +1006,6 @@ public sealed partial class Agent
         }
         catch (Exception ex) when (ex is JsonException or ArgumentException)
         {
-            // Repeated property names make JsonNode.Parse throw ArgumentException.
             return null;
         }
     }

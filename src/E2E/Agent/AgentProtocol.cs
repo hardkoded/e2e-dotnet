@@ -182,12 +182,7 @@ internal static class AgentProtocol
     public static ProtocolValidation<ExtractResponse> ValidateExtractResponse(JsonNode? value)
     {
         var record = AsClosedRecord(value, ["found", "value", "missing"]);
-        if (
-            record is null
-            || !record.ContainsKey("found")
-            || !record.ContainsKey("value")
-            || !record.ContainsKey("missing")
-        )
+        if (record is null || !record.ContainsKey("found"))
         {
             return ProtocolValidation<ExtractResponse>.Fail(
                 "response is not an agent-extract-2 object with found, value, and missing"
@@ -205,7 +200,7 @@ internal static class AgentProtocol
             return ProtocolValidation<ExtractResponse>.Fail("found must be true or false");
         }
 
-        if (record["missing"] is null)
+        if (!record.ContainsKey("missing") || record["missing"] is null)
         {
             return ProtocolValidation<ExtractResponse>.Success(new ExtractResponse(false, null, null));
         }
