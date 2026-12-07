@@ -362,18 +362,23 @@ public sealed partial class Agent
     // Upstream's `.describe()` of a Zod schema: a [Description] on a property or a type is the schema's `description`, which the model reads.
     private static JsonNode DescribeSchemaNode(JsonSchemaExporterContext context, JsonNode schema)
     {
-        var provider = context.PropertyInfo?.AttributeProvider ?? context.TypeInfo.Type;
-        if (
-            schema is JsonObject described
-            && provider.GetCustomAttributes(typeof(System.ComponentModel.DescriptionAttribute), inherit: true)
-                is [System.ComponentModel.DescriptionAttribute { Description: { Length: > 0 } text }, ..]
-        )
+        if (schema is JsonObject described && DescriptionOf(context.PropertyInfo?.AttributeProvider) is { } text)
         {
             described["description"] = text;
+        }
+        else if (schema is JsonObject typed && DescriptionOf(context.TypeInfo.Type) is { } typeText)
+        {
+            typed["description"] = typeText;
         }
 
         return schema;
     }
+
+    private static string? DescriptionOf(System.Reflection.ICustomAttributeProvider? provider) =>
+        provider?.GetCustomAttributes(typeof(System.ComponentModel.DescriptionAttribute), inherit: true)
+            is [System.ComponentModel.DescriptionAttribute { Description: { Length: > 0 } text }, ..]
+            ? text
+            : null;
 
     private async Task<T> ExtractCoreAsync<T>(
         string instruction,
