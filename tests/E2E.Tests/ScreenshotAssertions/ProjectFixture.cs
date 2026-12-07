@@ -64,4 +64,41 @@ internal sealed class ProjectFixture(E2EConfig config, ScreenEngine engine) : E2
             await session.DisposeAsync();
         }
     }
+
+    /// <summary>
+    /// Runs one test per caller file through <see cref="Runner.RunAsync"/>, each asking for the screenshot from its file, and returns the run's
+    /// outcome. A run after the first is a new run, as a second <c>e2e run</c> is.
+    /// </summary>
+    public static async Task<RunOutcome> RunProjectAsync(
+        ScreenProject project,
+        string config,
+        IReadOnlyList<(string File, string CallerFile)> files
+    )
+    {
+        ScreenshotContext.ForgetWrittenUnder(project.Directory);
+        var tests = files
+            .Select(file => new InMemoryTest("home", async session =>
+                await Expect
+                    .That(session.Screen)
+                    .ToHaveScreenshotAsync(
+                        "home.png",
+                        new ScreenScreenshotOptions { Timeout = TimeSpan.FromSeconds(1) },
+                        file.CallerFile
+                    )
+            )
+            {
+                File = file.File,
+            })
+            .ToList();
+        return await Runner.RunAsync(
+            new RunOptions
+            {
+                Cwd = project.Directory,
+                RawConfig = config,
+                Tests = new InMemoryTests(files[0].File, tests),
+                Engine = project.Engine,
+                Env = new Dictionary<string, string?> { ["CI"] = "" },
+            }
+        );
+    }
 }
