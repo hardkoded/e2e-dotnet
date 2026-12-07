@@ -1443,10 +1443,25 @@ public sealed class SnapshotProjectionTests
             N("e8", index: 7, parentIndex: 6, depth: 2, type: "image"),
             N("e9", index: 8, parentIndex: 0, depth: 1, type: "other", identifier: "sign-in"),
             N("e10", index: 9, parentIndex: 8, depth: 2, type: "text-field", label: "Username"),
-            N("e11", index: 10, parentIndex: 8, depth: 2, type: "secure-text-field", label: "Password", value: "hunter2")
+            N(
+                "e11",
+                index: 10,
+                parentIndex: 8,
+                depth: 2,
+                type: "secure-text-field",
+                label: "Password",
+                value: "hunter2"
+            )
         );
         var nodes = projected.Index.Select(entry => entry.Node).ToList();
-        var (email, name, password, cart, toolbar, signIn) = (nodes[1], nodes[2], nodes[3], nodes[4], nodes[6], nodes[8]);
+        var (email, name, password, cart, toolbar, signIn) = (
+            nodes[1],
+            nodes[2],
+            nodes[3],
+            nodes[4],
+            nodes[6],
+            nodes[8]
+        );
         // A field's label is not what it holds.
         Assert.Equal(true, SnapshotProjection.WithEmptyState(email).States?.Empty);
         Assert.Equal(false, SnapshotProjection.WithEmptyState(name).States?.Empty);

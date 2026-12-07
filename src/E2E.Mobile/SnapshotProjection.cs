@@ -976,7 +976,10 @@ public static partial class SnapshotProjection
             return node;
         }
 
-        return node with { States = (node.States ?? new SemanticNodeStates()) with { Empty = !HoldsContent(node) } };
+        return node with
+        {
+            States = (node.States ?? new SemanticNodeStates()) with { Empty = !HoldsContent(node) },
+        };
     }
 
     /// <summary>
