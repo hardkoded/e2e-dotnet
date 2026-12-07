@@ -134,7 +134,7 @@ Planned gaps are on the roadmap, and Not yet gaps have no date. Not planned gaps
 | --- | --- |
 | `.filter('css')`, `.not('css')` | Write one selector: `Browser.Locator("li.active")`, `Browser.Locator("li:not(.disabled)")` |
 | `.invoke()`, `.its()`, `.then($el => ...)`, `.should($el => ...)` | `GetAttributeAsync()`, `TextContentAsync()`, `InputValueAsync()`, or `Browser.EvaluateAsync<T>` |
-| `have.class`, `have.css`, `have.prop`, `be.empty` | `Expect.That(Browser).ToHaveClassAsync(locator, new Regex("..."))`, `Expect.That(locator).ToHaveTextAsync("")`; else read the value with `Browser.EvaluateAsync<T>` |
+| `have.class`, `have.css`, `have.prop`, `be.empty` | `Expect.That(Browser).ToHaveClassAsync(locator, new Regex("..."))`, `Expect.That(locator).ToBeEmptyAsync()` for an empty field or node with no text (Cypress's `be.empty` means no child nodes); else read the value with `Browser.EvaluateAsync<T>` |
 | `.trigger()` | `HoverAsync()`, `DragToAsync()`; for other synthetic events use `Browser.EvaluateAsync<T>` |
 | `cy.intercept({ headers })` and other header matchers | Check `route.Request.Headers` in the handler, otherwise call `route.FallbackAsync()` |
 | `cy.wait('@alias')`, `.its('request.body')`, `@alias.all` | Start `Browser.WaitForResponseAsync` or `Browser.WaitForRequestAsync` before the action with a pattern or predicate, then parse the raw `PostData` string on `response.Request` or the returned `WebRequest`. For `@alias.all`, record each request in a `Browser.RouteAsync` handler |

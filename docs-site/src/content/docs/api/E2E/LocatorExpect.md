@@ -138,6 +138,28 @@ that takes `aria-readonly`); any other node fails either way.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
+<a id="E2E_LocatorExpect_ToBeEmptyAsync_"></a>
+<a id="E2E_LocatorExpect_ToBeEmptyAsync_System_Nullable_System_TimeSpan__System_Threading_CancellationToken_"></a>
+
+### ToBeEmptyAsync(TimeSpan?, CancellationToken)
+
+
+```csharp
+public Task ToBeEmptyAsync(TimeSpan? timeout = null, CancellationToken cancellationToken = default)
+```
+
+
+Waits for the one match to be empty, as the engine reports it. On the web, as Playwright's `toBeEmpty` reads it: an input or textarea by its value as it is (a space is not empty), any other element by its trimmed text content, hidden text included. A node the engine reports no empty state for fails either way, and a secure field is `POLICY_DENIED`, negated too.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `timeout` | [TimeSpan?](https://learn.microsoft.com/dotnet/api/system.timespan) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_LocatorExpect_ToBeEnabledAsync_"></a>
 <a id="E2E_LocatorExpect_ToBeEnabledAsync_System_Boolean_System_Nullable_System_TimeSpan__System_Threading_CancellationToken_"></a>
 

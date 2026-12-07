@@ -159,7 +159,11 @@ internal sealed class LocatorEngine(LocatorEngineOptions options)
 
     /// <summary>Canonical visibility predicate over a semantic node snapshot (upstream's <c>isNodeVisible</c>).</summary>
     internal static bool IsNodeVisible(SemanticNode? node) =>
-        node is not null && node.States?.Hidden is not true && node.States?.Empty is not true;
+        node is not null
+        && node.States?.Hidden is not true
+        // .NET-only: upstream's hidden state includes a box with no size, the port keeps that state to the render rules and reads the box here.
+        // An option has none while its select is closed.
+        && !(node.Rect is { } box && (box.Width <= 0 || box.Height <= 0) && node.Role != "option");
 
     /// <summary>
     /// Denies reading a value, text, or attribute when any node is a secure field: the engine withholds them there, so what reads as

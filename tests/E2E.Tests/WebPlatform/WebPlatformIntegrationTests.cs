@@ -29,6 +29,7 @@ public sealed class WebPlatformIntegrationTests
     [InlineData("toHaveURL ignoreCase folds the comparison")]
     [InlineData("string and RegExp URL patterns match what they name")]
     [InlineData("toHaveRole compares the role the tree reads")]
+    [InlineData("toBeEmpty reads an input or textarea by value and anything else by text content")]
     [InlineData("toBeEditable reads readonly, aria-readonly, and the disabled state")]
     [InlineData("routes are attempt-scoped: registered before the first page, kept across restart and clearState")]
     [InlineData("clicks hold the modifiers they name")]
@@ -306,6 +307,14 @@ public sealed class WebPlatformIntegrationTests
             StringComparison.Ordinal
         );
         Assert.DoesNotContain("marker-7c1f", error.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Denies_toBeEmpty_on_a_password_field_and_keeps_its_value_out_of_the_result()
+    {
+        var error = Assert.IsType<TestException>(await RunAsync(Scenarios["toBeEmpty is denied on a secure field"]));
+        Assert.Equal("POLICY_DENIED", error.Code);
+        Assert.DoesNotContain("marker-9d2a", error.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -892,6 +901,43 @@ public sealed class WebPlatformIntegrationTests
             await Expect
                 .That(session.Screen.GetByLabel("Secret"))
                 .ToHaveRoleAsync("searchbox", TimeSpan.FromMilliseconds(300));
+        },
+        ["toBeEmpty reads an input or textarea by value and anything else by text content"] = async session =>
+        {
+            await session.App.OpenAsync("/empty-matcher");
+            var screen = session.Screen;
+            await Expect.That(screen.GetByTestId("blank-input")).ToBeEmptyAsync();
+            await Expect.That(screen.GetByTestId("blank-textarea")).ToBeEmptyAsync();
+            await Expect.That(screen.GetByTestId("blank-div")).ToBeEmptyAsync();
+            await Expect.That(screen.GetByTestId("blank-editor")).ToBeEmptyAsync();
+            foreach (
+                var testId in new[]
+                {
+                    "filled-input",
+                    "space-input",
+                    "adopted-input",
+                    "text",
+                    "hidden-text",
+                    "combobox",
+                    "listbox",
+                    "textbox",
+                    "aria-textbox",
+                    "select",
+                    "submit",
+                    "checkbox",
+                }
+            )
+            {
+                await Expect.That(screen.GetByTestId(testId), testId).Not.ToBeEmptyAsync();
+            }
+
+            await screen.GetByTestId("blank-input").FillAsync("typed");
+            await Expect.That(screen.GetByTestId("blank-input")).Not.ToBeEmptyAsync();
+        },
+        ["toBeEmpty is denied on a secure field"] = async session =>
+        {
+            await session.App.OpenAsync("/empty-matcher");
+            await Expect.That(session.Screen.GetByLabel("Secret")).Not.ToBeEmptyAsync();
         },
         ["toBeEditable reads readonly, aria-readonly, and the disabled state"] = async session =>
         {

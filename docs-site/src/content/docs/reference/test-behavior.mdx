@@ -227,6 +227,13 @@ your shell's. `open_session {test}` opens with how the test ended: `HOOK_FAILED 
   `ToBeEditableAsync(false)` waits for a disabled or read-only one. A node with
   no read-only state, such as a button, fails the matcher, negated too. On a
   device only Android reports it.
+- `ToBeEmptyAsync()` waits for the one match to be empty, as the engine reports
+  it. The web engine follows Playwright: an `input` or `textarea` is empty when
+  its value is `""`, read as it is, so a space is not empty. Any other element
+  is empty when its text content, trimmed, is `""`. Hidden text counts, unlike
+  `ToHaveTextAsync`, so a `select` with options is never empty, and neither is a
+  `<div>` whose only text is hidden. The mobile and desktop engines report no empty state yet, and there the matcher fails either way, with a message that says so. A secure
+  field is `POLICY_DENIED`, negated too, as for `ToHaveValueAsync`.
 - `Expect.That(Screen).ToHaveScreenshotAsync("home.png")` compares the whole
   screen (`FullPage = true` on a `ScreenScreenshotOptions` compares the whole
   scrollable page on the web, and `Clip` one rectangle of it; masks land where
