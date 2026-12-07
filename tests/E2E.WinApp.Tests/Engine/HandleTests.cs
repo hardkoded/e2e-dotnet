@@ -1,0 +1,77 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using E2E.Engine;
+using E2E.WinApp;
+using E2E.WinApp.Tests.Helpers;
+
+namespace E2E.WinApp.Tests.Engine;
+
+/// <summary>.NET-only: upstream has no Windows engine. <see cref="WinAppEngine.Create(WinAppOptions)"/> is an engine handle: its hooks drive one attempt, scripted on the driver seam.</summary>
+public sealed class HandleTests
+{
+    private static EngineInitInfo Init() =>
+        new()
+        {
+            RunId = "run",
+            TargetName = "desk",
+            WorkerSlot = 0,
+            Env = new Dictionary<string, string?>(),
+            ProjectRoot = Harness.Root,
+            Log = _ => { },
+        };
+
+    [Fact]
+    public void Declares_a_pinned_app_handle_with_the_window_fixture()
+    {
+        var handle = WinAppEngine.Create(Harness.Options());
+        Assert.Equal("windows", handle.Platform);
+        Assert.Equal(1, handle.Workers);
+        Assert.Contains("tap", handle.Actions!);
+        Assert.Null(handle.PointerActions);
+        Assert.NotNull(handle.Session?.Restart);
+        Assert.Null(handle.Session?.Back);
+        Assert.Contains(WinAppEngine.FixtureName, handle.Fixtures!.Keys);
+    }
+
+    [Fact]
+    public void Refuses_a_url_app()
+    {
+        var handle = WinAppEngine.Create(Harness.Options());
+        var error = Assert.Throws<ConfigurationException>(() =>
+            handle.ValidateApp!(
+                new EngineAppDeclaration { Url = "http://localhost" },
+                new EngineAppCheckInfo { TargetName = "desk" }
+            )
+        );
+        Assert.Equal("INVALID_CONFIG", error.Code);
+    }
+
+    [Fact]
+    public async Task Runs_an_attempt_through_its_hooks()
+    {
+        await using var harness = new Harness();
+        harness.Driver.Trees[FakeWindowDriver.MainHandle] = RawElements.Settings();
+        var handle = WinAppEngine.Create(harness.Engine);
+        await handle.Init!(Init());
+        await handle.StartAttempt!(
+            new EngineAttemptContext
+            {
+                AttemptId = "a1",
+                ArtifactsDir = Path.Combine(Harness.Root, "artifacts"),
+                ResolveSecret = (_, _) => throw new InvalidOperationException("no secrets"),
+                AppLog = _ => { },
+                Navigation = _ => { },
+                Environment = _ => { },
+            }
+        );
+        var operation = OperationContext.Agent;
+        await handle.Session!.Restart!(operation);
+        var snapshot = await handle.Observe!(operation, null);
+        Assert.NotNull(snapshot.Root);
+        Assert.Single(harness.Engine.ActiveSessions);
+        await handle.EndAttempt!(new EngineCleanupContext(CancellationToken.None, TimeSpan.FromSeconds(5)));
+        Assert.Empty(harness.Engine.ActiveSessions);
+    }
+}

@@ -19,7 +19,7 @@ public static class WinAppTools
     /// attempt at a time, so at execution the pack dispatches to the session whose attempt is running. Mutating tools are recorded
     /// as replay gaps by the trace cache.
     /// </summary>
-    public static IReadOnlyDictionary<string, AgentTool> Create(params WinAppEngine[] engines)
+    public static IReadOnlyDictionary<string, AgentTool> Create(params WinAppEngineAdapter[] engines)
     {
         ArgumentNullException.ThrowIfNull(engines);
         if (engines.Length == 0)

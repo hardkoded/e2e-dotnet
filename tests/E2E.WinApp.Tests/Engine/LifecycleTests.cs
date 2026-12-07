@@ -16,7 +16,7 @@ public sealed class LifecycleTests
     {
         await using var harness = new Harness();
         Assert.Equal("windows", harness.Engine.Platform);
-        Assert.Equal(WinAppEngine.EngineVersion, harness.Engine.Version);
+        Assert.Equal(WinAppEngineAdapter.EngineVersion, harness.Engine.Version);
         Assert.True(harness.Engine.Capabilities.HasFlag(EngineCapabilities.PinnedApp));
         Assert.True(harness.Engine.Capabilities.HasFlag(EngineCapabilities.Screenshot));
         Assert.True(harness.Engine.Capabilities.HasFlag(EngineCapabilities.Location));
@@ -60,7 +60,7 @@ public sealed class LifecycleTests
         Assert.Same(session, Assert.Single(harness.Engine.ActiveSessions));
         var facts = Assert.Single(harness.Environment);
         Assert.Equal("windows", facts["platform"]);
-        Assert.Equal(WinAppEngine.LibraryVersion, facts["uiAutomation"]);
+        Assert.Equal(WinAppEngineAdapter.LibraryVersion, facts["uiAutomation"]);
         await session.DisposeAsync();
         Assert.Empty(harness.Engine.ActiveSessions);
     }
@@ -163,7 +163,9 @@ public sealed class LifecycleTests
     [Fact]
     public async Task A_target_without_an_app_cannot_open()
     {
-        var engine = new WinAppEngine(Harness.Options(appPath: null, bundleId: null), () => new FakeWindowDriver());
+        var engine = new WinAppEngineAdapter(Harness.Options(appPath: null, bundleId: null), () =>
+            new FakeWindowDriver()
+        );
         var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
             engine.StartAsync(new EngineStartOptions(), CancellationToken.None)
         );
@@ -174,7 +176,7 @@ public sealed class LifecycleTests
     [Fact]
     public async Task A_base_url_on_a_windows_target_is_a_config_error()
     {
-        var engine = new WinAppEngine(Harness.Options(), () => new FakeWindowDriver());
+        var engine = new WinAppEngineAdapter(Harness.Options(), () => new FakeWindowDriver());
         var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
             engine.StartAsync(new EngineStartOptions { BaseUrl = "https://x.test" }, CancellationToken.None)
         );
@@ -248,10 +250,12 @@ public sealed class LifecycleTests
     public void Refuses_options_that_cannot_work()
     {
         Assert.Throws<ConfigurationException>(() =>
-            new WinAppEngine(Harness.Options() with { SettleMilliseconds = -1 }, () => new FakeWindowDriver())
+            new WinAppEngineAdapter(Harness.Options() with { SettleMilliseconds = -1 }, () => new FakeWindowDriver())
         );
         Assert.Throws<ConfigurationException>(() =>
-            new WinAppEngine(Harness.Options() with { LaunchTimeout = TimeSpan.Zero }, () => new FakeWindowDriver())
+            new WinAppEngineAdapter(Harness.Options() with { LaunchTimeout = TimeSpan.Zero }, () =>
+                new FakeWindowDriver()
+            )
         );
     }
 }

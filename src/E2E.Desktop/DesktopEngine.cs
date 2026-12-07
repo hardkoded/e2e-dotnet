@@ -4,22 +4,30 @@
 
 using System.Text.RegularExpressions;
 using E2E.Engine;
+using E2E.Reports;
 
 namespace E2E.Desktop;
 
 /// <summary>
-/// The desktop engine for e2e: a desktop body that implements the core engine contract, validated by the same rules and graded by the same
-/// capabilities as any other engine. It drives the target's macOS app on this machine, one worker at a time. A test launches the app with
-/// <c>app.open()</c>; every test ends with the app quit. A run that includes this target stops before any test starts on any OS but macOS.
-/// Port of upstream's <c>desktop()</c> in <c>@e2e-dev/desktop</c> (<c>engine.ts</c>); the session each attempt gets is <see cref="DesktopSession"/>.
+/// The desktop engine for e2e: a macOS app's body built with the public <see cref="EngineManifest.DefineEngine"/>, validated by the same rules
+/// and graded by the same capabilities as any other engine. It drives the target's macOS app on this machine, one worker at a time. A test
+/// launches the app with <c>app.open()</c>; every test ends with the app quit. A run that includes this target stops before any test starts on
+/// any OS but macOS. Port of upstream's <c>desktop()</c> in <c>@e2e-dev/desktop</c> (<c>engine.ts</c>). .NET-only holder name: C# has no free
+/// functions, and a method cannot take the name of its namespace.
 /// </summary>
-public sealed partial class DesktopEngine : IEngine<DesktopFixtures>, IDoctorEngine, IPreparableEngine
+public static partial class DesktopEngine
 {
+    /// <summary>The engine's name. Upstream's <c>name</c>.</summary>
+    public const string Name = "desktop";
+
+    /// <summary>The name of the fixture the engine contributes, <see cref="Desktop"/>. Upstream's <c>fixtures: { desktop }</c>.</summary>
+    public const string FixtureName = "desktop";
+
     /// <summary>The version of the engine. Upstream's <c>version</c>, read from its <c>package.json</c>.</summary>
     public const string EngineVersion = "0.0.1";
 
     /// <summary>What <c>perform</c> honors without physical input, on macOS: the accessibility API, and keys sent into the app's own event queue, which reach its key window while it stays in the background.</summary>
-    private static readonly string[] Actions =
+    private static readonly string[] s_actions =
     [
         "tap",
         "secondaryTap",
@@ -35,81 +43,148 @@ public sealed partial class DesktopEngine : IEngine<DesktopFixtures>, IDoctorEng
     ];
 
     /// <summary>What physical input adds: a double click and the pointer over a control, which need the real pointer, and taps at a point.</summary>
-    private static readonly string[] PhysicalActions = [.. Actions, "doubleTap", "hover"];
+    private static readonly string[] s_physicalActions = [.. s_actions, "doubleTap", "hover"];
 
-    private static readonly string[] PhysicalPointerActions = ["tap", "doubleTap", "secondaryTap", "hover"];
-
-    private readonly Func<IDesktopDriver>? _loadDriver;
-    private readonly List<DesktopSession> _sessions = [];
-
-    /// <summary>Creates the engine. Upstream's <c>desktop(options)</c>.</summary>
-    public DesktopEngine(DesktopOptions? options = null)
-        : this(options, null) { }
-
-    /// <summary>Creates the engine over a driver of the caller's making: the seam unit tests script. Upstream's <c>loadDriver</c> parameter of <c>DesktopSurface</c>.</summary>
-    internal DesktopEngine(DesktopOptions? options, Func<IDesktopDriver>? loadDriver)
-    {
-        Options = DesktopOptionsResolver.Resolve(options);
-        _loadDriver = loadDriver;
-    }
-
-    /// <summary>The options with defaults applied.</summary>
-    public ResolvedDesktopOptions Options { get; }
-
-    /// <summary>The host the engine asks whether it is macOS. .NET-only: upstream's tests replace <c>process.platform</c>.</summary>
-    internal DesktopHost Host { get; init; } = DesktopHost.Current;
-
-    /// <summary>The sessions this engine started that have not ended: the attempts running on it right now. The framework adapters read the test's from it.</summary>
-    public IReadOnlyList<DesktopSession> ActiveSessions
-    {
-        get
-        {
-            lock (_sessions)
-            {
-                return [.. _sessions];
-            }
-        }
-    }
-
-    /// <inheritdoc />
-    public string Name => "desktop";
-
-    /// <inheritdoc/>
-    public string? FixtureName => "desktop";
-
-    /// <inheritdoc />
-    public string Platform => DesktopOptionsResolver.Platform;
-
-    /// <inheritdoc />
-    public string Version => EngineVersion;
+    private static readonly string[] s_physicalPointerActions = ["tap", "doubleTap", "secondaryTap", "hover"];
 
     /// <summary>
-    /// Observation, actions, location, a keyboard, the window swipe, screenshots, and the pinned app. No history: a desktop app has no back stack the
-    /// engine can see. No video. No tap modifiers: an accessibility press holds no keys.
+    /// Creates one desktop engine. A test launches the app with <c>app.open()</c>; every test ends with the app quit. Upstream's <c>desktop()</c>.
     /// </summary>
-    public EngineCapabilities Capabilities =>
-        EngineCapabilities.Observation
-        | EngineCapabilities.Actions
-        | EngineCapabilities.Location
-        | EngineCapabilities.Keyboard
-        | EngineCapabilities.Scroll
-        | EngineCapabilities.Screenshot
-        | EngineCapabilities.PinnedApp;
+    /// <param name="options">The engine's options.</param>
+    public static EngineHandle Create(DesktopOptions? options = null) => Create(options, null, DesktopHost.Current);
 
-    /// <summary>The desktop engine reads the object form of <c>app.launchArguments</c>, spelling it as Apple user defaults.</summary>
-    bool IEngine.LaunchArgumentValues => true;
+    /// <summary>The engine over a driver of the caller's making and a host of the caller's naming: the seam unit tests script. Upstream's <c>loadDriver</c> parameter of <c>DesktopSurface</c>.</summary>
+    internal static EngineHandle Create(DesktopOptions? options, Func<IDesktopDriver>? loadDriver, DesktopHost host)
+    {
+        var resolved = DesktopOptionsResolver.Resolve(options);
+        var platform = DesktopOptionsResolver.Platform;
+        var surface = new DesktopSurface(resolved, platform, loadDriver);
+        var physical = resolved.PhysicalInput;
+        var cleanup = (int)Math.Min(E2EDefaults.CleanupTimeout.TotalMilliseconds, int.MaxValue);
+        DesktopOperation Operation(OperationContext context) =>
+            DesktopOperation.Of(context, E2EDefaults.ActionTimeout, context.Signal);
+        return EngineManifest.DefineEngine(
+            new EngineSpec
+            {
+                Name = Name,
+                Version = EngineVersion,
+                SpiVersion = EngineManifest.SpiVersion,
+                Platform = platform,
+                // One worker per target: two would share one screen and one app.
+                Workers = 1,
+                // The desktop engine reads the object form of `app.launchArguments`, spelling it as Apple user defaults.
+                LaunchArgumentValues = true,
+                ValidateApp = ValidateApp,
+                Prepare = info =>
+                {
+                    ArgumentNullException.ThrowIfNull(info);
+                    DesktopOptionsResolver.RequireMacOS(host.IsMacOS, host.Description);
+                    return Task.FromResult<EnginePrepareResult?>(
+                        new EnginePrepareResult { Workers = surface.Prepare() }
+                    );
+                },
+                Doctor = async info =>
+                {
+                    ArgumentNullException.ThrowIfNull(info);
+                    return host.IsMacOS
+                        ? await surface.DoctorAsync(info).ConfigureAwait(false)
+                        :
+                        [
+                            new EngineDoctorCheck(
+                                "platform",
+                                EngineDoctorStatus.Fail,
+                                DesktopOptionsResolver.UnsupportedPlatform(host.Description)
+                            ),
+                        ];
+                },
+                Init = info =>
+                {
+                    ArgumentNullException.ThrowIfNull(info);
+                    DesktopOptionsResolver.RequireMacOS(host.IsMacOS, host.Description);
+                    return surface.InitAsync(
+                        new DesktopInitInfo
+                        {
+                            ProjectRoot = info.ProjectRoot ?? Directory.GetCurrentDirectory(),
+                            App = info.App ?? new EngineAppInfo(),
+                            Headed = info.Headed,
+                            Env = info.Env,
+                            Signal = info.Signal,
+                            Log = info.Log,
+                        }
+                    );
+                },
+                StartAttempt = context =>
+                {
+                    ArgumentNullException.ThrowIfNull(context);
+                    surface.StartAttempt(
+                        new DesktopAttemptContext
+                        {
+                            ArtifactsDir = context.ArtifactsDir
+                                ?? Path.Combine(Path.GetTempPath(), "e2e-desktop-artifacts"),
+                            Screen = context.Screen is { } sink ? observation => sink(ToSnapshot(observation)) : null,
+                            Environment = context.Environment,
+                        }
+                    );
+                    return Task.CompletedTask;
+                },
+                EndAttempt = context =>
+                {
+                    ArgumentNullException.ThrowIfNull(context);
+                    return surface.EndAttemptAsync(context.Signal, TimeoutMs(context.Timeout));
+                },
+                Dispose = context =>
+                {
+                    ArgumentNullException.ThrowIfNull(context);
+                    return surface.DisposeAsync(context.Signal, TimeoutMs(context.CleanupTimeout));
+                },
+                Observe = async (context, options) =>
+                    ToSnapshot(await surface.ObserveAsync(Operation(context), options).ConfigureAwait(false)),
+                Locate = (expression, context) => surface.LocateAsync(expression, Operation(context)),
+                Perform = (nodeRef, action, context) => surface.PerformAsync(nodeRef.Id, action, Operation(context)),
+                Actions = ActionKinds(physical),
+                PerformAt = physical
+                    ? (point, action, context) => surface.PerformAtAsync(point, action, Operation(context))
+                    : null,
+                PointerActions = physical ? PointerActionKinds(physical) : null,
+                Keyboard = new EngineKeyboardSpec
+                {
+                    Type = (text, replace, context) => surface.TypeTextAsync(text, replace, Operation(context)),
+                    Press = (key, context) => surface.PressKeyAsync(key, Operation(context)),
+                },
+                // No `Open`: a desktop app loads its own windows, so the runner serves `app.open()` with `Restart`, a fresh launch.
+                Session = new EngineSessionSpec { Restart = context => surface.RestartAsync(Operation(context)) },
+                Artifacts = new EngineArtifactsSpec
+                {
+                    Screenshot = (label, context, _) => surface.ScreenshotAsync(label, Operation(context)),
+                },
+                Fixtures = new Dictionary<string, Delegate>
+                {
+                    [FixtureName] = new Func<EngineFixtureContext, Desktop>(context => new Desktop(
+                        surface,
+                        () => context,
+                        E2EDefaults.ActionTimeout
+                    )),
+                },
+            }
+        );
 
-    /// <summary>The locator action kinds this engine declares. Upstream's <c>actions</c>.</summary>
-    public IReadOnlyCollection<string> ActionKinds => Options.PhysicalInput ? PhysicalActions : Actions;
+        int TimeoutMs(TimeSpan timeout) =>
+            timeout == TimeSpan.Zero ? cleanup : (int)Math.Min(timeout.TotalMilliseconds, int.MaxValue);
+    }
 
-    /// <summary>The pointer action kinds this engine declares: only with <c>PhysicalInput</c>. Upstream's <c>pointerActions</c>.</summary>
-    public IReadOnlyCollection<string> PointerActionKinds => Options.PhysicalInput ? PhysicalPointerActions : [];
+    /// <summary>The locator action kinds a desktop engine declares, with physical input or without it. Upstream's <c>actions</c>.</summary>
+    internal static IReadOnlyList<string> ActionKinds(bool physicalInput) =>
+        physicalInput ? s_physicalActions : s_actions;
+
+    /// <summary>The pointer action kinds a desktop engine declares: only with physical input. Upstream's <c>pointerActions</c>.</summary>
+    internal static IReadOnlyList<string> PointerActionKinds(bool physicalInput) =>
+        physicalInput ? s_physicalPointerActions : [];
 
     /// <summary>
     /// A desktop target launches an app: <c>bundleId</c> names an installed one (a bundle id or an app name), or <c>appPath</c> names a built
     /// <c>.app</c> bundle. Upstream's <c>validateApp</c>.
     /// </summary>
-    void IEngine.ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info)
+    public static void ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(info);
@@ -147,125 +222,41 @@ public sealed partial class DesktopEngine : IEngine<DesktopFixtures>, IDoctorEng
         }
     }
 
-    /// <summary>Loads the native driver once in the runner, so a machine without it fails before any test starts. Upstream's <c>prepare</c>.</summary>
-    public Task<EnginePrepareResult> PrepareAsync(EnginePrepareInfo info, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(info);
-        DesktopOptionsResolver.RequireMacOS(Host.IsMacOS, Host.Description);
-        var surface = NewSurface();
-        return Task.FromResult(new EnginePrepareResult { Workers = surface.Prepare() });
-    }
-
-    /// <summary>Nothing outlives an attempt on this engine: each session quits its app and removes its state directory. .NET-only: upstream's engine has no <c>finish</c>, and <see cref="IPreparableEngine"/> declares it.</summary>
-    public Task FinishAsync(EngineFinishInfo info, CancellationToken cancellationToken) => Task.CompletedTask;
-
-    /// <summary>The doctor of the desktop engine. Upstream's <c>doctor</c>.</summary>
-    public async Task<IReadOnlyList<EngineDoctorCheck>> DoctorAsync(
-        EngineDoctorInfo info,
-        CancellationToken cancellationToken
-    )
-    {
-        ArgumentNullException.ThrowIfNull(info);
-        return Host.IsMacOS
-            ? await NewSurface().DoctorAsync(info).ConfigureAwait(false)
-            :
-            [
-                new EngineDoctorCheck(
-                    "platform",
-                    EngineDoctorStatus.Fail,
-                    DesktopOptionsResolver.UnsupportedPlatform(Host.Description)
-                ),
-            ];
-    }
-
-    /// <summary>Starts one attempt: a session over a surface of its own. The app is launched by <c>app.open()</c>, as on a device. Upstream's <c>init</c> and <c>startAttempt</c>.</summary>
-    public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        DesktopOptionsResolver.RequireMacOS(Host.IsMacOS, Host.Description);
-        var surface = NewSurface();
-        var cleanup = (int)Math.Min(E2EDefaults.CleanupTimeout.TotalMilliseconds, int.MaxValue);
-        try
+    /// <summary>
+    /// The snapshot of an observation: the one window root, its viewport, and the pixels the engine took. .NET-only: the surface reads the
+    /// observation the port's session returns, and upstream's returns the snapshot.
+    /// </summary>
+    private static EngineSnapshot ToSnapshot(Observation observation) =>
+        new(
+            observation.Roots.Count > 0
+                ? observation.Roots[0]
+                : new SemanticNode(new NodeRef(DesktopNodes.RootId, ""), Role: "window"),
+            new ViewportSize { Width = observation.Viewport?.Width ?? 0, Height = observation.Viewport?.Height ?? 0 }
+        )
         {
-            await surface
-                .InitAsync(
-                    new DesktopInitInfo
-                    {
-                        ProjectRoot = options.ProjectRoot ?? Directory.GetCurrentDirectory(),
-                        App = new EngineAppInfo
-                        {
-                            BundleId = options.BundleId,
-                            AppPath = options.AppPath,
-                            LaunchArguments = options.LaunchArguments,
-                            LaunchArgumentValues = options.LaunchArgumentValues,
-                        },
-                        Headed = options.Headed,
-                        Env = options.Env ?? EnvironmentVariables(),
-                        Signal = cancellationToken,
-                    }
+            Location = observation.Location,
+            Tabs = observation.Tabs,
+            Truncated = observation.Truncated,
+            KeyboardVisible = observation.KeyboardVisible,
+            Pixels = observation.Pixels is { } pixels
+                ? new ObservationPixels(
+                    pixels.Png,
+                    "image/png",
+                    PngDimension(pixels.Png, 16),
+                    PngDimension(pixels.Png, 20),
+                    pixels.Scale,
+                    pixels.Scroll
                 )
-                .ConfigureAwait(false);
-            surface.StartAttempt(
-                new DesktopAttemptContext
-                {
-                    ArtifactsDir = options.ArtifactsDir ?? Path.Combine(Path.GetTempPath(), "e2e-desktop-artifacts"),
-                    Screen = options.Screen,
-                    Environment = options.Environment,
-                }
-            );
-        }
-        catch
-        {
-            await surface.DisposeAsync(CancellationToken.None, cleanup).ConfigureAwait(false);
-            throw;
-        }
+                : null,
+            MaskedRegionCount = observation.Pixels?.MaskedRegionCount ?? observation.MaskedRegionCount,
+        };
 
-        var session = new DesktopSession(this, surface, options.ActionTimeout);
-        lock (_sessions)
-        {
-            _sessions.Add(session);
-        }
-
-        return session;
-    }
-
-    internal void Unregister(DesktopSession session)
-    {
-        lock (_sessions)
-        {
-            _sessions.Remove(session);
-        }
-    }
-
-    /// <summary>The fixtures of a session on this engine: its <c>Desktop</c>. A session no desktop engine started is a <c>WORKER_PROTOCOL</c> failure.</summary>
-    public DesktopFixtures CreateFixtures(IEngineSession session, Session controls) =>
-        session is DesktopSession desktop
-            ? new DesktopFixtures(desktop.Desktop)
-            : throw new EngineException(
-                "WORKER_PROTOCOL",
-                "a desktop engine builds its fixtures from the desktop session it started"
-            );
-
-    internal DesktopSurface NewSurface() => new(Options, Platform, _loadDriver);
-
-    private static Dictionary<string, string?> EnvironmentVariables()
-    {
-        var env = new Dictionary<string, string?>(StringComparer.Ordinal);
-        foreach (System.Collections.DictionaryEntry entry in Environment.GetEnvironmentVariables())
-        {
-            env[(string)entry.Key] = entry.Value as string;
-        }
-
-        return env;
-    }
+    /// <summary>One big-endian dimension of a PNG's header: width at offset 16, height at 20. 0 for bytes too short to hold one.</summary>
+    private static int PngDimension(byte[] png, int offset) =>
+        png.Length < offset + 4
+            ? 0
+            : (png[offset] << 24) | (png[offset + 1] << 16) | (png[offset + 2] << 8) | png[offset + 3];
 
     [GeneratedRegex(@"\.app/?\z", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex AppBundlePath();
-}
-
-/// <summary>Whether the machine is a Mac, and what it is called in a message (Node's <c>process.platform</c> name). .NET-only: upstream reads <c>process.platform</c>, which its tests replace.</summary>
-internal sealed record DesktopHost(bool IsMacOS, string Description)
-{
-    public static DesktopHost Current { get; } =
-        new(OperatingSystem.IsMacOS(), DesktopOptionsResolver.ProcessPlatform());
 }

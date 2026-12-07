@@ -10,12 +10,12 @@ namespace E2E.Desktop.Tests.Session;
 /// <summary>.NET-only: <see cref="DesktopSession"/> is the <see cref="IEngineSession"/> over a <c>DesktopSurface</c>, where upstream's engine hands the harness the surface's methods.</summary>
 public sealed class DesktopSessionTests : SurfaceTestBase
 {
-    private async Task<(DesktopEngine Engine, IEngineSession Session, FakeDriver Fake)> Started(
+    private async Task<(DesktopEngineAdapter Engine, IEngineSession Session, FakeDriver Fake)> Started(
         Scenario? scenario = null
     )
     {
         var fake = NewFake(scenario);
-        var engine = new DesktopEngine(new DesktopOptions { Settle = false }, () => fake)
+        var engine = new DesktopEngineAdapter(new DesktopOptions { Settle = false }, () => fake)
         {
             Host = new DesktopHost(true, "macOS"),
         };

@@ -39,7 +39,7 @@ public sealed partial class WindowSession : IEngineSession
     /// <inheritdoc />
     public IReadOnlyCollection<string> ActionKinds => WindowActions.NodeActionKinds;
 
-    private readonly WinAppEngine _engine;
+    private readonly WinAppEngineAdapter _engine;
     private readonly string _projectRoot;
     private readonly string? _artifactsDir;
     private int _screenshots;
@@ -56,7 +56,7 @@ public sealed partial class WindowSession : IEngineSession
     private ViewportSize? _viewport;
     private double _scale = 1;
 
-    private WindowSession(WinAppEngine engine, EngineStartOptions options, IWindowDriver driver)
+    private WindowSession(WinAppEngineAdapter engine, EngineStartOptions options, IWindowDriver driver)
     {
         _engine = engine;
         _driver = driver;
@@ -98,7 +98,7 @@ public sealed partial class WindowSession : IEngineSession
     internal ViewportSize? Viewport => _viewport;
 
     internal static async Task<WindowSession> StartAsync(
-        WinAppEngine engine,
+        WinAppEngineAdapter engine,
         Func<IWindowDriver> createDriver,
         EngineStartOptions options,
         CancellationToken cancellationToken
@@ -356,7 +356,7 @@ public sealed partial class WindowSession : IEngineSession
         {
             ["platform"] = "windows",
             ["os"] = RuntimeInformation.OSDescription,
-            ["uiAutomation"] = WinAppEngine.LibraryVersion,
+            ["uiAutomation"] = WinAppEngineAdapter.LibraryVersion,
         };
         try
         {

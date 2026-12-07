@@ -13,22 +13,22 @@ public sealed class DesktopTests : SurfaceTestBase
     [Fact]
     public void Offers_keys_without_physicalInput_and_the_pointer_only_actions_with_physicalInput_alone()
     {
-        var plain = new DesktopEngine();
-        var headed = new DesktopEngine(new DesktopOptions { PhysicalInput = true });
-        Assert.DoesNotContain("doubleTap", plain.ActionKinds);
-        Assert.DoesNotContain("hover", plain.ActionKinds);
+        var plain = DesktopEngine.Create();
+        var physical = DesktopEngine.Create(new DesktopOptions { PhysicalInput = true });
+        Assert.DoesNotContain("doubleTap", plain.Actions!);
+        Assert.DoesNotContain("hover", plain.Actions!);
         // A key goes into the app's own event queue, which reaches its key window while it stays in the background.
-        Assert.Contains("press", plain.ActionKinds);
-        Assert.True(plain.Capabilities.HasFlag(EngineCapabilities.Keyboard));
-        Assert.Empty(plain.PointerActionKinds);
-        Assert.Subset(headed.ActionKinds.ToHashSet(), new HashSet<string> { "doubleTap", "hover", "press" });
+        Assert.Contains("press", plain.Actions!);
+        Assert.NotNull(plain.Keyboard);
+        Assert.Null(plain.PointerActions);
+        Assert.Subset(physical.Actions!.ToHashSet(), new HashSet<string> { "doubleTap", "hover", "press" });
         Assert.Subset(
-            headed.PointerActionKinds.ToHashSet(),
+            physical.PointerActions!.ToHashSet(),
             new HashSet<string> { "tap", "doubleTap", "secondaryTap", "hover" }
         );
-        Assert.True(headed.Capabilities.HasFlag(EngineCapabilities.Keyboard));
-        Assert.Equal(1, new DesktopEngine(null, () => NewFake()).NewSurface().Prepare());
-        Assert.True(((IEngine)plain).LaunchArgumentValues);
+        Assert.NotNull(physical.Keyboard);
+        Assert.Equal(1, plain.Workers);
+        Assert.True(plain.LaunchArgumentValues);
     }
 
     [Fact]
@@ -58,9 +58,9 @@ public sealed class DesktopTests : SurfaceTestBase
     [Fact]
     public void Refuses_an_app_it_cannot_launch()
     {
-        IEngine engine = new DesktopEngine();
+        var engine = DesktopEngine.Create();
         Action Check(EngineAppDeclaration app) =>
-            () => engine.ValidateApp(app, new EngineAppCheckInfo { TargetName = "mac" });
+            () => engine.ValidateApp!(app, new EngineAppCheckInfo { TargetName = "mac" });
         Assert.Equal(
             "INVALID_CONFIG",
             Assert
@@ -98,11 +98,11 @@ public sealed class DesktopTests : SurfaceTestBase
     [InlineData("win32")]
     public async Task Loads_on_the_OS_and_reports_a_target_there_as_unsupported_before_it_starts(string platform)
     {
-        var engine = new DesktopEngine { Host = new DesktopHost(false, platform) };
+        var engine = DesktopEngine.Create(null, null, new DesktopHost(false, platform));
         Assert.Equal("macos", engine.Platform);
         var message = $"desktop() is not supported on {platform}: it drives macOS apps only";
         var prepare = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            engine.PrepareAsync(
+            engine.Prepare!(
                 new EnginePrepareInfo
                 {
                     RunId = "run",
@@ -110,16 +110,24 @@ public sealed class DesktopTests : SurfaceTestBase
                     Slots = 1,
                     Env = new Dictionary<string, string?>(),
                     Log = _ => { },
-                },
-                CancellationToken.None
+                }
             )
         );
         Assert.Equal(("UNSUPPORTED_CAPABILITY", message), (prepare.Code, prepare.Message));
-        var start = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            engine.StartAsync(new EngineStartOptions(), CancellationToken.None)
+        var init = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            engine.Init!(
+                new EngineInitInfo
+                {
+                    RunId = "run",
+                    TargetName = "mac",
+                    WorkerSlot = 0,
+                    Env = new Dictionary<string, string?>(),
+                    Log = _ => { },
+                }
+            )
         );
-        Assert.Equal(("UNSUPPORTED_CAPABILITY", message), (start.Code, start.Message));
-        var doctor = await engine.DoctorAsync(
+        Assert.Equal(("UNSUPPORTED_CAPABILITY", message), (init.Code, init.Message));
+        var doctor = await engine.Doctor!(
             new EngineDoctorInfo
             {
                 TargetName = "mac",
@@ -128,8 +136,7 @@ public sealed class DesktopTests : SurfaceTestBase
                 Env = new Dictionary<string, string?>(),
                 Headed = false,
                 Log = _ => { },
-            },
-            CancellationToken.None
+            }
         );
         Assert.Equal([new EngineDoctorCheck("platform", EngineDoctorStatus.Fail, message)], doctor);
     }

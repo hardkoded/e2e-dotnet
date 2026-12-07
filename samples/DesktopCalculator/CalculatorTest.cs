@@ -7,7 +7,7 @@ using E2E.Desktop.NUnit;
 namespace DesktopCalculator;
 
 /// <summary>
-/// Drives the Calculator app that ships with macOS through <c>DesktopEngine</c>. The tests need a Mac with Accessibility permission granted to the
+/// Drives the Calculator app that ships with macOS through <c>DesktopEngineAdapter</c>. The tests need a Mac with Accessibility permission granted to the
 /// process that starts them (your terminal or IDE), and are skipped on any other OS. They are the sample for the desktop engine: no upstream test
 /// covers them. The agent tests are in the <c>RealModel</c> category and need a GitHub Copilot login.
 /// </summary>

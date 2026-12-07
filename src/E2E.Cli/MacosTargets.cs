@@ -15,9 +15,9 @@ namespace E2E.Cli;
 internal static class MacosTargets
 {
     /// <summary>Builds the engine of <paramref name="target"/>. The app is launched when the session opens, not here.</summary>
-    public static DesktopEngine Create(TargetConfig target) => Create(target, OperatingSystem.IsMacOS());
+    public static DesktopEngineAdapter Create(TargetConfig target) => Create(target, OperatingSystem.IsMacOS());
 
-    internal static DesktopEngine Create(TargetConfig target, bool isMacOS)
+    internal static DesktopEngineAdapter Create(TargetConfig target, bool isMacOS)
     {
         ArgumentNullException.ThrowIfNull(target);
         if (!isMacOS)

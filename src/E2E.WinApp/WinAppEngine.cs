@@ -2,205 +2,183 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Runtime.InteropServices;
 using E2E.Engine;
+using E2E.Reports;
 
 namespace E2E.WinApp;
 
-/// <summary>What <see cref="WinAppEngine"/> hands the code that turns a node and an action into driver calls.</summary>
-/// <remarks><see cref="WindowActions"/> is the implementation the engine uses unless a caller sets another through <see cref="WinAppEngine.Actions"/>.</remarks>
-public interface IWindowActions
-{
-    Task PerformAsync(
-        WindowSession session,
-        SemanticNode node,
-        LocatorAction action,
-        CancellationToken cancellationToken
-    );
-
-    /// <summary><see cref="PerformAsync(WindowSession, SemanticNode, LocatorAction, CancellationToken)"/> with the operation's context: its timeout bounds the wait for an enabled control.</summary>
-    Task PerformAsync(
-        WindowSession session,
-        SemanticNode node,
-        LocatorAction action,
-        OperationContext context,
-        CancellationToken cancellationToken
-    ) => PerformAsync(session, node, action, cancellationToken);
-
-    Task PressAsync(WindowSession session, string key, CancellationToken cancellationToken);
-
-    Task SwipeAsync(WindowSession session, ScrollDirection direction, CancellationToken cancellationToken);
-
-    Task<EngineScreenshot> ScreenshotAsync(WindowSession session, CancellationToken cancellationToken);
-}
-
 /// <summary>
-/// The Windows app engine for e2e: a desktop body that implements the core engine contract over Windows UI Automation, through
-/// the library behind the <c>winapp ui</c> command. A test launches the pinned app with <c>app.open()</c>, which is the fresh
-/// launch of the executable the target names, or attaches to the running app it names. There is no upstream counterpart:
-/// upstream has no desktop engine. The surface follows upstream's <c>@e2e-dev/mobile</c>, the other pinned-app engine.
+/// The Windows app engine for e2e: a desktop app's body built with the public <see cref="EngineManifest.DefineEngine"/>, validated by the same
+/// rules and graded by the same capabilities as any other engine, over Windows UI Automation. A test launches the pinned app with
+/// <c>app.open()</c>, which is the fresh launch of the executable the target names, or attaches to the running app it names. There is no
+/// upstream counterpart: upstream has no Windows engine. The surface follows upstream's <c>mobile()</c> in <c>@e2e-dev/mobile</c>, the other
+/// pinned-app engine, which is a handle too. .NET-only holder name: C# has no free functions.
 /// </summary>
-public sealed class WinAppEngine : IEngine
+public static class WinAppEngine
 {
-    /// <inheritdoc/>
-    public IReadOnlyCollection<string> ActionKinds => WindowActions.NodeActionKinds;
+    /// <summary>The engine's name.</summary>
+    public const string Name = "windows";
+
+    /// <summary>The name of the fixture the engine contributes, <see cref="Window"/>.</summary>
+    public const string FixtureName = "window";
 
     /// <summary>The version of the engine.</summary>
-    public const string EngineVersion = "0.1.0";
+    public const string EngineVersion = WinAppEngineAdapter.EngineVersion;
 
-    /// <summary>The winapp UI Automation library this package drives.</summary>
-    public const string LibraryVersion = "0.7.1";
+    /// <summary>The platform the engine drives.</summary>
+    public const string Platform = "windows";
 
-    private readonly Func<IWindowDriver> _createDriver;
-    private readonly List<WindowSession> _sessions = [];
+    /// <summary>
+    /// Creates one Windows app engine. Starting an attempt on another operating system fails with <c>ENVIRONMENT_UNAVAILABLE</c>.
+    /// A test launches the pinned app with <c>app.open()</c>; every test ends with the app closed.
+    /// </summary>
+    /// <param name="options">The engine's options.</param>
+    public static EngineHandle Create(WinAppOptions options) => Create(new WinAppEngineAdapter(options));
 
-    /// <summary>Creates the engine over Windows UI Automation. Starting a session on another operating system fails with <c>ENVIRONMENT_UNAVAILABLE</c>.</summary>
-    public WinAppEngine(WinAppOptions options)
-        : this(options, CreateDriver) { }
-
-    /// <summary>Creates the engine over a driver of the caller's making: the seam unit tests script.</summary>
-    internal WinAppEngine(WinAppOptions options, Func<IWindowDriver> createDriver)
+    /// <summary>The engine over the in-tree engine that starts its window sessions: the seam unit tests script. .NET-only (removed with <see cref="IEngine"/>).</summary>
+    internal static EngineHandle Create(WinAppEngineAdapter engine)
     {
-        ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(createDriver);
-        Validate(options);
-        Options = options;
-        _createDriver = createDriver;
-    }
+        ArgumentNullException.ThrowIfNull(engine);
+        EngineInitInfo? init = null;
+        EngineAttemptContext? attempt = null;
+        WindowSession? session = null;
+        WindowSession Require() =>
+            session ?? throw WinAppSupport.InvalidState("the Windows app engine has no attempt running");
 
-    public WinAppOptions Options { get; }
-
-    /// <summary>The code that performs node actions, keys, scrolls, and screenshots.</summary>
-    public IWindowActions Actions { get; init; } = new WindowActions();
-
-    /// <summary>The clock the cleanup budget counts on. Tests replace it.</summary>
-    internal TimeProvider Clock { get; init; } = TimeProvider.System;
-
-    /// <summary>The settle wait after an input. Tests replace it to spend no time.</summary>
-    internal Func<TimeSpan, CancellationToken, Task> Delay { get; init; } =
-        static (span, token) => Task.Delay(span, token);
-
-    /// <summary>The sessions this engine started that have not closed: the attempts running on it right now.</summary>
-    public IReadOnlyList<WindowSession> ActiveSessions
-    {
-        get
-        {
-            lock (_sessions)
+        return EngineManifest.DefineEngine(
+            new EngineSpec
             {
-                return [.. _sessions];
+                Name = Name,
+                Version = EngineVersion,
+                SpiVersion = EngineManifest.SpiVersion,
+                Platform = Platform,
+                // One worker per target: two would share one desktop and one foreground window.
+                Workers = 1,
+                ValidateApp = ((IEngine)engine).ValidateApp,
+                Init = info =>
+                {
+                    ArgumentNullException.ThrowIfNull(info);
+                    init = info;
+                    return Task.CompletedTask;
+                },
+                StartAttempt = async context =>
+                {
+                    ArgumentNullException.ThrowIfNull(context);
+                    attempt = context;
+                    session = (WindowSession)
+                        await engine
+                            .StartAsync(
+                                new EngineStartOptions
+                                {
+                                    RunId = init?.RunId,
+                                    AttemptId = context.AttemptId,
+                                    TargetName = init?.TargetName,
+                                    ProjectRoot = init?.ProjectRoot,
+                                    Env = init?.Env,
+                                    Headed = init?.Headed ?? false,
+                                    ArtifactsDir = context.ArtifactsDir,
+                                    Screen = context.Screen is { } sink
+                                        ? observation => sink(ToSnapshot(observation))
+                                        : null,
+                                    Environment = context.Environment,
+                                    AppLog = context.AppLog,
+                                },
+                                init?.Signal ?? CancellationToken.None
+                            )
+                            .ConfigureAwait(false);
+                },
+                EndAttempt = async context =>
+                {
+                    ArgumentNullException.ThrowIfNull(context);
+                    var ending = session;
+                    session = null;
+                    attempt = null;
+                    if (ending is not null)
+                    {
+                        await ending.CloseAsync(context.Timeout, context.Signal).ConfigureAwait(false);
+                    }
+                },
+                Dispose = context =>
+                {
+                    ArgumentNullException.ThrowIfNull(context);
+                    var ending = session;
+                    session = null;
+                    return ending is null
+                        ? Task.CompletedTask
+                        : ending.CloseAsync(context.CleanupTimeout, context.Signal);
+                },
+                Observe = async (context, options) =>
+                    ToSnapshot(
+                        await Require()
+                            .ObserveAsync(options, context.Timeout ?? E2EDefaults.ActionTimeout, context.Signal)
+                            .ConfigureAwait(false)
+                    ),
+                Locate = (expression, context) =>
+                    Require()
+                        .LocateAsync(expression, context.Timeout ?? E2EDefaults.ActionTimeout, context, context.Signal),
+                Perform = (nodeRef, action, context) =>
+                {
+                    var current = Require();
+                    return current.PerformAsync(current.Resolve(nodeRef).Node, action, context, context.Signal);
+                },
+                Actions = [.. WindowActions.NodeActionKinds],
+                Keyboard = new EngineKeyboardSpec
+                {
+                    Type = (text, replace, context) => Require().TypeTextAsync(text, replace, context.Signal),
+                    Press = (key, context) => Require().PressAsync(key, context.Signal),
+                },
+                // No `Open`: a Windows app has no URL, so the runner serves `app.open()` with `Restart`, the fresh launch of the pinned app.
+                Session = new EngineSessionSpec
+                {
+                    Restart = context => Require().RestartAsync(context.Signal),
+                    Reset = context => Require().ClearStateAsync(context.Signal),
+                },
+                Artifacts = new EngineArtifactsSpec
+                {
+                    Screenshot = (label, context, _) => Require().ScreenshotArtifactAsync(label, context.Signal),
+                },
+                Fixtures = new Dictionary<string, Delegate>
+                {
+                    [FixtureName] = new Func<EngineFixtureContext, Window>(_ => Require().Window),
+                },
             }
-        }
+        );
     }
 
-    public string Platform => "windows";
-
-    public string Version => EngineVersion;
-
     /// <summary>
-    /// Locators resolve in the session (<see cref="WindowSession.LocateAsync(LocatorExpression, TimeSpan, OperationContext, CancellationToken)"/>). No history: a
-    /// desktop app has no back stack the engine can see. No video. No tap modifiers: a pattern invoke holds no keys.
+    /// The snapshot of an observation: the one screen root and its viewport. .NET-only: the session returns the port's observation, and
+    /// upstream's surface returns the snapshot.
     /// </summary>
-    public EngineCapabilities Capabilities =>
-        EngineCapabilities.Observation
-        | EngineCapabilities.Actions
-        | EngineCapabilities.Location
-        | EngineCapabilities.Keyboard
-        | EngineCapabilities.Scroll
-        | EngineCapabilities.Screenshot
-        | EngineCapabilities.PinnedApp;
-
-    /// <summary>
-    /// A Windows target launches an executable or attaches to a running app: one of the build path and the app name is required.
-    /// A URL is a website, which a desktop app engine cannot open.
-    /// </summary>
-    void IEngine.ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info)
-    {
-        ArgumentNullException.ThrowIfNull(app);
-        ArgumentNullException.ThrowIfNull(info);
-        ValidateApp(
-            new WinAppApp
+    private static EngineSnapshot ToSnapshot(Observation observation) =>
+        new(
+            observation.Roots.Count == 1
+                ? observation.Roots[0]
+                : new SemanticNode(
+                    new NodeRef(UiaProjection.RootId, ""),
+                    Role: "window",
+                    Children: [.. observation.Roots]
+                ),
+            new E2E.Reports.ViewportSize
             {
-                BundleId = app.BundleId,
-                AppPath = app.AppPath,
-                LaunchArguments = app.LaunchArguments,
-            },
-            app.Url,
-            info.TargetName
-        );
-    }
-
-    /// <summary>The desktop-app checks of <see cref="IEngine.ValidateApp"/>, over the target's app and URL.</summary>
-    internal static void ValidateApp(WinAppApp app, string? url, string targetName)
-    {
-        ArgumentNullException.ThrowIfNull(app);
-        var where = $"target \"{targetName}\"";
-        if (url is not null)
+                Width = observation.Viewport?.Width ?? 0,
+                Height = observation.Viewport?.Height ?? 0,
+            }
+        )
         {
-            throw new ConfigurationException(
-                "INVALID_CONFIG",
-                $"{where} declares app.url, but a windows target drives a desktop app, not a website; name the app with app.appPath (an executable) or app.bundleId (a running app's process name)"
-            );
-        }
-
-        if (app.BundleId is null && app.AppPath is null)
-        {
-            throw new ConfigurationException(
-                "INVALID_CONFIG",
-                $"{where} needs app.appPath or app.bundleId: a windows target launches an executable, targets: [{{ \"platform\": \"windows\", \"app\": {{ \"appPath\": \"bin/MyApp.exe\" }} }}]"
-            );
-        }
-    }
-
-    /// <summary>Starts one attempt: a session over a fresh driver. The app is launched by <c>app.open()</c>, as on a device.</summary>
-    public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        ValidateApp(Options.App, options.BaseUrl, Options.TargetName);
-        return await WindowSession.StartAsync(this, _createDriver, options, cancellationToken).ConfigureAwait(false);
-    }
-
-    internal void Register(WindowSession session)
-    {
-        lock (_sessions)
-        {
-            _sessions.Add(session);
-        }
-    }
-
-    internal void Unregister(WindowSession session)
-    {
-        lock (_sessions)
-        {
-            _sessions.Remove(session);
-        }
-    }
-
-    /// <summary>The library-backed driver, on Windows. Elsewhere the engine is built but cannot start.</summary>
-    private static IWindowDriver CreateDriver()
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            return new UiAutomationDriver();
-        }
-
-        throw WinAppSupport.Unavailable(
-            $"the Windows app engine drives desktop apps through Windows UI Automation and runs on Windows only; this host is {RuntimeInformation.OSDescription}"
-        );
-    }
-
-    private static void Validate(WinAppOptions options)
-    {
-        if (options.SettleMilliseconds < 0)
-        {
-            throw new ConfigurationException(
-                "INVALID_CONFIG",
-                "winapp: `settle` must be a non-negative integer of milliseconds, or false"
-            );
-        }
-
-        if (options.LaunchTimeout <= TimeSpan.Zero)
-        {
-            throw new ConfigurationException("INVALID_CONFIG", "winapp: `launchTimeout` must be positive");
-        }
-    }
+            Location = observation.Location,
+            Truncated = observation.Truncated,
+            KeyboardVisible = observation.KeyboardVisible,
+            Pixels =
+                observation.Pixels is { } pixels && E2E.Pixels.ReadPngSize(pixels.Png) is { } size
+                    ? new ObservationPixels(
+                        pixels.Png,
+                        "image/png",
+                        size.Width,
+                        size.Height,
+                        pixels.Scale,
+                        pixels.Scroll
+                    )
+                    : null,
+            MaskedRegionCount = observation.Pixels?.MaskedRegionCount ?? observation.MaskedRegionCount,
+        };
 }
