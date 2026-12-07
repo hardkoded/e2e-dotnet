@@ -797,7 +797,10 @@ public sealed class E2ESession : IAsyncDisposable
                 Services = options.Services,
                 CancellationToken = timeout.Token,
             };
-            var keep = RecordingModes.AttemptKeep(options.Trace.Mode, options.Attempt - 1);
+            // The session that launches a serial group only takes the group's screens: the group's trace is read from its attempt record, once the group is decided.
+            var keep = options.LaunchesSerialGroup
+                ? null
+                : RecordingModes.AttemptKeep(options.Trace.Mode, options.Attempt - 1);
             var trace = new TraceOutput(
                 keep,
                 attemptDir,
@@ -1956,7 +1959,7 @@ public sealed class E2ESession : IAsyncDisposable
             // A serial group's members shared this session: the group is the report, and each member's result lists none of its own attempts.
             if (_serialMembers.Count > 0 && _hostedClose is null)
             {
-                await WriteSerialGroupAsync(trace, kept).ConfigureAwait(false);
+                await WriteSerialGroupAsync(trace).ConfigureAwait(false);
                 return;
             }
 
@@ -2075,7 +2078,7 @@ public sealed class E2ESession : IAsyncDisposable
     }
 
     // The document is a courtesy too: the group's members are still told to the events when it cannot be written.
-    private async Task WriteSerialGroupAsync(TraceOutput trace, bool kept)
+    private async Task WriteSerialGroupAsync(TraceOutput trace)
     {
         var document = AttemptReport.BuildSerial(
             _scope,
@@ -2108,11 +2111,6 @@ public sealed class E2ESession : IAsyncDisposable
             );
         }
 
-        if (kept && document.Run.Results.Count > 0)
-        {
-            await WriteSerialTracePageAsync(document, trace, Redact).ConfigureAwait(false);
-        }
-
         foreach (var group in document.Run.SerialGroups)
         {
             _events?.SerialGroup(group, trace.ResultsRoot, Redact);
@@ -2126,32 +2124,6 @@ public sealed class E2ESession : IAsyncDisposable
                 Redact,
                 new E2E.Reports.TestIdentity(result.TitlePath, result.TestId, result.File, 0)
             );
-        }
-    }
-
-    // The group attempt keeps one trace: its members share the group's directory, so the first member's result stands for the page and the members it
-    // tells do not overwrite each other's. Every member's result points to it.
-    private async Task WriteSerialTracePageAsync(
-        Report1Document document,
-        TraceOutput trace,
-        Func<string, string> redact
-    )
-    {
-        var first = document.Run.Results[0];
-        var pages = await TracePages
-            .WriteTracePagesAsync(
-                document,
-                new HashSet<string>(StringComparer.Ordinal) { first.Id },
-                new WriteTracePagesOptions(_scope.ProjectRoot!, trace.ResultsRoot, trace.CacheDir),
-                redact
-            )
-            .ConfigureAwait(false);
-        if (pages.TryGetValue(first.Id, out var page))
-        {
-            foreach (var result in document.Run.Results)
-            {
-                ReportFile.SetTrace(trace.ResultsRoot, result.Id, page);
-            }
         }
     }
 
@@ -2761,6 +2733,12 @@ public sealed class E2ESessionOptions
     /// starts through <see cref="E2ESession.StartSerialMember"/>. .NET-only: upstream's scheduler tells each member's start itself.
     /// </summary>
     internal bool SerialGroup { get; init; }
+
+    /// <summary>
+    /// Whether the session launches a serial group's engine session for its members (<c>InMemorySerialHost</c>) and runs nothing of its own. It takes the screens
+    /// of a traced group attempt and writes no trace page: the group's are written from its attempt record. .NET-only.
+    /// </summary>
+    internal bool LaunchesSerialGroup { get; init; }
 
     /// <summary>Live progress of the attempt's steps; null feeds none. Upstream's <c>onProgress</c> of the step recorder.</summary>
     internal Action<StepProgress>? OnProgress { get; init; }

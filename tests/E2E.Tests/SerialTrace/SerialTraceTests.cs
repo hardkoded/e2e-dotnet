@@ -8,33 +8,56 @@ namespace E2E.Tests.SerialTrace;
 
 /// <summary>
 /// .NET-only: upstream has no <c>it</c> for the trace page of a serial group of a run that holds its tests in memory (its worker builds the group
-/// through <c>run/serial.ts</c>, whose <c>recordings.trace</c> is the group attempt's). The group launches one session for its members, and the
-/// attempt keeps one page for them.
+/// through <c>run/serial.ts</c>, whose <c>recordings.trace</c> is the group attempt's, and <c>report/traces.ts</c> writes a page for each member).
 /// </summary>
 public sealed class SerialTraceTests
 {
-    [Fact]
-    public async Task Keeps_one_trace_page_for_the_attempt_of_a_serial_group()
+    private static async Task<(string Dir, RunOutcome Outcome)> RunAsync(FixtureProject project, string config)
     {
         var scope = new InMemoryScope([], [], "wizard") { Serial = true };
         InMemoryTest Member(string title) => new(title, _ => Task.CompletedTask) { Scopes = [scope] };
+        var outcome = await RunProject.RunExistingAsync(
+            project,
+            new RunProjectOptions
+            {
+                Engine = new CoreFakeEngine(),
+                Config = config,
+                Tests = [Member("first step"), Member("second step")],
+            }
+        );
+        return (project.Dir, outcome);
+    }
+
+    [Fact]
+    public async Task Keeps_a_trace_page_for_each_member_of_a_serial_group_whose_attempt_keeps_its_trace()
+    {
         var project = RunProject.CreateProject();
         try
         {
-            var outcome = await RunProject.RunExistingAsync(
-                project,
-                new RunProjectOptions
-                {
-                    Engine = new CoreFakeEngine(),
-                    Config = """{ "trace": "on" }""",
-                    Tests = [Member("first step"), Member("second step")],
-                }
-            );
+            var (dir, outcome) = await RunAsync(project, """{ "trace": "on" }""");
             Assert.Empty(outcome.Report.Run.Errors);
-            var pages = Directory.GetFiles(project.Dir, "trace.md", SearchOption.AllDirectories);
-            var page = Assert.Single(pages);
-            var text = await File.ReadAllTextAsync(page);
-            Assert.Contains("serial group", text);
+            var pages = Directory.GetFiles(dir, "trace.md", SearchOption.AllDirectories);
+            Assert.Equal(2, pages.Length);
+            foreach (var title in new[] { "first step", "second step" })
+            {
+                Assert.Contains(pages, page => File.ReadAllText(page).Contains(title, StringComparison.Ordinal));
+            }
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
+    [Fact]
+    public async Task Keeps_no_trace_page_for_a_serial_group_whose_trace_is_off()
+    {
+        var project = RunProject.CreateProject();
+        try
+        {
+            var (dir, outcome) = await RunAsync(project, """{ "trace": "off" }""");
+            Assert.Empty(outcome.Report.Run.Errors);
+            Assert.Empty(Directory.GetFiles(dir, "trace.md", SearchOption.AllDirectories));
         }
         finally
         {
