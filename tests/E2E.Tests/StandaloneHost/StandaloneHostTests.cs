@@ -26,7 +26,7 @@ public sealed class StandaloneHostTests : IDisposable
             ResultsDirectory = _report.Results,
             ProjectRoot = projectRoot ?? _report.Output,
             TargetName = "kiosk",
-            Engine = engine,
+            EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
             CacheEnabled = false,
             TestTitle = "standalone",
         };
@@ -38,7 +38,7 @@ public sealed class StandaloneHostTests : IDisposable
         var host = await Standalone.OpenWorkerAsync(
             new StandaloneHostOptions
             {
-                Engine = toy,
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(toy),
                 TargetName = "kiosk",
                 ProjectRoot = _report.Output,
                 Env = new Dictionary<string, string?> { ["TOY_CACHE"] = "/run/cache" },
@@ -164,7 +164,7 @@ public sealed class StandaloneHostTests : IDisposable
         var host = await Standalone.OpenWorkerAsync(
             new StandaloneHostOptions
             {
-                Engine = toy,
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(toy),
                 TargetName = "kiosk",
                 ProjectRoot = _report.Output,
             }
@@ -191,7 +191,7 @@ public sealed class StandaloneHostTests : IDisposable
         var host = await Standalone.OpenWorkerAsync(
             new StandaloneHostOptions
             {
-                Engine = toy,
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(toy),
                 TargetName = "kiosk",
                 ProjectRoot = _report.Output,
             }

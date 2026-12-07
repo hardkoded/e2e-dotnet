@@ -68,7 +68,7 @@ public sealed class CredentialsUserTests
         var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = new DocumentEngine(BillingWorld.Create()),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(BillingWorld.Create())),
                 BaseUrl = "https://billing.test",
                 TestTitle = "billing > credentials",
                 Registry = new global::E2E.Secrets(

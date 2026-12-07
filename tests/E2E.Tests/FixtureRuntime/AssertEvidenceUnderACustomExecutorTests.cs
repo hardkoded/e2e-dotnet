@@ -74,7 +74,7 @@ public sealed class AssertEvidenceUnderACustomExecutorTests
         E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = engine,
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
                 AgentExecutor = Judging,
                 BaseUrl = "https://app.test",
                 ProjectRoot = root,

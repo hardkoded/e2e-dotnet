@@ -71,7 +71,7 @@ public sealed class PageUntilTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = engine,
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
                 Model = model,
                 BaseUrl = "https://ledger.test",
                 TestTitle = "reading",
@@ -119,7 +119,7 @@ public sealed class PageUntilTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = new ScrollLogEngine(world),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new ScrollLogEngine(world)),
                 Model = model,
                 BaseUrl = "https://shop.test",
                 TestTitle = "reading shape",

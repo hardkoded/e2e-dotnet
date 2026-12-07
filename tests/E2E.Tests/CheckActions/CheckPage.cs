@@ -31,7 +31,7 @@ internal static class CheckPage
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = new WebEngine(headless: true),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new WebEngine(headless: true)),
                 Model = new ScriptedModel(_ => throw new InvalidOperationException("no model call expected")),
                 BaseUrl = site.Url,
                 TestTitle = "check actions > through the locator target",

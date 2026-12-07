@@ -64,7 +64,9 @@ public sealed class JudgmentParamsThroughACustomExecutorTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = new DocumentEngine(WorldWithAPassword(_ => { })),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
+                    new DocumentEngine(WorldWithAPassword(_ => { }))
+                ),
                 AgentExecutor = probing,
                 BaseUrl = "https://app.test",
                 TestTitle = "judgment params through a custom executor",

@@ -1525,7 +1525,7 @@ public sealed class ResolveConfigTests
                 Name = "web",
                 Platform = "ios",
                 App = declared.App,
-                Engine = engine,
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
             };
 
         // An engine that predates 'all' would read the string as a map of names.
@@ -1633,7 +1633,9 @@ public sealed class ResolveConfigTests
                                 Name = "app",
                                 Platform = "web",
                                 App = new AppConfig(),
-                                Engine = new SecretHoldingEngine(platform: platform),
+                                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
+                                    new SecretHoldingEngine(platform: platform)
+                                ),
                             }
                         )
                 )
@@ -1677,7 +1679,9 @@ public sealed class ResolveConfigTests
                             Name = "web",
                             Platform = "web",
                             App = new AppConfig(),
-                            Engine = new SecretHoldingEngine(Secret.Create("key", value)),
+                            EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
+                                new SecretHoldingEngine(Secret.Create("key", value))
+                            ),
                         }
                     )
                 )

@@ -62,7 +62,7 @@ public sealed class AgentObservationReportFieldsTests
                 var session = await E2ESession.StartAsync(
                     new E2ESessionOptions
                     {
-                        Engine = engine,
+                        EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
                         Model = model,
                         BaseUrl = "https://fixture.test",
                         CacheEnabled = false,

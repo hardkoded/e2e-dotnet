@@ -140,7 +140,9 @@ public sealed class ExpectSoftTests
         return E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = new DocumentEngine(world ?? BillingWorld.Create()),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
+                    new DocumentEngine(world ?? BillingWorld.Create())
+                ),
                 BaseUrl = "https://billing.test",
                 CacheEnabled = false,
                 TestTitle = "billing > soft",

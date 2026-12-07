@@ -44,7 +44,7 @@ internal sealed class ReporterRunKit : IDisposable
         await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = new ArtifactEngine(),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new ArtifactEngine()),
                 TestTitle = title,
                 TestFile = file,
                 BaseUrl = "http://127.0.0.1:4100",

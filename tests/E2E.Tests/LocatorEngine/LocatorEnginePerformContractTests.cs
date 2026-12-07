@@ -413,7 +413,7 @@ public sealed class LocatorEnginePerformContractTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = engine,
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
                 BaseUrl = "https://billing.test",
                 TestTitle = "taps a node",
             }

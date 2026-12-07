@@ -81,7 +81,7 @@ public sealed class ReportFileTests : IDisposable
             await using var session = await E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    Engine = new ReportEngine(),
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new ReportEngine()),
                     TestTitle = title,
                     TestFile = "App.Tests.CartTests",
                     TestMethod = "Pays",
@@ -579,7 +579,7 @@ public sealed class ReportFileTests : IDisposable
             var session = await E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    Engine = new ReportEngine(),
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new ReportEngine()),
                     TestTitle = "shop > slow",
                     BaseUrl = "http://127.0.0.1:4100",
                     ProjectRoot = ProjectRoot(),
@@ -779,7 +779,7 @@ public sealed class ReportFileTests : IDisposable
             new E2ESessionOptions
             {
                 Config = config,
-                Engine = new ReportEngine(),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new ReportEngine()),
                 TestTitle = title,
                 BaseUrl = "http://127.0.0.1:4100",
                 ActionTimeout = TimeSpan.FromMilliseconds(300),

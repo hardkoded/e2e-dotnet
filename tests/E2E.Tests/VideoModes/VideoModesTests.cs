@@ -78,7 +78,7 @@ public sealed class VideoModesTests : IDisposable
             var session = await E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    Engine = new WebEngine(),
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new WebEngine()),
                     BaseUrl = appUrl,
                     TestTitle = title,
                     Attempt = attempt,

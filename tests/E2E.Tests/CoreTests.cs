@@ -1073,7 +1073,9 @@ public sealed class CoreTests
             new E2ESessionOptions
             {
                 ResultsDirectory = report?.Results,
-                Engine = wrapEngine is null ? engine : wrapEngine(engine),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
+                    wrapEngine is null ? engine : wrapEngine(engine)
+                ),
                 Model = model,
                 AgentTools = agentTools,
                 AgentSystem = agentSystem,

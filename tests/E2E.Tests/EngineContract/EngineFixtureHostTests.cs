@@ -20,7 +20,7 @@ public sealed class EngineFixtureHostTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = engine,
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
                 BaseUrl = "https://billing.test",
                 TestTitle = "fixture host",
             }
