@@ -1017,7 +1017,7 @@ public sealed class SessionHostTests : IAsyncLifetime
     [Fact]
     public async Task Records_only_between_start_recording_and_stop_recording_and_saves_a_recording_still_running_at_close()
     {
-        var fake = new FakeEngine { Also = EngineCapabilities.Video };
+        var fake = new FakeEngine { Also = EngineCapabilities.Video | EngineCapabilities.Screenshot };
         var recording = Host(fake);
         var opened = await recording.OpenAsync(new Mcp.OpenSessionOptions());
         Assert.Matches(
