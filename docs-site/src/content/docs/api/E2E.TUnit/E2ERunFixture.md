@@ -102,6 +102,24 @@ Whether to run only the tests the previous run did not pass (upstream's `--last-
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
+<a id="E2E_TUnit_E2ERunFixture_SinceLastRun_"></a>
+<a id="E2E_TUnit_E2ERunFixture_SinceLastRun"></a>
+
+### SinceLastRun
+
+
+```csharp
+protected virtual bool SinceLastRun { get; }
+```
+
+
+Whether to leave out every test that has passed against the working tree as it is (upstream's `--since-last-run`). Unset, the `E2E_SINCE_LAST_RUN`
+environment variable (`1` or `true`). The run records the working tree as a git tree object and keeps `<output>/since-last-run.json`; a project
+outside a git repository is `SINCE_LAST_RUN_UNAVAILABLE`. No configured filter is called, and naming a [ChangedSince](/api/E2E.TUnit/E2ERunFixture/#E2E_TUnit_E2ERunFixture_ChangedSince) beside it is `INVALID_CONFIG`.
+A run without it still takes the tests it saw fail out of an existing record.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 ## Methods
 
 <a id="E2E_TUnit_E2ERunFixture_SelectTestsAsync_"></a>

@@ -35,6 +35,14 @@ public abstract class E2ERunFixture
     /// </summary>
     protected virtual bool LastFailed => false;
 
+    /// <summary>
+    /// Whether to leave out every test that has passed against the working tree as it is (upstream's <c>--since-last-run</c>). Unset, the <c>E2E_SINCE_LAST_RUN</c>
+    /// environment variable (<c>1</c> or <c>true</c>). The run records the working tree as a git tree object and keeps <c>&lt;output&gt;/since-last-run.json</c>; a project
+    /// outside a git repository is <c>SINCE_LAST_RUN_UNAVAILABLE</c>. No configured filter is called, and naming a <see cref="ChangedSince"/> beside it is <c>INVALID_CONFIG</c>.
+    /// A run without it still takes the tests it saw fail out of an existing record.
+    /// </summary>
+    protected virtual bool SinceLastRun => false;
+
     /// <summary>The config the filters read: the discovered <c>e2e.config.json</c>, or the defaults when there is none.</summary>
     protected virtual E2EConfig Config => E2EConfig.Discover();
 
@@ -63,6 +71,7 @@ public abstract class E2ERunFixture
         catch (Exception)
             when (HostTestFilters.ResolveChangedSince(ChangedSince) is null
                 && !HostTestFilters.ResolveLastFailed(LastFailed)
+                && !HostTestFilters.ResolveSinceLastRun(SinceLastRun)
             )
         {
             // A config that does not load is said once, by the run's start; the tests report it themselves. Only a changed-since or last-failed selection needs it here.
@@ -76,9 +85,12 @@ public abstract class E2ERunFixture
             IReadOnlyDictionary<string, string> excluded = new Dictionary<string, string>(StringComparer.Ordinal);
             var changedSince = HostTestFilters.ResolveChangedSince(ChangedSince);
             var lastFailed = HostTestFilters.ResolveLastFailed(LastFailed);
+            var sinceLastRun = HostTestFilters.ResolveSinceLastRun(SinceLastRun);
             if (
                 changedSince is not null
                 || lastFailed
+                || sinceLastRun
+                || HostTestFilters.HasSinceLastRunRecord(config)
                 || discovered.Any(test => test.Only)
                 || discovered.Any(test => test.Fixme && !test.Serial)
             )
@@ -87,7 +99,7 @@ public abstract class E2ERunFixture
 
                 // A [Fixme] in a serial group is refused by its own test (COLLECTION_ERROR), so an unfiltered run does not fail whole on it.
                 IReadOnlyList<DiscoveredTest> selectable =
-                    changedSince is null && !lastFailed
+                    changedSince is null && !lastFailed && !sinceLastRun
                         ? [.. discovered.Where(test => !(test.Fixme && test.Serial))]
                         : discovered;
                 var selection = await HostTestFilters
@@ -99,9 +111,11 @@ public abstract class E2ERunFixture
                         line => global::NUnit.Framework.TestContext.Progress.WriteLine(line),
                         global::NUnit.Framework.TestContext.CurrentContext.CancellationToken,
                         lastFailed,
-                        ordered: running is not null
+                        ordered: running is not null,
+                        sinceLastRun: sinceLastRun
                     )
                     .ConfigureAwait(false);
+                _run?.Selected(config, selection);
                 RunSelection.Add(selection.Excluded);
                 RunSelection.SetRelevance(selection.Relevance ?? new Dictionary<string, double>());
                 if (running is not null)
