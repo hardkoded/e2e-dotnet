@@ -157,6 +157,7 @@ public static class ExploreExecutor
             MaxInputTokens = entry.MaxInputTokens,
             ProviderOptions = entry.ProviderOptions,
             Tools = entry.Tools,
+            ToolFactories = entry.ToolFactories,
         };
         if (ResolvedAgent.From(options.AgentName, explorer).Model is null)
         {
@@ -186,6 +187,7 @@ public static class ExploreExecutor
             MaxInputTokens = explorer.MaxInputTokens,
             ProviderOptions = explorer.ProviderOptions,
             Tools = tools,
+            ToolFactories = explorer.ToolFactories,
         };
     }
 

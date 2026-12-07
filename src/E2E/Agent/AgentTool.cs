@@ -8,6 +8,14 @@ using System.Text.Json.Nodes;
 namespace E2E;
 
 /// <summary>
+/// Builds a project tool from the <see cref="ServiceValues"/> tests get, so the tool can call the config's services: upstream's
+/// <c>({ services }) =&gt; defineTool(...)</c> entry of an agent's <c>tools</c> (<c>AgentToolFactory</c>). It runs synchronously, possibly more than once,
+/// and returns the tool; the tool's own execute function awaits the service. A throw, or a null return, is <c>INVALID_CONFIG</c>.
+/// </summary>
+/// <param name="services">The values of the config's services, the object tests get.</param>
+public delegate AgentTool AgentToolFactory(ServiceValues services);
+
+/// <summary>
 /// A project tool the agent offers to the model beside its own: upstream's <c>defineTool</c>. It declares whether it
 /// changes the application and which platforms it is offered on; the agent owns dispatch and accounting. The tool's
 /// name is its key in <see cref="AgentOptions.Tools"/>.
