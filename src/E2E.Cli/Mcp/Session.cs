@@ -420,6 +420,9 @@ internal sealed class SessionHost : IDisposable
     /// <summary>Logs a line for the operator and the client, redacted with every secret value the process knows.</summary>
     private void Log(string level, string message) => _options.Log(level, _secrets.Redact(message));
 
+    // A shared app command that exited on its own, as a warning with the command's recent output.
+    private void AppExited(string message) => Log("warning", "app: " + message);
+
     private async Task<string> OpenSessionAsync(
         string id,
         OpenSessionOptions options,
@@ -517,7 +520,7 @@ internal sealed class SessionHost : IDisposable
                 // The host holds the config's services and the target's app command for the test, as for any session: the test's fixture
                 // takes them instead of starting its own.
                 (var hostTarget, testHold) = await RunApps
-                    .AcquireAsync(config, target, null, abort.Token)
+                    .AcquireAsync(config, target, null, abort.Token, AppExited)
                     .ConfigureAwait(false);
                 apps = testHold;
                 var started = Stopwatch.StartNew();
@@ -572,7 +575,9 @@ internal sealed class SessionHost : IDisposable
                 }
 
                 // The target's app command starts before the session opens, and the URL is on the port it was started on.
-                (target, apps) = await RunApps.AcquireAsync(config, target, null, abort.Token).ConfigureAwait(false);
+                (target, apps) = await RunApps
+                    .AcquireAsync(config, target, null, abort.Token, AppExited)
+                    .ConfigureAwait(false);
                 if (releaseTestHold is not null)
                 {
                     await releaseTestHold.StopAsync(_ => { }).ConfigureAwait(false);

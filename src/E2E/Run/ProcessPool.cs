@@ -15,11 +15,12 @@ internal interface IProcessPool
     /// <summary>
     /// One hold on the process <paramref name="key"/> names, released by the returned <see cref="IAppProcesses.StopAsync"/>. <paramref name="start"/>
     /// starts a fresh instance under the token it is given: the attempt's <paramref name="cancellationToken"/>, or for a shared process one that is
-    /// cancelled once no attempt waits on the start any more.
+    /// cancelled once no attempt waits on the start any more. It calls the <c>exited</c> action when what it started exits on its own after it was
+    /// ready, so a shared pool stops handing out the dead process.
     /// </summary>
     Task<IAppProcesses> AcquireAsync(
         string key,
-        Func<CancellationToken, Task<IAppProcesses>> start,
+        Func<CancellationToken, Action, Task<IAppProcesses>> start,
         CancellationToken cancellationToken
     );
 }
@@ -34,9 +35,9 @@ internal static class ProcessPools
     {
         public Task<IAppProcesses> AcquireAsync(
             string key,
-            Func<CancellationToken, Task<IAppProcesses>> start,
+            Func<CancellationToken, Action, Task<IAppProcesses>> start,
             CancellationToken cancellationToken
-        ) => start(cancellationToken);
+        ) => start(cancellationToken, static () => { });
     }
 }
 
@@ -45,7 +46,8 @@ internal static class ProcessPools
 /// releases it, so closing one live session never takes the dev server out from under another. A shared start outlives the attempt that began it
 /// while another still waits on it, and is cancelled once every attempt waiting on it gave up (a cancelled request, a server shutting down), so a
 /// hung start never leaves what it started behind; the next attempt starts it afresh. An attempt that arrives while a process stops starts a fresh
-/// one once the stop is done. An attempt that gives up while an earlier stop still drains never calls <c>start</c>.
+/// one once the stop is done. An attempt that gives up while an earlier stop still drains never calls <c>start</c>. A process that exits on its own
+/// leaves the pool at once: the attempts holding it keep their hold until they release it, and the next attempt starts it afresh.
 /// </summary>
 internal sealed class SharedAppProcesses : IProcessPool
 {
@@ -66,7 +68,7 @@ internal sealed class SharedAppProcesses : IProcessPool
 
     public async Task<IAppProcesses> AcquireAsync(
         string key,
-        Func<CancellationToken, Task<IAppProcesses>> start,
+        Func<CancellationToken, Action, Task<IAppProcesses>> start,
         CancellationToken cancellationToken
     )
     {
@@ -256,7 +258,7 @@ internal sealed class SharedAppProcesses : IProcessPool
         string key,
         SharedEntry entry,
         Task drained,
-        Func<CancellationToken, Task<IAppProcesses>> start
+        Func<CancellationToken, Action, Task<IAppProcesses>> start
     )
     {
         await Quietly(drained).ConfigureAwait(false);
@@ -272,7 +274,7 @@ internal sealed class SharedAppProcesses : IProcessPool
 
         try
         {
-            return await start(entry.Abandon.Token).ConfigureAwait(false);
+            return await start(entry.Abandon.Token, () => Exited(key, entry)).ConfigureAwait(false);
         }
         catch
         {
@@ -289,7 +291,7 @@ internal sealed class SharedAppProcesses : IProcessPool
     private Task TrackAbandoned(string key, Task<IAppProcesses> started)
     {
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _draining[key] = done.Task;
+        var tracked = Drain(key, done.Task);
         _ = Task.Run(async () =>
         {
             try
@@ -298,18 +300,58 @@ internal sealed class SharedAppProcesses : IProcessPool
             }
             finally
             {
+                done.TrySetResult();
+            }
+        });
+        return tracked;
+    }
+
+    // Takes a process that exited on its own out of the pool, so the next attempt starts it afresh rather than getting the dead one. Its holders
+    // still release it. What is left of it, such as a child that outlived it, is stopped now, and the fresh start waits for that.
+    private void Exited(string key, SharedEntry entry)
+    {
+        lock (_gate)
+        {
+            if (!_entries.TryGetValue(key, out var current) || !ReferenceEquals(current, entry))
+            {
+                return;
+            }
+
+            Forget(key, entry);
+
+            // Its exit was reported when it happened; a failure to stop the remains has no attempt to report to.
+            _ = Drain(key, Task.Run(() => StopAbandonedAsync(entry.Started)));
+        }
+    }
+
+    // Keeps work in the draining map until it settles, together with any drain already running for key: a process that exited can still be
+    // draining when the fresh one that replaced it stops, and the next start waits for both. Callers hold the gate.
+    private Task Drain(string key, Task work)
+    {
+        var tracked = _draining.TryGetValue(key, out var prior) ? Both(prior, work) : work;
+        _draining[key] = tracked;
+        _ = tracked.ContinueWith(
+            _ =>
+            {
                 lock (_gate)
                 {
-                    if (_draining.TryGetValue(key, out var current) && ReferenceEquals(current, done.Task))
+                    if (_draining.TryGetValue(key, out var current) && ReferenceEquals(current, tracked))
                     {
                         _draining.Remove(key);
                     }
                 }
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default
+        );
+        return tracked;
 
-                done.TrySetResult();
-            }
-        });
-        return done.Task;
+        static async Task Both(Task first, Task second)
+        {
+            await Quietly(first).ConfigureAwait(false);
+            await Quietly(second).ConfigureAwait(false);
+        }
     }
 
     private static async Task StopAbandonedAsync(Task<IAppProcesses> started)
@@ -355,7 +397,7 @@ internal sealed class SharedAppProcesses : IProcessPool
 
             Forget(key, entry);
             done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            _draining[key] = done.Task;
+            _ = Drain(key, done.Task);
         }
 
         return StopAndClearAsync();
@@ -368,14 +410,6 @@ internal sealed class SharedAppProcesses : IProcessPool
             }
             finally
             {
-                lock (_gate)
-                {
-                    if (_draining.TryGetValue(key, out var current) && ReferenceEquals(current, done.Task))
-                    {
-                        _draining.Remove(key);
-                    }
-                }
-
                 done.TrySetResult();
             }
         }

@@ -12,6 +12,8 @@ using System.Text;
 //   serve-for <port> <ms>          serves for that long, then exits
 //   spawn <port>                   starts `serve <port>` as a child, then exits at once
 //   serve-logged <port>            appends `app` to startup.log in the working directory, then serves like `serve`
+//   serve-crash <port>             serve-logged that, once a file named `crash` exists in the working directory, prints `fatal: boom from shared app` to stderr and exits 1
+//   serve-launcher <port>          starts `serve-logged <port>` as a child that outlives it, then exits 0 once a file named `exit-leader` exists in the working directory
 //   serve-graceful <port> <file>   serves; on SIGTERM it writes `finished` to the file 50 ms later and exits 0
 //   mcp-services <dir> <port> <logged|slow>  the CLI's e2e mcp server over the code config of services.test.ts (see McpServicesHost)
 //   serve-hold <port>              serves; on SIGTERM it writes `stopping` to the working directory, then writes `stopped` and exits 0 once `release-stop` exists there
@@ -55,6 +57,30 @@ switch (args[0])
     case "serve-logged":
         File.AppendAllText("startup.log", "app\n");
         return await Serve(int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture), false);
+    case "serve-crash":
+        File.AppendAllText("startup.log", "app\n");
+        _ = Task.Run(async () =>
+        {
+            while (!File.Exists("crash"))
+            {
+                await Task.Delay(10);
+            }
+
+            Console.Error.WriteLine("fatal: boom from shared app");
+            Environment.Exit(1);
+        });
+        return await Serve(int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture), false);
+    case "serve-launcher":
+        var served = new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
+        served.ArgumentList.Add("serve-logged");
+        served.ArgumentList.Add(args[1]);
+        System.Diagnostics.Process.Start(served);
+        while (!File.Exists("exit-leader"))
+        {
+            await Task.Delay(10);
+        }
+
+        return 0;
     case "serve-env":
         // Appends "<name>=<value>" for the variable args[3] to the file args[2], then serves on args[1]: what the env function gave the app.
         File.AppendAllText(args[2], args[3] + "=" + Environment.GetEnvironmentVariable(args[3]) + "\n");

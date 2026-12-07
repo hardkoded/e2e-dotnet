@@ -16,7 +16,14 @@ namespace E2E;
 /// The command's identity: how it spawns, not where it is probed. A URL declared with port 0 spawns with its allocated port, so each allocation
 /// is its own.
 /// </param>
-internal sealed record DeclaredCommand(string Label, CommandConfig Command, string ReadyUrl, string Key);
+/// <param name="TargetNames">The names of every target that declares the command, in target order.</param>
+internal sealed record DeclaredCommand(
+    string Label,
+    CommandConfig Command,
+    string ReadyUrl,
+    string Key,
+    IReadOnlyList<string> TargetNames
+);
 
 /// <summary>
 /// The app commands a run owns, gathered from every target's <c>app</c> (upstream's <c>run/declared-processes.ts</c>). Declarations are
@@ -32,7 +39,7 @@ internal static class DeclaredProcesses
     {
         ArgumentNullException.ThrowIfNull(targets);
         var commands = new List<DeclaredCommand>();
-        var keys = new HashSet<string>(StringComparer.Ordinal);
+        var names = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         foreach (var (name, app) in targets)
         {
             if (app.Command is not { } command || app.ReadyUrl is not { } readyUrl)
@@ -41,12 +48,15 @@ internal static class DeclaredProcesses
             }
 
             var key = Ids.CanonicalDigest(CommandIdentity(command));
-            if (!keys.Add(key))
+            if (names.TryGetValue(key, out var declaring))
             {
+                declaring.Add(name);
                 continue;
             }
 
-            commands.Add(new DeclaredCommand("target \"" + name + "\" command", command, readyUrl, key));
+            declaring = [name];
+            names[key] = declaring;
+            commands.Add(new DeclaredCommand("target \"" + name + "\" command", command, readyUrl, key, declaring));
         }
 
         return commands;
