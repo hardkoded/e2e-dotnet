@@ -279,6 +279,21 @@ public void ToBeNull()
 
 Requires `null`.
 
+<a id="E2E_ValueExpectation_1_ToBeOK_"></a>
+<a id="E2E_ValueExpectation_1_ToBeOK"></a>
+
+### ToBeOK()
+
+
+```csharp
+public void ToBeOK()
+```
+
+
+Requires a [WebResponse](/api/E2E/WebResponse/) whose status is 2xx (200 to 299), as `request`, `WaitForResponseAsync`, and a route's
+`FetchAsync` return it. The failure names the status and the URL's origin and path; the body is never read. A value that is not
+a [WebResponse](/api/E2E/WebResponse/) fails with `toBeOK requires a response`, negated too, and its text is never printed.
+
 <a id="E2E_ValueExpectation_1_ToBeTruthy_"></a>
 <a id="E2E_ValueExpectation_1_ToBeTruthy"></a>
 

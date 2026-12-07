@@ -127,6 +127,9 @@ public sealed class PromisedValueExpectation
         RunAsync("toBeCloseTo", value => value.ToBeCloseTo(expected, digits));
 
     /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>.</summary>
+    public Task ToBeOKAsync() => RunAsync("toBeOK", value => value.ToBeOK());
+
+    /// <summary>The matcher of the same name on <see cref="ValueExpectation{T}"/>.</summary>
     public Task ToBeInstanceOfAsync(Type expected) =>
         RunAsync("toBeInstanceOf", value => value.ToBeInstanceOf(expected));
 

@@ -60,6 +60,30 @@ public sealed class ExpectPollTests
     }
 
     [Fact]
+    public async Task ToBeOK_re_reads_the_response_until_its_status_is_2xx()
+    {
+        var pending = new Settling<WebResponse>(
+            ExpectValues.ValueMatchersTests.Response(503, "https://api.test/jobs/1"),
+            ExpectValues.ValueMatchersTests.Response(200, "https://api.test/jobs/1"),
+            2
+        );
+        await _time.RunAsync(Expect.Poll(pending.Read, Every(5)).ToBeOKAsync());
+        Assert.Equal(3, pending.Reads);
+
+        var message = await FailsWith(() =>
+            Expect
+                .Poll(() => ExpectValues.ValueMatchersTests.Response(503, "https://api.test/jobs/1"), Options(60, 10))
+                .ToBeOKAsync()
+        );
+        Assert.StartsWith("expect.poll(...).toBeOK(...) timed out after 60 ms", message, StringComparison.Ordinal);
+        Assert.Contains(
+            "last: expected a 2xx status, got 503 from https://api.test/jobs/1",
+            message,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
     public async Task Places_the_message_option_between_the_matcher_line_and_the_last_sample()
     {
         var options = new PollOptions

@@ -4,11 +4,12 @@
 
 using System.Collections;
 using System.Text.RegularExpressions;
+using E2E.Engine;
 
 namespace E2E.Tests.ExpectValues;
 
 /// <summary>
-/// <c>describe('value matchers')</c> of upstream's <c>expect-values.test.ts</c>. Not ported: <c>toMatch rejects a predicate instead of
+/// <c>describe('value matchers')</c> of upstream's <c>expect-values.test.ts</c>. Not ported: <c>toBeOK reads status and url once, so a changing status cannot pass on a later read</c> (<c>WebResponse.Status</c> and <c>Url</c> are get-only properties of a class with no public constructor, so a response cannot change between reads), <c>toMatch rejects a predicate instead of
 /// matching everything</c> (<c>ToMatch</c> takes a string or a <see cref="Regex"/>, so a predicate cannot be passed), <c>toMatch gives the
 /// same answer on every test of a global or sticky regexp</c> (a .NET <see cref="Regex"/> keeps no <c>lastIndex</c>), and <c>compares a
 /// non-index key on an array, so "01" is a property and not a hole</c> (a .NET array has no named keys). Upstream's four
@@ -25,6 +26,29 @@ public sealed class ValueMatchersTests
         public int A { get; init; }
 
         public Node? Self { get; set; }
+    }
+
+    private sealed class Lookalike(Action onUrl, Action onBody)
+    {
+        public string Status => "500";
+
+        public string Url
+        {
+            get
+            {
+                onUrl();
+                throw new InvalidOperationException("the url getter ran");
+            }
+        }
+
+        public string Body
+        {
+            get
+            {
+                onBody();
+                return "secret body";
+            }
+        }
     }
 
     private sealed class Counted : IEnumerable<int>
@@ -141,6 +165,113 @@ public sealed class ValueMatchersTests
         FailsWith(() => Expect.That(60).Not.ToBeCloseTo(60), "not to be close");
         FailsWith(() => Expect.That(60).ToBeCloseTo(60, -1), "non-negative integer");
         FailsWith(() => Expect.That("60").ToBeCloseTo(60), "requires a number");
+    }
+
+    /// <summary>A response as <c>request</c> returns it; only <c>Url</c> and <c>Status</c> matter to <c>ToBeOK</c>.</summary>
+    internal static WebResponse Response(int status, string url = "https://api.test/orders") =>
+        new(
+            new BrowserResponse
+            {
+                Url = url,
+                Status = status,
+                Headers = new Dictionary<string, string>(),
+                Body = Task.FromResult(""),
+            },
+            TimeSpan.FromSeconds(5),
+            () => CancellationToken.None
+        );
+
+    [Fact]
+    public void ToBeOK_passes_on_a_2xx_status_and_fails_on_the_statuses_around_it()
+    {
+        Expect.That(Response(200)).ToBeOK();
+        Expect.That(Response(299)).ToBeOK();
+        FailsWith(
+            () => Expect.That(Response(199)).ToBeOK(),
+            @"^expected a 2xx status, got 199 from https://api\.test/orders\z"
+        );
+        FailsWith(
+            () => Expect.That(Response(300)).ToBeOK(),
+            @"^expected a 2xx status, got 300 from https://api\.test/orders\z"
+        );
+        FailsWith(
+            () => Expect.That(Response(404)).ToBeOK(),
+            @"^expected a 2xx status, got 404 from https://api\.test/orders\z"
+        );
+    }
+
+    [Fact]
+    public void ToBeOK_negated_passes_outside_2xx_and_fails_inside_it()
+    {
+        Expect.That(Response(199)).Not.ToBeOK();
+        Expect.That(Response(300)).Not.ToBeOK();
+        Expect.That(Response(404)).Not.ToBeOK();
+        FailsWith(
+            () => Expect.That(Response(200)).Not.ToBeOK(),
+            @"^expected a status outside 2xx, got 200 from https://api\.test/orders\z"
+        );
+        FailsWith(() => Expect.That(Response(299)).Not.ToBeOK(), @"^expected a status outside 2xx, got 299 from");
+        Expect.That(Response(200)).Not.Not.ToBeOK();
+    }
+
+    [Fact]
+    public void ToBeOK_names_the_origin_and_path_of_the_response_URL_never_its_credentials_query_or_fragment()
+    {
+        FailsWith(
+            () => Expect.That(Response(500, "https://user:pass@api.test/orders/7?token=t0ken#frag")).ToBeOK(),
+            @"^expected a 2xx status, got 500 from https://api\.test/orders/7\z"
+        );
+        FailsWith(
+            () => Expect.That(Response(503, "http://127.0.0.1:4271/api/orders?token=t0ken")).ToBeOK(),
+            @"^expected a 2xx status, got 503 from http://127\.0\.0\.1:4271/api/orders\z"
+        );
+        FailsWith(() => Expect.That(Response(500, "not a url")).ToBeOK(), @"^expected a 2xx status, got 500\z");
+        FailsWith(
+            () => Expect.That(Response(500, "data:text/plain,t0ken")).ToBeOK(),
+            @"^expected a 2xx status, got 500\z"
+        );
+        FailsWith(
+            () => Expect.That(Response(404), "the order exists").ToBeOK(),
+            @"^the order exists: expected a 2xx status, got 404 from"
+        );
+    }
+
+    [Fact]
+    public void ToBeOK_refuses_a_value_that_is_not_a_response_negated_too()
+    {
+        (object? Value, string Kind)[] cases =
+        [
+            (200, "a number"),
+            ("200", "a string"),
+            (null, "null"),
+            (Expect.Undefined, "undefined"),
+            (new { Status = "200", Url = "https://api.test/" }, "an object without a numeric status and a string url"),
+            (new { Status = 200 }, "an object without a numeric status and a string url"),
+        ];
+        foreach (var (value, kind) in cases)
+        {
+            var refused = "^toBeOK requires a response, got " + kind + @"\z";
+            FailsWith(() => Expect.That(value).ToBeOK(), refused);
+            FailsWith(() => Expect.That(value).Not.ToBeOK(), refused);
+        }
+    }
+
+    [Fact]
+    public void ToBeOK_refusing_a_look_alike_prints_neither_its_URL_nor_its_fields_keeps_the_message_and_reads_no_getter()
+    {
+        var bodyReads = 0;
+        var urlReads = 0;
+        var lookalike = new Lookalike(() => urlReads++, () => bodyReads++);
+        FailsWith(
+            () => Expect.That(lookalike, "lookup").Not.ToBeOK(),
+            @"^lookup: toBeOK requires a response, got an object without a numeric status and a string url\z"
+        );
+        Assert.Equal([0, 0], [urlReads, bodyReads]);
+        var tokenUrl = new { Status = "500", Url = "https://api.test/orders?token=t0ken" };
+        FailsWith(
+            () => Expect.That(tokenUrl).ToBeOK(),
+            @"^toBeOK requires a response, got an object without a numeric status and a string url\z"
+        );
     }
 
     [Fact]
