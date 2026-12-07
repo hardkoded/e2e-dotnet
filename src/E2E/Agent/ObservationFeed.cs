@@ -111,12 +111,15 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
     /// Remembers what a tool returned to the model, or the message it failed with: a value read off a tool result is this run's data as
     /// much as one read off a node, so typing it must not replay (upstream's <c>noteToolOutput</c>).
     /// </summary>
-    public void NoteToolOutput(string? output)
+    public void NoteToolOutput(string? output) => NoteToolOutput(output is null ? null : JsonValue.Create(output));
+
+    /// <summary>
+    /// Remembers what a tool returned as a structured value: every string and number in it, and an object key with a digit in it, as the model
+    /// reads them (upstream's <c>noteToolOutput</c> over <c>toolOutputTexts</c>).
+    /// </summary>
+    public void NoteToolOutput(JsonNode? output)
     {
-        var (texts, truncated) = ToolOutput.ToolOutputTexts(
-            output is null ? null : JsonValue.Create(output),
-            MaxToolOutputTexts
-        );
+        var (texts, truncated) = ToolOutput.ToolOutputTexts(output, MaxToolOutputTexts);
         lock (_toolTexts)
         {
             if (truncated)

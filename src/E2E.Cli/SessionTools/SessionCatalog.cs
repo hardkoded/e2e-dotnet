@@ -900,14 +900,17 @@ internal sealed class SessionCatalog
         };
     }
 
-    /// <summary>A project tool as a catalog tool: the model's input as the tool reads it, and its answer as text.</summary>
+    /// <summary>
+    /// A project tool as a catalog tool: the model's input as the tool reads it, and its result as the tool renders it (upstream's
+    /// <c>toModelOutput</c>, including for a string result). A rendered error is an MCP error result.
+    /// </summary>
     private static CatalogTool ProjectTool(AgentTool tool, ISessionContext context, ScreenPresenter screen) =>
         new()
         {
             Description = tool.Description,
             InputSchema = JsonSerializer.SerializeToElement(tool.InputSchema),
             Execute = async (args, token) =>
-                await tool.RunAsync(
+                await tool.RunResultAsync(
                         args.ValueKind == JsonValueKind.Object
                             ? JsonNode.Parse(args.GetRawText())!.AsObject()
                             : throw new ConfigurationException("INVALID_ARGUMENT", "a project tool takes an object"),
@@ -941,6 +944,35 @@ internal sealed class SessionCatalog
                         token
                     )
                     .ConfigureAwait(false),
+            ToModelOutput = (input, output, _) =>
+                Task.FromResult(
+                    RenderedProjectOutput(
+                        tool.ToModelOutput(
+                            input is { ValueKind: JsonValueKind.Object } arguments
+                                ? JsonNode.Parse(arguments.GetRawText())!.AsObject()
+                                : new JsonObject(),
+                            output as JsonNode
+                        )
+                    )
+                ),
+        };
+
+    private static ToolModelOutput RenderedProjectOutput(AgentToolModelOutput rendered) =>
+        rendered switch
+        {
+            AgentToolModelOutput.Text text => new ToolModelOutput.Text(text.Value, text.IsError),
+            AgentToolModelOutput.Json json => new ToolModelOutput.Json(json.Value, json.IsError),
+            AgentToolModelOutput.Content content => new ToolModelOutput.Content([
+                .. content.Parts.Select(part =>
+                    part switch
+                    {
+                        AgentToolOutputPart.Text text => (ToolOutputPart)new ToolOutputPart.Text(text.Value),
+                        AgentToolOutputPart.Media media => new ToolOutputPart.File(media.Data, media.MediaType),
+                        _ => throw new ArgumentOutOfRangeException(nameof(rendered), part, "unknown output part"),
+                    }
+                ),
+            ]),
+            _ => throw new ArgumentOutOfRangeException(nameof(rendered), rendered, "unknown model output"),
         };
 
     private static CatalogTool TypeSecret(

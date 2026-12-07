@@ -115,7 +115,9 @@ Task<T> RunToolAsync<T>(string name, bool mutates, Func<Task<T>> body)
 
 
 Runs one project tool under the step's accounting. A mutating tool reserves an action slot before its body runs, and may
-throw `STEP_BUDGET_EXHAUSTED`. It ends replay of the step, since the grammar cannot reproduce it.
+throw `STEP_BUDGET_EXHAUSTED`. It ends replay of the step, since the grammar cannot reproduce it. What the body returns, or
+fails with, is kept as what the model read, so a new recording does not replay a value typed from it (`Derived` has the rules):
+return what you hand the model.
 
 **Type parameters**
 

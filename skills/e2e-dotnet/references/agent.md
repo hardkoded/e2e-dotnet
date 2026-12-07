@@ -324,7 +324,10 @@ cache cannot replay it. Outside a fixture, `AgentOptions.Tools` and
 `AgentToolContext` can keep a screenshot as evidence with
 `AttachScreenshotAsync(pixels, label)`. It writes `<label>.png` into the
 attempt's artifact directory and returns the artifact id; a reused label gets a
-numbered file (`evidence-2.png`) and never overwrites the earlier image.
+numbered file (`evidence-2.png`) and never overwrites the earlier image. A tool
+can answer a `JsonNode?`: the model reads its JSON (cut at 16 KB) unless the
+tool's `toModelOutput` (`AgentToolModelOutput`) renders it from the call's input
+and the result. Values in the result are never replayed from the cache.
 
 Full reference: docs/features/project-tools.md.
 

@@ -111,3 +111,28 @@ a failure refuses that verdict the way a failed result does.
 | `executeOutputs` | [Func&lt;ModelToolCall, CancellationToken, IAsyncEnumerable&lt;ToolLoopResult&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-3) | Runs the call and yields its outputs. |
 
 **Returns:** [ToolLoopTool](./)
+
+<a id="E2E_ToolLoopTool_FromResult_"></a>
+<a id="E2E_ToolLoopTool_FromResult_E2E_ModelTool_System_Func_E2E_ModelToolCall_System_Threading_CancellationToken_System_Threading_Tasks_Task_System_Text_Json_Nodes_JsonNode___System_Func_System_Text_Json_Nodes_JsonObject_System_Text_Json_Nodes_JsonNode_E2E_AgentToolModelOutput__"></a>
+
+### `FromResult(ModelTool, Func<ModelToolCall, CancellationToken, Task<JsonNode?>>, Func<JsonObject, JsonNode?, AgentToolModelOutput>?)`
+
+
+```csharp
+public static ToolLoopTool FromResult(ModelTool definition, Func<ModelToolCall, CancellationToken, Task<JsonNode?>> executeAsync, Func<JsonObject, JsonNode?, AgentToolModelOutput>? toModelOutput = null)
+```
+
+
+A tool whose call answers a structured value, as upstream's tool returns an object with an optional `toModelOutput`. The model reads
+what `toModelOutput` renders, else the result's JSON; the result itself is evidence a typed value is checked against,
+as the rendering is.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `definition` | [ModelTool](/api/E2E/ModelTool/) | The name, the description, and the input schema the model sees. |
+| `executeAsync` | [Func&lt;ModelToolCall, CancellationToken, Task&lt;JsonNode&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-3) | Runs the call and answers its result. |
+| `toModelOutput` | [Func&lt;JsonObject, JsonNode, AgentToolModelOutput&gt;](https://learn.microsoft.com/dotnet/api/system.func-3) | Renders the result for the model. Null sends its JSON. |
+
+**Returns:** [ToolLoopTool](./)

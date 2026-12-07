@@ -27,6 +27,13 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [AgentOptions](/api/E2E/AgentOptions/) | One named agent, as upstream agents.<name>. Each entry starts from the built-in defaults; no agent inherits another's values. A call picks one with its Agent option. |
 | [AgentTool](/api/E2E/AgentTool/) | A project tool the agent offers to the model beside its own: upstream's defineTool. It declares whether it changes the application and which platforms it is offered on; the agent owns dispatch and accounting. The tool's name is its key in Tools. |
 | [AgentToolContext](/api/E2E/AgentToolContext/) | What a project tool reaches of the step it runs in (upstream's ToolContext): a look at the screen, the rendered properties of a node, and a screenshot kept as evidence of the step. A tool that changes the app may not look: it observes in a separate call. |
+| [AgentToolModelOutput](/api/E2E/AgentToolModelOutput/) | What a project tool's toModelOutput hands the model (upstream's ModelOutput): text, JSON, or a list of text and media parts. Each of text and JSON can be marked an error. A project tool reaches the model as text, so media is shown as a placeholder. |
+| [AgentToolModelOutput.Content](/api/E2E/AgentToolModelOutput.Content/) | Text and media parts (upstream's content). |
+| [AgentToolModelOutput.Json](/api/E2E/AgentToolModelOutput.Json/) | A value the model reads as JSON, or an error's value when IsError is set (upstream's json and error-json). |
+| [AgentToolModelOutput.Text](/api/E2E/AgentToolModelOutput.Text/) | Text, or an error's text when IsError is set (upstream's text and error-text). |
+| [AgentToolOutputPart](/api/E2E/AgentToolOutputPart/) | One part of an AgentToolModelOutput.Content output. |
+| [AgentToolOutputPart.Media](/api/E2E/AgentToolOutputPart.Media/) | Media as base64 data, such as a PNG. |
+| [AgentToolOutputPart.Text](/api/E2E/AgentToolOutputPart.Text/) | Text. |
 | [AgentTools](/api/E2E/AgentTools/) | The built-in agent's tool vocabulary (upstream's agent/primitives.ts). CreateGrammarTools and CreateVerdictTool are public, for a tool loop or an executor that keeps the built-in actions and verdicts. |
 | [AnthropicModel](/api/E2E/AnthropicModel/) | Anthropic Messages API client. The system prompt and the newest message carry cache breakpoints, as upstream marks them, so each turn of a tool loop reads the previous turn's prefix from the cache. |
 | [AnthropicModelOptions](/api/E2E/AnthropicModelOptions/) |  |

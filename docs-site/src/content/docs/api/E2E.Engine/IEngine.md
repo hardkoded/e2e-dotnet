@@ -108,7 +108,7 @@ The name of the fixture this engine's sessions contribute (`browser` on a web en
 starts, so a handle can declare its factory up front as upstream's `fixtures` does (`run/fixtures.ts`). .NET-only and transitional,
 removed with [IEngine](./) (#2341). Null contributes none.
 
-**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)?
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 <a id="E2E_Engine_IEngine_FullPageScreenshots_"></a>
 <a id="E2E_Engine_IEngine_FullPageScreenshots"></a>

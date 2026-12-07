@@ -4,6 +4,7 @@
 
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using E2E.Internal;
 
 namespace E2E;
@@ -129,6 +130,35 @@ public sealed record ToolLoopTool(
         Func<ModelToolCall, CancellationToken, IAsyncEnumerable<ToolLoopResult>> executeOutputs
     ) => new(definition, (call, token) => RelayOutputsAsync(call.Name, executeOutputs(call, token), token));
 
+    /// <summary>
+    /// A tool whose call answers a structured value, as upstream's tool returns an object with an optional <c>toModelOutput</c>. The model reads
+    /// what <paramref name="toModelOutput"/> renders, else the result's JSON; the result itself is evidence a typed value is checked against,
+    /// as the rendering is.
+    /// </summary>
+    /// <param name="definition">The name, the description, and the input schema the model sees.</param>
+    /// <param name="executeAsync">Runs the call and answers its result.</param>
+    /// <param name="toModelOutput">Renders the result for the model. Null sends its JSON.</param>
+    public static ToolLoopTool FromResult(
+        ModelTool definition,
+        Func<ModelToolCall, CancellationToken, Task<JsonNode?>> executeAsync,
+        Func<JsonObject, JsonNode?, AgentToolModelOutput>? toModelOutput = null
+    ) => new(definition, async (call, token) =>
+        {
+            var output = await executeAsync(call, token).ConfigureAwait(false);
+            var rendered = toModelOutput?.Invoke(InputOf(call), output)
+                ?? (
+                    output is JsonValue value && value.TryGetValue<string>(out var text)
+                        ? new AgentToolModelOutput.Text(text)
+                        : new AgentToolModelOutput.Json(output)
+                );
+            return new ToolLoopResult(rendered.ToText(), rendered.Failed, null, rendered.Failed, output);
+        });
+
+    private static JsonObject InputOf(ModelToolCall call) =>
+        call.Arguments.ValueKind == JsonValueKind.Object
+            ? (JsonObject)JsonNode.Parse(call.Arguments.GetRawText())!
+            : new JsonObject();
+
     // Upstream's relayOutputs: reads every value of the tool's outputs; the last one is what the model reads.
     private static async Task<ToolLoopResult> RelayOutputsAsync(
         string name,
@@ -155,7 +185,8 @@ public readonly record struct ToolLoopResult(
     string Content,
     bool Failed = false,
     ExecutorPixels? Pixels = null,
-    bool ErrorText = false
+    bool ErrorText = false,
+    JsonNode? Output = null
 );
 
 /// <summary>Loop services for the tool bodies that run work of their own (upstream's <c>ToolLoopHelpers</c>).</summary>
@@ -1044,7 +1075,7 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
         ModelToolCall call,
         IReadOnlyList<ToolLoopTool> tools,
         VerdictTool verdict,
-        Action<string>? noteToolOutput,
+        Action<JsonNode?>? noteToolOutput,
         CancellationToken token
     )
     {
@@ -1074,7 +1105,13 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
         try
         {
             var result = await tool.ExecuteAsync(call, token).ConfigureAwait(false);
-            note?.Invoke(result.Content);
+            // What the model reads is evidence, and so is the structured result it was rendered from (upstream notes both).
+            note?.Invoke(JsonValue.Create(result.Content));
+            if (result.Output is not null)
+            {
+                note?.Invoke(result.Output);
+            }
+
             return new ToolOutcome
             {
                 Content = result.Content,

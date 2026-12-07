@@ -115,6 +115,23 @@ engine can see. No video. No tap modifiers: an accessibility press holds no keys
 
 **Value:** [EngineCapabilities](/api/E2E.Engine/EngineCapabilities/)
 
+<a id="E2E_Desktop_DesktopEngine_FixtureName_"></a>
+<a id="E2E_Desktop_DesktopEngine_FixtureName"></a>
+
+### FixtureName
+
+
+```csharp
+public string? FixtureName { get; }
+```
+
+
+The name of the fixture this engine's sessions contribute (`browser` on a web engine, `device` on a mobile one), known before a session
+starts, so a handle can declare its factory up front as upstream's `fixtures` does (`run/fixtures.ts`). .NET-only and transitional,
+removed with [IEngine](/api/E2E.Engine/IEngine/) (#2341). Null contributes none.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 <a id="E2E_Desktop_DesktopEngine_Name_"></a>
 <a id="E2E_Desktop_DesktopEngine_Name"></a>
 
