@@ -41,14 +41,33 @@ public sealed class WindowActions : IWindowActions
     /// <summary>How many wheel notches one viewport swipe turns: about three quarters of a screen at the usual three lines a notch.</summary>
     private const int SwipeNotches = 6;
 
-    public async Task PerformAsync(
+    /// <summary>How often a disabled control is read again while an action waits for it to be enabled.</summary>
+    private static readonly TimeSpan EnabledPoll = TimeSpan.FromMilliseconds(50);
+
+    /// <summary>How long an action waits for a disabled control when the operation names no timeout.</summary>
+    private static readonly TimeSpan DefaultEnabledWait = TimeSpan.FromSeconds(5);
+
+    public Task PerformAsync(
         WindowSession session,
         SemanticNode node,
         LocatorAction action,
         CancellationToken cancellationToken
+    ) => PerformAsync(session, node, action, OperationContext.Test, cancellationToken);
+
+    /// <summary>
+    /// Performs <paramref name="action"/>. The engine owns actionability, as upstream's engines do: an action that needs an enabled control
+    /// waits for it within the operation's timeout and then refuses with the engine's own reason, <c>it is disabled</c>.
+    /// </summary>
+    public async Task PerformAsync(
+        WindowSession session,
+        SemanticNode node,
+        LocatorAction action,
+        OperationContext context,
+        CancellationToken cancellationToken
     )
     {
         ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(node);
         ArgumentNullException.ThrowIfNull(action);
 
@@ -67,6 +86,11 @@ public sealed class WindowActions : IWindowActions
         }
 
         var entry = session.Resolve(node);
+        if (action is not (LocatorAction.ScrollIntoView or LocatorAction.Focus or LocatorAction.Hover))
+        {
+            await WaitEnabledAsync(session, entry, context.Timeout ?? DefaultEnabledWait, cancellationToken)
+                .ConfigureAwait(false);
+        }
 
         // A toggle already in the wanted state sends nothing, as the newest observation saw it; one this session toggled since is read again.
         if (
@@ -101,6 +125,66 @@ public sealed class WindowActions : IWindowActions
                 cause.Retryable
             );
         }
+    }
+
+    /// <summary>
+    /// Waits until the control is enabled, as the tree reads it now, for at most <paramref name="timeout"/>, then refuses it with <c>it is
+    /// disabled</c> (upstream's Electron engine, <c>waitReady</c>). A control the fresh tree no longer holds is left to the action.
+    /// </summary>
+    private static async Task WaitEnabledAsync(
+        WindowSession session,
+        NodeBinding entry,
+        TimeSpan timeout,
+        CancellationToken cancellationToken
+    )
+    {
+        if (entry.Raw.IsEnabled)
+        {
+            return;
+        }
+
+        var stamp = System.Diagnostics.Stopwatch.GetTimestamp();
+        while (true)
+        {
+            var raw = await session
+                .CommandAsync(
+                    "perform",
+                    (driver, token) => driver.InspectAsync(entry.WindowHandle, token),
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+            var fresh = Find(raw, entry.Handle);
+            if (fresh is null || fresh.IsEnabled)
+            {
+                return;
+            }
+
+            var left = timeout - System.Diagnostics.Stopwatch.GetElapsedTime(stamp);
+            if (left <= TimeSpan.Zero)
+            {
+                throw WinAppSupport.NotActionable("it is disabled");
+            }
+
+            await session.Delay(left < EnabledPoll ? left : EnabledPoll, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static RawElement? Find(RawElement root, string handle)
+    {
+        if (root.Handle == handle)
+        {
+            return root;
+        }
+
+        foreach (var child in root.Children)
+        {
+            if (Find(child, handle) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
     }
 
     public async Task PressAsync(WindowSession session, string key, CancellationToken cancellationToken)
