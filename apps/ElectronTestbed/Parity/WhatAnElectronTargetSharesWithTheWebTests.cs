@@ -157,6 +157,15 @@ public sealed class WhatAnElectronTargetSharesWithTheWebTests : TestbedTest
     }
 
     [Fact]
+    public async Task Refuses_a_tap_on_a_button_whose_shadow_host_is_aria_disabled()
+    {
+        var button = Screen.GetByRole("button", "Hosted action");
+        await Expect.That(button).ToBeDisabledAsync();
+        Assert.Equal("ACTION_FAILED", (await RefusedAsync(() => button.TapAsync(Within(800)))).Code);
+        await Expect.That(Screen.GetByTestId("host-clicks")).ToHaveTextAsync("0");
+    }
+
+    [Fact]
     public async Task Reads_the_native_state_of_a_control_the_accessibility_tree_leaves_out()
     {
         var hidden = Screen.GetByTestId("hidden-check");

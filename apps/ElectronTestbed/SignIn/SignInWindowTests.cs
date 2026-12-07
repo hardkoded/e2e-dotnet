@@ -222,16 +222,15 @@ public sealed class SignInWindowTests : TestbedTest
     }
 
     [Fact]
-    public async Task Partial_Waits_for_enabled_the_way_the_tree_reports_it()
+    public async Task Waits_for_enabled_the_way_the_tree_reports_it()
     {
         var locked = Screen.GetByRole("button", "Locked action");
         await Expect.That(locked).ToBeDisabledAsync();
         var refused = await RefusedAsync(() => locked.TapAsync(Within(1000)));
-        // Left out: upstream's message "it is disabled" for a tap; the port's LocatorEngine says "<locator> is disabled." (#2979).
-        Assert.Contains("is disabled", refused.ToString(), StringComparison.Ordinal);
+        Assert.Contains("it is disabled", refused.ToString(), StringComparison.Ordinal);
         var field = Screen.GetByTestId("locked-field");
         var notFilled = await RefusedAsync(() => field.FillAsync("typed", Within(1000)));
-        Assert.Contains("disabled", notFilled.ToString(), StringComparison.Ordinal);
+        Assert.Contains("it is disabled", notFilled.ToString(), StringComparison.Ordinal);
         await Expect.That(field).ToHaveValueAsync("");
         // A nearer aria-disabled="false" enables a control again.
         await Screen.GetByRole("button", "Unlocked action").TapAsync();

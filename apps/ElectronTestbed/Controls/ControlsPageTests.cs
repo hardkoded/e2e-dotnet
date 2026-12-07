@@ -124,6 +124,21 @@ public sealed class ControlsPageTests : TestbedTest
     }
 
     [Fact]
+    public async Task Chooses_an_option_by_its_label_only_when_it_has_a_label_attribute_and_refuses_a_select_no_one_can_see()
+    {
+        await Screen.GetByTestId("size").SelectOptionAsync("Extra large");
+        await Expect.That(Screen.GetByTestId("size")).ToHaveValueAsync("xl");
+        Assert.Equal(
+            "ACTION_FAILED",
+            (await RefusedAsync(() => Screen.GetByTestId("size").SelectOptionAsync("XL", Within(1000)))).Code
+        );
+        Assert.Equal(
+            "ACTION_FAILED",
+            (await RefusedAsync(() => Screen.GetByTestId("folded-select").SelectOptionAsync("B", Within(1000)))).Code
+        );
+    }
+
+    [Fact]
     public async Task Reads_table_cells_apart_text_as_rendered_the_label_of_a_closed_selects_option_and_visibility_as_web_does()
     {
         await Expect.That(Screen.GetByTestId("ada-row")).ToHaveTextAsync("Ada 36");
