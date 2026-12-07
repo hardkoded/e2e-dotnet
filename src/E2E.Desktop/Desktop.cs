@@ -335,7 +335,7 @@ public sealed class Desktop
 }
 
 /// <summary>
-/// What a session on a <see cref="DesktopEngine"/> holds beside <c>Screen</c> and <c>App</c>: the <see cref="Desktop"/> fixture. Read it from
+/// What a session on a <see cref="DesktopEngineAdapter"/> holds beside <c>Screen</c> and <c>App</c>: the <see cref="Desktop"/> fixture. Read it from
 /// <see cref="Session{TFixtures}.Fixtures"/> on a host launched through <see cref="Launch.LaunchAsync{TFixtures}"/>. Upstream's
 /// <c>DesktopFixtures</c> (<c>fixtures.ts</c>).
 /// </summary>

@@ -15,10 +15,10 @@ namespace E2E.Cli;
 internal static class WindowsTargets
 {
     /// <summary>Builds the engine of <paramref name="target"/>. The app is launched when the session opens, not here.</summary>
-    public static WinAppEngine Create(TargetConfig target) =>
+    public static WinAppEngineAdapter Create(TargetConfig target) =>
         Create(target, Environment.GetEnvironmentVariable, OperatingSystem.IsWindows());
 
-    internal static WinAppEngine Create(TargetConfig target, Func<string, string?> environment, bool isWindows)
+    internal static WinAppEngineAdapter Create(TargetConfig target, Func<string, string?> environment, bool isWindows)
     {
         ArgumentNullException.ThrowIfNull(target);
         if (!isWindows)

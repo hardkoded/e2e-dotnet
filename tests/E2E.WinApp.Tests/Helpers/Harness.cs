@@ -16,7 +16,7 @@ public sealed class Harness : IAsyncDisposable
     public Harness(WinAppOptions? options = null, FakeWindowDriver? driver = null)
     {
         Driver = driver ?? new FakeWindowDriver();
-        Engine = new WinAppEngine(options ?? Options(), () => Driver)
+        Engine = new WinAppEngineAdapter(options ?? Options(), () => Driver)
         {
             Clock = Clock,
             Delay = (span, token) =>
@@ -33,7 +33,7 @@ public sealed class Harness : IAsyncDisposable
     /// <summary>The artifact directory the next session starts with; null starts it without one.</summary>
     public string? ArtifactsDir { get; set; }
 
-    public WinAppEngine Engine { get; }
+    public WinAppEngineAdapter Engine { get; }
 
     public FakeTimeProvider Clock { get; } = new();
 

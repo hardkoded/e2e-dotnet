@@ -16,7 +16,7 @@ namespace E2E.Desktop.NUnit;
 /// </summary>
 public abstract class DesktopTest : E2ETest
 {
-    private DesktopEngine? _engine;
+    private DesktopEngineAdapter? _engine;
 
     /// <summary>The <c>desktop</c> fixture of the test's session: the app's windows, a key into the app, quitting it.</summary>
     protected Desktop Desktop =>
@@ -27,8 +27,8 @@ public abstract class DesktopTest : E2ETest
     /// <summary>The options of the engine: what an observation captures, whether physical input is allowed, how long to settle, how deep to read.</summary>
     protected virtual DesktopOptions CreateDesktopOptions() => new();
 
-    /// <summary>A <see cref="DesktopEngine"/> over the app the target names.</summary>
-    protected override IEngine CreateEngine() => _engine = new DesktopEngine(CreateDesktopOptions());
+    /// <summary>A <see cref="DesktopEngineAdapter"/> over the app the target names.</summary>
+    protected override IEngine CreateEngine() => _engine = new DesktopEngineAdapter(CreateDesktopOptions());
 
     /// <summary>A desktop app is slower than a browser: each action waits for the window to settle, and the model sees a new tree after it.</summary>
     protected override TimeSpan StepTimeout => TimeSpan.FromSeconds(90);

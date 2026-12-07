@@ -105,7 +105,7 @@ Every action goes through the control's own UI Automation pattern when it has on
 | `SwipeAsync` on a node | Up and down turn the mouse wheel over the control, a few notches at a time. Left and right use its scroll pattern, as does any swipe when the desktop cannot take input; the pattern steps by a share of the whole extent. On the screen, the largest scrollable control is swiped the same way, else the mouse wheel turns over the window for up and down. A left or right swipe with no scrollable control is `NOT_ACTIONABLE`. |
 | `ToHaveScreenshotAsync` | A capture of the main window with every secure field painted black. |
 
-The session also offers `HoverAsync`, `LongPressAsync`, `DragToAsync`, `SecondaryTapAsync` (a right click), and `TypeTextAsync` on `WindowSession`, which `WinAppEngine.ActiveSessions` lists.
+The session also offers `HoverAsync`, `LongPressAsync`, `DragToAsync`, `SecondaryTapAsync` (a right click), and `TypeTextAsync` on `WindowSession`, which `WinAppEngineAdapter.ActiveSessions` lists.
 
 ## Window controls
 
@@ -152,7 +152,7 @@ e2e explore "open the login form and sign in"
 e2e mcp
 ```
 
-On another host a `windows` target is `INVALID_CONFIG` before any session opens. A library caller of `Explore.ExploreAsync` with a `windows` target sets `ExploreOptions.Engine` to a `WinAppEngine`.
+On another host a `windows` target is `INVALID_CONFIG` before any session opens. A library caller of `Explore.ExploreAsync` with a `windows` target sets `ExploreOptions.Engine` to a `WinAppEngineAdapter` (`WinAppEngine.Create` returns the engine handle).
 
 ## Requirements
 

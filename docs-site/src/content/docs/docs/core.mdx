@@ -18,7 +18,7 @@ import { Aside } from '@astrojs/starlight/components';
 
 ## Drive a browser
 
-`Launch.LaunchAsync` prepares an engine and returns a `Host`. A `Session` is one isolated browser context on that host, and it holds `Screen`, `App`, `Platform`, and `Browser`. An engine that contributes fixtures (`IEngine<TFixtures>`, such as `MobileEngine` with `MobileFixtures`) makes `LaunchAsync` return a `Host<TFixtures>` whose sessions are `Session<TFixtures>`: `session.Fixtures.Device` is the device fixture, and `session.Fixtures.Desktop` is the `Desktop` fixture of a `DesktopEngine`. `WebEngine` is one too (`WebFixtures`): `session.Fixtures.Browser` is the browser fixture, and `session.Fixtures.App` is a `WebApp`, the `App` with `BaseUrl` always set, since a web target always declares `app.url`.
+`Launch.LaunchAsync` prepares an engine and returns a `Host`. A `Session` is one isolated browser context on that host, and it holds `Screen`, `App`, `Platform`, and `Browser`. An engine that contributes fixtures (`IEngine<TFixtures>`, such as `MobileEngine` with `MobileFixtures`) makes `LaunchAsync` return a `Host<TFixtures>` whose sessions are `Session<TFixtures>`: `session.Fixtures.Device` is the device fixture, and `session.Fixtures.Desktop` is the `Desktop` fixture of a `DesktopEngineAdapter`. `WebEngine` is one too (`WebFixtures`): `session.Fixtures.Browser` is the browser fixture, and `session.Fixtures.App` is a `WebApp`, the `App` with `BaseUrl` always set, since a web target always declares `app.url`.
 
 ```csharp
 using E2E;
@@ -136,14 +136,14 @@ npx agent-device close --session "SESSION"
 
 ## Drive a desktop app
 
-Pass a `DesktopEngine` and a Mac app: `LaunchApp.AppPath` for a built `.app` bundle, or `LaunchApp.BundleId` for an installed app. The session holds a `Desktop` fixture, as `Fixtures.Desktop`, beside `Screen` and `App`.
+Pass a `DesktopEngineAdapter` (the `IEngine` that `LaunchAsync` takes; `DesktopEngine.Create()` is the engine handle) and a Mac app: `LaunchApp.AppPath` for a built `.app` bundle, or `LaunchApp.BundleId` for an installed app. The session holds a `Desktop` fixture, as `Fixtures.Desktop`, beside `Screen` and `App`.
 
 ```csharp
 using E2E;
 using E2E.Desktop;
 
 await using var myApp = await Launch.LaunchAsync(
-    new DesktopEngine(),
+    new DesktopEngineAdapter(),
     new LaunchOptions { App = new LaunchApp { AppPath = "build/MyApp.app" } }
 );
 await using var session = await myApp.NewSessionAsync();

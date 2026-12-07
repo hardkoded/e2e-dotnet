@@ -17,7 +17,7 @@ namespace E2E.WinApp.NUnit;
 /// </summary>
 public abstract class WinAppTest : E2ETest
 {
-    private WinAppEngine? _engine;
+    private WinAppEngineAdapter? _engine;
 
     /// <summary>The app's process name: <c>targets[0].app.bundleId</c>. Null when the target names the executable alone.</summary>
     protected virtual string? AppId => WinAppHost.AppId(Config);
@@ -37,8 +37,8 @@ public abstract class WinAppTest : E2ETest
     /// <summary>The options of the engine.</summary>
     protected virtual WinAppOptions CreateWinAppOptions() => WinAppHost.Options(Config, AppId, AppPath);
 
-    /// <summary>A <see cref="WinAppEngine"/> over the app the target names.</summary>
-    protected override IEngine CreateEngine() => _engine = new WinAppEngine(CreateWinAppOptions());
+    /// <summary>A <see cref="WinAppEngineAdapter"/> over the app the target names.</summary>
+    protected override IEngine CreateEngine() => _engine = new WinAppEngineAdapter(CreateWinAppOptions());
 
     /// <summary>The agent can open another app and answer a dialog.</summary>
     protected override IReadOnlyDictionary<string, AgentTool>? AgentTools =>

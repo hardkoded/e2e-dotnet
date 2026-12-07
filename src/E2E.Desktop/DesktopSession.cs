@@ -14,14 +14,14 @@ namespace E2E.Desktop;
 /// </summary>
 public sealed class DesktopSession : IEngineSession, IEngineFixtureHost
 {
-    private readonly DesktopEngine _engine;
+    private readonly DesktopEngineAdapter _engine;
     private readonly DesktopSurface _surface;
     private readonly TimeSpan _actionTimeout;
     private EngineFixtureContext? _fixtureContext;
     private Desktop? _desktop;
     private int _disposed;
 
-    internal DesktopSession(DesktopEngine engine, DesktopSurface surface, TimeSpan actionTimeout)
+    internal DesktopSession(DesktopEngineAdapter engine, DesktopSurface surface, TimeSpan actionTimeout)
     {
         _engine = engine;
         _surface = surface;

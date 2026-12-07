@@ -9,7 +9,7 @@ description: "Reference for DesktopEngine and the Desktop fixture: options, the 
 
 ### Options
 
-`new DesktopEngine(new DesktopOptions { ... })` sets how the engine drives the app. A `DesktopTest` returns the options from `CreateDesktopOptions()`. The app itself is the target's `app`; see [The app under test](#the-app-under-test).
+`DesktopEngine.Create(new DesktopOptions { ... })` returns the engine handle (`EngineHandle`, upstream's `desktop(options)`); it sets how the engine drives the app. A `DesktopTest` returns the options from `CreateDesktopOptions()`. The app itself is the target's `app`; see [The app under test](#the-app-under-test).
 
 | `DesktopOptions` | Type | Default |
 | --- | --- | --- |
