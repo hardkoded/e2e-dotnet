@@ -118,6 +118,57 @@ public sealed class ProjectExpressionTests
         Assert.Null(loose.Name);
     }
 
+    // Upstream "projects a string placeholder query onto a whitespace-normalized pattern, and a RegExp as written". The pattern is the
+    // internal:attr selector's value, since Microsoft.Playwright cannot send the u flag of the pattern through getByPlaceholder.
+    [Fact]
+    public void Projects_a_string_placeholder_query_onto_a_whitespace_normalized_pattern_and_a_RegExp_as_written()
+    {
+        static IReadOnlyList<string> Placeholder(TextMatch value, bool exact) =>
+            Chain(
+                WebLocators
+                    .ProjectExpression(
+                        ChainRecording.Page(),
+                        new LocatorExpression
+                        {
+                            Kind = "placeholder",
+                            Value = value,
+                            Exact = exact,
+                        },
+                        new ProjectionOptions("data-testid", FrameHidden: false)
+                    )
+                    .Locator
+            );
+        static IReadOnlyList<string> Pattern(string pattern) =>
+            [Roots, $"locator(internal:attr=[placeholder={pattern}])"];
+
+        Assert.Equal(Pattern(@"/^\s*Search\s+products\s*$/u"), Placeholder("  Search  products\n", true));
+        // Substring is case-insensitive with Unicode case folding; u/iu routes quotes and >> through the hex escapes.
+        Assert.Equal(Pattern(@"/Say\s+\x22hi\x22\s+>\x3e\s+now/iu"), Placeholder("Say \"hi\" >> now", false));
+        Assert.Equal(
+            Pattern(@"/^\s*Example:\s+\{\x22name\x22:\x22\x22\}\s*$/u"),
+            Placeholder("Example: {\"name\":\"\"}", true)
+        );
+        Assert.Equal(Pattern(@"/^\s*e\.g\.\s+5\x27\s+10\x27\x27\s*$/u"), Placeholder("e.g. 5' 10''", true));
+        Assert.Equal(Pattern(@"/\x22\x22/iu"), Placeholder("\"\"", false));
+        Assert.Equal(Pattern(@"/10\x27\x27/iu"), Placeholder("10''", false));
+        Assert.Equal(Pattern(@"/^\s*a\/b\s+\(c\)\s+\[d\]\*\s*$/u"), Placeholder("a/b (c) [d]*", true));
+        // Backslashes stay literal escapes under u; quotes become hex escapes so Playwright does not rewrite the pattern.
+        Assert.Equal(Pattern(@"/^\s*a\\\\\x22\s*$/u"), Placeholder("a\\\\\"", true));
+        Assert.Equal(Pattern(@"/^\s*a\\\s*$/u"), Placeholder("a\\", true));
+        // Empty or whitespace-only exact queries collapse to a single \s* to avoid quadratic backtracking.
+        Assert.Equal(Pattern(@"/^\s*$/u"), Placeholder("", true));
+        Assert.Equal(Pattern(@"/^\s*$/u"), Placeholder("   \t\n ", true));
+        Assert.Equal(Pattern("/(?:)/iu"), Placeholder("", false));
+        Assert.Equal(Pattern("/(?:)/iu"), Placeholder("   ", false));
+        // Unicode case folding uses iu.
+        Assert.Equal(Pattern("/straße/iu"), Placeholder("straße", false));
+        Assert.Equal(Pattern(@"/scale\s+k/iu"), Placeholder("scale k", false));
+        Assert.Equal(Pattern("/𐐨/iu"), Placeholder("𐐨", false));
+        Assert.Equal(Pattern("/Search {2}products/"), Placeholder(new Regex("Search {2}products"), true));
+        // Partial: upstream's regexp has the u flag, which a .NET Regex cannot carry, so the pattern is written as Playwright writes it without.
+        Assert.Equal(Pattern(@"/\""\"" \>\>/"), Placeholder(new Regex("\"\" >>"), true));
+    }
+
     [Fact]
     public void Narrows_a_visible_query_inside_the_selector_for_every_kind_CSS_candidates_included()
     {
@@ -248,6 +299,16 @@ public sealed class ProjectExpressionTests
             Value = "Map",
         };
         Assert.Equal([Roots, ExactRoleName("img", "Map")], Chain(Project(image).Locator));
+        var emptyRole = new LocatorExpression
+        {
+            Kind = "role",
+            Role = "button",
+            Value = "",
+        };
+        Assert.Equal(
+            [Roots, @"locator(internal:role=button[name=/^[\s\p{Co}]*$/u])"],
+            Chain(Project(emptyRole).Locator)
+        );
         var tablist = new LocatorExpression { Kind = "role", Role = "tablist" };
         Assert.Equal([Roots, "locator(internal:role=tablist)"], Chain(Project(tablist).Locator));
     }
