@@ -336,6 +336,46 @@ public sealed class ReportFileTests : IDisposable
         Assert.Contains("wrong password <secret:password>", json, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task Redacts_the_secrets_of_a_test_from_the_branch_the_report_names()
+    {
+        await ReportFile.DetectGit(_output, _ =>
+            Task.FromResult<global::E2E.Reports.GitInfo?>(
+                new global::E2E.Reports.GitInfo(new string('a', 40), "fix/hunter2")
+            )
+        );
+        var report = new Report1Document(
+            new ReportRun(
+                Guid.CreateVersion7().ToString(),
+                "1.0.0",
+                [new ReportTarget("web", 0, "web", BuildReport.DescribeTarget(null))],
+                [
+                    ReportBuilders.Result(
+                        id: new string('a', 64),
+                        attempts:
+                        [
+                            ReportBuilders.Attempt(
+                                AttemptStatus.Failed,
+                                ReportBuilders.Error(message: "wrong password hunter2")
+                            ),
+                        ]
+                    ) with
+                    {
+                        Status = ResultStatus.Failed,
+                    },
+                ]
+            )
+        );
+
+        await ReportFile.WriteAsync(report, _output, Results, text =>
+            text.Replace("hunter2", "<secret:password>", StringComparison.Ordinal)
+        );
+
+        var json = File.ReadAllText(Path.Combine(_output, "report.json"));
+        Assert.DoesNotContain("hunter2", json, StringComparison.Ordinal);
+        Assert.Contains("fix/<secret:password>", json, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("test", 1, "Failed")]
     [InlineData("configuration", 2, "Error")]

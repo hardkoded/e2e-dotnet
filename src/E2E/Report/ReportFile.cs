@@ -432,6 +432,8 @@ internal static class ReportFile
                 Explore = state.Explore,
                 Limits = state.Limits,
                 Git = await GitOf(state.Git).ConfigureAwait(false),
+                // The sessions' redactors know the secrets each learned, so the run-level git and CI text goes through them all.
+                Redact = text => state.Results.Values.Aggregate(text, (current, entry) => entry.Redact(current)),
                 Ci = await CiDetection.DetectAsync(Environment.GetEnvironmentVariable).ConfigureAwait(false),
                 Changes = state.Changes,
                 Filters = state.Filters,
