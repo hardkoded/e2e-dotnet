@@ -220,7 +220,7 @@ internal sealed class HostRun : IDisposable
             foreach (var finished in await ReportFile.FinishedRunsAsync().ConfigureAwait(false))
             {
                 // Once the report is final, whether or not a test started: a run the filters left empty has still judged the change, and one that stopped before its tests owes them a run.
-                await RecordSinceLastRunAsync(finished).ConfigureAwait(false);
+                await RecordSinceLastRunAsync(finished, force).ConfigureAwait(false);
                 RunEvents.Emit(
                     new RunFinishedEvent
                     {
@@ -268,7 +268,7 @@ internal sealed class HostRun : IDisposable
     }
 
     // Keeps `since-last-run.json` in step with the final report (upstream's `recordSinceLastRun` call in `finish`); it never fails the run.
-    private async Task RecordSinceLastRunAsync(FinishedRun finished)
+    private async Task RecordSinceLastRunAsync(FinishedRun finished, CancellationToken force)
     {
         if (_selected is not { } chosen)
         {
@@ -276,6 +276,19 @@ internal sealed class HostRun : IDisposable
         }
 
         var (config, selection) = chosen;
+
+        // Only the report of this selection's own output: the process may hold the reports of other configs too.
+        if (
+            !string.Equals(
+                Path.TrimEndingDirectorySeparator(finished.ArtifactsRoot),
+                Path.TrimEndingDirectorySeparator(OutputLayout.Of(config.Output).Results),
+                StringComparison.Ordinal
+            )
+        )
+        {
+            return;
+        }
+
         if (selection.Pairs is null || selection.CollectedIds is null)
         {
             return;
@@ -290,7 +303,8 @@ internal sealed class HostRun : IDisposable
                 selection.SinceLastRun,
                 finished.Report,
                 selection.CollectedIds,
-                new RunOwes(selection.Pairs, failedSkips)
+                new RunOwes(selection.Pairs, failedSkips),
+                force
             )
             .ConfigureAwait(false);
     }
