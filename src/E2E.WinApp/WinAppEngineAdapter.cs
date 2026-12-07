@@ -70,6 +70,15 @@ public sealed class WinAppEngineAdapter : IEngine
 
     public WinAppOptions Options { get; }
 
+    /// <summary>This engine over the app the runner resolved for the target, with the same driver, actions, clock, and delay. .NET-only.</summary>
+    internal WinAppEngineAdapter WithApp(WinAppApp app) =>
+        new(Options with { App = app }, _createDriver)
+        {
+            Actions = Actions,
+            Clock = Clock,
+            Delay = Delay,
+        };
+
     /// <summary>The code that performs node actions, keys, scrolls, and screenshots.</summary>
     public IWindowActions Actions { get; init; } = new WindowActions();
 

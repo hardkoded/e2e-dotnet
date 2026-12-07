@@ -64,9 +64,15 @@ public static class WinAppEngine
                 StartAttempt = async context =>
                 {
                     ArgumentNullException.ThrowIfNull(context);
+                    if (session is not null)
+                    {
+                        throw WinAppSupport.InvalidState("an attempt is already running on this Windows app engine");
+                    }
+
                     attempt = context;
+                    var starting = AppOf(init?.App) is { } app ? engine.WithApp(app) : engine;
                     session = (WindowSession)
-                        await engine
+                        await starting
                             .StartAsync(
                                 new EngineStartOptions
                                 {
@@ -83,7 +89,7 @@ public static class WinAppEngine
                                     Environment = context.Environment,
                                     AppLog = context.AppLog,
                                 },
-                                init?.Signal ?? CancellationToken.None
+                                context.Signal
                             )
                             .ConfigureAwait(false);
                 },
@@ -119,7 +125,10 @@ public static class WinAppEngine
                 Perform = (nodeRef, action, context) =>
                 {
                     var current = Require();
-                    return current.PerformAsync(current.Resolve(nodeRef).Node, action, context, context.Signal);
+                    // The screen root is no node of the bindings: a swipe of the viewport reaches the handler as it is.
+                    var node =
+                        nodeRef.Id == UiaProjection.RootId ? new SemanticNode(nodeRef) : current.Resolve(nodeRef).Node;
+                    return current.PerformAsync(node, action, context, context.Signal);
                 },
                 Actions = [.. WindowActions.NodeActionKinds],
                 Keyboard = new EngineKeyboardSpec
@@ -144,6 +153,17 @@ public static class WinAppEngine
             }
         );
     }
+
+    /// <summary>The app the runner resolved for the target, when it names one; direct callers fall back to the factory options. .NET-only.</summary>
+    private static WinAppApp? AppOf(EngineAppInfo? app) =>
+        app is { AppPath: not null } or { BundleId: not null }
+            ? new WinAppApp
+            {
+                AppPath = app.AppPath,
+                BundleId = app.BundleId,
+                LaunchArguments = app.LaunchArguments,
+            }
+            : null;
 
     /// <summary>
     /// The snapshot of an observation: the one screen root and its viewport. .NET-only: the session returns the port's observation, and

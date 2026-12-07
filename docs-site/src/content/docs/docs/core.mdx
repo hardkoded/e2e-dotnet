@@ -136,14 +136,14 @@ npx agent-device close --session "SESSION"
 
 ## Drive a desktop app
 
-Pass a `DesktopEngine` and a Mac app: `LaunchApp.AppPath` for a built `.app` bundle, or `LaunchApp.BundleId` for an installed app. The session holds a `Desktop` fixture, as `Fixtures.Desktop`, beside `Screen` and `App`.
+Pass a `DesktopEngineAdapter` (the `IEngine` that `LaunchAsync` takes; `DesktopEngine.Create()` is the engine handle) and a Mac app: `LaunchApp.AppPath` for a built `.app` bundle, or `LaunchApp.BundleId` for an installed app. The session holds a `Desktop` fixture, as `Fixtures.Desktop`, beside `Screen` and `App`.
 
 ```csharp
 using E2E;
 using E2E.Desktop;
 
 await using var myApp = await Launch.LaunchAsync(
-    new DesktopEngine(),
+    new DesktopEngineAdapter(),
     new LaunchOptions { App = new LaunchApp { AppPath = "build/MyApp.app" } }
 );
 await using var session = await myApp.NewSessionAsync();

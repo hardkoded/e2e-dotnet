@@ -37,7 +37,7 @@ See also the generated [API reference](/api/) for `ExploreOptions`.
 | `Notice` | `n => Console.Error.WriteLine(n)` | `Action<string>` | none |
 | `Trace`, `Video` | `RecordingMode.On` | `RecordingMode` | the target's mode |
 | `Debug`, `AiTrace` | `true` | `bool` | `false` (`E2E_DEBUG=1` and `E2E_AI_TRACE=1` turn them on) |
-| `Engine` | `new WinAppEngine(...)` | `IEngine` | the target's platform picks it |
+| `Engine` | `new WinAppEngineAdapter(...)` | `IEngine` | the target's platform picks it |
 | `OnProgress` | `p => Console.WriteLine(p)` | callback | none |
 
 - `Session` names a session the host already restored into `Engine`: the port has no setup runner to run it.

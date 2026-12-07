@@ -41,7 +41,7 @@ public sealed class HandleTests
         var handle = WinAppEngine.Create(Harness.Options());
         var error = Assert.Throws<ConfigurationException>(() =>
             handle.ValidateApp!(
-                new EngineAppDeclaration { Url = "http://localhost" },
+                new EngineAppDeclaration { Url = "http://localhost", AppPath = "bin/Desk.exe" },
                 new EngineAppCheckInfo { TargetName = "desk" }
             )
         );
