@@ -39,6 +39,21 @@ public sealed class ControlInventoryTests : BenchmarkTest
     }
 
     [Test]
+    public async Task Device_keyboard_types_into_the_focused_field_and_Backspace_deletes()
+    {
+        var key = Screen.GetByTestId("key-input");
+        await key.TapAsync();
+        await Device.Keyboard.TypeAsync("abc");
+        await Expect.That(key).ToHaveValueAsync("abc");
+        await Device.Keyboard.PressAsync("Backspace");
+        await Expect.That(key).ToHaveValueAsync("ab");
+        await key.PressAsync("Backspace");
+        await Expect.That(key).ToHaveValueAsync("a");
+        await Device.Keyboard.PressAsync("Enter");
+        await Expect.That(Screen.GetByTestId("key-status")).ToHaveTextAsync("key: Enter");
+    }
+
+    [Test]
     public async Task A_long_press_lands_as_one()
     {
         await ShowSectionAsync("Gestures");
