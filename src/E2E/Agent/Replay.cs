@@ -608,7 +608,8 @@ internal static class Replay
                         screen => holds(screen) ? Held : null,
                         options?.Initial is { } initial ? new Look(initial, SettleMode.Raw) : HeldStill
                     )
-                    .ConfigureAwait(false) is not null
+                    .ConfigureAwait(false)
+                is not null
             )
             {
                 return true;
