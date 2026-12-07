@@ -668,9 +668,9 @@ internal sealed class SessionHost : IDisposable
                     ],
                     [.. config.Secrets.Names]
                 ),
-                session.EngineOrNull?.ActionKinds ?? session.TargetSession.Actions,
-                session.EngineOrNull?.PointerActionKinds ?? session.TargetSession.PointerActions,
-                session.EngineOrNull?.CanDismissKeyboard ?? handle?.Keyboard?.Dismiss is not null,
+                session.TargetSession.Actions,
+                session.TargetSession.PointerActions,
+                session.TargetHandle.Keyboard?.Dismiss is not null,
                 config.Agent.Tools,
                 target.Platform,
                 message => Log("warning", message),

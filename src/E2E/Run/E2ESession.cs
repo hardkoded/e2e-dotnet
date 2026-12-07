@@ -125,6 +125,9 @@ public sealed class E2ESession : IAsyncDisposable
     /// </summary>
     internal ITargetSession TargetSession => _launched.Target;
 
+    /// <summary>The handle the attempt's target session runs: what declares the engine's pointer actions and keyboard dismissal.</summary>
+    internal EngineHandle TargetHandle => _launched.Handle;
+
     /// <summary>The unique id of this attempt, the one its report names. Upstream's <c>attemptId</c>.</summary>
     public string AttemptId => _scope.AttemptId;
 
