@@ -698,7 +698,7 @@ public static partial class ProtocolClient
                 }
                 catch
                 {
-                    // .NET-only: the port retries a failed init (PreparedEngines.InitEngineOnceAsync), and the one dispose
+                    // .NET-only: a failed init is memoized by the worker (EngineSessions.InitEngineOnceAsync, as upstream's initEngineOnce), and the one dispose
                     // of the handle ends only the oldest worker, so a failed one is retired here, not left open.
                     lock (_gate)
                     {

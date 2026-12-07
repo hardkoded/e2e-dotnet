@@ -63,7 +63,7 @@ internal sealed class PreparedEngines
     );
 
     // The handles whose worker init ran or is running, so a handle serves one worker per run (upstream's initEngineOnce).
-    private readonly Dictionary<EngineHandle, Lazy<Task>> _initialized = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<EngineHandle, EngineSessions> _workers = new(ReferenceEqualityComparer.Instance);
 
     // Cancels the shared prepares still running when the run ends. Upstream's prepare is cancelled by an interrupt of the run, which is the one caller there is.
     private readonly CancellationTokenSource _runEnd = new();
@@ -181,8 +181,9 @@ internal sealed class PreparedEngines
     }
 
     /// <summary>
-    /// Initializes the worker of an engine handle once, with the environment prepare left it. A later call waits for the first call's result; a
-    /// failed init is not kept, so the next call runs the hook again. Upstream's <c>initEngineOnce</c> (<c>run/engine-sessions.ts</c>).
+    /// Initializes the worker of an engine handle once, with the environment prepare left it: the handle's <see cref="EngineSessions"/> runs the
+    /// hook, and a later call waits for the first call's result, failure included. A caller who cancels stops waiting. Upstream's
+    /// <c>initEngineOnce</c> (<c>run/engine-sessions.ts</c>), called through <see cref="EngineSessions.InitEngineOnceAsync"/>.
     /// </summary>
     public Task InitEngineOnceAsync(
         EngineHandle engine,
@@ -197,72 +198,38 @@ internal sealed class PreparedEngines
         ArgumentNullException.ThrowIfNull(engine);
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(env);
-        if (engine.Init is not { } init)
+        if (engine.Init is null)
         {
             return Task.CompletedTask;
         }
 
-        Lazy<Task> once;
+        EngineSessions worker;
         lock (_targets)
         {
-            if (
-                !_initialized.TryGetValue(engine, out once!)
-                || (once.IsValueCreated && (once.Value.IsFaulted || once.Value.IsCanceled))
-            )
+            if (!_workers.TryGetValue(engine, out worker!))
             {
-                // Bounded by the launch timeout, as upstream's initEngineOnce is; an async lambda turns a synchronous throw into a faulted task, which is not kept.
-                once = new Lazy<Task>(
-                    async () =>
+                worker = new EngineSessions(
+                    new EngineSessionsOptions
                     {
-                        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                        if (launchTimeout > TimeSpan.Zero && launchTimeout != Timeout.InfiniteTimeSpan)
-                        {
-                            budget.CancelAfter(launchTimeout);
-                        }
-
-                        var initializing = init(
-                            new EngineInitInfo
-                            {
-                                RunId = scope.RunId,
-                                TargetName = targetName,
-                                HostId = scope.HostId,
-                                WorkerSlot = 0,
-                                Env = env,
-                                Headed = scope.Headed,
-                                ProjectRoot = scope.ProjectRoot,
-                                App = app,
-                                Log = line => scope.Notice(targetName, line),
-                                Signal = budget.Token,
-                            }
-                        );
-                        try
-                        {
-                            await initializing.WaitAsync(budget.Token).ConfigureAwait(false);
-                        }
-                        catch (OperationCanceledException ex)
-                            when (budget.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
-                        {
-                            // A hook that ignores its token is abandoned; a late fault is observed so it cannot go unobserved.
-                            _ = initializing.ContinueWith(
-                                static done => done.Exception,
-                                CancellationToken.None,
-                                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
-                                TaskScheduler.Default
-                            );
-                            throw new EngineException(
-                                "ENVIRONMENT_UNAVAILABLE",
-                                $"The engine did not initialize its worker within the launch timeout ({launchTimeout.TotalMilliseconds.ToString(System.Globalization.CultureInfo.InvariantCulture)} ms).",
-                                ex
-                            );
-                        }
-                    },
-                    LazyThreadSafetyMode.ExecutionAndPublication
+                        Handle = engine,
+                        TargetName = targetName,
+                        RunId = scope.RunId,
+                        LaunchTimeout = launchTimeout,
+                        HostId = scope.HostId,
+                        Headed = scope.Headed,
+                        Env = env,
+                        App = app,
+                        ProjectRoot = scope.ProjectRoot,
+                        InterruptSignal = _runEnd.Token,
+                        OnNotice = line => scope.Notice(targetName, line),
+                        Start = new EngineStartOptions { TargetName = targetName, RunId = scope.RunId },
+                    }
                 );
-                _initialized[engine] = once;
+                _workers[engine] = worker;
             }
         }
 
-        return once.Value.WaitAsync(cancellationToken);
+        return worker.InitEngineOnceAsync().WaitAsync(cancellationToken);
     }
 
     private Task<EnginePrepareResult?> PrepareCoreAsync(
@@ -405,7 +372,7 @@ internal sealed class PreparedEngines
                 _prepared.Remove(target.Engine);
                 if (target.Engine is EngineHandle handle)
                 {
-                    _initialized.Remove(handle);
+                    _workers.Remove(handle);
                 }
             }
         }
@@ -463,17 +430,28 @@ internal sealed class PreparedEngines
                 )
                 : Timeout.InfiniteTimeSpan;
 
-        Func<EngineDisposeContext, CancellationToken, Task>? dispose = engine switch
+        // Half the remaining budget, so the finish keeps the other half whatever the dispose does.
+        var disposeBudget = bounded ? TimeSpan.FromTicks(Left().Ticks / 2) : Timeout.InfiniteTimeSpan;
+        if (engine is EngineHandle { Dispose: not null } disposable)
         {
-            IDisposableEngine disposable => disposable.DisposeAsync,
-            EngineHandle { Dispose: { } hook } => (context, _) => hook(context),
-            _ => null,
-        };
-        if (dispose is not null)
+            // The dispose is upstream's EngineSessions.dispose; it needs no init state, so a fresh EngineSessions runs it.
+            await new EngineSessions(
+                    new EngineSessionsOptions
+                    {
+                        Handle = disposable,
+                        TargetName = targetName,
+                        RunId = scope.RunId,
+                        CleanupTimeout = disposeBudget,
+                        Start = new EngineStartOptions { TargetName = targetName, RunId = scope.RunId },
+                    }
+                )
+                .DisposeAsync(onFailure: scope.OnFailure)
+                .ConfigureAwait(false);
+        }
+        else if (engine is IDisposableEngine disposableEngine)
         {
-            // Half the remaining budget, so the finish keeps the other half whatever the dispose does.
-            var disposeBudget = bounded ? TimeSpan.FromTicks(Left().Ticks / 2) : Timeout.InfiniteTimeSpan;
-            await DisposeOneAsync(dispose, platform, targetName, scope, disposeBudget).ConfigureAwait(false);
+            await DisposeOneAsync(disposableEngine.DisposeAsync, platform, targetName, scope, disposeBudget)
+                .ConfigureAwait(false);
         }
 
         Func<EngineFinishInfo, CancellationToken, Task>? finish = engine switch
