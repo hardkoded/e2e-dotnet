@@ -85,9 +85,7 @@ public sealed class HostTestFiltersTests : IDisposable
     public void Takes_since_last_run_from_the_host_else_from_E2E_SINCE_LAST_RUN()
     {
         Assert.True(E2E.HostTestFilters.ResolveSinceLastRun(true, _ => null));
-        Assert.True(
-            E2E.HostTestFilters.ResolveSinceLastRun(false, name => name == "E2E_SINCE_LAST_RUN" ? "1" : null)
-        );
+        Assert.True(E2E.HostTestFilters.ResolveSinceLastRun(false, name => name == "E2E_SINCE_LAST_RUN" ? "1" : null));
         Assert.True(E2E.HostTestFilters.ResolveSinceLastRun(false, _ => " TRUE "));
         Assert.False(E2E.HostTestFilters.ResolveSinceLastRun(false, _ => "0"));
         Assert.False(E2E.HostTestFilters.ResolveSinceLastRun(false, _ => null));
@@ -156,8 +154,13 @@ public sealed class HostTestFiltersTests : IDisposable
             CancellationToken.None,
             sinceLastRun: true
         );
-        Assert.Equal(["App.Tests.Cart.CartTests.Adds_an_item", "App.Tests.Login.LoginTests.Signs_in"], [.. second.Excluded.Keys.Order()]);
-        Assert.All(second.Excluded.Values, reason => Assert.Equal("no file changed since the test last passed", reason));
+        Assert.Equal(
+            ["App.Tests.Cart.CartTests.Adds_an_item", "App.Tests.Login.LoginTests.Signs_in"],
+            [.. second.Excluded.Keys.Order()]
+        );
+        Assert.All(second.Excluded.Values, reason =>
+            Assert.Equal("no file changed since the test last passed", reason)
+        );
         Assert.Equal(["since-last-run left out all 2 tests"], notices);
         Assert.Equal([new ReportFilter("since-last-run", 2, 2)], second.Filters);
         Assert.Null(second.Changes);
