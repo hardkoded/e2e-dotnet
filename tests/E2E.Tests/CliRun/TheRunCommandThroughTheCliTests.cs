@@ -31,20 +31,16 @@ public sealed class TheRunCommandThroughTheCliTests
                     AssertionTimeout = 300,
                     Tests =
                     [
-                        new(
-                            "taps a button that is not there",
-                            session => session.Screen.GetByRole("button", "Submit now").TapAsync()
+                        new("taps a button that is not there", session =>
+                            session.Screen.GetByRole("button", "Submit now").TapAsync()
                         ),
-                        new(
-                            "expects a heading that is not there",
-                            session => Expect.That(session.Screen.GetByRole("heading", "Welcome")).ToBeVisibleAsync()
+                        new("expects a heading that is not there", session =>
+                            Expect.That(session.Screen.GetByRole("heading", "Welcome")).ToBeVisibleAsync()
                         ),
-                        new(
-                            "taps with its own timeout",
-                            session =>
-                                session
-                                    .Screen.GetByRole("button", "Submit now")
-                                    .TapAsync(new ActionOptions { Timeout = TimeSpan.FromMilliseconds(1_500) })
+                        new("taps with its own timeout", session =>
+                            session
+                                .Screen.GetByRole("button", "Submit now")
+                                .TapAsync(new ActionOptions { Timeout = TimeSpan.FromMilliseconds(1_500) })
                         ),
                     ],
                 }
@@ -56,7 +52,9 @@ public sealed class TheRunCommandThroughTheCliTests
             (E2E.Reports.ReportError? Error, ReportStep Step) Failed(string title)
             {
                 var attempt = RunProject.ResultByTitle(outcome, title).Attempts.LastOrDefault();
-                var step = attempt?.Steps.FirstOrDefault(candidate => candidate.Status != E2E.Reports.StepStatus.Passed);
+                var step = attempt?.Steps.FirstOrDefault(candidate =>
+                    candidate.Status != E2E.Reports.StepStatus.Passed
+                );
                 return attempt is null || step is null
                     ? throw new InvalidOperationException($"no failed step in {title}")
                     : (attempt.Error, step);
