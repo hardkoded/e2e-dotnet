@@ -42,6 +42,11 @@ public static class WinAppEngine
         EngineInitInfo? init = null;
         EngineAttemptContext? attempt = null;
         WindowSession? session = null;
+        // Admission: one attempt at a time on a handle. `busy` is taken before the start awaits, so two starts cannot both pass; the
+        // runner ends a start it was refused, and that end must not close the attempt that holds the handle.
+        var gate = new object();
+        var busy = false;
+        var refused = 0;
         WindowSession Require() =>
             session ?? throw WinAppSupport.InvalidState("the Windows app engine has no attempt running");
 
@@ -64,44 +69,84 @@ public static class WinAppEngine
                 StartAttempt = async context =>
                 {
                     ArgumentNullException.ThrowIfNull(context);
-                    if (session is not null)
+                    lock (gate)
                     {
-                        throw WinAppSupport.InvalidState("an attempt is already running on this Windows app engine");
+                        if (busy)
+                        {
+                            refused++;
+                            throw WinAppSupport.InvalidState(
+                                "an attempt is already running on this Windows app engine"
+                            );
+                        }
+
+                        busy = true;
                     }
 
                     attempt = context;
                     var starting = AppOf(init?.App) is { } app ? engine.WithApp(app) : engine;
-                    session = (WindowSession)
-                        await starting
-                            .StartAsync(
-                                new EngineStartOptions
-                                {
-                                    RunId = init?.RunId,
-                                    AttemptId = context.AttemptId,
-                                    TargetName = init?.TargetName,
-                                    ProjectRoot = init?.ProjectRoot,
-                                    Env = init?.Env,
-                                    Headed = init?.Headed ?? false,
-                                    ArtifactsDir = context.ArtifactsDir,
-                                    Screen = context.Screen is { } sink
-                                        ? observation => sink(ToSnapshot(observation))
-                                        : null,
-                                    Environment = context.Environment,
-                                    AppLog = context.AppLog,
-                                },
-                                context.Signal
-                            )
-                            .ConfigureAwait(false);
+                    try
+                    {
+                        session = (WindowSession)
+                            await starting
+                                .StartAsync(
+                                    new EngineStartOptions
+                                    {
+                                        RunId = init?.RunId,
+                                        AttemptId = context.AttemptId,
+                                        TargetName = init?.TargetName,
+                                        ProjectRoot = init?.ProjectRoot,
+                                        Env = init?.Env,
+                                        Headed = init?.Headed ?? false,
+                                        ArtifactsDir = context.ArtifactsDir,
+                                        Screen = context.Screen is { } sink
+                                            ? observation => sink(ToSnapshot(observation))
+                                            : null,
+                                        Environment = context.Environment,
+                                        AppLog = context.AppLog,
+                                    },
+                                    context.Signal
+                                )
+                                .ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        lock (gate)
+                        {
+                            busy = false;
+                        }
+
+                        throw;
+                    }
                 },
                 EndAttempt = async context =>
                 {
                     ArgumentNullException.ThrowIfNull(context);
+                    lock (gate)
+                    {
+                        // The end of a start this handle refused: the attempt that holds the handle is not this one's to close.
+                        if (refused > 0)
+                        {
+                            refused--;
+                            return;
+                        }
+                    }
+
                     var ending = session;
                     session = null;
                     attempt = null;
-                    if (ending is not null)
+                    try
                     {
-                        await ending.CloseAsync(context.Timeout, context.Signal).ConfigureAwait(false);
+                        if (ending is not null)
+                        {
+                            await ending.CloseAsync(context.Timeout, context.Signal).ConfigureAwait(false);
+                        }
+                    }
+                    finally
+                    {
+                        lock (gate)
+                        {
+                            busy = false;
+                        }
                     }
                 },
                 Dispose = context =>
@@ -109,6 +154,12 @@ public static class WinAppEngine
                     ArgumentNullException.ThrowIfNull(context);
                     var ending = session;
                     session = null;
+                    lock (gate)
+                    {
+                        busy = false;
+                        refused = 0;
+                    }
+
                     return ending is null
                         ? Task.CompletedTask
                         : ending.CloseAsync(context.CleanupTimeout, context.Signal);

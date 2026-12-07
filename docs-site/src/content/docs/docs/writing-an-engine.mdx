@@ -5,7 +5,7 @@ sidebar:
   label: Writing an engine
 ---
 
-This page ports upstream's `docs/writing-an-engine.mdx`. An engine connects `Screen`, `App`, and agent calls to a UI platform through the `E2E.Engine` contract. Write one to test a desktop app, a TV, or another platform. `WebEngine`, `MobileEngine`, and `WinAppEngine` implement the same public `IEngine` and `IEngineSession` and are complete examples.
+This page ports upstream's `docs/writing-an-engine.mdx`. An engine connects `Screen`, `App`, and agent calls to a UI platform through the `E2E.Engine` contract. Write one to test a desktop app, a TV, or another platform. `WebEngine`, `MobileEngine`, and `WinAppEngineAdapter` implement the same public `IEngine` and `IEngineSession` and are complete examples.
 
 An engine runs in the test's own process. Upstream's out-of-process engine protocol is ported in part: the server, the transports, and the client are, and the runner, `E2EFixture`, and `E2EHost.OpenAsync` run an `EngineHandle` target, while `Launch.LaunchAsync` still takes an `IEngine` (see [Not in the port](#not-in-the-port)). A .NET engine is two classes: an `IEngine` that describes it and starts a session, and an `IEngineSession` that drives one attempt. The SPI layer (`EngineManifest.DefineEngine` and `EngineSessionFactory.CreateEngineSession`, upstream's `defineEngine` and `createEngineSession`) is an alternative for an engine written as a set of functions; it checks the spec when it is built and runs the same routing rules as upstream. The test runner still takes an `IEngine`.
 

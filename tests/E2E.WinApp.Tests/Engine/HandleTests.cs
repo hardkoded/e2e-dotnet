@@ -74,4 +74,34 @@ public sealed class HandleTests
         await handle.EndAttempt!(new EngineCleanupContext(CancellationToken.None, TimeSpan.FromSeconds(5)));
         Assert.Empty(harness.Engine.ActiveSessions);
     }
+
+    [Fact]
+    public async Task Refuses_an_overlapping_attempt_without_closing_the_active_one_and_serves_the_next()
+    {
+        await using var harness = new Harness();
+        harness.Driver.Trees[FakeWindowDriver.MainHandle] = RawElements.Settings();
+        var handle = WinAppEngine.Create(harness.Engine);
+        var context = new EngineAttemptContext
+        {
+            AttemptId = "a1",
+            ArtifactsDir = Path.Combine(Harness.Root, "artifacts"),
+            ResolveSecret = (_, _) => throw new InvalidOperationException("no secrets"),
+            AppLog = _ => { },
+            Navigation = _ => { },
+            Environment = _ => { },
+        };
+        var cleanup = new EngineCleanupContext(CancellationToken.None, TimeSpan.FromSeconds(5));
+        await handle.Init!(Init());
+        await handle.StartAttempt!(context);
+        var refused = await Assert.ThrowsAsync<EngineException>(() => handle.StartAttempt!(context));
+        Assert.Equal(EngineErrorCodes.InvalidState, refused.Code);
+        // The runner ends the start it was refused: the active attempt stays open.
+        await handle.EndAttempt!(cleanup);
+        Assert.Single(harness.Engine.ActiveSessions);
+        await handle.EndAttempt!(cleanup);
+        Assert.Empty(harness.Engine.ActiveSessions);
+        await handle.StartAttempt!(context);
+        Assert.Single(harness.Engine.ActiveSessions);
+        await handle.EndAttempt!(cleanup);
+    }
 }
