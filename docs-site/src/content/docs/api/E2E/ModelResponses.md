@@ -71,7 +71,7 @@ public static ModelResponse Done(string status, string summary, string? errorCod
 <a id="E2E_ModelResponses_Extraction_"></a>
 <a id="E2E_ModelResponses_Extraction_System_Object_"></a>
 
-### Extraction(object)
+### Extraction(object?)
 
 
 ```csharp
