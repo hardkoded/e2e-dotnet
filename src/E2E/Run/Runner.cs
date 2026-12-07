@@ -1138,6 +1138,9 @@ internal static partial class Runner
         /// <summary>Whether this fixture serves a serial group (its launching session or a member): the group keeps no trace page of its members' own.</summary>
         public bool InGroup { get; init; }
 
+        /// <summary>Whether the group attempt keeps a trace (upstream's <c>recordings.trace</c> of the session plan): the session that launches the group then takes the screens and writes the page.</summary>
+        public bool Traced { get; init; }
+
         internal override SharedSerialSession? Shared => SharedSession;
 
         internal override VideoRecording? GivenVideo => PlannedVideo;
@@ -1145,7 +1148,7 @@ internal static partial class Runner
         internal override IReadOnlyList<string>? ArtifactDirSegments => GroupSegments;
 
         protected override ResolvedRecording Trace =>
-            InGroup ? new ResolvedRecording(RecordingMode.Off, RecordingSource.Test) : base.Trace;
+            InGroup && !Traced ? new ResolvedRecording(RecordingMode.Off, RecordingSource.Test) : base.Trace;
 
         protected override E2EConfig Config => config;
 
