@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 
@@ -85,6 +86,14 @@ public class AgentOptions
     /// declares, and a name the agent already uses is refused.
     /// </summary>
     public IReadOnlyDictionary<string, AgentTool>? Tools { get; init; }
+
+    /// <summary>
+    /// Project tools built from the config's services, by name: upstream's <c>({ services }) =&gt; defineTool(...)</c> entries of <c>tools</c>
+    /// (<c>AgentToolFactory</c>), kept apart from <see cref="Tools"/> so existing callers keep their types. A factory tool is offered like
+    /// any other, and a read-only call of it ends a cached replay as a gap, since it reads data the replay cannot check. A name may not
+    /// be in both <see cref="Tools"/> and here. <see cref="CreateAgentOptions"/> takes none: a program starts no services for a factory to read.
+    /// </summary>
+    public IReadOnlyDictionary<string, AgentToolFactory>? ToolFactories { get; init; }
 }
 
 /// <summary>An agent with its settings checked and its judge resolved.</summary>
@@ -138,6 +147,120 @@ internal sealed class ResolvedAgent
 
     public IReadOnlyDictionary<string, AgentTool>? Tools { get; init; }
 
+    /// <summary>The factory entries of <c>tools</c>, until <see cref="WithServices"/> builds them into <see cref="Tools"/>.</summary>
+    public IReadOnlyDictionary<string, AgentToolFactory>? ToolFactories { get; init; }
+
+    /// <summary>The names of the tools in <see cref="Tools"/> a factory built: a read-only call of one still records a trace gap.</summary>
+    public IReadOnlySet<string> ServiceTools { get; init; } = new HashSet<string>(StringComparer.Ordinal);
+
+    // The tools each (factories, services) pair built, so a factory runs once per pair, not once per attempt (upstream's `builtTools`).
+    private static readonly ConditionalWeakTable<
+        IReadOnlyDictionary<string, AgentToolFactory>,
+        ConditionalWeakTable<ServiceValues, Dictionary<string, AgentTool>>
+    > BuiltTools = new();
+
+    /// <summary>
+    /// Upstream's <c>resolveAgentTools</c>: this agent with each factory called with <paramref name="services"/> and its tool added to
+    /// <see cref="Tools"/>. A factory runs synchronously; a throw, or a null return, is <c>INVALID_CONFIG</c>. The result is kept per factories and
+    /// services object, so every attempt of a worker reads one set of tools, and two configs or two service sets never share one.
+    /// </summary>
+    public ResolvedAgent WithServices(ServiceValues services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        if (ToolFactories is not { Count: > 0 })
+        {
+            return this;
+        }
+
+        var (tools, built) = ResolveAgentTools(Name, Tools, ToolFactories, services);
+        return CopyWith(tools, built);
+    }
+
+    /// <summary>
+    /// Upstream's <c>resolveAgentTools</c> over one agent's entries: <paramref name="tools"/> with each factory called with <paramref name="services"/>,
+    /// and the names the factories built.
+    /// </summary>
+    internal static (IReadOnlyDictionary<string, AgentTool> Tools, IReadOnlySet<string> Built) ResolveAgentTools(
+        string agent,
+        IReadOnlyDictionary<string, AgentTool>? tools,
+        IReadOnlyDictionary<string, AgentToolFactory> factories,
+        ServiceValues services
+    )
+    {
+        var byServices = BuiltTools.GetOrCreateValue(factories);
+        Dictionary<string, AgentTool> built;
+        lock (byServices)
+        {
+            if (!byServices.TryGetValue(services, out built!))
+            {
+                built = [];
+                foreach (var (name, factory) in factories)
+                {
+                    built[name] = CallToolFactory(factory, services, "agents." + agent + ".tools." + name);
+                }
+
+                byServices.Add(services, built);
+            }
+        }
+
+        var merged = new Dictionary<string, AgentTool>(
+            tools ?? new Dictionary<string, AgentTool>(),
+            StringComparer.Ordinal
+        );
+        foreach (var (name, tool) in built)
+        {
+            merged[name] = tool;
+        }
+
+        return (merged, new HashSet<string>(built.Keys, StringComparer.Ordinal));
+    }
+
+    // Upstream's `callToolFactory`: one factory's tool, checked as config resolution checks a defined tool.
+    private static AgentTool CallToolFactory(AgentToolFactory factory, ServiceValues services, string key)
+    {
+        AgentTool? returned;
+        try
+        {
+            returned = factory(services);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                key + " threw while it built its tool: " + ex.Message,
+                ex
+            );
+        }
+
+        return returned
+            ?? throw new ConfigurationException(
+                "INVALID_CONFIG",
+                key
+                    + " returned no tool; a tool factory returns its AgentTool synchronously, and the tool's execute function awaits the service"
+            );
+    }
+
+    private ResolvedAgent CopyWith(IReadOnlyDictionary<string, AgentTool> tools, IReadOnlySet<string> serviceTools) =>
+        new()
+        {
+            Name = Name,
+            Model = Model,
+            Judge = Judge,
+            System = System,
+            Context = Context,
+            Executor = Executor,
+            MaxSteps = MaxSteps,
+            MaxModelCalls = MaxModelCalls,
+            JudgmentTimeout = JudgmentTimeout,
+            MaxObservationBytes = MaxObservationBytes,
+            MaxInputTokens = MaxInputTokens,
+            MaxContextBytes = MaxContextBytes,
+            ProviderOptions = ProviderOptions,
+            Tools = tools,
+            ToolFactories = ToolFactories,
+            ServiceTools = serviceTools,
+        };
+
     /// <summary>
     /// The run's limits over its configured agents (upstream's <c>runLimits</c>, <c>config/agent.ts</c>). A pinned agent's calls are bounded
     /// by its own values, so the run-level number is the largest any agent may use: the report must not read lower than what a step could
@@ -180,6 +303,8 @@ internal sealed class ResolvedAgent
             MaxContextBytes = MaxContextBytes,
             ProviderOptions = ProviderOptions,
             Tools = Tools,
+            ToolFactories = ToolFactories,
+            ServiceTools = ServiceTools,
         };
     }
 
@@ -230,6 +355,7 @@ internal sealed class ResolvedAgent
         CheckContext(options.Context, label, options.MaxContextBytes, options.MaxInputTokens);
         CheckProviderOptions(options.ProviderOptions, label);
         CheckTools(options.Tools, label);
+        CheckToolFactories(options, label);
         var executor = CheckExecutor(options, label);
         var model = Canonical(options.Model, executor?.Model, label, "model");
         return new ResolvedAgent
@@ -248,6 +374,7 @@ internal sealed class ResolvedAgent
             MaxInputTokens = options.MaxInputTokens,
             ProviderOptions = options.ProviderOptions,
             Tools = options.Tools,
+            ToolFactories = options.ToolFactories,
         };
     }
 
@@ -272,7 +399,7 @@ internal sealed class ResolvedAgent
             var (key, set, brings) in new[]
             {
                 ("system", options.System is not null, "prompt"),
-                ("tools", options.Tools is not null, "tools"),
+                ("tools", options.Tools is not null || options.ToolFactories is not null, "tools"),
             }
         )
         {
@@ -420,6 +547,62 @@ internal sealed class ResolvedAgent
                     + needed.ToString(CultureInfo.InvariantCulture)
                     + ", more for dense screens"
             );
+        }
+    }
+
+    // Upstream's `resolveTools` for a factory entry: the name checks of a defined tool (the tool itself is checked when `WithServices` calls
+    // the factory), and one name in one place, since upstream's tools is one object by name.
+    private static void CheckToolFactories(AgentOptions options, string label)
+    {
+        if (options.ToolFactories is null)
+        {
+            return;
+        }
+
+        foreach (var (name, factory) in options.ToolFactories)
+        {
+            var key = label + ".tools." + name;
+            if (factory is null)
+            {
+                throw new ConfigurationException(
+                    "INVALID_CONFIG",
+                    key + " is a null tool factory; leave the entry out"
+                );
+            }
+
+            if (options.Tools?.ContainsKey(name) == true)
+            {
+                throw new ConfigurationException(
+                    "INVALID_CONFIG",
+                    key + " is both a tool and a tool factory; an agent's tools hold one entry by name"
+                );
+            }
+
+            if (name == "__proto__")
+            {
+                throw new ConfigurationException("INVALID_CONFIG", key + ": __proto__ cannot name a tool; rename it");
+            }
+
+            if (AgentTools.IsReserved(name))
+            {
+                throw new ConfigurationException(
+                    "INVALID_CONFIG",
+                    key + ": the " + name + " tool name is reserved for the agent's own tools"
+                );
+            }
+
+            if (AgentTools.HarnessToolNames.TryGetValue(name, out var surface))
+            {
+                throw new ConfigurationException(
+                    "INVALID_CONFIG",
+                    key
+                        + ": the "
+                        + name
+                        + " tool name is reserved for the tool the harness adds in "
+                        + surface
+                        + "; rename it"
+                );
+            }
         }
     }
 

@@ -75,7 +75,16 @@ public sealed partial class DeviceSession
     /// focused field. Replacing is not a device primitive without a target, so it is refused rather than faked: the model
     /// clears a listed field by filling it by id.
     /// </summary>
-    public async Task TypeTextAsync(string text, bool replace = false, CancellationToken cancellationToken = default)
+    public Task TypeTextAsync(string text, bool replace = false, CancellationToken cancellationToken = default) =>
+        TypeTextAsync(text, replace, "type", cancellationToken);
+
+    /// <summary><see cref="TypeTextAsync(string, bool, CancellationToken)"/>, its budget named <paramref name="budgetLabel"/>.</summary>
+    internal async Task TypeTextAsync(
+        string text,
+        bool replace,
+        string budgetLabel,
+        CancellationToken cancellationToken
+    )
     {
         ArgumentNullException.ThrowIfNull(text);
         if (replace)
@@ -85,7 +94,7 @@ public sealed partial class DeviceSession
             );
         }
 
-        var input = InputBudget("type", cancellationToken);
+        var input = InputBudget(budgetLabel, cancellationToken);
         var before = _latestScreen;
         await CommandAsync(
                 "keyboard.type",
@@ -105,6 +114,43 @@ public sealed partial class DeviceSession
             .ConfigureAwait(false);
         MarkAction(before);
     }
+
+    /// <summary>
+    /// <see cref="Keyboard.SoftKeyOf"/> on this device. On Android, the typed <c>\b</c> becomes <c>KEYCODE_DEL</c> only through
+    /// agent-device's adb backend. The cloud providers in <see cref="NoAdbTextProviders"/> take text through their own backend instead
+    /// (a WebDriver session inserts the character, and Revyl types only at a point), so Backspace is refused there before anything is
+    /// sent. Limrun reaches its Android instances over adb, so it keeps it. Upstream's private <c>softKey</c> on the surface.
+    /// </summary>
+    internal SoftKey ToSoftKey(string key)
+    {
+        var sent = Keyboard.SoftKeyOf(key);
+        if (
+            sent is SoftKey.Delete
+            && Options.Platform == MobilePlatform.Android
+            && LeaseProvider is { } provider
+            && NoAdbTextProviders.Contains(provider)
+        )
+        {
+            throw DeviceSupport.Unsupported(
+                $"agent-device cannot press Backspace on an Android device leased from {provider}: only its own adb backend types \\b as the delete key; clear the field with locator.clear() or fill() instead"
+            );
+        }
+
+        return sent;
+    }
+
+    /// <summary>
+    /// agent-device lease providers whose Android devices take text through the provider's own backend, not agent-device's adb, so a
+    /// typed <c>\b</c> never becomes the delete key: BrowserStack and TestMu AI type over WebDriver, and Revyl enters text only at a
+    /// point. Upstream's <c>NO_ADB_TEXT_PROVIDERS</c>.
+    /// </summary>
+    private static readonly HashSet<string> NoAdbTextProviders = ["browserstack", "testmu", "revyl"];
+
+    /// <summary>The <c>leaseProvider</c> of the client configuration this session's device was leased with, when it has one.</summary>
+    private string? LeaseProvider =>
+        _worker.Binding?.Client?["leaseProvider"] is JsonValue value && value.TryGetValue<string>(out var provider)
+            ? provider
+            : null;
 
     /// <summary>A hold on a node. Without a duration it holds <see cref="DeviceActions.DefaultLongPress"/>.</summary>
     public Task LongPressAsync(

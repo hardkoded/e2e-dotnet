@@ -145,6 +145,26 @@ public sealed class TheBuiltInAgentOptionsTests
                 error.Message
             );
         }
+
+        var calls = 0;
+        var factory = Assert.Throws<ConfigurationException>(() =>
+            ResolvedAgent.From(
+                "ux",
+                new AgentOptions
+                {
+                    ToolFactories = new Dictionary<string, AgentToolFactory>
+                    {
+                        ["tap"] = _ =>
+                        {
+                            calls++;
+                            return ReadOnlyTool();
+                        },
+                    },
+                }
+            )
+        );
+        Assert.Equal("agents.ux.tools.tap: the tap tool name is reserved for the agent's own tools", factory.Message);
+        Assert.Equal(0, calls);
     }
 
     // Upstream's `agent-config.test.ts` asserts it inside the "tools" `it` that also refuses a raw tool and a list; the port keeps each

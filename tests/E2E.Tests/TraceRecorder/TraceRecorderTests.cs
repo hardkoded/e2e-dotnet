@@ -530,6 +530,50 @@ public sealed class TraceRecorderTests
     }
 
     [Fact]
+    public void Keeps_the_replayable_prefix_past_the_action_cap_when_a_gap_already_ends_replay()
+    {
+        var recorder = MakeRecorder(2);
+        recorder.Record("tap", UpgradeButton);
+        recorder.RecordGap("read_inbox");
+        recorder.Record("tap", UpgradeButton);
+
+        var trace = Finalize(recorder);
+
+        Assert.Equal(["tap", "tool"], trace?.Actions.Select(action => action.Kind));
+        Assert.Null(trace?.Truncated);
+    }
+
+    [Fact]
+    public void Truncates_when_the_gap_itself_falls_past_the_action_cap()
+    {
+        var recorder = MakeRecorder(2);
+        recorder.Record("tap", UpgradeButton);
+        recorder.Record("tap", UpgradeButton);
+        recorder.RecordGap("read_inbox");
+
+        var trace = Finalize(recorder);
+
+        Assert.Equal(["tap", "tap"], trace?.Actions.Select(action => action.Kind));
+        Assert.True(trace?.Truncated);
+    }
+
+    [Fact]
+    public void Keeps_the_replayable_prefix_when_an_action_past_the_cap_after_a_gap_could_not_replay()
+    {
+        var icon = new SemanticNode(new NodeRef("i", ""), Role: "button");
+        var recorder = MakeRecorder(2);
+        recorder.Record("tap", UpgradeButton);
+        recorder.RecordGap("read_inbox");
+        recorder.Record("tap", icon, position: new TracePosition { Index = 1, Of = 2 });
+        recorder.Record("fill", UpgradeButton, value: new string('x', Trace.MaxTraceInputChars + 1));
+
+        var trace = Finalize(recorder);
+
+        Assert.Equal(["tap", "tool"], trace?.Actions.Select(action => action.Kind));
+        Assert.Null(trace?.Truncated);
+    }
+
+    [Fact]
     public void Returns_no_trace_for_a_step_that_committed_nothing()
     {
         Assert.Null(Finalize(MakeRecorder()));

@@ -111,7 +111,7 @@ public sealed class JudgmentInstructionsTests
 
     private static ScriptedModel Judge() =>
         new(request =>
-            request.SchemaName == global::E2E.AgentProtocol.ExtractSchemaName
+            request.SchemaName == "agent-extract-2"
                 ? ModelResponses.Extraction(new { counter = "0" })
                 : ModelResponses.Judgment("holds", "the observation supports it")
         );

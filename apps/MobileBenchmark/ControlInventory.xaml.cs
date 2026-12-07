@@ -3,7 +3,7 @@ using System.Diagnostics;
 namespace MobileBenchmark;
 
 /// <summary>
-/// Upstream's Control Inventory scenario: the Fields section's name field, the Gestures section (a long-press target and a double-tap target that echo the
+/// Upstream's Control Inventory scenario: the Fields section's name field and key echo field, the Gestures section (a long-press target and a double-tap target that echo the
 /// gesture, and the count of taps that arrived with the gap between the last two) and the Device section (the system color scheme, the orientation, the network state,
 /// a position read on demand, and the outcome of a biometric prompt).
 /// </summary>
@@ -35,6 +35,8 @@ public partial class ControlInventory : ContentPage
 
     private void OnNameChanged(object? sender, TextChangedEventArgs e) =>
         NameEcho.Text = string.IsNullOrEmpty(e.NewTextValue) ? "name:" : $"name: {e.NewTextValue}";
+
+    private void OnKeyInputCompleted(object? sender, EventArgs e) => KeyStatus.Text = "key: Enter";
 
     /// <summary>Shows one of the scenario's sections and hides the others.</summary>
     private void ShowSection(View section)

@@ -554,6 +554,10 @@ public sealed partial class DeviceSession : IEngineSession, IEngineFixtureHost
     public Task PressAsync(string key, CancellationToken cancellationToken) =>
         _engine.Actions.PressAsync(this, key, cancellationToken);
 
+    /// <summary>One key to the focused field for <c>device.keyboard.press</c>: <see cref="PressAsync"/>, its budget named after the fixture call.</summary>
+    internal Task PressFocusedKeyAsync(string key, CancellationToken cancellationToken) =>
+        _engine.Actions.PressAsync(this, key, "device.keyboard.press", cancellationToken);
+
     public Task SwipeAsync(ScrollDirection direction, CancellationToken cancellationToken) =>
         SwipeAsync(direction, null, DefaultContext, cancellationToken);
 

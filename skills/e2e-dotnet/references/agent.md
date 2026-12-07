@@ -313,10 +313,13 @@ Full reference: docs/features/caching.md.
 3. **`system`.** How carefully the agent verifies and what it never does.
 4. **Tools.** A test API the agent may call mid-flow (seed a cart, mint a
    coupon), as a project tool (below), on the agent or for one step:
-   `ActAsync(goal, new ActOptions { Tools = ... })`. Keep secret values out of
-   a tool's definition: only its description and the `description`, `title`
-   and `$comment` texts of its input schema are masked, and under the ACP
-   executor only the tool's own description.
+   `ActAsync(goal, new ActOptions { Tools = ... })`. To call a configured
+   service, give `ToolFactories` an `AgentToolFactory`
+   (`services => new AgentTool(...)`); a step that calls one replays from the
+   cache only up to that call. Keep secret values out of a tool's definition:
+   only its description and the `description`, `title` and `$comment` texts of
+   its input schema are masked, and under the ACP executor only the tool's own
+   description.
 5. **The model and its options.** `providerOptions` for reasoning effort
    (wire names, such as `reasoning_effort`), or another model for one
    agent.

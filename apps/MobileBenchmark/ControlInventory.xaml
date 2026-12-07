@@ -44,6 +44,15 @@
           TextChanged="OnNameChanged"
         />
         <Label x:Name="NameEcho" AutomationId="name-echo" Text="name: Ada Lovelace" />
+        <!-- The key echo field: a field the keyboard tests type into, and the last key the soft keyboard sent that it reports. -->
+        <Entry
+          AutomationId="key-input"
+          SemanticProperties.Description="Key echo field"
+          Placeholder="Key echo"
+          Keyboard="Plain"
+          Completed="OnKeyInputCompleted"
+        />
+        <Label x:Name="KeyStatus" AutomationId="key-status" Text="key:" />
       </VerticalStackLayout>
 
       <!-- Pointer surfaces: a long-press target and a double-tap target that echo the gesture. -->
