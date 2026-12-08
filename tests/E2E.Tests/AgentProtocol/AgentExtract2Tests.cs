@@ -145,27 +145,11 @@ public sealed class AgentExtract2Tests
         // enum, both of which zod's output carries.
         var envelope = EnvelopeOf(ShapeOf<CallerShape>());
 
-        Assert.Equal("object", envelope["type"]!.GetValue<string>());
-        Assert.False(envelope["additionalProperties"]!.GetValue<bool>());
-        AssertJson("""["found","value","missing"]""", envelope["required"]);
-        var properties = envelope["properties"]!;
-        AssertJson(
-            """{"type":"boolean","description":"false only when the observation cannot answer the instruction"}""",
-            properties["found"]
-        );
-        var value = properties["value"]!;
-        Assert.Equal("the extracted data; null when not found", value["description"]!.GetValue<string>());
-        AssertJson("""{"$ref":"#/definitions/extractValue"}""", value["anyOf"]![0]);
-        AssertJson("""{"type":"null"}""", value["anyOf"]![1]);
-        AssertJson(
-            """{"type":["string","null"],"description":"when not found, what the observation lacks; null otherwise"}""",
-            properties["missing"]
-        );
         AssertJson(
             """
-            {"extractValue":{"type":"object","properties":{"tree":{"type":"object","properties":{"name":{"type":"string"},"children":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"children":{"$ref":"#/definitions/extractValue/properties/tree/properties/children"}},"required":["name","children"]}}},"required":["name","children"]},"email":{"type":"string"},"size":{"enum":["S","M"]},"tags":{"type":"array","items":{"type":"string"}}},"required":["tree","email","size","tags"]}}
+            {"type":"object","additionalProperties":false,"required":["found","value","missing"],"properties":{"found":{"type":"boolean","description":"false only when the observation cannot answer the instruction"},"value":{"anyOf":[{"$ref":"#/definitions/extractValue"},{"type":"null"}],"description":"the extracted data; null when not found"},"missing":{"type":["string","null"],"description":"when not found, what the observation lacks; null otherwise"}},"definitions":{"extractValue":{"type":"object","properties":{"tree":{"type":"object","properties":{"name":{"type":"string"},"children":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"children":{"$ref":"#/definitions/extractValue/properties/tree/properties/children"}},"required":["name","children"]}}},"required":["name","children"]},"email":{"type":"string"},"size":{"enum":["S","M"]},"tags":{"type":"array","items":{"type":"string"}}},"required":["tree","email","size","tags"]}}}
             """,
-            envelope["definitions"]
+            envelope
         );
     }
 
