@@ -232,6 +232,14 @@ internal sealed class SharedAppProcesses : IProcessPool
             Task[] pending;
             lock (_gate)
             {
+                // A drain that settled leaves the map here too, so the caller never sees one whose own cleanup has not run yet.
+                foreach (
+                    var settled in _draining.Where(entry => entry.Value.IsCompleted).Select(entry => entry.Key).ToList()
+                )
+                {
+                    _draining.Remove(settled);
+                }
+
                 pending = [.. _draining.Values.Where(stopping => !waited.Contains(stopping))];
             }
 
