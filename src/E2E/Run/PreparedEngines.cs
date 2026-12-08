@@ -5,7 +5,6 @@
 using System.Collections;
 using System.Diagnostics;
 using E2E.Engine;
-using E2E.Internal;
 
 namespace E2E;
 
@@ -200,9 +199,7 @@ internal sealed class PreparedEngines
         EngineAppInfo? app,
         TimeSpan launchTimeout,
         TimeSpan cleanupTimeout,
-        CancellationToken cancellationToken,
-        DebugTrace? debug = null,
-        ServiceValues? services = null
+        CancellationToken cancellationToken
     )
     {
         ArgumentNullException.ThrowIfNull(engine);
@@ -234,8 +231,6 @@ internal sealed class PreparedEngines
                         InterruptSignal = _runEnd.Token,
                         OnNotice = line => scope.Notice(targetName, line),
                         Start = new EngineStartOptions { TargetName = targetName, RunId = scope.RunId },
-                        Debug = debug,
-                        Services = services,
                     }
                 );
                 _workers[engine] = worker;

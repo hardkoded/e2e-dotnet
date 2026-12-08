@@ -458,9 +458,7 @@ public abstract class E2EFixture
                     hookApp,
                     LaunchTimeout,
                     CleanupTimeout,
-                    cancellationToken,
-                    debug: new DebugTrace(Debug),
-                    services: services
+                    cancellationToken
                 )
                 .ConfigureAwait(false);
             workerSessions = Prepared.Worker(handle);
