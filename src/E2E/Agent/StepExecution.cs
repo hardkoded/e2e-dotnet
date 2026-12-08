@@ -19,7 +19,8 @@ internal sealed record ActionDispatcherOptions(
     JsonObject? Params = null,
     ActionHook? OnAction = null,
     BeforeActionHook? OnBeforeAction = null,
-    bool ReadOnly = false
+    bool ReadOnly = false,
+    Func<string, bool>? ServiceTool = null
 );
 
 /// <summary>What <see cref="StepExecution.CreateStepExecution"/> builds a step from (upstream's <c>StepExecutionOptions</c>).</summary>
@@ -60,6 +61,7 @@ internal sealed record StepExecution(StepAccounting Accounting, ObservationFeed 
             },
         };
         var actions = options.Actions;
+        accounting.ServiceTool = actions.ServiceTool;
         var dispatcher = new ActionDispatcher(
             scope,
             feed,

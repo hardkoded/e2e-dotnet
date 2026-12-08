@@ -406,6 +406,50 @@ public sealed class E2EConfig
     }
 
     /// <summary>
+    /// A copy of the config whose agent <paramref name="agent"/> (the run's agent when null) also offers the tools <paramref name="factories"/>
+    /// build from the config's services (upstream's <c>agents.default.tools</c> entries of the form <c>({ services }) =&gt; defineTool(...)</c>), a
+    /// factory replacing a declared tool of its name. .NET-only as a method: the config file cannot hold a function. Each factory is called with
+    /// the services when the session starts; see <see cref="AgentToolFactory"/>.
+    /// </summary>
+    public E2EConfig WithToolFactories(IReadOnlyDictionary<string, AgentToolFactory> factories, string? agent = null)
+    {
+        ArgumentNullException.ThrowIfNull(factories);
+        var name = agent ?? AgentNames[0];
+        if (!Agents.TryGetValue(name, out var entry))
+        {
+            throw Invalid("agent \"" + name + "\" is not in the config; agents: " + string.Join(", ", Agents.Keys));
+        }
+
+        var merged = new Dictionary<string, AgentToolFactory>(
+            entry.ToolFactories ?? ReadOnlyDictionary<string, AgentToolFactory>.Empty,
+            StringComparer.Ordinal
+        );
+        foreach (var factory in factories)
+        {
+            merged[factory.Key] = factory.Value;
+        }
+
+        // A factory replaces a declared tool of its name, as a later `tools` entry would.
+        var declared = entry.Tools is null
+            ? null
+            : entry
+                .Tools.Where(tool => !merged.ContainsKey(tool.Key))
+                .ToDictionary(tool => tool.Key, tool => tool.Value, StringComparer.Ordinal);
+        var withFactories = entry.WithToolFactories(merged);
+        if (declared is not null)
+        {
+            withFactories = withFactories.WithTools(declared);
+        }
+
+        ResolvedAgent.From(name, withFactories.CreateOptions());
+        var copy = (E2EConfig)MemberwiseClone();
+        copy.Agents = new ReadOnlyDictionary<string, AgentConfig>(
+            new Dictionary<string, AgentConfig>(Agents, StringComparer.Ordinal) { [name] = withFactories }
+        );
+        return copy;
+    }
+
+    /// <summary>
     /// A copy of the config whose agent <paramref name="agent"/> (the run's agent when null) runs <paramref name="executor"/>, in place of the
     /// built-in agent (upstream's <c>agents.default.executor</c>, such as <c>decisionExecutor(...)</c>). .NET-only: the config file cannot hold an
     /// executor (it is code, so <c>agents.*.executor</c> is refused there), so code sets it, as it sets <see cref="WithModel"/>. Throws
@@ -2498,6 +2542,10 @@ public sealed class AgentConfig
 
     private IAgentModel? _modelInstance;
     private IReadOnlyDictionary<string, AgentTool>? _tools;
+    private IReadOnlyDictionary<string, AgentToolFactory>? _toolFactories;
+
+    /// <summary>The tool factories <see cref="E2EConfig.WithToolFactories"/> gave, or null. The config file cannot hold one: a factory is code.</summary>
+    public IReadOnlyDictionary<string, AgentToolFactory>? ToolFactories => _toolFactories;
     private IAgentModel? _judgeInstance;
     private IStepExecutor? _executor;
 
@@ -2543,6 +2591,13 @@ public sealed class AgentConfig
         return copy;
     }
 
+    internal AgentConfig WithToolFactories(IReadOnlyDictionary<string, AgentToolFactory> factories)
+    {
+        var copy = (AgentConfig)MemberwiseClone();
+        copy._toolFactories = factories;
+        return copy;
+    }
+
     internal AgentConfig WithTools(IReadOnlyDictionary<string, AgentTool> tools)
     {
         var copy = (AgentConfig)MemberwiseClone();
@@ -2575,6 +2630,7 @@ public sealed class AgentConfig
             MaxContextBytes = MaxContextBytes,
             ProviderOptions = ProviderOptions,
             Tools = Tools,
+            ToolFactories = _toolFactories,
             Executor = _executor,
         };
     }

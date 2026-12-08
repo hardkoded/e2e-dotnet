@@ -112,6 +112,18 @@ same dictionary. A config file cannot declare one as code.
   of the result, and an object key with a digit in it, are never replayed
   (`Cache.Derived` `tool-output`), and so is the text the tool renders.
   Building a tool from an AI SDK tool (`defineTool`) has no counterpart.
+- A tool can call a service. Give `AgentOptions.ToolFactories`
+  (or `config.WithToolFactories(factories, agent)`, upstream's `({ services }) => defineTool(...)`
+  entry of `tools`) an `AgentToolFactory`: a delegate that receives the config's `ServiceValues`
+  and returns the `AgentTool` synchronously. The tool's own delegate awaits the service. The runner
+  may call a factory more than once (once per services object), so start nothing and keep no state
+  in it. A factory that throws, or returns no tool, is `INVALID_CONFIG`, and a factory name follows
+  the same name rules as a tool. A tool passed to one `ActAsync` call replaces a configured one of
+  its name, a factory tool included, and `CreateAgent` takes no factories, since a program starts
+  no services. A step that calls a tool built by a factory replays from the cache only up to that
+  call, even with `mutates: false`, so the tool runs live and reads fresh data; under strict cache
+  that call fails the step with `REPLAY_MISSING`, as any gap does. Return only what the step
+  needs, since service data reaches the model as plain text.
 
 On a device, `MobileTools.Create(engine)` from `E2E.Mobile` builds the tool
 pack upstream calls `mobileTools` (`open_app`, `alert`; a swipe between two points is the agent's built-in `swipe_at`), offered only

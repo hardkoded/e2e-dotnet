@@ -372,10 +372,15 @@ internal sealed record ResolvedConfig
                 options["providerOptions"] = providerOptions;
             }
 
-            if (entry.Tools is not null)
+            if (entry.Tools is not null || entry.ToolFactories is not null)
             {
+                // A factory's tool is named by its key, as a defined tool is, so the digest does not call a factory.
                 options["tools"] = new JsonArray([
-                    .. entry.Tools.Keys.Order(StringComparer.Ordinal).Select(tool => (JsonNode?)JsonValue.Create(tool)),
+                    .. (entry.Tools?.Keys ?? Enumerable.Empty<string>())
+                        .Concat(entry.ToolFactories?.Keys ?? Enumerable.Empty<string>())
+                        .Distinct(StringComparer.Ordinal)
+                        .Order(StringComparer.Ordinal)
+                        .Select(tool => (JsonNode?)JsonValue.Create(tool)),
                 ]);
             }
 

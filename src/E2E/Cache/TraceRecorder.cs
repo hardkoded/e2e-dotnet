@@ -192,6 +192,16 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
     private RecordedAction Record(RecordedAction action, RecordedTarget? target, RecordedTarget? destination = null)
     {
         ArgumentNullException.ThrowIfNull(action);
+
+        // Past the cap after a gap, Push drops the action anyway. Returning before Stored keeps it from marking the trace truncated
+        // for an action replay never reaches.
+        var merges = action.Kind == "scroll" && _actions.Count > 0 && _actions[^1].Kind == "scroll";
+        if (_actions.Count >= _maxActions && HasGap && !merges)
+        {
+            _lastActionAtMs = _time.GetUtcNow().ToUnixTimeMilliseconds();
+            return action;
+        }
+
         var recorded = Stored(action, target, destination);
         Push(recorded);
         _lastActionAtMs = _time.GetUtcNow().ToUnixTimeMilliseconds();
@@ -317,6 +327,9 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
         return TextRules.Bound(redacted, Trace.MaxTraceInputChars);
     }
 
+    // Whether a project-tool gap is already recorded: replay ends there.
+    private bool HasGap => _actions.Any(entry => entry.Kind == "tool");
+
     /// <summary>
     /// Upstream's <c>push</c>, past the fold of a scroll: an action past the cap is not kept, and the trace is marked truncated so it never replays,
     /// instead of the flag being dropped with the action.
@@ -326,7 +339,12 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
         PushedCount++;
         if (_actions.Count >= _maxActions)
         {
-            _truncated = true;
+            // An earlier gap already ends replay, so extra actions past the cap do not invalidate the replayable prefix.
+            if (!HasGap)
+            {
+                _truncated = true;
+            }
+
             return;
         }
 
@@ -381,8 +399,8 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
         && a.CountedOnEarlierLook == b.CountedOnEarlierLook;
 
     /// <summary>
-    /// Records one mutating project-tool call as a gap. Replay ends here rather than skipping it: the grammar cannot reproduce the
-    /// mutation, and a replay that silently dropped a state change would prove nothing.
+    /// Records one project-tool call as a gap: a mutating one, or one that reads <c>services</c>. Replay ends here rather than skipping it:
+    /// the grammar cannot reproduce the call, and a replay that silently dropped it would prove nothing.
     /// </summary>
     public RecordedAction RecordGap(string toolName) =>
         Record(new RecordedAction { Kind = "tool", Text = redactor().Redact(toolName) });

@@ -131,6 +131,33 @@ public sealed class CreateAgentTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Refuses_a_tool_factory_since_a_program_starts_no_services_for_one_to_read()
+    {
+        var opened = await HostOf(new DocumentEngine(Shop()));
+        var session = await opened.NewSessionAsync();
+        var lookup = new AgentTool(
+            "looks up",
+            new System.Text.Json.Nodes.JsonObject { ["type"] = "object" },
+            mutates: false,
+            (_, _) => Task.FromResult("found")
+        );
+
+        var error = Assert.Throws<ConfigurationException>(() =>
+            CoreAgents.CreateAgent(
+                session,
+                new CreateAgentOptions
+                {
+                    ToolFactories = new Dictionary<string, AgentToolFactory> { ["lookup"] = _ => lookup },
+                }
+            )
+        );
+
+        Assert.Equal("INVALID_CONFIG", error.Code);
+        Assert.Contains("createAgent.tools.lookup", error.Message, StringComparison.Ordinal);
+        await session.CloseAsync();
+    }
+
+    [Fact]
     public async Task Records_a_flow_under_its_cacheKey_and_replays_it_with_no_model()
     {
         var (brain, calls) = Scripted();

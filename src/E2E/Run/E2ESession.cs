@@ -1782,25 +1782,28 @@ public sealed class E2ESession : IAsyncDisposable
     {
         var agents = new Dictionary<string, ResolvedAgent>(StringComparer.Ordinal)
         {
-            ["default"] = ResolvedAgent.From(
-                "default",
-                new AgentOptions
-                {
-                    Model = options.Model,
-                    Judge = options.Judge,
-                    Executor = options.AgentExecutor,
-                    System = options.AgentSystem,
-                    Context = options.AgentContext,
-                    MaxSteps = options.MaxSteps,
-                    MaxModelCalls = options.MaxModelCalls,
-                    JudgmentTimeout = options.JudgmentTimeout,
-                    MaxObservationBytes = options.MaxObservationBytes,
-                    MaxInputTokens = options.MaxInputTokens,
-                    MaxContextBytes = options.MaxContextBytes,
-                    ProviderOptions = options.ProviderOptions,
-                    Tools = options.AgentTools,
-                }
-            ),
+            ["default"] = ResolvedAgent
+                .From(
+                    "default",
+                    new AgentOptions
+                    {
+                        Model = options.Model,
+                        Judge = options.Judge,
+                        Executor = options.AgentExecutor,
+                        System = options.AgentSystem,
+                        Context = options.AgentContext,
+                        MaxSteps = options.MaxSteps,
+                        MaxModelCalls = options.MaxModelCalls,
+                        JudgmentTimeout = options.JudgmentTimeout,
+                        MaxObservationBytes = options.MaxObservationBytes,
+                        MaxInputTokens = options.MaxInputTokens,
+                        MaxContextBytes = options.MaxContextBytes,
+                        ProviderOptions = options.ProviderOptions,
+                        Tools = options.AgentTools,
+                        ToolFactories = options.AgentToolFactories,
+                    }
+                )
+                .WithServices(options.Services),
         };
         if (options.Agents is null)
         {
@@ -1822,7 +1825,7 @@ public sealed class E2ESession : IAsyncDisposable
                 );
             }
 
-            agents[pair.Key] = ResolvedAgent.From(pair.Key, pair.Value);
+            agents[pair.Key] = ResolvedAgent.From(pair.Key, pair.Value).WithServices(options.Services);
         }
 
         return WithTestContext(agents, options.TestAgentContext);
@@ -2578,6 +2581,9 @@ public sealed class E2ESessionOptions
 
     /// <summary>The default agent's project tools, offered to the model beside the agent's own. See <see cref="AgentOptions.Tools"/>.</summary>
     public IReadOnlyDictionary<string, AgentTool>? AgentTools { get; init; }
+
+    /// <summary>The default agent's tools built from <see cref="Services"/> (upstream's <c>({ services }) =&gt; defineTool(...)</c> entries of <c>tools</c>). See <see cref="AgentOptions.ToolFactories"/>.</summary>
+    public IReadOnlyDictionary<string, AgentToolFactory>? AgentToolFactories { get; init; }
 
     /// <summary>The default agent's custom brain, upstream's <c>executor</c>. See <see cref="AgentOptions.Executor"/>.</summary>
     public IStepExecutor? AgentExecutor { get; init; }

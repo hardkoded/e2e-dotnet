@@ -335,6 +335,7 @@ public static class Explore
                 AgentExecutor = defaultAgent.Executor,
                 AgentSystem = defaultAgent.System,
                 AgentTools = defaultAgent.Tools,
+                AgentToolFactories = defaultAgent.ToolFactories,
                 AgentContext = defaultAgent.Context,
                 MaxSteps = defaultAgent.MaxSteps ?? E2EDefaults.MaxSteps,
                 MaxModelCalls = defaultAgent.MaxModelCalls ?? E2EDefaults.MaxModelCalls,
@@ -710,6 +711,7 @@ public static class Explore
             MaxInputTokens = explorer.MaxInputTokens,
             ProviderOptions = explorer.ProviderOptions,
             Tools = explorer.Tools,
+            ToolFactories = explorer.ToolFactories,
         };
 
     /// <summary>

@@ -316,7 +316,8 @@ public sealed class DeviceActions : IDeviceActions
 
                 break;
             case LocatorAction.Press press:
-                await PressKeyAsync(client, target, press.Key, settle, input, cancellationToken).ConfigureAwait(false);
+                await PressKeyAsync(session, client, target, press.Key, settle, input, cancellationToken)
+                    .ConfigureAwait(false);
                 break;
             case LocatorAction.Swipe swipe:
                 await SwipeNodeAsync(
@@ -355,12 +356,11 @@ public sealed class DeviceActions : IDeviceActions
     }
 
     /// <summary>
-    /// Keys on a touch surface, in the contract's key grammar: <c>Enter</c> submits through the soft keyboard,
-    /// <c>Space</c> and any single character are typed into the focused field. A field that is not focused is tapped first. agent-device exposes no key event bus,
-    /// so modifiers and the other named keys (<c>Escape</c>, <c>Tab</c>, <c>Backspace</c>, the arrows) have nothing to
-    /// land on and are refused.
+    /// Keys on a touch surface, in the contract's key grammar, sent to the field once it holds focus: see
+    /// <see cref="Keyboard.SoftKeyOf"/>. A field that is not focused is tapped first.
     /// </summary>
     private static async Task PressKeyAsync(
+        DeviceSession session,
         IDeviceClient client,
         NodeBinding entry,
         string key,
@@ -369,72 +369,39 @@ public sealed class DeviceActions : IDeviceActions
         CancellationToken cancellationToken
     )
     {
-        var typed = SoftKeyboardKey(key);
+        var sent = session.ToSoftKey(key);
+        var field = Keyboard.TypesIntoNode(entry);
+
+        // A tap on anything but a field, and on a disabled or read-only one, leaves focus where it was, so Backspace on it would delete
+        // from whichever field kept focus.
+        if (
+            sent is SoftKey.Delete
+            && (
+                !Keyboard.DeletesFromNode(entry.Node)
+                || entry.Node.States?.Disabled == true
+                || entry.Node.States?.Readonly == true
+            )
+        )
+        {
+            var instead =
+                field && entry.Node.Role == "other"
+                    ? "; an unclassified element may hold text without being a field, so use fill() or clear() on it"
+                    : "";
+            throw DeviceSupport.Unsupported(
+                $"agent-device can only press Backspace on an enabled, editable field; node {entry.Id} is {Keyboard.DescribeField(entry.Node)}{instead}"
+            );
+        }
 
         // A key reaches the field through the soft keyboard, which is up only while the field holds focus. Each command of the
         // input is sent on its own, so no keystroke follows a focus tap that used the budget up.
-        if (entry.Node.Role == "textbox" && !(entry.States.TryGetValue("focused", out var focused) && focused))
+        if (field && !(entry.States.TryGetValue("focused", out var focused) && focused))
         {
             await input.PressAsync(client, Args(settle, DeviceSession.ActionTarget(entry))).ConfigureAwait(false);
         }
 
-        if (typed is null)
-        {
-            await DeviceSession
-                .SendInputAsync(
-                    input,
-                    () =>
-                        client.CallAsync(
-                            DeviceMethods.CommandKeyboard,
-                            DeviceArgs.Of(("action", JsonValue.Create("enter"))),
-                            cancellationToken
-                        ),
-                    cancellationToken
-                )
-                .ConfigureAwait(false);
-            return;
-        }
-
         await DeviceSession
-            .SendInputAsync(
-                input,
-                () =>
-                    client.CallAsync(
-                        DeviceMethods.InteractionsType,
-                        DeviceArgs.Of(("text", JsonValue.Create(typed))),
-                        cancellationToken
-                    ),
-                cancellationToken
-            )
+            .SendInputAsync(input, () => Keyboard.SendSoftKeyAsync(client, sent, cancellationToken), cancellationToken)
             .ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// What a key reaches on the soft keyboard: null for <c>Enter</c>, the text to type for <c>Space</c> and a single
-    /// character. Any other key, and every modifier, is refused.
-    /// </summary>
-    private static string? SoftKeyboardKey(string key)
-    {
-        var parsed = KeyGrammar.ParseKey(key)
-            ?? throw DeviceSupport.Unsupported(
-                $"\"{key}\" is not a key: press takes one key in the form [Modifier+]...Key, a named key ({string.Join(", ", KeyGrammar.KeyNames)}) or one character"
-            );
-        if (parsed.Modifiers.Count > 0)
-        {
-            throw DeviceSupport.Unsupported(
-                $"agent-device cannot hold {string.Join('+', parsed.Modifiers)} on a device surface; press the key alone"
-            );
-        }
-
-        return parsed switch
-        {
-            { Name: "Enter" } => null,
-            { Name: "Space" } => " ",
-            { Name: null } => parsed.Character,
-            _ => throw DeviceSupport.Unsupported(
-                $"agent-device cannot press {parsed.Name} on a device surface; only Enter, Space, and single characters reach the soft keyboard"
-            ),
-        };
     }
 
     private static async Task SwipeNodeAsync(
@@ -522,16 +489,16 @@ public sealed class DeviceActions : IDeviceActions
         session.MarkAction(before);
     }
 
-    public Task PressAsync(DeviceSession session, string key, CancellationToken cancellationToken)
+    public Task PressAsync(DeviceSession session, string key, CancellationToken cancellationToken) =>
+        PressAsync(session, key, "press", cancellationToken);
+
+    public Task PressAsync(DeviceSession session, string key, string budgetLabel, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(session);
-        return PressFocusedAsync(session, key, session.InputBudget("press", cancellationToken), cancellationToken);
+        return PressFocusedAsync(session, key, session.InputBudget(budgetLabel, cancellationToken), cancellationToken);
     }
 
-    /// <summary>
-    /// One key to the focused field, with the same reach as a node press: Enter submits through the soft keyboard, Space
-    /// and single characters are typed. Modifiers and the other named keys have no event bus to land on.
-    /// </summary>
+    /// <summary>One key to the focused field, with the same reach as a node press: see <see cref="Keyboard.SoftKeyOf"/>.</summary>
     private static async Task PressFocusedAsync(
         DeviceSession session,
         string key,
@@ -539,49 +506,16 @@ public sealed class DeviceActions : IDeviceActions
         CancellationToken cancellationToken
     )
     {
-        var typed = SoftKeyboardKey(key);
+        var sent = session.ToSoftKey(key);
         var before = session.LatestScreen;
-        if (typed is null)
-        {
-            await session
-                .CommandAsync(
-                    "keyboard.press",
-                    (client, token) =>
-                        DeviceSession.SendInputAsync(
-                            input,
-                            () =>
-                                client.CallAsync(
-                                    DeviceMethods.CommandKeyboard,
-                                    DeviceArgs.Of(("action", JsonValue.Create("enter"))),
-                                    token
-                                ),
-                            token
-                        ),
-                    cancellationToken
-                )
-                .ConfigureAwait(false);
-        }
-        else
-        {
-            await session
-                .CommandAsync(
-                    "keyboard.press",
-                    (client, token) =>
-                        DeviceSession.SendInputAsync(
-                            input,
-                            () =>
-                                client.CallAsync(
-                                    DeviceMethods.InteractionsType,
-                                    DeviceArgs.Of(("text", JsonValue.Create(typed))),
-                                    token
-                                ),
-                            token
-                        ),
-                    cancellationToken
-                )
-                .ConfigureAwait(false);
-        }
-
+        await session
+            .CommandAsync(
+                "keyboard.press",
+                (client, token) =>
+                    DeviceSession.SendInputAsync(input, () => Keyboard.SendSoftKeyAsync(client, sent, token), token),
+                cancellationToken
+            )
+            .ConfigureAwait(false);
         session.MarkAction(before);
     }
 

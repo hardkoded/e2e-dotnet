@@ -343,6 +343,52 @@ public sealed class DeviceProviderTests
         Assert.True(JsonNode.DeepEquals(scope, worker.Connections[0]!.Client));
     }
 
+    [Theory]
+    [InlineData(MobilePlatform.Android, "browserstack", false)]
+    [InlineData(MobilePlatform.Android, "testmu", false)]
+    [InlineData(MobilePlatform.Android, "revyl", false)]
+    [InlineData(MobilePlatform.Ios, "browserstack", true)]
+    [InlineData(MobilePlatform.Android, "limrun", true)]
+    public async Task On_a_platform_Backspace_on_a_device_leased_through_agent_device_sends_the_delete_key_only_where_it_works(
+        MobilePlatform platform,
+        string leaseProvider,
+        bool sends
+    )
+    {
+        var cloud = new ScriptedProvider("cloud", _ => Task.FromResult(
+                new DeviceLease
+                {
+                    Id = "l-0",
+                    Client = new JsonObject
+                    {
+                        ["leaseProvider"] = leaseProvider,
+                        ["leaseBackend"] = platform == MobilePlatform.Ios ? "ios-instance" : "android-instance",
+                    },
+                }
+            ));
+        var name = platform == MobilePlatform.Ios ? "ios" : "android";
+        var h = Harness.Create(options => options with { Provider = cloud, Platform = platform, TargetName = name });
+        var result = await h.Engine.PrepareAsync(h.PrepareInfo(1, name), CancellationToken.None);
+        var session = await h.Boot(name, 0, Harness.WorkerEnv(result));
+        var before = h.Fake.Calls.Count;
+        var pressed = session.PressAsync("Backspace", CancellationToken.None);
+
+        // A WebDriver session types the \b as text, so Android refuses it there; Limrun reaches its Android instances over adb,
+        // where \b deletes.
+        if (sends)
+        {
+            await pressed;
+            JsonAssert.Calls(h.Fake.Calls, before, ("interactions.type", """{"text":"\b"}"""));
+        }
+        else
+        {
+            var failure = await Assert.ThrowsAsync<EngineException>(() => pressed);
+            Assert.Equal("UNSUPPORTED_CAPABILITY", failure.Code);
+            Assert.Contains($"leased from {leaseProvider}", failure.Message, StringComparison.Ordinal);
+            Assert.Equal(before, h.Fake.Calls.Count);
+        }
+    }
+
     [Fact]
     public async Task Refuses_a_lease_that_names_neither_a_daemon_nor_client_configuration_or_a_client_with_reserved_keys_and_still_releases_it()
     {

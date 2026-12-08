@@ -83,6 +83,18 @@ public sealed class TraceRecorderGapFromTests
     }
 
     [Fact]
+    public void Turns_a_run_with_a_tool_gap_inside_it_into_one_derived_gap()
+    {
+        var recorder = TraceRecorderTests.MakeRecorder();
+        recorder.Record("fill", DigitBox, "4");
+        recorder.RecordGap("read_inbox");
+        recorder.Record("fill", DigitBox, "8");
+        recorder.GapFrom(0, DerivedReason.MintedToken);
+
+        AssertGap(TraceRecorderTests.Finalize(recorder)!.Actions.Single());
+    }
+
+    [Fact]
     public void Changes_nothing_on_a_truncated_recording_which_never_replays()
     {
         var recorder = TraceRecorderTests.MakeRecorder(3);
