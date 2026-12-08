@@ -42,17 +42,13 @@ internal sealed class ExploreModel
             }
 
             var answer = plan(request.Messages[0].Content ?? "");
-            return ModelResponses.Call(
-                "extract",
+            return ModelResponses.Extraction(
                 new
                 {
-                    data = new
-                    {
-                        decision = answer.Decision,
-                        title = answer.Title,
-                        instruction = answer.Instruction,
-                        summary = answer.Summary,
-                    },
+                    decision = answer.Decision,
+                    title = answer.Title,
+                    instruction = answer.Instruction,
+                    summary = answer.Summary,
                 }
             );
         });

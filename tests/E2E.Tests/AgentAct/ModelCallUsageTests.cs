@@ -17,7 +17,8 @@ public sealed class ModelCallUsageTests
             ToolCalls =
                 request.Messages.Any(message => message.Role == "tool")
                 || request.Messages.Any(message =>
-                    message.Content?.Contains("Statement:", StringComparison.Ordinal) == true
+                    message.Content?.Contains("Decide whether the instruction is true", StringComparison.Ordinal)
+                    == true
                 )
                     ? ModelResponses.Done("passed", "ok").ToolCalls
                     : ModelResponses.Tap("button", "Increment").ToolCalls,
@@ -33,7 +34,7 @@ public sealed class ModelCallUsageTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = new DocumentEngine(CounterPage.World()),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(CounterPage.World())),
                 Model = model,
                 BaseUrl = "https://billing.test",
                 TestTitle = "usage > case",

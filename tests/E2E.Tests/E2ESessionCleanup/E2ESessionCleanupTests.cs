@@ -20,7 +20,7 @@ public sealed class E2ESessionCleanupTests
             E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    Engine = engine,
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
                     TestTitle = "cleanup > case",
                     Video = new ResolvedRecording(RecordingMode.On, RecordingSource.Target),
                 }

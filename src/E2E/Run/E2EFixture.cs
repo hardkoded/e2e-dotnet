@@ -107,6 +107,7 @@ public abstract class E2EFixture
                 MaxContextBytes = MaxContextBytes,
                 ProviderOptions = ProviderOptions,
                 Tools = AgentTools,
+                ToolFactories = AgentToolFactories,
             },
         };
         return HostTestFilters.Resolve(Config, [], agents, DeclaredTarget);
@@ -117,6 +118,9 @@ public abstract class E2EFixture
 
     /// <summary>The project tools of <c>agents.default</c>, offered to the model beside the agent's own. None by default; a device test passes <c>MobileTools.Create(engine)</c>.</summary>
     protected virtual IReadOnlyDictionary<string, AgentTool>? AgentTools => null;
+
+    /// <summary>The tools of <c>agents.default</c> built from the config's services (upstream's <c>({ services }) =&gt; defineTool(...)</c> entries of <c>tools</c>). None by default. See <see cref="AgentOptions.ToolFactories"/>.</summary>
+    protected virtual IReadOnlyDictionary<string, AgentToolFactory>? AgentToolFactories => null;
 
     /// <summary>
     /// The custom brain of <c>agents.default</c>, upstream's <c>executor</c>. None by default: an executor is code, so the config file cannot name one.
@@ -482,6 +486,7 @@ public abstract class E2EFixture
                     ArtifactStore = ArtifactStore,
                     AgentSystem = AgentSystem,
                     AgentTools = AgentTools,
+                    AgentToolFactories = AgentToolFactories,
                     AgentContext = AgentContext,
                     JudgmentTimeout = JudgmentTimeout,
                     MaxObservationBytes = MaxObservationBytes,

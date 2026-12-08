@@ -176,7 +176,7 @@ public sealed class FlushPipelineTests
         return new ScriptedModel(request =>
         {
             var text = string.Join('\n', request.Messages.Select(message => message.Content));
-            if (text.Contains("Statement:", StringComparison.Ordinal))
+            if (text.Contains("Decide whether the instruction is true", StringComparison.Ordinal))
             {
                 return ModelResponses.Done("passed", "The invoice is prorated.");
             }

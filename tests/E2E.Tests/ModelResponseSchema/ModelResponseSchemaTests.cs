@@ -20,15 +20,15 @@ public sealed class ModelResponseSchemaTests
             System = "rules",
             Messages = [new ModelMessage { Role = "user", Content = "judge" }],
             Tools = [],
-            Schema = AgentProtocol.JudgmentSchema,
-            SchemaName = AgentProtocol.JudgmentSchemaName,
+            Schema = global::E2E.AgentProtocol.JudgmentSchema,
+            SchemaName = global::E2E.AgentProtocol.JudgmentSchemaName,
             ProviderOptions = providerOptions,
         };
 
     private static IReadOnlyDictionary<string, JsonElement> Options(string provider, string json) =>
         new Dictionary<string, JsonElement> { [provider] = JsonDocument.Parse(json).RootElement.Clone() };
 
-    private static string Schema => AgentProtocol.JudgmentSchema.GetRawText();
+    private static string Schema => global::E2E.AgentProtocol.JudgmentSchema.GetRawText();
 
     [Fact]
     public void Chat_completions_asks_for_a_json_schema_response_and_offers_no_tool()

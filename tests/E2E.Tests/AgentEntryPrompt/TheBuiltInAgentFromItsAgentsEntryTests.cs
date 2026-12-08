@@ -186,7 +186,7 @@ public sealed class TheBuiltInAgentFromItsAgentsEntryTests
             model.Requests[0].Messages[0].Content!,
             model.Requests[1].Messages[0].Content!
         );
-        Assert.Matches(@"\n\nTest: billing > upgrades the plan\n\nStatement: ", firstPrompt);
+        Assert.Matches(@"\n\nTest: billing > upgrades the plan\n\n<instruction>\n", firstPrompt);
         // Two tests share every line before their titles, so a provider can cache them.
         Assert.Equal(
             firstPrompt[..firstPrompt.IndexOf("Test:", StringComparison.Ordinal)],
@@ -266,7 +266,7 @@ public sealed class TheBuiltInAgentFromItsAgentsEntryTests
         var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = new DocumentEngine(BillingWorld.Create()),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(BillingWorld.Create())),
                 Model = model,
                 AgentSystem = system,
                 AgentContext = context,

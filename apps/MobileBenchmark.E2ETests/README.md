@@ -4,7 +4,8 @@ The tests that drive [`apps/MobileBenchmark`](../MobileBenchmark) with `MobileEn
 
 | Directory | Upstream | What it runs |
 | --- | --- | --- |
-| `Controls` | `controls.e2e.ts`, `describe('control inventory')` | The Fields and Gestures sections of the Control Inventory: `GetAttributeAsync`, long press, double tap, and `TapAsync(new TapOptions { Count = 3 })`. No model. |
+| `Controls` | `controls.e2e.ts`, `describe('control inventory')` | The Fields and Gestures sections of the Control Inventory: `GetAttributeAsync`, `Device.Keyboard` and `Backspace` on the key echo field, long press, double tap, and `TapAsync(new TapOptions { Count = 3 })`. No model. |
+| `Refusals` | `controls.e2e.ts`, `describe('refusals')` | What a device refuses: verbs it never declares, keys the soft keyboard cannot send (`Control+a`, `Escape`, `Tab`), and a missing locator. No model. |
 | `DeviceFixture` | `device-fixture.e2e.ts`, `describe('device fixture')` | The `Device` fixture against the Control Inventory's Device section, the Login Form deep link, and the app lifecycle. No model. |
 | `Device` | `device.e2e.ts`, the tests outside a `describe` | The Sequential Onboarding wizard: the keyboard that covers Continue, `DismissKeyboardAsync`, `IsKeyboardShownAsync`, a tap refused under the keyboard, and lock/unlock. No model. |
 | `ScrollTo` | `scroll-to.e2e.ts`, the tests outside a `describe` | `screen.ScrollToAsync` and `locator.ScrollToAsync` on the Huge Virtualized List's 600 rows. No model. |

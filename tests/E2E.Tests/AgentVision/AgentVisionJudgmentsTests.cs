@@ -123,7 +123,7 @@ public sealed class AgentVisionJudgmentsTests
         Assert.Null(result.Error);
         var judged = run.Judge.Requests[0].Messages[0];
         Assert.Single(judged.Images!);
-        Assert.DoesNotContain("Screen (", judged.Content, StringComparison.Ordinal);
+        Assert.DoesNotContain(" location=\"", judged.Content, StringComparison.Ordinal);
         Assert.DoesNotContain("textbox", judged.Content, StringComparison.Ordinal);
         Assert.Contains("no accessibility tree is attached, on purpose", judged.Content, StringComparison.Ordinal);
 
@@ -150,7 +150,7 @@ public sealed class AgentVisionJudgmentsTests
         Assert.Null(result.Error);
         var judged = run.Judge.Requests[0].Messages[0];
         Assert.Single(judged.Images!);
-        Assert.DoesNotContain("Screen (", judged.Content, StringComparison.Ordinal);
+        Assert.DoesNotContain(" location=\"", judged.Content, StringComparison.Ordinal);
         Assert.Contains("no accessibility tree is attached, on purpose", judged.Content, StringComparison.Ordinal);
     }
 }
@@ -173,7 +173,7 @@ internal sealed class VisionRun
     {
         var judge = new ScriptedModel(request =>
             inconclusive is not null
-            && request.Messages[0].Content!.Contains("Statement: " + inconclusive, StringComparison.Ordinal)
+            && request.Messages[0].Content!.Contains("<instruction>\n" + inconclusive, StringComparison.Ordinal)
                 ? ModelResponses.Done(
                     "failed",
                     "no order total or line items are on this screen",

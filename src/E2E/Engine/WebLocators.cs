@@ -206,19 +206,45 @@ internal static class WebLocators
     /// <c>&gt;&gt;</c> becomes the hex escape the flag accepts. Playwright escapes both itself, except under <c>u</c> or <c>v</c>, where a
     /// backslash-quote is a syntax error and a bare quote opens a string that swallows every part chained after it.
     /// </summary>
-    internal static string GlyphTolerantName(string name, bool exact)
+    internal static string GlyphTolerantName(string name, bool exact) => TolerantPattern(name, exact, GlyphOrSpace);
+
+    /// <summary>
+    /// A string placeholder query as a pattern for the raw attribute, which Playwright compares as written: core compares both sides after
+    /// whitespace normalization (<c>compileTextMatcher</c>), so each run of whitespace in the query matches any run, and an exact query may
+    /// have whitespace at either end. Exact is whole and case-sensitive (<c>u</c>), else a case-insensitive substring with Unicode case
+    /// folding (<c>iu</c>), written as a selector attribute value like <see cref="GlyphTolerantName"/> (upstream's
+    /// <c>whitespaceTolerantText</c>).
+    /// </summary>
+    internal static string WhitespaceTolerantText(string text, bool exact) => TolerantPattern(text, exact, @"\s");
+
+    /// <summary>
+    /// Compiles a string query into a <c>u</c>/<c>iu</c> selector-safe pattern whose words tolerate <paramref name="gap"/> runs between
+    /// words and, when <paramref name="exact"/>, at either end. An empty or whitespace-only exact query collapses to a single
+    /// <c>gap*</c> to avoid quadratic backtracking on whitespace runs (upstream's <c>tolerantPattern</c>, with <c>selectorSafeRegExp</c>
+    /// applied: a quote or the second <c>&gt;</c> of <c>&gt;&gt;</c> becomes the hex escape the flag accepts).
+    /// </summary>
+    private static string TolerantPattern(string text, bool exact, string gap)
     {
-        var body = string.Join(
-            GlyphOrSpace + "+",
-            Regex.Split(name.Trim(), @"\s+").Select(word => Regex.Replace(word, @"[.*+?^${}()|\[\]\\/]", "\\$&"))
-        );
-        var source = exact ? "^" + GlyphOrSpace + "*" + body + GlyphOrSpace + "*$" : body;
+        var body = string.Join(gap + "+", EscapedWords(text));
+        var source =
+            !exact ? (body.Length == 0 ? "(?:)" : body)
+            : body.Length == 0 ? "^" + gap + "*$"
+            : "^" + gap + "*" + body + gap + "*$";
         source = Regex
             .Replace(source, "[\"'`]", match =>
                 "\\x" + ((int)match.Value[0]).ToString("x", CultureInfo.InvariantCulture)
             )
             .Replace(">>", ">\\x3e", StringComparison.Ordinal);
         return "/" + source + (exact ? "/u" : "/iu");
+    }
+
+    /// <summary>The words of <paramref name="text"/> between runs of whitespace, each escaped to match itself in a RegExp (upstream's <c>escapedWords</c>).</summary>
+    private static IEnumerable<string> EscapedWords(string text)
+    {
+        var trimmed = text.Trim();
+        return trimmed.Length == 0
+            ? []
+            : Regex.Split(trimmed, @"\s+").Select(word => Regex.Replace(word, @"[.*+?^${}()|\[\]\\/]", "\\$&"));
     }
 
     /// <summary>
@@ -312,12 +338,15 @@ internal static class WebLocators
                     );
             case "placeholder":
                 return new Candidates.Playwright(roots =>
-                    pattern.Match.Pattern is { } regex
-                        ? roots.GetByPlaceholder(Sendable(regex), new LocatorGetByPlaceholderOptions { Exact = false })
-                        : roots.GetByPlaceholder(
-                            pattern.Match.Text!,
-                            new LocatorGetByPlaceholderOptions { Exact = pattern.Exact }
-                        )
+                    roots.Locator(
+                        "internal:attr=[placeholder="
+                            + (
+                                pattern.Match.Pattern is { } regex
+                                    ? RegexForSelector(regex)
+                                    : WhitespaceTolerantText(pattern.Match.Text!, pattern.Exact)
+                            )
+                            + "]"
+                    )
                 );
             case "text":
                 return new Candidates.Playwright(roots =>

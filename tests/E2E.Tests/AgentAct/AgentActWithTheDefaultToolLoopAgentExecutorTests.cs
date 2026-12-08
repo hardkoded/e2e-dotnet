@@ -108,7 +108,8 @@ public sealed class AgentActWithTheDefaultToolLoopAgentExecutorTests
             {
                 ToolCalls =
                     request.Messages.Any(message =>
-                        message.Content?.Contains("Statement:", StringComparison.Ordinal) == true
+                        message.Content?.Contains("Decide whether the instruction is true", StringComparison.Ordinal)
+                        == true
                     ) || request.Messages.Any(message => message.Role == "tool")
                         ? ModelResponses.Done("passed", "upgraded").ToolCalls
                         : ModelResponses.Tap("button", "Upgrade to Pro").ToolCalls,

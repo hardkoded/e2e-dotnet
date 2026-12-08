@@ -20,7 +20,7 @@ public sealed class ScreenTreeTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = new EvidenceEngine("Token " + Token),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new EvidenceEngine("Token " + Token)),
                 TestTitle = "reads the tree",
                 BaseUrl = "http://127.0.0.1:4599",
                 CacheEnabled = false,

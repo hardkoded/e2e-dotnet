@@ -2,11 +2,12 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json.Nodes;
 using E2E.Engine;
 
 namespace E2E.Mobile;
 
-/// <summary>Whether the soft keyboard is up, and where the keyboard-dismissing drag may start on a screen without pressing anything. Upstream's <c>keyboard.ts</c>.</summary>
+/// <summary>Whether the soft keyboard is up, where the keyboard-dismissing drag may start on a screen without pressing anything, and what a pressed key sends to the focused field. Upstream's <c>keyboard.ts</c>.</summary>
 internal static class Keyboard
 {
     /// <summary>
@@ -146,6 +147,92 @@ internal static class Keyboard
         return best;
     }
 
+    /// <summary>
+    /// One key of the contract grammar on a touch surface. <c>Enter</c> submits through the soft keyboard. <c>Space</c>, a single
+    /// character, and <c>Backspace</c> are typed into the focused field: agent-device types a <c>\b</c> as the delete key, through
+    /// XCUITest on iOS and as <c>KEYCODE_DEL</c> on Android, the same text its own Maestro <c>eraseText</c> sends. agent-device exposes no
+    /// other key event, so modifiers and the other named keys (<c>Escape</c>, <c>Tab</c>, <c>Delete</c>, the arrows) have nothing to land
+    /// on and are refused before anything is sent. Upstream's <c>softKey</c>.
+    /// </summary>
+    internal static SoftKey SoftKeyOf(string key)
+    {
+        var parsed = KeyGrammar.ParseKey(key)
+            ?? throw DeviceSupport.Unsupported(
+                $"\"{key}\" is not a key: press takes one key in the form [Modifier+]...Key, a named key ({string.Join(", ", KeyGrammar.KeyNames)}) or one character"
+            );
+        if (parsed.Modifiers.Count > 0)
+        {
+            throw DeviceSupport.Unsupported(
+                $"agent-device cannot hold {string.Join('+', parsed.Modifiers)} on a device surface; press the key alone"
+            );
+        }
+
+        return parsed switch
+        {
+            { Name: null } => new SoftKey.Text(parsed.Character!),
+            { Name: "Enter" } => new SoftKey.Enter(),
+            { Name: "Space" } => new SoftKey.Text(" "),
+            { Name: "Backspace" } => new SoftKey.Delete(),
+            _ => throw DeviceSupport.Unsupported(
+                $"agent-device cannot press {parsed.Name} on a device surface; only Enter, Space, Backspace, and single characters reach the soft keyboard"
+            ),
+        };
+    }
+
+    /// <summary>
+    /// Whether a press focuses this node before its key goes out: a node <c>fill</c> also types into (<c>takesText</c>, an unclassified
+    /// iOS field included), except a <c>combobox</c> the platform does not say takes text, which is a picker. Anything else is pressed
+    /// where focus already is. Upstream's <c>typesIntoNode</c>.
+    /// </summary>
+    internal static bool TypesIntoNode(NodeBinding field) =>
+        field.TakesText && (field.Node.Role != "combobox" || field.Node.States?.Readonly == false);
+
+    /// <summary>
+    /// Whether Backspace may go to this node once it holds focus: a field by role (<c>textbox</c>, <c>searchbox</c>, or an editable
+    /// <c>combobox</c>). An unclassified iOS <c>other</c> that <c>fill</c> takes is left out: it is as often a container of text as a
+    /// drawn field, a tap on a container leaves focus where it was, and the delete would land in that field. Upstream's <c>deletesFromNode</c>.
+    /// </summary>
+    internal static bool DeletesFromNode(SemanticNode node) =>
+        node.Role is "textbox" or "searchbox" || (node.Role == "combobox" && node.States?.Readonly == false);
+
+    /// <summary>A node's role, with the state that kept a press from reaching its text. Upstream's <c>describeField</c>.</summary>
+    internal static string DescribeField(SemanticNode node)
+    {
+        var role = node.Role ?? "unknown";
+        if (node.States?.Disabled == true)
+        {
+            return $"a disabled {role}";
+        }
+
+        return node.States?.Readonly == true ? $"a read-only {role}" : role;
+    }
+
+    /// <summary>Sends a <see cref="SoftKey"/> to whatever holds focus. Upstream's <c>sendSoftKey</c>.</summary>
+    internal static Task<JsonNode?> SendSoftKeyAsync(
+        IDeviceClient client,
+        SoftKey key,
+        CancellationToken cancellationToken
+    ) =>
+        key switch
+        {
+            SoftKey.Enter => client.CallAsync(
+                DeviceMethods.CommandKeyboard,
+                DeviceArgs.Of(("action", JsonValue.Create("enter"))),
+                cancellationToken
+            ),
+            SoftKey.Delete => client.CallAsync(
+                DeviceMethods.InteractionsType,
+                DeviceArgs.Of(("text", JsonValue.Create("\b"))),
+                cancellationToken
+            ),
+            SoftKey.Text text => client.CallAsync(
+                DeviceMethods.InteractionsType,
+                DeviceArgs.Of(("text", JsonValue.Create(text.Value))),
+                cancellationToken
+            ),
+            _ => throw new ArgumentOutOfRangeException(nameof(key)),
+        };
+
     private const string CannotTell = "cannot tell whether the keyboard is shown:";
 
     /// <summary>
@@ -247,3 +334,19 @@ internal sealed record KeyboardUnknown(string Code, string Message, bool Settlin
 /// <c>boolean | KeyboardUnknown</c>, and C# has no union type.
 /// </summary>
 internal readonly record struct KeyboardAnswer(bool? Shown, KeyboardUnknown? Unknown);
+
+/// <summary>
+/// What one pressed key sends: agent-device's keyboard Enter, text typed into the focused field, or the delete key typed as
+/// <c>\b</c>. Upstream's <c>SoftKey</c>.
+/// </summary>
+internal abstract record SoftKey
+{
+    /// <summary>The soft keyboard's return key.</summary>
+    internal sealed record Enter : SoftKey;
+
+    /// <summary>The delete key, typed as <c>\b</c>.</summary>
+    internal sealed record Delete : SoftKey;
+
+    /// <summary>Text typed into the focused field.</summary>
+    internal sealed record Text(string Value) : SoftKey;
+}

@@ -1335,28 +1335,12 @@ public static class AgentTools
     internal static ModelTool Project(string name, AgentTool tool) =>
         Open(name, tool.Description, JsonSerializer.SerializeToElement(tool.InputSchema));
 
-    /// <summary>The extract tools, with <c>data</c> described by the JSON schema of the requested type.</summary>
-    internal static IReadOnlyList<ModelTool> ExtractFor(JsonNode schema)
-    {
-        var parameters = new JsonObject
-        {
-            ["type"] = "object",
-            ["properties"] = new JsonObject { ["data"] = schema.DeepClone() },
-            ["required"] = new JsonArray("data"),
-        };
-        return
-        [
-            Open("extract", "Return the data read from the screen.", JsonSerializer.SerializeToElement(parameters)),
-            Open("complete_step", "Use this only when the data is not on screen.", JudgeDone),
-        ];
-    }
-
     // Upstream's schemaTool: the schema of every grammar tool and of the verdict tool is closed, so a provider receives
     // additionalProperties: false and refuses a field the tool does not declare.
     private static ModelTool Tool(string name, string description, JsonElement parameters) =>
         Open(name, description, Closed(parameters));
 
-    // A tool whose schema is not the grammar's to close: a project tool's is the author's own, and the extract tools' are upstream's own.
+    // A tool whose schema is not the grammar's to close: a project tool's is the author's own.
     private static ModelTool Open(string name, string description, JsonElement parameters)
     {
         return new ModelTool

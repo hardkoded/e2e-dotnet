@@ -155,6 +155,235 @@ public sealed class PerformTests
         Assert.Equal([method], h.Fake.Calls.Skip(before).Select(call => call.Method));
     }
 
+    private static async Task<(Harness H, DeviceSession Session)> Opened(params RawNode[] nodes)
+    {
+        var h = Harness.Create();
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => FakeDeviceClient.SnapshotOf(nodes));
+        return (h, await OpenAttempt(h));
+    }
+
+    private static string[] MethodsSince(Harness h, int before) =>
+        [.. h.Fake.Calls.Skip(before).Select(call => call.Method)];
+
+    [Fact]
+    public async Task Presses_Backspace_on_a_field_as_the_delete_key_agent_device_types_for_b_tapping_an_unfocused_field_first()
+    {
+        var h = Harness.Create();
+        var session = await OpenAttempt(h);
+        var search = await Observed(session, "Search");
+        var before = h.Fake.Calls.Count;
+        await session.PerformAsync(search, new LocatorAction.Press("Backspace"), CancellationToken.None);
+        JsonAssert.Calls(
+            h.Fake.Calls,
+            before,
+            ("interactions.press", """{"ref":"@e7","settle":true,"settleQuietMs":150}"""),
+            ("interactions.type", """{"text":"\b"}""")
+        );
+    }
+
+    [Fact]
+    public async Task Refuses_Backspace_on_a_control_that_is_not_a_text_field_so_it_cannot_delete_from_the_field_that_kept_focus()
+    {
+        var (h, session) = await Opened(
+            N("e1", index: 0, depth: 0, type: "Application"),
+            N(
+                "e2",
+                index: 1,
+                parentIndex: 0,
+                depth: 1,
+                type: "TextField",
+                label: "Search",
+                value: "abc",
+                focused: true
+            ),
+            N("e3", index: 2, parentIndex: 0, depth: 1, type: "Button", label: "Done")
+        );
+        var done = await Observed(session, "Done");
+        var before = h.Fake.Calls.Count;
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            session.PerformAsync(done, new LocatorAction.Press("Backspace"), CancellationToken.None)
+        );
+        Assert.Equal("UNSUPPORTED_CAPABILITY", failure.Code);
+        Assert.Contains(
+            "only press Backspace on an enabled, editable field",
+            failure.Message,
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain("interactions.type", MethodsSince(h, before));
+    }
+
+    [Theory]
+    [InlineData("a disabled textbox", "TextField", false, null)]
+    [InlineData("a read-only textbox", "android.widget.EditText", null, false)]
+    public async Task Refuses_Backspace_on_a_disabled_or_read_only_textbox_which_a_tap_cannot_focus(
+        string name,
+        string type,
+        bool? enabled,
+        bool? editable
+    )
+    {
+        var (h, session) = await Opened(
+            N("e1", index: 0, depth: 0, type: "Application"),
+            N(
+                "e2",
+                index: 1,
+                parentIndex: 0,
+                depth: 1,
+                type: "TextField",
+                label: "Search",
+                value: "abc",
+                focused: true
+            ),
+            N(
+                "e3",
+                index: 2,
+                parentIndex: 0,
+                depth: 1,
+                type: type,
+                label: "Code",
+                value: "42",
+                enabled: enabled,
+                editable: editable
+            )
+        );
+        var code = await Observed(session, "Code");
+        var before = h.Fake.Calls.Count;
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            session.PerformAsync(code, new LocatorAction.Press("Backspace"), CancellationToken.None)
+        );
+        Assert.Equal("UNSUPPORTED_CAPABILITY", failure.Code);
+        Assert.Contains($"is {name}", failure.Message, StringComparison.Ordinal);
+        Assert.Empty(MethodsSince(h, before));
+    }
+
+    [Theory]
+    [InlineData("a searchbox", "searchbox")]
+    [InlineData("an editable combobox", "android.widget.Spinner")]
+    public async Task Taps_a_searchbox_or_an_editable_combobox_before_Backspace_as_it_does_a_textbox(
+        string name,
+        string type
+    )
+    {
+        Assert.NotEmpty(name);
+        var (h, session) = await Opened(
+            N("e1", index: 0, depth: 0, type: "Application"),
+            N("e2", index: 1, parentIndex: 0, depth: 1, type: type, label: "Find", value: "abc", editable: true)
+        );
+        var find = await Observed(session, "Find");
+        var before = h.Fake.Calls.Count;
+        await session.PerformAsync(find, new LocatorAction.Press("Backspace"), CancellationToken.None);
+        Assert.Equal(["interactions.press", "interactions.type"], MethodsSince(h, before));
+    }
+
+    [Theory]
+    [InlineData("filled", "Grace", false)]
+    [InlineData("empty, over its placeholder", null, true)]
+    public async Task Taps_an_unclassified_iOS_element_that_fill_takes_before_Enter_and_refuses_Backspace_on_it(
+        string name,
+        string? value,
+        bool placeholder
+    )
+    {
+        Assert.NotEmpty(name);
+        RawNode[] inside = placeholder
+            ? [N("e3", index: 2, parentIndex: 1, depth: 2, type: "StaticText", label: "Ada Lovelace")]
+            : [];
+        var (h, session) = await Opened([
+            N("e1", index: 0, depth: 0, type: "Application"),
+            N("e2", index: 1, parentIndex: 0, depth: 1, type: "Other", label: "Account", value: value),
+            .. inside,
+        ]);
+        var account = await Observed(session, "Account");
+        var before = h.Fake.Calls.Count;
+        await session.PerformAsync(account, new LocatorAction.Press("Enter"), CancellationToken.None);
+        Assert.Equal(["interactions.press", "command.keyboard"], MethodsSince(h, before));
+
+        // It may be a container of text, where a tap leaves focus in another field.
+        before = h.Fake.Calls.Count;
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            session.PerformAsync(account, new LocatorAction.Press("Backspace"), CancellationToken.None)
+        );
+        Assert.Equal("UNSUPPORTED_CAPABILITY", failure.Code);
+        Assert.Contains("use fill() or clear()", failure.Message, StringComparison.Ordinal);
+        Assert.Empty(MethodsSince(h, before));
+    }
+
+    [Fact]
+    public async Task Refuses_Backspace_on_an_unclassified_iOS_element_that_fill_refuses_without_tapping_it()
+    {
+        var (h, session) = await Opened(
+            N("e1", index: 0, depth: 0, type: "Application"),
+            N("e2", index: 1, parentIndex: 0, depth: 1, type: "Other", label: "Account")
+        );
+        var account = await Observed(session, "Account");
+        var before = h.Fake.Calls.Count;
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            session.PerformAsync(account, new LocatorAction.Press("Backspace"), CancellationToken.None)
+        );
+        Assert.Equal("UNSUPPORTED_CAPABILITY", failure.Code);
+        Assert.Empty(MethodsSince(h, before));
+    }
+
+    private static RawNode Picker() =>
+        N("e2", index: 1, parentIndex: 0, depth: 1, type: "android.widget.Spinner", label: "Country", value: "Poland");
+
+    [Fact]
+    public async Task Presses_Enter_on_a_picker_combobox_where_focus_already_is_without_tapping_it_open()
+    {
+        var (h, session) = await Opened(N("e1", index: 0, depth: 0, type: "Application"), Picker());
+        var country = await Observed(session, "Country");
+        var before = h.Fake.Calls.Count;
+        await session.PerformAsync(country, new LocatorAction.Press("Enter"), CancellationToken.None);
+        Assert.Equal(["command.keyboard"], MethodsSince(h, before));
+    }
+
+    [Fact]
+    public async Task Refuses_Backspace_on_a_picker_combobox_which_takes_no_text_without_tapping_it()
+    {
+        var (h, session) = await Opened(N("e1", index: 0, depth: 0, type: "Application"), Picker());
+        var country = await Observed(session, "Country");
+        var before = h.Fake.Calls.Count;
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            session.PerformAsync(country, new LocatorAction.Press("Backspace"), CancellationToken.None)
+        );
+        Assert.Equal("UNSUPPORTED_CAPABILITY", failure.Code);
+        Assert.Empty(MethodsSince(h, before));
+    }
+
+    [Theory]
+    [InlineData("Enter", "command.keyboard", """{"action":"enter"}""")]
+    [InlineData("Backspace", "interactions.type", """{"text":"\b"}""")]
+    [InlineData("Space", "interactions.type", """{"text":" "}""")]
+    [InlineData("a", "interactions.type", """{"text":"a"}""")]
+    public async Task Presses_a_key_on_the_focused_field_through_the_method_agent_device_takes_for_it(
+        string key,
+        string method,
+        string args
+    )
+    {
+        var h = Harness.Create();
+        var session = await OpenAttempt(h);
+        var before = h.Fake.Calls.Count;
+        await session.PressAsync(key, CancellationToken.None);
+        JsonAssert.Calls(h.Fake.Calls, before, (method, args));
+    }
+
+    [Theory]
+    [InlineData("Tab")]
+    [InlineData("Escape")]
+    [InlineData("Delete")]
+    [InlineData("ArrowLeft")]
+    [InlineData("Shift+Backspace")]
+    public async Task Refuses_a_key_on_the_focused_field_before_any_device_call(string key)
+    {
+        var h = Harness.Create();
+        var session = await OpenAttempt(h);
+        var before = h.Fake.Calls.Count;
+        var failure = await Assert.ThrowsAsync<EngineException>(() => session.PressAsync(key, CancellationToken.None));
+        Assert.Equal("UNSUPPORTED_CAPABILITY", failure.Code);
+        Assert.Equal(before, h.Fake.Calls.Count);
+    }
+
     [Theory]
     [InlineData("e2")]
     [InlineData("")]
@@ -201,9 +430,10 @@ public sealed class PerformTests
             new LocatorAction.SetInputFiles(["/tmp/x"]),
             new LocatorAction.SetInputFilePayloads([new FilePayload("x", "text/plain", "x"u8.ToArray())]),
             new LocatorAction.ScrollIntoView(),
-            // Named keys other than Enter and Space, and every modifier, have no soft-keyboard equivalent.
+            // Named keys other than Enter, Space, and Backspace, and every modifier, have no soft-keyboard equivalent.
             new LocatorAction.Press("Escape"),
             new LocatorAction.Press("Tab"),
+            new LocatorAction.Press("Delete"),
             new LocatorAction.Press("Control+a"),
             new LocatorAction.Press("Shift+Enter"),
             // A tap would activate the row. Focus is for editable fields only.

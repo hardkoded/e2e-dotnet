@@ -36,6 +36,10 @@ public interface IDeviceActions
 
     Task PressAsync(DeviceSession session, string key, CancellationToken cancellationToken);
 
+    /// <summary><see cref="PressAsync(DeviceSession, string, CancellationToken)"/> with its input budget named <paramref name="budgetLabel"/>. The default drops the name (.NET-only).</summary>
+    Task PressAsync(DeviceSession session, string key, string budgetLabel, CancellationToken cancellationToken) =>
+        PressAsync(session, key, cancellationToken);
+
     Task SwipeAsync(DeviceSession session, ScrollDirection direction, CancellationToken cancellationToken);
 
     /// <summary><see cref="SwipeAsync(DeviceSession, ScrollDirection, CancellationToken)"/> with <paramref name="context"/>. The default drops it, as <see cref="PerformAsync(DeviceSession, SemanticNode, LocatorAction, OperationContext, CancellationToken)"/> does.</summary>

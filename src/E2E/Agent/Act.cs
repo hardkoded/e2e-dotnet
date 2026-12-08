@@ -29,7 +29,7 @@ public sealed partial class Agent
         CancellationToken cancellationToken
     )
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(instruction);
+        ActParams.RequireInstruction(instruction, "agent.act");
         CheckInstruction(instruction);
         ActParams.Validate(options?.Params, "agent.act");
         var tools = ResolvedAgent.ResolveCallTools(options?.Tools, "agent.act options");
@@ -231,7 +231,9 @@ public sealed partial class Agent
                     spec.Params is null ? null : ActParams.Projected(spec.Params),
                     spec.OnAction,
                     spec.OnBeforeAction,
-                    ReadOnly: spec.Kind == ExecutorStepKind.Assert
+                    ReadOnly: spec.Kind == ExecutorStepKind.Assert,
+                    // A tool passed to this call replaces a configured one of its name, factory or not.
+                    ServiceTool: name => spec.Tools?.ContainsKey(name) != true && agent.ServiceTools.Contains(name)
                 )
             )
         );

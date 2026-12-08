@@ -16,7 +16,7 @@ public sealed class AgentJudgment2Tests
     private static readonly JsonSchemaCheck WireSchema = JsonSchemaCheck.FromFile("agent-judgment-v2.schema.json");
 
     private static readonly JsonSchemaCheck ProviderSchema = JsonSchemaCheck.FromText(
-        AgentProtocol.JudgmentSchema.GetRawText()
+        global::E2E.AgentProtocol.JudgmentSchema.GetRawText()
     );
 
     private const string Astral = "\U0001F600";
@@ -90,6 +90,6 @@ public sealed class AgentJudgment2Tests
 
         Assert.True(accepted == WireSchema.IsValid(value()), "wire schema");
         Assert.True(accepted == ProviderSchema.IsValid(value()), "provider schema");
-        Assert.True(accepted == AgentProtocol.ValidateJudgmentResponse(value()).Ok, "runtime");
+        Assert.True(accepted == global::E2E.AgentProtocol.ValidateJudgmentResponse(value()).Ok, "runtime");
     }
 }

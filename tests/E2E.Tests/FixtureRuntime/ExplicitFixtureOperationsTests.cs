@@ -33,7 +33,7 @@ public sealed class ExplicitFixtureOperationsTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = engine,
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
                 BaseUrl = "https://gadget.test",
                 TestTitle = "gadget",
                 CacheEnabled = false,
@@ -80,7 +80,7 @@ public sealed class ExplicitFixtureOperationsTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = engine,
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
                 BaseUrl = "https://gadget.test",
                 TestTitle = "gadget",
                 CacheEnabled = false,
@@ -111,7 +111,7 @@ public sealed class ExplicitFixtureOperationsTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = engine,
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
                 BaseUrl = "https://gadget.test",
                 TestTitle = "gadget",
                 CacheEnabled = false,
@@ -124,7 +124,7 @@ public sealed class ExplicitFixtureOperationsTests
         await using var other = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = otherEngine,
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(otherEngine),
                 BaseUrl = "https://gadget.test",
                 TestTitle = "gadget",
                 CacheEnabled = false,
@@ -149,7 +149,7 @@ public sealed class ExplicitFixtureOperationsTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = engine,
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
                 BaseUrl = "https://gadget.test",
                 TestTitle = "gadget",
                 CacheEnabled = false,
@@ -175,7 +175,7 @@ public sealed class ExplicitFixtureOperationsTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = new GadgetEngine(),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new GadgetEngine()),
                 BaseUrl = "https://gadget.test",
                 TestTitle = "gadget",
                 CacheEnabled = false,

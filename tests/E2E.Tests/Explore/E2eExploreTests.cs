@@ -779,11 +779,7 @@ public sealed class E2eExploreTests
                                 summary = "One defect.",
                             };
                     return Task.FromResult(
-                        new ExecutorAnswer
-                        {
-                            Text = JsonSerializer.Serialize(new { tool = "extract", arguments = new { data = plan } }),
-                            ModelId = "house-1",
-                        }
+                        new ExecutorAnswer { Text = ModelResponses.Extraction(plan).Content!, ModelId = "house-1" }
                     );
                 },
                 Extension = added =>

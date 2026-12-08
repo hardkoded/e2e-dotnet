@@ -21,7 +21,9 @@ public sealed class ModelRefusalTests
         await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = new DocumentEngine(new DocumentWorld().Map("/", page => page.Paragraph("page content"))),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
+                    new DocumentEngine(new DocumentWorld().Map("/", page => page.Paragraph("page content")))
+                ),
                 Model = model,
                 BaseUrl = "https://todos.test",
                 TestTitle = "refusal",
@@ -55,7 +57,7 @@ public sealed class ModelRefusalTests
     {
         var model = new ScriptedModel(_ => new ModelResponse
         {
-            ToolCalls = ModelResponses.Call("extract", new { data = new { found = true } }).ToolCalls,
+            Content = ModelResponses.Extraction(new { found = true }).Content,
             FinishReason = ModelResponse.ContentFilter,
             RawFinishReason = "refusal",
         });
