@@ -428,11 +428,11 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
     }
 
     /// <summary>The processes below <paramref name="pid"/> (Unix only; <c>pgrep -P</c>, bounded), so a descendant that outlives its leader can still be ended.</summary>
-    private static async Task<List<int>> DescendantsAsync(int pid)
+    private static async Task<List<int>> DescendantsAsync(int pid, CancellationToken cancellationToken = default)
     {
         var found = new List<int>();
         var pending = new Queue<int>([pid]);
-        while (pending.Count > 0 && found.Count < 256)
+        while (pending.Count > 0 && found.Count < 256 && !cancellationToken.IsCancellationRequested)
         {
             var parent = pending.Dequeue();
             Process? pgrepProcess = null;
@@ -454,7 +454,8 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
                     break;
                 }
 
-                using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                bound.CancelAfter(TimeSpan.FromSeconds(2));
                 var error = pgrep.StandardError.ReadToEndAsync(bound.Token);
                 var text = await pgrep.StandardOutput.ReadToEndAsync(bound.Token).ConfigureAwait(false);
                 await pgrep.WaitForExitAsync(bound.Token).ConfigureAwait(false);
@@ -757,7 +758,7 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
                         continue;
                     }
 
-                    await RememberDescendantsAsync(process).ConfigureAwait(false);
+                    await RememberDescendantsAsync(process, cancellationToken).ConfigureAwait(false);
                     if (exited.IsCompleted || cancellationToken.IsCancellationRequested)
                     {
                         // The exit came before the watch: a failure to become ready, reported by the loop.
@@ -776,7 +777,7 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
         }
     }
 
-    private async Task RememberDescendantsAsync(Process process)
+    private async Task RememberDescendantsAsync(Process process, CancellationToken cancellationToken)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -784,7 +785,7 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
         }
 
         var remembered = new List<(int Pid, DateTime Started)>();
-        foreach (var pid in await DescendantsAsync(process.Id).ConfigureAwait(false))
+        foreach (var pid in await DescendantsAsync(process.Id, cancellationToken).ConfigureAwait(false))
         {
             if (StartOf(pid) is { } started)
             {
