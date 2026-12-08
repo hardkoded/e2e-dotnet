@@ -74,6 +74,58 @@ public sealed class ToolLoopPrefixOnAnthropicTests
     }
 
     [Fact]
+    public async Task Leaves_out_earlier_thinking_when_the_model_call_budget_forces_a_conclusion()
+    {
+        var big = new DocumentWorld().Map("/start", page => page.Button("Peek"));
+        var handler = new RecordingHandler(Answer(1, "observe", new { }))
+            .Then(HttpStatusCode.OK, Answer(2, "observe", new { }))
+            .Then(HttpStatusCode.OK, Done(3));
+
+        var (error, turns) = await ToolLoopPrefixHelpers.RunAsync(
+            handler,
+            world: big,
+            instruction: "look around twice, then conclude",
+            maxModelCalls: 4
+        );
+
+        Assert.Null(error);
+        Assert.Equal(3, handler.Requests.Count);
+        Assert.Contains("complete_step", ToolNames(handler.Requests[1]));
+        Assert.True(ToolNames(handler.Requests[1]).Count > 1);
+        Assert.Equal(["messages.1.content.0=sig-1"], ReplayedThinking(handler.Requests[1]));
+        Assert.Equal(["complete_step"], ToolNames(handler.Requests[2]));
+        Assert.Empty(ReplayedThinking(handler.Requests[2]));
+        Assert.Contains(turns, turn =>
+            turn.Outcome.Contains(
+                "only complete_step is offered, so the earlier reasoning is not sent again",
+                StringComparison.Ordinal
+            )
+        );
+    }
+
+    [Fact]
+    public async Task Keeps_the_forced_reply_thinking_on_a_repaired_conclusion()
+    {
+        var big = new DocumentWorld().Map("/start", page => page.Button("Peek"));
+        var handler = new RecordingHandler(Answer(1, "observe", new { }))
+            .Then(HttpStatusCode.OK, Answer(2, "observe", new { }))
+            .Then(HttpStatusCode.OK, Answer(3, "complete_step", new { status = "blocked", summary = "could not tell" }))
+            .Then(HttpStatusCode.OK, Done(4));
+
+        var (error, _) = await ToolLoopPrefixHelpers.RunAsync(
+            handler,
+            world: big,
+            instruction: "look around twice, then conclude",
+            maxModelCalls: 4
+        );
+
+        Assert.Null(error);
+        Assert.Equal(4, handler.Requests.Count);
+        Assert.Equal(["complete_step"], ToolNames(handler.Requests[3]));
+        Assert.Equal(["messages.5.content.0=sig-3"], ReplayedThinking(handler.Requests[3]));
+    }
+
+    [Fact]
     public async Task Stops_replaying_the_thinking_from_a_message_an_overflow_shrink_rewrote_NET_ONLY()
     {
         var big = new DocumentWorld().Map("/start", page =>

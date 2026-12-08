@@ -9,7 +9,7 @@ namespace E2E;
 /// <summary>
 /// The part of upstream's <c>provider-hints.ts</c> that the tool loop asks for: <c>afterEdit</c>. The port has no
 /// <c>providerHints</c> function, so the loop asks the model it was given. Anthropic binds every thinking block to the prefix
-/// that produced it (the system prompt and every message before the block) and rejects a replayed block whose prefix changed.
+/// that produced it (the system prompt, the tool list and every message before the block) and can reject a replayed block whose prefix changed.
 /// The loop keeps the system prompt of a step fixed; when it rewrites an earlier message (a history shrunk, or one an executor's
 /// <see cref="ToolLoopExecutorOptions.PrepareMessages"/> changed), the reasoning from that message on is left out of the next request.
 /// </summary>
@@ -19,7 +19,9 @@ internal static partial class ProviderHints
     /// The history to send once the message at <paramref name="index"/> was rewritten since the last request. Where the provider binds
     /// reasoning to the prefix (<see cref="AnthropicModel"/>), the reasoning from that message on is left out: text and tool calls stay,
     /// and a reply that was only reasoning goes. Dropping thinking from the end of a history is allowed, dropping it from the middle
-    /// is not, which is why everything after the edit goes. Returns the input list when nothing is dropped.
+    /// is not, which is why everything after the edit goes. Returns the input list when nothing is dropped. Called with index 0 to drop all
+    /// reasoning when the tool list narrows: the block is also bound to the tool list, and the first forced turn, which offers only
+    /// <c>complete_step</c>, leaves out all earlier reasoning; a repair turn after it keeps the forced reply's own.
     /// </summary>
     public static IReadOnlyList<ModelMessage> AfterEdit(
         IAgentModel? model,

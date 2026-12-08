@@ -102,6 +102,10 @@ internal static class ToolLoopPrefixHelpers
             Images = message.Images,
         };
 
+    /// <summary>The names of the tools the request offers.</summary>
+    internal static List<string> ToolNames(RecordedRequest request) =>
+        request.Json()["tools"]!.AsArray().Select(tool => tool!["name"]!.GetValue<string>()).ToList();
+
     /// <summary>
     /// Runs one agent step on <see cref="AnthropicModel"/> over the recorded answers. Returns the step's error and its turns,
     /// whose outcomes carry the loop's notes, as upstream's tests read them off <c>steps.all()[0].turns</c>.
@@ -110,7 +114,8 @@ internal static class ToolLoopPrefixHelpers
         RecordingHandler handler,
         IStepExecutor? executor = null,
         DocumentWorld? world = null,
-        string instruction = "look twice, then conclude"
+        string instruction = "look twice, then conclude",
+        int? maxModelCalls = null
     )
     {
         using var http = new HttpClient(handler);
@@ -133,7 +138,7 @@ internal static class ToolLoopPrefixHelpers
         try
         {
             await session.Context.App.OpenAsync("/start");
-            await session.Context.Agent.ActAsync(instruction);
+            await session.Context.Agent.ActAsync(instruction, new ActOptions { MaxModelCalls = maxModelCalls });
         }
         catch (Exception ex)
         {
