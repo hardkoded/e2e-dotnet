@@ -68,6 +68,12 @@ internal sealed class PreparedEngines
     // Cancels the shared prepares still running when the run ends. Upstream's prepare is cancelled by an interrupt of the run, which is the one caller there is.
     private readonly CancellationTokenSource _runEnd = new();
 
+    /// <summary>The worker <see cref="EngineSessions"/> an engine handle's init created, so a caller that holds the worker-scoped instance (an <c>E2ESession</c> that launches attempts on it) can find it; null when the handle has no worker yet.</summary>
+    public EngineSessions? Worker(EngineHandle engine)
+    {
+        return _workers.TryGetValue(engine, out var worker) ? worker : null;
+    }
+
     /// <summary>
     /// Runs one target's <c>prepare</c> hook for <paramref name="slots"/> worker slots, once per engine: a later call for the same engine waits for the
     /// first call's result, so a process that starts many attempts on one declared engine prepares it once (upstream's once per run and target).
@@ -192,6 +198,7 @@ internal sealed class PreparedEngines
         IReadOnlyDictionary<string, string?> env,
         EngineAppInfo? app,
         TimeSpan launchTimeout,
+        TimeSpan cleanupTimeout,
         CancellationToken cancellationToken
     )
     {
@@ -215,6 +222,7 @@ internal sealed class PreparedEngines
                         TargetName = targetName,
                         RunId = scope.RunId,
                         LaunchTimeout = launchTimeout,
+                        CleanupTimeout = cleanupTimeout,
                         HostId = scope.HostId,
                         Headed = scope.Headed,
                         Env = env,
@@ -363,6 +371,8 @@ internal sealed class PreparedEngines
     {
         ArgumentNullException.ThrowIfNull(scope);
         (object Engine, string TargetName)[] targets;
+        // The workers are captured before the targets are dropped, so the finish disposes them (upstream's EngineSessions.dispose).
+        var workers = new Dictionary<EngineHandle, EngineSessions>();
         lock (_targets)
         {
             targets = [.. _targets];
@@ -372,14 +382,30 @@ internal sealed class PreparedEngines
                 _prepared.Remove(target.Engine);
                 if (target.Engine is EngineHandle handle)
                 {
+                    if (_workers.TryGetValue(handle, out var worker))
+                    {
+                        workers[handle] = worker;
+                    }
+
                     _workers.Remove(handle);
                 }
             }
         }
 
+        EngineSessions? WorkerOf(object engine) =>
+            engine is EngineHandle handle
+                ? workers.TryGetValue(handle, out var worker)
+                    ? worker
+                    : null
+                : null;
+
         _runEnd.Cancel();
         var clock = Stopwatch.StartNew();
-        await Task.WhenAll(targets.Select(target => FinishOneAsync(target.Engine, target.TargetName, scope, clock)))
+        await Task.WhenAll(
+                targets.Select(target =>
+                    FinishOneAsync(target.Engine, target.TargetName, scope, clock, WorkerOf(target.Engine))
+                )
+            )
             .ConfigureAwait(false);
     }
 
@@ -418,7 +444,13 @@ internal sealed class PreparedEngines
         return env;
     }
 
-    private static async Task FinishOneAsync(object engine, string targetName, FinishScope scope, Stopwatch clock)
+    private static async Task FinishOneAsync(
+        object engine,
+        string targetName,
+        FinishScope scope,
+        Stopwatch clock,
+        EngineSessions? worker
+    )
     {
         var platform = engine is EngineHandle handle ? handle.Platform : ((IEngine)engine).Platform;
         var label = $"finishing engine {platform} for target \"{targetName}\"";
@@ -434,17 +466,24 @@ internal sealed class PreparedEngines
         var disposeBudget = bounded ? TimeSpan.FromTicks(Left().Ticks / 2) : Timeout.InfiniteTimeSpan;
         if (engine is EngineHandle { Dispose: not null } disposable)
         {
-            // The dispose is upstream's EngineSessions.dispose; it needs no init state, so a fresh EngineSessions runs it.
-            await new EngineSessions(
-                new EngineSessionsOptions
-                {
-                    Handle = disposable,
-                    TargetName = targetName,
-                    RunId = scope.RunId,
-                    CleanupTimeout = disposeBudget,
-                    Start = new EngineStartOptions { TargetName = targetName, RunId = scope.RunId },
-                }
-            ).DisposeAsync(onFailure: scope.OnFailure).ConfigureAwait(false);
+            // The dispose is the worker-scoped instance's (upstream's EngineSessions.dispose), when the worker exists.
+            if (worker is not null)
+            {
+                await worker.DisposeAsync(onFailure: scope.OnFailure).ConfigureAwait(false);
+            }
+            else
+            {
+                await new EngineSessions(
+                    new EngineSessionsOptions
+                    {
+                        Handle = disposable,
+                        TargetName = targetName,
+                        RunId = scope.RunId,
+                        CleanupTimeout = disposeBudget,
+                        Start = new EngineStartOptions { TargetName = targetName, RunId = scope.RunId },
+                    }
+                ).DisposeAsync(onFailure: scope.OnFailure).ConfigureAwait(false);
+            }
         }
         else if (engine is IDisposableEngine disposableEngine)
         {

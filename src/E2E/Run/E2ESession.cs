@@ -275,7 +275,8 @@ public sealed class E2ESession : IAsyncDisposable
         E2ESessionOptions options,
         IReadOnlyDictionary<string, string?>? env,
         CancellationToken cancellationToken,
-        Action<Exception>? onCleanupFailure = null
+        Action<Exception>? onCleanupFailure = null,
+        EngineSessions? workerEngineSessions = null
     )
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -411,34 +412,39 @@ public sealed class E2ESession : IAsyncDisposable
 
         // The values the engine registers while it starts, before the attempt's scope exists to take them.
         var ledger = new List<(string Name, string Value)>();
-        var engineSessions = new EngineSessions(
-            new EngineSessionsOptions
-            {
-                Engine = options.Engine,
-                Handle = options.EngineHandle,
-                TargetName = targetName,
-                RunId = AttemptReport.RunId,
-                LaunchTimeout = options.LaunchTimeout,
-                CleanupTimeout = options.CleanupTimeout,
-                Start = new EngineStartOptions
+        // The worker-scoped instance the caller holds (upstream's one EngineSessions per worker) is used when given, so the attempt's
+        // launch, settle and close run on the worker's instance; otherwise a fresh one is built for the attempt.
+        var engineSessions = workerEngineSessions
+            ?? new EngineSessions(
+                new EngineSessionsOptions
                 {
-                    BaseUrl = baseUrl,
-                    TargetName = options.TargetName,
-                    HostId = options.HostId,
-                    Headed = options.Headed,
+                    Engine = options.Engine,
+                    Handle = options.EngineHandle,
+                    TargetName = targetName,
                     RunId = AttemptReport.RunId,
-                    Permissions = options.Permissions,
-                    AllPermissions = options.AllPermissions,
-                    BundleId = options.BundleId,
-                    AppPath = options.AppPath,
-                    LaunchArguments = options.LaunchArguments,
-                    LaunchArgumentValues = options.LaunchArgumentValues,
-                    ActionTimeout = options.ActionTimeout,
-                    ProjectRoot = projectRoot,
-                    Env = env,
-                },
-            }
-        );
+                    LaunchTimeout = options.LaunchTimeout,
+                    CleanupTimeout = options.CleanupTimeout,
+                    Start = new EngineStartOptions
+                    {
+                        BaseUrl = baseUrl,
+                        TargetName = options.TargetName,
+                        HostId = options.HostId,
+                        Headed = options.Headed,
+                        RunId = AttemptReport.RunId,
+                        Permissions = options.Permissions,
+                        AllPermissions = options.AllPermissions,
+                        BundleId = options.BundleId,
+                        AppPath = options.AppPath,
+                        LaunchArguments = options.LaunchArguments,
+                        LaunchArgumentValues = options.LaunchArgumentValues,
+                        ActionTimeout = options.ActionTimeout,
+                        ProjectRoot = projectRoot,
+                        Env = env,
+                    },
+                    Debug = new DebugTrace(options.Debug),
+                    Services = options.Services,
+                }
+            );
         LaunchedSession launched;
         try
         {

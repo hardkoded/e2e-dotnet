@@ -446,6 +446,7 @@ public abstract class E2EFixture
                 .PrepareAsync(engine!, TargetName, 1, prepareScope, cancellationToken, shared: true)
                 .ConfigureAwait(false);
         var workerEnv = prepared is null ? null : PreparedEngines.MergeWorkerEnv(RunEnvironment, prepared.Env);
+        EngineSessions? workerSessions = null;
         if (handle is not null)
         {
             await Prepared
@@ -456,9 +457,11 @@ public abstract class E2EFixture
                     workerEnv ?? RunEnvironment,
                     hookApp,
                     LaunchTimeout,
+                    CleanupTimeout,
                     cancellationToken
                 )
                 .ConfigureAwait(false);
+            workerSessions = Prepared.Worker(handle);
         }
 
         // An engine this fixture built lives for this one attempt, so its browser closes with the attempt instead of waiting for the run to end.
@@ -544,7 +547,9 @@ public abstract class E2EFixture
                     TestFailed = testFailed,
                 },
                 workerEnv,
-                cancellationToken
+                cancellationToken,
+                null,
+                workerSessions
             )
             .ConfigureAwait(false);
         _session.IsRuntimeSkip = IsRuntimeSkip;
