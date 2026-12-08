@@ -16,6 +16,9 @@ public sealed class IsContextOverflowTests
     [Theory]
     [InlineData("prompt is too long: 213462 tokens > 200000 maximum")]
     [InlineData("""413 {"error":{"type":"request_too_large","message":"Request exceeds the maximum size"}}""")]
+    [InlineData(
+        "input length and `max_tokens` exceed context limit: 196000 + 8192 > 200000, decrease input length or `max_tokens` and try again"
+    )]
     [InlineData("Your input exceeds the context window of this model")]
     [InlineData("Requested token count exceeds the model's maximum context length of 131072 tokens")]
     [InlineData("Input length (265330) exceeds model's maximum context length (262144).")]
