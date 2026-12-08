@@ -243,6 +243,39 @@ public sealed class SharedAppProcessesTests : IAsyncLifetime
         await held.StopAsync(_ => { });
     }
 
+    /// <summary>.NET-only: no upstream <c>it</c> covers a process that exited before its exit callback ran, which the port's output drain makes possible.</summary>
+    [Fact]
+    public async Task Does_not_hand_out_a_process_that_exited_before_its_exit_callback_ran()
+    {
+        var pool = new SharedPool();
+        var starts = 0;
+        var dead = new FakeProcesses(_ => Task.CompletedTask);
+        var first = await pool.AcquireAsync(
+            "app:dead",
+            (_, _) =>
+            {
+                Interlocked.Increment(ref starts);
+                return Task.FromResult<IAppProcesses>(dead);
+            },
+            CancellationToken.None
+        );
+        dead.Running = false;
+        var second = await pool.AcquireAsync(
+            "app:dead",
+            (_, _) =>
+            {
+                Interlocked.Increment(ref starts);
+                return Task.FromResult<IAppProcesses>(new FakeProcesses(_ => Task.CompletedTask));
+            },
+            CancellationToken.None
+        );
+        Assert.Equal(2, starts);
+        Assert.True(second.Running);
+        await first.StopAsync(_ => { });
+        await second.StopAsync(_ => { });
+        await pool.DrainedAsync();
+    }
+
     [Fact]
     public async Task Keeps_starting_a_shared_process_when_the_attempt_that_began_it_is_aborted_while_another_waits()
     {
@@ -541,7 +574,7 @@ public sealed class SharedAppProcessesTests : IAsyncLifetime
     // Held processes whose stop is the test's own.
     private sealed class FakeProcesses(Func<Action<Exception>, Task> stop) : IAppProcesses
     {
-        public bool Running => true;
+        public bool Running { get; set; } = true;
 
         public Task StopAsync(Action<Exception> onFailure, CancellationToken force = default) => stop(onFailure);
     }

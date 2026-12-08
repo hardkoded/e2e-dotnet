@@ -77,6 +77,17 @@ internal sealed class SharedAppProcesses : IProcessPool
         SharedEntry shared;
         lock (_gate)
         {
+            // A process that exited whose exit callback has not run yet is not handed out: it leaves through the path the callback takes.
+            if (
+                _entries.TryGetValue(key, out var dead)
+                && dead.Started.IsCompletedSuccessfully
+                && !dead.Started.Result.Running
+            )
+            {
+                Forget(key, dead);
+                _ = Drain(key, Task.Run(() => StopAbandonedAsync(dead.Started)));
+            }
+
             if (!_entries.TryGetValue(key, out var existing))
             {
                 // A stop that failed has still ended its process: the fresh start goes ahead.
