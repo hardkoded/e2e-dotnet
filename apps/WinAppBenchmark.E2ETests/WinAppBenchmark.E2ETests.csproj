@@ -19,6 +19,6 @@
     <Using Include="NUnit.Framework" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\E2E.WinApp.NUnit\E2E.WinApp.NUnit.csproj" />
+    <ProjectReference Include="../../src/E2E.WinApp.NUnit/E2E.WinApp.NUnit.csproj" />
   </ItemGroup>
 </Project>

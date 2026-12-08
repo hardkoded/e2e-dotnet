@@ -17,6 +17,6 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\E2E.WinApp\E2E.WinApp.csproj" />
+    <ProjectReference Include="../../src/E2E.WinApp/E2E.WinApp.csproj" />
   </ItemGroup>
 </Project>

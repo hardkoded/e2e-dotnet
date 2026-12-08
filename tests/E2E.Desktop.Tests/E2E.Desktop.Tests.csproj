@@ -13,10 +13,10 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\E2E.Desktop\E2E.Desktop.csproj" />
+    <ProjectReference Include="../../src/E2E.Desktop/E2E.Desktop.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- The snapshots captured from a real macOS app, which upstream keeps in tests/fixtures/snapshots. -->
-    <Content Include="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Fixtures/**/*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

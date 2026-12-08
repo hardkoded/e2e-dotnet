@@ -13,6 +13,6 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\E2E.Kernel\E2E.Kernel.csproj" />
+    <ProjectReference Include="../../src/E2E.Kernel/E2E.Kernel.csproj" />
   </ItemGroup>
 </Project>

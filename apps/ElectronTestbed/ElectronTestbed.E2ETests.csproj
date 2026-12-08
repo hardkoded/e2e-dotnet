@@ -22,6 +22,6 @@
     <Using Include="E2E.Electron.XUnit.V3" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\E2E.Electron.XUnit.V3\E2E.Electron.XUnit.V3.csproj" />
+    <ProjectReference Include="../../src/E2E.Electron.XUnit.V3/E2E.Electron.XUnit.V3.csproj" />
   </ItemGroup>
 </Project>

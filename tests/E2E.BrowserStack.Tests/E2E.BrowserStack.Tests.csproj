@@ -13,6 +13,6 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\E2E.BrowserStack\E2E.BrowserStack.csproj" />
+    <ProjectReference Include="../../src/E2E.BrowserStack/E2E.BrowserStack.csproj" />
   </ItemGroup>
 </Project>

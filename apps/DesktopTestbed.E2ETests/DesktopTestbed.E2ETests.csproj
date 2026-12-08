@@ -16,7 +16,7 @@
     <Using Include="NUnit.Framework" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\E2E.Desktop.NUnit\E2E.Desktop.NUnit.csproj" />
+    <ProjectReference Include="../../src/E2E.Desktop.NUnit/E2E.Desktop.NUnit.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Update="e2e.config.json" CopyToOutputDirectory="PreserveNewest" />

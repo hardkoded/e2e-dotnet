@@ -13,8 +13,8 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\E2E.Acp\E2E.Acp.csproj" />
+    <ProjectReference Include="../../src/E2E.Acp/E2E.Acp.csproj" />
     <!-- The scripted agent the executor tests start. Its apphost lands beside the tests. -->
-    <ProjectReference Include="..\E2E.Acp.Tests.Agent\E2E.Acp.Tests.Agent.csproj" />
+    <ProjectReference Include="../E2E.Acp.Tests.Agent/E2E.Acp.Tests.Agent.csproj" />
   </ItemGroup>
 </Project>

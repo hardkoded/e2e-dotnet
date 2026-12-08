@@ -16,12 +16,12 @@
     <Using Include="NUnit.Framework" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\E2E.Desktop.NUnit\E2E.Desktop.NUnit.csproj" />
+    <ProjectReference Include="../../src/E2E.Desktop.NUnit/E2E.Desktop.NUnit.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- The suite's base class and assembly attributes are the AppKit suite's: upstream's e2e.swiftui.config.ts spreads e2e.config.ts. -->
-    <Compile Include="..\DesktopTestbed.E2ETests\AssemblyInfo.cs" Link="AssemblyInfo.cs" />
-    <Compile Include="..\DesktopTestbed.E2ETests\Fixtures\TestbedTest.cs" Link="Fixtures\TestbedTest.cs" />
+    <Compile Include="../DesktopTestbed.E2ETests/AssemblyInfo.cs" Link="AssemblyInfo.cs" />
+    <Compile Include="../DesktopTestbed.E2ETests/Fixtures/TestbedTest.cs" Link="Fixtures/TestbedTest.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Update="e2e.config.json" CopyToOutputDirectory="PreserveNewest" />

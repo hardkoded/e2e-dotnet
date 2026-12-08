@@ -10,6 +10,6 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- The lock is shared with the engine, which waits on it through this process only. -->
-    <Compile Include="..\E2E.Electron\InstallLock.cs" Link="InstallLock.cs" />
+    <Compile Include="../E2E.Electron/InstallLock.cs" Link="InstallLock.cs" />
   </ItemGroup>
 </Project>

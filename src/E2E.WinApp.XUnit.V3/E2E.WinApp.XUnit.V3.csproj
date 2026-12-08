@@ -12,9 +12,9 @@
     <NoWarn>$(NoWarn);NU1701</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\E2E.XUnit.V3\E2E.XUnit.V3.csproj" />
-    <ProjectReference Include="..\E2E.WinApp\E2E.WinApp.csproj" />
-    <Compile Include="..\Shared\WinAppHost.cs" Link="WinAppHost.cs" />
+    <ProjectReference Include="../E2E.XUnit.V3/E2E.XUnit.V3.csproj" />
+    <ProjectReference Include="../E2E.WinApp/E2E.WinApp.csproj" />
+    <Compile Include="../Shared/WinAppHost.cs" Link="WinAppHost.cs" />
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 </Project>
