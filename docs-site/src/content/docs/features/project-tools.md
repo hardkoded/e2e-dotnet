@@ -100,7 +100,7 @@ same dictionary. A config file cannot declare one as code.
   engine that reads computed styles) and `AttachScreenshotAsync`, which saves
   the PNG under `<output>/results/mcp/<session>/` and returns
   `<session>:artifact:<n>`. A custom platform is set
-  the same way: `config.WithTarget(name, engine)` takes the engine's platform,
+  the same way: `config.WithTarget(name, handle)` takes the engine handle's platform,
   and a tool's `platforms` may name it.
 - A tool can answer a structured value. The third `AgentTool` constructor
   takes a delegate that returns a `JsonNode?`, and an optional `toModelOutput`

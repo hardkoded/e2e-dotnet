@@ -307,25 +307,6 @@ internal sealed record ResolvedConfig
                     ]);
                     digest["engine"] = declaration;
                 }
-                else if (target.Engine is { } engine)
-                {
-                    // Upstream leaves out a version the engine does not declare; the platform is required.
-                    var declaration = new JsonObject { ["name"] = engine.Name };
-                    if (!string.IsNullOrEmpty(engine.Version))
-                    {
-                        declaration["version"] = engine.Version;
-                    }
-
-                    declaration["spiVersion"] = BuildReport.EngineSpiVersion;
-                    declaration["platform"] = engine.Platform;
-
-                    declaration["capabilities"] = new JsonArray([
-                        .. CapabilityNames(engine.Capabilities)
-                            .Order(StringComparer.Ordinal)
-                            .Select(name => (JsonNode?)JsonValue.Create(name)),
-                    ]);
-                    digest["engine"] = declaration;
-                }
 
                 return (JsonNode?)digest;
             }),
@@ -456,7 +437,7 @@ internal sealed record ResolvedConfig
     /// Resolves a config whose targets may hold an engine (upstream's <c>resolve</c>, <c>config/resolve.ts</c>, the part that builds
     /// <c>ResolvedTarget</c> from each target's <c>engine</c> and runs <see cref="CheckEngineSecrets"/> at load). .NET-only name and place beside
     /// <c>HostTestFilters.Resolve</c>: the port has no full resolver yet, and this builds only the targets and the checked secrets. Differences:
-    /// a target's engine comes from <see cref="TargetConfig.Engine"/>, set in code with <see cref="E2EConfig.WithTarget(string, IEngine)"/>; a JSON target
+    /// a target's engine comes from <see cref="TargetConfig.EngineHandle"/>, set in code with <see cref="E2EConfig.WithTarget(string, EngineHandle)"/>; a JSON target
     /// has none. <c>Filters</c> stay empty. <c>HostTestFilters.Resolve</c>, the run path, builds its one target with <see cref="ResolveTarget"/> and
     /// runs <see cref="CheckEngineSecrets"/> too.
     /// </summary>
@@ -511,14 +492,6 @@ internal sealed record ResolvedConfig
         ArgumentNullException.ThrowIfNull(target);
         if (target.EngineHandle is { } declared)
         {
-            if (target.Engine is not null)
-            {
-                throw new ConfigurationException(
-                    "INVALID_CONFIG",
-                    $"target \"{target.Name}\" sets both an engine and an engine handle; set one"
-                );
-            }
-
             // Every in-process engine is served over the protocol, so each call crosses the wire format a remote engine would receive.
             var served = ProtocolClient.ProtocolEngine(declared);
             TargetApps.CheckTargetApp(target, served);
@@ -537,14 +510,7 @@ internal sealed record ResolvedConfig
             );
         }
 
-        return new ResolvedTarget(
-            target.Name,
-            target.Platform,
-            target.App,
-            target.Engine is { } held
-                ? new ResolvedEngine(held.Name, CapabilityNames(held.Capabilities), held.Secrets)
-                : null
-        );
+        return new ResolvedTarget(target.Name, target.Platform, target.App, null);
     }
 
     private static HashSet<string> CapabilityNames(EngineCapabilities capabilities) =>

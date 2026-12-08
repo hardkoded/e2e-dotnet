@@ -2486,14 +2486,17 @@ public sealed class E2ESessionOptions
     /// <summary>The values of the config's services for <see cref="TestContext.Services"/>.</summary>
     public ServiceValues Services { get; init; } = ServiceValues.Empty;
 
-    /// <summary>The engine the session drives; set this or <see cref="EngineHandle"/>.</summary>
-    public IEngine? Engine { get; init; }
-
     /// <summary>
     /// The engine handle the session drives (upstream's <c>engine</c> of a target when it is an <c>EngineHandle</c>), served as it is: every call crosses the
     /// handle's own hooks. Set this or <see cref="Engine"/>.
     /// </summary>
     public EngineHandle? EngineHandle { get; init; }
+
+    /// <summary>
+    /// The in-tree engine a host in this assembly hands the session until the engines are handles (#2966); set this or <see cref="EngineHandle"/>.
+    /// .NET-only and not public: upstream's session options hold an engine handle only.
+    /// </summary>
+    internal IEngine? Engine { get; init; }
 
     internal string EnginePlatform => Engine?.Platform ?? EngineHandle!.Platform;
 
