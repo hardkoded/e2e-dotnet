@@ -200,6 +200,7 @@ internal sealed class StandaloneHost
     private readonly EventHandler _exit;
     private readonly object _gate = new();
     private IReadOnlyDictionary<string, string?>? _workerEnv;
+    private EngineSessions? _workerSessions;
     private Task<StandaloneAttempt>? _opening;
     private StandaloneAttempt? _live;
     private bool _closed;
@@ -343,6 +344,7 @@ internal sealed class StandaloneHost
                     _signal
                 )
                 .ConfigureAwait(false);
+            _workerSessions = _engines.Worker(initialized);
         }
 
         if (_signal.IsCancellationRequested)
@@ -377,7 +379,7 @@ internal sealed class StandaloneHost
         try
         {
             started = await E2ESession
-                .LaunchAsync(session, _workerEnv, scope.Token, OnCleanupFailure)
+                .LaunchAsync(session, _workerEnv, scope.Token, OnCleanupFailure, _workerSessions)
                 .ConfigureAwait(false);
             if (scope.IsCancellationRequested)
             {

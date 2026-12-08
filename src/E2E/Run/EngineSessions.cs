@@ -68,6 +68,12 @@ internal sealed record EngineSessionsOptions
 
     /// <summary>Redacts a message before a run error keeps it. Upstream's run-wide redaction of <c>serializeError</c>.</summary>
     public Func<string, string>? Redact { get; init; }
+
+    /// <summary>Opt-in phase timing collection for the worker's engine init, session launch and close. Upstream's <c>debug</c>.</summary>
+    public DebugTrace? Debug { get; init; }
+
+    /// <summary>The values of the config's services. Upstream's <c>services</c>.</summary>
+    public ServiceValues? Services { get; init; }
 }
 
 /// <summary>
@@ -153,6 +159,8 @@ internal sealed class EngineSessions
     private readonly EngineSessionsOptions _options;
     private readonly List<ReportError> _runErrors = [];
     private readonly object _initGate = new();
+    private readonly DebugTrace _debug;
+    private readonly ServiceValues? _services;
 
     // Memoized for the worker's lifetime, failure included.
     private Task? _engineReady;
@@ -162,6 +170,8 @@ internal sealed class EngineSessions
     {
         ArgumentNullException.ThrowIfNull(options);
         _options = options;
+        _debug = options.Debug ?? DebugTrace.Off;
+        _services = options.Services;
     }
 
     /// <summary>The target's name. Upstream's <c>target.name</c>.</summary>
@@ -210,27 +220,30 @@ internal sealed class EngineSessions
     {
         try
         {
-            await Lifecycle(
-                    "initializing engine " + handle.Name,
-                    _options.LaunchTimeout,
-                    "launch",
-                    _options.InterruptSignal,
-                    signal =>
-                        init(
-                            new EngineInitInfo
-                            {
-                                RunId = _options.RunId,
-                                TargetName = _options.TargetName,
-                                HostId = _options.HostId,
-                                WorkerSlot = _options.WorkerSlot,
-                                Env = _options.Env ?? new Dictionary<string, string?>(),
-                                Headed = _options.Headed,
-                                ProjectRoot = _options.ProjectRoot,
-                                App = _options.App,
-                                Log = line => _options.OnNotice?.Invoke(line),
-                                Signal = signal,
-                            }
-                        )
+            await _debug
+                .Time("engine.init", () =>
+                    Lifecycle(
+                        "initializing engine " + handle.Name,
+                        _options.LaunchTimeout,
+                        "launch",
+                        _options.InterruptSignal,
+                        signal =>
+                            init(
+                                new EngineInitInfo
+                                {
+                                    RunId = _options.RunId,
+                                    TargetName = _options.TargetName,
+                                    HostId = _options.HostId,
+                                    WorkerSlot = _options.WorkerSlot,
+                                    Env = _options.Env ?? new Dictionary<string, string?>(),
+                                    Headed = _options.Headed,
+                                    ProjectRoot = _options.ProjectRoot,
+                                    App = _options.App,
+                                    Log = line => _options.OnNotice?.Invoke(line),
+                                    Signal = signal,
+                                }
+                            )
+                    )
                 )
                 .ConfigureAwait(false);
         }
