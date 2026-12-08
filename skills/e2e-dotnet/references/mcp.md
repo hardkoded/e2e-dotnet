@@ -320,6 +320,13 @@ The loop is:
 - Parallel agents (subagents) share one server: each opens its own session
   and passes its session id to every `tools`, `call`, and `close_session`.
   A call may leave `session` out only while one session is open.
+- Sessions on one app command share its process. When that process exits on its
+  own (exit code `0` included), the server logs a warning (with the command's
+  recent output when the command sets `log`) and starts the command again for
+  the next session. Sessions already open are not restarted: close and reopen
+  them to reach the restarted app. On macOS and Linux the server stops the
+  children the command had when it became ready; one it started later is not
+  found.
 - Session errors (`NO_SESSION`, `SESSION_REQUIRED`, `SESSION_OPEN`,
   `CONFIG_IN_USE`, `UNKNOWN_TOOL`) say what to pass or close in their message;
   the full list is in docs/coding-agents.mdx ("Server flags and session errors").
