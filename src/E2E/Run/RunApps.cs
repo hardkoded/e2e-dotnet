@@ -105,7 +105,8 @@ internal static class RunApps
         E2EConfig config,
         TargetConfig target,
         Action<string>? notice,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        Action<string>? warning = null
     )
     {
         ArgumentNullException.ThrowIfNull(config);
@@ -130,7 +131,8 @@ internal static class RunApps
                         target,
                         services,
                         notice,
-                        cancellationToken
+                        cancellationToken,
+                        warning
                     )
                     .ConfigureAwait(false);
                 return (resolved, new ServicesThenApp(processes, servicesHold, ServicesKey(config)));
@@ -235,7 +237,7 @@ internal static class RunApps
         var hold = await ServicePool
             .AcquireAsync(
                 key,
-                async scope =>
+                async (scope, _) =>
                 {
                     var hooks = new ServiceHooks
                     {
@@ -346,7 +348,8 @@ internal static class RunApps
         TargetConfig target,
         ServiceValues services,
         Action<string>? notice,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        Action<string>? warning = null
     )
     {
         if (!Resolved.TryGetValue(key, out var resolved))
@@ -371,6 +374,8 @@ internal static class RunApps
                 say(message);
                 RunEvents.Emit(new NoticeEvent("app", message));
             },
+            // A session on the dead process fails its next step; the warning says why, with recent output when the command sets `log`.
+            CommandExited = (_, cause) => (warning ?? say)(cause.Message),
             Starting = (label, url) => RunEvents.Emit(new SetupEvent(AppStep(label, url), SetupState.Started)),
             Ready = (label, url, duration, reused) =>
                 RunEvents.Emit(

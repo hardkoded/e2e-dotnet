@@ -1099,6 +1099,70 @@ public sealed class SessionHostTests : IAsyncLifetime
         Assert.DoesNotContain("Recording", closed, StringComparison.Ordinal);
     }
 
+    /// <summary>Upstream's <c>logs a warning with recent output when a shared app command exits and restarts it for the next session</c>.</summary>
+    [Fact]
+    public async Task Logs_a_warning_with_recent_output_when_a_shared_app_command_exits_and_restarts_it_for_the_next_session()
+    {
+        var port = FreePort();
+        var url = "http://127.0.0.1:" + port.ToString(CultureInfo.InvariantCulture);
+        var app = JsonSerializer.Serialize(Path.Combine(AppContext.BaseDirectory, "E2E.Tests.App.dll"));
+        var shared = Host(
+            new FakeEngine(),
+            maxSessions: 2,
+            config: $$"""
+            { "targets": [{ "name": "web", "platform": "web", "app": { "url": "{{url}}",
+              "command": { "executable": "dotnet", "args": [{{app}}, "serve-crash", "{{port}}"], "log": "app.log" } } }] }
+            """
+        );
+        var first = SessionId(await shared.OpenAsync(new Mcp.OpenSessionOptions()));
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(_dir, "crash"), "");
+            await UntilAsync(() =>
+            {
+                lock (_logs)
+                {
+                    return _logs.Any(entry =>
+                        entry.StartsWith("warning: app:", StringComparison.Ordinal)
+                        && entry.Contains("exited with code 1 after becoming ready", StringComparison.Ordinal)
+                        && entry.Contains("fatal: boom from shared app", StringComparison.Ordinal)
+                    );
+                }
+            });
+            File.Delete(Path.Combine(_dir, "crash"));
+            var second = SessionId(await shared.OpenAsync(new Mcp.OpenSessionOptions()));
+            Assert.Equal("app\napp\n", await File.ReadAllTextAsync(Path.Combine(_dir, "startup.log")));
+            await shared.CloseAsync("done", second);
+        }
+        finally
+        {
+            try
+            {
+                await shared.CloseAsync("done", first);
+            }
+#pragma warning disable CA1031 // Upstream's `.catch(() => undefined)`: the first session may already be gone.
+            catch (Exception)
+#pragma warning restore CA1031
+            {
+                _ = first;
+            }
+        }
+    }
+
+    private static int FreePort()
+    {
+        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        try
+        {
+            return ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        }
+        finally
+        {
+            listener.Stop();
+        }
+    }
+
     private static string SessionId(string text) =>
         Regex.Match(text, @"^Session (\S+) open", RegexOptions.None, TimeSpan.FromSeconds(5)).Groups[1].Value;
 

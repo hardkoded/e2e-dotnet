@@ -39,6 +39,22 @@ internal sealed class ManagedProcessHooks
 
     /// <summary>The label, the readiness URL (null for a command that is ready when it exits), how long the start took, and whether the process attached to one already serving the URL instead of spawning.</summary>
     public Action<string, string?, TimeSpan, bool>? Ready { get; init; }
+
+    /// <summary>
+    /// The owned command exited after URL readiness and before <see cref="ManagedProcess.StopAsync"/> was requested, called as soon as the exit is
+    /// seen, before its output is read (a .NET-only split of upstream's <c>unexpectedExit</c>: the port reads the output first, so a pool must
+    /// let go of the dead process before that wait).
+    /// </summary>
+    public Action? Exited { get; init; }
+
+    /// <summary>The owned command exited after URL readiness and before <see cref="ManagedProcess.StopAsync"/> was requested, with the output it left (upstream's <c>unexpectedExit</c>).</summary>
+    public Action<EngineException>? UnexpectedExit { get; init; }
+
+    /// <summary>
+    /// A shared app command exited on its own, after the pool let go of it: the names of the targets that declare it, and why (upstream's
+    /// <c>commandExited</c>).
+    /// </summary>
+    public Action<IReadOnlyList<string>, EngineException>? CommandExited { get; init; }
 }
 
 /// <summary>What one started process, or everything a run or a session started, is released by (upstream's <c>AppProcesses</c>).</summary>
@@ -113,6 +129,20 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
     private bool _reusedExisting;
     private bool _spawned;
 
+    // What the leader had started when it became ready (Unix only; a .NET-only stand-in for upstream's process group, which survives its leader):
+    // a leader that exits on its own leaves its children reparented, where only their pids still name them. Each is kept with its start time, so a pid
+    // another process took over since is never signalled.
+    private List<(int Pid, DateTime Started)> _readyDescendants = [];
+
+    // The exit code, kept before the process object is disposed, for an exit reported after a stop already cleaned up.
+    private int? _exitCode;
+
+    // .NET-only test seam: awaited before the exit is read, so a test can let a stop finish first.
+    internal Task? BeforeExitReport { get; set; }
+
+    // 1 from readiness until the process exits or stop is requested: an exit in that window is unexpected.
+    private int _watching;
+
     // Hides command.env and inheritEnv values in a quoted startup failure; built at spawn.
     private Redactor _redact = Redactor.None;
 
@@ -142,6 +172,19 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
 
     /// <summary>Whether the app is still there: a process this one spawned that has not exited, or one it attached to.</summary>
     public bool Running => _reusedExisting || (_process is { } process && !HasExited(process));
+
+    // The exit code, or null when the process object no longer holds one.
+    private static int? ExitCodeOf(Process process)
+    {
+        try
+        {
+            return process.ExitCode;
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
 
     private static bool HasExited(Process process)
     {
@@ -193,6 +236,12 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
         if (_reusedExisting)
         {
             return;
+        }
+
+        // A stop that finds the process already gone (a pool cleaning up its dead entry) leaves the exit to be reported.
+        if (_process is { } stopping && !HasExited(stopping))
+        {
+            Volatile.Write(ref _watching, 0);
         }
 
         Task stopped;
@@ -261,6 +310,15 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
                 }
             }
 
+            // What the leader started before it exited is still the app's to stop, as upstream's process group is.
+            foreach (var (pid, started) in _readyDescendants)
+            {
+                if (!descendants.Contains(pid) && StartOf(pid) == started)
+                {
+                    descendants.Add(pid);
+                }
+            }
+
             await EndDescendantsAsync(descendants, shutdownTimeout).ConfigureAwait(false);
 
             // On Windows what the leader started is in its job, which ends with it whether or not the leader is still there.
@@ -270,6 +328,8 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
         {
             Live.TryRemove(process, out _);
             Interlocked.Exchange(ref _job, null)?.Dispose();
+            _exitCode = HasExited(process) ? ExitCodeOf(process) : null;
+
             if (pump is not null)
             {
                 await pump.DrainAsync(OutputDrain).ConfigureAwait(false);
@@ -394,11 +454,11 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
     }
 
     /// <summary>The processes below <paramref name="pid"/> (Unix only; <c>pgrep -P</c>, bounded), so a descendant that outlives its leader can still be ended.</summary>
-    private static async Task<List<int>> DescendantsAsync(int pid)
+    private static async Task<List<int>> DescendantsAsync(int pid, CancellationToken cancellationToken = default)
     {
         var found = new List<int>();
         var pending = new Queue<int>([pid]);
-        while (pending.Count > 0 && found.Count < 256)
+        while (pending.Count > 0 && found.Count < 256 && !cancellationToken.IsCancellationRequested)
         {
             var parent = pending.Dequeue();
             Process? pgrepProcess = null;
@@ -420,7 +480,8 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
                     break;
                 }
 
-                using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                bound.CancelAfter(TimeSpan.FromSeconds(2));
                 var error = pgrep.StandardError.ReadToEndAsync(bound.Token);
                 var text = await pgrep.StandardOutput.ReadToEndAsync(bound.Token).ConfigureAwait(false);
                 await pgrep.WaitForExitAsync(bound.Token).ConfigureAwait(false);
@@ -718,6 +779,19 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
 
                 if (await probe.ConfigureAwait(false))
                 {
+                    if (exited.IsCompleted || cancellationToken.IsCancellationRequested)
+                    {
+                        continue;
+                    }
+
+                    await RememberDescendantsAsync(process, cancellationToken).ConfigureAwait(false);
+                    if (exited.IsCompleted || cancellationToken.IsCancellationRequested)
+                    {
+                        // The exit came before the watch: a failure to become ready, reported by the loop.
+                        continue;
+                    }
+
+                    Watch(process, exited, logOffset, _pump);
                     return;
                 }
             }
@@ -727,6 +801,107 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
             await Task.WhenAny(Task.Delay(pause, cancellationToken), exited).ConfigureAwait(false);
             pollMs = Min(pollMs * 2, ReadyPollMax);
         }
+    }
+
+    private async Task RememberDescendantsAsync(Process process, CancellationToken cancellationToken)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var remembered = new List<(int Pid, DateTime Started)>();
+        foreach (var pid in await DescendantsAsync(process.Id, cancellationToken).ConfigureAwait(false))
+        {
+            if (StartOf(pid) is { } started)
+            {
+                remembered.Add((pid, started));
+            }
+        }
+
+        _readyDescendants = remembered;
+    }
+
+    private static DateTime? StartOf(int pid)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(pid);
+            return process.HasExited ? null : process.StartTime;
+        }
+        catch (Exception ex)
+            when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return null;
+        }
+    }
+
+    // Reports an exit after readiness, unless stop was requested first.
+    private void Watch(Process process, Task exited, long? logOffset, OutputPump? pump)
+    {
+        Volatile.Write(ref _watching, 1);
+        _ = exited.ContinueWith(
+            async _ =>
+            {
+                if (Interlocked.Exchange(ref _watching, 0) != 1)
+                {
+                    return;
+                }
+
+                if (BeforeExitReport is { } gate)
+                {
+                    await gate.ConfigureAwait(false);
+                }
+
+                int code;
+                try
+                {
+                    code = process.ExitCode;
+                }
+                catch (InvalidOperationException)
+                {
+                    // Stop disposed the process first: it kept the code.
+                    if (_exitCode is not { } kept)
+                    {
+                        return;
+                    }
+
+                    code = kept;
+                }
+
+                // The pool lets go first: a session opened while the output drains must start the command afresh.
+                _hooks.Exited?.Invoke();
+
+                // What the process printed last is in the log before the message quotes it.
+                if (pump is not null)
+                {
+                    await pump.DrainAsync(OutputDrain).ConfigureAwait(false);
+                }
+
+                try
+                {
+                    _hooks.UnexpectedExit?.Invoke(
+                        Unreachable(
+                            _label
+                                + " exited with code "
+                                + code.ToString(CultureInfo.InvariantCulture)
+                                + " after becoming ready",
+                            logOffset
+                        )
+                    );
+                }
+#pragma warning disable CA1031 // The hook must not throw; a throwing one is not a failure of the process.
+                catch (Exception)
+#pragma warning restore CA1031
+                {
+                    // Nothing to report.
+                    return;
+                }
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.None,
+            TaskScheduler.Default
+        );
     }
 
     /// <summary>A URL as a message shows it: without userinfo, query, or fragment, which may hold a token.</summary>

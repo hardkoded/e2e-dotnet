@@ -89,7 +89,9 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
    `.e2e/results/<result>/trace.md` (`## Screen at failure`) first (topic
    `debugging`); fix every line that evidence covers, not only the failed one.
    Look live over `e2e mcp` only for a screen the evidence leaves out; never
-   re-walk the flow from the start.
+   re-walk the flow from the start. If the app command exits on its own while
+   sessions are open, `e2e mcp` logs a warning and starts it again for the next
+   session; reopen the older sessions to reach the restarted app (topic `mcp`).
 
 ## Rules
 

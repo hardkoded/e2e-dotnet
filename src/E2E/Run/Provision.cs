@@ -38,16 +38,33 @@ internal static class Provision
             hooks().Notice?.Invoke("cleanup after a failed start: " + failure.Message);
         try
         {
-            foreach (var (label, command, readyUrl, key) in DeclaredProcesses.DeclaredCommands(targets))
+            foreach (var (label, command, readyUrl, key, targetNames) in DeclaredProcesses.DeclaredCommands(targets))
             {
                 if (cancellationToken.IsCancellationRequested)
                 {
                     return processes;
                 }
 
-                async Task<IAppProcesses> Start(CancellationToken scope)
+                async Task<IAppProcesses> Start(CancellationToken scope, Action exited)
                 {
-                    var process = new ManagedProcess(label, command, projectRoot, new Readiness(readyUrl), hooks());
+                    var declared = hooks();
+                    var process = new ManagedProcess(
+                        label,
+                        command,
+                        projectRoot,
+                        new Readiness(readyUrl),
+                        new ManagedProcessHooks
+                        {
+                            Ci = declared.Ci,
+                            Env = declared.Env,
+                            Notice = declared.Notice,
+                            Starting = declared.Starting,
+                            Ready = declared.Ready,
+                            // The pool lets go first, so an attempt opened on hearing of the exit starts the command afresh.
+                            Exited = exited,
+                            UnexpectedExit = cause => declared.CommandExited?.Invoke(targetNames, cause),
+                        }
+                    );
                     var started = new StartedProcess(process);
                     try
                     {

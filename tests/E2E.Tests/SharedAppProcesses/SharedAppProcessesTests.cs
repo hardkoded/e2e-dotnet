@@ -123,6 +123,160 @@ public sealed class SharedAppProcessesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Starts_a_process_afresh_once_it_exits_while_sessions_still_hold_it()
+    {
+        var config = Load(new AppConfig { Url = _url, Command = Command(args: "serve-crash") });
+        var pool = new SharedPool();
+        var exited = new TaskCompletionSource<IReadOnlyList<string>>(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        var first = await Start(
+            pool,
+            config,
+            hooks: new ManagedProcessHooks { Ci = false, CommandExited = (targets, _) => exited.TrySetResult(targets) }
+        );
+        var second = await Start(pool, config);
+        await File.WriteAllTextAsync(Path.Combine(_dir, "crash"), "");
+        Assert.Equal(["t0"], await exited.Task.WaitAsync(TimeSpan.FromSeconds(20)));
+        File.Delete(Path.Combine(_dir, "crash"));
+
+        // Both sessions still hold the dead process; the next one gets a live one.
+        var third = await Start(pool, config);
+        Assert.Equal("app\napp\n", StartupLog());
+        Assert.True(await Serving());
+        await first.StopAsync(_ => { });
+        await second.StopAsync(_ => { });
+        Assert.True(await Serving());
+        await third.StopAsync(_ => { });
+        Assert.False(await Serving());
+    }
+
+    [Fact]
+    public async Task Stops_the_rest_of_a_shared_command_process_group_on_exit_0_before_starting_afresh()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            // Upstream skips it there (it.skipIf(win32)): a process group is a POSIX notion.
+            return;
+        }
+
+        var config = Load(new AppConfig { Url = _url, Command = Command(args: "serve-launcher") });
+        var pool = new SharedPool();
+        var exited = new TaskCompletionSource<IReadOnlyList<string>>(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        var first = await Start(
+            pool,
+            config,
+            hooks: new ManagedProcessHooks { Ci = false, CommandExited = (targets, _) => exited.TrySetResult(targets) }
+        );
+        Assert.True(await Serving());
+        await File.WriteAllTextAsync(Path.Combine(_dir, "exit-leader"), "");
+        Assert.Equal(["t0"], await exited.Task.WaitAsync(TimeSpan.FromSeconds(20)));
+
+        // Wait for the pool to drain the exited leader's process group so the forked child stops.
+        await pool.DrainedAsync();
+        Assert.False(await Serving());
+        File.Delete(Path.Combine(_dir, "exit-leader"));
+
+        // Without stopping the orphaned child, a fresh start on the same port fails with APP_ALREADY_RUNNING.
+        var second = await Start(pool, config);
+        Assert.Equal("app\napp\n", StartupLog());
+        Assert.True(await Serving());
+        await first.StopAsync(_ => { });
+        Assert.True(await Serving());
+        await second.StopAsync(_ => { });
+        Assert.False(await Serving());
+    }
+
+    [Fact]
+    public async Task Keeps_waiting_on_an_earlier_drain_when_a_newer_drain_settles_first_on_the_same_key()
+    {
+        var pool = new SharedPool();
+        Action triggerExit = () => { };
+        var firstStopStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstStopGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stopCalls = 0;
+        var first = await pool.AcquireAsync(
+            "app:join-drain",
+            (_, exited) =>
+            {
+                triggerExit = exited;
+                return Task.FromResult<IAppProcesses>(
+                    new FakeProcesses(async _ =>
+                    {
+                        if (Interlocked.Increment(ref stopCalls) == 1)
+                        {
+                            firstStopStarted.SetResult();
+                            await firstStopGate.Task;
+                        }
+                    })
+                );
+            },
+            CancellationToken.None
+        );
+
+        // Exited starts the slow drain (stop #1); releasing the hold starts a second, instant drain (stop #2) on the same key.
+        triggerExit();
+        await firstStopStarted.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        await first.StopAsync(_ => { });
+        var secondStarts = 0;
+        var second = pool.AcquireAsync(
+            "app:join-drain",
+            (_, _) =>
+            {
+                Interlocked.Increment(ref secondStarts);
+                return Task.FromResult<IAppProcesses>(new FakeProcesses(_ => Task.CompletedTask));
+            },
+            CancellationToken.None
+        );
+        var drainedDone = false;
+        var drained = pool.DrainedAsync().ContinueWith(_ => drainedDone = true, TaskScheduler.Default);
+        await Task.Delay(50);
+        Assert.Equal(0, secondStarts);
+        Assert.False(drainedDone);
+        firstStopGate.SetResult();
+        var held = await second;
+        await drained;
+        Assert.Equal(1, secondStarts);
+        Assert.True(drainedDone);
+        await held.StopAsync(_ => { });
+    }
+
+    /// <summary>.NET-only: no upstream <c>it</c> covers a process that exited before its exit callback ran, which the port's output drain makes possible.</summary>
+    [Fact]
+    public async Task Does_not_hand_out_a_process_that_exited_before_its_exit_callback_ran()
+    {
+        var pool = new SharedPool();
+        var starts = 0;
+        var dead = new FakeProcesses(_ => Task.CompletedTask);
+        var first = await pool.AcquireAsync(
+            "app:dead",
+            (_, _) =>
+            {
+                Interlocked.Increment(ref starts);
+                return Task.FromResult<IAppProcesses>(dead);
+            },
+            CancellationToken.None
+        );
+        dead.Running = false;
+        var second = await pool.AcquireAsync(
+            "app:dead",
+            (_, _) =>
+            {
+                Interlocked.Increment(ref starts);
+                return Task.FromResult<IAppProcesses>(new FakeProcesses(_ => Task.CompletedTask));
+            },
+            CancellationToken.None
+        );
+        Assert.Equal(2, starts);
+        Assert.True(second.Running);
+        await first.StopAsync(_ => { });
+        await second.StopAsync(_ => { });
+        await pool.DrainedAsync();
+    }
+
+    [Fact]
     public async Task Keeps_starting_a_shared_process_when_the_attempt_that_began_it_is_aborted_while_another_waits()
     {
         var config = Load(new AppConfig { Url = _url, Command = _command });
@@ -261,7 +415,7 @@ public sealed class SharedAppProcessesTests : IAsyncLifetime
         var firstStopGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var first = await pool.AcquireAsync(
             "app:queued",
-            _ => Task.FromResult<IAppProcesses>(new FakeProcesses(_ => firstStopGate.Task)),
+            (_, _) => Task.FromResult<IAppProcesses>(new FakeProcesses(_ => firstStopGate.Task)),
             CancellationToken.None
         );
         var stoppingFirst = first.StopAsync(_ => { });
@@ -270,7 +424,7 @@ public sealed class SharedAppProcessesTests : IAsyncLifetime
         using var cancel = new CancellationTokenSource();
         var second = pool.AcquireAsync(
             "app:queued",
-            _ =>
+            (_, _) =>
             {
                 Interlocked.Increment(ref secondStartCalls);
                 return Task.FromResult<IAppProcesses>(new FakeProcesses(_ => Task.CompletedTask));
@@ -310,7 +464,7 @@ public sealed class SharedAppProcessesTests : IAsyncLifetime
 
         var pending = pool.AcquireAsync(
             "app:race",
-            _ =>
+            (_, _) =>
             {
                 // Right as the start resolves: the one attempt waiting on it gives up.
                 cancel.Cancel();
@@ -353,7 +507,7 @@ public sealed class SharedAppProcessesTests : IAsyncLifetime
             token.ThrowIfCancellationRequested();
             return await started.ConfigureAwait(false);
         };
-        var pending = pool.AcquireAsync("app:late-race", _ => startGate.Task, cancel.Token);
+        var pending = pool.AcquireAsync("app:late-race", (_, _) => startGate.Task, cancel.Token);
         await Task.Delay(10);
         startGate.SetResult(
             new FakeProcesses(_ =>
@@ -370,7 +524,7 @@ public sealed class SharedAppProcessesTests : IAsyncLifetime
         pool.WaitOnStartAsync = static (started, token) => started.WaitAsync(token);
         var fresh = await pool.AcquireAsync(
             "app:late-race",
-            _ =>
+            (_, _) =>
             {
                 freshStarts++;
                 return Task.FromResult<IAppProcesses>(new FakeProcesses(_ => Task.CompletedTask));
@@ -392,7 +546,7 @@ public sealed class SharedAppProcessesTests : IAsyncLifetime
             using var cancel = new CancellationTokenSource();
             var pending = pool.AcquireAsync(
                 "app:ephemeral-" + index.ToString(CultureInfo.InvariantCulture),
-                async scope =>
+                async (scope, _) =>
                 {
                     var aborted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                     using var registration = scope.Register(() => aborted.TrySetResult());
@@ -420,16 +574,16 @@ public sealed class SharedAppProcessesTests : IAsyncLifetime
     // Held processes whose stop is the test's own.
     private sealed class FakeProcesses(Func<Action<Exception>, Task> stop) : IAppProcesses
     {
-        public bool Running => true;
+        public bool Running { get; set; } = true;
 
         public Task StopAsync(Action<Exception> onFailure, CancellationToken force = default) => stop(onFailure);
     }
 
-    private CommandConfig Command(TimeSpan? startupTimeout = null) =>
+    private CommandConfig Command(TimeSpan? startupTimeout = null, string args = "serve-logged") =>
         new()
         {
             Executable = AppProgram.Executable,
-            Args = ["serve-logged", _port.ToString(CultureInfo.InvariantCulture)],
+            Args = [args, _port.ToString(CultureInfo.InvariantCulture)],
             StartupTimeout = startupTimeout,
             InheritEnv = ["DOTNET_ROOT"],
         };
@@ -459,7 +613,8 @@ public sealed class SharedAppProcessesTests : IAsyncLifetime
         SharedPool pool,
         IReadOnlyList<(string Name, ResolvedApp App)> config,
         string name = "t0",
-        CancellationToken cancellationToken = default
+        CancellationToken cancellationToken = default,
+        ManagedProcessHooks? hooks = null
     )
     {
         var scope = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _teardown.Token);
@@ -467,7 +622,7 @@ public sealed class SharedAppProcessesTests : IAsyncLifetime
         var opening = Provision.StartDeclaredProcessesAsync(
             config.Where(target => target.Name == name),
             _dir,
-            () => new ManagedProcessHooks { Ci = false },
+            () => hooks ?? new ManagedProcessHooks { Ci = false },
             new DebugTrace(false),
             scope.Token,
             new TrackingPool(pool, this)
@@ -481,14 +636,14 @@ public sealed class SharedAppProcessesTests : IAsyncLifetime
     {
         public Task<IAppProcesses> AcquireAsync(
             string key,
-            Func<CancellationToken, Task<IAppProcesses>> start,
+            Func<CancellationToken, Action, Task<IAppProcesses>> start,
             CancellationToken cancellationToken
         ) =>
             pool.AcquireAsync(
                 key,
-                async scope =>
+                async (scope, exited) =>
                 {
-                    var pending = start(scope);
+                    var pending = start(scope, exited);
                     test._launching.Enqueue(pending);
                     var tracked = new SharedStop(await pending);
                     test._started.Enqueue(tracked);
