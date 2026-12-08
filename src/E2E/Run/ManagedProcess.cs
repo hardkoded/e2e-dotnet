@@ -219,7 +219,12 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
             return;
         }
 
-        Volatile.Write(ref _watching, 0);
+        // A stop that finds the process already gone (a pool cleaning up its dead entry) leaves the exit to be reported.
+        if (_process is { } stopping && !HasExited(stopping))
+        {
+            Volatile.Write(ref _watching, 0);
+        }
+
         Task stopped;
         lock (_stopGate)
         {
