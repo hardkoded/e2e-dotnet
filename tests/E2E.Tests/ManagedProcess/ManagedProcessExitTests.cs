@@ -26,6 +26,8 @@ public sealed class ManagedProcessExitTests : IDisposable
             new Readiness("http://127.0.0.1:" + port.ToString(CultureInfo.InvariantCulture) + "/"),
             new ManagedProcessHooks { UnexpectedExit = cause => reported.TrySetResult(cause) }
         );
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        process.BeforeExitReport = release.Task;
         await process.StartAsync();
         await File.WriteAllTextAsync(Path.Combine(_dir, "crash"), "");
         var deadline = DateTime.UtcNow.AddSeconds(20);
@@ -35,7 +37,10 @@ public sealed class ManagedProcessExitTests : IDisposable
         }
 
         Assert.False(process.Running);
+
+        // The stop finishes, and disposes the process, before the exit is read.
         await process.StopAsync();
+        release.SetResult();
         var cause = await reported.Task.WaitAsync(TimeSpan.FromSeconds(20));
         Assert.Contains("exited with code 1 after becoming ready", cause.Message, StringComparison.Ordinal);
     }

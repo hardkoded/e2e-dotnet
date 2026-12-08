@@ -134,6 +134,12 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
     // another process took over since is never signalled.
     private List<(int Pid, DateTime Started)> _readyDescendants = [];
 
+    // The exit code, kept before the process object is disposed, for an exit reported after a stop already cleaned up.
+    private int? _exitCode;
+
+    // .NET-only test seam: awaited before the exit is read, so a test can let a stop finish first.
+    internal Task? BeforeExitReport { get; set; }
+
     // 1 from readiness until the process exits or stop is requested: an exit in that window is unexpected.
     private int _watching;
 
@@ -309,6 +315,18 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
         {
             Live.TryRemove(process, out _);
             Interlocked.Exchange(ref _job, null)?.Dispose();
+            if (HasExited(process))
+            {
+                try
+                {
+                    _exitCode = process.ExitCode;
+                }
+                catch (InvalidOperationException)
+                {
+                    // Already unreadable: the exit has no code to report.
+                }
+            }
+
             if (pump is not null)
             {
                 await pump.DrainAsync(OutputDrain).ConfigureAwait(false);
@@ -827,6 +845,11 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
                     return;
                 }
 
+                if (BeforeExitReport is { } gate)
+                {
+                    await gate.ConfigureAwait(false);
+                }
+
                 int code;
                 try
                 {
@@ -834,7 +857,13 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
                 }
                 catch (InvalidOperationException)
                 {
-                    return;
+                    // Stop disposed the process first: it kept the code.
+                    if (_exitCode is not { } kept)
+                    {
+                        return;
+                    }
+
+                    code = kept;
                 }
 
                 // The pool lets go first: a session opened while the output drains must start the command afresh.
