@@ -48,7 +48,7 @@ internal static class StepTools
             tools.Add(
                 new ServedTool(
                     name,
-                    name == "type_secret" ? TypeSecret : listed.Definition.Description,
+                    () => Redact(first, name == "type_secret" ? TypeSecret : listed.Definition.Description),
                     listed.Definition.Parameters,
                     readOnly,
                     true,
@@ -95,7 +95,7 @@ internal static class StepTools
             tools.Add(
                 new ServedTool(
                     name,
-                    offered.Definition.Description,
+                    () => Redact(first, offered.Definition.Description),
                     offered.Definition.Parameters,
                     readOnly,
                     true,
@@ -126,19 +126,24 @@ internal static class StepTools
 
         var verdict = AgentTools.CreateVerdictTool().Tool;
         tools.Add(
-            new ServedTool(verdict.Name, verdict.Description, verdict.Parameters, true, false, (arguments, token) =>
-                GuardedAsync(slot, verdict.Name, active =>
-                {
-                    var answer = active.Conclusion.Execute(CallOf(verdict.Name, arguments));
-                    return Task.FromResult(
-                        new ToolResult(
-                            active.Conclusion.Concluded
-                                ? $"{answer.Content} Wait for the next instruction."
-                                : answer.Content,
-                            IsError: answer.Failed
-                        )
-                    );
-                })
+            new ServedTool(
+                verdict.Name,
+                () => Redact(first, verdict.Description),
+                verdict.Parameters,
+                true,
+                false,
+                (arguments, token) => GuardedAsync(slot, verdict.Name, active =>
+                    {
+                        var answer = active.Conclusion.Execute(CallOf(verdict.Name, arguments));
+                        return Task.FromResult(
+                            new ToolResult(
+                                active.Conclusion.Concluded
+                                    ? $"{answer.Content} Wait for the next instruction."
+                                    : answer.Content,
+                                IsError: answer.Failed
+                            )
+                        );
+                    })
             )
         );
         return tools;

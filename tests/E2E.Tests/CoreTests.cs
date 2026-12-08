@@ -1065,7 +1065,8 @@ public sealed class CoreTests
         bool debug = false,
         string? agentSystem = null,
         IReadOnlyDictionary<string, AgentOptions>? agents = null,
-        IReadOnlyDictionary<string, System.Text.Json.JsonElement>? providerOptions = null
+        IReadOnlyDictionary<string, System.Text.Json.JsonElement>? providerOptions = null,
+        IReadOnlyList<Secret>? secrets = null
     )
     {
         IEngine engine = new DocumentEngine(world ?? BillingWorld.Create());
@@ -1093,6 +1094,12 @@ public sealed class CoreTests
                 DebugOutput = debug ? TextWriter.Null : null,
             }
         );
+        if (secrets is not null)
+        {
+            // Known to the step before its first request, as a config's secrets are.
+            session.Remember(secrets);
+        }
+
         Exception? error = null;
         try
         {

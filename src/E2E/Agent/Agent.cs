@@ -54,6 +54,7 @@ public sealed partial class Agent
     private static readonly JsonSchemaExporterOptions ExtractSchemaOptions = new()
     {
         TreatNullObliviousAsNonNullable = true,
+        TransformSchemaNode = DescribeSchemaNode,
     };
 
     private readonly AttemptScope _scope;
@@ -357,6 +358,27 @@ public sealed partial class Agent
             )
             .ConfigureAwait(false);
     }
+
+    // Upstream's `.describe()` of a Zod schema: a [Description] on a property or a type is the schema's `description`, which the model reads.
+    private static JsonNode DescribeSchemaNode(JsonSchemaExporterContext context, JsonNode schema)
+    {
+        if (schema is JsonObject described && DescriptionOf(context.PropertyInfo?.AttributeProvider) is { } text)
+        {
+            described["description"] = text;
+        }
+        else if (schema is JsonObject typed && DescriptionOf(context.TypeInfo.Type) is { } typeText)
+        {
+            typed["description"] = typeText;
+        }
+
+        return schema;
+    }
+
+    private static string? DescriptionOf(System.Reflection.ICustomAttributeProvider? provider) =>
+        provider?.GetCustomAttributes(typeof(System.ComponentModel.DescriptionAttribute), inherit: true)
+            is [System.ComponentModel.DescriptionAttribute { Description: { Length: > 0 } text }, ..]
+            ? text
+            : null;
 
     private async Task<T> ExtractCoreAsync<T>(
         string instruction,
@@ -1239,6 +1261,11 @@ public sealed partial class Agent
             );
         }
 
+        // The caller's schema (`agent.extract`) is read by the model like the prompt, so its descriptions go through the same ledger. A
+        // schema too deep to mask fails before the call is counted.
+        schema = schema is { } responseSchema
+            ? ToolDefinitions.MaskSchemaDescriptions(responseSchema, _scope.Redactor.Redact, "the response schema")
+            : null;
         var redactedSystem = _scope.Redactor.Redact(system);
         CheckInputBound(redactedSystem, messages, agent.MaxInputTokens);
         ModelResponse response;

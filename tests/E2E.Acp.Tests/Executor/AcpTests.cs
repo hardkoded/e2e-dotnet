@@ -1077,6 +1077,84 @@ public sealed class AcpTests : IDisposable
     }
 
     [Fact]
+    public async Task Masks_a_registered_value_in_the_description_of_an_extension_tool_it_lists()
+    {
+        // Made for this run, so no variable of the shell that runs the test can already hold it, or the description around it.
+        var key = $"sk-listed-{Guid.NewGuid()}";
+        Secrecy.RegisterProviderKey("extension.listed-key", key);
+        var seed = new AgentTool(
+            $"Seeds with {key}",
+            new JsonObject { ["type"] = "object", ["properties"] = new JsonObject() },
+            mutates: false,
+            (_, _) => Task.FromResult("seeded")
+        );
+        var agent = Scripted(_directory, Turns([Call("seed"), Pass]));
+        var extended = agent.Executor.Extend(
+            new ExecutorExtension { Tools = new Dictionary<string, AgentTool> { ["seed"] = seed } }
+        )!;
+        await using var session = await StartAsync(extended, new TodoPage().World());
+
+        await session.Agent.ActAsync("add a todo");
+
+        var descriptions = Assert.Single(agent.Sessions())["session"]!["descriptions"]!.AsObject();
+        // Not the words around the marker: a variable of the shell could hold those too, and mask more.
+        Assert.Matches("<secret:[^>]+>", descriptions["seed"]!.GetValue<string>());
+        Assert.DoesNotContain(key, descriptions.ToJsonString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Masks_a_description_with_what_is_known_when_the_list_is_read_not_when_it_was_built()
+    {
+        // Made for this run, so no variable of the shell that runs the test can already hold it.
+        var key = $"sk-late-{Guid.NewGuid()}";
+        var seed = new AgentTool(
+            $"Seeds with {key}",
+            new JsonObject { ["type"] = "object", ["properties"] = new JsonObject() },
+            mutates: false,
+            (_, _) => Task.FromResult("seeded")
+        );
+        var capture = new CapturingExecutor();
+        await using var session = await StartAsync(capture, new TodoPage().World());
+        await session.Agent.ActAsync("add a todo");
+        var step = capture.Context!;
+        var listed = StepTools
+            .Create(new StepSlot(() => Task.CompletedTask), step, new Dictionary<string, AgentTool> { ["seed"] = seed })
+            .Single(tool => tool.Name == "seed");
+
+        Assert.Equal($"Seeds with {key}", listed.Description);
+        Secrecy.RegisterProviderKey("extension.late-key", key);
+        Assert.Matches("^Seeds with <secret:[^>]+>$", listed.Description);
+    }
+
+    [Fact]
+    public async Task Masks_a_project_tools_description_and_complete_steps_with_the_steps_own_redactor()
+    {
+        var seed = new AgentTool(
+            "Seeds with fixture-run-secret-7d21",
+            new JsonObject { ["type"] = "object", ["properties"] = new JsonObject() },
+            mutates: false,
+            (_, _) => Task.FromResult("seeded")
+        );
+        var capture = new CapturingExecutor();
+        await using var session = await StartAsync(capture, new TodoPage().World());
+        // A configured secret is known to the step, not to the process.
+        session.Remember([Secret.Create("run", "fixture-run-secret-7d21"), Secret.Create("word", "verdict")]);
+        await session.Agent.ActAsync("add a todo");
+
+        var listed = StepTools
+            .Create(
+                new StepSlot(() => Task.CompletedTask),
+                capture.Context!,
+                new Dictionary<string, AgentTool> { ["seed"] = seed }
+            )
+            .ToDictionary(tool => tool.Name, tool => tool.Description);
+
+        Assert.Equal("Seeds with <secret:run>", listed["seed"]);
+        Assert.Contains("<secret:word>", listed["complete_step"], StringComparison.Ordinal);
+        Assert.DoesNotContain("verdict", listed["complete_step"], StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Launches_the_agent_from_the_project_directory_and_opens_the_session_in_an_empty_one()
     {
         // A relative command resolves against the project, as `npx` finds a locally installed adapter.

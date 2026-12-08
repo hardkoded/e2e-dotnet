@@ -1333,7 +1333,11 @@ public static class AgentTools
 
     /// <summary>The model's view of a project tool: its name, description, and input schema.</summary>
     internal static ModelTool Project(string name, AgentTool tool) =>
-        Open(name, tool.Description, JsonSerializer.SerializeToElement(tool.InputSchema));
+        Open(
+            name,
+            tool.Description,
+            ToolDefinitions.SchemaOf(tool.InputSchema, $"the input schema of tool {JsonSerializer.Serialize(name)}")
+        );
 
     // Upstream's schemaTool: the schema of every grammar tool and of the verdict tool is closed, so a provider receives
     // additionalProperties: false and refuses a field the tool does not declare.
