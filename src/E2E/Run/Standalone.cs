@@ -4,6 +4,7 @@
 
 using System.Runtime.ExceptionServices;
 using E2E.Engine;
+using E2E.Internal;
 
 namespace E2E;
 
@@ -46,6 +47,12 @@ internal sealed record StandaloneHostOptions
 
     /// <summary>Whether the engine shows its surface, a browser window; <c>--headed</c>. Upstream's <c>headed</c>.</summary>
     public bool Headed { get; init; }
+
+    /// <summary>The debug trace the worker session is given; null leaves the default (off).</summary>
+    public DebugTrace? Debug { get; init; }
+
+    /// <summary>The service values the worker session is given.</summary>
+    public ServiceValues? Services { get; init; }
 }
 
 /// <summary>
@@ -129,6 +136,8 @@ internal static class Standalone
                     CleanupTimeout = options.CleanupTimeout,
                     LaunchTimeout = options.LaunchTimeout,
                     CancellationToken = cancellationToken,
+                    Debug = new DebugTrace(options.Debug),
+                    Services = options.Services,
                 }
             )
             .ConfigureAwait(false);
@@ -342,7 +351,9 @@ internal sealed class StandaloneHost
                     _options.App,
                     _options.LaunchTimeout,
                     _options.CleanupTimeout,
-                    _signal
+                    _signal,
+                    debug: _options.Debug,
+                    services: _options.Services
                 )
                 .ConfigureAwait(false);
             _workerSessions = _engines.Worker(initialized);
