@@ -40,7 +40,14 @@ internal sealed class ManagedProcessHooks
     /// <summary>The label, the readiness URL (null for a command that is ready when it exits), how long the start took, and whether the process attached to one already serving the URL instead of spawning.</summary>
     public Action<string, string?, TimeSpan, bool>? Ready { get; init; }
 
-    /// <summary>The owned command exited after URL readiness and before <see cref="ManagedProcess.StopAsync"/> was requested (upstream's <c>unexpectedExit</c>).</summary>
+    /// <summary>
+    /// The owned command exited after URL readiness and before <see cref="ManagedProcess.StopAsync"/> was requested, called as soon as the exit is
+    /// seen, before its output is read (a .NET-only split of upstream's <c>unexpectedExit</c>: the port reads the output first, so a pool must
+    /// let go of the dead process before that wait).
+    /// </summary>
+    public Action? Exited { get; init; }
+
+    /// <summary>The owned command exited after URL readiness and before <see cref="ManagedProcess.StopAsync"/> was requested, with the output it left (upstream's <c>unexpectedExit</c>).</summary>
     public Action<EngineException>? UnexpectedExit { get; init; }
 
     /// <summary>
@@ -751,7 +758,7 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
                     }
 
                     await RememberDescendantsAsync(process).ConfigureAwait(false);
-                    if (exited.IsCompleted)
+                    if (exited.IsCompleted || cancellationToken.IsCancellationRequested)
                     {
                         // The exit came before the watch: a failure to become ready, reported by the loop.
                         continue;
@@ -823,6 +830,9 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
                 {
                     return;
                 }
+
+                // The pool lets go first: a session opened while the output drains must start the command afresh.
+                _hooks.Exited?.Invoke();
 
                 // What the process printed last is in the log before the message quotes it.
                 if (pump is not null)

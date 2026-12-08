@@ -60,12 +60,9 @@ internal static class Provision
                             Notice = declared.Notice,
                             Starting = declared.Starting,
                             Ready = declared.Ready,
-                            UnexpectedExit = cause =>
-                            {
-                                // The pool lets go first, so an attempt opened on hearing of the exit starts the command afresh.
-                                exited();
-                                declared.CommandExited?.Invoke(targetNames, cause);
-                            },
+                            // The pool lets go first, so an attempt opened on hearing of the exit starts the command afresh.
+                            Exited = exited,
+                            UnexpectedExit = cause => declared.CommandExited?.Invoke(targetNames, cause),
                         }
                     );
                     var started = new StartedProcess(process);
