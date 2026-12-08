@@ -34,7 +34,7 @@ public sealed class SchemaFixturesTests
     [Fact]
     public void Publishes_every_schema_and_no_fixture_the_project_file_names_the_glob_and_the_glob_matches_the_schema_set()
     {
-        const string shipped = @"..\..\schema\*.schema.json";
+        const string shipped = @"../../schema/*.schema.json";
         var project = System.Xml.Linq.XDocument.Load(Path.Combine(ReportSchema.Root, "..", "src", "E2E", "E2E.csproj"));
         var packed = project
             .Descendants("None")
@@ -46,7 +46,7 @@ public sealed class SchemaFixturesTests
 
         Assert.Contains(shipped, packed);
         var matched = Directory
-            .GetFiles(ReportSchema.Root, shipped[(shipped.LastIndexOf('\\') + 1)..])
+            .GetFiles(ReportSchema.Root, shipped[(shipped.LastIndexOf('/') + 1)..])
             .Select(file => Path.GetFileName(file)[..^".schema.json".Length]);
         Assert.Equal(Schemas.Order(), matched.Order());
         Assert.DoesNotContain(matched, name => name.Contains("fixture", StringComparison.Ordinal));
