@@ -341,6 +341,7 @@ internal sealed class StandaloneHost
                     _workerEnv ?? _env,
                     _options.App,
                     _options.LaunchTimeout,
+                    _options.CleanupTimeout,
                     _signal
                 )
                 .ConfigureAwait(false);

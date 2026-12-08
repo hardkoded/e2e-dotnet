@@ -198,6 +198,7 @@ internal sealed class PreparedEngines
         IReadOnlyDictionary<string, string?> env,
         EngineAppInfo? app,
         TimeSpan launchTimeout,
+        TimeSpan cleanupTimeout,
         CancellationToken cancellationToken
     )
     {
@@ -221,6 +222,7 @@ internal sealed class PreparedEngines
                         TargetName = targetName,
                         RunId = scope.RunId,
                         LaunchTimeout = launchTimeout,
+                        CleanupTimeout = cleanupTimeout,
                         HostId = scope.HostId,
                         Headed = scope.Headed,
                         Env = env,

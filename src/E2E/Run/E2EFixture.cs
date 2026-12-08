@@ -457,6 +457,7 @@ public abstract class E2EFixture
                     workerEnv ?? RunEnvironment,
                     hookApp,
                     LaunchTimeout,
+                    CleanupTimeout,
                     cancellationToken
                 )
                 .ConfigureAwait(false);
