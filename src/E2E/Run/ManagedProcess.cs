@@ -173,6 +173,19 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
     /// <summary>Whether the app is still there: a process this one spawned that has not exited, or one it attached to.</summary>
     public bool Running => _reusedExisting || (_process is { } process && !HasExited(process));
 
+    // The exit code, or null when the process object no longer holds one.
+    private static int? ExitCodeOf(Process process)
+    {
+        try
+        {
+            return process.ExitCode;
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
     private static bool HasExited(Process process)
     {
         try
@@ -315,17 +328,7 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
         {
             Live.TryRemove(process, out _);
             Interlocked.Exchange(ref _job, null)?.Dispose();
-            if (HasExited(process))
-            {
-                try
-                {
-                    _exitCode = process.ExitCode;
-                }
-                catch (InvalidOperationException)
-                {
-                    // Already unreadable: the exit has no code to report.
-                }
-            }
+            _exitCode = HasExited(process) ? ExitCodeOf(process) : null;
 
             if (pump is not null)
             {
