@@ -13,6 +13,6 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\E2E.Mobile.DevFlow\E2E.Mobile.DevFlow.csproj" />
+    <ProjectReference Include="../../src/E2E.Mobile.DevFlow/E2E.Mobile.DevFlow.csproj" />
   </ItemGroup>
 </Project>

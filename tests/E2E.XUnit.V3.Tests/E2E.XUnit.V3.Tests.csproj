@@ -18,13 +18,13 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="..\E2E.Agent.Tests\Testbed.cs" Link="Testbed\Playground.cs" />
-    <Compile Include="..\E2E.Agent.Tests\PlaywrightRoutes.cs" Link="Testbed\PlaywrightRoutes.cs" />
+    <Compile Include="../E2E.Agent.Tests/Testbed.cs" Link="Testbed/Playground.cs" />
+    <Compile Include="../E2E.Agent.Tests/PlaywrightRoutes.cs" Link="Testbed/PlaywrightRoutes.cs" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\E2E.XUnit.V3\E2E.XUnit.V3.csproj" />
-    <ProjectReference Include="..\E2E.Tests.Schema\E2E.Tests.Schema.csproj" />
-    <ProjectReference Include="..\..\src\E2E.Mobile.XUnit.V3\E2E.Mobile.XUnit.V3.csproj" />
-    <ProjectReference Include="..\..\src\E2E.WinApp.XUnit.V3\E2E.WinApp.XUnit.V3.csproj" />
+    <ProjectReference Include="../../src/E2E.XUnit.V3/E2E.XUnit.V3.csproj" />
+    <ProjectReference Include="../E2E.Tests.Schema/E2E.Tests.Schema.csproj" />
+    <ProjectReference Include="../../src/E2E.Mobile.XUnit.V3/E2E.Mobile.XUnit.V3.csproj" />
+    <ProjectReference Include="../../src/E2E.WinApp.XUnit.V3/E2E.WinApp.XUnit.V3.csproj" />
   </ItemGroup>
 </Project>

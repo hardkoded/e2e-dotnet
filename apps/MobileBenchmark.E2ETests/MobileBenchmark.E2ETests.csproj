@@ -15,6 +15,6 @@
     <Using Include="NUnit.Framework" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\E2E.Mobile.NUnit\E2E.Mobile.NUnit.csproj" />
+    <ProjectReference Include="../../src/E2E.Mobile.NUnit/E2E.Mobile.NUnit.csproj" />
   </ItemGroup>
 </Project>

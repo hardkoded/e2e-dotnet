@@ -23,17 +23,17 @@
     <NoWarn>$(NoWarn);NU1701</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\E2E\E2E.csproj" />
-    <ProjectReference Include="..\E2E.Mobile\E2E.Mobile.csproj" />
-    <ProjectReference Include="..\E2E.Limrun\E2E.Limrun.csproj" />
-    <ProjectReference Include="..\E2E.Mobile.DevFlow\E2E.Mobile.DevFlow.csproj" />
-    <ProjectReference Include="..\E2E.Kernel\E2E.Kernel.csproj" />
-    <ProjectReference Include="..\E2E.TestMu\E2E.TestMu.csproj" />
-    <ProjectReference Include="..\E2E.Revyl\E2E.Revyl.csproj" />
-    <ProjectReference Include="..\E2E.WinApp\E2E.WinApp.csproj" />
-    <ProjectReference Include="..\E2E.Desktop\E2E.Desktop.csproj" />
-    <ProjectReference Include="..\E2E.GitHub\E2E.GitHub.csproj" />
-    <Compile Include="..\Shared\HostedDeviceProviders.cs" Link="HostedDeviceProviders.cs" />
+    <ProjectReference Include="../E2E/E2E.csproj" />
+    <ProjectReference Include="../E2E.Mobile/E2E.Mobile.csproj" />
+    <ProjectReference Include="../E2E.Limrun/E2E.Limrun.csproj" />
+    <ProjectReference Include="../E2E.Mobile.DevFlow/E2E.Mobile.DevFlow.csproj" />
+    <ProjectReference Include="../E2E.Kernel/E2E.Kernel.csproj" />
+    <ProjectReference Include="../E2E.TestMu/E2E.TestMu.csproj" />
+    <ProjectReference Include="../E2E.Revyl/E2E.Revyl.csproj" />
+    <ProjectReference Include="../E2E.WinApp/E2E.WinApp.csproj" />
+    <ProjectReference Include="../E2E.Desktop/E2E.Desktop.csproj" />
+    <ProjectReference Include="../E2E.GitHub/E2E.GitHub.csproj" />
+    <Compile Include="../Shared/HostedDeviceProviders.cs" Link="HostedDeviceProviders.cs" />
     <PackageReference Include="ModelContextProtocol.Core" Version="2.2.0" />
     <!-- BSD-2-Clause. A TOML 1.0 parser with source spans: updateCodexConfig edits the file in place and needs the ranges. -->
     <PackageReference Include="Tomlyn" Version="2.10.2" />
@@ -51,12 +51,12 @@
   <!-- The skill ships inside the tool: e2e mcp serves it as the guide resources. -->
   <ItemGroup>
     <EmbeddedResource
-      Include="..\..\skills\e2e-dotnet\**\*.md"
+      Include="../../skills/e2e-dotnet/**/*.md"
       LogicalName="skill/%(RecursiveDir)%(Filename)%(Extension)"
     />
   </ItemGroup>
   <!-- The CI pipelines e2e init writes are edited from these templates, which stay complete pipelines. -->
   <ItemGroup>
-    <EmbeddedResource Include="templates\ci\*.yml" LogicalName="templates/ci/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="templates/ci/*.yml" LogicalName="templates/ci/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

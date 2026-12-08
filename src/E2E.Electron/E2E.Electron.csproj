@@ -11,12 +11,12 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\E2E\E2E.csproj" />
+    <ProjectReference Include="../E2E/E2E.csproj" />
     <!-- The process that runs the electron package's install.js under its install lock: started from the build output, so it is referenced for its files. -->
-    <ProjectReference Include="..\E2E.Electron.InstallProcess\E2E.Electron.InstallProcess.csproj" PrivateAssets="all" />
+    <ProjectReference Include="../E2E.Electron.InstallProcess/E2E.Electron.InstallProcess.csproj" PrivateAssets="all" />
     <InternalsVisibleTo Include="E2E.Electron.Tests" />
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
-    <None Include="Package\E2E.Electron.targets" Pack="true" PackagePath="build\E2E.Electron.targets" />
+    <None Include="Package/E2E.Electron.targets" Pack="true" PackagePath="build/E2E.Electron.targets" />
   </ItemGroup>
   <!-- The package carries the install process's build output (dll, runtimeconfig, deps) in build/install-process, which the packaged build/E2E.Electron.targets copies to the consumer's output. -->
   <!-- A project that references this one (a test project, a sample) gets the install process beside its output, as the package's targets do for a consumer. -->
@@ -27,8 +27,8 @@
   >
     <ItemGroup>
       <_InstallProcessCopy
-        Include="..\E2E.Electron.InstallProcess\bin\$(Configuration)\net10.0\E2E.Electron.InstallProcess.*"
-        Exclude="**\*.pdb;**\*.xml"
+        Include="../E2E.Electron.InstallProcess/bin/$(Configuration)/net10.0/E2E.Electron.InstallProcess.*"
+        Exclude="**/*.pdb;**/*.xml"
       />
       <AllItemsFullPathWithTargetPath
         Include="@(_InstallProcessCopy->'%(FullPath)')"
@@ -40,10 +40,10 @@
   <Target Name="PackInstallProcess" BeforeTargets="_GetPackageFiles" DependsOnTargets="BuildInstallProcess">
     <ItemGroup>
       <_InstallProcessFile
-        Include="..\E2E.Electron.InstallProcess\bin\$(Configuration)\net10.0\E2E.Electron.InstallProcess.*"
-        Exclude="**\*.pdb;**\*.xml"
+        Include="../E2E.Electron.InstallProcess/bin/$(Configuration)/net10.0/E2E.Electron.InstallProcess.*"
+        Exclude="**/*.pdb;**/*.xml"
       />
-      <None Include="@(_InstallProcessFile)" Pack="true" PackagePath="build\install-process\%(Filename)%(Extension)" />
+      <None Include="@(_InstallProcessFile)" Pack="true" PackagePath="build/install-process/%(Filename)%(Extension)" />
     </ItemGroup>
     <Error
       Condition="'@(_InstallProcessFile)' == ''"
@@ -53,7 +53,7 @@
   <Target Name="BuildInstallProcess">
     <MSBuild
       Condition="'$(NoBuild)' != 'true'"
-      Projects="..\E2E.Electron.InstallProcess\E2E.Electron.InstallProcess.csproj"
+      Projects="../E2E.Electron.InstallProcess/E2E.Electron.InstallProcess.csproj"
       Targets="Build"
       Properties="Configuration=$(Configuration)"
       RemoveProperties="TargetFramework;TargetFrameworks;RuntimeIdentifier"

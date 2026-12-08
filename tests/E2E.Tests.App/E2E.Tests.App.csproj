@@ -10,12 +10,12 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- The engine of the mcp-services host: upstream's createFakeEngine, which the code config puts under the kiosk target. -->
-    <Compile Include="..\E2E.Cli.Tests\Helpers\FakeEngine.cs" Link="FakeEngine.cs" />
+    <Compile Include="../E2E.Cli.Tests/Helpers/FakeEngine.cs" Link="FakeEngine.cs" />
   </ItemGroup>
   <ItemGroup>
     <!-- The file-lock and refresh workers (upstream's helpers/file-lock-worker.ts and helpers/refresh-worker.ts) run the library itself. -->
-    <ProjectReference Include="..\..\src\E2E\E2E.csproj" />
+    <ProjectReference Include="../../src/E2E/E2E.csproj" />
     <!-- The host of the stdin-close services tests runs the CLI's own e2e mcp server over a code config. -->
-    <ProjectReference Include="..\..\src\E2E.Cli\E2E.Cli.csproj" />
+    <ProjectReference Include="../../src/E2E.Cli/E2E.Cli.csproj" />
   </ItemGroup>
 </Project>

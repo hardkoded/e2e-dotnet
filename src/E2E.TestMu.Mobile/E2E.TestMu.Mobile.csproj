@@ -9,8 +9,8 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\E2E.Mobile\E2E.Mobile.csproj" />
-    <ProjectReference Include="..\E2E.TestMu\E2E.TestMu.csproj" />
+    <ProjectReference Include="../E2E.Mobile/E2E.Mobile.csproj" />
+    <ProjectReference Include="../E2E.TestMu/E2E.TestMu.csproj" />
     <None Include="README.md" Pack="true" PackagePath="\" />
     <InternalsVisibleTo Include="E2E.TestMu.Mobile.Tests" />
   </ItemGroup>

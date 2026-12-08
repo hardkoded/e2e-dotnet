@@ -11,13 +11,13 @@
     <PackageReference Include="TUnit" Version="1.83.8" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="..\E2E.Agent.Tests\Testbed.cs" Link="Testbed\Playground.cs" />
-    <Compile Include="..\E2E.Agent.Tests\PlaywrightRoutes.cs" Link="Testbed\PlaywrightRoutes.cs" />
+    <Compile Include="../E2E.Agent.Tests/Testbed.cs" Link="Testbed/Playground.cs" />
+    <Compile Include="../E2E.Agent.Tests/PlaywrightRoutes.cs" Link="Testbed/PlaywrightRoutes.cs" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\E2E.TUnit\E2E.TUnit.csproj" />
-    <ProjectReference Include="..\E2E.Tests.Schema\E2E.Tests.Schema.csproj" />
-    <ProjectReference Include="..\..\src\E2E.Mobile.TUnit\E2E.Mobile.TUnit.csproj" />
-    <ProjectReference Include="..\..\src\E2E.WinApp.TUnit\E2E.WinApp.TUnit.csproj" />
+    <ProjectReference Include="../../src/E2E.TUnit/E2E.TUnit.csproj" />
+    <ProjectReference Include="../E2E.Tests.Schema/E2E.Tests.Schema.csproj" />
+    <ProjectReference Include="../../src/E2E.Mobile.TUnit/E2E.Mobile.TUnit.csproj" />
+    <ProjectReference Include="../../src/E2E.WinApp.TUnit/E2E.WinApp.TUnit.csproj" />
   </ItemGroup>
 </Project>

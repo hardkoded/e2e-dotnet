@@ -9,8 +9,8 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\E2E.XUnit.V3\E2E.XUnit.V3.csproj" />
-    <ProjectReference Include="..\E2E.Electron\E2E.Electron.csproj" />
+    <ProjectReference Include="../E2E.XUnit.V3/E2E.XUnit.V3.csproj" />
+    <ProjectReference Include="../E2E.Electron/E2E.Electron.csproj" />
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 </Project>

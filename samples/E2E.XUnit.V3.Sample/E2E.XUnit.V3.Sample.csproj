@@ -19,7 +19,7 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\E2E\E2E.csproj" />
-    <ProjectReference Include="..\..\src\E2E.XUnit.V3\E2E.XUnit.V3.csproj" />
+    <ProjectReference Include="../../src/E2E/E2E.csproj" />
+    <ProjectReference Include="../../src/E2E.XUnit.V3/E2E.XUnit.V3.csproj" />
   </ItemGroup>
 </Project>

@@ -13,6 +13,6 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\E2E.Revyl.Mobile\E2E.Revyl.Mobile.csproj" />
+    <ProjectReference Include="../../src/E2E.Revyl.Mobile/E2E.Revyl.Mobile.csproj" />
   </ItemGroup>
 </Project>

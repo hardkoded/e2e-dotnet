@@ -13,6 +13,6 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\E2E.TestMu\E2E.TestMu.csproj" />
+    <ProjectReference Include="../../src/E2E.TestMu/E2E.TestMu.csproj" />
   </ItemGroup>
 </Project>
