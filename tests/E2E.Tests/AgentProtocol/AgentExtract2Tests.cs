@@ -100,8 +100,7 @@ public sealed class AgentExtract2Tests
         var envelope = EnvelopeOf(ShapeOf<Category>());
 
         var value = envelope["properties"]!["value"]!;
-        AssertJson("""{"$ref":"#/definitions/extractValue"}""", value["anyOf"]![0]);
-        AssertJson("""{"type":"null"}""", value["anyOf"]![1]);
+        AssertJson("""[{"$ref":"#/definitions/extractValue"},{"type":"null"}]""", value["anyOf"]);
         AssertJson(
             """
             {"type":"object","properties":{"name":{"type":"string"},"children":{"type":"array","items":{"$ref":"#/definitions/extractValue"}}},"required":["name","children"]}
@@ -124,8 +123,7 @@ public sealed class AgentExtract2Tests
 
         AssertJson("""{"type":"string"}""", envelope["definitions"]!["extractValue"]);
         var value = envelope["properties"]!["value"]!;
-        AssertJson("""{"$ref":"#/definitions/extractValue2"}""", value["anyOf"]![0]);
-        AssertJson("""{"type":"null"}""", value["anyOf"]![1]);
+        AssertJson("""[{"$ref":"#/definitions/extractValue2"},{"type":"null"}]""", value["anyOf"]);
         AssertJson(
             """
             {"type":"object","properties":{"label":{"$ref":"#/definitions/extractValue"},"children":{"type":"array","items":{"$ref":"#/definitions/extractValue2"}}}}
