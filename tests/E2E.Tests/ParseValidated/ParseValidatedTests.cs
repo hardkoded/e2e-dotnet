@@ -23,6 +23,32 @@ public sealed class ParseValidatedTests
         Assert.True(JsonNode.DeepEquals(expected, Parse("```json\n{\"total\": 3}\n```")));
     }
 
+    [Theory]
+    [InlineData("JSON", "```JSON\n{\"total\": 3}\n```")]
+    [InlineData("Json", "```Json\n{\"total\": 3}\n```")]
+    [InlineData("jsonc", "```jsonc\n{\"total\": 3}\n```")]
+    [InlineData("JSON with CRLF", "```JSON\r\n{\"total\": 3}\r\n```")]
+    [InlineData("json on one line", "```json {\"total\": 3}```")]
+    [InlineData("json on one line with no space", "```json{\"total\": 3}```")]
+    [InlineData("jsonc on one line with no space", "```jsonc{\"total\": 3}```")]
+    public void Reads_a_fence_tagged(string name, string text)
+    {
+        Assert.NotNull(name);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("{\"total\": 3}"), Parse(text)));
+    }
+
+    [Theory]
+    [InlineData("jsontrue", "```jsontrue```")]
+    [InlineData("jsoncfalse", "```jsoncfalse```")]
+    [InlineData("json5", "```json5\n{\"total\": 3}\n```")]
+    [InlineData("json, with text after the fence", "```json\n{\"total\": 3}\n```\nDone.")]
+    public void Refuses_a_fence_tagged(string name, string text)
+    {
+        Assert.NotNull(name);
+        var error = Assert.Throws<AgentException>(() => Parse(text));
+        Assert.Equal("MODEL_OUTPUT_INVALID", error.Code);
+    }
+
     [Fact]
     public void Refuses_an_unclosed_fence_before_a_long_whitespace_run_without_backtracking_over_it()
     {
