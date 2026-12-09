@@ -845,7 +845,7 @@ public E2EConfig WithToolFactories(IReadOnlyDictionary<string, AgentToolFactory>
 A copy of the config whose agent `agent` (the run's agent when null) also offers the tools `factories`
 build from the config's services (upstream's `agents.default.tools` entries of the form `({ services }) => defineTool(...)`), a
 factory replacing a declared tool of its name. .NET-only as a method: the config file cannot hold a function. Each factory is called with
-the services when the session starts; see [AgentToolFactory](/api/E2E/AgentToolFactory/).
+the services once they start, before any app command starts; see [AgentToolFactory](/api/E2E/AgentToolFactory/).
 
 **Parameters**
 

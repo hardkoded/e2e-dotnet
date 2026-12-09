@@ -13,7 +13,7 @@ namespace E2E.Mobile;
 /// app) for each device the target names, and the build <c>appPath</c> points at. Upstream's <c>mobile/doctor.ts</c>
 /// (<c>mobileDoctor</c>), reached through the engine's <c>doctor</c> hook.
 /// </summary>
-public sealed partial class MobileEngine
+public sealed partial class MobileEngineAdapter
 {
     /// <summary>Checks that apply to the whole machine, reported once however many devices the target names.</summary>
     private static readonly HashSet<string> MachineChecks = new(

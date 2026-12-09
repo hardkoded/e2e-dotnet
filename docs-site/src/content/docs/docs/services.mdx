@@ -74,7 +74,7 @@ var mail = Context.Services.Get<Email>("mail");
 
 ## Use a service in agent tools
 
-An agent tool can call a service too. Give `AgentOptions.ToolFactories` an `AgentToolFactory` (or `config.WithToolFactories(factories, agent)`), as [Project tools](/features/project-tools/) shows.
+An agent tool can call a service too. Give `AgentOptions.ToolFactories` an `AgentToolFactory` (or `config.WithToolFactories(factories, agent)` on the config), as [Project tools](/features/project-tools/) shows. Every agent's factories are called with the started services before any app command starts, so a factory that throws starts no app command and releases its hold on the services (they stop only when no other holder remains).
 
 ## Run a local API emulator
 

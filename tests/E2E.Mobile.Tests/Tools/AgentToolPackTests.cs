@@ -125,7 +125,7 @@ public sealed class AgentToolPackTests
     }
 
     // Partial: upstream also hands unstable_deviceSession an engine handle that mobile() did not return and expects INVALID_STATE. The port
-    // takes MobileEngine, so the compiler refuses that handle.
+    // takes MobileEngineAdapter, so the compiler refuses that handle.
     [Fact]
     public async Task Partial_Hands_a_custom_tool_the_running_attempts_session_and_client()
     {

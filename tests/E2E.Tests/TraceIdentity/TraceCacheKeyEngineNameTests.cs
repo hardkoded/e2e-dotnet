@@ -8,7 +8,7 @@ namespace E2E.Tests.TraceIdentity;
 
 /// <summary>
 /// .NET-only: upstream keys on <c>target.engine.name</c> in <c>cache/identity.ts</c>, which its tests reach only through whole runs.
-/// This runs a session over an engine whose name differs from its platform, as <c>MobileEngine</c> does.
+/// This runs a session over an engine whose name differs from its platform, as <c>MobileEngineAdapter</c> does.
 /// </summary>
 public sealed class TraceCacheKeyEngineNameTests
 {

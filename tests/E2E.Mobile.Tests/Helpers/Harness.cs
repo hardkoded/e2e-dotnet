@@ -18,7 +18,7 @@ internal sealed class Harness
     public static readonly string ProjectRoot = Path.GetFullPath("/project");
 
     private Harness(
-        MobileEngine engine,
+        MobileEngineAdapter engine,
         FakeDeviceClient fake,
         List<string> sessions,
         List<DeviceConnection?> connections,
@@ -43,7 +43,7 @@ internal sealed class Harness
     /// <summary>The project root this harness boots with: <see cref="ProjectRoot"/>, unless a test passed a real directory.</summary>
     public string Root { get; }
 
-    public MobileEngine Engine { get; }
+    public MobileEngineAdapter Engine { get; }
 
     public FakeDeviceClient Fake { get; }
 
@@ -100,7 +100,7 @@ internal sealed class Harness
             App = appInfo,
         };
         options = configure?.Invoke(options) ?? options;
-        var engine = new MobileEngine(options, (session, connection) =>
+        var engine = new MobileEngineAdapter(options, (session, connection) =>
         {
             sessions.Add(session);
             connections.Add(connection);

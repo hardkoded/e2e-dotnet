@@ -620,14 +620,14 @@ public sealed class LifecycleTests
         )
         {
             var error = Assert.Throws<ConfigurationException>(() =>
-                MobileEngine.ValidateApp(new MobileApp { BundleId = link }, null, "ios", MobilePlatform.Ios)
+                MobileEngineAdapter.ValidateApp(new MobileApp { BundleId = link }, null, "ios", MobilePlatform.Ios)
             );
             Assert.Equal("INVALID_CONFIG", error.Code);
             Assert.Contains("device.openLink", error.Message, StringComparison.Ordinal);
         }
 
         var secret = Assert.Throws<ConfigurationException>(() =>
-            MobileEngine.ValidateApp(
+            MobileEngineAdapter.ValidateApp(
                 new MobileApp { BundleId = "https://example.com/verify?token=s3cret" },
                 null,
                 "ios",
@@ -635,7 +635,7 @@ public sealed class LifecycleTests
             )
         );
         Assert.DoesNotContain("s3cret", secret.Message, StringComparison.Ordinal);
-        MobileEngine.ValidateApp(new MobileApp { BundleId = "Notes: Pro" }, null, "ios", MobilePlatform.Ios);
+        MobileEngineAdapter.ValidateApp(new MobileApp { BundleId = "Notes: Pro" }, null, "ios", MobilePlatform.Ios);
     }
 
     [Fact]

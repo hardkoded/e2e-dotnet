@@ -44,7 +44,7 @@ public sealed class EngineOverAppiumTests
         }
     }
 
-    private static MobileEngine EngineOver(FakeTestMu provider) =>
+    private static MobileEngineAdapter EngineOver(FakeTestMu provider) =>
         new(
             new MobileOptions
             {

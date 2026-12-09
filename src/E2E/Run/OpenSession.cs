@@ -356,6 +356,8 @@ public sealed class E2EHost : IAsyncDisposable
             MaxInputTokens = agent.MaxInputTokens,
             MaxContextBytes = agent.MaxContextBytes,
             ProviderOptions = agent.ProviderOptions,
+            AgentTools = agent.Tools,
+            AgentToolFactories = agent.ToolFactories,
             Agents = _config
                 .Agents.Where(pair => !string.Equals(pair.Key, "default", StringComparison.Ordinal))
                 .ToDictionary(pair => pair.Key, pair => pair.Value.CreateOptions(), StringComparer.Ordinal),
