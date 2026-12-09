@@ -689,8 +689,64 @@ public sealed class ServicesTests
         Assert.Equal(0, calls);
     }
 
+    // Upstream's it.each runs through the in-process runner, where the factory failure is one run error, not a failure of
+    // every attempt: `Runner.RunAsync` checks the merged run agents once, before the attempt loop.
     [Fact]
-    public async Task Builds_a_tool_from_its_factory_once_so_every_test_reads_the_same_tool()
+    public async Task Fails_an_in_memory_run_once_when_a_factory_throws_without_running_any_attempt()
+    {
+        var project = RunProject.CreateProject();
+        var events = new List<string>();
+        var calls = 0;
+        try
+        {
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(CounterPage.World())),
+                    Tests =
+                    [
+                        new InMemoryTest("passes", _ => Task.CompletedTask),
+                        new InMemoryTest("passes again", _ => Task.CompletedTask),
+                    ],
+                    Services = new Dictionary<string, Service> { ["alpha"] = AlphaLogged(events) },
+                    Agents = new Dictionary<string, AgentOptions>
+                    {
+                        ["default"] = new AgentOptions
+                        {
+                            ToolFactories = new Dictionary<string, AgentToolFactory>
+                            {
+                                ["record"] = _ =>
+                                {
+                                    calls++;
+                                    throw new InvalidOperationException("alpha is not ready");
+                                },
+                            },
+                        },
+                    },
+                }
+            );
+            Assert.Equal(1, calls);
+            Assert.Equal(
+                [("INVALID_CONFIG", "agents.default.tools.record threw while it built its tool: alpha is not ready")],
+                RunErrors(outcome)
+            );
+            Assert.Equal(2, outcome.ExitCode);
+            Assert.Equal(["start alpha", "stop alpha"], events);
+            Assert.DoesNotContain(outcome.Report.Run.Results, result =>
+                result.Status == E2E.Reports.ResultStatus.Passed
+            );
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
+    // Partial_: the port has no workers; its one in-process run is the worker here, and the factory still builds once for
+    // every test of the run (asserted directly, where upstream reads it from the two steps' explanations).
+    [Fact]
+    public async Task Partial_Builds_a_tool_from_its_factory_once_per_worker_so_every_test_the_worker_runs_reads_the_same_tool()
     {
         var project = RunProject.CreateProject();
         var builds = 0;
@@ -716,7 +772,7 @@ public sealed class ServicesTests
                 project,
                 new RunProjectOptions
                 {
-                    EngineHandle = EngineHandleAdapter.ToHandle(new DocumentEngine(CounterPage.World())),
+                    EngineHandle = EngineHandleAdapter.ToHandle(new E2E.Engine.DocumentEngine(CounterPage.World())),
                     Tests = [Reads("reads the build first"), Reads("reads the build again")],
                     NoCache = true,
                     Agents = new Dictionary<string, AgentOptions>
@@ -798,7 +854,7 @@ public sealed class ServicesTests
         RunProjectOptions Options() =>
             new()
             {
-                EngineHandle = EngineHandleAdapter.ToHandle(new DocumentEngine(StartFinishWorld())),
+                EngineHandle = EngineHandleAdapter.ToHandle(new E2E.Engine.DocumentEngine(StartFinishWorld())),
                 Tests = [new InMemoryTest("reads the inbox the call passes", async session =>
                     {
                         await session.App.OpenAsync("/");
@@ -844,7 +900,7 @@ public sealed class ServicesTests
     }
 
     [Fact]
-    public async Task Replays_a_step_up_to_its_read_only_service_tool_and_a_step_with_a_static_read_only_tool_whole()
+    public async Task Replays_a_step_up_to_its_read_only_service_tool_which_runs_live_and_reads_fresh_data_and_replays_a_step_with_a_static_read_only_tool_whole()
     {
         var project = RunProject.CreateProject();
         var inboxReads = 0;
@@ -897,7 +953,7 @@ public sealed class ServicesTests
         RunProjectOptions Options() =>
             new()
             {
-                EngineHandle = EngineHandleAdapter.ToHandle(new DocumentEngine(StartFinishWorld())),
+                EngineHandle = EngineHandleAdapter.ToHandle(new E2E.Engine.DocumentEngine(StartFinishWorld())),
                 Tests = [Enters("inbox"), Enters("note")],
                 Config = """{ "cache": { "mode": "read-write" } }""",
                 Services = new Dictionary<string, Service>
@@ -1254,7 +1310,7 @@ public sealed class ServicesTests
     ) =>
         new()
         {
-            EngineHandle = EngineHandleAdapter.ToHandle(new DocumentEngine(CounterPage.World())),
+            EngineHandle = EngineHandleAdapter.ToHandle(new E2E.Engine.DocumentEngine(CounterPage.World())),
             Tests = tests,
             NoCache = true,
             Services = new Dictionary<string, Service> { ["alpha"] = alpha },

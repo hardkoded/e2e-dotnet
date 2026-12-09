@@ -317,7 +317,8 @@ Full reference: docs/features/caching.md.
    service, give `ToolFactories` an `AgentToolFactory`
    (`services => new AgentTool(...)`); every agent's factories are called with
    the started services before any app command starts, so a throwing factory
-   stops the services and starts no app, and a step that calls one replays
+   starts no app command and releases its hold on the services (they stop
+   only when no other holder remains), and a step that calls one replays
    from the cache only up to that call. Keep secret values out of a tool's definition:
    only its description and the `description`, `title` and `$comment` texts of
    its input schema are masked, and under the ACP executor only the tool's own
