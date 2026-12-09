@@ -245,7 +245,13 @@ public sealed partial class DeviceSession : IEngineSession, IEngineFixtureHost
         {
             // A restore the last attempt's end could not make is made before this attempt runs: a failure here fails the launch, not a
             // test that never asked for another locale.
-            await started.RestoreLocaleAsync(cancellationToken).ConfigureAwait(false);
+            // .NET-only bound: a caller's token may never cancel, and the restore request has no timeout of its own.
+            using var restoreBudget = new CancellationTokenSource(E2EDefaults.LaunchTimeout);
+            using var restoring = CancellationTokenSource.CreateLinkedTokenSource(
+                cancellationToken,
+                restoreBudget.Token
+            );
+            await started.RestoreLocaleAsync(restoring.Token).ConfigureAwait(false);
             await started.ResetRetainedRecordingAsync(cancellationToken).ConfigureAwait(false);
         }
         catch
@@ -668,13 +674,31 @@ public sealed partial class DeviceSession : IEngineSession, IEngineFixtureHost
             await CleanupBudget
                 .WithinAsync(token => StopDanglingAsync(token), timeout, cancellationToken)
                 .ConfigureAwait(false);
+            // The budget absorbs a failed close, but a locale that could not be put back is the dispose's failure.
+            Exception? restoreFailure = null;
             await CleanupBudget
                 .WithinAsync(
-                    token => DisposeWorkerAsync(_engine, _slot, _worker, timeout, reuse: null, token),
+                    async token =>
+                    {
+                        try
+                        {
+                            await DisposeWorkerAsync(_engine, _slot, _worker, timeout, reuse: null, token)
+                                .ConfigureAwait(false);
+                        }
+                        catch (Exception cause)
+                        {
+                            restoreFailure = cause;
+                            throw;
+                        }
+                    },
                     timeout,
                     cancellationToken
                 )
                 .ConfigureAwait(false);
+            if (restoreFailure is not null)
+            {
+                ExceptionDispatchInfo.Capture(restoreFailure).Throw();
+            }
         }
         finally
         {
