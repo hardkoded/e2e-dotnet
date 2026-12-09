@@ -1,0 +1,217 @@
+---
+title: "v0.12.0"
+description: "E2E for .NET v0.12.0: Electron and macOS desktop engines, decision models for agent steps, Launch.LaunchAsync to drive apps from plain code, and Revyl hosted browsers and devices."
+sidebar:
+  label: "v0.12.0"
+---
+
+_Released December 9, 2026_
+
+v0.12.0 adds two new platforms: **Electron** apps and native **macOS** apps, both driven with the same `Screen`, `Expect`, and agent APIs as web and mobile tests. **Decision models** can run agent steps in place of a full LLM agent, to cut cost and latency. **`Launch.LaunchAsync`** drives a browser, a device, or a Mac app from plain C#, with no test runner. And **Revyl** joins the hosted providers for browsers and mobile devices.
+
+```bash
+dotnet add package E2E --version 0.12.0
+dotnet tool update --global E2E.Cli
+```
+
+## Electron apps (experimental)
+
+`ElectronEngine` launches your Electron app and drives its windows. Derive from `ElectronTest` (packages `E2E.Electron.NUnit`, `E2E.Electron.XUnit.V3`, and `E2E.Electron.TUnit`). `App.OpenAsync()` launches the app and waits for a window to load. Every test starts with an empty user-data directory and quits the app when it ends. See [Electron](/get-started/electron/) and the [Electron reference](/reference/electron/).
+
+Point the target at your app in `e2e.config.json`:
+
+```json
+{
+  "targets": [
+    {
+      "name": "electron",
+      "platform": "electron",
+      "app": { "appPath": ".", "launchArguments": ["--no-update-check"] }
+    }
+  ]
+}
+```
+
+`e2e init --engine electron` scaffolds a target with `app.appPath` set to `.` and an example test. Put switches the app should see on every launch in `app.launchArguments`.
+
+```csharp
+using E2E.Electron.NUnit;
+
+public sealed class SignInTests : ElectronTest
+{
+    [Test]
+    public async Task Signs_in_and_opens_settings()
+    {
+        await App.OpenAsync();
+        await Screen.GetByRole("textbox", "Username").FillAsync("ada");
+        await Screen.GetByRole("textbox", "Password").FillAsync("secret");
+        await Screen.GetByRole("button", "Sign in").TapAsync();
+        await Expect.That(Screen.GetByTestId("status")).ToContainTextAsync("Signed in as ada");
+
+        await Electron.WaitForWindowAsync(() =>
+            Screen.GetByRole("button", "Open settings").TapAsync());
+        await Expect.That(Screen.GetByRole("heading", "Settings")).ToBeVisibleAsync();
+    }
+}
+```
+
+The `Electron` fixture controls the app itself:
+
+- **Windows:** `Electron.WaitForWindowAsync(trigger)` runs the step that opens a window and makes it active. `Electron.WindowAsync(new WindowMatcher { Title = ... })` finds a window the app opens by itself.
+- **Per-test launch:** `Electron.LaunchAsync(new ElectronLaunchOptions { LaunchArguments = ..., Env = ... })` adds arguments and environment variables for one test. `Electron.UserDataDir` exists before launch, so a test can seed settings first.
+- **Main process:** `Electron.EvaluateAsync(fn, arg)` runs JavaScript in the main process, for example to trigger a menu item or stub a native file dialog.
+- **Input and dialogs:** `Electron.Keyboard` and `Electron.Mouse` send input to the active window. `Electron.OnDialogAsync(DialogHandler.Accept)` answers later alert and confirm dialogs; `DialogHandler.Dismiss`, or a function that calls `AcceptAsync` or `DismissAsync`, works too.
+- **Assertions:** `Electron.Expect.ToHaveUrlAsync(...)` and `ToHaveTitleAsync(...)` retry until the assertion timeout.
+
+The app doesn't inherit the runner's environment, so model keys and CI tokens stay out of it. On Linux CI, run it under `xvfb-run`. Electron support is experimental: pin `E2E.Electron` to an exact version.
+
+## macOS desktop apps (experimental)
+
+`DesktopEngine` runs tests on native macOS apps through the macOS accessibility tree. Derive from `DesktopTest` (packages `E2E.Desktop.NUnit`, `E2E.Desktop.XUnit.V3`, and `E2E.Desktop.TUnit`). The engine needs macOS 13 or later, plus the Accessibility and Screen Recording permissions for the app that starts the tests. See [macOS](/get-started/macos/) and the [macOS desktop reference](/reference/desktop/).
+
+```csharp
+using E2E.Desktop.NUnit;
+
+public sealed class SignInTests : DesktopTest
+{
+    [Test]
+    public async Task Signs_in()
+    {
+        await App.OpenAsync();
+        await Screen.GetByRole("textbox", "Username").FillAsync("ada");
+        await Screen.GetByRole("textbox", "Password").FillAsync("secret");
+        await Screen.GetByRole("combobox", "Plan").SelectOptionAsync("Team");
+        await Screen.GetByRole("button", "Sign in").TapAsync();
+        await Expect.That(Screen.GetByTestId("status")).ToContainTextAsync("Signed in as ada");
+    }
+}
+```
+
+Set the target's `app.appPath` to a built `.app` bundle, or `app.bundleId` to an installed app such as `com.apple.calculator`. `e2e init --engine desktop` scaffolds a `macos` target on Calculator. By default the app runs in the background, so your mouse and keyboard stay free. `--headed`, or returning `new DesktopOptions { PhysicalInput = true }` from `CreateDesktopOptions()`, brings it forward for apps that need it. `Desktop.WaitForWindowAsync(trigger)` runs the step that opens a window and makes it active. `Desktop.WindowAsync(new WindowMatcher { Title = ... })` waits for a window by title and leaves it inactive until `ActivateAsync()`. `Desktop.Keyboard.PressAsync(key)` sends a key or a combo, such as `ControlOrMeta+2`, to an app with no control that takes focus. The [macOS Reminders example](/examples/macos-reminders/) walks through a full test.
+
+## Decision models for agent steps
+
+`E2E.Decision` runs `ActAsync` and `AssertAsync` through a decision model instead of an LLM agent. For each action, the decision model picks an operation, then an element, from the goal, the recent actions, and the newest semantic tree. It never writes free text: a small text model writes field values. Set `TextModel` to that text model, or leave it unset to use the agent's model. With neither, `type` is never offered. See [Decision models](/docs/decision-models/).
+
+```csharp
+using E2E;
+using E2E.Decision;
+using E2E.Decision.Sdk;
+using E2E.NUnit;
+
+public sealed class TodoTests : E2ETest
+{
+    protected override IStepExecutor? AgentExecutor =>
+        Executor.DecisionExecutor(
+            new DecisionExecutorOptions
+            {
+                Model = new OpenAIDecisionModel("gpt-6-luna"),
+            }
+        );
+}
+```
+
+Decision models include TypeSafe Jev (`new TypeSafeAiProvider().DecisionModel("jev-latest")` in `E2E.Decision.Sdk.TypeSafeAi`), `OpenAIDecisionModel`, and Vercel AI Gateway models (`new GatewayDecisionProvider().DecisionModel("typesafe-ai/jev")` in `E2E.Decision.Sdk.Gateway`). `MinProbability` and `MinConfidence` block weaker choices, and `Vision = true` adds a masked screenshot so assertions and completion checks can judge drawn content the tree does not show.
+
+The same package has a **decision filter** that asks the decision model which tests a change can affect and leaves out the ones it rates unlikely. It runs when `ChangedSince` or `E2E_CHANGED_SINCE` names a base ref. It also scores every test, so the run starts the likeliest to fail first:
+
+```csharp
+using E2E;
+using E2E.Decision;
+using E2E.Decision.Sdk;
+using E2E.NUnit;
+using NUnit.Framework;
+
+// Outside any namespace, so the fixture covers the whole assembly.
+[SetUpFixture]
+public sealed class AppCommands : E2ERunFixture
+{
+    protected override IReadOnlyList<ITestFilter> Filters =>
+        [Filter.DecisionFilter(new DecisionFilterOptions { Model = new OpenAIDecisionModel("gpt-6-luna") })];
+}
+```
+
+## Drive an app without a test runner
+
+`Launch.LaunchAsync` drives a browser, an iOS or Android app, or a Mac app from plain code. It uses the e2e engines, `Screen`, and `App`, with no test framework, config file, or report: for scripts, scrapers, bots, and test data setup. See [Drive an app without a test runner](/docs/core/).
+
+```csharp
+using E2E;
+using E2E.Engine;
+
+await using var shop = await Launch.LaunchAsync(
+    new WebEngine(),
+    new LaunchOptions { App = new LaunchApp { Url = "https://shop.example.com" } }
+);
+
+foreach (var sku in new[] { "A-1001", "B-2040" })
+{
+    await using var session = await shop.NewSessionAsync();
+    await session.App.OpenAsync($"/products/{sku}");
+    var price = await session.Screen.GetByTestId("sale-price").TextContentAsync();
+    Console.WriteLine($"{sku} {price}");
+}
+```
+
+`CoreAgents.CreateAgent(session, options)` puts an agent over one session, so `ActAsync`, `AssertAsync`, and `ExtractAsync` work as they do in a test. With `Cache`, passing `ActAsync` steps replay on later runs with no model call. You can also open a second browser or device inside a test.
+
+## Revyl hosted browsers and devices
+
+`E2E.Revyl.Mobile` adds `RevylDevices`, a hosted device provider for the mobile engine: it starts a Revyl iOS simulator or Android emulator for each worker, installs your app, and releases the device when the run ends. `E2E.Revyl` adds `RevylBrowsers`, a browser provider for hosted Chrome, and does not restore `E2E.Mobile`. Set `REVYL_API_KEY`. See [Revyl](/integrations/revyl/).
+
+```csharp
+using E2E.Mobile;
+using E2E.Revyl.Mobile;
+
+var ios = new MobileOptions
+{
+    Platform = MobilePlatform.Ios,
+    Provider = new RevylDevices(
+        new RevylDevicesOptions
+        {
+            App = "https://builds.example.com/MyApp-simulator.zip",
+            Device = "iPhone 17 Pro Max",
+        }
+    ),
+    App = new MobileApp { BundleId = "com.example.app" },
+};
+```
+
+## Control time in the page with `Browser.Clock`
+
+`Browser.Clock` sets the time the page reads and runs its timers on your command, as Playwright's `Page.Clock` does. It covers every tab and holds for the rest of the test; your test's own timeouts keep real time. See [Browser](/reference/web/#clock).
+
+```csharp
+await Browser.Clock.InstallAsync(new BrowserClockInstallOptions { Time = new DateTimeOffset(2024, 2, 2, 8, 0, 0, TimeSpan.Zero) });
+await Browser.Clock.PauseAtAsync(new DateTimeOffset(2024, 2, 2, 9, 0, 0, TimeSpan.Zero));
+await App.OpenAsync("/offer");
+await Browser.Clock.RunForAsync("00:10"); // fires every timer due in 10 seconds
+await Expect.That(Screen.GetByText("Offer expired")).ToBeVisibleAsync();
+```
+
+## Services for your app's dependencies
+
+A service starts a dependency your app needs, like an email API, an OAuth provider, or a database, before the app starts, and stops it after the app stops. Define it with `Define.DefineService` and add it in code with `WithService`. `WithCommandEnv` passes values from the services to the app's environment. See [Services](/docs/services/) and [emulate](/integrations/emulate/).
+
+```csharp
+// Services.Mail is a service you defined with Define.DefineService.
+var config = E2EConfig.Load("e2e.config.json").WithService("mail", Services.Mail());
+```
+
+## Run only the tests that matter
+
+- **Skip what already passed:** set `E2E_SINCE_LAST_RUN=1`, or override `SinceLastRun` on the run fixture, to leave out every test that has passed against the working tree as it is. After any edit, the tests that passed before it run again. See [Test filters](/docs/test-filters/#skip-what-already-passed).
+- **`[Targets]` and `[Platforms]`:** run a test, or every test in a class, only on named targets or on targets of given platforms. On any other target the test is skipped.
+- **CI pipelines:** `e2e init --ci github-actions` or `--ci gitlab` writes a pipeline with one job per platform (web, iOS, Android). See [CI pipeline](/coding-agents/#ci-pipeline).
+
+## Breaking changes
+
+- **A target or session takes an `EngineHandle`, not an `IEngine`.** `TargetConfig.Engine`, `E2EConfig.WithTarget(string, IEngine)`, and the public `E2ESessionOptions.Engine` are gone. Use `WithTarget(name, handle)` or `TargetConfig.EngineHandle`. An `IEngine` built in code becomes a handle with `EngineHandleAdapter.ToHandle(engine)`. This only affects code that sets a custom engine in a config or session.
+
+## Links
+
+- [GitHub release](https://github.com/hardkoded/e2e-dotnet/releases/tag/v0.12.0)
+- [Full changelog: v0.11.0...v0.12.0](https://github.com/hardkoded/e2e-dotnet/compare/v0.11.0...v0.12.0)
+- [Electron](/get-started/electron/)
+- [macOS](/get-started/macos/)
+- [Decision models](/docs/decision-models/)
