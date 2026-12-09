@@ -270,6 +270,8 @@ protected override IEngine CreateEngine() => new WebEngine(new WebEngineOptions
 });
 ```
 
+Override `CreateEngineHandle()` instead to supply an `EngineHandle`, served as it is.
+
 `BrowserName` picks the browser, `Headless` follows `E2E_HEADLESS`, and
 `Headers`, `BasicAuth`, `Connect`, and `Browser` have their own rules
 (docs/reference/web.mdx, "WebEngine options"). To test without a browser or

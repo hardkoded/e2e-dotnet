@@ -152,7 +152,7 @@ e2e explore "open the login form and sign in"
 e2e mcp
 ```
 
-On another host a `windows` target is `INVALID_CONFIG` before any session opens. A library caller of `Explore.ExploreAsync` with a `windows` target sets `ExploreOptions.Engine` to a `WinAppEngineAdapter` (`WinAppEngine.Create` returns the engine handle).
+On another host a `windows` target is `INVALID_CONFIG` before any session opens. A library caller of `Explore.ExploreAsync` with a `windows` target sets `ExploreOptions.Engine` to a `WinAppEngineAdapter`, or `ExploreOptions.EngineHandle` to the handle `WinAppEngine.Create` returns.
 
 ## Requirements
 
