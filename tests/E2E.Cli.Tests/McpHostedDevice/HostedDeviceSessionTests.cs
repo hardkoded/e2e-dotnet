@@ -14,7 +14,7 @@ namespace E2E.Cli.Tests.McpHostedDevice;
 /// <summary>
 /// .NET-only: upstream's MCP session opens whatever engine its config holds, a hosted device included, and tests the lease inside the
 /// provider's own package. The port builds the device engine from <c>E2E_MOBILE_PROVIDER</c>, so these tests run the session host over a real
-/// <see cref="E2E.Mobile.MobileEngine"/> and a fake provider that counts what it leased and what came back. A hosted device bills until it is released,
+/// <see cref="E2E.Mobile.MobileEngineAdapter"/> and a fake provider that counts what it leased and what came back. A hosted device bills until it is released,
 /// so each way a session can end must release it once. The host's own close and finish are tested in <c>OpenHostLifecycleTests</c> and
 /// <c>EngineTargetsTests</c> of <c>E2E.Tests</c>; these test that the session host uses it. No test reaches Limrun or a DevFlow agent.
 /// </summary>

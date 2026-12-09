@@ -334,7 +334,7 @@ public sealed class DevFlowAgentsTests
     [Fact]
     public void The_engine_takes_the_provider_as_a_client_source()
     {
-        var engine = new MobileEngine(
+        var engine = new MobileEngineAdapter(
             new MobileOptions
             {
                 Platform = MobilePlatform.Ios,
