@@ -177,6 +177,22 @@ internal sealed class ResolvedAgent
     }
 
     /// <summary>
+    /// Upstream's <c>checkAgentTools</c>: calls the tool factories of every agent in <paramref name="agents"/> with
+    /// <paramref name="services"/>, so a factory that throws or returns no tool fails once, before any app command starts, rather
+    /// than in every test that runs the agent. The built tools are kept per factories and services object, as
+    /// <see cref="WithServices"/> keeps them, so the session that follows builds none again.
+    /// </summary>
+    internal static void CheckAgentTools(IReadOnlyDictionary<string, AgentOptions> agents, ServiceValues services)
+    {
+        ArgumentNullException.ThrowIfNull(agents);
+        ArgumentNullException.ThrowIfNull(services);
+        foreach (var (name, options) in agents)
+        {
+            _ = From(name, options).WithServices(services);
+        }
+    }
+
+    /// <summary>
     /// Upstream's <c>resolveAgentTools</c> over one agent's entries: <paramref name="tools"/> with each factory called with <paramref name="services"/>,
     /// and the names the factories built.
     /// </summary>
@@ -215,7 +231,9 @@ internal sealed class ResolvedAgent
         return (merged, new HashSet<string>(built.Keys, StringComparer.Ordinal));
     }
 
-    // Upstream's `callToolFactory`: one factory's tool, checked as config resolution checks a defined tool.
+    // Upstream's `callToolFactory`: one factory's tool, checked as config resolution checks a defined tool. Upstream also refuses a
+    // returned promise and a tool with no execute function; neither can be written here, since the delegate returns an AgentTool
+    // synchronously and its constructor refuses a missing execute function (a factory that tries fails as a throw, above).
     private static AgentTool CallToolFactory(AgentToolFactory factory, ServiceValues services, string key)
     {
         AgentTool? returned;
@@ -235,8 +253,7 @@ internal sealed class ResolvedAgent
         return returned
             ?? throw new ConfigurationException(
                 "INVALID_CONFIG",
-                key
-                    + " returned no tool; a tool factory returns its AgentTool synchronously, and the tool's execute function awaits the service"
+                key + " was not created with defineTool; undeclared semantics are not trusted"
             );
     }
 

@@ -340,6 +340,18 @@ public abstract class E2EFixture
             : await RunApps
                 .StartServicesAsync(Config, null, cancellationToken, null, ForceSignal)
                 .ConfigureAwait(false);
+        // The factories of the agents this session runs are called now, before the app command starts, so a factory that
+        // throws fails the attempt with no app started (upstream's `checkAgentTools` in `runner.ts`, over the config's agents
+        // with the run's own in-memory agents merged over them; here the fixture's agents are that merge). The session
+        // resolves the same agents at launch and reads the tools this call built.
+        var agents = CreateAgents();
+        ResolvedAgent.CheckAgentTools(
+            new Dictionary<string, AgentOptions>(agents, StringComparer.Ordinal)
+            {
+                ["default"] = new AgentOptions { Tools = AgentTools, ToolFactories = AgentToolFactories },
+            },
+            services
+        );
         if (
             SessionHandover.HostTarget is null
             && declared.App.Command is not null
@@ -414,7 +426,6 @@ public abstract class E2EFixture
 
         var defaultModel = CreateModel();
         var defaultJudge = CreateJudge();
-        var agents = CreateAgents();
         // Upstream's prepare runs once per run and target, before any worker starts: what it leaves is the worker's environment, under the run's own.
         HostRun.RedactEngineLinesWith(Config);
         // What a handle's hooks are told about the app: the one running (a free port is assigned by now) with the fixture's own permissions.

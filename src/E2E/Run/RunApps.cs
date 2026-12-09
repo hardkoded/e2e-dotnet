@@ -115,6 +115,10 @@ internal static class RunApps
             .ConfigureAwait(false);
         try
         {
+            // The factories are called now, before the app command starts, so a factory that throws fails the open with the
+            // services it started stopped (upstream's `checkAgentTools` in `open-session.ts` and `mcp/session.ts`, before the
+            // attempt opens). A hold another session keeps is only decremented, so its services keep running.
+            ResolvedAgent.CheckAgentTools(ConfigAgentsOf(config), services);
             if (target.App.Command is null)
             {
                 return (target, servicesHold);
@@ -165,6 +169,8 @@ internal static class RunApps
         ArgumentNullException.ThrowIfNull(config);
         if (config.ServiceEntries.Count == 0)
         {
+            // A factory reads the empty services, as upstream's runner calls `checkAgentTools` with `NO_SERVICES` when none run.
+            ResolvedAgent.CheckAgentTools(ConfigAgentsOf(config), ServiceValues.Empty);
             return ServiceValues.Empty;
         }
 
@@ -175,12 +181,16 @@ internal static class RunApps
         {
             if (ServiceRunHolds.ContainsKey(key) && ServiceValuesByKey.TryGetValue(key, out var running))
             {
+                ResolvedAgent.CheckAgentTools(ConfigAgentsOf(config), running);
                 return running;
             }
 
             var (values, hold) = await AcquireServicesAsync(config, notice, cancellationToken, stopFailed, force)
                 .ConfigureAwait(false);
             ServiceRunHolds[key] = hold;
+            // Before any app command starts (upstream's `checkAgentTools` in `runner.ts`): the hold above stays the run's, so
+            // the caller's teardown stops the services when this throws, as it does after a failed app start.
+            ResolvedAgent.CheckAgentTools(ConfigAgentsOf(config), values);
             return values;
         }
         finally
@@ -199,6 +209,10 @@ internal static class RunApps
         await Pool.DrainedAsync().ConfigureAwait(false);
         await ServicePool.DrainedAsync().ConfigureAwait(false);
     }
+
+    // The config's agents as options, for `checkAgentTools`: every entry, `default` included, as upstream checks `config.agents`.
+    private static Dictionary<string, AgentOptions> ConfigAgentsOf(E2EConfig config) =>
+        config.Agents.ToDictionary(pair => pair.Key, pair => pair.Value.CreateOptions(), StringComparer.Ordinal);
 
     /// <summary>The values of the config's services while someone holds them, for a session opened under that hold; empty otherwise.</summary>
     public static ServiceValues ServicesOf(E2EConfig config)

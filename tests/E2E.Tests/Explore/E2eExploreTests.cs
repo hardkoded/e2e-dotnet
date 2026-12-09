@@ -517,6 +517,61 @@ public sealed class E2eExploreTests
         );
     }
 
+    [Fact]
+    public async Task Gives_a_tool_factory_the_configs_services_while_it_explores()
+    {
+        var plans = 0;
+        string? lastToolResult = null;
+        var model = Model(
+            _ => ++plans == 1 ? ExploreModel.Step("Inbox", "Read the inbox") : ExploreModel.Finish("Read the inbox."),
+            call =>
+            {
+                lastToolResult = call.LastToolResult;
+                return call.Turn == 1
+                    ? ModelResponses.Call("read_inbox", new { })
+                    : ExploreModel.Done("passed", "read it");
+            }
+        );
+        var root = TempRoot();
+        var config = ExploreHarness
+            .Config(root)
+            .WithService("inbox", Define.DefineService(_ => Once(new InboxService(to => $"code for {to}"))));
+        var agent = new AgentOptions
+        {
+            Model = model.Model,
+            ToolFactories = new Dictionary<string, AgentToolFactory>
+            {
+                ["read_inbox"] = services =>
+                {
+                    var inbox = services.Get<InboxService>("inbox");
+                    return new AgentTool(
+                        "reads the inbox",
+                        new JsonObject
+                        {
+                            ["type"] = "object",
+                            ["properties"] = new JsonObject(),
+                            ["additionalProperties"] = false,
+                        },
+                        false,
+                        (_, _) => Task.FromResult(inbox.Latest("ada"))
+                    );
+                },
+            },
+        };
+        var outcome = await Explorer.ExploreAsync(Options(root, model.Model, [], agent: agent, config: config));
+
+        Assert.Null(outcome.Error);
+        Assert.Contains("code for ada", lastToolResult, StringComparison.Ordinal);
+    }
+
+    private sealed record InboxService(Func<string, string> Latest);
+
+    private static async IAsyncEnumerable<object> Once(object value)
+    {
+        await Task.Yield();
+        yield return value;
+    }
+
     // Upstream also reads the status of each act step in the attempt's timeline and validates the report.
     [Theory]
     [InlineData("blocked", RunStatus.Blocked, 3)]

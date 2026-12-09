@@ -4,9 +4,11 @@
 
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using E2E.Engine;
 using E2E.Tests.ManagedProcess;
 using E2E.Tests.OpenSession;
+using E2E.Tests.ToolLoopToolChoice;
 
 namespace E2E.Tests.Services;
 
@@ -91,6 +93,54 @@ public sealed class OpenHostTests : IDisposable
         Assert.Equal("service \"inbox\" failed to stop: could not flush the inbox", failure.Message);
         Assert.Same(first, second);
         Assert.Equal(["stop inbox"], stops);
+    }
+
+    [Fact]
+    public async Task Builds_an_agent_tool_from_the_hosts_services()
+    {
+        var port = AppProgram.FreePort();
+        var model = new FakeLoopModel(call =>
+            call.ToolResults is { Count: 0 }
+                ? ModelResponses.Call("record", new { what = "from the host" })
+                : ModelResponses.Done(
+                    call.LastToolResult == "http://alpha.test 13" ? "passed" : "failed",
+                    call.LastToolResult ?? "nothing read"
+                )
+        );
+        var config = LoggingConfig(port)
+            .WithModel(model.Model)
+            .WithToolFactories(new Dictionary<string, AgentToolFactory> { ["record"] = RecordTool });
+        var host = await OpenAsync(config);
+        var session = await host.OpenSessionAsync(new OpenSessionOptions { Name = "records through the agent" });
+
+        var result = await session.Agent.ActAsync("record from the host");
+        Assert.Equal("http://alpha.test 13", result.Summary);
+        Assert.Empty(await session.CloseAsync());
+        Assert.Empty(await host.CloseAsync());
+        Assert.Contains("alpha record from the host", EventLines());
+    }
+
+    [Fact]
+    public async Task Stops_the_services_and_starts_no_app_command_when_a_tool_factory_throws()
+    {
+        var port = AppProgram.FreePort();
+        var config = LoggingConfig(port)
+            .WithToolFactories(
+                new Dictionary<string, AgentToolFactory>
+                {
+                    ["record"] = _ => throw new InvalidOperationException("alpha is not ready"),
+                }
+            );
+
+        var failure = await Assert.ThrowsAnyAsync<E2EException>(() => OpenAsync(config));
+
+        Assert.Equal("INVALID_CONFIG", failure.Code);
+        Assert.Contains(
+            "agents.default.tools.record threw while it built its tool: alpha is not ready",
+            failure.Message,
+            StringComparison.Ordinal
+        );
+        Assert.Equal(["start alpha", "start beta", "stop beta", "stop alpha"], EventLines());
     }
 
     [Theory]
@@ -220,6 +270,24 @@ public sealed class OpenHostTests : IDisposable
         yield return new object();
         stops.Add("stop inbox");
         throw new InvalidOperationException("could not flush the inbox");
+    }
+
+    // Upstream's `recordTool`: a factory tool that reads the alpha service's URL and records through it.
+    private static AgentTool RecordTool(ServiceValues services)
+    {
+        var alpha = services.Get<Alpha>("alpha");
+        return new AgentTool(
+            "Records a line through the alpha service.",
+            new JsonObject
+            {
+                ["type"] = "object",
+                ["properties"] = new JsonObject { ["what"] = new JsonObject { ["type"] = "string" } },
+                ["required"] = new JsonArray("what"),
+                ["additionalProperties"] = false,
+            },
+            false,
+            (input, _) => Task.FromResult($"{alpha.Url} {alpha.Record(input["what"]!.GetValue<string>())}")
+        );
     }
 
     private sealed record Alpha(string Url, Func<string, int> Record);
