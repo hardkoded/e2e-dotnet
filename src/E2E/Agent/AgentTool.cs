@@ -61,7 +61,8 @@ public sealed class AgentTool
     /// A tool that answers a structured value: upstream's <c>execute</c> returning an object, with an optional <c>toModelOutput</c>. A result
     /// is read by the model as its JSON, cut at 16 KiB, unless <paramref name="toModelOutput"/> renders it; it is redacted first, a number
     /// that spells a configured secret included. A read-only tool without a <c>toModelOutput</c> replays in a cached run: its result is
-    /// compared with the recorded one, and the step hands over when it differs.
+    /// compared with the recorded one, and the step hands over to the agent when it differs (under <c>cache.strict</c> it fails with
+    /// <c>REPLAY_MISSING</c> instead). With a <c>toModelOutput</c>, the converter gets numbers unredacted and its rendered text is redacted before the model reads it.
     /// </summary>
     /// <param name="description">What the model is told the tool does.</param>
     /// <param name="inputSchema">The JSON schema of the tool's input.</param>

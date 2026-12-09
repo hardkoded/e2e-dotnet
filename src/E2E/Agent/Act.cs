@@ -323,6 +323,8 @@ public sealed partial class Agent
                         () => defined.RunResultAsync(input, toolContext, token)
                     )
                 )
+                // A tool that ignores cancellation cannot hold the step past its deadline: the stop token ends the wait.
+                .WaitAsync(token)
                 .ConfigureAwait(false);
             var plain = ToolCall.PlainToolOutput(output, _scope.Redactor.Redact, out var storable);
             return storable

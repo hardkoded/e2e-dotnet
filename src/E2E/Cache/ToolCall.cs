@@ -108,7 +108,17 @@ internal static class ToolCall
             return null;
         }
 
-        var json = JsonNode.Parse(text);
+        JsonNode? json;
+        try
+        {
+            json = JsonNode.Parse(text);
+        }
+        catch (JsonException)
+        {
+            // Deeper than the parse limit: JSON cannot hold it as a recording reads it back.
+            return null;
+        }
+
         foreach (var word in JsonWords(json, keys: false))
         {
             if (!word.IsNumber && word.Text.Length > Trace.MaxTraceInputChars)
@@ -135,7 +145,17 @@ internal static class ToolCall
             return null;
         }
 
-        var json = JsonNode.Parse(text);
+        JsonNode? json;
+        try
+        {
+            json = JsonNode.Parse(text);
+        }
+        catch (JsonException)
+        {
+            storable = false;
+            return null;
+        }
+
         storable = !HoldsSecret(json, redact);
         return storable ? json : null;
     }

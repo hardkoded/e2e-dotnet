@@ -1376,23 +1376,17 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     /// <summary>Records the queued read-only tool calls that have ended, up to the first still running (upstream's <c>recordToolCalls</c>).</summary>
     private void RecordToolCalls()
     {
-        while (true)
+        // The dequeue and the commit share the lock, so two calls that end together record in the order they started.
+        lock (_toolCalls)
         {
-            QueuedToolCall head;
-            lock (_toolCalls)
+            while (_toolCalls.Count > 0 && _toolCalls[0].Ended)
             {
-                if (_toolCalls.Count == 0 || !_toolCalls[0].Ended)
-                {
-                    return;
-                }
-
-                head = _toolCalls[0];
+                var head = _toolCalls[0];
                 _toolCalls.RemoveAt(0);
-            }
-
-            if (head.Tracing)
-            {
-                _accounting.RecordToolCall(head.Name, head.Completed, head.Derived);
+                if (head.Tracing)
+                {
+                    _accounting.RecordToolCall(head.Name, head.Completed, head.Derived);
+                }
             }
         }
     }
@@ -1405,17 +1399,15 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     /// </summary>
     internal void CutToolCalls()
     {
-        RecordToolCalls();
-        List<QueuedToolCall> cut;
         lock (_toolCalls)
         {
-            cut = [.. _toolCalls];
-            _toolCalls.Clear();
-        }
+            RecordToolCalls();
+            foreach (var call in _toolCalls.Where(call => call.Tracing))
+            {
+                _accounting.RecordToolCall(call.Name, null, call.Derived);
+            }
 
-        foreach (var call in cut.Where(call => call.Tracing))
-        {
-            _accounting.RecordToolCall(call.Name, null, call.Derived);
+            _toolCalls.Clear();
         }
     }
 
@@ -1453,7 +1445,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
         var evidence = _feed.Evidence();
         foreach (var word in ToolCall.JsonWords(input, keys: false))
         {
-            if (word.Integer is { } whole && Math.Abs(whole) < SmallInputNumber)
+            if (word.Integer is { } whole && whole > -SmallInputNumber && whole < SmallInputNumber)
             {
                 continue;
             }

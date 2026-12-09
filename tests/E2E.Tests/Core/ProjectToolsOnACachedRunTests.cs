@@ -1149,38 +1149,44 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
         var cacheDir = Path.Combine(_dir, "cache");
         var opened = await HostOf(CreateAgentTests.Shop());
         var results = new List<ActResult>();
-        for (var round = 1; round <= 2; round++)
+        try
         {
-            var session = await opened.NewSessionAsync();
-            await session.App.OpenAsync("/");
-            results.Add(
-                await CoreAgents
-                    .CreateAgent(
-                        session,
-                        new CreateAgentOptions
-                        {
-                            Executor = executor,
-                            Cache = new AgentCacheOptions { Dir = cacheDir },
-                        }
-                    )
-                    .ActAsync(
-                        "buy the book and check it",
-                        new CachingActOptions
-                        {
-                            CacheKey = "custom",
-                            Tools = new Dictionary<string, AgentTool?>
+            for (var round = 1; round <= 2; round++)
+            {
+                var session = await opened.NewSessionAsync();
+                await session.App.OpenAsync("/");
+                results.Add(
+                    await CoreAgents
+                        .CreateAgent(
+                            session,
+                            new CreateAgentOptions
                             {
-                                ["slow_check"] = slowCheck,
-                                ["fast_check"] = fastCheck,
-                            },
-                        }
-                    )
-            );
-            await Paid(session);
-            await session.CloseAsync();
+                                Executor = executor,
+                                Cache = new AgentCacheOptions { Dir = cacheDir },
+                            }
+                        )
+                        .ActAsync(
+                            "buy the book and check it",
+                            new CachingActOptions
+                            {
+                                CacheKey = "custom",
+                                Tools = new Dictionary<string, AgentTool?>
+                                {
+                                    ["slow_check"] = slowCheck,
+                                    ["fast_check"] = fastCheck,
+                                },
+                            }
+                        )
+                );
+                await Paid(session);
+                await session.CloseAsync();
+            }
+        }
+        finally
+        {
+            hanging.TrySetResult();
         }
 
-        hanging.TrySetResult();
         AssertCache(results[1], "agent-concluded", "gap", replayed: 3, total: 4);
     }
 
