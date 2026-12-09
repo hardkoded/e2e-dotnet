@@ -29,9 +29,9 @@ public sealed class ResolvingAnEngineSecretTests
                 resolved.Add(await options.ResolveSecret!(attemptIndex == 0 ? declared : undeclared, null))
         );
 
-        await using (await StartAsync(engine, "first")) { }
+        await using (await StartAsync(engine.Handle, "first")) { }
 
-        var refused = await Assert.ThrowsAsync<ConfigurationException>(() => StartAsync(engine, "second"));
+        var refused = await Assert.ThrowsAsync<ConfigurationException>(() => StartAsync(engine.Handle, "second"));
 
         Assert.Equal(["declared-value"], resolved);
         Assert.Equal("SECRET_UNAVAILABLE", refused.Code);
@@ -42,39 +42,49 @@ public sealed class ResolvingAnEngineSecretTests
         );
     }
 
-    private static Task<E2ESession> StartAsync(IEngine engine, string title) =>
+    private static Task<E2ESession> StartAsync(EngineHandle engine, string title) =>
         E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                EngineHandle = engine,
                 BaseUrl = "https://billing.test",
                 TestTitle = title,
             }
         );
 
     /// <summary>A document engine that declares secrets and asks for one when an attempt starts (upstream's fake engine with <c>secrets</c> and <c>onStartAttempt</c>).</summary>
-    private sealed class AskingEngine(
-        IEngine inner,
-        IReadOnlyList<Secret> secrets,
-        Func<EngineStartOptions, int, Task> onStartAttempt
-    ) : IEngine
+    private sealed class AskingEngine
     {
         private int _started = -1;
 
-        public string Platform => inner.Platform;
-
-        public string Version => inner.Version;
-
-        public string? FixtureName => ((IEngine)inner).FixtureName;
-
-        public EngineCapabilities Capabilities => inner.Capabilities;
-
-        public IReadOnlyList<Secret> Secrets => secrets;
-
-        public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
+        public AskingEngine(
+            IEngine inner,
+            IReadOnlyList<Secret> secrets,
+            Func<EngineStartOptions, int, Task> onStartAttempt
+        )
         {
-            await onStartAttempt(options, Interlocked.Increment(ref _started)).ConfigureAwait(false);
-            return await inner.StartAsync(options, cancellationToken).ConfigureAwait(false);
+            var innerHandle = E2E.Engine.EngineHandleAdapter.ToHandle(inner);
+            Handle = EngineHandleWrap.Wrap(innerHandle, spec => spec with { Secrets = secrets, StartAttempt =
+                        async context =>
+                        {
+                            await onStartAttempt(
+                                    new EngineStartOptions
+                                    {
+                                        AttemptId = context.AttemptId,
+                                        ArtifactsDir = context.ArtifactsDir,
+                                        ResolveSecret = context.ResolveSecret,
+                                        AppLog = context.AppLog,
+                                        Navigation = context.Navigation,
+                                        Environment = context.Environment,
+                                    },
+                                    Interlocked.Increment(ref _started)
+                                )
+                                .ConfigureAwait(false);
+                            await innerHandle.StartAttempt!(context).ConfigureAwait(false);
+                        } });
         }
+
+        /// <summary>The handle of this engine, over the inner engine's.</summary>
+        public EngineHandle Handle { get; }
     }
 }

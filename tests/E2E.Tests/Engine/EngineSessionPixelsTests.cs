@@ -45,11 +45,7 @@ public sealed class EngineSessionPixelsTests
                     }
                 ),
         };
-        var session = EngineSession.Create(
-            await engine.StartAsync(new EngineStartOptions(), CancellationToken.None),
-            "run",
-            "attempt"
-        );
+        var session = EngineSession.Create(engine.StartSession(), "run", "attempt");
         return await session.ObserveAsync(
             options,
             TimeSpan.FromSeconds(5),

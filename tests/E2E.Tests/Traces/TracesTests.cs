@@ -386,7 +386,7 @@ public sealed class TracesTests : IDisposable
         E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine ?? new ReportingEngine()),
+                EngineHandle = (engine ?? new ReportingEngine()).Handle,
                 TestTitle = title,
                 BaseUrl = "http://127.0.0.1:4100",
                 ActionTimeout = TimeSpan.FromMilliseconds(300),
@@ -405,77 +405,81 @@ public sealed class TracesTests : IDisposable
         return File.Exists(page) ? File.ReadAllText(page) : null;
     }
 
-    private sealed class ReportingEngine(bool logs = false) : IEngine
+    private sealed class ReportingEngine(bool logs = false)
     {
-        public bool AskedForScreens { get; private set; }
-
-        public string Platform => "document";
-
-        public string Version => "test";
-
-        public EngineCapabilities Capabilities =>
-            EngineCapabilities.Observation | EngineCapabilities.Actions | EngineCapabilities.Location;
-
-        public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
-        {
-            AskedForScreens = options.Screen is not null;
-            options.Environment?.Invoke(
-                new Dictionary<string, string> { ["device"] = "Pixel 9", ["os"] = "Android 16" }
-            );
-            if (logs)
-            {
-                options.AppLog?.Invoke(new AppLogEntry(AppLogSource.Console, AppLogLevel.Warning, "booting"));
-            }
-
-            return Task.FromResult<IEngineSession>(new Session(options, logs));
-        }
-    }
-
-    private sealed class Session(EngineStartOptions options, bool logs) : IEngineSession
-    {
+        private Action<EngineSnapshot>? _screen;
+        private Action<AppLogEntry>? _appLog;
         private int _taps;
 
-        public string Route => "/";
+        public bool AskedForScreens { get; private set; }
 
-        public Task OpenAsync(string url, CancellationToken cancellationToken) => Task.CompletedTask;
+        /// <summary>The handle of this engine.</summary>
+        public EngineHandle Handle =>
+            EngineManifest.DefineEngine(
+                new EngineSpec
+                {
+                    Name = "document",
+                    Version = "test",
+                    SpiVersion = EngineManifest.SpiVersion,
+                    Platform = "document",
+                    Observe = (context, options) =>
+                        Task.FromResult(
+                            EngineHandleWrap.SnapshotOf(Screen(_taps >= 2 ? ["Submit", "Undo"] : ["Submit"], "observe"))
+                        ),
+                    Locate = (expression, context) =>
+                        Task.FromResult<IReadOnlyList<SemanticNode>>(
+                            E2E.LocatorResolver.Resolve(
+                                Screen(_taps >= 2 ? ["Submit", "Undo"] : ["Submit"], "observe"),
+                                expression,
+                                expression.IncludeHidden
+                            )
+                        ),
+                    Perform = (nodeRef, action, context) =>
+                    {
+                        _taps++;
+                        if (logs)
+                        {
+                            _appLog?.Invoke(
+                                new AppLogEntry(
+                                    AppLogSource.Network,
+                                    AppLogLevel.Error,
+                                    "POST http://127.0.0.1:4100/api/save 500 Internal Server Error"
+                                )
+                            );
+                        }
 
-        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
-            LocatorExpression expression,
-            TimeSpan timeout,
-            CancellationToken cancellationToken
-        ) =>
-            [
-                .. E2E.LocatorResolver.Resolve(
-                    await ObserveAsync(cancellationToken),
-                    expression,
-                    expression.IncludeHidden
-                ),
-            ];
+                        _screen?.Invoke(
+                            EngineHandleWrap.SnapshotOf(
+                                Screen(_taps == 1 ? ["Submit"] : ["Submit", "Undo"], $"t{_taps}")
+                            )
+                        );
+                        return Task.CompletedTask;
+                    },
+                    Actions =
+                    [
+                        .. EngineActionKinds.Locator.Where(kind =>
+                            kind is not ("swipe" or "scrollIntoView" or "setInputFiles")
+                        ),
+                    ],
+                    Session = new EngineSessionSpec { Open = (url, context) => Task.CompletedTask },
+                    StartAttempt = context =>
+                    {
+                        AskedForScreens = context.Screen is not null;
+                        _screen = context.Screen;
+                        _appLog = context.AppLog;
+                        _taps = 0;
+                        context.Environment(
+                            new Dictionary<string, string> { ["device"] = "Pixel 9", ["os"] = "Android 16" }
+                        );
+                        if (logs)
+                        {
+                            context.AppLog(new AppLogEntry(AppLogSource.Console, AppLogLevel.Warning, "booting"));
+                        }
 
-        public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
-            Task.FromResult(Screen(_taps >= 2 ? ["Submit", "Undo"] : ["Submit"], "observe"));
-
-        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)
-        {
-            _taps++;
-            if (logs)
-            {
-                options.AppLog?.Invoke(
-                    new AppLogEntry(
-                        AppLogSource.Network,
-                        AppLogLevel.Error,
-                        "POST http://127.0.0.1:4100/api/save 500 Internal Server Error"
-                    )
-                );
-            }
-
-            options.Screen?.Invoke(Screen(_taps == 1 ? ["Submit"] : ["Submit", "Undo"], $"t{_taps}"));
-            return Task.CompletedTask;
-        }
-
-        public Task PressAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;
-
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+                        return Task.CompletedTask;
+                    },
+                }
+            );
 
         private static Observation Screen(string[] names, string mint) =>
             new()

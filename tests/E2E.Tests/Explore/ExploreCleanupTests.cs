@@ -17,16 +17,14 @@ namespace E2E.Tests.Explore;
 /// </summary>
 public sealed class ExploreCleanupTests
 {
-    private sealed class FinishFailing(Exception failure)
-        : ScreenshotEngine(CounterPage.World(), _ => ScreenshotEngine.Png()),
-            IPreparableEngine
-    {
-        public Task<EnginePrepareResult> PrepareAsync(EnginePrepareInfo info, CancellationToken cancellationToken) =>
-            Task.FromResult(new EnginePrepareResult());
-
-        public Task FinishAsync(EngineFinishInfo info, CancellationToken cancellationToken) =>
-            Task.FromException(failure);
-    }
+    private static EngineHandle FinishFailing(Exception failure) =>
+        EngineHandleWrap.Wrap(new ScreenshotEngine(CounterPage.World(), _ => ScreenshotEngine.Png()).Handle, spec =>
+            spec with
+            {
+                Prepare = _ => Task.FromResult<EnginePrepareResult?>(new EnginePrepareResult()),
+                Finish = _ => Task.FromException(failure),
+            }
+        );
 
     private static ExploreModel Finishing() =>
         new(_ => ExploreModel.Finish("Looked."), _ => ExploreModel.Done("passed", "unused"));
@@ -39,7 +37,7 @@ public sealed class ExploreCleanupTests
                 TempRoot(),
                 Finishing().Model,
                 [],
-                engine: new FinishFailing(new InvalidOperationException("lease release refused"))
+                engine: FinishFailing(new InvalidOperationException("lease release refused"))
             )
         );
 
@@ -67,7 +65,7 @@ public sealed class ExploreCleanupTests
                 TempRoot(),
                 model.Model,
                 [],
-                engine: new FinishFailing(new InvalidOperationException("lease release refused"))
+                engine: FinishFailing(new InvalidOperationException("lease release refused"))
             )
         );
 
@@ -85,7 +83,7 @@ public sealed class ExploreCleanupTests
         };
         var failure = new EngineException("CLEANUP_TIMEOUT", "release refused for bookworm");
         var outcome = await Explorer.ExploreAsync(
-            Options(TempRoot(), Finishing().Model, [], engine: new FinishFailing(failure), credentials: credentials)
+            Options(TempRoot(), Finishing().Model, [], engine: FinishFailing(failure), credentials: credentials)
         );
 
         var error = Assert.IsType<EngineException>(outcome.Error);

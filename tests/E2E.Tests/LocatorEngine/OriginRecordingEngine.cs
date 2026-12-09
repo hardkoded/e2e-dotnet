@@ -11,9 +11,26 @@ namespace E2E.Tests.LocatorEngine;
 /// <c>locator-engine.test.ts</c> records at its fake session, here at the real session a test's step reaches. An action that reaches the
 /// session without a context is not recorded, so a caller that never says who acts fails the test.
 /// </summary>
-internal sealed class OriginRecordingEngine(IEngine inner) : IEngine
+internal sealed class OriginRecordingEngine
 {
     private readonly List<OperationOrigin> _origins = [];
+
+    public OriginRecordingEngine(IEngine inner)
+    {
+        var innerHandle = E2E.Engine.EngineHandleAdapter.ToHandle(inner);
+        Handle = EngineHandleWrap.Wrap(innerHandle, spec => spec with { Perform = (nodeRef, action, context) =>
+                {
+                    lock (_origins)
+                    {
+                        _origins.Add(context.Origin);
+                    }
+
+                    return innerHandle.Perform!(nodeRef, action, context);
+                } });
+    }
+
+    /// <summary>The handle of this engine, over the inner engine's.</summary>
+    public EngineHandle Handle { get; }
 
     public IReadOnlyList<OperationOrigin> Origins
     {
@@ -24,63 +41,5 @@ internal sealed class OriginRecordingEngine(IEngine inner) : IEngine
                 return [.. _origins];
             }
         }
-    }
-
-    public string Platform => inner.Platform;
-
-    public string Version => inner.Version;
-
-    public string? FixtureName => ((IEngine)inner).FixtureName;
-
-    public EngineCapabilities Capabilities => inner.Capabilities;
-
-    public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
-        new Session(this, await inner.StartAsync(options, cancellationToken).ConfigureAwait(false));
-
-    private sealed class Session(OriginRecordingEngine engine, IEngineSession inner) : IEngineSession
-    {
-        public string Route => inner.Route;
-
-        public Task OpenAsync(string url, CancellationToken cancellationToken) =>
-            inner.OpenAsync(url, cancellationToken);
-
-        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
-            LocatorExpression expression,
-            TimeSpan timeout,
-            CancellationToken cancellationToken
-        ) =>
-            [
-                .. E2E.LocatorResolver.Resolve(
-                    await ObserveAsync(cancellationToken),
-                    expression,
-                    expression.IncludeHidden
-                ),
-            ];
-
-        public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
-            inner.ObserveAsync(cancellationToken);
-
-        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
-            inner.PerformAsync(node, action, cancellationToken);
-
-        public Task PerformAsync(
-            SemanticNode node,
-            LocatorAction action,
-            OperationContext context,
-            CancellationToken cancellationToken
-        )
-        {
-            lock (engine._origins)
-            {
-                engine._origins.Add(context.Origin);
-            }
-
-            return inner.PerformAsync(node, action, cancellationToken);
-        }
-
-        public Task PressAsync(string key, CancellationToken cancellationToken) =>
-            inner.PressAsync(key, cancellationToken);
-
-        public ValueTask DisposeAsync() => inner.DisposeAsync();
     }
 }

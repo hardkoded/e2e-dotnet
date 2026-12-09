@@ -63,7 +63,7 @@ public sealed class SemanticFallbackHandoffTests
         });
 
         var outcome = await FallbackRun.ActAsync(
-            new FallbackSetup { EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine), Executor = executor }
+            new FallbackSetup { EngineHandle = engine.Handle, Executor = executor }
         );
 
         Assert.Null(outcome.Error);
@@ -98,7 +98,7 @@ public sealed class SemanticFallbackHandoffTests
         var outcome = await FallbackRun.ActAsync(
             new FallbackSetup
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                EngineHandle = engine.Handle,
                 Executor = executor,
                 CacheMode = CacheMode.ReadOnly,
             }
@@ -145,9 +145,7 @@ public sealed class SemanticFallbackHandoffTests
                 : ModelResponses.Done("passed", "typed into the drawn field")
         );
 
-        var outcome = await FallbackRun.ActAsync(
-            new FallbackSetup { EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine), Model = model }
-        );
+        var outcome = await FallbackRun.ActAsync(new FallbackSetup { EngineHandle = engine.Handle, Model = model });
 
         Assert.Null(outcome.Error);
         Assert.True(outcome.ActPassed);
@@ -188,7 +186,7 @@ public sealed class SemanticFallbackHandoffTests
         var outcome = await FallbackRun.ActAsync(
             new FallbackSetup
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                EngineHandle = engine.Handle,
                 Model = model,
                 ActionTimeout = TimeSpan.FromSeconds(1),
             }
@@ -236,7 +234,7 @@ public sealed class SemanticFallbackHandoffTests
         var outcome = await FallbackRun.ActAsync(
             new FallbackSetup
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                EngineHandle = engine.Handle,
                 Model = model,
                 CacheEnabled = false,
             }
@@ -329,7 +327,7 @@ public sealed class SemanticFallbackHandoffTests
         var outcome = await FallbackRun.ActAsync(
             new FallbackSetup
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                EngineHandle = engine.Handle,
                 Executor = executor,
                 Cache = store,
             }
@@ -386,7 +384,7 @@ public sealed class SemanticFallbackHandoffTests
         });
 
         var outcome = await FallbackRun.ActAsync(
-            new FallbackSetup { EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine), Executor = executor }
+            new FallbackSetup { EngineHandle = engine.Handle, Executor = executor }
         );
 
         Assert.Null(outcome.Error);

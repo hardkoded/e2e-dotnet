@@ -56,7 +56,8 @@ internal static class DoctorCommand
         string? cwd = null,
         Func<TargetConfig, bool, IEngine>? createEngine = null,
         IReadOnlyDictionary<string, string?>? env = null,
-        Func<AgentConfig, bool, IAgentModel?>? createModel = null
+        Func<AgentConfig, bool, IAgentModel?>? createModel = null,
+        Func<TargetConfig, bool, EngineHandle?>? createEngineHandle = null
     )
     {
         ArgumentNullException.ThrowIfNull(args);
@@ -89,6 +90,7 @@ internal static class DoctorCommand
                     CreateModel = createModel,
                     Notice = (target, line) => stderr.WriteLine(Format.Bounded("[" + target + "] " + line)),
                     CreateEngine = createEngine,
+                    CreateEngineHandle = createEngineHandle,
                 },
                 cancellationToken
             )

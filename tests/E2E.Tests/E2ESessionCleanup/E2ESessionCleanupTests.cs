@@ -20,7 +20,7 @@ public sealed class E2ESessionCleanupTests
             E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                    EngineHandle = engine.Handle,
                     TestTitle = "cleanup > case",
                     Video = new ResolvedRecording(RecordingMode.On, RecordingSource.Target),
                 }
@@ -32,45 +32,57 @@ public sealed class E2ESessionCleanupTests
         Assert.Equal(1, engine.Disposed);
     }
 
-    private sealed class CountingEngine : IEngine
+    private sealed class CountingEngine
     {
+        private int _disposedLatch;
+
         public int Disposed { get; set; }
 
-        public string Platform => "document";
+        /// <summary>The handle of this engine.</summary>
+        public EngineHandle Handle =>
+            EngineManifest.DefineEngine(
+                new EngineSpec
+                {
+                    Name = "document",
+                    Version = "test",
+                    SpiVersion = EngineManifest.SpiVersion,
+                    Platform = "document",
+                    Observe = (context, options) =>
+                        Task.FromResult(
+                            new EngineSnapshot(
+                                new SemanticNode(new NodeRef("root", ""), Role: "document"),
+                                new E2E.Reports.ViewportSize { Width = 0, Height = 0 }
+                            )
+                        ),
+                    Artifacts = new EngineArtifactsSpec
+                    {
+                        Screenshot = (label, context, _) =>
+                            Task.FromException<string>(
+                                new EngineException(
+                                    "UNSUPPORTED_CAPABILITY",
+                                    "screenshots is not supported by this engine."
+                                )
+                            ),
+                        StartVideo = context =>
+                            Task.FromException(new InvalidOperationException("the video would not start")),
+                        StopVideo = context => Task.FromResult<IReadOnlyList<VideoSegment>>([]),
+                    },
+                    StartAttempt = context =>
+                    {
+                        Volatile.Write(ref _disposedLatch, 0);
+                        return Task.CompletedTask;
+                    },
+                    EndAttempt = context =>
+                    {
+                        // The session this stands for was disposed once, however the cleanup endings repeat.
+                        if (Interlocked.Exchange(ref _disposedLatch, 1) == 0)
+                        {
+                            Disposed++;
+                        }
 
-        public string Version => "test";
-
-        public EngineCapabilities Capabilities =>
-            EngineCapabilities.Observation | EngineCapabilities.Screenshot | EngineCapabilities.Video;
-
-        public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
-        {
-            var session = DispatchProxy.Create<IEngineSession, SessionProxy>();
-            ((SessionProxy)(object)session).OnDispose = () => Disposed++;
-            return Task.FromResult(session);
-        }
-    }
-
-    public class SessionProxy : DispatchProxy
-    {
-        internal Action? OnDispose { get; set; }
-
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
-        {
-            if (targetMethod?.Name == nameof(IAsyncDisposable.DisposeAsync))
-            {
-                OnDispose!();
-                return default(ValueTask);
-            }
-
-            if (targetMethod?.Name is "get_" + nameof(IEngineSession.MeasuresViewport))
-            {
-                return false;
-            }
-
-            return targetMethod?.Name == nameof(IEngineSession.StartVideoAsync)
-                ? Task.FromException(new InvalidOperationException("the video would not start"))
-                : null;
-        }
+                        return Task.CompletedTask;
+                    },
+                }
+            );
     }
 }

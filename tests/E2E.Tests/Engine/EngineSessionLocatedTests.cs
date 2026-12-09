@@ -24,11 +24,11 @@ public sealed class EngineSessionLocatedTests
         List<string>? performed = null
     ) =>
         EngineSession.Create(
-            await new FallbackEngine
+            new FallbackEngine
             {
                 Locate = _ => locate(),
                 Perform = (node, _) => performed?.Add(node.Name ?? ""),
-            }.StartAsync(new EngineStartOptions(), CancellationToken.None),
+            }.StartSession(),
             "run",
             "attempt"
         );

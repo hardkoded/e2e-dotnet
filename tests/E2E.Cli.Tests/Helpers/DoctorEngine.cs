@@ -10,21 +10,18 @@ namespace E2E.Cli.Tests.Helpers;
 internal sealed class DoctorEngine(
     string name,
     Func<EngineDoctorInfo, CancellationToken, Task<IReadOnlyList<EngineDoctorCheck>>> doctor
-) : IDoctorEngine
+)
 {
-    public string Name => name;
-
-    public string Platform => "web";
-
-    public string Version => "1.0.0";
-
-    public EngineCapabilities Capabilities => EngineCapabilities.Observation;
-
-    public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
-        throw new InvalidOperationException("doctor starts no session");
-
-    public Task<IReadOnlyList<EngineDoctorCheck>> DoctorAsync(
-        EngineDoctorInfo info,
-        CancellationToken cancellationToken
-    ) => doctor(info, cancellationToken);
+    /// <summary>The handle of this engine.</summary>
+    public EngineHandle Handle =>
+        EngineManifest.DefineEngine(
+            new EngineSpec
+            {
+                Name = name,
+                Version = "1.0.0",
+                SpiVersion = EngineManifest.SpiVersion,
+                Platform = "web",
+                Doctor = info => doctor(info, info.Signal),
+            }
+        );
 }

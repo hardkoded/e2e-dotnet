@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
+using E2E.Reports;
 
 namespace E2E.Cli.Tests.Helpers;
 
@@ -10,15 +11,19 @@ namespace E2E.Cli.Tests.Helpers;
 /// An engine for the session host tests, as upstream's <c>createFakeEngine</c>: one button, a screen that can fail
 /// or be held, and counts of the attempts it started and ended. It declares no scroll, history, or screenshot.
 /// </summary>
-internal sealed class FakeEngine : IEngine
+internal sealed class FakeEngine
 {
     private int _started;
     private int _disposed;
+    private int _disposedLatch;
     private int _performed;
     private int _observed;
     private readonly List<string> _operations = [];
-
-    public string Platform => PlatformName;
+    private EngineHandle? _handle;
+    private bool _launched;
+    private bool _recording;
+    private string _route = "/";
+    private string? _artifactsDir;
 
     /// <summary>The platform the engine reports. Upstream's <c>createFakeEngine</c> takes a <c>platform</c> too.</summary>
     public string PlatformName { get; init; } = "web";
@@ -26,18 +31,8 @@ internal sealed class FakeEngine : IEngine
     /// <summary>The name of the one button the fake screen shows. Null keeps "Greet" on a device and "Submit" otherwise.</summary>
     public string? ButtonName { get; init; }
 
-    public string Version => "1.0.0";
-
-    public EngineCapabilities Capabilities =>
-        EngineCapabilities.Observation
-        | EngineCapabilities.Actions
-        | EngineCapabilities.Location
-        | EngineCapabilities.Keyboard
-        | Also
-        | (Device ? EngineCapabilities.PinnedApp : 0);
-
     /// <summary>
-    /// A device with a pinned app: it pins an app, opens no URL, and <c>RestartAsync</c> launches the app, which shows one button, "Greet".
+    /// A device with a pinned app: it pins an app, opens no URL, and its <c>restart</c> launches the app, which shows one button, "Greet".
     /// Upstream's <c>device</c> behavior of <c>createFakeEngine</c>.
     /// </summary>
     public bool Device { get; init; }
@@ -91,12 +86,289 @@ internal sealed class FakeEngine : IEngine
     /// <summary>How many looks at the screen reached the engine.</summary>
     public int Observations => Volatile.Read(ref _observed);
 
-    public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
+    public EngineCapabilities Capabilities =>
+        EngineCapabilities.Observation
+        | EngineCapabilities.Actions
+        | EngineCapabilities.Location
+        | EngineCapabilities.Keyboard
+        | Also
+        | (Device ? EngineCapabilities.PinnedApp : 0);
+
+    // Built on first use: the initializers above run after the constructor.
+    public EngineHandle Handle =>
+        _handle ??= EngineManifest.DefineEngine(
+            new EngineSpec
+            {
+                Name = PlatformName,
+                Version = "1.0.0",
+                SpiVersion = EngineManifest.SpiVersion,
+                Platform = PlatformName,
+                Observe = (context, options) =>
+                {
+                    Interlocked.Increment(ref _observed);
+                    OnObserve?.Invoke();
+                    if (Device)
+                    {
+                        Record("observe");
+                        if (!_launched)
+                        {
+                            throw new EngineException("APP_NOT_OPEN", "the app is not open");
+                        }
+                    }
+
+                    return Task.FromResult(SnapshotOf(Observed()));
+                },
+                Locate = (expression, context) =>
+                {
+                    if (Locate is { } locate)
+                    {
+                        return Task.FromResult<IReadOnlyList<SemanticNode>>([
+                            .. locate(expression, context.Timeout ?? TimeSpan.FromDays(1)),
+                        ]);
+                    }
+
+                    Interlocked.Increment(ref _observed);
+                    OnObserve?.Invoke();
+                    if (Device)
+                    {
+                        Record("observe");
+                        if (!_launched)
+                        {
+                            throw new EngineException("APP_NOT_OPEN", "the app is not open");
+                        }
+                    }
+
+                    return Task.FromResult<IReadOnlyList<SemanticNode>>(
+                        ExpressionResolution.ResolveExpression(expression, Observed().Roots)
+                    );
+                },
+                Perform =
+                    DeclaredKinds().Length == 0
+                        ? null
+                        : (nodeRef, action, context) =>
+                        {
+                            Interlocked.Increment(ref _performed);
+                            return Task.CompletedTask;
+                        },
+                Actions = DeclaredKinds().Length == 0 ? null : DeclaredKinds(),
+                PerformAt = Pointer.Count == 0 ? null : (point, action, context) => Task.CompletedTask,
+                PointerActions = Pointer.Count == 0 ? null : [.. Pointer],
+                Keyboard = new EngineKeyboardSpec
+                {
+                    Type = (text, replace, context) =>
+                        Task.FromException(
+                            new EngineException(
+                                "UNSUPPORTED_CAPABILITY",
+                                "keyboard input is not supported by this engine."
+                            )
+                        ),
+                    Press = (key, context) => Task.CompletedTask,
+                },
+                Session = new EngineSessionSpec
+                {
+                    // A pinned app opens no URL: its restart launches the app (upstream's launchesPinnedApp).
+                    Open = Capabilities.HasFlag(EngineCapabilities.PinnedApp)
+                        ? null
+                        : async (url, context) =>
+                        {
+                            if (OnNavigate is { } navigate)
+                            {
+                                await navigate().WaitAsync(context.Signal).ConfigureAwait(false);
+                            }
+
+                            _route = Routes(url);
+                        },
+                    Back = Capabilities.HasFlag(EngineCapabilities.History)
+                        ? context =>
+                            Task.FromException(
+                                new EngineException(
+                                    "UNSUPPORTED_CAPABILITY",
+                                    "app.back is not supported by this engine."
+                                )
+                            )
+                        : null,
+                    Restart =
+                        (Capabilities & (EngineCapabilities.History | EngineCapabilities.PinnedApp)) != 0
+                            ? async context =>
+                            {
+                                if (!Device)
+                                {
+                                    throw new EngineException(
+                                        "UNSUPPORTED_CAPABILITY",
+                                        "this engine does not relaunch an app"
+                                    );
+                                }
+
+                                Record("restart");
+                                if (OnRestart is { } restart)
+                                {
+                                    await restart(context.Signal).ConfigureAwait(false);
+                                }
+
+                                _launched = true;
+                            }
+                            : null,
+                    Reset =
+                        (Capabilities & (EngineCapabilities.History | EngineCapabilities.PinnedApp)) != 0
+                            ? context =>
+                                Task.FromException(
+                                    new EngineException(
+                                        "UNSUPPORTED_CAPABILITY",
+                                        "app.clearState is not supported by this engine."
+                                    )
+                                )
+                            : null,
+                },
+                State = Capabilities.HasFlag(EngineCapabilities.State)
+                    ? new EngineStateSpec
+                    {
+                        Capture = context =>
+                            Task.FromException<EngineState>(
+                                new EngineException(
+                                    "UNSUPPORTED_CAPABILITY",
+                                    "capturing a state is not supported by this engine."
+                                )
+                            ),
+                        Restore = (state, context) =>
+                            Task.FromException(
+                                new EngineException(
+                                    "UNSUPPORTED_CAPABILITY",
+                                    "restoring a state is not supported by this engine."
+                                )
+                            ),
+                    }
+                    : null,
+                Artifacts = Capabilities.HasFlag(EngineCapabilities.Screenshot)
+                    ? new EngineArtifactsSpec
+                    {
+                        Screenshot = (label, context, _) =>
+                            Task.FromException<string>(
+                                new EngineException(
+                                    "UNSUPPORTED_CAPABILITY",
+                                    "screenshots is not supported by this engine."
+                                )
+                            ),
+                        StartVideo = Capabilities.HasFlag(EngineCapabilities.Video)
+                            ? context =>
+                            {
+                                Record("startVideo");
+                                _recording = true;
+                                return Task.CompletedTask;
+                            }
+                            : null,
+                        StopVideo = Capabilities.HasFlag(EngineCapabilities.Video)
+                            ? context =>
+                            {
+                                Record("stopVideo");
+                                if (!_recording)
+                                {
+                                    return Task.FromResult<IReadOnlyList<VideoSegment>>([]);
+                                }
+
+                                _recording = false;
+                                var directory = Path.Combine(_artifactsDir!, "video");
+                                Directory.CreateDirectory(directory);
+                                File.WriteAllText(Path.Combine(directory, "fake.webm"), "video");
+                                return Task.FromResult<IReadOnlyList<VideoSegment>>([
+                                    new VideoFile
+                                    {
+                                        Path = "video/fake.webm",
+                                        StartedAt = DateTimeOffset.UtcNow.ToString("O"),
+                                    },
+                                ]);
+                            }
+                            : null,
+                    }
+                    : null,
+                StartAttempt = context =>
+                {
+                    context.Signal.ThrowIfCancellationRequested();
+                    OnStart?.Invoke();
+                    Interlocked.Increment(ref _started);
+                    _launched = false;
+                    _recording = false;
+                    Volatile.Write(ref _disposedLatch, 0);
+                    _route = "/";
+                    _artifactsDir = context.ArtifactsDir;
+                    return Task.CompletedTask;
+                },
+                EndAttempt = async context =>
+                {
+                    // The session this stands for was disposed once, however the cleanup endings repeat.
+                    if (Interlocked.Exchange(ref _disposedLatch, 1) != 0)
+                    {
+                        return;
+                    }
+
+                    if (OnDispose is { } dispose)
+                    {
+                        await dispose().ConfigureAwait(false);
+                    }
+
+                    Interlocked.Increment(ref _disposed);
+                },
+            }
+        );
+
+    private string[] DeclaredKinds()
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        OnStart?.Invoke();
-        Interlocked.Increment(ref _started);
-        return Task.FromResult<IEngineSession>(new Session(this, options.ArtifactsDir));
+        var capabilities = Capabilities;
+        return
+        [
+            .. (Kinds ?? EngineActionKinds.Locator).Where(kind =>
+                (kind is not ("swipe" or "scrollIntoView") || capabilities.HasFlag(EngineCapabilities.Scroll))
+                && (kind is not "setInputFiles" || capabilities.HasFlag(EngineCapabilities.Upload))
+            ),
+        ];
+    }
+
+    private Observation Observed()
+    {
+        if (Device)
+        {
+            return new Observation
+            {
+                Route = _route,
+                Roots =
+                [
+                    new SemanticNode(
+                        new NodeRef("k-0", ""),
+                        Role: "root",
+                        Children:
+                        [
+                            new SemanticNode(new NodeRef("k-1", ""), Role: "button", Name: ButtonName ?? "Greet"),
+                        ]
+                    ),
+                ],
+            };
+        }
+
+        return new Observation
+        {
+            Route = _route,
+            Roots =
+            [
+                new SemanticNode(
+                    new NodeRef("k-0", ""),
+                    Role: "root",
+                    Children:
+                    [
+                        new SemanticNode(new NodeRef("k-1", ""), Role: "button", Name: ButtonName ?? "Submit"),
+                        new SemanticNode(new NodeRef("k-2", ""), Role: "textbox", Name: "Table"),
+                    ]
+                ),
+            ],
+        };
+    }
+
+    private static EngineSnapshot SnapshotOf(Observation observation)
+    {
+        var children = observation.Roots;
+        var rootNode = new SemanticNode(new NodeRef("root", ""), Role: "root", Children: children);
+        return new EngineSnapshot(rootNode, new ViewportSize { Width = 0, Height = 0 })
+        {
+            Location = observation.Route.Length == 0 ? null : observation.Route,
+        };
     }
 
     private void Record(string operation)
@@ -107,166 +379,6 @@ internal sealed class FakeEngine : IEngine
         }
     }
 
-    private sealed class Session(FakeEngine engine, string? artifactsDir) : IEngineSession
-    {
-        private bool _launched;
-        private bool _recording;
-
-        public Task StartVideoAsync(CancellationToken cancellationToken)
-        {
-            engine.Record("startVideo");
-            _recording = true;
-            return Task.CompletedTask;
-        }
-
-        /// <summary>Writes <c>video/fake.webm</c> in the attempt's directory, as upstream's fake engine does, and hands it back.</summary>
-        public Task<IReadOnlyList<VideoSegment>> StopVideoAsync(CancellationToken cancellationToken)
-        {
-            engine.Record("stopVideo");
-            if (!_recording)
-            {
-                return Task.FromResult<IReadOnlyList<VideoSegment>>([]);
-            }
-
-            _recording = false;
-            var directory = Path.Combine(artifactsDir!, "video");
-            Directory.CreateDirectory(directory);
-            File.WriteAllText(Path.Combine(directory, "fake.webm"), "video");
-            return Task.FromResult<IReadOnlyList<VideoSegment>>([
-                new VideoFile { Path = "video/fake.webm", StartedAt = DateTimeOffset.UtcNow.ToString("O") },
-            ]);
-        }
-
-        public IReadOnlyCollection<string> ActionKinds => engine.Kinds ?? EngineActionKinds.Locator;
-
-        public IReadOnlyCollection<string> PointerActionKinds => engine.Pointer;
-
-        public string Route { get; private set; } = "/";
-
-        public async Task OpenAsync(string url, CancellationToken cancellationToken)
-        {
-            if (engine.OnNavigate is { } navigate)
-            {
-                await navigate().WaitAsync(cancellationToken);
-            }
-
-            Route = Routes(url);
-        }
-
-        public async Task RestartAsync(CancellationToken cancellationToken)
-        {
-            if (!engine.Device)
-            {
-                throw new EngineException("UNSUPPORTED_CAPABILITY", "this engine does not relaunch an app");
-            }
-
-            engine.Record("restart");
-            if (engine.OnRestart is { } restart)
-            {
-                await restart(cancellationToken);
-            }
-
-            _launched = true;
-        }
-
-        public Task<Observation> ObserveAsync(CancellationToken cancellationToken)
-        {
-            Interlocked.Increment(ref engine._observed);
-            engine.OnObserve?.Invoke();
-            if (engine.Device)
-            {
-                engine.Record("observe");
-                if (!_launched)
-                {
-                    throw new EngineException("APP_NOT_OPEN", "the app is not open");
-                }
-
-                return Task.FromResult(
-                    new Observation
-                    {
-                        Route = Route,
-                        Roots =
-                        [
-                            new SemanticNode(
-                                new NodeRef("k-0", ""),
-                                Role: "root",
-                                Children:
-                                [
-                                    new SemanticNode(
-                                        new NodeRef("k-1", ""),
-                                        Role: "button",
-                                        Name: engine.ButtonName ?? "Greet"
-                                    ),
-                                ]
-                            ),
-                        ],
-                    }
-                );
-            }
-
-            return Task.FromResult(
-                new Observation
-                {
-                    Route = Route,
-                    Roots =
-                    [
-                        new SemanticNode(
-                            new NodeRef("k-0", ""),
-                            Role: "root",
-                            Children:
-                            [
-                                new SemanticNode(
-                                    new NodeRef("k-1", ""),
-                                    Role: "button",
-                                    Name: engine.ButtonName ?? "Submit"
-                                ),
-                                new SemanticNode(new NodeRef("k-2", ""), Role: "textbox", Name: "Table"),
-                            ]
-                        ),
-                    ],
-                }
-            );
-        }
-
-        public Task<IReadOnlyList<SemanticNode>> LocateAsync(
-            LocatorExpression expression,
-            TimeSpan timeout,
-            CancellationToken cancellationToken
-        ) =>
-            engine.Locate is { } locate
-                ? Task.FromResult<IReadOnlyList<SemanticNode>>([.. locate(expression, timeout)])
-                : LocateOverObservationAsync(expression, cancellationToken);
-
-        private async Task<IReadOnlyList<SemanticNode>> LocateOverObservationAsync(
-            LocatorExpression expression,
-            CancellationToken cancellationToken
-        ) =>
-            [
-                .. ExpressionResolution.ResolveExpression(
-                    expression,
-                    [.. (await ObserveAsync(cancellationToken).ConfigureAwait(false)).Roots]
-                ),
-            ];
-
-        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)
-        {
-            Interlocked.Increment(ref engine._performed);
-            return Task.CompletedTask;
-        }
-
-        public Task PressAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;
-
-        public async ValueTask DisposeAsync()
-        {
-            if (engine.OnDispose is { } dispose)
-            {
-                await dispose();
-            }
-
-            Interlocked.Increment(ref engine._disposed);
-        }
-
-        private static string Routes(string url) =>
-            Uri.TryCreate(url, UriKind.Absolute, out var absolute) ? absolute.PathAndQuery : url;
-    }
+    private static string Routes(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var absolute) ? absolute.PathAndQuery : url;
 }

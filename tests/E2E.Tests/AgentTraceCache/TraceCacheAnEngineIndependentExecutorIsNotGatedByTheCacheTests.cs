@@ -15,11 +15,11 @@ public sealed class TraceCacheAnEngineIndependentExecutorIsNotGatedByTheCacheTes
     private static string NewDirectory() =>
         Path.Combine(Path.GetTempPath(), "e2e-engine-independent", Guid.NewGuid().ToString("n"));
 
-    private static Task<E2ESession> StartAsync(IEngine engine, IStepExecutor executor, string directory) =>
+    private static Task<E2ESession> StartAsync(EngineHandle engine, IStepExecutor executor, string directory) =>
         E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                EngineHandle = engine,
                 AgentExecutor = executor,
                 BaseUrl = "https://counter.test",
                 Cache = new FileStepCache(directory),
@@ -48,7 +48,7 @@ public sealed class TraceCacheAnEngineIndependentExecutorIsNotGatedByTheCacheTes
             executorFinished = true;
             return Passed("the screen already matches");
         });
-        await using var session = await StartAsync(engine, executor, directory);
+        await using var session = await StartAsync(engine.Handle, executor, directory);
         await session.App.OpenAsync("/");
 
         await session.Agent.ActAsync(Instruction);
@@ -73,7 +73,11 @@ public sealed class TraceCacheAnEngineIndependentExecutorIsNotGatedByTheCacheTes
             prefixes.Add(context.ReplayedPrefix);
             return Task.FromResult(Passed("done without the screen"));
         }) { Version = "test" };
-        await using var session = await StartAsync(new DocumentEngine(CounterPage.World()), executor, directory);
+        await using var session = await StartAsync(
+            E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(CounterPage.World())),
+            executor,
+            directory
+        );
 
         await session.Agent.ActAsync(Instruction);
         session.Complete();
@@ -84,62 +88,33 @@ public sealed class TraceCacheAnEngineIndependentExecutorIsNotGatedByTheCacheTes
     }
 
     /// <summary>A document engine that counts, and tells the test about, every observation it makes.</summary>
-    private sealed class ObservingEngine(DocumentWorld world, Action onObserve) : IEngine
+    private sealed class ObservingEngine
     {
-        private readonly DocumentEngine _inner = new(world);
-        private readonly Action _onObserve = onObserve;
+        private readonly Action _onObserve;
         private int _observations;
 
-        public int Observations => Volatile.Read(ref _observations);
-
-        public string Platform => _inner.Platform;
-
-        public string Version => _inner.Version;
-
-        public string? FixtureName => ((IEngine)_inner).FixtureName;
-
-        public EngineCapabilities Capabilities => _inner.Capabilities;
-
-        public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
-            new Session(this, await _inner.StartAsync(options, cancellationToken).ConfigureAwait(false));
-
-        private sealed class Session(ObservingEngine engine, IEngineSession inner) : IEngineSession
+        public ObservingEngine(DocumentWorld world, Action onObserve)
         {
-            public string Route => inner.Route;
-
-            public Task OpenAsync(string url, CancellationToken cancellationToken) =>
-                inner.OpenAsync(url, cancellationToken);
-
-            public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
-                LocatorExpression expression,
-                TimeSpan timeout,
-                CancellationToken cancellationToken
-            ) =>
-                [
-                    .. E2E.LocatorResolver.Resolve(
-                        await ObserveAsync(cancellationToken),
-                        expression,
-                        expression.IncludeHidden
-                    ),
-                ];
-
-            public Task<Observation> ObserveAsync(CancellationToken cancellationToken)
-            {
-                Interlocked.Increment(ref engine._observations);
-                engine._onObserve();
-                return inner.ObserveAsync(cancellationToken);
-            }
-
-            public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
-                inner.PerformAsync(node, action, cancellationToken);
-
-            public Task PressAsync(string key, CancellationToken cancellationToken) =>
-                inner.PressAsync(key, cancellationToken);
-
-            public Task SwipeAsync(ScrollDirection direction, CancellationToken cancellationToken) =>
-                inner.SwipeAsync(direction, cancellationToken);
-
-            public ValueTask DisposeAsync() => inner.DisposeAsync();
+            _onObserve = onObserve;
+            var inner = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(world));
+            Handle = EngineHandleWrap.Wrap(inner, spec => spec with { Observe = (context, options) =>
+                    {
+                        Interlocked.Increment(ref _observations);
+                        _onObserve();
+                        return inner.Observe!(context, options);
+                    },
+                    // A locate resolved over a look, as the session this replaces did.
+                    Locate = (expression, context) =>
+                    {
+                        Interlocked.Increment(ref _observations);
+                        _onObserve();
+                        return inner.Locate!(expression, context);
+                    } });
         }
+
+        /// <summary>The handle of this engine, over the document engine's.</summary>
+        public EngineHandle Handle { get; }
+
+        public int Observations => Volatile.Read(ref _observations);
     }
 }

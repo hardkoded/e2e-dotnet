@@ -8,86 +8,66 @@ namespace E2E.Tests.ScriptedScreen;
 
 /// <summary>
 /// The engine over a <see cref="ScriptedScene"/>, for tests that run through a session: it opens the scene on
-/// <c>OpenAsync</c> and records every call the session's hooks make, in order.
+/// <c>open</c> and records every call the session's hooks make, in order.
 /// </summary>
-internal sealed class ScriptedEngine(ScriptedScene scene) : IEngine
+internal sealed class ScriptedEngine(ScriptedScene scene)
 {
     /// <summary>The session hooks the app fixture reached, as <c>open &lt;url&gt;</c>, <c>back</c>, <c>restart</c>, and <c>reset</c>.</summary>
     public List<string> SessionCalls { get; } = [];
 
-    public string Platform => "scripted";
+    private EngineHandle? _handle;
 
-    public string Version => "1";
-
-    public EngineCapabilities Capabilities =>
-        EngineCapabilities.Observation
-        | EngineCapabilities.Actions
-        | EngineCapabilities.Location
-        | EngineCapabilities.Keyboard
-        | EngineCapabilities.Scroll
-        | EngineCapabilities.History;
-
-    public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
-        Task.FromResult<IEngineSession>(new Session(scene, SessionCalls));
-
-    private sealed class Session(ScriptedScene scene, List<string> calls) : IEngineSession
-    {
-        public string Route => "/";
-
-        public Task OpenAsync(string url, CancellationToken cancellationToken)
-        {
-            calls.Add("open " + url);
-            scene.Open();
-            return Task.CompletedTask;
-        }
-
-        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
-            LocatorExpression expression,
-            TimeSpan timeout,
-            CancellationToken cancellationToken
-        ) =>
-            [
-                .. E2E.LocatorResolver.Resolve(
-                    await ObserveAsync(cancellationToken),
-                    expression,
-                    expression.IncludeHidden
-                ),
-            ];
-
-        public Task<Observation> ObserveAsync(CancellationToken cancellationToken) => Task.FromResult(scene.Observe());
-
-        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)
-        {
-            scene.Perform(node.Ref.Id, action);
-            return Task.CompletedTask;
-        }
-
-        public Task PressAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;
-
-        public Task TypeTextAsync(string text, bool replace, CancellationToken cancellationToken)
-        {
-            scene.Type(text, replace);
-            return Task.CompletedTask;
-        }
-
-        public Task BackAsync(CancellationToken cancellationToken)
-        {
-            calls.Add("back");
-            return Task.CompletedTask;
-        }
-
-        public Task RestartAsync(CancellationToken cancellationToken)
-        {
-            calls.Add("restart");
-            return Task.CompletedTask;
-        }
-
-        public Task ClearStateAsync(CancellationToken cancellationToken)
-        {
-            calls.Add("reset");
-            return Task.CompletedTask;
-        }
-
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-    }
+    /// <summary>The handle of this engine.</summary>
+    public EngineHandle Handle =>
+        _handle ??= EngineManifest.DefineEngine(
+            new EngineSpec
+            {
+                Name = "scripted",
+                Version = "1",
+                SpiVersion = EngineManifest.SpiVersion,
+                Platform = "scripted",
+                Observe = (context, options) => Task.FromResult(EngineHandleWrap.SnapshotOf(scene.Observe())),
+                Locate = async (expression, context) =>
+                    E2E.LocatorResolver.Resolve(scene.Observe(), expression, expression.IncludeHidden),
+                Perform = (nodeRef, action, context) =>
+                {
+                    scene.Perform(nodeRef.Id, action);
+                    return Task.CompletedTask;
+                },
+                Actions = [.. EngineActionKinds.Locator.Where(kind => kind is not "setInputFiles")],
+                Keyboard = new EngineKeyboardSpec
+                {
+                    Type = (text, replace, context) =>
+                    {
+                        scene.Type(text, replace);
+                        return Task.CompletedTask;
+                    },
+                    Press = (key, context) => Task.CompletedTask,
+                },
+                Session = new EngineSessionSpec
+                {
+                    Open = (url, context) =>
+                    {
+                        SessionCalls.Add("open " + url);
+                        scene.Open();
+                        return Task.CompletedTask;
+                    },
+                    Back = context =>
+                    {
+                        SessionCalls.Add("back");
+                        return Task.CompletedTask;
+                    },
+                    Restart = context =>
+                    {
+                        SessionCalls.Add("restart");
+                        return Task.CompletedTask;
+                    },
+                    Reset = context =>
+                    {
+                        SessionCalls.Add("reset");
+                        return Task.CompletedTask;
+                    },
+                },
+            }
+        );
 }

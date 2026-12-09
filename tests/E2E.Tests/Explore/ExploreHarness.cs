@@ -112,7 +112,7 @@ internal static class ExploreHarness
             root
         );
 
-    public static IEngine Engine(DocumentWorld? world = null) =>
+    public static ScreenshotEngine Engine(DocumentWorld? world = null) =>
         new ScreenshotEngine(world ?? CounterPage.World(), _ => ScreenshotEngine.Png());
 
     /// <summary>The options of a run against the counter page whose default agent is <paramref name="model"/>.</summary>
@@ -126,7 +126,7 @@ internal static class ExploreHarness
         AgentOptions? agent = null,
         IReadOnlyDictionary<string, AgentOptions>? agents = null,
         E2EConfig? config = null,
-        IEngine? engine = null,
+        EngineHandle? engine = null,
         IReadOnlyDictionary<string, UserCredential>? credentials = null,
         string? agentName = null,
         string? target = null,
@@ -141,7 +141,7 @@ internal static class ExploreHarness
             RawConfig = config ?? Config(root, "\"actionTimeout\": 10000"),
             Agents = agents
                 ?? new Dictionary<string, AgentOptions> { ["default"] = agent ?? new AgentOptions { Model = model } },
-            EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine ?? Engine()),
+            EngineHandle = engine ?? Engine().Handle,
             Goal = goal,
             ChangedSince = changedSince,
             MaxSteps = maxSteps,

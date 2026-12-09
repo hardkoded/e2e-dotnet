@@ -73,16 +73,10 @@ internal static class McpServicesHost
             _ => null
         );
         var name = held ? "fake" : "kiosk";
-        config = config.WithTarget(
-            name,
-            E2E.Engine.EngineHandleAdapter.ToHandle(new E2E.Cli.Tests.Helpers.FakeEngine())
-        );
+        config = config.WithTarget(name, new E2E.Cli.Tests.Helpers.FakeEngine().Handle);
         if (held)
         {
-            config = config.WithTarget(
-                "independent",
-                E2E.Engine.EngineHandleAdapter.ToHandle(new E2E.Cli.Tests.Helpers.FakeEngine())
-            );
+            config = config.WithTarget("independent", new E2E.Cli.Tests.Helpers.FakeEngine().Handle);
         }
 
         return config

@@ -33,10 +33,7 @@ public sealed class ToBeInViewportTests
         present ??= () => true;
         node ??= Target;
         var session = EngineSession.Create(
-            await new FallbackEngine { ViewportIntersection = measure }.StartAsync(
-                new EngineStartOptions(),
-                CancellationToken.None
-            ),
+            new FallbackEngine { ViewportIntersection = measure }.StartSession(),
             "run",
             "attempt",
             "fixture"

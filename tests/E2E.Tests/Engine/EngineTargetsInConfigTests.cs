@@ -42,9 +42,7 @@ public sealed class EngineTargetsInConfigTests
     [Fact]
     public void Resolves_an_engine_target_on_any_platform_without_an_app_url()
     {
-        var config = E2EConfig
-            .Parse("{}", Root)
-            .WithTarget("ios-simulator", E2E.Engine.EngineHandleAdapter.ToHandle(new ToyEngine("ios")));
+        var config = E2EConfig.Parse("{}", Root).WithTarget("ios-simulator", ToyEngine("ios"));
         var target = ResolvedConfig.Resolve(config).Targets.Single(item => item.Name == "ios-simulator");
         Assert.Equal("toy", target.Engine?.Name);
         Assert.Equal("ios", target.Platform);
@@ -84,19 +82,16 @@ public sealed class EngineTargetsInConfigTests
         Assert.Equal("device hints", agent.Context);
     }
 
-    private sealed class ToyEngine(string platform) : IEngine
-    {
-        public string Name => "toy";
-
-        public string Platform => platform;
-
-        public string Version => "1.0.0";
-
-        public EngineCapabilities Capabilities => EngineCapabilities.None;
-
-        public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-    }
+    private static EngineHandle ToyEngine(string platform) =>
+        EngineManifest.DefineEngine(
+            new EngineSpec
+            {
+                Name = "toy",
+                Version = "1.0.0",
+                SpiVersion = EngineManifest.SpiVersion,
+                Platform = platform,
+            }
+        );
 
     private sealed class CustomBrain : IStepExecutor
     {

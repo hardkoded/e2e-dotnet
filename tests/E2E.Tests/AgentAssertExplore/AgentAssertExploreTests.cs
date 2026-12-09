@@ -40,7 +40,7 @@ public sealed class AgentAssertExploreTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                EngineHandle = engine.Handle,
                 Model = model,
                 AgentExecutor = executor,
                 AgentSystem = system,
@@ -370,9 +370,7 @@ public sealed class AgentAssertExploreTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new PixelsEngine(new DocumentEngine(CounterPage.World()))
-                ),
+                EngineHandle = new PixelsEngine(new DocumentEngine(CounterPage.World())).Handle,
                 Model = model,
                 BaseUrl = "https://billing.test",
                 TestTitle = "explores",

@@ -86,7 +86,7 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
                 _dir,
                 _ => null
             )
-            .WithTarget("fake", E2E.Engine.EngineHandleAdapter.ToHandle(new FakeEngine()))
+            .WithTarget("fake", new FakeEngine().Handle)
             .WithCredential("admin", "ada", _ => Task.FromResult("admin-password-1"))
             .WithSecretProvider("apiKey", _ => Task.FromResult("api-key-value-1"))
             .WithService("inbox", Define.DefineService(_ => Reading(reads)));
@@ -487,7 +487,7 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
         );
         if (held)
         {
-            config = config.WithTarget("independent", E2E.Engine.EngineHandleAdapter.ToHandle(new FakeEngine()));
+            config = config.WithTarget("independent", new FakeEngine().Handle);
         }
 
         return config
@@ -534,7 +534,7 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
                 LocateConfig = requested => Path.Combine(_dir, requested ?? "e2e.config.json"),
                 LoadConfig = path => Task.FromResult(load(path)),
                 LoadEngineConfig = _ => throw new InvalidOperationException("no engine sessions here"),
-                CreateEngine = (_, _) => fake,
+                CreateEngineHandle = (_, _) => fake.Handle,
                 Headed = false,
                 MaxSessions = 2,
                 Idle = SessionHost.SessionIdle,

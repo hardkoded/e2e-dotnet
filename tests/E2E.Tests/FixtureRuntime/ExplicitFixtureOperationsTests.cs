@@ -33,7 +33,7 @@ public sealed class ExplicitFixtureOperationsTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                EngineHandle = engine.Handle,
                 BaseUrl = "https://gadget.test",
                 TestTitle = "gadget",
                 CacheEnabled = false,
@@ -80,7 +80,7 @@ public sealed class ExplicitFixtureOperationsTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                EngineHandle = engine.Handle,
                 BaseUrl = "https://gadget.test",
                 TestTitle = "gadget",
                 CacheEnabled = false,
@@ -111,7 +111,7 @@ public sealed class ExplicitFixtureOperationsTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                EngineHandle = engine.Handle,
                 BaseUrl = "https://gadget.test",
                 TestTitle = "gadget",
                 CacheEnabled = false,
@@ -124,7 +124,7 @@ public sealed class ExplicitFixtureOperationsTests
         await using var other = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(otherEngine),
+                EngineHandle = otherEngine.Handle,
                 BaseUrl = "https://gadget.test",
                 TestTitle = "gadget",
                 CacheEnabled = false,
@@ -149,7 +149,7 @@ public sealed class ExplicitFixtureOperationsTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                EngineHandle = engine.Handle,
                 BaseUrl = "https://gadget.test",
                 TestTitle = "gadget",
                 CacheEnabled = false,
@@ -175,7 +175,7 @@ public sealed class ExplicitFixtureOperationsTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new GadgetEngine()),
+                EngineHandle = new GadgetEngine().Handle,
                 BaseUrl = "https://gadget.test",
                 TestTitle = "gadget",
                 CacheEnabled = false,
@@ -200,54 +200,45 @@ public sealed class ExplicitFixtureOperationsTests
     private static Task Run(EngineFixtureContext context, string api, string label, Exception failure) =>
         context.RunOperationAsync<bool>(StepKind.Resource, api, label, () => Task.FromException<bool>(failure));
 
-    private sealed class GadgetEngine : IEngine
+    private sealed class GadgetEngine
     {
         public EngineFixtureContext? Context { get; set; }
 
         public Exception? OpenFailure { get; set; }
 
-        public string Platform => "fake";
-
-        public string? FixtureName => "gadget";
-
-        public string Version => "1";
-
-        public EngineCapabilities Capabilities => EngineCapabilities.None;
-
-        public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
-            Task.FromResult<IEngineSession>(new Session(this));
-
-        private sealed class Session(GadgetEngine engine) : IEngineSession, IEngineFixtureHost
-        {
-            public string Route => "/";
-
-            public Task OpenAsync(string url, CancellationToken cancellationToken) =>
-                engine.OpenFailure is { } failure ? Task.FromException(failure) : Task.CompletedTask;
-
-            public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
-                LocatorExpression expression,
-                TimeSpan timeout,
-                CancellationToken cancellationToken
-            ) =>
-                [
-                    .. E2E.LocatorResolver.Resolve(
-                        await ObserveAsync(cancellationToken),
-                        expression,
-                        expression.IncludeHidden
-                    ),
-                ];
-
-            public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
-                Task.FromResult(new Observation { Route = "/", Roots = [] });
-
-            public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
-                Task.CompletedTask;
-
-            public Task PressAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;
-
-            public void CreateFixtures(EngineFixtureContext context) => engine.Context = context;
-
-            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-        }
+        /// <summary>The handle of this engine.</summary>
+        public EngineHandle Handle =>
+            EngineManifest.DefineEngine(
+                new EngineSpec
+                {
+                    Name = "fake",
+                    Version = "1",
+                    SpiVersion = EngineManifest.SpiVersion,
+                    Platform = "fake",
+                    Fixtures = new Dictionary<string, Delegate>
+                    {
+                        ["gadget"] = new Func<EngineFixtureContext, GadgetEngine>(context =>
+                        {
+                            Context = context;
+                            return this;
+                        }),
+                    },
+                    Observe = (context, options) =>
+                        Task.FromResult(EngineHandleWrap.SnapshotOf(new Observation { Route = "/", Roots = [] })),
+                    Locate = (expression, context) => Task.FromResult<IReadOnlyList<SemanticNode>>([]),
+                    Perform = (nodeRef, action, context) => Task.CompletedTask,
+                    Actions =
+                    [
+                        .. EngineActionKinds.Locator.Where(kind =>
+                            kind is not ("swipe" or "scrollIntoView" or "setInputFiles")
+                        ),
+                    ],
+                    Session = new EngineSessionSpec
+                    {
+                        Open = (url, context) =>
+                            OpenFailure is { } failure ? Task.FromException(failure) : Task.CompletedTask,
+                    },
+                }
+            );
     }
 }

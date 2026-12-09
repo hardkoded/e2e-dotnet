@@ -32,7 +32,7 @@ public sealed class AgentGrammarToolsTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                EngineHandle = engine.Handle,
                 Model = model,
                 AgentTools = tools,
                 BaseUrl = "https://billing.test",
@@ -88,7 +88,7 @@ public sealed class AgentGrammarToolsTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                EngineHandle = engine.Handle,
                 AgentExecutor = executor,
                 BaseUrl = "https://billing.test",
                 TestTitle = "grammar",

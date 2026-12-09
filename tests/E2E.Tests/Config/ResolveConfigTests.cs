@@ -883,10 +883,7 @@ public sealed class ResolveConfigTests
         );
         void Check(string name)
         {
-            var held = config.WithTarget(
-                "web",
-                E2E.Engine.EngineHandleAdapter.ToHandle(new SecretHoldingEngine(Secret.Create(name, "synthetic-value")))
-            );
+            var held = config.WithTarget("web", new SecretHoldingEngine(Secret.Create(name, "synthetic-value")).Handle);
             ResolvedConfig.Resolve(held);
             HostTestFilters.Resolve(held, []);
         }
@@ -915,9 +912,7 @@ public sealed class ResolveConfigTests
     public void A_target_engine_enters_the_config_digest_and_the_run_uses_it()
     {
         var plain = E2EConfig.Parse("{}", Root, Env());
-        var handle = E2E.Engine.EngineHandleAdapter.ToHandle(
-            new SecretHoldingEngine(Secret.Create("stagingPassword", "synthetic-value"))
-        );
+        var handle = new SecretHoldingEngine(Secret.Create("stagingPassword", "synthetic-value")).Handle;
         var held = E2EConfig
             .Parse("""{ "secrets": { "stagingPassword": "staging-pass" } }""", Root, Env())
             .WithTarget("web", handle);
@@ -934,12 +929,7 @@ public sealed class ResolveConfigTests
     {
         var config = E2EConfig
             .Parse("""{ "secrets": { "stagingPassword": "staging-pass" } }""", Root, Env())
-            .WithTarget(
-                "other",
-                E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new SecretHoldingEngine(Secret.Create("stagingPasword", "synthetic-value"))
-                )
-            );
+            .WithTarget("other", new SecretHoldingEngine(Secret.Create("stagingPasword", "synthetic-value")).Handle);
         var error = Assert.Throws<ConfigurationException>(() =>
             HostTestFilters.Resolve(config, [], target: config.Targets[0])
         );
@@ -1529,18 +1519,18 @@ public sealed class ResolveConfigTests
     public void Partial_Takes_all_only_on_an_engine_that_declares_GrantsAllPermissions_which_receives_it_as_AllPermissions()
     {
         var declared = AppOn("ios", """{ "bundleId": "dev.shop.app", "permissions": "all" }""").Target;
-        TargetConfig With(IEngine engine) =>
+        TargetConfig With(EngineHandle engine) =>
             new()
             {
                 Name = "web",
                 Platform = "ios",
                 App = declared.App,
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                EngineHandle = engine,
             };
 
         // An engine that predates 'all' would read the string as a map of names.
         var refused = Assert.Throws<ConfigurationException>(() =>
-            ResolvedConfig.ResolveTarget(With(new AllPermissionsEngine(grants: false)))
+            ResolvedConfig.ResolveTarget(With(new AllPermissionsEngine(grants: false).Handle))
         );
         Assert.Equal("INVALID_CONFIG", refused.Code);
         Assert.Equal(
@@ -1549,7 +1539,7 @@ public sealed class ResolveConfigTests
         );
 
         var granting = new AllPermissionsEngine(grants: true);
-        ResolvedConfig.ResolveTarget(With(granting));
+        ResolvedConfig.ResolveTarget(With(granting.Handle));
         var seen = Assert.IsType<EngineAppDeclaration>(Assert.Single(granting.Declared));
         Assert.Equal("dev.shop.app", seen.BundleId);
         Assert.True(seen.AllPermissions);
@@ -1565,24 +1555,30 @@ public sealed class ResolveConfigTests
         Assert.Equal("all", TargetApps.DigestTargetApp(declared.App)["permissions"]!.GetValue<string>());
     }
 
-    private sealed class AllPermissionsEngine(bool grants) : IEngine
+    private sealed class AllPermissionsEngine(bool grants)
     {
         public List<EngineAppDeclaration> Declared { get; } = [];
 
-        public string Name => "granting";
-
-        public string Platform => "ios";
-
-        public string Version => "1.0.0";
-
-        public EngineCapabilities Capabilities => EngineCapabilities.Observation;
-
-        public bool GrantsAllPermissions => grants;
-
-        public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        void IEngine.ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info) => Declared.Add(app);
+        /// <summary>The handle of this engine.</summary>
+        public EngineHandle Handle =>
+            EngineManifest.DefineEngine(
+                new EngineSpec
+                {
+                    Name = "granting",
+                    Version = "1.0.0",
+                    SpiVersion = EngineManifest.SpiVersion,
+                    Platform = "ios",
+                    GrantsAllPermissions = grants ? true : null,
+                    Observe = (context, options) =>
+                        Task.FromResult(
+                            new EngineSnapshot(
+                                new SemanticNode(new NodeRef("root", ""), Role: "document"),
+                                new E2E.Reports.ViewportSize { Width = 0, Height = 0 }
+                            )
+                        ),
+                    ValidateApp = (app, info) => Declared.Add(app),
+                }
+            );
     }
 
     [Fact]
@@ -1643,9 +1639,7 @@ public sealed class ResolveConfigTests
                                 Name = "app",
                                 Platform = "web",
                                 App = new AppConfig(),
-                                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                                    new SecretHoldingEngine(platform: platform)
-                                ),
+                                EngineHandle = new SecretHoldingEngine(platform: platform).Handle,
                             }
                         )
                 )
@@ -1689,9 +1683,7 @@ public sealed class ResolveConfigTests
                             Name = "web",
                             Platform = "web",
                             App = new AppConfig(),
-                            EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                                new SecretHoldingEngine(Secret.Create("key", value))
-                            ),
+                            EngineHandle = new SecretHoldingEngine(Secret.Create("key", value)).Handle,
                         }
                     )
                 )
@@ -1827,21 +1819,19 @@ public sealed class ResolveConfigTests
         return name => map.GetValueOrDefault(name);
     }
 
-    private sealed class SecretHoldingEngine(Secret? secret = null, string platform = "web") : E2E.Engine.IEngine
+    private sealed class SecretHoldingEngine(Secret? secret = null, string platform = "web")
     {
-        public string Name => "fake";
-
-        public string Platform => platform;
-
-        public string Version => "0";
-
-        public E2E.Engine.EngineCapabilities Capabilities => E2E.Engine.EngineCapabilities.None;
-
-        public IReadOnlyList<Secret> Secrets => secret is null ? [] : [secret];
-
-        public Task<E2E.Engine.IEngineSession> StartAsync(
-            E2E.Engine.EngineStartOptions options,
-            CancellationToken cancellationToken
-        ) => throw new NotSupportedException();
+        /// <summary>The handle of this engine.</summary>
+        public EngineHandle Handle =>
+            EngineManifest.DefineEngine(
+                new EngineSpec
+                {
+                    Name = "fake",
+                    Version = "0",
+                    SpiVersion = EngineManifest.SpiVersion,
+                    Platform = platform,
+                    Secrets = secret is null ? null : [secret],
+                }
+            );
     }
 }

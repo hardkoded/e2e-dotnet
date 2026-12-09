@@ -169,7 +169,7 @@ public sealed class SecretFillStaleRetryTests
             new RunProjectOptions
             {
                 Tests = [test],
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                EngineHandle = engine.Handle,
                 Config = Config,
                 Agents = new Dictionary<string, AgentOptions>
                 {
@@ -197,74 +197,36 @@ public sealed class SecretFillStaleRetryTests
     }
 
     /// <summary>The document engine, failing the first fill after <see cref="Stale"/> is set with a stale node, once the page has changed.</summary>
-    private sealed class StaleOnceEngine(IEngine inner, Action onStale, Recorder recorder) : IEngine
+    private sealed class StaleOnceEngine
     {
-        public bool Stale { get; set; }
-
-        private Action OnStale { get; } = onStale;
-
-        private Recorder Recorder { get; } = recorder;
-
-        public string Platform => inner.Platform;
-
-        public string Version => inner.Version;
-
-        public string? FixtureName => ((IEngine)inner).FixtureName;
-
-        public EngineCapabilities Capabilities => inner.Capabilities;
-
-        public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
-            new Session(this, await inner.StartAsync(options, cancellationToken));
-
-        private sealed class Session(StaleOnceEngine owner, IEngineSession session) : IEngineSession
+        public StaleOnceEngine(IEngine inner, Action onStale, Recorder recorder)
         {
-            public string Route => session.Route;
-
-            public Task OpenAsync(string url, CancellationToken cancellationToken) =>
-                session.OpenAsync(url, cancellationToken);
-
-            public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
-                session.ObserveAsync(cancellationToken);
-
-            public Task PressAsync(string key, CancellationToken cancellationToken) =>
-                session.PressAsync(key, cancellationToken);
-
-            public Task<IReadOnlyList<SemanticNode>> LocateAsync(
-                LocatorExpression expression,
-                TimeSpan timeout,
-                CancellationToken cancellationToken
-            ) => session.LocateAsync(expression, timeout, cancellationToken);
-
-            public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
-                PerformAsync(node, action, OperationContext.Agent, cancellationToken);
-
-            public Task PerformAsync(
-                SemanticNode node,
-                LocatorAction action,
-                OperationContext context,
-                CancellationToken cancellationToken
-            )
-            {
-                if (action is LocatorAction.Fill)
-                {
-                    // Recorded before the stale check, as upstream records the origin of every fill it is asked to perform.
-                    owner.Recorder.Origins.Add(context.Origin);
-                    if (owner.Stale)
+            var innerHandle = E2E.Engine.EngineHandleAdapter.ToHandle(inner);
+            Handle = EngineHandleWrap.Wrap(innerHandle, spec => spec with { Perform = (nodeRef, action, context) =>
                     {
-                        owner.Stale = false;
-                        owner.OnStale();
-                        throw new EngineException(
-                            EngineErrorCodes.NodeStale,
-                            "input moved before mutation",
-                            retryable: true
-                        );
-                    }
-                }
+                        if (action is LocatorAction.Fill)
+                        {
+                            // Recorded before the stale check, as upstream records the origin of every fill it is asked to perform.
+                            recorder.Origins.Add(context.Origin);
+                            if (Stale)
+                            {
+                                Stale = false;
+                                onStale();
+                                throw new EngineException(
+                                    EngineErrorCodes.NodeStale,
+                                    "input moved before mutation",
+                                    retryable: true
+                                );
+                            }
+                        }
 
-                return session.PerformAsync(node, action, context, cancellationToken);
-            }
-
-            public ValueTask DisposeAsync() => session.DisposeAsync();
+                        return innerHandle.Perform!(nodeRef, action, context);
+                    } });
         }
+
+        /// <summary>The handle of this engine, over the inner engine's.</summary>
+        public EngineHandle Handle { get; }
+
+        public bool Stale { get; set; }
     }
 }

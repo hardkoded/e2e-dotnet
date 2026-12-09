@@ -16,19 +16,16 @@ public sealed class TargetIdentityTests
     private static readonly string Root = Path.Combine(Path.GetTempPath(), "e2e-target-identity");
 
     /// <summary>An engine standing in for web() or mobile(): only its name, version, and platform reach the identity.</summary>
-    private sealed class IdentityEngine(string name, string platform) : IEngine
-    {
-        public string Name => name;
-
-        public string Platform => platform;
-
-        public string Version => "1.2.3";
-
-        public EngineCapabilities Capabilities => EngineCapabilities.None;
-
-        public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-    }
+    private static EngineHandle IdentityEngine(string name, string platform) =>
+        EngineManifest.DefineEngine(
+            new EngineSpec
+            {
+                Name = name,
+                Version = "1.2.3",
+                SpiVersion = EngineManifest.SpiVersion,
+                Platform = platform,
+            }
+        );
 
     public static TheoryData<string, string, string, string, string, string> Targets =>
         new()
@@ -103,7 +100,7 @@ public sealed class TargetIdentityTests
         var identity = Sessions.TargetIdentity(
             target.Name,
             target.Platform,
-            new IdentityEngine(engineName, platform),
+            IdentityEngine(engineName, platform),
             resolved
         );
 

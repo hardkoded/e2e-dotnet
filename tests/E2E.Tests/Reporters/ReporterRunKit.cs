@@ -44,7 +44,7 @@ internal sealed class ReporterRunKit : IDisposable
         await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new ArtifactEngine()),
+                EngineHandle = new ArtifactEngine().Handle,
                 TestTitle = title,
                 TestFile = file,
                 BaseUrl = "http://127.0.0.1:4100",
@@ -107,74 +107,98 @@ internal sealed class ReporterRunKit : IDisposable
     public async Task<FinishedRun> FinishedAsync() =>
         (await ReportFile.FinishedRunsAsync()).Single(run => run.ArtifactsRoot == Results);
 
-    private sealed class ArtifactEngine : IEngine
+    private sealed class ArtifactEngine
     {
-        public string Platform => "document";
+        private string? _artifactsDir;
 
-        public string Version => "test";
-
-        public EngineCapabilities Capabilities =>
-            EngineCapabilities.Observation
-            | EngineCapabilities.Actions
-            | EngineCapabilities.Location
-            | EngineCapabilities.Screenshot;
-
-        public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
-            Task.FromResult<IEngineSession>(new Session(options.ArtifactsDir!));
-    }
-
-    private sealed class Session(string artifactsDir) : IEngineSession
-    {
-        public string Route => "/";
-
-        public Task OpenAsync(string url, CancellationToken cancellationToken) => Task.CompletedTask;
-
-        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
-            LocatorExpression expression,
-            TimeSpan timeout,
-            CancellationToken cancellationToken
-        ) =>
-            [
-                .. E2E.LocatorResolver.Resolve(
-                    await ObserveAsync(cancellationToken),
-                    expression,
-                    expression.IncludeHidden
-                ),
-            ];
-
-        public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
-            Task.FromResult(
-                new Observation
+        /// <summary>The handle of this engine.</summary>
+        public EngineHandle Handle =>
+            EngineManifest.DefineEngine(
+                new EngineSpec
                 {
-                    Route = "/",
-                    Roots =
+                    Name = "document",
+                    Version = "test",
+                    SpiVersion = EngineManifest.SpiVersion,
+                    Platform = "document",
+                    Observe = (context, options) =>
+                        Task.FromResult(
+                            EngineHandleWrap.SnapshotOf(
+                                new Observation
+                                {
+                                    Route = "/",
+                                    Roots =
+                                    [
+                                        new SemanticNode(
+                                            new NodeRef("root", ""),
+                                            Role: "document",
+                                            Children:
+                                            [
+                                                new SemanticNode(
+                                                    new NodeRef("submit", ""),
+                                                    Role: "button",
+                                                    Name: "Submit"
+                                                ),
+                                            ]
+                                        ),
+                                    ],
+                                }
+                            )
+                        ),
+                    Locate = (expression, context) =>
+                        Task.FromResult<IReadOnlyList<SemanticNode>>(
+                            E2E.LocatorResolver.Resolve(
+                                new Observation
+                                {
+                                    Route = "/",
+                                    Roots =
+                                    [
+                                        new SemanticNode(
+                                            new NodeRef("root", ""),
+                                            Role: "document",
+                                            Children:
+                                            [
+                                                new SemanticNode(
+                                                    new NodeRef("submit", ""),
+                                                    Role: "button",
+                                                    Name: "Submit"
+                                                ),
+                                            ]
+                                        ),
+                                    ],
+                                },
+                                expression,
+                                expression.IncludeHidden
+                            )
+                        ),
+                    Perform = (nodeRef, action, context) => Task.CompletedTask,
+                    Actions =
                     [
-                        new SemanticNode(
-                            new NodeRef("root", ""),
-                            Role: "document",
-                            Children: [new SemanticNode(new NodeRef("submit", ""), Role: "button", Name: "Submit")]
+                        .. EngineActionKinds.Locator.Where(kind =>
+                            kind is not ("swipe" or "scrollIntoView" or "setInputFiles")
                         ),
                     ],
+                    Session = new EngineSessionSpec { Open = (url, context) => Task.CompletedTask },
+                    Artifacts = new EngineArtifactsSpec
+                    {
+                        Screenshot = async (label, context, _) =>
+                        {
+                            var relative = "screenshots/001-" + label + ".png";
+                            Directory.CreateDirectory(Path.Combine(_artifactsDir!, "screenshots"));
+                            await File.WriteAllBytesAsync(
+                                    Path.Combine(_artifactsDir!, relative),
+                                    [0x89, 0x50, 0x4E, 0x47],
+                                    context.Signal
+                                )
+                                .ConfigureAwait(false);
+                            return relative;
+                        },
+                    },
+                    StartAttempt = context =>
+                    {
+                        _artifactsDir = context.ArtifactsDir;
+                        return Task.CompletedTask;
+                    },
                 }
             );
-
-        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
-            Task.CompletedTask;
-
-        public Task PressAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;
-
-        public async Task<string> ScreenshotArtifactAsync(string? label, CancellationToken cancellationToken)
-        {
-            var relative = "screenshots/001-" + label + ".png";
-            Directory.CreateDirectory(Path.Combine(artifactsDir, "screenshots"));
-            await File.WriteAllBytesAsync(
-                Path.Combine(artifactsDir, relative),
-                [0x89, 0x50, 0x4E, 0x47],
-                cancellationToken
-            );
-            return relative;
-        }
-
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }

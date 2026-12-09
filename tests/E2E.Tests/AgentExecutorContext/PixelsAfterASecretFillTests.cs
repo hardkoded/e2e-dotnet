@@ -30,9 +30,7 @@ public sealed class PixelsAfterASecretFillTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new ScreenshotEngine(WorldWithAPassword(_ => { }), _ => ScreenshotEngine.Png())
-                ),
+                EngineHandle = new ScreenshotEngine(WorldWithAPassword(_ => { }), _ => ScreenshotEngine.Png()).Handle,
                 AgentExecutor = executor,
                 BaseUrl = "https://counter.test",
                 TestTitle = "filled",

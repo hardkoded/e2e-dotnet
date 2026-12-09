@@ -66,7 +66,7 @@ internal sealed class ScreenProject : IDisposable
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(Engine),
+                EngineHandle = Engine.Handle,
                 TestTitle = title,
                 ProjectRoot = Directory,
                 TargetName = "fake",
@@ -111,7 +111,7 @@ internal sealed class ScreenProject : IDisposable
     public async Task<OpenScreen> OpenScreenAsync(string file, string title, TimeProvider clock)
     {
         ScreenshotContext.ForgetWrittenUnder(Directory);
-        var session = await ((IEngine)Engine).StartAsync(new EngineStartOptions(), CancellationToken.None);
+        var session = Engine.StartSession();
         return new OpenScreen(
             session,
             new Screen(

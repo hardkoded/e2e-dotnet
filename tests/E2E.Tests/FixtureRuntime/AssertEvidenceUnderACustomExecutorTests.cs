@@ -27,7 +27,7 @@ public sealed class AssertEvidenceUnderACustomExecutorTests
         var engine = new ScreenshotEngine(new DocumentWorld().Map("/", page => page.Paragraph("holds")), _ =>
             ScreenshotEngine.Png()
         );
-        await using var session = await StartAsync(engine, root, TimeSpan.FromMilliseconds(300));
+        await using var session = await StartAsync(engine.Handle, root, TimeSpan.FromMilliseconds(300));
         await session.App.OpenAsync("/");
 
         await session.Agent.AssertAsync("the screen holds");
@@ -47,7 +47,7 @@ public sealed class AssertEvidenceUnderACustomExecutorTests
     {
         var root = TempRoot();
         var engine = new HungScreenshotEngine(new DocumentWorld().Map("/", page => page.Paragraph("holds")));
-        await using var session = await StartAsync(engine, root, TimeSpan.FromMilliseconds(300));
+        await using var session = await StartAsync(engine.Handle, root, TimeSpan.FromMilliseconds(300));
         await session.App.OpenAsync("/");
         var watch = System.Diagnostics.Stopwatch.StartNew();
 
@@ -70,11 +70,11 @@ public sealed class AssertEvidenceUnderACustomExecutorTests
         return root;
     }
 
-    private static Task<E2ESession> StartAsync(IEngine engine, string root, TimeSpan actionTimeout) =>
+    private static Task<E2ESession> StartAsync(EngineHandle engine, string root, TimeSpan actionTimeout) =>
         E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                EngineHandle = engine,
                 AgentExecutor = Judging,
                 BaseUrl = "https://app.test",
                 ProjectRoot = root,
@@ -84,64 +84,27 @@ public sealed class AssertEvidenceUnderACustomExecutorTests
         );
 
     /// <summary>A document engine that takes a screenshot request and never answers it, whatever token it carries.</summary>
-    private sealed class HungScreenshotEngine(DocumentWorld world) : IEngine
+    private sealed class HungScreenshotEngine
     {
-        private readonly DocumentEngine _inner = new(world);
         private int _screenshots;
 
-        public int Screenshots => Volatile.Read(ref _screenshots);
-
-        public string Platform => _inner.Platform;
-
-        public string Version => _inner.Version;
-
-        public string? FixtureName => ((IEngine)_inner).FixtureName;
-
-        public EngineCapabilities Capabilities => _inner.Capabilities | EngineCapabilities.Screenshot;
-
-        public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
-            new Session(this, await _inner.StartAsync(options, cancellationToken).ConfigureAwait(false));
-
-        private sealed class Session(HungScreenshotEngine engine, IEngineSession inner) : IEngineSession
+        public HungScreenshotEngine(DocumentWorld world)
         {
-            public string Route => inner.Route;
-
-            public Task OpenAsync(string url, CancellationToken cancellationToken) =>
-                inner.OpenAsync(url, cancellationToken);
-
-            public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
-                LocatorExpression expression,
-                TimeSpan timeout,
-                CancellationToken cancellationToken
-            ) =>
-                [
-                    .. E2E.LocatorResolver.Resolve(
-                        await ObserveAsync(cancellationToken),
-                        expression,
-                        expression.IncludeHidden
-                    ),
-                ];
-
-            public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
-                inner.ObserveAsync(cancellationToken);
-
-            public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
-                inner.PerformAsync(node, action, cancellationToken);
-
-            public Task PressAsync(string key, CancellationToken cancellationToken) =>
-                inner.PressAsync(key, cancellationToken);
-
-            public Task<EngineScreenshot> ScreenshotAsync(CancellationToken cancellationToken) =>
-                new TaskCompletionSource<EngineScreenshot>().Task;
-
-            // Upstream's `artifacts.screenshot`, which the engine never answers.
-            public Task<string> ScreenshotArtifactAsync(string? label, CancellationToken cancellationToken)
-            {
-                Interlocked.Increment(ref engine._screenshots);
-                return new TaskCompletionSource<string>().Task;
-            }
-
-            public ValueTask DisposeAsync() => inner.DisposeAsync();
+            var inner = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(world));
+            Handle = EngineHandleWrap.Wrap(inner, spec => spec with { Artifacts = new EngineArtifactsSpec
+                    {
+                        // Upstream's `artifacts.screenshot`, which the engine never answers.
+                        Screenshot = (label, context, _) =>
+                        {
+                            Interlocked.Increment(ref _screenshots);
+                            return new TaskCompletionSource<string>().Task;
+                        },
+                    } });
         }
+
+        /// <summary>The handle of this engine, over the document engine's.</summary>
+        public EngineHandle Handle { get; }
+
+        public int Screenshots => Volatile.Read(ref _screenshots);
     }
 }
