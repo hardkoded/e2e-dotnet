@@ -368,7 +368,7 @@ public sealed class ALaunchSessionOpenedInsideATestInTheTestsReportTests : IAsyn
             new RunProjectOptions
             {
                 Tests = Suite(),
-                Engine = TestEngine(),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(TestEngine()),
                 Config = Config,
             }
         );

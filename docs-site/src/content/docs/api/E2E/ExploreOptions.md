@@ -169,6 +169,22 @@ The engine to drive. Defaults to the engine of the target's platform: a [WebEngi
 
 **Value:** [IEngine](/api/E2E.Engine/IEngine/)
 
+<a id="E2E_ExploreOptions_EngineHandle_"></a>
+<a id="E2E_ExploreOptions_EngineHandle"></a>
+
+### EngineHandle
+
+
+```csharp
+public EngineHandle? EngineHandle { get; init; }
+```
+
+
+The engine handle to drive, as it is (upstream's `engine` of a target when it is an [EngineHandle](#E2E_ExploreOptions_EngineHandle)).
+Set this or [Engine](#E2E_ExploreOptions_Engine).
+
+**Value:** [EngineHandle](/api/E2E.Engine/EngineHandle/)
+
 <a id="E2E_ExploreOptions_Goal_"></a>
 <a id="E2E_ExploreOptions_Goal"></a>
 

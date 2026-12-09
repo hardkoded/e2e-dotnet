@@ -26,14 +26,17 @@ public sealed class WizardTests : IDisposable
         var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = new FailingCloseEngine(new InvalidOperationException("close exploded")),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
+                    new FailingCloseEngine(new InvalidOperationException("close exploded"))
+                ),
                 TestTitle = "taps a node",
                 ResultsDirectory = _results,
                 ProjectRoot = _results,
             }
         );
         session.Complete();
-        await Assert.ThrowsAsync<InvalidOperationException>(() => session.DisposeAsync().AsTask());
+        var failure = await Assert.ThrowsAsync<EngineException>(() => session.DisposeAsync().AsTask());
+        Assert.IsType<InvalidOperationException>(failure.InnerException);
 
         var report = session.Report()!;
         var result = Assert.Single(report.Run.Results);

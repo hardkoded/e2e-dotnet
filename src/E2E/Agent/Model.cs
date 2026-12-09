@@ -457,7 +457,7 @@ public sealed partial class ScriptedModel : IAgentModel
     }
 
     [GeneratedRegex(
-        @"^\s*(?:added |changed )?#(?<id>[A-Za-z0-9_-]+) (?<role>[^\s""]+)(?: ""(?<name>[^""]*)"")?(?:.*? testid=""(?<testid>[^""]*)"")?",
+        @"^\s*(?:added |changed )?#(?<id>[A-Za-z0-9_.\-]+) (?<role>[^\s""]+)(?: ""(?<name>[^""]*)"")?(?:.*? testid=""(?<testid>[^""]*)"")?",
         RegexOptions.CultureInvariant
     )]
     private static partial Regex ListedNode();

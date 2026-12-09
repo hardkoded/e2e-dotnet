@@ -79,7 +79,7 @@ public sealed class AStepWaitingOnTheEngineAtItsDeadlineTests
                 project,
                 new RunProjectOptions
                 {
-                    Engine = fake,
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(fake),
                     Tests = tests,
                     Config = """{ "retries": 0 }""",
                 }
@@ -138,7 +138,7 @@ public sealed class AStepWaitingOnTheEngineAtItsDeadlineTests
                 project,
                 new RunProjectOptions
                 {
-                    Engine = fake,
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(fake),
                     EngineFixtures = WorkerFixtures(fake),
                     Tests = [new("never runs", _ => Task.CompletedTask) { Scopes = [scope] }],
                     Config = """{ "timeout": 300, "retries": 0 }""",
@@ -178,7 +178,7 @@ public sealed class AStepWaitingOnTheEngineAtItsDeadlineTests
                 project,
                 new RunProjectOptions
                 {
-                    Engine = fake,
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(fake),
                     Tests = [new("passes, then waits in afterEach", current =>
                         {
                             session = current;

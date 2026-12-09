@@ -19,7 +19,9 @@ public sealed class ToolLoopConclusionTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = new DocumentEngine(new DocumentWorld().Map("/start", page => page.Button("Peek"))),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
+                    new DocumentEngine(new DocumentWorld().Map("/start", page => page.Button("Peek")))
+                ),
                 Model = model,
                 BaseUrl = "https://billing.test",
                 TestTitle = "billing > case",

@@ -27,7 +27,10 @@ internal sealed record RunProjectOptions
     public required IReadOnlyList<InMemoryTest> Tests { get; init; }
 
     /// <summary>The engine every test runs on.</summary>
-    public required IEngine Engine { get; init; }
+    public IEngine? Engine { get; init; }
+
+    /// <summary>The engine handle every test runs on, served as it is. Set this or <see cref="Engine"/>.</summary>
+    public EngineHandle? EngineHandle { get; init; }
 
     /// <summary>The fixtures and isolation the engine declares (upstream's fake engine <c>fixtures</c> and <c>isolation</c> options).</summary>
     public InMemoryEngineFixtures? EngineFixtures { get; init; }
@@ -102,6 +105,7 @@ internal static class RunProject
                 ActionTimeout = options.ActionTimeout,
                 AssertionTimeout = options.AssertionTimeout,
                 Engine = options.Engine,
+                EngineHandle = options.EngineHandle,
                 EngineFixtures = options.EngineFixtures,
                 Agents = options.Agents,
                 Services = options.Services,

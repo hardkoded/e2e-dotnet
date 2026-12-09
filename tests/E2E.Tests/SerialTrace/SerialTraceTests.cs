@@ -20,7 +20,7 @@ public sealed class SerialTraceTests
             project,
             new RunProjectOptions
             {
-                Engine = new CoreFakeEngine(),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new CoreFakeEngine()),
                 Config = config,
                 Tests = [Member("first step"), Member("second step")],
             }

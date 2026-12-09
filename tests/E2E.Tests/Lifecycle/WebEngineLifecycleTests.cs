@@ -171,7 +171,9 @@ public sealed class WebEngineLifecycleTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = new WebEngine(new WebEngineOptions { Headless = true, TestIdAttribute = "data-qa" }),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
+                    new WebEngine(new WebEngineOptions { Headless = true, TestIdAttribute = "data-qa" })
+                ),
                 BaseUrl = site.Url,
                 TestTitle = "web engine lifecycle > test id",
                 AssertionTimeout = TimeSpan.FromSeconds(5),

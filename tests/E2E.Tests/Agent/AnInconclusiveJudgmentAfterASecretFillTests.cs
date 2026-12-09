@@ -50,7 +50,9 @@ public sealed class AnInconclusiveJudgmentAfterASecretFillTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = new ScreenshotEngine(world, _ => ScreenshotEngine.Png()),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
+                    new ScreenshotEngine(world, _ => ScreenshotEngine.Png())
+                ),
                 Model = actor,
                 Judge = judge,
                 BaseUrl = "https://app.test",

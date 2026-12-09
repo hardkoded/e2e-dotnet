@@ -95,7 +95,7 @@ public sealed class PressKeyGrammarTests
         E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = engine,
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
                 AgentExecutor = executor,
                 BaseUrl = "https://app.test",
                 TestTitle = "press key grammar",
@@ -121,6 +121,8 @@ public sealed class PressKeyGrammarTests
             | EngineCapabilities.Actions
             | EngineCapabilities.Location
             | EngineCapabilities.Keyboard;
+
+        public IReadOnlyCollection<string> ActionKinds => ["tap", "press"];
 
         public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
             Task.FromResult<IEngineSession>(new Session(this));

@@ -26,7 +26,7 @@ public sealed class OpenHostLifecycleTests : IDisposable
         {
             ResultsDirectory = _report.Results,
             TargetName = "kiosk",
-            Engine = engine,
+            EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
             CacheEnabled = false,
             TestTitle = "cancel opening",
         };
@@ -34,7 +34,7 @@ public sealed class OpenHostLifecycleTests : IDisposable
     private StandaloneHostOptions HostOptions(ToyEngine engine) =>
         new()
         {
-            Engine = engine,
+            EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
             TargetName = "kiosk",
             ProjectRoot = _report.Output,
         };

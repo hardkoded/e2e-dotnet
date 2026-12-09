@@ -57,7 +57,7 @@ public sealed class TestSetTimeoutTests
                 project,
                 new RunProjectOptions
                 {
-                    Engine = new CoreFakeEngine(),
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new CoreFakeEngine()),
                     Config = """{ "timeout": 500 }""",
                     Tests =
                     [
@@ -137,7 +137,7 @@ public sealed class TestSetTimeoutTests
                 project,
                 new RunProjectOptions
                 {
-                    Engine = engine,
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
                     EngineFixtures = fixtures,
                     Config = """{ "timeout": 500, "actionTimeout": 5000, "retries": 0 }""",
                     Tests =

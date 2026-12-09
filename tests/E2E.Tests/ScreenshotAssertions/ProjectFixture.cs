@@ -96,7 +96,7 @@ internal sealed class ProjectFixture(E2EConfig config, ScreenEngine engine) : E2
                 Cwd = project.Directory,
                 RawConfig = config,
                 Tests = new InMemoryTests(files[0].File, tests),
-                Engine = project.Engine,
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(project.Engine),
                 Env = new Dictionary<string, string?> { ["CI"] = "" },
             }
         );

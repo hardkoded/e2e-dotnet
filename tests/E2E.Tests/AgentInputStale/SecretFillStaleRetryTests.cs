@@ -169,7 +169,7 @@ public sealed class SecretFillStaleRetryTests
             new RunProjectOptions
             {
                 Tests = [test],
-                Engine = engine,
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
                 Config = Config,
                 Agents = new Dictionary<string, AgentOptions>
                 {

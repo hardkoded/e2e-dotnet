@@ -738,7 +738,7 @@ public sealed class DeviceProviderTests
         var host = await Standalone.OpenWorkerAsync(
             new StandaloneHostOptions
             {
-                Engine = runner.Engine,
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(runner.Engine),
                 TargetName = target,
                 ProjectRoot = Directory.GetCurrentDirectory(),
             }
@@ -751,7 +751,7 @@ public sealed class DeviceProviderTests
             var opened = await host.OpenAttemptAsync(
                 new E2ESessionOptions
                 {
-                    Engine = runner.Engine,
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(runner.Engine),
                     TargetName = target,
                     TestTitle = $"attempt {attempt}",
                 }
@@ -805,7 +805,7 @@ public sealed class DeviceProviderTests
         var host = await Standalone.OpenWorkerAsync(
             new StandaloneHostOptions
             {
-                Engine = runner.Engine,
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(runner.Engine),
                 TargetName = target,
                 ProjectRoot = Directory.GetCurrentDirectory(),
             }
@@ -813,7 +813,7 @@ public sealed class DeviceProviderTests
         var attempt = await host.OpenAttemptAsync(
             new E2ESessionOptions
             {
-                Engine = runner.Engine,
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(runner.Engine),
                 TargetName = target,
                 TestTitle = "attempt",
             }

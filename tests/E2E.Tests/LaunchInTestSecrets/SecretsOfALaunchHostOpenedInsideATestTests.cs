@@ -179,12 +179,14 @@ public sealed class SecretsOfALaunchHostOpenedInsideATestTests : IAsyncLifetime
             new RunProjectOptions
             {
                 Tests = Suite(),
-                Engine = new CoreFakeEngine(
-                    [
-                        Node("echo", "paragraph", "", "the host sent " + HostValue),
-                        Node("code", "textbox", "Code", value: ""),
-                    ],
-                    fills: true
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
+                    new CoreFakeEngine(
+                        [
+                            Node("echo", "paragraph", "", "the host sent " + HostValue),
+                            Node("code", "textbox", "Code", value: ""),
+                        ],
+                        fills: true
+                    )
                 ),
                 Config = config,
             }

@@ -337,6 +337,27 @@ internal sealed class EngineSessions
             );
         }
 
+        // A handle an adapter built over an in-tree engine gets the attempt's start as the in-tree path builds it (the
+        // target's start options, the wrapped session, and the trace's raw screen), so the two paths start the same way.
+        if (handle is not null)
+        {
+            EngineHandleAdapter.TryBindStart(
+                handle,
+                _options.Start,
+                raw =>
+                    EngineSession.Create(
+                        raw,
+                        _options.RunId,
+                        attemptId,
+                        handle.Name,
+                        handle.FullPageScreenshots is null
+                            ? EngineSession.FullPageRefusal(TargetName, handle.Name)
+                            : null
+                    ),
+                plan.Traced ? sinks.Screen : null
+            );
+        }
+
         // The engine booted once per worker; the adapter is per attempt, so refs never cross attempts.
         var starter = handle
             ?? EngineHandleAdapter.ToHandle(
@@ -379,11 +400,14 @@ internal sealed class EngineSessions
             }
 
             // A handle starts its own attempt and is the target's engine as it is; an in-tree engine's started session is bound to its handle.
-            var started = handle is null
-                ? EngineHandleAdapter.StartedSession(starter)
-                    ?? throw new EngineException("ENGINE_FAILURE", "the engine declared no session for the attempt.")
-                : null;
-            var bound = started is null ? starter : EngineHandleAdapter.ToHandle(engine!, started);
+            // A handle an adapter built over an in-tree engine keeps its started session for the launch record, as the in-tree path does.
+            var started = EngineHandleAdapter.StartedSession(starter);
+            if (handle is null && started is null)
+            {
+                throw new EngineException("ENGINE_FAILURE", "the engine declared no session for the attempt.");
+            }
+
+            var bound = handle is null ? EngineHandleAdapter.ToHandle(engine!, started!) : starter;
             target = EngineSessionFactory.CreateEngineSession(
                 new EngineSessionOptions
                 {

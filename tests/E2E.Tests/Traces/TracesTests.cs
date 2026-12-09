@@ -386,7 +386,7 @@ public sealed class TracesTests : IDisposable
         E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = engine ?? new ReportingEngine(),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine ?? new ReportingEngine()),
                 TestTitle = title,
                 BaseUrl = "http://127.0.0.1:4100",
                 ActionTimeout = TimeSpan.FromMilliseconds(300),

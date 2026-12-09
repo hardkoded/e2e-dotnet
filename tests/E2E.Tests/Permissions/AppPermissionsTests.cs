@@ -81,7 +81,7 @@ public sealed class AppPermissionsTests
                 await E2ESession.StartAsync(
                     new E2ESessionOptions
                     {
-                        Engine = engine,
+                        EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
                         BaseUrl = site.Url,
                         AllPermissions = true,
                         TargetName = "web",
@@ -136,7 +136,9 @@ public sealed class AppPermissionsTests
             var session = await E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    Engine = new WebEngine(new WebEngineOptions { Headless = true }),
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
+                        new WebEngine(new WebEngineOptions { Headless = true })
+                    ),
                     BaseUrl = site.Url,
                     Permissions = permissions,
                     AllPermissions = allPermissions,

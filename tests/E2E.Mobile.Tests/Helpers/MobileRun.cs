@@ -30,7 +30,7 @@ internal static class MobileRun
                 {
                     Cwd = project,
                     Tests = new InMemoryTests("tests/mobile.e2e", tests),
-                    Engine = engine,
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
                     Agents = agents,
                     Env = new Dictionary<string, string?> { ["CI"] = "" },
                 }

@@ -351,7 +351,7 @@ public sealed class ServicesTests
                 project,
                 new RunProjectOptions
                 {
-                    Engine = new CoreFakeEngine(),
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new CoreFakeEngine()),
                     Tests = [new InMemoryTest("passes", _ => Task.CompletedTask)],
                     Services = new Dictionary<string, Service>
                     {

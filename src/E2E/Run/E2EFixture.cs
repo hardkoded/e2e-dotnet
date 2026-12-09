@@ -59,6 +59,12 @@ public abstract class E2EFixture
     /// <summary>Browser engine. Override to supply a <see cref="DocumentEngine"/> or a custom engine.</summary>
     protected virtual IEngine CreateEngine() => new WebEngine();
 
+    /// <summary>
+    /// The engine handle this fixture runs, served as it is, when the target declares none. Override to supply one instead of
+    /// <see cref="CreateEngine()"/>. .NET-only: upstream's engines are handles, so a fixture there creates no engine.
+    /// </summary>
+    protected virtual EngineHandle? CreateEngineHandle() => null;
+
     /// <summary>The engines this fixture prepares. Defaults to the process's, so a declared engine is prepared once for every test it runs. .NET-only.</summary>
     internal virtual PreparedEngines Prepared => HostRun.Prepared;
 
@@ -323,7 +329,9 @@ public abstract class E2EFixture
         var configuredUrl = baseUrl;
         var declared = DeclaredTarget;
         // A target that declares an engine handle runs it as it is, served over the protocol (upstream's target.engine is always a handle).
-        var handle = declared.EngineHandle is { } declaredHandle ? ProtocolClient.ProtocolEngine(declaredHandle) : null;
+        var handle = declared.EngineHandle is { } declaredHandle
+            ? ProtocolClient.ProtocolEngine(declaredHandle)
+            : CreateEngineHandle();
 
         // Services start before the app commands, so the app boots with them ready, and the test reads their values.
         // A test a host runs (open_session {test}) takes the services the host holds, as upstream's test runs with the host's; it starts none of its own.

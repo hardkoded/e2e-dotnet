@@ -758,6 +758,22 @@ Browser engine. Override to supply a [DocumentEngine](/api/E2E.Engine/DocumentEn
 
 **Returns:** [IEngine](/api/E2E.Engine/IEngine/)
 
+<a id="E2E_E2EFixture_CreateEngineHandle_"></a>
+<a id="E2E_E2EFixture_CreateEngineHandle"></a>
+
+### CreateEngineHandle()
+
+
+```csharp
+protected virtual EngineHandle? CreateEngineHandle()
+```
+
+
+The engine handle this fixture runs, served as it is, when the target declares none. Override to supply one instead of
+[CreateEngine()](#E2E_E2EFixture_CreateEngine). .NET-only: upstream's engines are handles, so a fixture there creates no engine.
+
+**Returns:** [EngineHandle](/api/E2E.Engine/EngineHandle/)
+
 <a id="E2E_E2EFixture_CreateJudge_"></a>
 <a id="E2E_E2EFixture_CreateJudge"></a>
 

@@ -225,6 +225,9 @@ internal sealed record RunOptions
     /// <summary>The engine every test and attempt runs on, one instance the caller owns and disposes (.NET-only: the config names a platform and holds no engine handle, as upstream's does). Defaults to the engine of the target's platform.</summary>
     public IEngine? Engine { get; init; }
 
+    /// <summary>The engine handle every test and attempt runs on, served as it is (upstream's <c>engine</c> of a target when it is an <see cref="EngineHandle"/>). Set this or <see cref="Engine"/>. .NET-only: the config names a platform and holds no engine handle, as upstream's does.</summary>
+    public EngineHandle? EngineHandle { get; init; }
+
     /// <summary>
     /// Agents given in code, by name, replacing the config's entry of the same name: upstream's config file is code, so its agents carry
     /// models and executors (.NET-only: <c>e2e.config.json</c> names a provider and a model id only).
@@ -319,6 +322,11 @@ internal static partial class Runner
     public static async Task<RunOutcome> RunAsync(RunOptions options, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
+        if (options.Engine is not null && options.EngineHandle is not null)
+        {
+            throw new ArgumentException("Set only one of Engine and EngineHandle.", nameof(options));
+        }
+
         // The SDK path is bounded like the flag: a count below one is a configuration error, not a run that stops at once (upstream's `positiveInt(options.maxFailures, 'maxFailures')`).
         if (options.MaxFailures is < 1)
         {
@@ -355,7 +363,10 @@ internal static partial class Runner
 
         var sharing = Secrecy.Share(config.AllSecrets.Select(secret => (secret.Name, secret.Value)));
         var results = new List<ReportResult>();
-        var runPlatform = options.Engine?.Platform ?? config.Targets.FirstOrDefault()?.Platform ?? "web";
+        var runPlatform = options.Engine?.Platform
+            ?? options.EngineHandle?.Platform
+            ?? config.Targets.FirstOrDefault()?.Platform
+            ?? "web";
         var nodes = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
         var resultsRoot = OutputLayout.Of(config.ResolveOutput(options.Output)).Results;
         void AddSkipped(ReportResult skipped)
@@ -396,11 +407,14 @@ internal static partial class Runner
         var failed = 0;
         var workerTarget = new BuiltInTarget(
             config.Targets.FirstOrDefault()?.Name ?? "default",
-            options.Engine?.Platform ?? config.Targets.FirstOrDefault()?.Platform ?? "web",
+            options.Engine?.Platform
+                ?? options.EngineHandle?.Platform
+                ?? config.Targets.FirstOrDefault()?.Platform
+                ?? "web",
             new Dictionary<string, string>(),
             options.EngineFixtures is { } declared
                 ? new ResolvedEngine(
-                    options.Engine?.Name ?? "fake",
+                    options.Engine?.Name ?? options.EngineHandle?.Name ?? "fake",
                     new HashSet<string>(),
                     null,
                     declared.Isolation,
@@ -1263,6 +1277,8 @@ internal static partial class Runner
 
         protected override IEngine CreateEngine() =>
             options.Engine ?? TargetEngines.Create(Config.Target, null, null, null);
+
+        protected override EngineHandle? CreateEngineHandle() => options.EngineHandle;
 
         protected override string? ResultsDirectory => OutputLayout.Of(Config.ResolveOutput(options.Output)).Results;
 

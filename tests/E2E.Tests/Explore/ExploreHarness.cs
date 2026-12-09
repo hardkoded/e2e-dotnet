@@ -141,7 +141,7 @@ internal static class ExploreHarness
             RawConfig = config ?? Config(root, "\"actionTimeout\": 10000"),
             Agents = agents
                 ?? new Dictionary<string, AgentOptions> { ["default"] = agent ?? new AgentOptions { Model = model } },
-            Engine = engine ?? Engine(),
+            EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine ?? Engine()),
             Goal = goal,
             ChangedSince = changedSince,
             MaxSteps = maxSteps,

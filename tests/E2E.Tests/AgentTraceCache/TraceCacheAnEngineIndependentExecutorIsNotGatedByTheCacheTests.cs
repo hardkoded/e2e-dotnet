@@ -19,7 +19,7 @@ public sealed class TraceCacheAnEngineIndependentExecutorIsNotGatedByTheCacheTes
         E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = engine,
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
                 AgentExecutor = executor,
                 BaseUrl = "https://counter.test",
                 Cache = new FileStepCache(directory),

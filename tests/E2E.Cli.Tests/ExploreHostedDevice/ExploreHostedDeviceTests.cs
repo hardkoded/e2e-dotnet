@@ -45,7 +45,7 @@ public sealed class ExploreHostedDeviceTests : IDisposable
             Cwd = _root,
             RawConfig = config,
             Agents = new Dictionary<string, AgentOptions> { ["default"] = new AgentOptions { Model = model } },
-            Engine = cloud.Engine(config.Targets[0]),
+            EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(cloud.Engine(config.Targets[0])),
             Goal = "Explore the greeter and find bugs",
             Target = target,
             MaxSteps = 2,
