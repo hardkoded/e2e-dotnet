@@ -28,7 +28,7 @@ public sealed class RunnerLifecycleTests
                 project,
                 new RunProjectOptions
                 {
-                    Engine = new CoreFakeEngine(),
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new CoreFakeEngine()),
                     Config = """{ "retries": 0 }""",
                     MaxFailures = 2,
                     Tests = tests,
@@ -58,7 +58,7 @@ public sealed class RunnerLifecycleTests
                     project,
                     new RunProjectOptions
                     {
-                        Engine = new CoreFakeEngine(),
+                        EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new CoreFakeEngine()),
                         MaxFailures = 0,
                         Tests = tests,
                     }

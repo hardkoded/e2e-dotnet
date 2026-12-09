@@ -54,7 +54,7 @@ public sealed class TestSlowTests
                 project,
                 new RunProjectOptions
                 {
-                    Engine = new CoreFakeEngine(),
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new CoreFakeEngine()),
                     Config = """{ "timeout": 500 }""",
                     Tests =
                     [

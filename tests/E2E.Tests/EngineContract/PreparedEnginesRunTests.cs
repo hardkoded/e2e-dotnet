@@ -227,7 +227,7 @@ public sealed class PreparedEnginesRunTests
                             new InMemoryTest("second", _ => Task.CompletedTask),
                         ]
                     ),
-                    Engine = engine,
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
                     Env = env,
                     // A CI run retries a failed test by default; the counts here are for one attempt each.
                     RawConfig = """{ "retries": 0 }""",

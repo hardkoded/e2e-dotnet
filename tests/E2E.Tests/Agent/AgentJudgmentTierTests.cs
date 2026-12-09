@@ -397,7 +397,7 @@ public sealed class AgentJudgmentTierTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = new DocumentEngine(world),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(world)),
                 Judge = judge,
                 BaseUrl = "https://app.test",
                 TestTitle = "agent judgment route",
@@ -471,7 +471,7 @@ public sealed class AgentJudgmentTierTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = engine,
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
                 Judge = judge,
                 BaseUrl = "https://app.test",
                 TestTitle = "agent judgment address",
@@ -499,7 +499,7 @@ public sealed class AgentJudgmentTierTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = engine,
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
                 Judge = judge,
                 BaseUrl = "https://app.test",
                 TestTitle = "agent judgment encoded address",
@@ -527,7 +527,7 @@ public sealed class AgentJudgmentTierTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = engine,
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
                 Judge = judge,
                 BaseUrl = "https://app.test",
                 TestTitle = "agent judgment escaped letter",
@@ -779,7 +779,7 @@ public sealed class AgentJudgmentTierTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = engine ?? new DocumentEngine(World()),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine ?? new DocumentEngine(World())),
                 Model = actor,
                 Judge = judge,
                 AgentContext = context,

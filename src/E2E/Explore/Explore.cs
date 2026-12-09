@@ -74,6 +74,12 @@ public sealed class ExploreOptions
     public IEngine? Engine { get; init; }
 
     /// <summary>
+    /// The engine handle to drive, as it is (upstream's <c>engine</c> of a target when it is an <see cref="EngineHandle"/>).
+    /// Set this or <see cref="Engine"/>.
+    /// </summary>
+    public EngineHandle? EngineHandle { get; init; }
+
+    /// <summary>
     /// Builds the engine of an <c>ios</c> or <c>android</c> target when <see cref="Engine"/> is not set. .NET-only: <c>E2E</c> cannot reference
     /// <c>E2E.Mobile</c>, so the host (<c>e2e explore</c>) supplies it.
     /// </summary>
@@ -272,8 +278,13 @@ public static class Explore
         // The explorer replaces the agent for the exploration alone. The exploration pins no retries and runs with the cache off.
         entries[agentName] = explorer;
         var defaultAgent = entries["default"];
+        if (options.Engine is not null && options.EngineHandle is not null)
+        {
+            throw new ArgumentException("Set only one of Engine and EngineHandle.", nameof(options));
+        }
+
         // A target that holds an engine handle is driven as it is, as upstream drives every engine.
-        var handle = options.Engine is null ? target.EngineHandle : null;
+        var handle = options.EngineHandle ?? (options.Engine is null ? target.EngineHandle : null);
         if (handle is not null)
         {
             TargetApps.CheckTargetApp(target, handle);

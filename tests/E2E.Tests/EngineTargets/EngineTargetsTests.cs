@@ -63,7 +63,7 @@ public sealed partial class EngineTargetsTests
             {
                 ResultsDirectory = report.Results,
                 TargetName = "toy-sim",
-                Engine = toy,
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(toy),
                 AgentExecutor = executor,
                 MaxModelCalls = 10,
                 CacheEnabled = false,
@@ -101,7 +101,7 @@ public sealed partial class EngineTargetsTests
                 {
                     ResultsDirectory = report.Results,
                     TargetName = "toy-sim",
-                    Engine = toy,
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(toy),
                     CacheEnabled = false,
                     TestTitle = "screen and expect drive the toy device over locate",
                 }
@@ -128,7 +128,7 @@ public sealed partial class EngineTargetsTests
             {
                 ResultsDirectory = report.Results,
                 TargetName = "toy-sim",
-                Engine = toy,
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(toy),
                 CacheEnabled = false,
                 CleanupTimeout = TimeSpan.FromMilliseconds(300),
                 TestTitle = "screen and expect drive the toy device over locate",

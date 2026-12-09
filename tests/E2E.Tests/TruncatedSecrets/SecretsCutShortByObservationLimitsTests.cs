@@ -135,7 +135,7 @@ public sealed class SecretsCutShortByObservationLimitsTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = new WebEngine(headless: true),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new WebEngine(headless: true)),
                 Model = model,
                 BaseUrl = site.Url,
                 CacheEnabled = false,

@@ -2453,10 +2453,10 @@
       "baselinedAt": "2026-11-18T15:41:48.2147775+00:00"
     },
     {
-      "hash": "5be212b1b5b0655c",
+      "hash": "3a170e6adf4d8379",
       "ruleId": "SW003",
       "filePath": "tests/E2E.Tests/AgentFallbackHandoff/SemanticFallbackHandoffTests.cs",
-      "lineNumber": 330,
+      "lineNumber": 373,
       "codeSnippet": "catch (E2EException)\n                {\n                    // Upstream's `.catch(() => undefined)`: a failed scroll leaves the screen as it was.\n                }",
       "message": "Empty catch block swallows exceptions without handling",
       "baselinedAt": "2026-11-18T15:41:48.2147823+00:00"

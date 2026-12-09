@@ -201,13 +201,13 @@ public sealed class SurfaceScreenshotWhileNavigatingTests
             var session = await E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    Engine = new WebEngine(
-                        new WebEngineOptions { Headless = true, Viewport = new WebViewport(320, 200) }
-                    )
-                    {
-                        CapturePage = (page, options) =>
-                            capture is null ? page.ScreenshotAsync(options) : capture(page, site, options),
-                    },
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
+                        new WebEngine(new WebEngineOptions { Headless = true, Viewport = new WebViewport(320, 200) })
+                        {
+                            CapturePage = (page, options) =>
+                                capture is null ? page.ScreenshotAsync(options) : capture(page, site, options),
+                        }
+                    ),
                     BaseUrl = site.Url,
                     ProjectRoot = projectRoot,
                     TestTitle = "surface.screenshot while navigating",

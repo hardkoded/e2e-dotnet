@@ -99,7 +99,7 @@ public sealed class MaskedFallbackRuns : IAsyncLifetime
         return await FallbackRun.RunAsync(
             new FallbackSetup
             {
-                Engine = engine,
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
                 Model = Loop,
                 Judge = Judge,
             },

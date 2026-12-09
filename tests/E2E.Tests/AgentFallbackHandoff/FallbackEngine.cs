@@ -41,6 +41,12 @@ internal sealed class FallbackEngine : IEngine
     /// <summary>The locator action kinds the engine declares (upstream's <c>actions</c>).</summary>
     public IReadOnlyCollection<string> LocatorKinds { get; init; } = EngineActionKinds.Locator;
 
+    /// <summary>The locator action kinds every session declares, known before a session starts.</summary>
+    public IReadOnlyCollection<string> ActionKinds => LocatorKinds;
+
+    /// <summary>The pointer action kinds every session declares, known before a session starts.</summary>
+    public IReadOnlyCollection<string> PointerActionKinds => PointerKinds;
+
     /// <summary>The pointer action kinds the engine declares (upstream's <c>pointerActions</c>).</summary>
     public IReadOnlyCollection<string> PointerKinds { get; init; } = [];
 

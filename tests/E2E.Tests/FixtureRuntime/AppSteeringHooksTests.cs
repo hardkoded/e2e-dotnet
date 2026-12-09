@@ -104,7 +104,9 @@ public sealed class AppSteeringHooksTests
         return E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = new SteerableEngine(calls, device, restartFailure),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
+                    new SteerableEngine(calls, device, restartFailure)
+                ),
                 BaseUrl = baseUrl,
                 TestTitle = "steerable",
                 CacheEnabled = false,

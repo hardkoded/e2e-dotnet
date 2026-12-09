@@ -53,12 +53,14 @@ public sealed class ASecretInAnEngineOptionTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = new WebEngine(
-                    new WebEngineOptions
-                    {
-                        Headless = true,
-                        BasicAuth = new WebBasicAuth("ada", Secret.Create("stagingPassword", Password)),
-                    }
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
+                    new WebEngine(
+                        new WebEngineOptions
+                        {
+                            Headless = true,
+                            BasicAuth = new WebBasicAuth("ada", Secret.Create("stagingPassword", Password)),
+                        }
+                    )
                 ),
                 Judge = judge,
                 BaseUrl = site.Url,
@@ -224,12 +226,14 @@ public sealed class ASecretInAnEngineOptionTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = new WebEngine(
-                    new WebEngineOptions
-                    {
-                        Headless = true,
-                        BasicAuth = new WebBasicAuth("ada", Secret.Create("stagingPassword", Password)),
-                    }
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
+                    new WebEngine(
+                        new WebEngineOptions
+                        {
+                            Headless = true,
+                            BasicAuth = new WebBasicAuth("ada", Secret.Create("stagingPassword", Password)),
+                        }
+                    )
                 ),
                 BaseUrl = site.Url,
                 CacheEnabled = false,
@@ -299,12 +303,14 @@ public sealed class ASecretInAnEngineOptionTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = new WebEngine(
-                    new WebEngineOptions
-                    {
-                        Headless = true,
-                        BasicAuth = new WebBasicAuth("ada", Secret.Create("stagingPassword", Password)),
-                    }
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
+                    new WebEngine(
+                        new WebEngineOptions
+                        {
+                            Headless = true,
+                            BasicAuth = new WebBasicAuth("ada", Secret.Create("stagingPassword", Password)),
+                        }
+                    )
                 ),
                 BaseUrl = site.Url,
                 CacheEnabled = false,

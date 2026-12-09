@@ -81,7 +81,7 @@ public sealed class WorkerFixturesTests
                 project,
                 new RunProjectOptions
                 {
-                    Engine = new CoreFakeEngine(),
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new CoreFakeEngine()),
                     Tests =
                     [
                         Case("first", ["page", "database"], f => $"body:first:{f["page"]}:{IdOf(f)}"),
@@ -179,7 +179,7 @@ public sealed class WorkerFixturesTests
                     project,
                     new RunProjectOptions
                     {
-                        Engine = new CoreFakeEngine(),
+                        EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new CoreFakeEngine()),
                         Tests = tests,
                         Config = """{ "retries": 0 }""",
                     }
@@ -244,7 +244,7 @@ public sealed class WorkerFixturesTests
                 project,
                 new RunProjectOptions
                 {
-                    Engine = engine,
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
                     EngineFixtures = fixtures,
                     Config = """{ "retries": 0 }""",
                     Tests = [new("skipped by its hook", _ =>
@@ -312,7 +312,7 @@ public sealed class WorkerFixturesTests
                 project,
                 new RunProjectOptions
                 {
-                    Engine = engine,
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
                     EngineFixtures = fixtures,
                     Config = """{ "retries": 0 }""",
                     Tests =
@@ -422,7 +422,7 @@ public sealed class WorkerFixturesTests
                 project,
                 new RunProjectOptions
                 {
-                    Engine = engine,
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
                     EngineFixtures = fixtures,
                     Tests = [new("one", _ =>
                         {
@@ -539,7 +539,7 @@ public sealed class WorkerFixturesTests
                 project,
                 new RunProjectOptions
                 {
-                    Engine = engine,
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
                     EngineFixtures = fixtures,
                     Tests =
                     [
@@ -647,7 +647,7 @@ public sealed class WorkerFixturesTests
                 project,
                 new RunProjectOptions
                 {
-                    Engine = engine,
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
                     EngineFixtures = fixtures,
                     Config = """{ "retries": 0 }""",
                     MaxFailures = 1,

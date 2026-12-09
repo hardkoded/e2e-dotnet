@@ -22,7 +22,9 @@ public sealed class WebAppScreenshotTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = new WebEngine(new WebEngineOptions { Headless = true }),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
+                    new WebEngine(new WebEngineOptions { Headless = true })
+                ),
                 BaseUrl = site.Url,
                 TestTitle = "web screenshot",
                 ResultsDirectory = results,

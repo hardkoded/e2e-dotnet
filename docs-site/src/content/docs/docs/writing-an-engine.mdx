@@ -104,7 +104,7 @@ To open a session from your own runner, set `OpenHostOptions.EngineFactory` (see
 
 - `Version` is required. The report names it, and a saved session restores only under the version that saved it. The replay cache doesn't key on it; it keys on `Name`, which defaults to `Platform`.
 - Core resolves every `Screen` query through `LocateAsync`. Over a semantic tree, call `ExpressionResolution.ResolveExpression` on the observation. See [Capabilities](#capabilities).
-- The port's `e2e.config.json` names a platform, not a live engine. The `e2e explore`, `e2e mcp`, and `e2e doctor` commands build `web`, `ios`, `android`, and `windows` targets only. A custom engine reaches a test through `CreateEngine`, and `ExploreOptions.Engine` for `Explore.ExploreAsync`.
+- The port's `e2e.config.json` names a platform, not a live engine. The `e2e explore`, `e2e mcp`, and `e2e doctor` commands build `web`, `ios`, `android`, and `windows` targets only. A custom engine reaches a test through `CreateEngine` (or `CreateEngineHandle` for a handle), and `ExploreOptions.Engine` or `ExploreOptions.EngineHandle` for `Explore.ExploreAsync`.
 
 ## Capabilities
 

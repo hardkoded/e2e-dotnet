@@ -23,7 +23,7 @@ internal sealed class SerialTestHost(
     private readonly EngineSessions _sessions = new(
         new EngineSessionsOptions
         {
-            Engine = new HostFakeEngine(),
+            Handle = E2E.Engine.EngineHandleAdapter.ToHandle(new HostFakeEngine()),
             TargetName = target.Name,
             RunId = runId,
             Start = new EngineStartOptions { TargetName = target.Name, RunId = runId },

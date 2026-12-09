@@ -48,7 +48,7 @@ internal static class FileAppSite
         new()
         {
             Tests = tests,
-            Engine = new WebEngine(headless: true),
+            EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new WebEngine(headless: true)),
             BaseUrl = FileUrl(project),
             Agents = agents,
         };

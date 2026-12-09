@@ -59,7 +59,7 @@ public sealed class TraceCacheAOneTimeCodeTypedOneDigitPerBoxTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = new WebEngine(headless: true),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new WebEngine(headless: true)),
                 AgentExecutor = CodeExecutor(record),
                 BaseUrl = appUrl,
                 AppIdentity = "fixture-app",

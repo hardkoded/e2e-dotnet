@@ -25,7 +25,7 @@ public sealed class TheRunCommandThroughTheCliTests
                 project,
                 new RunProjectOptions
                 {
-                    Engine = new CoreFakeEngine(scene: [], locate: true),
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new CoreFakeEngine(scene: [], locate: true)),
                     Config = """{ "actionTimeout": 30000, "assertionTimeout": 30000, "retries": 0 }""",
                     ActionTimeout = 400,
                     AssertionTimeout = 300,

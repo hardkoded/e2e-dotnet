@@ -179,7 +179,9 @@ public sealed class InitScriptsTests : IDisposable
         var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = new WebEngine(new WebEngineOptions { Headless = true, InitScripts = initScripts }),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
+                    new WebEngine(new WebEngineOptions { Headless = true, InitScripts = initScripts })
+                ),
                 BaseUrl = site.Url,
                 TestTitle = "web > init scripts",
                 AssertionTimeout = TimeSpan.FromSeconds(5),

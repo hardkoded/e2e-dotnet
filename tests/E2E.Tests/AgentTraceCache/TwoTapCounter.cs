@@ -64,7 +64,7 @@ internal static class TwoTapCounter
         new()
         {
             Tests = Suite(),
-            Engine = new DocumentEngine(CounterPage.World()),
+            EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(CounterPage.World())),
             Config = """{ "cache": { "mode": "read-write" } }""",
             Agents = new Dictionary<string, AgentOptions>
             {
@@ -136,7 +136,7 @@ internal static class TwoTapCounter
         return E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = new DocumentEngine(CounterPage.World()),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(CounterPage.World())),
                 Model = model,
                 Judge = judge,
                 BaseUrl = "https://counter.test",

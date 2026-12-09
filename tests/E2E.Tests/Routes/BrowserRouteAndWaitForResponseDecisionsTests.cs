@@ -894,17 +894,19 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
             var session = await E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    Engine = new WebEngine(
-                        new WebEngineOptions
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
+                        new WebEngine(
+                            new WebEngineOptions
+                            {
+                                Headless = true,
+                                Headers = new Dictionary<string, string> { ["X-Gate"] = "open-sesame" },
+                                CredentialOrigins = [listed.Origin],
+                            }
+                        )
                         {
-                            Headless = true,
-                            Headers = new Dictionary<string, string> { ["X-Gate"] = "open-sesame" },
-                            CredentialOrigins = [listed.Origin],
+                            FetchRoute = fetchRoute ?? ((route, options) => route.FetchAsync(options)),
                         }
-                    )
-                    {
-                        FetchRoute = fetchRoute ?? ((route, options) => route.FetchAsync(options)),
-                    },
+                    ),
                     BaseUrl = site.Origin + "/",
                     ProjectRoot = projectRoot,
                     TestTitle = "browser.route decisions",

@@ -53,7 +53,7 @@ public sealed class AbandonedSuiteHookTests
                 project,
                 new RunProjectOptions
                 {
-                    Engine = engine,
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
                     EngineFixtures = fixtures,
                     Config = """{ "cleanupTimeout": 300 }""",
                     Tests =

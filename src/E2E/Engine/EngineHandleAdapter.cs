@@ -60,14 +60,43 @@ public static class EngineHandleAdapter
             Wrap = wrap,
             Screen = screen,
         };
-        var handle = ToHandle(engine, holder, false, null);
-        Holders.Add(handle, holder);
-        return handle;
+        return ToHandle(engine, holder, false, null);
     }
 
     /// <summary>The engine session a handle made by <see cref="ToHandle(IEngine, EngineStartOptions, Func{IEngineSession, IEngineSession}, Action{Observation})"/> started for its attempt; null before <c>StartAttempt</c> and after <c>EndAttempt</c>. .NET-only: the port's harness still drives an <see cref="IEngineSession"/> beside the target session.</summary>
     internal static IEngineSession? StartedSession(EngineHandle handle) =>
         Holders.TryGetValue(handle, out var holder) ? holder.Session : null;
+
+    /// <summary>
+    /// Binds <paramref name="handle"/>, when it was built over an <see cref="IEngine"/> by this adapter and no attempt is
+    /// running on it, to the caller's start: the target's start options as the caller built them, the wrap the caller's
+    /// started session gets, and the raw screen sink of the attempt's trace. The handle an <see cref="IEngine"/> path
+    /// builds for itself already carries them; a handle built by a caller carries only the app it was given. Returns
+    /// whether the handle was bound. .NET-only until #2341 makes the engines handles that take their app from
+    /// <see cref="EngineAppInfo"/> and read the worker's environment in <c>Init</c>.
+    /// </summary>
+    internal static bool TryBindStart(
+        EngineHandle handle,
+        EngineStartOptions start,
+        Func<IEngineSession, IEngineSession>? wrap = null,
+        Action<Observation>? screen = null
+    )
+    {
+        ArgumentNullException.ThrowIfNull(handle);
+        ArgumentNullException.ThrowIfNull(start);
+        if (!Holders.TryGetValue(handle, out var holder) || holder.IsBound || holder.Session is not null)
+        {
+            return false;
+        }
+
+        holder.Template = start;
+        holder.Wrap = wrap;
+        holder.Screen = screen;
+        // Bound to the caller's start like the handle over a started session (<see cref="ToHandle(IEngine, IEngineSession)"/>):
+        // the engine's own ids go out as they are, as they did on the IEngine path.
+        holder.RawIds = true;
+        return true;
+    }
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<EngineHandle, AttemptHolder> Holders =
         new();
@@ -78,7 +107,15 @@ public static class EngineHandleAdapter
         var restarts = (capabilities & (EngineCapabilities.History | EngineCapabilities.PinnedApp)) != 0;
         // A session bound to the handle declares its own pointer actions and keyboard dismissal (.NET-only: upstream's handle declares them once).
         // A bound session declares its own action kinds too, as the port's engines narrow them per session (.NET-only: upstream's handle declares them once).
-        var actionKinds = started?.ActionKinds ?? engine.ActionKinds;
+        // The kinds the engine's capabilities do not support are not declared: an in-tree engine that lists every kind by
+        // default but no scroll or upload capability honors no swipe, scrollIntoView, or setInputFiles, as its session's
+        // verbs already say.
+        var actionKinds = (started?.ActionKinds ?? engine.ActionKinds)
+            .Where(kind =>
+                (kind is not ("swipe" or "scrollIntoView") || capabilities.HasFlag(EngineCapabilities.Scroll))
+                && (kind is not "setInputFiles" || capabilities.HasFlag(EngineCapabilities.Upload))
+            )
+            .ToArray();
         var pointerActions = engine.PointerActionKinds.Union(started?.PointerActionKinds ?? []).ToArray();
         var canDismissKeyboard =
             capabilities.HasFlag(EngineCapabilities.Keyboard)
@@ -98,14 +135,23 @@ public static class EngineHandleAdapter
             Fixtures = engine.FixtureName is { } fixture
                 ? new Dictionary<string, Delegate> { [fixture] = holder.FixtureFactory() }
                 : null,
+            Prepare = engine is IPreparableEngine preparable
+                ? async info =>
+                    (EnginePrepareResult?)await preparable.PrepareAsync(info, info.Signal).ConfigureAwait(false)
+                : null,
+            Finish = engine is IPreparableEngine finishing ? info => finishing.FinishAsync(info, info.Signal) : null,
+            Doctor = engine is IDoctorEngine doctor ? info => doctor.DoctorAsync(info, info.Signal) : null,
+            Dispose = engine is IDisposableEngine disposable
+                ? context => disposable.DisposeAsync(context, context.Signal)
+                : null,
             StartAttempt = bound ? null : holder.StartAttemptAsync,
             SettleAttempt = bound ? null : holder.SettleAsync,
             EndAttempt = bound ? null : holder.EndAsync,
             Observe = holder.ObserveAsync,
             Locate = holder.LocateAsync,
             // An engine that lists no action kinds is observation-only: it declares neither perform nor actions.
-            Perform = actionKinds.Count == 0 ? null : holder.PerformAsync,
-            Actions = actionKinds.Count == 0 ? null : [.. actionKinds],
+            Perform = actionKinds.Length == 0 ? null : holder.PerformAsync,
+            Actions = actionKinds.Length == 0 ? null : [.. actionKinds],
             TapModifiers = capabilities.HasFlag(EngineCapabilities.TapModifiers) ? true : null,
             ReadStyle = capabilities.HasFlag(EngineCapabilities.ComputedStyle) ? holder.ReadStyleAsync : null,
             ViewportIntersection = capabilities.HasFlag(EngineCapabilities.ViewportIntersection)
@@ -123,7 +169,10 @@ public static class EngineHandleAdapter
                 : null,
             Session = new EngineSessionSpec
             {
-                Open = (url, op) => holder.Require().OpenAsync(url, op, op.Signal),
+                // A pinned-app engine opens no URL: its restart launches the app (upstream's launchesPinnedApp reads restart-without-open).
+                Open = capabilities.HasFlag(EngineCapabilities.PinnedApp)
+                    ? null
+                    : (url, op) => holder.Require().OpenAsync(url, op, op.Signal),
                 OpenLink = capabilities.HasFlag(EngineCapabilities.OpenLink)
                     ? (url, op) => holder.Require().OpenLinkAsync(url, op, op.Signal)
                     : null,
@@ -174,7 +223,9 @@ public static class EngineHandleAdapter
                 }
                 : null,
         };
-        return EngineManifest.DefineEngine(spec);
+        var handle = EngineManifest.DefineEngine(spec);
+        Holders.Add(handle, holder);
+        return handle;
     }
 
     /// <summary>The image's size: the viewport at the image's scale, or what the image says on a capture of the whole page, which is as tall as the page.</summary>
@@ -267,13 +318,19 @@ public static class EngineHandleAdapter
             };
 
         /// <summary>The start options of the target, when the caller built them (<see cref="ToHandle(IEngine, EngineStartOptions, Func{IEngineSession, IEngineSession}, Action{Observation})"/>).</summary>
-        internal EngineStartOptions? Template { get; init; }
+        internal EngineStartOptions? Template { get; set; }
 
         /// <summary>Wraps the session the engine started.</summary>
-        internal Func<IEngineSession, IEngineSession>? Wrap { get; init; }
+        internal Func<IEngineSession, IEngineSession>? Wrap { get; set; }
 
         /// <summary>The raw observation sink of the attempt's trace; with a template, the screen an engine reports goes here and not through a snapshot.</summary>
-        internal Action<Observation>? Screen { get; init; }
+        internal Action<Observation>? Screen { get; set; }
+
+        /// <summary>Whether the handle was bound to a session the caller already started (<see cref="ToHandle(IEngine, IEngineSession)"/>).</summary>
+        internal bool IsBound => _bound;
+
+        /// <summary>Whether ref ids go out as the engine minted them, without a generation prefix (a caller bound the handle to its start, as a bound session's do).</summary>
+        internal bool RawIds { get; set; }
 
         internal async Task StartAttemptAsync(EngineAttemptContext context)
         {
@@ -477,7 +534,7 @@ public static class EngineHandleAdapter
         private string Keep(int generation, SemanticNode node)
         {
             // A handle bound to a started session serves one agent that acts through the engine's own ids, as it did before the session existed.
-            var id = !_bound ? generation + "." + node.Ref.Id : node.Ref.Id;
+            var id = !_bound && !RawIds ? generation + "." + node.Ref.Id : node.Ref.Id;
             _nodes[id] = node;
             return id;
         }
@@ -538,7 +595,7 @@ public static class EngineHandleAdapter
         private void RetireObservation(int generation)
         {
             var previous = Interlocked.Exchange(ref _observationGeneration, generation);
-            if (previous == 0 || _bound)
+            if (previous == 0 || _bound || RawIds)
             {
                 return;
             }
