@@ -51,7 +51,8 @@ providers and their logins):
   `MODEL_UNAVAILABLE` (the message names the variable, no request is sent, and
   only the steps that call the model fail); a rejected key is
   `MODEL_PROVIDER_FAILED`.
-- A dense screen is cut to `maxObservationBytes` and `maxInputTokens`, and
+- A dense screen is cut to `maxObservationBytes` and `maxInputTokens`; the step's
+  instruction and `Params` count against `maxInputTokens` and leave it less room, and
   `maxContextBytes` caps `context` (topic: docs/features/agent-budgets.md).
 - `tools` declares command tools (docs/reference/agent.mdx, "Command tools");
   tools as code are `AgentTools` (see "Project tools").

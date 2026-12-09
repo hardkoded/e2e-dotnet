@@ -57,7 +57,14 @@ internal sealed record StepExecution(StepAccounting Accounting, ObservationFeed 
             Accounting = accounting,
             Options = options.Observation with
             {
-                InstructionBytes = ModelAdapter.TokenUpperBound(options.Actions.Instruction),
+                // The opening message carries the params beside the instruction, and every turn resends it; a judgment counts them the same way (Invocation).
+                InstructionBytes =
+                    ModelAdapter.TokenUpperBound(options.Actions.Instruction)
+                    + (
+                        options.Actions.Params is null
+                            ? 0
+                            : ModelAdapter.TokenUpperBound(options.Actions.Params.ToJsonString())
+                    ),
             },
         };
         var actions = options.Actions;

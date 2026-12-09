@@ -75,7 +75,9 @@ Details moved out of the agent skill. [Caching](/features/caching/) and [Observa
   use, `system` for how it works, named agents under `agents`. A screen over
   the agent's `maxObservationBytes` (default 262144) is cut with an
   `[observation truncated ...]` marker, and a request over `maxInputTokens`
-  (default 64000) fails before the model call of a built-in judgment; a custom `ToolLoop` sends its own requests and is not checked first. A custom `IAgentModel` returns its token counts in `ModelResponse.Usage` (`ModelCallUsage`); the step report marks a step `adapter-upper-bound` when a call returns none. A different brain
+  (default 64000) fails before the model call of a built-in judgment. The step's
+  instruction and `Params` count against `maxInputTokens` and leave the screen less
+  room, for `ActAsync` and for an `AssertAsync` that explores or runs on a custom executor; a custom `ToolLoop` sends its own requests and is not checked first. A custom `IAgentModel` returns its token counts in `ModelResponse.Usage` (`ModelCallUsage`); the step report marks a step `adapter-upper-bound` when a call returns none. A different brain
   is an executor: your own tools in a `ToolLoop` (with the built-in actions from `AgentTools.CreateGrammarTools` if you want them), an `IStepExecutor`, or
   `AcpExecutor.ClaudeCode()`, `AcpExecutor.Codex()`, or `AcpExecutor.Create(command, args)` from the `E2E.Acp` package, which run every agent step and `Explore` on a coding agent over the Agent Client Protocol (the presets need Node and the agent's npm adapter; topic
   `agent`). Every built-in prompt of a test carries the test's title

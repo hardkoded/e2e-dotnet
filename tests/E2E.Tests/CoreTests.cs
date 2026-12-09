@@ -1066,7 +1066,8 @@ public sealed class CoreTests
         string? agentSystem = null,
         IReadOnlyDictionary<string, AgentOptions>? agents = null,
         IReadOnlyDictionary<string, System.Text.Json.JsonElement>? providerOptions = null,
-        IReadOnlyList<Secret>? secrets = null
+        IReadOnlyList<Secret>? secrets = null,
+        int? maxInputTokens = null
     )
     {
         IEngine engine = new DocumentEngineAdapter(world ?? BillingWorld.Create());
@@ -1083,6 +1084,7 @@ public sealed class CoreTests
                 Agents = agents,
                 ProviderOptions = providerOptions,
                 AgentExecutor = executor,
+                MaxInputTokens = maxInputTokens ?? E2EDefaults.MaxInputTokens,
                 BaseUrl = "https://billing.test",
                 Cache = cacheDirectory is null ? null : new FileStepCache(cacheDirectory),
                 CacheEnabled = cacheDirectory is not null,
