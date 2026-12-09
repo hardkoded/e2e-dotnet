@@ -21,12 +21,21 @@ public sealed class AgentObservationTests
     )
     {
         var engine = new PixelsEngine(new DocumentEngine(world ?? CounterPage.World()));
-        var session = await engine.StartAsync(
-            new EngineStartOptions { BaseUrl = "https://billing.test" },
-            CancellationToken.None
+        await engine.Handle.StartAttempt!(
+            new EngineAttemptContext
+            {
+                AttemptId = "attempt-1",
+                ArtifactsDir = Path.GetTempPath(),
+                ResolveSecret = (_, _) => Task.FromResult(""),
+                AppLog = _ => { },
+                Navigation = _ => { },
+                Environment = _ => { },
+            }
         );
-        await session.OpenAsync("https://billing.test/", CancellationToken.None);
-        var target = SessionObservationKit.TargetOf(engine, session);
+        var target = EngineSessionFactory.CreateEngineSession(
+            new EngineSessionOptions { Engine = engine.Handle, TargetName = "feed" }
+        );
+        await target.App.OpenAsync("https://billing.test/", OperationContext.Test);
         var scope = new AttemptScope
         {
             Target = target,
@@ -34,8 +43,8 @@ public sealed class AgentObservationTests
             Cache = null,
             CacheEnabled = false,
             TestTitle = "feed",
-            EnginePlatform = engine.Platform,
-            EngineCapabilities = engine.Capabilities,
+            EnginePlatform = engine.Handle.Platform,
+            EngineCapabilities = EngineHandleCapabilities.Of(engine.Handle),
         };
         var feed = new ObservationFeed(target, TimeProvider.System)
         {

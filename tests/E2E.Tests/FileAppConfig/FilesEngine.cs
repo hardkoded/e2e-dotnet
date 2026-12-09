@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
+using E2E.Reports;
 
 namespace E2E.Tests.FileAppConfig;
 
@@ -11,20 +12,26 @@ internal sealed class FilesEngine(
     string name,
     bool fileApps,
     Action<EngineAppDeclaration, EngineAppCheckInfo>? validateApp = null
-) : IEngine
+)
 {
-    public string Name => name;
-
-    public string Platform => "web";
-
-    public string Version => "1.0.0";
-
-    public EngineCapabilities Capabilities => EngineCapabilities.Observation;
-
-    public bool FileApps => fileApps;
-
-    public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
-        throw new NotSupportedException();
-
-    void IEngine.ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info) => validateApp?.Invoke(app, info);
+    /// <summary>The handle of this engine.</summary>
+    public EngineHandle Handle =>
+        EngineManifest.DefineEngine(
+            new EngineSpec
+            {
+                Name = name,
+                Version = "1.0.0",
+                SpiVersion = EngineManifest.SpiVersion,
+                Platform = "web",
+                FileApps = fileApps ? true : null,
+                Observe = (context, options) =>
+                    Task.FromResult(
+                        new EngineSnapshot(
+                            new SemanticNode(new NodeRef("root", ""), Role: "document"),
+                            new ViewportSize { Width = 0, Height = 0 }
+                        )
+                    ),
+                ValidateApp = validateApp is null ? null : (app, info) => validateApp(app, info),
+            }
+        );
 }

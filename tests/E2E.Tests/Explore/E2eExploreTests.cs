@@ -880,7 +880,7 @@ public sealed class E2eExploreTests
                 [],
                 goal: "Sign in and look around",
                 maxSteps: 1,
-                engine: ExploreHarness.Engine(WorldWithAPassword(value => typed = value)),
+                engine: ExploreHarness.Engine(WorldWithAPassword(value => typed = value)).Handle,
                 config: ExploreHarness.Config(
                     root,
                     "\"actionTimeout\": 10000, \"credentials\": { \"ada\": { \"username\": \"ada@example.test\", \"password\": \"bookworm\" } }"
@@ -916,7 +916,7 @@ public sealed class E2eExploreTests
                 TempRoot(),
                 model.Model,
                 notices,
-                engine: new RecordingEngine(ExploreHarness.Engine()),
+                engine: new RecordingEngine(ExploreHarness.Engine().Handle).Handle,
                 video: RecordingMode.OnFirstRetry
             )
         );
@@ -985,7 +985,7 @@ public sealed class E2eExploreTests
             _ => null
         );
         await Explorer.ExploreAsync(
-            Options(root, model.Model, [], goal: "Look around", maxSteps: 1, config: config, engine: device)
+            Options(root, model.Model, [], goal: "Look around", maxSteps: 1, config: config, engine: device.Handle)
         );
 
         using var report = JsonDocument.Parse(
@@ -1003,18 +1003,30 @@ public sealed class E2eExploreTests
         Assert.Equal(["restart", "observe"], device.Operations.Take(2));
     }
 
-    /// <summary>An engine that declares it can record video and runs the attempt as <paramref name="inner"/> does: the attempt is the first, and a retry mode records no first attempt.</summary>
-    private sealed class RecordingEngine(IEngine inner) : IEngine
+    /// <summary>An engine that declares it can record video and runs the attempt as <c>inner</c> does: the attempt is the first, and a retry mode records no first attempt.</summary>
+    private sealed class RecordingEngine
     {
-        public string Platform => inner.Platform;
+        public RecordingEngine(EngineHandle innerHandle) =>
+            Handle = EngineHandleWrap.Wrap(innerHandle, spec => spec with { Artifacts = new EngineArtifactsSpec
+                    {
+                        Screenshot = innerHandle.Artifacts?.Screenshot,
+                        StartVideo = _ =>
+                            Task.FromException(
+                                new EngineException(
+                                    "UNSUPPORTED_CAPABILITY",
+                                    "video recording is not supported by this engine."
+                                )
+                            ),
+                        StopVideo = _ =>
+                            Task.FromException<IReadOnlyList<VideoSegment>>(
+                                new EngineException(
+                                    "UNSUPPORTED_CAPABILITY",
+                                    "video recording is not supported by this engine."
+                                )
+                            ),
+                    } });
 
-        public string Version => inner.Version;
-
-        public string? FixtureName => ((IEngine)inner).FixtureName;
-
-        public EngineCapabilities Capabilities => inner.Capabilities | EngineCapabilities.Video;
-
-        public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
-            inner.StartAsync(options, cancellationToken);
+        /// <summary>The handle of this engine, over the inner engine's.</summary>
+        public EngineHandle Handle { get; }
     }
 }

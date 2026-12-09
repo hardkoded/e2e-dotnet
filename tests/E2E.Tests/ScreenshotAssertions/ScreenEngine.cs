@@ -11,7 +11,7 @@ namespace E2E.Tests.ScreenshotAssertions;
 /// An engine that shows a screen the test chooses: a white viewport with one button drawn in another color.
 /// The tree lists the button and a clock, so locators resolve and have boxes to cut and mask.
 /// </summary>
-internal sealed class ScreenEngine : IEngine
+internal sealed class ScreenEngine
 {
     public const int Width = 1280;
     public const int Height = 720;
@@ -20,6 +20,41 @@ internal sealed class ScreenEngine : IEngine
     public static readonly (byte R, byte G, byte B) White = (255, 255, 255);
     public static readonly (byte R, byte G, byte B) Blue = (0, 0, 255);
     public static readonly (byte R, byte G, byte B) Red = (255, 0, 0);
+
+    private EngineHandle? _handle;
+
+    // Built on first use: <see cref="FullPage"/> and <see cref="WithSecureField"/> are set by initializers, which run after the constructor.
+    public EngineHandle Handle =>
+        _handle ??= EngineManifest.DefineEngine(
+            new EngineSpec
+            {
+                Name = "fake",
+                Version = "0",
+                SpiVersion = EngineManifest.SpiVersion,
+                Platform = "fake",
+                FullPageScreenshots = FullPage ? true : null,
+                Observe = async (context, options) =>
+                    EngineHandleWrap.SnapshotOf(await ObserveCoreAsync(options, context.Signal).ConfigureAwait(false)),
+                Locate = async (expression, context) =>
+                {
+                    var observation = await ObserveCoreAsync(null, context.Signal).ConfigureAwait(false);
+                    return E2E.LocatorResolver.Resolve(observation, expression, expression.IncludeHidden);
+                },
+                Perform = (nodeRef, action, context) => Task.CompletedTask,
+                Actions = [.. EngineActionKinds.Locator.Where(kind => kind is not "setInputFiles")],
+                Session = new EngineSessionSpec { Open = (url, context) => Task.CompletedTask },
+                Artifacts = new EngineArtifactsSpec
+                {
+                    Screenshot = (label, context, _) =>
+                        Task.FromException<string>(
+                            new EngineException(
+                                "UNSUPPORTED_CAPABILITY",
+                                "screenshots is not supported by this engine."
+                            )
+                        ),
+                },
+            }
+        );
 
     /// <summary>The screen of the next capture.</summary>
     public Func<EngineScreenshot?> Current { get; set; } = () => Shot(White, Blue);
@@ -35,10 +70,8 @@ internal sealed class ScreenEngine : IEngine
 
     public bool WithSecureField { get; init; }
 
-    /// <summary>Declares <see cref="IEngine.FullPageScreenshots"/>.</summary>
+    /// <summary>Declares <c>fullPageScreenshots</c>.</summary>
     public bool FullPage { get; init; }
-
-    bool IEngine.FullPageScreenshots => FullPage;
 
     /// <summary>How many regions the engine reports it masked; null reports as many as the screen has secure fields.</summary>
     public int? MaskedRegions { get; set; }
@@ -47,20 +80,6 @@ internal sealed class ScreenEngine : IEngine
     public bool ReportsMaskedRegions { get; init; } = true;
 
     public int Captures { get; private set; }
-
-    public string Platform => "fake";
-
-    public string Version => "0";
-
-    public EngineCapabilities Capabilities =>
-        EngineCapabilities.Observation
-        | EngineCapabilities.Actions
-        | EngineCapabilities.Location
-        | EngineCapabilities.Scroll
-        | EngineCapabilities.Screenshot;
-
-    public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
-        Task.FromResult<IEngineSession>(new Session(this));
 
     /// <summary>A screen of one background color with the button drawn in another, <paramref name="scale"/> image pixels per viewport pixel.</summary>
     public static EngineScreenshot Shot(
@@ -106,6 +125,70 @@ internal sealed class ScreenEngine : IEngine
         );
     }
 
+    /// <summary>The session a test that drives a <see cref="Screen"/> directly starts on this engine, as <see cref="ScreenProject.OpenScreenAsync"/> does.</summary>
+    internal IEngineSession StartSession() => new Session(this);
+
+    private async Task<Observation> ObserveCoreAsync(ObserveOptions? options, CancellationToken cancellationToken)
+    {
+        List<SemanticNode> children =
+        [
+            new SemanticNode(new NodeRef("button", ""), Role: "button", Name: "Submit", Rect: Button),
+            new SemanticNode(
+                new NodeRef("clock", ""),
+                Role: "text",
+                Name: "Clock",
+                TestId: "clock",
+                Rect: new BoundingBox(300, 10, 50, 10)
+            ),
+        ];
+        if (WithSecureField)
+        {
+            children.Add(
+                new SemanticNode(
+                    new NodeRef("password", ""),
+                    Role: "textbox",
+                    Name: "Password",
+                    States: new SemanticNodeStates(Secure: true),
+                    Rect: new BoundingBox(500, 100, 60, 20)
+                )
+            );
+        }
+
+        EngineScreenshot? pixels = null;
+        int? maskedRegionCount = null;
+        if (options?.Pixels == true)
+        {
+            Asked.Add(options);
+            Captures++;
+            if (BeforeCapture is { } before)
+            {
+                await before().ConfigureAwait(false);
+            }
+
+            if (WithheldMaskedRegions is { } withheld)
+            {
+                maskedRegionCount = withheld;
+            }
+            else
+            {
+                pixels = Current() is { } shot
+                    ? shot with
+                    {
+                        MaskedRegionCount = ReportsMaskedRegions ? MaskedRegions ?? (WithSecureField ? 1 : 0) : null,
+                    }
+                    : null;
+            }
+        }
+
+        return new Observation
+        {
+            Route = "/",
+            Pixels = pixels,
+            MaskedRegionCount = maskedRegionCount,
+            Roots = [new SemanticNode(new NodeRef("root", ""), Role: "document", Children: children)],
+        };
+    }
+
     private sealed class Session(ScreenEngine engine) : IEngineSession
     {
         public string Route => "/";
@@ -119,103 +202,25 @@ internal sealed class ScreenEngine : IEngine
         ) =>
             [
                 .. E2E.LocatorResolver.Resolve(
-                    await ObserveAsync(cancellationToken),
+                    await engine.ObserveCoreAsync(null, cancellationToken).ConfigureAwait(false),
                     expression,
                     expression.IncludeHidden
                 ),
             ];
 
         public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
-            ObserveAsync(null, TimeSpan.Zero, cancellationToken);
+            engine.ObserveCoreAsync(null, cancellationToken);
 
-        public async Task<Observation> ObserveAsync(
+        public Task<Observation> ObserveAsync(
             ObserveOptions? options,
             TimeSpan timeout,
             CancellationToken cancellationToken
-        )
-        {
-            List<SemanticNode> children =
-            [
-                new SemanticNode(new NodeRef("button", ""), Role: "button", Name: "Submit", Rect: Button),
-                new SemanticNode(
-                    new NodeRef("clock", ""),
-                    Role: "text",
-                    Name: "Clock",
-                    TestId: "clock",
-                    Rect: new BoundingBox(300, 10, 50, 10)
-                ),
-            ];
-            if (engine.WithSecureField)
-            {
-                children.Add(
-                    new SemanticNode(
-                        new NodeRef("password", ""),
-                        Role: "textbox",
-                        Name: "Password",
-                        States: new SemanticNodeStates(Secure: true),
-                        Rect: new BoundingBox(500, 100, 60, 20)
-                    )
-                );
-            }
-
-            EngineScreenshot? pixels = null;
-            int? maskedRegionCount = null;
-            if (options?.Pixels == true)
-            {
-                engine.Asked.Add(options);
-                engine.Captures++;
-                if (engine.BeforeCapture is { } before)
-                {
-                    await before().ConfigureAwait(false);
-                }
-
-                if (engine.WithheldMaskedRegions is { } withheld)
-                {
-                    maskedRegionCount = withheld;
-                }
-                else
-                {
-                    pixels = engine.Current() is { } shot
-                        ? shot with
-                        {
-                            MaskedRegionCount = engine.ReportsMaskedRegions
-                                ? engine.MaskedRegions ?? (engine.WithSecureField ? 1 : 0)
-                                : null,
-                        }
-                        : null;
-                }
-            }
-
-            return new Observation
-            {
-                Route = "/",
-                Pixels = pixels,
-                MaskedRegionCount = maskedRegionCount,
-                Roots = [new SemanticNode(new NodeRef("root", ""), Role: "document", Children: children)],
-            };
-        }
+        ) => engine.ObserveCoreAsync(options, cancellationToken);
 
         public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
             Task.CompletedTask;
 
         public Task PressAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;
-
-        public async Task<EngineScreenshot> ScreenshotAsync(CancellationToken cancellationToken)
-        {
-            engine.Captures++;
-            if (engine.BeforeCapture is { } before)
-            {
-                await before().ConfigureAwait(false);
-            }
-
-            var shot = engine.Current() ?? throw new InvalidOperationException("this engine takes no screenshot");
-            return shot with
-            {
-                MaskedRegionCount = engine.ReportsMaskedRegions
-                    ? engine.MaskedRegions ?? (engine.WithSecureField ? 1 : 0)
-                    : null,
-            };
-        }
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }

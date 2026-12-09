@@ -85,7 +85,7 @@ public sealed class ArtifactStorePutLinkTests : IDisposable
         E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new FakeVideoEngine()),
+                EngineHandle = new FakeVideoEngine().Handle,
                 TestTitle = "taps a node",
                 Video = video,
                 Attempt = 1,
@@ -121,54 +121,59 @@ public sealed class ArtifactStorePutLinkTests : IDisposable
         }
     }
 
-    private sealed class FakeVideoEngine : IEngine
+    private sealed class FakeVideoEngine
     {
-        public string Platform => "fake";
+        private string? _artifactsDir;
 
-        public string Version => "test";
-
-        public EngineCapabilities Capabilities =>
-            EngineCapabilities.Observation | EngineCapabilities.Screenshot | EngineCapabilities.Video;
-
-        public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
-        {
-            var session = DispatchProxy.Create<IEngineSession, SessionProxy>();
-            ((SessionProxy)(object)session).ArtifactsDir = options.ArtifactsDir!;
-            return Task.FromResult(session);
-        }
-    }
-
-    public class SessionProxy : DispatchProxy
-    {
-        internal string ArtifactsDir { get; set; } = "";
-
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
-        {
-            switch (targetMethod?.Name)
-            {
-                case nameof(IEngineSession.StartVideoAsync):
-                    return Task.CompletedTask;
-                case nameof(IEngineSession.StopVideoAsync):
-                    Directory.CreateDirectory(Path.Combine(ArtifactsDir, "video"));
-                    File.WriteAllText(Path.Combine(ArtifactsDir, "video", "fake.webm"), "fake-vid");
-                    IReadOnlyList<VideoSegment> segments =
-                    [
-                        new VideoLink
+        /// <summary>The handle of this engine.</summary>
+        public EngineHandle Handle =>
+            EngineManifest.DefineEngine(
+                new EngineSpec
+                {
+                    Name = "fake",
+                    Version = "test",
+                    SpiVersion = EngineManifest.SpiVersion,
+                    Platform = "fake",
+                    Observe = (context, options) =>
+                        Task.FromResult(
+                            new EngineSnapshot(
+                                new SemanticNode(new NodeRef("root", ""), Role: "document"),
+                                new E2E.Reports.ViewportSize { Width = 0, Height = 0 }
+                            )
+                        ),
+                    Artifacts = new EngineArtifactsSpec
+                    {
+                        Screenshot = (label, context, _) =>
+                            Task.FromException<string>(
+                                new EngineException(
+                                    "UNSUPPORTED_CAPABILITY",
+                                    "screenshots is not supported by this engine."
+                                )
+                            ),
+                        StartVideo = context => Task.CompletedTask,
+                        StopVideo = context =>
                         {
-                            Url = Hosted,
-                            MediaType = "video/mp4",
-                            StartedAt = "2026-09-28T10:00:00.000Z",
+                            Directory.CreateDirectory(Path.Combine(_artifactsDir!, "video"));
+                            File.WriteAllText(Path.Combine(_artifactsDir!, "video", "fake.webm"), "fake-vid");
+                            IReadOnlyList<VideoSegment> segments =
+                            [
+                                new VideoLink
+                                {
+                                    Url = Hosted,
+                                    MediaType = "video/mp4",
+                                    StartedAt = "2026-09-28T10:00:00.000Z",
+                                },
+                                new VideoFile { Path = "video/fake.webm", StartedAt = "2026-09-28T10:00:00.000Z" },
+                            ];
+                            return Task.FromResult(segments);
                         },
-                        new VideoFile { Path = "video/fake.webm", StartedAt = "2026-09-28T10:00:00.000Z" },
-                    ];
-                    return Task.FromResult(segments);
-                case nameof(IAsyncDisposable.DisposeAsync):
-                    return default(ValueTask);
-                case "get_" + nameof(IEngineSession.MeasuresViewport):
-                    return false;
-                default:
-                    return null;
-            }
-        }
+                    },
+                    StartAttempt = context =>
+                    {
+                        _artifactsDir = context.ArtifactsDir;
+                        return Task.CompletedTask;
+                    },
+                }
+            );
     }
 }

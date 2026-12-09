@@ -104,9 +104,7 @@ public sealed class AppSteeringHooksTests
         return E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new SteerableEngine(calls, device, restartFailure)
-                ),
+                EngineHandle = new SteerableEngine(calls, device, restartFailure).Handle,
                 BaseUrl = baseUrl,
                 TestTitle = "steerable",
                 CacheEnabled = false,
@@ -114,67 +112,53 @@ public sealed class AppSteeringHooksTests
         );
     }
 
-    private sealed class SteerableEngine(List<string> calls, bool device, Exception? restartFailure) : IEngine
+    private sealed class SteerableEngine(List<string> calls, bool device, Exception? restartFailure)
     {
-        public string Platform => "fake";
+        /// <summary>The handle of this engine.</summary>
+        public EngineHandle Handle =>
+            EngineManifest.DefineEngine(
+                new EngineSpec
+                {
+                    Name = "fake",
+                    Version = "1",
+                    SpiVersion = EngineManifest.SpiVersion,
+                    Platform = "fake",
+                    Observe = (context, options) =>
+                        Task.FromResult(EngineHandleWrap.SnapshotOf(new Observation { Route = "/", Roots = [] })),
+                    Session = new EngineSessionSpec
+                    {
+                        // A pinned app opens no URL: its restart launches the app (upstream's launchesPinnedApp).
+                        Open = device
+                            ? null
+                            : (url, context) =>
+                            {
+                                calls.Add("open " + url);
+                                return Task.CompletedTask;
+                            },
+                        Back = context =>
+                            Task.FromException(
+                                new EngineException(
+                                    "UNSUPPORTED_CAPABILITY",
+                                    "app.back is not supported by this engine."
+                                )
+                            ),
+                        Restart = context =>
+                        {
+                            if (restartFailure is not null)
+                            {
+                                return Task.FromException(restartFailure);
+                            }
 
-        public string Version => "1";
-
-        public EngineCapabilities Capabilities =>
-            device ? EngineCapabilities.PinnedApp | EngineCapabilities.History : EngineCapabilities.History;
-
-        public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
-            Task.FromResult<IEngineSession>(new SteerableSession(calls, restartFailure));
-    }
-
-    private sealed class SteerableSession(List<string> calls, Exception? restartFailure) : IEngineSession
-    {
-        public string Route => "/";
-
-        public Task OpenAsync(string url, CancellationToken cancellationToken)
-        {
-            calls.Add("open " + url);
-            return Task.CompletedTask;
-        }
-
-        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
-            LocatorExpression expression,
-            TimeSpan timeout,
-            CancellationToken cancellationToken
-        ) =>
-            [
-                .. E2E.LocatorResolver.Resolve(
-                    await ObserveAsync(cancellationToken),
-                    expression,
-                    expression.IncludeHidden
-                ),
-            ];
-
-        public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
-            Task.FromResult(new Observation { Route = "/", Roots = [] });
-
-        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
-            Task.CompletedTask;
-
-        public Task PressAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;
-
-        public Task RestartAsync(CancellationToken cancellationToken)
-        {
-            if (restartFailure is not null)
-            {
-                return Task.FromException(restartFailure);
-            }
-
-            calls.Add("restart");
-            return Task.CompletedTask;
-        }
-
-        public Task ClearStateAsync(CancellationToken cancellationToken)
-        {
-            calls.Add("reset");
-            return Task.CompletedTask;
-        }
-
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+                            calls.Add("restart");
+                            return Task.CompletedTask;
+                        },
+                        Reset = context =>
+                        {
+                            calls.Add("reset");
+                            return Task.CompletedTask;
+                        },
+                    },
+                }
+            );
     }
 }

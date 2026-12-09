@@ -180,6 +180,12 @@ internal sealed class DoctorOptions
     public Func<TargetConfig, bool, IEngine>? CreateEngine { get; init; }
 
     /// <summary>
+    /// Builds the handle of a target, given whether the run is headed. A handle it returns is checked through its own doctor, as a target
+    /// that holds one is, and <see cref="CreateEngine"/> is not asked. Null asks no handle. .NET-only: upstream's config holds the handle.
+    /// </summary>
+    public Func<TargetConfig, bool, EngineHandle?>? CreateEngineHandle { get; init; }
+
+    /// <summary>
     /// A config value instead of a discovered file, for a host that builds one in code, as <c>ExploreOptions.RawConfig</c>: <see cref="Cwd"/>
     /// is the project root then, and <see cref="Config"/> is not read. A target that holds an <see cref="EngineHandle"/> runs that handle's
     /// <see cref="EngineHandle.Doctor"/>, as upstream's doctor runs the doctor of the engine the config holds.
@@ -448,10 +454,15 @@ internal static partial class Doctor
             var app = TargetApps.ResolveTargetApp(target.Name, target.App, projectRoot);
             IEngine? engine = null;
             Exception? failure = null;
+            EngineHandle? held = null;
             try
             {
+                // An explicit CreateEngine stays ahead of every handle, as it was before handles could be built here.
+                held = options.CreateEngine is null
+                    ? target.EngineHandle ?? options.CreateEngineHandle?.Invoke(target, options.Headed)
+                    : null;
                 // A handle is checked as it is, with its own doctor, not through an IEngine built for it.
-                if (target.EngineHandle is { } held && options.CreateEngine is null)
+                if (held is not null)
                 {
                     // TargetEngines.Create is not reached for a handle, so its app check is made here, as explore makes it.
                     TargetApps.CheckTargetApp(target, held);
@@ -468,9 +479,7 @@ internal static partial class Doctor
                 failure = ex;
             }
 
-            items.Add(
-                new TargetItem(selected, target, app, engine, failure, engine is null ? target.EngineHandle : null)
-            );
+            items.Add(new TargetItem(selected, target, app, engine, failure, engine is null ? held : null));
         }
 
         return new Loaded(config, projectRoot, items);

@@ -24,7 +24,7 @@ public sealed class ToBeInViewportTests
     );
 
     /// <summary>A screen whose <c>target</c> node is present while <paramref name="present"/> says so, measured by <paramref name="measure"/>.</summary>
-    private static async Task<Screen> ScreenMeasuringAsync(
+    private static Task<Screen> ScreenMeasuringAsync(
         Func<SemanticNode, E2E.Engine.ViewportIntersection> measure,
         Func<bool>? present = null,
         SemanticNode? node = null
@@ -33,10 +33,7 @@ public sealed class ToBeInViewportTests
         present ??= () => true;
         node ??= Target;
         var session = EngineSession.Create(
-            await new FallbackEngine { ViewportIntersection = measure }.StartAsync(
-                new EngineStartOptions(),
-                CancellationToken.None
-            ),
+            new FallbackEngine { ViewportIntersection = measure }.StartSession(),
             "run",
             "attempt",
             "fixture"
@@ -54,7 +51,7 @@ public sealed class ToBeInViewportTests
                 AssertionTimeout = TimeSpan.FromMilliseconds(300),
             }
         );
-        return new Screen(engine, () => { });
+        return Task.FromResult(new Screen(engine, () => { }));
     }
 
     private static async Task<E2EException> FailureAsync(Func<Task> run) =>

@@ -29,9 +29,19 @@ public sealed class TargetSessionLocatedTests
             Locate = _ => locate(),
             Perform = (node, _) => performed.Add(node.Name ?? ""),
         };
-        var started = await engine.StartAsync(new EngineStartOptions(), CancellationToken.None);
+        await engine.Handle.StartAttempt!(
+            new EngineAttemptContext
+            {
+                AttemptId = "attempt-1",
+                ArtifactsDir = Path.GetTempPath(),
+                ResolveSecret = (_, _) => Task.FromResult(""),
+                AppLog = _ => { },
+                Navigation = _ => { },
+                Environment = _ => { },
+            }
+        );
         return EngineSessionFactory.CreateEngineSession(
-            new EngineSessionOptions { Engine = EngineHandleAdapter.ToHandle(engine, started), TargetName = "t" }
+            new EngineSessionOptions { Engine = engine.Handle, TargetName = "t" }
         );
     }
 

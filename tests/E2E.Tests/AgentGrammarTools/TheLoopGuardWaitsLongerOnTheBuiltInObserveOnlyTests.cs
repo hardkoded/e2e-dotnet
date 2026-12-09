@@ -226,9 +226,7 @@ public sealed class TheLoopGuardWaitsLongerOnTheBuiltInObserveOnlyTests
         };
         var (model, _, observed) = ObserveUntilForced(() => observe++);
 
-        await FallbackRun.ActAsync(
-            new FallbackSetup { EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine), Model = model }
-        );
+        await FallbackRun.ActAsync(new FallbackSetup { EngineHandle = engine.Handle, Model = model });
 
         // The third observe saw the listing come back, so ten unchanged looks are counted from the fourth: thirteen in all.
         Assert.Equal(13, observed());

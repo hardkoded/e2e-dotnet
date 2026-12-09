@@ -307,7 +307,7 @@ public sealed class StepCachePipelineTests
             null,
             null,
             executor: executor,
-            wrap: engine => new LosingEngine(engine, () => lost, () => lost = false)
+            wrap: engine => new LosingEngine(engine, () => lost, () => lost = false).Handle
         );
 
         Assert.Null(step.Error);
@@ -338,7 +338,7 @@ public sealed class StepCachePipelineTests
             "/storage",
             Saved,
             model,
-            wrap: engine => new LosingEngine(engine, () => lost, () => lost = false)
+            wrap: engine => new LosingEngine(engine, () => lost, () => lost = false).Handle
         );
 
         Assert.Null(step.Error);
@@ -358,12 +358,13 @@ public sealed class StepCachePipelineTests
             "/storage",
             null,
             model,
-            wrap: engine => new LosingEngine(
-                engine,
-                () => lost,
-                () => lost = false,
-                () => new AgentException("STEP_TIMEOUT", "out of time")
-            )
+            wrap: engine =>
+                new LosingEngine(
+                    engine,
+                    () => lost,
+                    () => lost = false,
+                    () => new AgentException("STEP_TIMEOUT", "out of time")
+                ).Handle
         );
 
         Assert.Equal("STEP_TIMEOUT", Assert.IsType<AgentException>(step.Error).Code);
@@ -392,12 +393,13 @@ public sealed class StepCachePipelineTests
             "/storage",
             null,
             model,
-            wrap: engine => new LosingEngine(
-                engine,
-                () => lost,
-                () => lost = false,
-                () => new AgentException("STEP_TIMEOUT", "out of time")
-            )
+            wrap: engine =>
+                new LosingEngine(
+                    engine,
+                    () => lost,
+                    () => lost = false,
+                    () => new AgentException("STEP_TIMEOUT", "out of time")
+                ).Handle
         );
 
         Assert.Equal("STEP_TIMEOUT", Assert.IsType<AgentException>(step.Error).Code);
@@ -1133,16 +1135,16 @@ public sealed class StepCachePipelineTests
         int attempt = 1,
         CacheMode mode = CacheMode.ReadWrite,
         bool strict = false,
-        Func<IEngine, IEngine>? wrap = null,
+        Func<IEngine, EngineHandle>? wrap = null,
         IStepExecutor? executor = null
     )
     {
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    wrap is null ? new DocumentEngine(world) : wrap(new DocumentEngine(world))
-                ),
+                EngineHandle = wrap is null
+                    ? E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(world))
+                    : wrap(new DocumentEngine(world)),
                 Model = model,
                 AgentExecutor = executor,
                 BaseUrl = "https://billing.test",
@@ -1235,65 +1237,35 @@ public sealed class StepCachePipelineTests
         }
     }
 
-    /// <summary>An engine whose next look fails once <paramref name="lost"/> says so, as a surface that went away can.</summary>
-    internal sealed class LosingEngine(IEngine inner, Func<bool> lost, Action recover, Func<Exception>? failure = null)
-        : IEngine
+    /// <summary>An engine whose next look fails once <c>lost</c> says so, as a surface that went away can.</summary>
+    internal sealed class LosingEngine
     {
-        public string Platform => inner.Platform;
-
-        public string Version => inner.Version;
-
-        public string? FixtureName => ((IEngine)inner).FixtureName;
-
-        public EngineCapabilities Capabilities => inner.Capabilities;
-
-        public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
-            new Session(
-                await inner.StartAsync(options, cancellationToken).ConfigureAwait(false),
-                lost,
-                recover,
-                failure
-            );
-
-        private sealed class Session(IEngineSession inner, Func<bool> lost, Action recover, Func<Exception>? failure)
-            : IEngineSession
+        public LosingEngine(IEngine inner, Func<bool> lost, Action recover, Func<Exception>? failure = null)
         {
-            public string Route => inner.Route;
-
-            public Task OpenAsync(string url, CancellationToken cancellationToken) =>
-                inner.OpenAsync(url, cancellationToken);
-
-            public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
-                LocatorExpression expression,
-                TimeSpan timeout,
-                CancellationToken cancellationToken
-            ) =>
-                [
-                    .. E2E.LocatorResolver.Resolve(
-                        await ObserveAsync(cancellationToken),
-                        expression,
-                        expression.IncludeHidden
-                    ),
-                ];
-
-            public Task<Observation> ObserveAsync(CancellationToken cancellationToken)
+            var innerHandle = E2E.Engine.EngineHandleAdapter.ToHandle(inner);
+            void ThrowIfLost()
             {
                 if (lost())
                 {
                     recover();
                     throw failure?.Invoke() ?? new EngineException("ENGINE_FAILURE", "surface went away");
                 }
-
-                return inner.ObserveAsync(cancellationToken);
             }
 
-            public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
-                inner.PerformAsync(node, action, cancellationToken);
-
-            public Task PressAsync(string key, CancellationToken cancellationToken) =>
-                inner.PressAsync(key, cancellationToken);
-
-            public ValueTask DisposeAsync() => inner.DisposeAsync();
+            Handle = EngineHandleWrap.Wrap(innerHandle, spec => spec with { Observe = (context, options) =>
+                    {
+                        ThrowIfLost();
+                        return innerHandle.Observe!(context, options);
+                    },
+                    // The session this replaces resolved a locator over its own look, so a lost surface failed the locate too.
+                    Locate = (expression, context) =>
+                    {
+                        ThrowIfLost();
+                        return innerHandle.Locate!(expression, context);
+                    } });
         }
+
+        /// <summary>The handle of this engine, over the inner engine's.</summary>
+        public EngineHandle Handle { get; }
     }
 }

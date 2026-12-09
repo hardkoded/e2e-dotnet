@@ -9,9 +9,7 @@ namespace E2E.Tests.AgentFallbackHandoff;
 /// <summary>What one fallback test's session runs with: the engine, the agent, the judge, and the replay cache.</summary>
 internal sealed class FallbackSetup
 {
-    public FallbackEngine? Engine { get; init; }
-
-    /// <summary>The engine handle the session drives, served as it is. Set this or <see cref="Engine"/>.</summary>
+    /// <summary>The engine handle the session drives, served as it is.</summary>
     public EngineHandle? EngineHandle { get; init; }
 
     public IStepExecutor? Executor { get; init; }
@@ -77,7 +75,6 @@ internal static class FallbackRun
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Engine = setup.EngineHandle is null ? setup.Engine : null,
                 EngineHandle = setup.EngineHandle,
                 Model = setup.Model,
                 Judge = setup.Judge,

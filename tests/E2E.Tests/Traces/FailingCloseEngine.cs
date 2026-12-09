@@ -2,42 +2,44 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Reflection;
 using E2E.Engine;
+using E2E.Reports;
 
 namespace E2E.Tests.Traces;
 
 /// <summary>
 /// Test helper: stands for the fake engine of upstream's <c>engine-contract</c> and <c>skip-after-failure</c> tests whose
-/// <c>endAttempt</c> throws. The port's <c>endAttempt</c> is the dispose of the engine's session, which here throws <paramref name="failure"/>.
+/// <c>endAttempt</c> throws <paramref name="failure"/>.
 /// </summary>
-internal sealed class FailingCloseEngine(Exception failure) : IEngine
+internal sealed class FailingCloseEngine(Exception failure)
 {
-    public string Platform => "fake";
+    private int _endings;
 
-    public string Version => "test";
-
-    public EngineCapabilities Capabilities => EngineCapabilities.Observation;
-
-    public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
-    {
-        var session = DispatchProxy.Create<IEngineSession, SessionProxy>();
-        ((SessionProxy)(object)session).Failure = failure;
-        return Task.FromResult(session);
-    }
-
-    public class SessionProxy : DispatchProxy
-    {
-        internal Exception Failure { get; set; } = new InvalidOperationException();
-
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
-            targetMethod?.Name switch
+    /// <summary>The handle of this engine.</summary>
+    public EngineHandle Handle =>
+        EngineManifest.DefineEngine(
+            new EngineSpec
             {
-                nameof(IAsyncDisposable.DisposeAsync) => ThrowFailure(),
-                "get_" + nameof(IEngineSession.MeasuresViewport) => false,
-                _ => null,
-            };
-
-        private ValueTask ThrowFailure() => ValueTask.FromException(Failure);
-    }
+                Name = "fake",
+                Version = "test",
+                SpiVersion = EngineManifest.SpiVersion,
+                Platform = "fake",
+                Observe = (context, options) =>
+                    Task.FromResult(
+                        new EngineSnapshot(
+                            new SemanticNode(new NodeRef("root", ""), Role: "document"),
+                            new ViewportSize { Width = 0, Height = 0 }
+                        )
+                    ),
+                StartAttempt = context =>
+                {
+                    Volatile.Write(ref _endings, 0);
+                    return Task.CompletedTask;
+                },
+                // The harness ends an attempt through the target and again through the starter: the close fails once, as the
+                // session this replaces was disposed once.
+                EndAttempt = _ =>
+                    Interlocked.Increment(ref _endings) == 1 ? Task.FromException(failure) : Task.CompletedTask,
+            }
+        );
 }

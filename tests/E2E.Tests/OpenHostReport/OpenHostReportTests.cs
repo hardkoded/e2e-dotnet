@@ -146,7 +146,7 @@ public sealed class OpenHostReportTests : IDisposable
         E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                EngineHandle = engine.Handle,
                 TestTitle = title,
                 BaseUrl = "http://127.0.0.1:4599",
                 ProjectRoot = ProjectRoot(),

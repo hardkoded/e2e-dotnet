@@ -64,7 +64,7 @@ public sealed class AgentObservationReportFieldsTests
                 var session = await E2ESession.StartAsync(
                     new E2ESessionOptions
                     {
-                        EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                        EngineHandle = engine.Handle,
                         Model = model,
                         BaseUrl = "https://fixture.test",
                         CacheEnabled = false,
@@ -89,67 +89,19 @@ public sealed class AgentObservationReportFieldsTests
     }
 
     /// <summary>An engine over another that marks every observation as stopped at a limit.</summary>
-    private sealed class TruncatedEngine(IEngine inner) : IEngine
+    private sealed class TruncatedEngine
     {
-        public string Platform => inner.Platform;
-
-        public string Version => inner.Version;
-
-        public string? FixtureName => ((IEngine)inner).FixtureName;
-
-        public EngineCapabilities Capabilities => inner.Capabilities;
-
-        public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
-            new Session(await inner.StartAsync(options, cancellationToken).ConfigureAwait(false));
-
-        private sealed class Session(IEngineSession session) : IEngineSession
+        public TruncatedEngine(IEngine inner)
         {
-            public string Route => session.Route;
-
-            public Task OpenAsync(string url, CancellationToken cancellationToken) =>
-                session.OpenAsync(url, cancellationToken);
-
-            public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
-                LocatorExpression expression,
-                TimeSpan timeout,
-                CancellationToken cancellationToken
-            ) =>
-                [
-                    .. E2E.LocatorResolver.Resolve(
-                        await ObserveAsync(cancellationToken),
-                        expression,
-                        expression.IncludeHidden
-                    ),
-                ];
-
-            public async Task<Observation> ObserveAsync(CancellationToken cancellationToken)
-            {
-                var observation = await session.ObserveAsync(cancellationToken).ConfigureAwait(false);
-                return new Observation
-                {
-                    Route = observation.Route,
-                    Roots = observation.Roots,
-                    Truncated = true,
-                };
-            }
-
-            public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
-                session.PerformAsync(node, action, cancellationToken);
-
-            public Task PressAsync(string key, CancellationToken cancellationToken) =>
-                session.PressAsync(key, cancellationToken);
-
-            public Task SwipeAsync(ScrollDirection direction, CancellationToken cancellationToken) =>
-                session.SwipeAsync(direction, cancellationToken);
-
-            public Task BackAsync(CancellationToken cancellationToken) => session.BackAsync(cancellationToken);
-
-            public Task RestartAsync(CancellationToken cancellationToken) => session.RestartAsync(cancellationToken);
-
-            public Task ClearStateAsync(CancellationToken cancellationToken) =>
-                session.ClearStateAsync(cancellationToken);
-
-            public ValueTask DisposeAsync() => session.DisposeAsync();
+            var innerHandle = E2E.Engine.EngineHandleAdapter.ToHandle(inner);
+            Handle = EngineHandleWrap.Wrap(innerHandle, spec => spec with { Observe = async (context, options) =>
+                    {
+                        var snapshot = await innerHandle.Observe!(context, options).ConfigureAwait(false);
+                        return snapshot with { Truncated = true };
+                    } });
         }
+
+        /// <summary>The handle of this engine, over the inner engine's.</summary>
+        public EngineHandle Handle { get; }
     }
 }

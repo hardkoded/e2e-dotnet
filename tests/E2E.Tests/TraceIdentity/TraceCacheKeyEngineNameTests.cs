@@ -12,20 +12,19 @@ namespace E2E.Tests.TraceIdentity;
 /// </summary>
 public sealed class TraceCacheKeyEngineNameTests
 {
-    private sealed class NamedEngine(IEngine inner) : IEngine
+    private sealed class NamedEngine
     {
-        public string Name => "mobile";
+        public NamedEngine(IEngine inner) =>
+            Handle = EngineHandleWrap.Wrap(E2E.Engine.EngineHandleAdapter.ToHandle(inner), spec =>
+                spec with
+                {
+                    Name = "mobile",
+                    Platform = "ios",
+                }
+            );
 
-        public string Platform => "ios";
-
-        public string Version => inner.Version;
-
-        public string? FixtureName => ((IEngine)inner).FixtureName;
-
-        public EngineCapabilities Capabilities => inner.Capabilities;
-
-        public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
-            inner.StartAsync(options, cancellationToken);
+        /// <summary>The handle of this engine, over the inner engine's but under another name.</summary>
+        public EngineHandle Handle { get; }
     }
 
     [Fact]
@@ -47,7 +46,7 @@ public sealed class TraceCacheKeyEngineNameTests
             var session = await E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new NamedEngine(new DocumentEngine(world))),
+                    EngineHandle = new NamedEngine(new DocumentEngine(world)).Handle,
                     Model = BillingSession.UpgradeModel(() => { }),
                     BaseUrl = "https://app.test",
                     Cache = new FileStepCache(directory),

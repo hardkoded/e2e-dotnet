@@ -38,7 +38,7 @@ public sealed class DismissKeyboardTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(device),
+                EngineHandle = device.Handle,
                 Model = model,
                 BaseUrl = "https://device.test",
                 Cache = cache,
@@ -99,7 +99,7 @@ public sealed class DismissKeyboardTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(device),
+                EngineHandle = device.Handle,
                 Model = model,
                 BaseUrl = "https://device.test",
                 CacheEnabled = false,
@@ -134,104 +134,82 @@ public sealed class DismissKeyboardTests
     }
 
     /// <summary>A one-button screen with a keyboard node that goes once the engine is asked to dismiss it.</summary>
-    private sealed class KeyboardDevice(bool canDismiss) : IEngine
+    private sealed class KeyboardDevice(bool canDismiss)
     {
         public int Dismissed { get; private set; }
 
-        public string Platform => "ios";
-
-        public string Version => "1";
-
-        public EngineCapabilities Capabilities =>
-            EngineCapabilities.Observation | EngineCapabilities.Actions | EngineCapabilities.Keyboard;
-
-        public bool CanDismissKeyboard => canDismiss;
-
-        public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
-            Task.FromResult<IEngineSession>(new Session(this, canDismiss));
-
-        private sealed class Session(KeyboardDevice device, bool canDismiss) : IEngineSession
-        {
-            public string Route => "/";
-
-            public bool CanDismissKeyboard => canDismiss;
-
-            public Task DismissKeyboardAsync(CancellationToken cancellationToken)
-            {
-                device.Dismissed++;
-                return Task.CompletedTask;
-            }
-
-            public Task OpenAsync(string url, CancellationToken cancellationToken) => Task.CompletedTask;
-
-            public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
-                LocatorExpression expression,
-                TimeSpan timeout,
-                CancellationToken cancellationToken
-            ) =>
-                [
-                    .. E2E.LocatorResolver.Resolve(
-                        await ObserveAsync(cancellationToken),
-                        expression,
-                        expression.IncludeHidden
-                    ),
-                ];
-
-            public Task<Observation> ObserveAsync(CancellationToken cancellationToken)
-            {
-                var children = new List<SemanticNode>
+        /// <summary>The handle of this engine.</summary>
+        public EngineHandle Handle =>
+            EngineManifest.DefineEngine(
+                new EngineSpec
                 {
-                    new SemanticNode(
-                        new NodeRef("go", ""),
-                        Role: "button",
-                        Name: "Go",
-                        Rect: new BoundingBox(10, 10, 50, 20)
-                    ),
-                };
-                if (device.Dismissed == 0)
-                {
-                    children.Add(
-                        new SemanticNode(
-                            new NodeRef("kb", ""),
-                            Role: "keyboard",
-                            Name: "Keyboard",
-                            Rect: new BoundingBox(0, 500, 400, 300)
-                        )
-                    );
-                }
-
-                return Task.FromResult(
-                    new Observation
+                    Name = "ios",
+                    Version = "1",
+                    SpiVersion = EngineManifest.SpiVersion,
+                    Platform = "ios",
+                    Observe = (context, options) => Task.FromResult(EngineHandleWrap.SnapshotOf(Observed())),
+                    Locate = (expression, context) =>
+                        Task.FromResult(E2E.LocatorResolver.Resolve(Observed(), expression, expression.IncludeHidden)),
+                    Perform = (nodeRef, action, context) => Task.CompletedTask,
+                    Actions = EngineActionKinds.Locator,
+                    Keyboard = new EngineKeyboardSpec
                     {
-                        Route = "/",
-                        Viewport = new TraceViewport(400, 800),
-                        Roots =
-                        [
-                            new SemanticNode(
-                                new NodeRef("root", ""),
-                                Rect: new BoundingBox(0, 0, 400, 800),
-                                Children: children
+                        Type = (text, replace, context) =>
+                            Task.FromException(
+                                new EngineException(
+                                    "UNSUPPORTED_CAPABILITY",
+                                    "keyboard input is not supported by this engine."
+                                )
                             ),
-                        ],
-                    }
+                        Press = (key, context) => Task.CompletedTask,
+                        Dismiss = canDismiss
+                            ? context =>
+                            {
+                                Dismissed++;
+                                return Task.CompletedTask;
+                            }
+                            : null,
+                    },
+                    Session = new EngineSessionSpec { Open = (url, context) => Task.CompletedTask },
+                }
+            );
+
+        private Observation Observed()
+        {
+            var children = new List<SemanticNode>
+            {
+                new SemanticNode(
+                    new NodeRef("go", ""),
+                    Role: "button",
+                    Name: "Go",
+                    Rect: new BoundingBox(10, 10, 50, 20)
+                ),
+            };
+            if (Dismissed == 0)
+            {
+                children.Add(
+                    new SemanticNode(
+                        new NodeRef("kb", ""),
+                        Role: "keyboard",
+                        Name: "Keyboard",
+                        Rect: new BoundingBox(0, 500, 400, 300)
+                    )
                 );
             }
 
-            public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
-                Task.CompletedTask;
-
-            public Task PressAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;
-
-            public Task SwipeAsync(ScrollDirection direction, CancellationToken cancellationToken) =>
-                Task.CompletedTask;
-
-            public Task BackAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-            public Task RestartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-            public Task ClearStateAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+            return new Observation
+            {
+                Route = "/",
+                Viewport = new TraceViewport(400, 800),
+                Roots =
+                [
+                    new SemanticNode(
+                        new NodeRef("root", ""),
+                        Rect: new BoundingBox(0, 0, 400, 800),
+                        Children: children
+                    ),
+                ],
+            };
         }
     }
 }

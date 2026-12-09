@@ -8,25 +8,70 @@ using E2E.Internal;
 namespace E2E.Tests.Agent;
 
 /// <summary>
-/// A document engine that declares screenshots. <paramref name="shot"/> makes the picture of the nth capture; without it
+/// A document engine that declares screenshots. <c>shot</c> makes the picture of the nth capture; without it
 /// the engine declares the capture and cannot produce it, as an engine that captures no pixels does. The picture
 /// covers as many regions as the newest observation listed secure nodes, as a web page whose secure fields are all masked does.
 /// </summary>
-internal class ScreenshotEngine(DocumentWorld world, Func<int, byte[]>? shot = null) : IEngine
+internal sealed class ScreenshotEngine
 {
-    private readonly DocumentEngine _inner = new(world);
-    private readonly Func<int, byte[]>? _shot = shot;
+    private readonly EngineHandle _inner;
+    private readonly Func<int, byte[]>? _shot;
     private int _screenshots;
+    private int _files;
+    private int _secure;
+    private string? _artifactsDir;
+
+    public ScreenshotEngine(DocumentWorld world, Func<int, byte[]>? shot = null)
+    {
+        _shot = shot;
+        _inner = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(world));
+        Handle = EngineHandleWrap.Wrap(_inner, spec => spec with { Observe = async (context, options) =>
+                {
+                    var snapshot = await _inner.Observe!(context, options).ConfigureAwait(false);
+                    _secure = LocatorResolver.Walk([snapshot.Root]).Count(node => node.States?.Secure == true);
+                    if (options?.Pixels == true && _shot is not null)
+                    {
+                        var png = Capture();
+                        var (width, height) = E2E.Pixels.ReadPngSize(png) ?? (0, 0);
+                        return snapshot with
+                        {
+                            Pixels = new ObservationPixels(png, "image/png", width, height, 1),
+                            MaskedRegionCount = _secure,
+                        };
+                    }
+
+                    return snapshot;
+                }, Artifacts = new EngineArtifactsSpec
+                {
+                    Screenshot = async (label, context, _) =>
+                    {
+                        if (_shot is null || _artifactsDir is null)
+                        {
+                            throw new EngineException(
+                                "UNSUPPORTED_CAPABILITY",
+                                "screenshots is not supported by this engine."
+                            );
+                        }
+
+                        var relative = $"screenshots/{Interlocked.Increment(ref _files):000}-{label}.png";
+                        var file = Path.Combine(_artifactsDir, relative);
+                        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                        await File.WriteAllBytesAsync(file, Capture(), context.Signal).ConfigureAwait(false);
+                        return relative;
+                    },
+                }, StartAttempt = context =>
+                {
+                    _artifactsDir = context.ArtifactsDir;
+                    _files = 0;
+                    EngineHandleWrap.BindStart(_inner, context);
+                    return _inner.StartAttempt!(context);
+                } });
+    }
+
+    /// <summary>The handle of this engine, over the document engine's.</summary>
+    public EngineHandle Handle { get; }
 
     public int Screenshots => Volatile.Read(ref _screenshots);
-
-    public string Platform => _inner.Platform;
-
-    public string Version => _inner.Version;
-
-    public string? FixtureName => ((IEngine)_inner).FixtureName;
-
-    public EngineCapabilities Capabilities => _inner.Capabilities | EngineCapabilities.Screenshot;
 
     /// <summary>A white PNG of one shade, so two captures with different shades differ in their bytes.</summary>
     public static byte[] Png(byte shade = 255, int width = 4, int height = 2)
@@ -41,86 +86,5 @@ internal class ScreenshotEngine(DocumentWorld world, Func<int, byte[]>? shot = n
         return ImageOps.EncodePng(new RgbaImage(width, height, data));
     }
 
-    public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
-    {
-        return new Session(
-            this,
-            await _inner.StartAsync(options, cancellationToken).ConfigureAwait(false),
-            options.ArtifactsDir
-        );
-    }
-
-    private sealed class Session(ScreenshotEngine engine, IEngineSession inner, string? artifactsDir) : IEngineSession
-    {
-        private int _secure;
-        private int _files;
-
-        public string Route => inner.Route;
-
-        public Task OpenAsync(string url, CancellationToken cancellationToken) =>
-            inner.OpenAsync(url, cancellationToken);
-
-        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
-            LocatorExpression expression,
-            TimeSpan timeout,
-            CancellationToken cancellationToken
-        ) =>
-            [
-                .. E2E.LocatorResolver.Resolve(
-                    await ObserveAsync(cancellationToken),
-                    expression,
-                    expression.IncludeHidden
-                ),
-            ];
-
-        public async Task<Observation> ObserveAsync(CancellationToken cancellationToken)
-        {
-            var observation = await inner.ObserveAsync(cancellationToken).ConfigureAwait(false);
-            _secure = LocatorResolver.Walk(observation.Roots).Count(node => node.States?.Secure == true);
-            return observation;
-        }
-
-        public async Task<Observation> ObserveAsync(
-            ObserveOptions? options,
-            TimeSpan timeout,
-            CancellationToken cancellationToken
-        )
-        {
-            var observation = await ObserveAsync(cancellationToken).ConfigureAwait(false);
-            return options?.Pixels == true && engine._shot is not null
-                ? observation.WithPixels(await ScreenshotAsync(cancellationToken).ConfigureAwait(false), null)
-                : observation;
-        }
-
-        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
-            inner.PerformAsync(node, action, cancellationToken);
-
-        public Task PressAsync(string key, CancellationToken cancellationToken) =>
-            inner.PressAsync(key, cancellationToken);
-
-        public Task<EngineScreenshot> ScreenshotAsync(CancellationToken cancellationToken)
-        {
-            if (engine._shot is null)
-            {
-                return inner.ScreenshotAsync(cancellationToken);
-            }
-
-            return Task.FromResult(
-                new EngineScreenshot(engine._shot(Interlocked.Increment(ref engine._screenshots)), 1, _secure)
-            );
-        }
-
-        // Upstream's `artifacts.screenshot`: the masked capture as a file under the attempt's artifacts, answered as its relative path.
-        public async Task<string> ScreenshotArtifactAsync(string? label, CancellationToken cancellationToken)
-        {
-            var shot = await ScreenshotAsync(cancellationToken).ConfigureAwait(false);
-            var relative = $"screenshots/{Interlocked.Increment(ref _files):000}-{label}.png";
-            var file = Path.Combine(artifactsDir!, relative);
-            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            await File.WriteAllBytesAsync(file, shot.Png, cancellationToken).ConfigureAwait(false);
-            return relative;
-        }
-
-        public ValueTask DisposeAsync() => inner.DisposeAsync();
-    }
+    private byte[] Capture() => _shot!(Interlocked.Increment(ref _screenshots));
 }

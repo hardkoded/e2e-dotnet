@@ -81,7 +81,7 @@ public sealed class ReportFileTests : IDisposable
             await using var session = await E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new ReportEngine()),
+                    EngineHandle = new ReportEngine().Handle,
                     TestTitle = title,
                     TestFile = "App.Tests.CartTests",
                     TestMethod = "Pays",
@@ -579,7 +579,7 @@ public sealed class ReportFileTests : IDisposable
             var session = await E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new ReportEngine()),
+                    EngineHandle = new ReportEngine().Handle,
                     TestTitle = "shop > slow",
                     BaseUrl = "http://127.0.0.1:4100",
                     ProjectRoot = ProjectRoot(),
@@ -779,7 +779,7 @@ public sealed class ReportFileTests : IDisposable
             new E2ESessionOptions
             {
                 Config = config,
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new ReportEngine()),
+                EngineHandle = new ReportEngine().Handle,
                 TestTitle = title,
                 BaseUrl = "http://127.0.0.1:4100",
                 ActionTimeout = TimeSpan.FromMilliseconds(300),
@@ -794,59 +794,76 @@ public sealed class ReportFileTests : IDisposable
     private static string ProjectRoot([CallerFilePath] string testFile = "") =>
         Path.GetDirectoryName(Path.GetDirectoryName(testFile))!;
 
-    private sealed class ReportEngine : IEngine
+    private sealed class ReportEngine
     {
-        public string Platform => "document";
-
-        public string Version => "test";
-
-        public EngineCapabilities Capabilities =>
-            EngineCapabilities.Observation | EngineCapabilities.Actions | EngineCapabilities.Location;
-
-        public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
-            Task.FromResult<IEngineSession>(new Session());
-    }
-
-    private sealed class Session : IEngineSession
-    {
-        public string Route => "/";
-
-        public Task OpenAsync(string url, CancellationToken cancellationToken) => Task.CompletedTask;
-
-        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
-            LocatorExpression expression,
-            TimeSpan timeout,
-            CancellationToken cancellationToken
-        ) =>
-            [
-                .. E2E.LocatorResolver.Resolve(
-                    await ObserveAsync(cancellationToken),
-                    expression,
-                    expression.IncludeHidden
-                ),
-            ];
-
-        public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
-            Task.FromResult(
-                new Observation
+        /// <summary>The handle of this engine.</summary>
+        public EngineHandle Handle =>
+            EngineManifest.DefineEngine(
+                new EngineSpec
                 {
-                    Route = "/",
-                    Roots =
+                    Name = "document",
+                    Version = "test",
+                    SpiVersion = EngineManifest.SpiVersion,
+                    Platform = "document",
+                    Observe = (context, options) =>
+                        Task.FromResult(
+                            EngineHandleWrap.SnapshotOf(
+                                new Observation
+                                {
+                                    Route = "/",
+                                    Roots =
+                                    [
+                                        new SemanticNode(
+                                            new NodeRef("root", ""),
+                                            Role: "document",
+                                            Children:
+                                            [
+                                                new SemanticNode(
+                                                    new NodeRef("submit", ""),
+                                                    Role: "button",
+                                                    Name: "Submit"
+                                                ),
+                                            ]
+                                        ),
+                                    ],
+                                }
+                            )
+                        ),
+                    Locate = (expression, context) =>
+                        Task.FromResult<IReadOnlyList<SemanticNode>>(
+                            E2E.LocatorResolver.Resolve(
+                                new Observation
+                                {
+                                    Route = "/",
+                                    Roots =
+                                    [
+                                        new SemanticNode(
+                                            new NodeRef("root", ""),
+                                            Role: "document",
+                                            Children:
+                                            [
+                                                new SemanticNode(
+                                                    new NodeRef("submit", ""),
+                                                    Role: "button",
+                                                    Name: "Submit"
+                                                ),
+                                            ]
+                                        ),
+                                    ],
+                                },
+                                expression,
+                                expression.IncludeHidden
+                            )
+                        ),
+                    Perform = (nodeRef, action, context) => Task.CompletedTask,
+                    Actions =
                     [
-                        new SemanticNode(
-                            new NodeRef("root", ""),
-                            Role: "document",
-                            Children: [new SemanticNode(new NodeRef("submit", ""), Role: "button", Name: "Submit")]
+                        .. EngineActionKinds.Locator.Where(kind =>
+                            kind is not ("swipe" or "scrollIntoView" or "setInputFiles")
                         ),
                     ],
+                    Session = new EngineSessionSpec { Open = (url, context) => Task.CompletedTask },
                 }
             );
-
-        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
-            Task.CompletedTask;
-
-        public Task PressAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;
-
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }

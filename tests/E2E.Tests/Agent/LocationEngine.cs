@@ -8,12 +8,35 @@ namespace E2E.Tests.Agent;
 
 /// <summary>
 /// An engine whose screen keeps its tree and moves only its address, as a page does when it rewrites its URL after it renders.
-/// The screen reads <paramref name="before"/> until <see cref="Moved"/> is set, then <paramref name="after"/> when one is given.
-/// A null <paramref name="before"/> is an engine that reports no location at all.
+/// The screen reads <c>before</c> until <see cref="Moved"/> is set, then <c>after</c> when one is given.
+/// A null <c>before</c> is no location override: the inner screen's location stands, as its route does.
 /// </summary>
-internal sealed class LocationEngine(IEngine inner, string? before, string? after = null) : IEngine
+internal sealed class LocationEngine
 {
     private volatile bool _moved;
+
+    public LocationEngine(IEngine inner, string? before, string? after = null)
+        : this(E2E.Engine.EngineHandleAdapter.ToHandle(inner), before, after) { }
+
+    public LocationEngine(EngineHandle inner, string? before, string? after = null)
+    {
+        Before = before;
+        After = after;
+        var innerHandle = inner;
+        Handle = EngineHandleWrap.Wrap(innerHandle, spec => spec with { Observe = async (context, options) =>
+                {
+                    var seen = await innerHandle.Observe!(context, options).ConfigureAwait(false);
+                    // No location of its own: the inner screen's route reads as its location, as the adapter reported it.
+                    return Location is null ? seen : seen with { Location = Location };
+                } });
+    }
+
+    /// <summary>The handle of this engine, over the inner engine's.</summary>
+    public EngineHandle Handle { get; }
+
+    private string? Before { get; }
+
+    private string? After { get; }
 
     /// <summary>Whether the address has moved on to <c>after</c>. Set by the judge's callback, read by the engine's observations.</summary>
     public bool Moved
@@ -23,75 +46,5 @@ internal sealed class LocationEngine(IEngine inner, string? before, string? afte
     }
 
     /// <summary>The address the screen is at now, or null when the engine reports none.</summary>
-    public string? Location => Moved && after is not null ? after : before;
-
-    public string Platform => inner.Platform;
-
-    public string Version => inner.Version;
-
-    public string? FixtureName => ((IEngine)inner).FixtureName;
-
-    public EngineCapabilities Capabilities => inner.Capabilities;
-
-    public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
-    {
-        return new Session(this, await inner.StartAsync(options, cancellationToken).ConfigureAwait(false));
-    }
-
-    private sealed class Session(LocationEngine engine, IEngineSession inner) : IEngineSession
-    {
-        public string Route => engine.Location is null ? inner.Route : E2E.Internal.Routes.LocationOf(engine.Location);
-
-        public Task OpenAsync(string url, CancellationToken cancellationToken) =>
-            inner.OpenAsync(url, cancellationToken);
-
-        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
-            LocatorExpression expression,
-            TimeSpan timeout,
-            CancellationToken cancellationToken
-        ) =>
-            [
-                .. E2E.LocatorResolver.Resolve(
-                    await ObserveAsync(cancellationToken),
-                    expression,
-                    expression.IncludeHidden
-                ),
-            ];
-
-        public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
-            ObserveAsync(null, TimeSpan.Zero, cancellationToken);
-
-        public async Task<Observation> ObserveAsync(
-            ObserveOptions? options,
-            TimeSpan timeout,
-            CancellationToken cancellationToken
-        )
-        {
-            var seen = await inner.ObserveAsync(options, timeout, cancellationToken).ConfigureAwait(false);
-            return new Observation
-            {
-                Route = Route,
-                Location = engine.Location,
-                Roots = seen.Roots,
-                Truncated = seen.Truncated,
-                KeyboardVisible = seen.KeyboardVisible,
-                Viewport = seen.Viewport,
-                Pixels = seen.Pixels,
-                MaskedRegionCount = seen.MaskedRegionCount,
-                TreeUnavailable = seen.TreeUnavailable,
-                SecureNodeCount = seen.SecureNodeCount,
-            };
-        }
-
-        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
-            inner.PerformAsync(node, action, cancellationToken);
-
-        public Task PressAsync(string key, CancellationToken cancellationToken) =>
-            inner.PressAsync(key, cancellationToken);
-
-        public Task<EngineScreenshot> ScreenshotAsync(CancellationToken cancellationToken) =>
-            inner.ScreenshotAsync(cancellationToken);
-
-        public ValueTask DisposeAsync() => inner.DisposeAsync();
-    }
+    public string? Location => Moved && After is not null ? After : Before;
 }

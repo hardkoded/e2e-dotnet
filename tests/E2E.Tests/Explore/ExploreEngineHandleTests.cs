@@ -33,7 +33,7 @@ public sealed class ExploreEngineHandleTests
         var root = TempRoot();
         var config = ExploreHarness
             .Config(root, "\"actionTimeout\": 10000")
-            .WithTarget("web", EngineHandleAdapter.ToHandle(ExploreHarness.Engine()));
+            .WithTarget("web", ExploreHarness.Engine().Handle);
         var options = new ExploreOptions
         {
             Cwd = root,

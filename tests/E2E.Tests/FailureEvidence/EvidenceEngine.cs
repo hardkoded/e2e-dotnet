@@ -4,6 +4,7 @@
 
 using E2E.Engine;
 using E2E.Internal;
+using E2E.Reports;
 
 namespace E2E.Tests.FailureEvidence;
 
@@ -11,20 +12,94 @@ namespace E2E.Tests.FailureEvidence;
 /// An engine over a page of buttons that masks its screenshots, and writes down what it was asked, as upstream's fake engine does
 /// (<c>createFakeEngine</c>, <c>tests/helpers/fake-engine.ts</c>). <see cref="OnObserve"/> runs before every observation.
 /// </summary>
-internal sealed class EvidenceEngine(params string[] buttons) : IEngine
+internal sealed class EvidenceEngine
 {
-    private readonly string[] _buttons = buttons;
+    private readonly string[] _buttons;
     private readonly List<string> _operations = [];
+    private EngineHandle? _handle;
+    private string? _artifactsDir;
 
-    public string Platform => "fake";
+    public EvidenceEngine(params string[] buttons) => _buttons = buttons;
 
-    public string Version => "0";
+    // Built on first use: <see cref="CapturesPixels"/> is set by an initializer, which runs after the constructor.
+    public EngineHandle Handle => _handle ??= BuildHandle();
 
-    public EngineCapabilities Capabilities =>
-        EngineCapabilities.Observation
-        | EngineCapabilities.Actions
-        | EngineCapabilities.Location
-        | (CapturesPixels ? EngineCapabilities.Screenshot : 0);
+    private async Task<EngineSnapshot> ObserveCore(OperationContext context)
+    {
+        Note("observe");
+        if (OnObserve is { } before)
+        {
+            await before(context.Signal).ConfigureAwait(false);
+        }
+
+        return new EngineSnapshot(
+            new SemanticNode(
+                new NodeRef("root", ""),
+                Role: "document",
+                Children:
+                [
+                    .. _buttons.Select(
+                        (name, index) => new SemanticNode(new NodeRef("b" + index, ""), Role: "button", Name: name)
+                    ),
+                ]
+            ),
+            new ViewportSize { Width = 40, Height = 20 }
+        )
+        {
+            Location = Route,
+        };
+    }
+
+    private EngineHandle BuildHandle() =>
+        EngineManifest.DefineEngine(
+            new EngineSpec
+            {
+                Name = "fake",
+                Version = "0",
+                SpiVersion = EngineManifest.SpiVersion,
+                Platform = "fake",
+                Observe = (context, options) => ObserveCore(context),
+                Locate = async (expression, context) =>
+                {
+                    var observed = await ObserveCore(context).ConfigureAwait(false);
+                    return E2E.LocatorResolver.Resolve(
+                        new Observation { Route = Route, Roots = [observed.Root] },
+                        expression,
+                        expression.IncludeHidden
+                    );
+                },
+                Perform = (nodeRef, action, context) => Task.CompletedTask,
+                Actions =
+                [
+                    .. EngineActionKinds.Locator.Where(kind =>
+                        kind is not ("swipe" or "scrollIntoView" or "setInputFiles")
+                    ),
+                ],
+                Session = new EngineSessionSpec { Open = (url, context) => Task.CompletedTask },
+                Artifacts = CapturesPixels
+                    ? new EngineArtifactsSpec
+                    {
+                        Screenshot = async (label, context, _) =>
+                        {
+                            Note("screenshot");
+                            var png = ImageOps.EncodePng(new RgbaImage(80, 40, new byte[80 * 40 * 4]));
+                            var relative = $"screenshots/{label}.png";
+                            var file = Path.Combine(_artifactsDir!, relative);
+                            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                            await File.WriteAllBytesAsync(file, png, context.Signal).ConfigureAwait(false);
+                            return relative;
+                        },
+                    }
+                    : null,
+                StartAttempt = context =>
+                {
+                    _artifactsDir = context.ArtifactsDir;
+                    return Task.CompletedTask;
+                },
+            }
+        );
+
+    public const string Route = "http://127.0.0.1:4599/";
 
     /// <summary>Whether the engine declares screenshots; upstream's fake engine does with <c>artifacts: true</c>.</summary>
     public bool CapturesPixels { get; init; } = true;
@@ -46,93 +121,11 @@ internal sealed class EvidenceEngine(params string[] buttons) : IEngine
 
     public int Count(string operation) => Operations.Count(candidate => candidate == operation);
 
-    public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
-        Task.FromResult<IEngineSession>(new Session(this, options.ArtifactsDir));
-
     private void Note(string operation)
     {
         lock (_operations)
         {
             _operations.Add(operation);
         }
-    }
-
-    private sealed class Session(EvidenceEngine engine, string? artifactsDir) : IEngineSession
-    {
-        public string Route => "http://127.0.0.1:4599/";
-
-        public Task OpenAsync(string url, CancellationToken cancellationToken) => Task.CompletedTask;
-
-        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
-            LocatorExpression expression,
-            TimeSpan timeout,
-            CancellationToken cancellationToken
-        ) =>
-            [
-                .. E2E.LocatorResolver.Resolve(
-                    await ObserveAsync(cancellationToken),
-                    expression,
-                    expression.IncludeHidden
-                ),
-            ];
-
-        public async Task<Observation> ObserveAsync(CancellationToken cancellationToken)
-        {
-            engine.Note("observe");
-            if (engine.OnObserve is { } before)
-            {
-                await before(cancellationToken).ConfigureAwait(false);
-            }
-
-            return new Observation
-            {
-                Route = Route,
-                Viewport = new TraceViewport(40, 20),
-                Roots =
-                [
-                    new SemanticNode(
-                        new NodeRef("root", ""),
-                        Role: "document",
-                        Children:
-                        [
-                            .. engine._buttons.Select(
-                                (name, index) =>
-                                    new SemanticNode(new NodeRef("b" + index, ""), Role: "button", Name: name)
-                            ),
-                        ]
-                    ),
-                ],
-            };
-        }
-
-        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
-            Task.CompletedTask;
-
-        public Task PressAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;
-
-        public Task<EngineScreenshot> ScreenshotAsync(CancellationToken cancellationToken)
-        {
-            engine.Note("screenshot");
-            return Task.FromResult(
-                new EngineScreenshot(
-                    ImageOps.EncodePng(new RgbaImage(80, 40, new byte[80 * 40 * 4])),
-                    2,
-                    MaskedRegionCount: 0
-                )
-            );
-        }
-
-        // Upstream's `artifacts.screenshot`: the masked capture as a file under the attempt's artifacts, answered as its relative path.
-        public async Task<string> ScreenshotArtifactAsync(string? label, CancellationToken cancellationToken)
-        {
-            var shot = await ScreenshotAsync(cancellationToken).ConfigureAwait(false);
-            var relative = $"screenshots/{label}.png";
-            var file = Path.Combine(artifactsDir!, relative);
-            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            await File.WriteAllBytesAsync(file, shot.Png, cancellationToken).ConfigureAwait(false);
-            return relative;
-        }
-
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }

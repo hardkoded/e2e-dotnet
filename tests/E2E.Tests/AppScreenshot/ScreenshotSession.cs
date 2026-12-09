@@ -65,22 +65,49 @@ internal sealed class ScreenshotSession : IEngineSession
 
     /// <summary>The attempt's target session over <paramref name="session"/>, as the runner builds it; <paramref name="fullPageScreenshots"/> is whether the engine declares the capability.</summary>
     public static ITargetSession Over(ScreenshotSession session, bool fullPageScreenshots) =>
-        SessionObservationKit.TargetOf(new Engine(fullPageScreenshots, session), session);
+        EngineSessionFactory.CreateEngineSession(
+            new EngineSessionOptions { Engine = Handle(session, fullPageScreenshots), TargetName = "fake" }
+        );
 
     /// <summary>The engine that started <see cref="ScreenshotSession"/>: it declares what a screenshot needs.</summary>
-    private sealed class Engine(bool fullPageScreenshots, ScreenshotSession session) : IEngine
-    {
-        public string Platform => "fake";
-
-        public string Version => "0";
-
-        public EngineCapabilities Capabilities => EngineCapabilities.Observation | EngineCapabilities.Screenshot;
-
-        public bool FullPageScreenshots => fullPageScreenshots;
-
-        public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
-            Task.FromResult<IEngineSession>(session);
-    }
+    private static EngineHandle Handle(ScreenshotSession session, bool fullPageScreenshots) =>
+        EngineManifest.DefineEngine(
+            new EngineSpec
+            {
+                Name = "fake",
+                Version = "0",
+                SpiVersion = EngineManifest.SpiVersion,
+                Platform = "fake",
+                FullPageScreenshots = fullPageScreenshots ? true : null,
+                Observe = (context, options) =>
+                    Task.FromResult(
+                        EngineHandleWrap.SnapshotOf(
+                            new Observation
+                            {
+                                Route = "/",
+                                Roots = [],
+                                Viewport = new TraceViewport(ViewportWidth, ViewportHeight),
+                            }
+                        )
+                    ),
+                Locate = (expression, context) => Task.FromResult<IReadOnlyList<SemanticNode>>([]),
+                Perform = (nodeRef, action, context) => Task.CompletedTask,
+                Actions =
+                [
+                    .. EngineActionKinds.Locator.Where(kind =>
+                        kind is not ("swipe" or "scrollIntoView" or "setInputFiles")
+                    ),
+                ],
+                Session = new EngineSessionSpec { Open = (url, context) => Task.CompletedTask },
+                Artifacts = new EngineArtifactsSpec
+                {
+                    Screenshot = (label, context, options) =>
+                        options is null
+                            ? session.ScreenshotArtifactAsync(label, context.Signal)
+                            : session.ScreenshotArtifactAsync(label, options, context, context.Signal),
+                },
+            }
+        );
 
     public Task OpenAsync(string url, CancellationToken cancellationToken) => Task.CompletedTask;
 

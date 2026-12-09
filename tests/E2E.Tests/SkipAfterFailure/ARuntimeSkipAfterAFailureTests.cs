@@ -26,9 +26,7 @@ public sealed class ARuntimeSkipAfterAFailureTests : IDisposable
         var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new FailingCloseEngine(new InvalidOperationException("cleanup failed"))
-                ),
+                EngineHandle = new FailingCloseEngine(new InvalidOperationException("cleanup failed")).Handle,
                 TestTitle = "clean skip",
                 ResultsDirectory = _results,
                 ProjectRoot = _results,

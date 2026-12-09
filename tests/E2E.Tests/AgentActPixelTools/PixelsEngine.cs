@@ -4,6 +4,7 @@
 
 using E2E.Engine;
 using E2E.Internal;
+using E2E.Reports;
 
 namespace E2E.Tests.AgentActPixelTools;
 
@@ -12,9 +13,100 @@ namespace E2E.Tests.AgentActPixelTools;
 /// after every action, so a fresh capture differs from the one before. With <see cref="TreeUnavailable"/> its looks that ask for the pixel
 /// fallback answer with no tree and the screen's pixels, as upstream's <c>kind: 'pixels'</c> observation does.
 /// </summary>
-internal sealed class PixelsEngine(IEngine inner) : IEngine
+internal sealed class PixelsEngine
 {
     private int _shots;
+    private string? _route;
+
+    // The image the screen shows now: it changes after an action, so a look that asks for pixels settles on the same one until then.
+    private EngineScreenshot? _current;
+
+    public PixelsEngine(IEngine inner)
+    {
+        var innerHandle = E2E.Engine.EngineHandleAdapter.ToHandle(inner);
+        Handle = EngineHandleWrap.Wrap(innerHandle, spec => spec with { Observe = async (context, options) =>
+                {
+                    lock (Looks)
+                    {
+                        Looks.Add(options);
+                    }
+
+                    if (TreeUnavailable && (options?.PixelFallback == true || IgnoresPixelFallback))
+                    {
+                        return new EngineSnapshot(
+                            new SemanticNode(new NodeRef("root", ""), Children: []),
+                            new ViewportSize { Width = 0, Height = 0 }
+                        )
+                        {
+                            Location = _route,
+                            TreeUnavailable = true,
+                            Pixels = WithholdPixels ? null : PixelsOf(Capture()),
+                            MaskedRegionCount = WithholdPixels ? null : 0,
+                        };
+                    }
+
+                    var snapshot = await innerHandle.Observe!(context, options).ConfigureAwait(false);
+                    if (options?.Pixels != true)
+                    {
+                        return snapshot;
+                    }
+
+                    try
+                    {
+                        return snapshot with { Pixels = PixelsOf(Capture()), MaskedRegionCount = 0 };
+                    }
+                    catch (EngineException ex) when (ex.Code == EngineErrorCodes.UnsupportedCapability)
+                    {
+                        // An engine that captures no more pixels answers the look without any.
+                        return snapshot;
+                    }
+                }, Perform = (nodeRef, action, context) =>
+                {
+                    Changed();
+                    return innerHandle.Perform!(nodeRef, action, context);
+                }, Keyboard = innerHandle.Keyboard is { } keyboard
+                    ? keyboard with
+                    {
+                        Type = keyboard.Type is null
+                            ? null
+                            : async (text, replace, context) =>
+                            {
+                                Changed();
+                                await keyboard.Type(text, replace, context).ConfigureAwait(false);
+                            },
+                        Press = keyboard.Press is null
+                            ? null
+                            : async (key, context) =>
+                            {
+                                Changed();
+                                await keyboard.Press(key, context).ConfigureAwait(false);
+                            },
+                    }
+                    : null, Session = innerHandle.Session is { } session
+                    ? session with
+                    {
+                        Open = session.Open is null
+                            ? null
+                            : async (url, context) =>
+                            {
+                                _route = E2E.Internal.Routes.LocationOf(url);
+                                await session.Open(url, context).ConfigureAwait(false);
+                            },
+                    }
+                    : null, Artifacts = new EngineArtifactsSpec
+                {
+                    Screenshot = (label, context, _) =>
+                        Task.FromException<string>(
+                            new EngineException(
+                                "UNSUPPORTED_CAPABILITY",
+                                "screenshots is not supported by this engine."
+                            )
+                        ),
+                } });
+    }
+
+    /// <summary>The handle of this engine, over the inner engine's.</summary>
+    public EngineHandle Handle { get; }
 
     /// <summary>Whether a look that asks for the pixel fallback finds the semantic tree unreadable.</summary>
     public bool TreeUnavailable { get; set; }
@@ -40,20 +132,6 @@ internal sealed class PixelsEngine(IEngine inner) : IEngine
 
     /// <summary>The number of screenshots the engine took.</summary>
     public int Shots => Volatile.Read(ref _shots);
-
-    public string Platform => inner.Platform;
-
-    public string Version => inner.Version;
-
-    public string? FixtureName => ((IEngine)inner).FixtureName;
-
-    public EngineCapabilities Capabilities => inner.Capabilities | EngineCapabilities.Screenshot;
-
-    public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
-        new Session(this, await inner.StartAsync(options, cancellationToken).ConfigureAwait(false));
-
-    // The image the screen shows now: it changes after an action, so a look that asks for pixels settles on the same one until then.
-    private EngineScreenshot? _current;
 
     /// <summary>The screen changed, as an action does: the next capture is a fresh image.</summary>
     private void Changed() => Volatile.Write(ref _current, null);
@@ -89,95 +167,6 @@ internal sealed class PixelsEngine(IEngine inner) : IEngine
         return fresh;
     }
 
-    private sealed class Session(PixelsEngine engine, IEngineSession session) : IEngineSession
-    {
-        public string Route => session.Route;
-
-        public Task OpenAsync(string url, CancellationToken cancellationToken) =>
-            session.OpenAsync(url, cancellationToken);
-
-        public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
-            LocatorExpression expression,
-            TimeSpan timeout,
-            CancellationToken cancellationToken
-        ) =>
-            [
-                .. E2E.LocatorResolver.Resolve(
-                    await ObserveAsync(cancellationToken),
-                    expression,
-                    expression.IncludeHidden
-                ),
-            ];
-
-        public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
-            session.ObserveAsync(cancellationToken);
-
-        public async Task<Observation> ObserveAsync(
-            ObserveOptions? options,
-            TimeSpan timeout,
-            CancellationToken cancellationToken
-        )
-        {
-            lock (engine.Looks)
-            {
-                engine.Looks.Add(options);
-            }
-
-            if (engine.TreeUnavailable && (options?.PixelFallback == true || engine.IgnoresPixelFallback))
-            {
-                return new Observation
-                {
-                    Route = session.Route,
-                    Roots = [],
-                    TreeUnavailable = true,
-                    Pixels = engine.WithholdPixels ? null : engine.Capture(),
-                };
-            }
-
-            var observation = await session.ObserveAsync(options, timeout, cancellationToken).ConfigureAwait(false);
-            if (options?.Pixels != true)
-            {
-                return observation;
-            }
-
-            try
-            {
-                return observation.WithPixels(engine.Capture(), null);
-            }
-            catch (EngineException ex) when (ex.Code == EngineErrorCodes.UnsupportedCapability)
-            {
-                // An engine that captures no more pixels answers the look without any.
-                return observation;
-            }
-        }
-
-        public async Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)
-        {
-            engine.Changed();
-            await session.PerformAsync(node, action, cancellationToken).ConfigureAwait(false);
-        }
-
-        public async Task PressAsync(string key, CancellationToken cancellationToken)
-        {
-            engine.Changed();
-            await session.PressAsync(key, cancellationToken).ConfigureAwait(false);
-        }
-
-        public async Task SwipeAsync(ScrollDirection direction, CancellationToken cancellationToken)
-        {
-            engine.Changed();
-            await session.SwipeAsync(direction, cancellationToken).ConfigureAwait(false);
-        }
-
-        public Task BackAsync(CancellationToken cancellationToken) => session.BackAsync(cancellationToken);
-
-        public Task RestartAsync(CancellationToken cancellationToken) => session.RestartAsync(cancellationToken);
-
-        public Task ClearStateAsync(CancellationToken cancellationToken) => session.ClearStateAsync(cancellationToken);
-
-        public Task<EngineScreenshot> ScreenshotAsync(CancellationToken cancellationToken) =>
-            Task.FromResult(engine.Capture());
-
-        public ValueTask DisposeAsync() => session.DisposeAsync();
-    }
+    private static ObservationPixels PixelsOf(EngineScreenshot shot) =>
+        new(shot.Png, "image/png", 1280, 720, shot.Scale, shot.Scroll);
 }

@@ -193,7 +193,7 @@ public sealed class ExplicitScreenshotSecrecyTests : IDisposable
             new E2ESessionOptions
             {
                 Registry = config?.Secrets,
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                EngineHandle = engine.Handle,
                 TestTitle = "explicit screenshot",
                 ResultsDirectory = _results,
                 CacheEnabled = false,

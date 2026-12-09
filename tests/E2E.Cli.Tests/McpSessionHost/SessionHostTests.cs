@@ -747,7 +747,7 @@ public sealed class SessionHostTests : IAsyncLifetime
                         new TargetConfig
                         {
                             Name = "kiosk",
-                            Platform = engine.Platform,
+                            Platform = engine.Handle.Platform,
                             App = new AppConfig(),
                         }
                     )
@@ -1228,18 +1228,18 @@ public sealed class SessionHostTests : IAsyncLifetime
 
                     return Task.FromResult(E2EConfig.Parse(config ?? FixtureProject.Config(Url, secrets), _dir));
                 },
-                CreateEngine = (target, value) =>
+                CreateEngineHandle = (target, value) =>
                 {
                     onTarget?.Invoke(target);
                     headedValues?.Add(value);
                     if (create is null)
                     {
-                        return engine;
+                        return engine.Handle;
                     }
 
                     var next = create();
                     made?.Add(next);
-                    return next;
+                    return next.Handle;
                 },
                 Headed = headed,
                 MaxSessions = maxSessions,

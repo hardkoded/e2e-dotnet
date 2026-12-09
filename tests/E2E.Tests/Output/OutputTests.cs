@@ -133,7 +133,7 @@ public sealed class OutputTests : IDisposable
         var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new EvidenceEngine("Submit")),
+                EngineHandle = new EvidenceEngine("Submit").Handle,
                 TestTitle = Title,
                 BaseUrl = "http://127.0.0.1:4599",
                 ActionTimeout = TimeSpan.FromMilliseconds(300),

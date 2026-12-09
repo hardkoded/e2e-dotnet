@@ -338,7 +338,9 @@ public sealed class RunnerEngineContractTests : IDisposable
     [Fact]
     public async Task Leaves_vision_out_of_an_inconclusive_judgment_on_an_engine_that_declares_no_screenshot_capture()
     {
-        var error = await InconclusiveAsync(new DocumentEngine(BillingWorld.Create()));
+        var error = await InconclusiveAsync(
+            E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(BillingWorld.Create()))
+        );
         Assert.Equal("ASSERTION_INCONCLUSIVE", error.Code);
         // A retry with Vision = VisionMode.On could only record UnsupportedCapability here.
         Assert.Equal("the tree lists no state for the Submit button", error.Message);
@@ -350,7 +352,7 @@ public sealed class RunnerEngineContractTests : IDisposable
         // The engine declares screenshots and returns no pixels: the first judgment asked for them, got the tree, and
         // recorded the degradation. Asking again could only degrade again, so the hint would send the user down a path
         // this attempt has already seen fail.
-        var error = await InconclusiveAsync(new ScreenshotEngine(BillingWorld.Create()), vision: true);
+        var error = await InconclusiveAsync(new ScreenshotEngine(BillingWorld.Create()).Handle, vision: true);
         Assert.Equal("ASSERTION_INCONCLUSIVE", error.Code);
         Assert.Equal("the tree lists no state for the Submit button", error.Message);
     }
@@ -384,7 +386,7 @@ public sealed class RunnerEngineContractTests : IDisposable
         return (Assert.Single(run.Results), run);
     }
 
-    private static async Task<AgentException> InconclusiveAsync(IEngine engine, bool vision = false)
+    private static async Task<AgentException> InconclusiveAsync(EngineHandle engine, bool vision = false)
     {
         var model = new ScriptedModel(request =>
             request
@@ -400,7 +402,7 @@ public sealed class RunnerEngineContractTests : IDisposable
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                EngineHandle = engine,
                 Judge = model,
                 BaseUrl = "https://billing.test",
                 TestTitle = "inconclusive judgment",

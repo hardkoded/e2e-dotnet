@@ -79,7 +79,7 @@ public sealed class ExploreRecordingTests
         Assert.Equal(
             [
                 "video records only on targets whose engine can record it; target \"web\" (engine "
-                    + ExploreHarness.Engine().Platform
+                    + ExploreHarness.Engine().Handle.Platform
                     + ") records no video",
             ],
             asked

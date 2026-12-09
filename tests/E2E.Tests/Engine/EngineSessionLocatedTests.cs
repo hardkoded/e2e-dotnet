@@ -19,18 +19,20 @@ public sealed class EngineSessionLocatedTests
     private static SemanticNode Node(string id, string name) =>
         new SemanticNode(new NodeRef(id, ""), Role: "button", Name: name);
 
-    private static async Task<IEngineSession> SessionAsync(
+    private static Task<IEngineSession> SessionAsync(
         Func<IReadOnlyList<SemanticNode>> locate,
         List<string>? performed = null
     ) =>
-        EngineSession.Create(
-            await new FallbackEngine
-            {
-                Locate = _ => locate(),
-                Perform = (node, _) => performed?.Add(node.Name ?? ""),
-            }.StartAsync(new EngineStartOptions(), CancellationToken.None),
-            "run",
-            "attempt"
+        Task.FromResult<IEngineSession>(
+            EngineSession.Create(
+                new FallbackEngine
+                {
+                    Locate = _ => locate(),
+                    Perform = (node, _) => performed?.Add(node.Name ?? ""),
+                }.StartSession(),
+                "run",
+                "attempt"
+            )
         );
 
     [Fact]

@@ -75,6 +75,13 @@ internal sealed class SessionHostOptions
     /// </summary>
     public SecretLedger? Secrets { get; init; }
 
+    /// <summary>
+    /// Creates the handle of one session: the target's, and whether the session shows its UI. A handle it returns is driven as it is and
+    /// <see cref="CreateEngine"/> is not asked for that target. .NET-only: upstream's config holds the handle; the port's host builds an
+    /// <see cref="IEngine"/> for a target that holds none.
+    /// </summary>
+    public Func<TargetConfig, bool, EngineHandle?>? CreateEngineHandle { get; init; }
+
     /// <summary>Creates the engine of one session: the target's, and whether the session shows its UI. The platform of the target picks the engine.</summary>
     public Func<TargetConfig, bool, IEngine> CreateEngine { get; init; } =
         (target, headed) =>
@@ -562,6 +569,43 @@ internal sealed class SessionHost : IDisposable
             // A test that never started a session (its beforeAll failed) leaves none: the session opens on the app as a fresh one does.
             if (attempt is null)
             {
+                // A handle factory stands in for CreateEngine: it is asked where the engine would be built, never for a hosted provider's engine.
+                if (
+                    handle is null
+                    && (
+                        source.Engine is not { } namedEngine
+                        || (
+                            Config.DeviceProviderOf(namedEngine.Engine) is null
+                            && Config.BrowserProviderOf(namedEngine.Engine) is null
+                        )
+                    )
+                    && _options.CreateEngineHandle?.Invoke(target, headed) is { } made
+                )
+                {
+                    handle = made;
+                    TargetApps.CheckTargetApp(target, handle);
+                    // A factory handle is no config target, so the resolve that checks a held handle's secrets never sees it: check it here.
+                    ResolvedConfig.CheckEngineSecrets(
+                        [
+                            new ResolvedTarget(
+                                target.Name,
+                                target.Platform,
+                                target.App,
+                                new ResolvedEngine(
+                                    made.Name,
+                                    made.Capabilities,
+                                    made.Secrets,
+                                    made.Isolation,
+                                    made.Fixtures?.Keys.ToList()
+                                ),
+                                made
+                            ),
+                        ],
+                        config.Secrets,
+                        config.Credentials
+                    );
+                }
+
                 engine =
                     handle is not null ? null
                     : source.Engine is { } named && Config.DeviceProviderOf(named.Engine) is { } device
