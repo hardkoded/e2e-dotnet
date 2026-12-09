@@ -472,7 +472,7 @@ The app under test is declared on the target (`targets[].app`); an engine only d
 
 `EngineAppInfo` (`Site`, `BundleId`, `AppPath`, `LaunchArguments`, `LaunchArgumentValues`, `Permissions`, `AllPermissions`) is what `EngineDoctorInfo.App` carries; `Site` is the registrable domain of the app URL. `AppPermissionState` is `Grant`, `Deny`, or `Reset`: held, refused, or not asked for yet, so the OS asks again.
 
-Upstream's `validateApp` hook and `EngineAppDeclaration` are not members of `IEngine`. `WebEngine.ValidateApp`, `MobileEngine.ValidateApp`, and `WinAppEngine.ValidateApp` check their app at configuration time from their target engines; throw `ConfigurationException` `INVALID_CONFIG` naming the target.
+Upstream's `validateApp` hook and `EngineAppDeclaration` are not members of `IEngine`. `WebEngine.ValidateApp`, `MobileEngineAdapter.ValidateApp`, and `WinAppEngine.ValidateApp` check their app at configuration time from their target engines; throw `ConfigurationException` `INVALID_CONFIG` naming the target.
 
 ### Session steering
 
@@ -714,7 +714,7 @@ A query with `Visible` set must match only nodes whose `States.Hidden` is false.
 
 - [Writing an engine](/docs/writing-an-engine/) walks through a complete engine.
 - [Compatibility](/compatibility/) lists every difference from upstream.
-- The first-party engines implement this contract: `WebEngine` and `DocumentEngine` (the handle factory `DocumentEngine.Create`) ([browser guide](/reference/web/)), `MobileEngine` ([mobile guide](/get-started/mobile/)), and `WinAppEngine` ([Windows guide](/get-started/windows/)).
+- The first-party engines implement this contract: `WebEngine` and `DocumentEngine` (the handle factory `DocumentEngine.Create`) ([browser guide](/reference/web/)), `MobileEngine` (the handle factory `MobileEngine.Create`, over the in-tree `MobileEngineAdapter`) ([mobile guide](/get-started/mobile/)), and `WinAppEngine` ([Windows guide](/get-started/windows/)).
 
 ## Engine behaviors
 

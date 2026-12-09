@@ -20,7 +20,7 @@ public sealed class ClientBindingTests
             Daemon = remote ? new DeviceDaemon("https://leased.example", "lease-token") : null,
         };
         var created = new List<DeviceClientConfig>();
-        var engine = new MobileEngine(
+        var engine = new MobileEngineAdapter(
             new MobileOptions
             {
                 Platform = MobilePlatform.Ios,

@@ -5,7 +5,7 @@
 namespace E2E.Mobile;
 
 /// <summary>
-/// What a session on a <see cref="MobileEngine"/> holds beside <c>Screen</c> and <c>App</c>: the <see cref="Device"/> fixture. Read it from
+/// What a session on a <see cref="MobileEngineAdapter"/> holds beside <c>Screen</c> and <c>App</c>: the <see cref="Device"/> fixture. Read it from
 /// <see cref="Session{TFixtures}.Fixtures"/> on a host launched through <see cref="Launch.LaunchAsync{TFixtures}"/>. Upstream's <c>MobileFixtures</c>
 /// (<c>mobile/fixtures.ts</c>).
 /// </summary>

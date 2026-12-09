@@ -218,8 +218,8 @@ public static class MobileTools
         return Device.RawSession(RunningSession(engines));
     }
 
-    /// <summary>Upstream's <c>requireSurface</c>: every handle must be a <see cref="MobileEngine"/>, else <c>INVALID_STATE</c>.</summary>
-    private static MobileEngine[] RequireEngines(IEngine[] handles, string tool)
+    /// <summary>Upstream's <c>requireSurface</c>: every handle must be a <see cref="MobileEngineAdapter"/>, else <c>INVALID_STATE</c>.</summary>
+    private static MobileEngineAdapter[] RequireEngines(IEngine[] handles, string tool)
     {
         ArgumentNullException.ThrowIfNull(handles);
         if (handles.Length == 0)
@@ -230,7 +230,7 @@ public static class MobileTools
         return
         [
             .. handles.Select(handle =>
-                handle as MobileEngine
+                handle as MobileEngineAdapter
                 ?? throw new EngineException(
                     EngineErrorCodes.InvalidState,
                     "device tools need handles returned by mobile()",
@@ -241,7 +241,7 @@ public static class MobileTools
     }
 
     /// <summary>The one session whose attempt is running. A worker runs one attempt at a time, so a tool call made inside a step belongs to that attempt.</summary>
-    private static DeviceSession RunningSession(MobileEngine[] engines)
+    private static DeviceSession RunningSession(MobileEngineAdapter[] engines)
     {
         var running = engines.SelectMany(engine => engine.ActiveSessions).ToList();
         return running.Count == 1
