@@ -30,7 +30,7 @@ public sealed class SurfaceOfTests
         await using var web = await StartAsync();
         Assert.NotNull(WebEngine.SurfaceOf(web));
 
-        await using var other = await new DocumentEngine(new DocumentWorld()).StartAsync(
+        await using var other = await new DocumentEngineAdapter(new DocumentWorld()).StartAsync(
             new EngineStartOptions(),
             CancellationToken.None
         );

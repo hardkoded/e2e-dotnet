@@ -18,7 +18,7 @@ internal sealed class ObservedDocumentEngine
 
     public ObservedDocumentEngine(DocumentWorld world, object sync, Action beforeObserve, Func<string?>? listId = null)
     {
-        var inner = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(world));
+        var inner = E2E.Engine.DocumentEngine.Create(world);
 
         SemanticNode Renumbered(SemanticNode node, string shown)
         {

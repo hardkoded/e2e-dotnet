@@ -133,7 +133,7 @@ public sealed class CreateAgentTests : IAsyncLifetime
     [Fact]
     public async Task Refuses_a_tool_factory_since_a_program_starts_no_services_for_one_to_read()
     {
-        var opened = await HostOf(new DocumentEngine(Shop()));
+        var opened = await HostOf(new DocumentEngineAdapter(Shop()));
         var session = await opened.NewSessionAsync();
         var lookup = new AgentTool(
             "looks up",
@@ -162,7 +162,7 @@ public sealed class CreateAgentTests : IAsyncLifetime
     {
         var (brain, calls) = Scripted();
         var cacheDir = Path.Combine(_dir, "cache");
-        var opened = await HostOf(new DocumentEngine(Shop()));
+        var opened = await HostOf(new DocumentEngineAdapter(Shop()));
         foreach (var round in new[] { 1, 2 })
         {
             var session = await opened.NewSessionAsync();
@@ -197,7 +197,7 @@ public sealed class CreateAgentTests : IAsyncLifetime
         var cacheDir = Path.Combine(_dir, "cache");
         foreach (var round in new[] { 1, 2 })
         {
-            var opened = await HostOf(new DocumentEngine(Shop()));
+            var opened = await HostOf(new DocumentEngineAdapter(Shop()));
             var session = await opened.NewSessionAsync();
             await session.App.OpenAsync("/");
             var agent = CoreAgents.CreateAgent(
@@ -227,7 +227,7 @@ public sealed class CreateAgentTests : IAsyncLifetime
     {
         var (brain, _) = Scripted();
         var cacheDir = Path.Combine(_dir, "cache");
-        var opened = await HostOf(new DocumentEngine(Shop()));
+        var opened = await HostOf(new DocumentEngineAdapter(Shop()));
         var session = await opened.NewSessionAsync();
         await session.App.OpenAsync("/");
         var agent = CoreAgents.CreateAgent(
@@ -264,7 +264,7 @@ public sealed class CreateAgentTests : IAsyncLifetime
             Version = "1",
         };
         var cacheDir = Path.Combine(_dir, "cache");
-        var opened = await HostOf(new DocumentEngine(Shop()));
+        var opened = await HostOf(new DocumentEngineAdapter(Shop()));
         CoreAgent AgentOn(Session session) =>
             CoreAgents.CreateAgent(
                 session,
@@ -354,7 +354,7 @@ public sealed class CreateAgentTests : IAsyncLifetime
     [Fact]
     public async Task Requires_a_cacheKey_on_an_agent_with_a_cache_refuses_one_without_and_fails_a_call_with_no_model_as_MODEL_UNAVAILABLE()
     {
-        var opened = await HostOf(new DocumentEngine(Shop()));
+        var opened = await HostOf(new DocumentEngineAdapter(Shop()));
         var session = await opened.NewSessionAsync();
         var caching = CoreAgents.CreateAgent(
             session,

@@ -578,7 +578,7 @@ public sealed class ProjectToolDispatchTests
     public async Task Hands_an_executor_the_engines_measured_keyboard_state_and_nothing_when_the_engine_measured_none()
     {
         var measured = new List<bool?>();
-        var engine = new KeyboardEngine(new DocumentEngine(CounterPage.World()));
+        var engine = new KeyboardEngine(DocumentEngine.Create(CounterPage.World()));
         var executor = new TestExecutor("test", async (context, _) =>
         {
             measured.Add((await context.ObserveAsync()).KeyboardVisible);
@@ -612,7 +612,7 @@ public sealed class ProjectToolDispatchTests
         ExecutorObservation? start = null;
         ExecutorObservation? observed = null;
         var engine = new KeyboardEngine(
-            new DocumentEngine(new DocumentWorld().Map("/settings/general", page => page.Paragraph("General")))
+            DocumentEngine.Create(new DocumentWorld().Map("/settings/general", page => page.Paragraph("General")))
         )
         {
             Reported = true,
@@ -665,9 +665,9 @@ public sealed class ProjectToolDispatchTests
     /// <summary>An engine over another that reports the keyboard state a test sets on every observation.</summary>
     private sealed class KeyboardEngine
     {
-        public KeyboardEngine(IEngine inner)
+        public KeyboardEngine(EngineHandle inner)
         {
-            var innerHandle = E2E.Engine.EngineHandleAdapter.ToHandle(inner);
+            var innerHandle = inner;
             Handle = EngineHandleWrap.Wrap(innerHandle, spec => spec with { Observe = async (context, options) =>
                     {
                         var snapshot = await innerHandle.Observe!(context, options).ConfigureAwait(false);

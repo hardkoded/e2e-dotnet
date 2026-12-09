@@ -409,7 +409,7 @@ public sealed class LocatorEnginePerformContractTests
     [Fact]
     public async Task NET_only_a_session_wires_the_test_origin_to_the_engine_a_test_acts_on()
     {
-        var engine = new OriginRecordingEngine(new DocumentEngine(BillingWorld.Create()));
+        var engine = new OriginRecordingEngine(DocumentEngine.Create(BillingWorld.Create()));
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {

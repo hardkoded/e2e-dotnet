@@ -24,7 +24,7 @@ internal sealed class ScreenshotEngine
     public ScreenshotEngine(DocumentWorld world, Func<int, byte[]>? shot = null)
     {
         _shot = shot;
-        _inner = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(world));
+        _inner = E2E.Engine.DocumentEngine.Create(world);
         Handle = EngineHandleWrap.Wrap(_inner, spec => spec with { Observe = async (context, options) =>
                 {
                     var snapshot = await _inner.Observe!(context, options).ConfigureAwait(false);

@@ -21,9 +21,9 @@ internal sealed class PixelsEngine
     // The image the screen shows now: it changes after an action, so a look that asks for pixels settles on the same one until then.
     private EngineScreenshot? _current;
 
-    public PixelsEngine(IEngine inner)
+    public PixelsEngine(EngineHandle inner)
     {
-        var innerHandle = E2E.Engine.EngineHandleAdapter.ToHandle(inner);
+        var innerHandle = inner;
         Handle = EngineHandleWrap.Wrap(innerHandle, spec => spec with { Observe = async (context, options) =>
                 {
                     lock (Looks)

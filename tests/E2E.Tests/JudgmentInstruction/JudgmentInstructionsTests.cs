@@ -120,7 +120,7 @@ public sealed class JudgmentInstructionsTests
         E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(CounterPage.World())),
+                EngineHandle = E2E.Engine.DocumentEngine.Create(CounterPage.World()),
                 Judge = judge,
                 BaseUrl = "https://app.test",
                 TestTitle = "judgment instructions",

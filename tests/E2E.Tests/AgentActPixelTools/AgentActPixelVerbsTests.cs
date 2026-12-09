@@ -47,7 +47,7 @@ public sealed partial class AgentActPixelVerbsTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = (engine = new PixelsEngine(new DocumentEngine(world))).Handle,
+                EngineHandle = (engine = new PixelsEngine(DocumentEngine.Create(world))).Handle,
                 Model = model,
                 BaseUrl = "https://billing.test",
                 TestTitle = "pixels",

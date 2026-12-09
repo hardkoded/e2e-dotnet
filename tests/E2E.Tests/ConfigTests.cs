@@ -538,7 +538,7 @@ public sealed class ConfigTests
         return E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(BillingWorld.Create(button))),
+                EngineHandle = E2E.Engine.DocumentEngine.Create(BillingWorld.Create(button)),
                 Model = new ScriptedModel(request =>
                 {
                     var text = string.Join('\n', request.Messages.Select(message => message.Content));

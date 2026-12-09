@@ -20,7 +20,7 @@ public sealed class AgentObservationTests
         DocumentWorld? world = null
     )
     {
-        var engine = new PixelsEngine(new DocumentEngine(world ?? CounterPage.World()));
+        var engine = new PixelsEngine(DocumentEngine.Create(world ?? CounterPage.World()));
         await engine.Handle.StartAttempt!(
             new EngineAttemptContext
             {

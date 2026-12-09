@@ -64,7 +64,7 @@ public sealed class ArtifactDirectoriesTests : IDisposable
             new E2ESessionOptions
             {
                 EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new FakeEngine(new DocumentEngine(BillingWorld.Create("Submit")), shade)
+                    new FakeEngine(new DocumentEngineAdapter(BillingWorld.Create("Submit")), shade)
                 ),
                 BaseUrl = "https://billing.test",
                 TestTitle = title,

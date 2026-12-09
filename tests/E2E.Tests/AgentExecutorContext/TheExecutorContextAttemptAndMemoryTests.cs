@@ -87,7 +87,7 @@ public sealed class TheExecutorContextAttemptAndMemoryTests : IAsyncLifetime
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(CounterPage.World())),
+                EngineHandle = E2E.Engine.DocumentEngine.Create(CounterPage.World()),
                 AgentExecutor = _probing,
                 BaseUrl = "https://counter.test",
                 TestTitle = title,

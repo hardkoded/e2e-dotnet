@@ -209,32 +209,41 @@ public sealed class WebAndDocumentEngineLocateTests
             page.Button("Save", () => tapped.Add("Save"));
             page.Button("Cancel", () => tapped.Add("Cancel"));
         });
-        await using var session = await new DocumentEngine(world).StartAsync(
-            new EngineStartOptions { Screen = _ => shown++ },
-            CancellationToken.None
+        var handle = DocumentEngine.Create(world);
+        await handle.StartAttempt!(
+            new EngineAttemptContext
+            {
+                AttemptId = "attempt-1",
+                ArtifactsDir = Path.GetTempPath(),
+                ResolveSecret = (_, _) => Task.FromResult(""),
+                AppLog = _ => { },
+                Navigation = _ => { },
+                Environment = _ => { },
+                Screen = _ => shown++,
+            }
         );
-        await session.OpenAsync("/", CancellationToken.None);
+        try
+        {
+            var operation = OperationContext.Test with { Timeout = Budget };
+            await handle.Session!.Open!("/", operation);
 
-        var located = await session.LocateAsync(
-            LocatorExpression.ForRole("button", null, new RoleOptions()),
-            Budget,
-            CancellationToken.None
-        );
-        Assert.Equal(["Save", "Cancel"], located.Select(node => node.Name));
+            var located = await handle.Locate!(LocatorExpression.ForRole("button", null, new RoleOptions()), operation);
+            Assert.Equal(["Save", "Cancel"], located.Select(node => node.Name));
 
-        // The refs of a locate name the elements the engine acts on.
-        await session.PerformAsync(located[1], new LocatorAction.Tap(), CancellationToken.None);
-        Assert.Equal(["Cancel"], tapped);
-        Assert.Empty(
-            await session.LocateAsync(
-                LocatorExpression.ForRole("button", "Missing", new RoleOptions()),
-                Budget,
-                CancellationToken.None
-            )
-        );
+            // The refs of a locate name the elements the engine acts on.
+            await handle.Perform!(located[1].Ref, new LocatorAction.Tap(), operation);
+            Assert.Equal(["Cancel"], tapped);
+            Assert.Empty(
+                await handle.Locate!(LocatorExpression.ForRole("button", "Missing", new RoleOptions()), operation)
+            );
 
-        // Each locate shows the trace the observation it read.
-        Assert.Equal(2, shown);
+            // Each locate shows the trace the observation it read.
+            Assert.Equal(2, shown);
+        }
+        finally
+        {
+            await handle.EndAttempt!(new EngineCleanupContext(CancellationToken.None, TimeSpan.FromSeconds(5)));
+        }
     }
 
     [Fact]

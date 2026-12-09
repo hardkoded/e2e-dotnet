@@ -12,10 +12,10 @@ internal sealed class ObservationCountingEngine
     private int _observations;
 
     public ObservationCountingEngine(DocumentWorld world) =>
-        Handle = EngineHandleWrap.Wrap(E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(world)), spec =>
-            spec with
-            {
-                Observe = (context, options) =>
+        Handle = EngineHandleWrap.Wrap(E2E.Engine.DocumentEngine.Create(world), spec => spec with { Observe = (
+                    context,
+                    options
+                ) =>
                 {
                     Interlocked.Increment(ref _observations);
                     return spec.Observe!(context, options);
@@ -25,9 +25,7 @@ internal sealed class ObservationCountingEngine
                 {
                     Interlocked.Increment(ref _observations);
                     return spec.Locate!(expression, context);
-                },
-            }
-        );
+                } });
 
     /// <summary>The handle of this engine, over the document engine's.</summary>
     public EngineHandle Handle { get; }

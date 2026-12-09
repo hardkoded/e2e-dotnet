@@ -27,8 +27,8 @@ public sealed class NoOutputErrorTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new DocumentEngine(new DocumentWorld().Map("/", page => page.Paragraph("page content")))
+                EngineHandle = E2E.Engine.DocumentEngine.Create(
+                    new DocumentWorld().Map("/", page => page.Paragraph("page content"))
                 ),
                 Model = model,
                 BaseUrl = "https://todos.test",

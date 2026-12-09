@@ -35,7 +35,7 @@ public sealed class AgentAssertExploreTests
         Action<PixelsEngine>? setup = null
     )
     {
-        var engine = new PixelsEngine(new DocumentEngine(world ?? CounterPage.World()));
+        var engine = new PixelsEngine(DocumentEngine.Create(world ?? CounterPage.World()));
         setup?.Invoke(engine);
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
@@ -370,7 +370,7 @@ public sealed class AgentAssertExploreTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = new PixelsEngine(new DocumentEngine(CounterPage.World())).Handle,
+                EngineHandle = new PixelsEngine(DocumentEngine.Create(CounterPage.World())).Handle,
                 Model = model,
                 BaseUrl = "https://billing.test",
                 TestTitle = "explores",
