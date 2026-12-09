@@ -109,6 +109,21 @@ protected virtual string? AgentSystem { get; }
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_E2EFixture_AgentToolFactories_"></a>
+<a id="E2E_E2EFixture_AgentToolFactories"></a>
+
+### AgentToolFactories
+
+
+```csharp
+protected virtual IReadOnlyDictionary<string, AgentToolFactory>? AgentToolFactories { get; }
+```
+
+
+The tools of `agents.default` built from the config's services (upstream's `({ services }) => defineTool(...)` entries of `tools`). None by default. See [ToolFactories](/api/E2E/AgentOptions/#E2E_AgentOptions_ToolFactories).
+
+**Value:** [IReadOnlyDictionary&lt;string, AgentToolFactory&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
+
 <a id="E2E_E2EFixture_AgentTools_"></a>
 <a id="E2E_E2EFixture_AgentTools"></a>
 
@@ -754,7 +769,7 @@ protected virtual IEngine CreateEngine()
 ```
 
 
-Browser engine. Override to supply a [DocumentEngine](/api/E2E.Engine/DocumentEngine/) or a custom engine.
+Browser engine. Override to supply a custom engine, or a [DocumentEngine](/api/E2E.Engine/DocumentEngine/) handle through [CreateEngineHandle()](#E2E_E2EFixture_CreateEngineHandle).
 
 **Returns:** [IEngine](/api/E2E.Engine/IEngine/)
 

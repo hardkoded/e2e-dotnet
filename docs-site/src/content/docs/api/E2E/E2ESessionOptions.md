@@ -100,6 +100,21 @@ The default agent's upstream `system`: text appended to the act rules. Judges ne
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_E2ESessionOptions_AgentToolFactories_"></a>
+<a id="E2E_E2ESessionOptions_AgentToolFactories"></a>
+
+### AgentToolFactories
+
+
+```csharp
+public IReadOnlyDictionary<string, AgentToolFactory>? AgentToolFactories { get; init; }
+```
+
+
+The default agent's tools built from [Services](#E2E_E2ESessionOptions_Services) (upstream's `({ services }) => defineTool(...)` entries of `tools`). See [ToolFactories](/api/E2E/AgentOptions/#E2E_AgentOptions_ToolFactories).
+
+**Value:** [IReadOnlyDictionary&lt;string, AgentToolFactory&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
+
 <a id="E2E_E2ESessionOptions_AgentTools_"></a>
 <a id="E2E_E2ESessionOptions_AgentTools"></a>
 

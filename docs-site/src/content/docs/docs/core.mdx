@@ -104,7 +104,7 @@ else
 record Order(int Total);
 ```
 
-`CreateAgentOptions` takes the options of an `agents` entry (`AgentOptions`), such as `Model`, `Judge`, `MaxSteps`, and `Context`, plus `Cache`. There is no default model: an agent without one fails its first call with `MODEL_UNAVAILABLE`, unless its executor answers judgments itself (`IStepExecutor.Answers`). An `ActAsync` step has its own timeout, 120000 ms: set it per call with `Timeout`. A call takes no `Agent` option: it is `INVALID_ARGUMENT`, so create another agent for another configuration. A session that did not come from `Host.NewSessionAsync` is `INVALID_ARGUMENT` too.
+`CreateAgentOptions` takes the options of an `agents` entry (`AgentOptions`), such as `Model`, `Judge`, `MaxSteps`, and `Context`, plus `Cache`. Its `Tools` take `AgentTool` values only: `ToolFactories` do not apply, since a program starts no services. There is no default model: an agent without one fails its first call with `MODEL_UNAVAILABLE`, unless its executor answers judgments itself (`IStepExecutor.Answers`). An `ActAsync` step has its own timeout, 120000 ms: set it per call with `Timeout`. A call takes no `Agent` option: it is `INVALID_ARGUMENT`, so create another agent for another configuration. A session that did not come from `Host.NewSessionAsync` is `INVALID_ARGUMENT` too.
 
 ### Replay recorded steps
 

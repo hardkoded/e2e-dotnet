@@ -102,7 +102,10 @@ instructions or `Screen` actions, and `Expected` is the assertion.
 
 The agent's `system`, `context`, tools, and `Credentials` carry over to the
 explorer; a custom `Executor` without `Extend` is replaced by the built-in
-agent (docs/docs/explore.mdx, "Your config applies").
+agent (docs/docs/explore.mdx, "Your config applies"). To keep findings the
+team already dismissed out of a run, list them in an agent's `context` and
+explore as that agent with `--agent`: see "Leave out findings you already
+reviewed" in docs/docs/explore.mdx.
 
 ## Check other screen sizes
 
