@@ -167,7 +167,7 @@ public sealed class AnthropicModel : IAgentModel, IDisposable
                 {
                     ["name"] = tool.Name,
                     ["description"] = tool.Description,
-                    ["input_schema"] = JsonNode.Parse(tool.Parameters.GetRawText()),
+                    ["input_schema"] = ModelHttp.Node(tool.Parameters),
                 }
             );
         }
@@ -180,7 +180,7 @@ public sealed class AnthropicModel : IAgentModel, IDisposable
                 {
                     ["name"] = ModelHttp.JsonToolName,
                     ["description"] = ModelHttp.JsonToolDescription(request),
-                    ["input_schema"] = JsonNode.Parse(schema.GetRawText()),
+                    ["input_schema"] = ModelHttp.Node(schema),
                 }
             );
         }

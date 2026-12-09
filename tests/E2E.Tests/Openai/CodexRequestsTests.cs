@@ -128,6 +128,33 @@ public sealed class CodexRequestsTests
         Assert.Equal("acct_9", seen.Header("chatgpt-account-id"));
     }
 
+    // .NET-only (issue #3096): the backend body is read and written again here, at the depth a deep schema needs.
+    [Fact]
+    public async Task Carries_a_deep_tool_schema_in_the_body_it_routes()
+    {
+        const int levels = 250;
+        var schema =
+            string.Concat(Enumerable.Repeat("""{"type":"object","properties":{"inner":""", levels))
+            + """{"type":"string"}"""
+            + new string('}', levels * 2);
+        using var request = new HttpRequestMessage(HttpMethod.Post, Backend)
+        {
+            Content = new StringContent(
+                $$"""{"model":"gpt-5.5","tools":[{"type":"function","name":"inspect","parameters":{{schema}}}]}"""
+            ),
+        };
+
+        await new CodexProvider(originator: "e2e", apiUrl: Backend).PrepareAsync(
+            request,
+            new OAuthCredentials { Access = "a", Refresh = "r" },
+            CancellationToken.None
+        );
+
+        var body = await request.Content!.ReadAsStringAsync();
+        Assert.Contains("\"stream\":true", body, StringComparison.Ordinal);
+        Assert.Equal(levels, body.Split("\"inner\":{").Length - 1);
+    }
+
     [Fact]
     public async Task Leaves_other_paths_untouched_apart_from_the_headers()
     {

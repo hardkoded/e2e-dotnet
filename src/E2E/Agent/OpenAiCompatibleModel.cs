@@ -148,7 +148,7 @@ public sealed class OpenAiCompatibleModel : IAgentModel, IDisposable
                     {
                         ["name"] = tool.Name,
                         ["description"] = tool.Description,
-                        ["parameters"] = JsonNode.Parse(tool.Parameters.GetRawText()),
+                        ["parameters"] = ModelHttp.Node(tool.Parameters),
                     },
                 }
             );
@@ -181,7 +181,7 @@ public sealed class OpenAiCompatibleModel : IAgentModel, IDisposable
                 ["json_schema"] = new JsonObject
                 {
                     ["name"] = request.SchemaName ?? "response",
-                    ["schema"] = JsonNode.Parse(schema.GetRawText()),
+                    ["schema"] = ModelHttp.Node(schema),
                     ["strict"] = false,
                 },
             };

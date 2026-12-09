@@ -126,7 +126,7 @@ public sealed class OpenAiResponsesModel : IAgentModel, IDisposable
                     ["type"] = "function",
                     ["name"] = tool.Name,
                     ["description"] = tool.Description,
-                    ["parameters"] = JsonNode.Parse(tool.Parameters.GetRawText()),
+                    ["parameters"] = ModelHttp.Node(tool.Parameters),
                     ["strict"] = false,
                 }
             );
@@ -186,7 +186,7 @@ public sealed class OpenAiResponsesModel : IAgentModel, IDisposable
             {
                 ["type"] = "json_schema",
                 ["name"] = request.SchemaName ?? "response",
-                ["schema"] = JsonNode.Parse(schema.GetRawText()),
+                ["schema"] = ModelHttp.Node(schema),
                 ["strict"] = false,
             };
             payload["text"] = text;
