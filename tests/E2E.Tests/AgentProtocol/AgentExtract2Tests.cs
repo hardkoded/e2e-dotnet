@@ -96,7 +96,7 @@ public sealed class AgentExtract2Tests
     }
 
     [Fact]
-    public void Moves_a_recursive_root_into_the_envelope_definitions_so_its_self_refs_do_not_name_the_envelope()
+    public void Partial_Moves_a_recursive_root_into_the_envelope_definitions_so_its_self_refs_do_not_name_the_envelope()
     {
         // Stand-in for upstream's zod derivation of the recursive root (hand-written, not exported):
         // additionalProperties on the moved schema, self ref at '#'.
@@ -156,7 +156,7 @@ public sealed class AgentExtract2Tests
     }
 
     [Fact]
-    public void Projects_the_caller_schema_as_a_shape_and_hoists_its_definitions_to_the_envelope_root()
+    public void Partial_Projects_the_caller_schema_as_a_shape_and_hoists_its_definitions_to_the_envelope_root()
     {
         // Stand-in for upstream's zod derivation output for this same caller type (hand-written, not
         // derived by the .NET exporter): Node hoisted as a definition the caller keeps by $ref, with no
