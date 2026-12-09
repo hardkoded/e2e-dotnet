@@ -57,13 +57,11 @@ public sealed partial class MobileEngineAdapter
         var build = await BuildCheckAsync(devices, client, session, info, cancellationToken).ConfigureAwait(false);
         var checks = new List<EngineDoctorCheck>(build);
         var reported = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var name in devices)
+        var bindings = await DoctorBindingsAsync(devices, client, cancellationToken).ConfigureAwait(false);
+        foreach (var (name, index) in devices.Select((name, index) => (name, index)))
         {
             info.Log(name is null ? "agent-device doctor" : $"agent-device doctor for \"{name}\"");
-            var where = DevicePool.DeviceSelectionFor(
-                Options.Platform,
-                name is null ? null : new SlotBinding { Device = name }
-            );
+            var where = DevicePool.DeviceSelectionFor(Options.Platform, bindings[index]);
             var result = await DeviceErrors
                 .RunCommandAsync(
                     "doctor",
@@ -111,6 +109,41 @@ public sealed partial class MobileEngineAdapter
         }
 
         return checks;
+    }
+
+    /// <summary>
+    /// The binding each configured device is checked under, resolved the way <c>prepare</c> resolves it, so a phone's UDID or
+    /// adb serial reaches agent-device as an id and not as a name. A listing that fails leaves every entry a name: agent-device's
+    /// doctor then reports the toolchain or device it could not reach, which is the finding, instead of the run ending on the error.
+    /// </summary>
+    private async Task<IReadOnlyList<SlotBinding?>> DoctorBindingsAsync(
+        IReadOnlyList<string?> devices,
+        IDeviceClient client,
+        CancellationToken cancellationToken
+    )
+    {
+        var named = devices.OfType<string>().ToList();
+        if (named.Count == 0)
+        {
+            return [.. devices.Select(_ => (SlotBinding?)null)];
+        }
+
+        IReadOnlyList<SlotBinding> bound;
+        try
+        {
+            bound = await DevicePool
+                .BindConfiguredDevicesAsync(named, Options.Platform, () =>
+                    DevicePool.ListDevicesAsync(client, Options.Platform, cancellationToken)
+                )
+                .ConfigureAwait(false);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            bound = [.. named.Select(device => new SlotBinding { Device = device })];
+        }
+
+        var next = 0;
+        return [.. devices.Select(device => device is null ? null : (SlotBinding?)bound[next++])];
     }
 
     /// <summary>agent-device's status as an e2e one; <c>info</c> is evidence, not a finding, so it reports nothing.</summary>

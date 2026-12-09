@@ -229,6 +229,23 @@ public sealed class DoctorTests : IDisposable
         return harness;
     }
 
+    private static JsonArray Listed(
+        params (string Platform, string Id, string Name, string Kind, bool Booted)[] devices
+    ) =>
+        [
+            .. devices.Select(device =>
+                (JsonNode?)
+                    new JsonObject
+                    {
+                        ["platform"] = device.Platform,
+                        ["id"] = device.Id,
+                        ["name"] = device.Name,
+                        ["kind"] = device.Kind,
+                        ["booted"] = device.Booted,
+                    }
+            ),
+        ];
+
     private static EngineDoctorInfo Info(Harness harness, string? projectRoot = null) =>
         new()
         {
@@ -299,6 +316,55 @@ public sealed class DoctorTests : IDisposable
             $$"""{"platform":"ios","udid":"{{Udid}}","targetApp":"Settings"}""",
             harness.Fake.LastArgs(DeviceMethods.CommandDoctor)
         );
+    }
+
+    [Fact]
+    public async Task Checks_a_phone_named_by_its_UDID_or_adb_serial_under_that_id_as_prepare_binds_it_and_keeps_a_name_when_listing_fails()
+    {
+        var iphone = DoctorHarness(options => options with { Device = "00008030-001a2b3c0e12802e" });
+        iphone.Fake.Respond(DeviceMethods.DevicesList, _ =>
+            Listed(("ios", "00008030-001A2B3C0E12802E", "iPhone", "device", true))
+        );
+        await iphone.Engine.DoctorAsync(Info(iphone), CancellationToken.None);
+        var iphoneArgs = iphone.Fake.LastArgs(DeviceMethods.CommandDoctor);
+        Assert.Equal("ios", iphoneArgs?["platform"]?.GetValue<string>());
+        Assert.Equal("00008030-001A2B3C0E12802E", iphoneArgs?["udid"]?.GetValue<string>());
+        Assert.False(iphoneArgs?.ContainsKey("device"));
+
+        var phones = DoctorHarness(options =>
+            options with
+            {
+                Platform = MobilePlatform.Android,
+                Devices = ["R58M12ABCDE", "Pixel 8"],
+            }
+        );
+        phones.Fake.Respond(DeviceMethods.DevicesList, _ =>
+            Listed(("android", "R58M12ABCDE", "Pixel 8", "device", true))
+        );
+        await phones.Engine.DoctorAsync(Info(phones), CancellationToken.None);
+        var checkedAs = phones
+            .Fake.Calls.Where(call => call.Method == DeviceMethods.CommandDoctor)
+            .Select(call => call.Args)
+            .ToList();
+        Assert.Equal(2, checkedAs.Count);
+        Assert.Equal("android", checkedAs[0]?["platform"]?.GetValue<string>());
+        Assert.Equal("R58M12ABCDE", checkedAs[0]?["serial"]?.GetValue<string>());
+        Assert.Equal("android", checkedAs[1]?["platform"]?.GetValue<string>());
+        Assert.Equal("Pixel 8", checkedAs[1]?["device"]?.GetValue<string>());
+
+        // Without a listing, agent-device's doctor reports what it could not reach; the check runs under the name.
+        var offline = DoctorHarness(options =>
+            options with
+            {
+                Platform = MobilePlatform.Android,
+                Device = "R58M12ABCDE",
+            }
+        );
+        offline.Fake.Respond(DeviceMethods.DevicesList, _ => throw new InvalidOperationException("adb is missing"));
+        await offline.Engine.DoctorAsync(Info(offline), CancellationToken.None);
+        var offlineArgs = offline.Fake.LastArgs(DeviceMethods.CommandDoctor);
+        Assert.Equal("android", offlineArgs?["platform"]?.GetValue<string>());
+        Assert.Equal("R58M12ABCDE", offlineArgs?["device"]?.GetValue<string>());
     }
 
     [Fact]
