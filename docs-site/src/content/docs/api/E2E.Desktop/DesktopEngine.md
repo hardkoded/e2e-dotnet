@@ -1,6 +1,6 @@
 ---
 title: "DesktopEngine"
-description: "The desktop engine for e2e: a desktop body that implements the core engine contract, validated by the same rules and graded by the same capabilities as any o..."
+description: "The desktop engine for e2e: a macOS app's body built with the public DefineEngine(EngineSpec), validated by the same rules and graded by the same capabilitie..."
 editUrl: false
 prev: false
 next: false
@@ -15,41 +15,19 @@ Namespace: [E2E.Desktop](/api/E2E.Desktop/)
 
 
 ```csharp
-public sealed class DesktopEngine : IEngine<DesktopFixtures>, IDoctorEngine, IPreparableEngine, IEngine
+public static class DesktopEngine
 ```
 
 
-The desktop engine for e2e: a desktop body that implements the core engine contract, validated by the same rules and graded by the same
-capabilities as any other engine. It drives the target's macOS app on this machine, one worker at a time. A test launches the app with
-`app.open()`; every test ends with the app quit. A run that includes this target stops before any test starts on any OS but macOS.
-Port of upstream's `desktop()` in `@e2e-dev/desktop` (`engine.ts`); the session each attempt gets is [DesktopSession](/api/E2E.Desktop/DesktopSession/).
+The desktop engine for e2e: a macOS app's body built with the public [DefineEngine(EngineSpec)](/api/E2E.Engine/EngineManifest/#E2E_Engine_EngineManifest_DefineEngine_E2E_Engine_EngineSpec_), validated by the same rules
+and graded by the same capabilities as any other engine. It drives the target's macOS app on this machine, one worker at a time. A test
+launches the app with `app.open()`; every test ends with the app quit. A run that includes this target stops before any test starts on
+any OS but macOS. Port of upstream's `desktop()` in `@e2e-dev/desktop` (`engine.ts`). .NET-only holder name: C# has no free
+functions, and a method cannot take the name of its namespace.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
-**Implements:** `IEngine&lt;DesktopFixtures&gt;`, [IDoctorEngine](/api/E2E.Engine/IDoctorEngine/), [IPreparableEngine](/api/E2E.Engine/IPreparableEngine/), [IEngine](/api/E2E.Engine/IEngine/)
-
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.Desktop/obj/Release/net10.0/System.Text.RegularExpressions.Generator/System.Text.RegularExpressions.Generator.RegexGenerator/RegexGenerator.g.cs)
-
-## Constructors
-
-<a id="E2E_Desktop_DesktopEngine__ctor_"></a>
-<a id="E2E_Desktop_DesktopEngine__ctor_E2E_Desktop_DesktopOptions_"></a>
-
-### DesktopEngine(DesktopOptions?)
-
-
-```csharp
-public DesktopEngine(DesktopOptions? options = null)
-```
-
-
-Creates the engine. Upstream's `desktop(options)`.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `options` | [DesktopOptions](/api/E2E.Desktop/DesktopOptions/) |  |
 
 ## Fields
 
@@ -67,251 +45,74 @@ The version of the engine. Upstream's `version`, read from its `package.json`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
-## Properties
-
-<a id="E2E_Desktop_DesktopEngine_ActionKinds_"></a>
-<a id="E2E_Desktop_DesktopEngine_ActionKinds"></a>
-
-### ActionKinds
-
-
-```csharp
-public IReadOnlyCollection<string> ActionKinds { get; }
-```
-
-
-The locator action kinds this engine declares. Upstream's `actions`.
-
-**Value:** [IReadOnlyCollection&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlycollection-1)
-
-<a id="E2E_Desktop_DesktopEngine_ActiveSessions_"></a>
-<a id="E2E_Desktop_DesktopEngine_ActiveSessions"></a>
-
-### ActiveSessions
-
-
-```csharp
-public IReadOnlyList<DesktopSession> ActiveSessions { get; }
-```
-
-
-The sessions this engine started that have not ended: the attempts running on it right now. The framework adapters read the test's from it.
-
-**Value:** [IReadOnlyList&lt;DesktopSession&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
-
-<a id="E2E_Desktop_DesktopEngine_Capabilities_"></a>
-<a id="E2E_Desktop_DesktopEngine_Capabilities"></a>
-
-### Capabilities
-
-
-```csharp
-public EngineCapabilities Capabilities { get; }
-```
-
-
-Observation, actions, location, a keyboard, the window swipe, screenshots, and the pinned app. No history: a desktop app has no back stack the
-engine can see. No video. No tap modifiers: an accessibility press holds no keys.
-
-**Value:** [EngineCapabilities](/api/E2E.Engine/EngineCapabilities/)
-
-<a id="E2E_Desktop_DesktopEngine_FixtureName_"></a>
 <a id="E2E_Desktop_DesktopEngine_FixtureName"></a>
 
 ### FixtureName
 
 
 ```csharp
-public string? FixtureName { get; }
+public const string FixtureName = "desktop"
 ```
 
 
-The name of the fixture this engine's sessions contribute (`browser` on a web engine, `device` on a mobile one), known before a session
-starts, so a handle can declare its factory up front as upstream's `fixtures` does (`run/fixtures.ts`). .NET-only and transitional,
-removed with [IEngine](/api/E2E.Engine/IEngine/) (#2341). Null contributes none.
+The name of the fixture the engine contributes, [Desktop](/api/E2E.Desktop/Desktop/). Upstream's `fixtures: { desktop }`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
-<a id="E2E_Desktop_DesktopEngine_Name_"></a>
 <a id="E2E_Desktop_DesktopEngine_Name"></a>
 
 ### Name
 
 
 ```csharp
-public string Name { get; }
+public const string Name = "desktop"
 ```
 
 
-The engine's name, which the report records in `run.targets[].engine` and the trace cache keys on (upstream's `engine.name`).
-Defaults to [Platform](/api/E2E.Engine/IEngine/#E2E_Engine_IEngine_Platform), so an engine that does not name itself keeps compiling and keeps its cache key.
-
-**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
-
-<a id="E2E_Desktop_DesktopEngine_Options_"></a>
-<a id="E2E_Desktop_DesktopEngine_Options"></a>
-
-### Options
-
-
-```csharp
-public ResolvedDesktopOptions Options { get; }
-```
-
-
-The options with defaults applied.
-
-**Value:** [ResolvedDesktopOptions](/api/E2E.Desktop/ResolvedDesktopOptions/)
-
-<a id="E2E_Desktop_DesktopEngine_Platform_"></a>
-<a id="E2E_Desktop_DesktopEngine_Platform"></a>
-
-### Platform
-
-
-```csharp
-public string Platform { get; }
-```
-
-
-**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
-
-<a id="E2E_Desktop_DesktopEngine_PointerActionKinds_"></a>
-<a id="E2E_Desktop_DesktopEngine_PointerActionKinds"></a>
-
-### PointerActionKinds
-
-
-```csharp
-public IReadOnlyCollection<string> PointerActionKinds { get; }
-```
-
-
-The pointer action kinds this engine declares: only with `PhysicalInput`. Upstream's `pointerActions`.
-
-**Value:** [IReadOnlyCollection&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlycollection-1)
-
-<a id="E2E_Desktop_DesktopEngine_Version_"></a>
-<a id="E2E_Desktop_DesktopEngine_Version"></a>
-
-### Version
-
-
-```csharp
-public string Version { get; }
-```
-
+The engine's name. Upstream's `name`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 ## Methods
 
-<a id="E2E_Desktop_DesktopEngine_CreateFixtures_"></a>
-<a id="E2E_Desktop_DesktopEngine_CreateFixtures_E2E_Engine_IEngineSession_E2E_Session_"></a>
+<a id="E2E_Desktop_DesktopEngine_Create_"></a>
+<a id="E2E_Desktop_DesktopEngine_Create_E2E_Desktop_DesktopOptions_"></a>
 
-### CreateFixtures(IEngineSession, Session)
+### Create(DesktopOptions?)
 
 
 ```csharp
-public DesktopFixtures CreateFixtures(IEngineSession session, Session controls)
+public static EngineHandle Create(DesktopOptions? options = null)
 ```
 
 
-The fixtures of a session on this engine: its `Desktop`. A session no desktop engine started is a `WORKER_PROTOCOL` failure.
+Creates one desktop engine. A test launches the app with `app.open()`; every test ends with the app quit. Upstream's `desktop()`.
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `session` | [IEngineSession](/api/E2E.Engine/IEngineSession/) |  |
-| `controls` | [Session](/api/E2E/Session/) |  |
+| `options` | [DesktopOptions](/api/E2E.Desktop/DesktopOptions/) | The engine's options. |
 
-**Returns:** [DesktopFixtures](/api/E2E.Desktop/DesktopFixtures/)
+**Returns:** [EngineHandle](/api/E2E.Engine/EngineHandle/)
 
-<a id="E2E_Desktop_DesktopEngine_DoctorAsync_"></a>
-<a id="E2E_Desktop_DesktopEngine_DoctorAsync_E2E_Engine_EngineDoctorInfo_System_Threading_CancellationToken_"></a>
+<a id="E2E_Desktop_DesktopEngine_ValidateApp_"></a>
+<a id="E2E_Desktop_DesktopEngine_ValidateApp_E2E_Engine_EngineAppDeclaration_E2E_Engine_EngineAppCheckInfo_"></a>
 
-### DoctorAsync(EngineDoctorInfo, CancellationToken)
+### ValidateApp(EngineAppDeclaration, EngineAppCheckInfo)
 
 
 ```csharp
-public Task<IReadOnlyList<EngineDoctorCheck>> DoctorAsync(EngineDoctorInfo info, CancellationToken cancellationToken)
+public static void ValidateApp(EngineAppDeclaration app, EngineAppCheckInfo info)
 ```
 
 
-The doctor of the desktop engine. Upstream's `doctor`.
+A desktop target launches an app: `bundleId` names an installed one (a bundle id or an app name), or `appPath` names a built
+`.app` bundle. Upstream's `validateApp`.
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `info` | [EngineDoctorInfo](/api/E2E.Engine/EngineDoctorInfo/) |  |
-| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
-
-**Returns:** [Task&lt;IReadOnlyList&lt;EngineDoctorCheck&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
-
-<a id="E2E_Desktop_DesktopEngine_FinishAsync_"></a>
-<a id="E2E_Desktop_DesktopEngine_FinishAsync_E2E_Engine_EngineFinishInfo_System_Threading_CancellationToken_"></a>
-
-### FinishAsync(EngineFinishInfo, CancellationToken)
-
-
-```csharp
-public Task FinishAsync(EngineFinishInfo info, CancellationToken cancellationToken)
-```
-
-
-Nothing outlives an attempt on this engine: each session quits its app and removes its state directory. .NET-only: upstream's engine has no `finish`, and [IPreparableEngine](/api/E2E.Engine/IPreparableEngine/) declares it.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `info` | [EngineFinishInfo](/api/E2E.Engine/EngineFinishInfo/) |  |
-| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
-
-**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
-
-<a id="E2E_Desktop_DesktopEngine_PrepareAsync_"></a>
-<a id="E2E_Desktop_DesktopEngine_PrepareAsync_E2E_Engine_EnginePrepareInfo_System_Threading_CancellationToken_"></a>
-
-### PrepareAsync(EnginePrepareInfo, CancellationToken)
-
-
-```csharp
-public Task<EnginePrepareResult> PrepareAsync(EnginePrepareInfo info, CancellationToken cancellationToken)
-```
-
-
-Loads the native driver once in the runner, so a machine without it fails before any test starts. Upstream's `prepare`.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `info` | [EnginePrepareInfo](/api/E2E.Engine/EnginePrepareInfo/) |  |
-| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
-
-**Returns:** [Task&lt;EnginePrepareResult&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
-
-<a id="E2E_Desktop_DesktopEngine_StartAsync_"></a>
-<a id="E2E_Desktop_DesktopEngine_StartAsync_E2E_Engine_EngineStartOptions_System_Threading_CancellationToken_"></a>
-
-### StartAsync(EngineStartOptions, CancellationToken)
-
-
-```csharp
-public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
-```
-
-
-Starts one attempt: a session over a surface of its own. The app is launched by `app.open()`, as on a device. Upstream's `init` and `startAttempt`.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `options` | [EngineStartOptions](/api/E2E.Engine/EngineStartOptions/) |  |
-| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
-
-**Returns:** [Task&lt;IEngineSession&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+| `app` | [EngineAppDeclaration](/api/E2E.Engine/EngineAppDeclaration/) |  |
+| `info` | [EngineAppCheckInfo](/api/E2E.Engine/EngineAppCheckInfo/) |  |

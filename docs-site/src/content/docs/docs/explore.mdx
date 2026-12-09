@@ -216,6 +216,38 @@ planner knows names and usernames, and the agent fills each password with
 model. Give only the accounts the exploration needs. Without credentials, the
 agent signs in with made-up ones.
 
+## Leave out findings you already reviewed
+
+A run doesn't know which findings an earlier run reported. List the ones your
+team dismissed in the `context` of an agent, and explore as that agent with
+`--agent explorer`:
+
+```json title="e2e.config.json"
+{
+  "targets": [{ "platform": "web", "app": { "url": "http://localhost:3000" } }],
+  "agents": {
+    "default": {
+      "model": "gpt-4.1-mini",
+      "apiKeyEnv": "OPENAI_API_KEY",
+      "context": "The catalog lists books. A backorder is a book sold before it is in stock."
+    },
+    "explorer": {
+      "model": "gpt-4.1-mini",
+      "apiKeyEnv": "OPENAI_API_KEY",
+      "context": "The catalog lists books. A backorder is a book sold before it is in stock.\n\nAlready reviewed by the team. Do not report these again unless the app now\nbehaves clearly differently or worse, and then say what changed:\n- /catalog: a book shows a negative stock count (intended: backorders)\n- /checkout: \"Recieve\" is misspelled on the newsletter label (already filed)"
+    }
+  }
+}
+```
+
+- Agents don't inherit from `default`, so `explorer` repeats the shared
+  vocabulary before the list.
+- Name the screen and the reason. An entry that is too broad hides real bugs.
+- The list guides the model and filters nothing, so a finding can still
+  return.
+- For a long list, raise `maxContextBytes` and `maxInputTokens` together (see
+  [Agent budgets](/features/agent-budgets/)).
+
 ## Change exploration rules
 
 - With no goal, the planner may skip a change no user can see (docs or tests

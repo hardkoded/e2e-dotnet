@@ -769,7 +769,7 @@ protected virtual IEngine CreateEngine()
 ```
 
 
-Browser engine. Override to supply a [DocumentEngine](/api/E2E.Engine/DocumentEngine/) or a custom engine.
+Browser engine. Override to supply a custom engine, or a [DocumentEngine](/api/E2E.Engine/DocumentEngine/) handle through [CreateEngineHandle()](#E2E_E2EFixture_CreateEngineHandle).
 
 **Returns:** [IEngine](/api/E2E.Engine/IEngine/)
 

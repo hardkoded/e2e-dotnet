@@ -263,10 +263,15 @@ public class Screen
     }
 
     /// <summary>Creates a lazy placeholder query.</summary>
+    /// <remarks>
+    /// On the web engine, a <see cref="System.Text.RegularExpressions.Regex"/> tests the raw <c>placeholder</c> attribute rather than its
+    /// whitespace-normalized text, and <c>exact: false</c> folds case with Unicode rules rather than <c>ToLowerInvariant</c>.
+    /// </remarks>
     public Locator GetByPlaceholder(TextMatch placeholder, bool exact = true) =>
         GetByPlaceholder(placeholder, new TextMatchOptions { Exact = exact });
 
     /// <summary>Creates a lazy placeholder query.</summary>
+    /// <remarks>See <see cref="GetByPlaceholder(TextMatch, bool)"/> for how the web engine compares the attribute.</remarks>
     public Locator GetByPlaceholder(TextMatch placeholder, TextMatchOptions options) =>
         new(this, Scoped(LocatorExpression.For("placeholder", placeholder, options, nameof(placeholder))));
 

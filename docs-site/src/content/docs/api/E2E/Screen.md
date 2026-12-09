@@ -193,6 +193,8 @@ Creates a lazy placeholder query.
 
 **Returns:** [Locator](/api/E2E/Locator/)
 
+See `GetByPlaceholder` for how the web engine compares the attribute.
+
 <a id="E2E_Screen_GetByPlaceholder_E2E_TextMatch_System_Boolean_"></a>
 
 ### GetByPlaceholder(TextMatch, bool)
@@ -213,6 +215,9 @@ Creates a lazy placeholder query.
 | `exact` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) |  |
 
 **Returns:** [Locator](/api/E2E/Locator/)
+
+On the web engine, a [Regex](https://learn.microsoft.com/dotnet/api/system.text.regularexpressions.regex) tests the raw `placeholder` attribute rather than its
+whitespace-normalized text, and `exact: false` folds case with Unicode rules rather than `ToLowerInvariant`.
 
 <a id="E2E_Screen_GetByRole_"></a>
 <a id="E2E_Screen_GetByRole_System_String_E2E_RoleOptions_"></a>

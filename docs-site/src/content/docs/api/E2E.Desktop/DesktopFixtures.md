@@ -1,6 +1,6 @@
 ---
 title: "DesktopFixtures"
-description: "What a session on a DesktopEngine holds beside Screen and App: the Desktop fixture. Read it from Fixtures on a host launched through LaunchAsync<T>. Upstream..."
+description: "What a session on a DesktopEngineAdapter holds beside Screen and App: the Desktop fixture. Read it from Fixtures on a host launched through LaunchAsync<T>. U..."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public sealed class DesktopFixtures
 ```
 
 
-What a session on a [DesktopEngine](/api/E2E.Desktop/DesktopEngine/) holds beside `Screen` and `App`: the [Desktop](#E2E_Desktop_DesktopFixtures_Desktop) fixture. Read it from
+What a session on a [DesktopEngineAdapter](/api/E2E.Desktop/DesktopEngineAdapter/) holds beside `Screen` and `App`: the [Desktop](#E2E_Desktop_DesktopFixtures_Desktop) fixture. Read it from
 `Fixtures` on a host launched through `LaunchAsync&lt;T&gt;`. Upstream's
 `DesktopFixtures` (`fixtures.ts`).
 

@@ -432,6 +432,27 @@ Start it after `App.OpenAsync()`. A recording started after `Device.CloseAppAsyn
 
 `Device.IsKeyboardShownAsync()` returns whether the soft keyboard is on screen. It answers from what agent-device reports for the keyboard (a visibility probe, a measured or derived frame, or proof that there is none), else from the keyboard or a key drawn on screen in the accessibility tree; the suggestion strip alone, as with a hardware keyboard, does not count. Only agent-device's proof answers `false`. A capture that cannot answer fails: `ENGINE_FAILURE` while the keyboard is moving or the tree is incomplete, `UNSUPPORTED_CAPABILITY` when agent-device did not prove the keyboard absent and the tree lists none. It reads the screen as it is now, so after an action that opens or closes the keyboard, poll it with `Expect.Poll`. It changes nothing on the device. Full details are in the [mobile skill reference](https://github.com/hardkoded/e2e-dotnet/blob/main/skills/e2e-dotnet/references/mobile.md).
 
+## Type into the focused field
+
+`Device.Keyboard` sends input to whatever field holds focus, with no locator, as a person types on the soft keyboard once a field has it. Prefer `FillAsync` and `PressAsync` on the field's locator when the tree lists it. Use these for a field the tree leaves out, or for input after the app moved focus on its own. Each call is a recorded step, labelled without the typed text.
+
+```csharp
+await Screen.GetByTestId("email-input").TapAsync();
+await Device.Keyboard.TypeAsync("jane@example.co");
+await Device.Keyboard.PressAsync("Backspace");
+await Device.Keyboard.PressAsync("Enter");
+```
+
+- `TypeAsync(text)` types plain text into the focused field through the device's text input, never a `Secret`.
+- `PressAsync(key)` presses one key: `Enter` presses the soft keyboard's return key, `Backspace` deletes the character before the cursor, and `Space` or one character is typed.
+- `Locator.PressAsync` takes the same keys on a listed field. It taps the field first when the field has no focus, for any field `FillAsync` types into except a picker `combobox`. It refuses `Backspace` on a control that is not an enabled, editable `textbox`, `searchbox`, or `combobox`, since the delete would land in whichever field kept focus. That includes an unclassified iOS element (role `other`, as Compose Multiplatform and Flutter fields read), which may be a container of text, not a field: use `FillAsync` or `ClearAsync` on it.
+- `TypeAsync`, `PressAsync`, and `DismissKeyboardAsync` change the screen, so they count as actions for the transition budget the way a tap does.
+
+| Throws | When |
+| --- | --- |
+| `INVALID_ARGUMENT` | `PressAsync` gets a string outside the key grammar. |
+| `UNSUPPORTED_CAPABILITY` | `PressAsync` gets a modifier or a named key other than `Enter`, `Space`, and `Backspace`, such as `Tab`, `Escape`, or an arrow. Or `PressAsync` gets `Backspace` on an Android device a cloud provider leases through agent-device (BrowserStack, TestMu AI, Revyl), where agent-device sends no delete key. Nothing is sent. On a Revyl iOS device, `TypeAsync`, and `PressAsync` with a character, `Space`, or `Backspace`, fail too, because Revyl enters text only at a point; `Locator.PressAsync` has then already tapped the field to focus it. |
+
 ## Press a hardware button
 
 `Device.PressButtonAsync(HardwareButton.VolumeUp)` presses one hardware button as a `device.pressButton` step: `HardwareButton.VolumeUp`, `HardwareButton.VolumeDown`, or `HardwareButton.Power`. An Android emulator or phone takes all three, and a physical iPhone or iPad the volume buttons. It counts as an action for the transition budget. It completes once the press is sent, with no volume level or screen state, so assert on what the screen shows next.
