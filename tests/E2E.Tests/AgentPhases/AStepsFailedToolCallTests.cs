@@ -29,12 +29,18 @@ public sealed class AStepsFailedToolCallTests
                             )
                     );
                 }
-                catch (InvalidOperationException) { }
+                catch (InvalidOperationException ex)
+                {
+                    Assert.NotNull(ex);
+                }
 
                 throw new InvalidOperationException("end the step");
             });
         }
-        catch (InvalidOperationException) { }
+        catch (InvalidOperationException ex)
+        {
+            Assert.Equal("end the step", ex.Message);
+        }
 
         var failed = Assert.Single(steps.All()[0].Events, candidate => candidate.Kind == StepEventKind.Engine);
         Assert.Equal("tool:read: read <secret:tok> failed", failed.Detail);

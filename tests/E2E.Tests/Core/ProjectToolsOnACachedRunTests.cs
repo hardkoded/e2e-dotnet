@@ -29,6 +29,8 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
 
     private readonly List<Host> _hosts = [];
 
+    private readonly List<Exception> _cleanupErrors = [];
+
     public Task InitializeAsync() => Task.CompletedTask;
 
     public async Task DisposeAsync()
@@ -39,9 +41,10 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
             {
                 await opened.CloseAsync();
             }
-            catch (Exception)
+            catch (Exception ex)
             {
                 // Closing is checked by the tests that look at it.
+                _cleanupErrors.Add(ex);
             }
         }
 
@@ -49,9 +52,10 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
         {
             Directory.Delete(_dir, recursive: true);
         }
-        catch (IOException)
+        catch (IOException ex)
         {
             // A directory a process still holds is the system's to clean.
+            _cleanupErrors.Add(ex);
         }
     }
 

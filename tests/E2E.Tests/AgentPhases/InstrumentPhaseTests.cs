@@ -28,12 +28,18 @@ public sealed class InstrumentPhaseTests
                         () => Task.FromException<int>(new EngineException("NOT_ACTIONABLE", "observe: NOT_ACTIONABLE"))
                     );
                 }
-                catch (EngineException) { }
+                catch (EngineException ex)
+                {
+                    Assert.NotNull(ex);
+                }
 
                 throw new InvalidOperationException("end the step");
             });
         }
-        catch (InvalidOperationException) { }
+        catch (InvalidOperationException ex)
+        {
+            Assert.Equal("end the step", ex.Message);
+        }
 
         var step = steps.All()[0];
         var failed = Assert.Single(step.Events, candidate => candidate.Kind == StepEventKind.Engine);
