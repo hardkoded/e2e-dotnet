@@ -26,6 +26,7 @@ public sealed class AgentExtract2Tests
             RespectNullableAnnotations = true,
             RespectRequiredConstructorParameters = true,
             NumberHandling = JsonNumberHandling.Strict,
+            WriteIndented = false,
             TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
         };
         options.MakeReadOnly();
@@ -97,6 +98,28 @@ public sealed class AgentExtract2Tests
     [Fact]
     public void Moves_a_recursive_root_into_the_envelope_definitions_so_its_self_refs_do_not_name_the_envelope()
     {
+        // Stand-in for upstream's zod derivation of the recursive root (hand-written, not exported):
+        // additionalProperties on the moved schema, self ref at '#'.
+        var derived = EnvelopeOf(
+            JsonNode.Parse(
+                """
+                {"type":"object","additionalProperties":false,"properties":{"name":{"type":"string"},"children":{"type":"array","items":{"$ref":"#"}}},"required":["name","children"]}
+                """
+            )!
+        );
+
+        AssertJson(
+            """[{"$ref":"#/definitions/extractValue"},{"type":"null"}]""",
+            derived["properties"]!["value"]!["anyOf"]
+        );
+        AssertJson(
+            """
+            {"type":"object","additionalProperties":false,"properties":{"name":{"type":"string"},"children":{"type":"array","items":{"$ref":"#/definitions/extractValue"}}},"required":["name","children"]}
+            """,
+            derived["definitions"]!["extractValue"]
+        );
+        Assert.DoesNotContain("\"$ref\":\"#\"", derived.ToJsonString(), StringComparison.Ordinal);
+
         var envelope = EnvelopeOf(ShapeOf<Category>());
 
         var value = envelope["properties"]!["value"]!;
@@ -135,24 +158,10 @@ public sealed class AgentExtract2Tests
     [Fact]
     public void Projects_the_caller_schema_as_a_shape_and_hoists_its_definitions_to_the_envelope_root()
     {
-        // Upstream's zod derivation hoists Node as definitions.__schema0 and keeps the caller object inline
-        // in value. The .NET exporter inlines Node and aims its cycle at
-        // '#/properties/tree/properties/children' — a root ref — so the whole caller shape is the
-        // self-referencing root that moves to definitions.extractValue, its cycle retargeted there. The
-        // exporter also emits no additionalProperties on caller objects and no "type":"string" beside the
-        // enum, both of which zod's output carries.
-        var envelope = EnvelopeOf(ShapeOf<CallerShape>());
-
-        AssertJson(
-            """
-            {"type":"object","additionalProperties":false,"required":["found","value","missing"],"properties":{"found":{"type":"boolean","description":"false only when the observation cannot answer the instruction"},"value":{"anyOf":[{"$ref":"#/definitions/extractValue"},{"type":"null"}],"description":"the extracted data; null when not found"},"missing":{"type":["string","null"],"description":"when not found, what the observation lacks; null otherwise"}},"definitions":{"extractValue":{"type":"object","properties":{"tree":{"type":"object","properties":{"name":{"type":"string"},"children":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"children":{"$ref":"#/definitions/extractValue/properties/tree/properties/children"}},"required":["name","children"]}}},"required":["name","children"]},"email":{"type":"string"},"size":{"enum":["S","M"]},"tags":{"type":"array","items":{"type":"string"}}},"required":["tree","email","size","tags"]}}}
-            """,
-            envelope
-        );
-
-        // The shape upstream's derivation hands extractSchema for this same caller type: Node hoisted as a
-        // definition the caller keeps by $ref, with no root ref. ExtractSchema hoists that definition to the
-        // envelope root untouched and keeps the caller object inline in value.
+        // Stand-in for upstream's zod derivation output for this same caller type (hand-written, not
+        // derived by the .NET exporter): Node hoisted as a definition the caller keeps by $ref, with no
+        // root ref. ExtractSchema hoists that definition to the envelope root untouched and keeps the
+        // caller object inline in value.
         var projected = EnvelopeOf(
             JsonNode.Parse(
                 """
@@ -166,6 +175,20 @@ public sealed class AgentExtract2Tests
             {"type":"object","additionalProperties":false,"required":["found","value","missing"],"properties":{"found":{"type":"boolean","description":"false only when the observation cannot answer the instruction"},"value":{"anyOf":[{"type":"object","additionalProperties":false,"properties":{"tree":{"$ref":"#/definitions/__schema0"},"email":{"type":"string"},"size":{"type":"string","enum":["S","M"]},"tags":{"type":"array","items":{"type":"string"}}},"required":["tree","email","size","tags"]},{"type":"null"}],"description":"the extracted data; null when not found"},"missing":{"type":["string","null"],"description":"when not found, what the observation lacks; null otherwise"}},"definitions":{"__schema0":{"type":"object","additionalProperties":false,"required":["name","children"],"properties":{"name":{"type":"string"},"children":{"type":"array","items":{"$ref":"#/definitions/__schema0"}}}}}}
             """,
             projected
+        );
+        // The .NET exporter inlines Node and aims its cycle at
+        // '#/properties/tree/properties/children' — a root ref — so the whole caller shape is the
+        // self-referencing root that moves to definitions.extractValue, its cycle retargeted there. The
+        // exporter also emits no additionalProperties on caller objects and no "type":"string" beside the
+        // enum, both of which zod's output carries.
+
+        var envelope = EnvelopeOf(ShapeOf<CallerShape>());
+
+        AssertJson(
+            """
+            {"type":"object","additionalProperties":false,"required":["found","value","missing"],"properties":{"found":{"type":"boolean","description":"false only when the observation cannot answer the instruction"},"value":{"anyOf":[{"$ref":"#/definitions/extractValue"},{"type":"null"}],"description":"the extracted data; null when not found"},"missing":{"type":["string","null"],"description":"when not found, what the observation lacks; null otherwise"}},"definitions":{"extractValue":{"type":"object","properties":{"tree":{"type":"object","properties":{"name":{"type":"string"},"children":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"children":{"$ref":"#/definitions/extractValue/properties/tree/properties/children"}},"required":["name","children"]}}},"required":["name","children"]},"email":{"type":"string"},"size":{"enum":["S","M"]},"tags":{"type":"array","items":{"type":"string"}}},"required":["tree","email","size","tags"]}}}
+            """,
+            envelope
         );
     }
 
