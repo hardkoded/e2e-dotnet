@@ -98,16 +98,26 @@ public sealed class ManifestTests
     public void Requires_a_bundle_id_or_a_build_on_the_target_and_refuses_a_URL_for_now()
     {
         const string target = "ios";
-        MobileEngine.ValidateApp(new MobileApp { BundleId = "com.example.app" }, null, target, MobilePlatform.Ios);
-        MobileEngine.ValidateApp(new MobileApp { AppPath = "./build/App.app" }, null, target, MobilePlatform.Ios);
+        MobileEngineAdapter.ValidateApp(
+            new MobileApp { BundleId = "com.example.app" },
+            null,
+            target,
+            MobilePlatform.Ios
+        );
+        MobileEngineAdapter.ValidateApp(
+            new MobileApp { AppPath = "./build/App.app" },
+            null,
+            target,
+            MobilePlatform.Ios
+        );
         var missing = Assert.Throws<ConfigurationException>(() =>
-            MobileEngine.ValidateApp(new MobileApp(), null, target, MobilePlatform.Ios)
+            MobileEngineAdapter.ValidateApp(new MobileApp(), null, target, MobilePlatform.Ios)
         );
         Assert.Equal("INVALID_CONFIG", missing.Code);
         Assert.Contains("target \"ios\" needs app.bundleId or app.appPath", missing.Message, StringComparison.Ordinal);
 
         var url = Assert.Throws<ConfigurationException>(() =>
-            MobileEngine.ValidateApp(
+            MobileEngineAdapter.ValidateApp(
                 new MobileApp { BundleId = "com.example.app" },
                 "http://127.0.0.1:3000",
                 target,
@@ -120,7 +130,7 @@ public sealed class ManifestTests
             url.Message
         );
         var android = Assert.Throws<ConfigurationException>(() =>
-            MobileEngine.ValidateApp(new MobileApp(), "http://127.0.0.1:3000", target, MobilePlatform.Android)
+            MobileEngineAdapter.ValidateApp(new MobileApp(), "http://127.0.0.1:3000", target, MobilePlatform.Android)
         );
         Assert.Contains(
             "127.0.0.1 on an Android emulator is the emulator itself (this machine is 10.0.2.2)",

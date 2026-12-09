@@ -11,7 +11,7 @@ using E2E.Engine;
 
 namespace E2E.Mobile;
 
-/// <summary>What <see cref="MobileEngine.PrepareAsync"/> is given, once per run and target, before any worker exists.</summary>
+/// <summary>What <see cref="MobileEngineAdapter.PrepareAsync"/> is given, once per run and target, before any worker exists.</summary>
 public sealed record MobilePrepareInfo
 {
     public required string RunId { get; init; }
@@ -42,7 +42,7 @@ public sealed record MobilePrepareResult
     public IReadOnlyDictionary<string, string> Env { get; init; } = new Dictionary<string, string>();
 }
 
-/// <summary>What <see cref="MobileEngine.FinishAsync"/> is given, once per run and target, after the last worker ended.</summary>
+/// <summary>What <see cref="MobileEngineAdapter.FinishAsync"/> is given, once per run and target, after the last worker ended.</summary>
 public sealed record MobileFinishInfo
 {
     public required string RunId { get; init; }
@@ -138,6 +138,12 @@ public sealed partial class DevicePool
     /// discovered or leased one until prepare reports it.
     /// </summary>
     public int? Size => _source.Size;
+
+    /// <summary>
+    /// Whether <c>e2e run --device</c> can name the device: a local pool can bind any device by name or id, and a provider's leases have none
+    /// to name. Upstream's <c>selectsDevice</c>.
+    /// </summary>
+    public bool SelectsDevice => _source is not LeasedDevices;
 
     /// <summary>The provider that leased the target's devices, whose service may record them. Null for a device the pool did not lease.</summary>
     internal IDeviceProvider? Recorder => _source is LeasedDevices leased ? leased.Recorder : null;

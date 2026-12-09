@@ -9,7 +9,7 @@ namespace E2E.Mobile.Tests.Provider;
 
 /// <summary>
 /// .NET-only: upstream's engine carries <c>prepare</c> and <c>finish</c> as members and has no <c>it</c> for the lease a hosted device
-/// takes through them. A hosted device bills until it is released, so these test that <see cref="MobileEngine"/> leases in
+/// takes through them. A hosted device bills until it is released, so these test that <see cref="MobileEngineAdapter"/> leases in
 /// <see cref="IPreparableEngine.PrepareAsync"/>, releases in <see cref="IPreparableEngine.FinishAsync"/>, and leases nothing else. The
 /// host that calls the pair around an attempt is tested in <c>OpenHostLifecycleTests</c> and <c>EngineTargetsTests</c> of <c>E2E.Tests</c>.
 /// </summary>

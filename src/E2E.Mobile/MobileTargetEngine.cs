@@ -7,7 +7,7 @@ using E2E.Internal;
 namespace E2E.Mobile;
 
 /// <summary>
-/// Builds the <see cref="MobileEngine"/> of an <c>ios</c> or <c>android</c> config target, for <c>e2e explore</c> and <c>e2e mcp</c>.
+/// Builds the <see cref="MobileEngineAdapter"/> of an <c>ios</c> or <c>android</c> config target, for <c>e2e explore</c> and <c>e2e mcp</c>.
 /// There is no upstream counterpart: upstream's config holds a live engine handle, provider included. The target's platform and its
 /// <c>app.bundleId</c> or <c>app.appPath</c> decide the engine, as for the NUnit and xUnit adapters; <c>E2E_MOBILE_DEVICE</c> names the
 /// simulator or emulator, and <c>E2E_MOBILE_PROVIDER</c> names a hosted provider, which the host supplies. The engine leases the hosted
@@ -17,19 +17,20 @@ public static class MobileTargetEngine
 {
     /// <summary>Builds the engine of <paramref name="target"/>, which drives a local device.</summary>
     /// <exception cref="ConfigurationException"><c>INVALID_CONFIG</c>: the platform is not a device, the app is missing, or <c>E2E_MOBILE_PROVIDER</c> asks for a hosted device this host has none of.</exception>
-    public static MobileEngine Create(TargetConfig target) => Create(target, Environment.GetEnvironmentVariable, null);
+    public static MobileEngineAdapter Create(TargetConfig target) =>
+        Create(target, Environment.GetEnvironmentVariable, null);
 
     /// <summary>
     /// Builds the engine of <paramref name="target"/>. With <c>E2E_MOBILE_PROVIDER</c> set to a name other than <c>local</c>,
     /// <paramref name="hostedProvider"/> makes that provider, or throws <c>INVALID_CONFIG</c> for a name it does not know.
     /// </summary>
-    public static MobileEngine Create(TargetConfig target, Func<string, IDeviceProvider> hostedProvider)
+    public static MobileEngineAdapter Create(TargetConfig target, Func<string, IDeviceProvider> hostedProvider)
     {
         ArgumentNullException.ThrowIfNull(hostedProvider);
         return Create(target, Environment.GetEnvironmentVariable, hostedProvider);
     }
 
-    internal static MobileEngine Create(
+    internal static MobileEngineAdapter Create(
         TargetConfig target,
         Func<string, string?> environment,
         Func<string, IDeviceProvider>? hostedProvider
@@ -54,7 +55,7 @@ public static class MobileTargetEngine
             Permissions = DevicePermissionsOf(target.Name, target.App.Permissions),
             AllPermissions = target.App.AllPermissions,
         };
-        MobileEngine.ValidateApp(app, target.App.Url, target.Name, platform);
+        MobileEngineAdapter.ValidateApp(app, target.App.Url, target.Name, platform);
         IDeviceProvider? provider = null;
         if (
             environment("E2E_MOBILE_PROVIDER") is { Length: > 0 } name
@@ -70,7 +71,7 @@ public static class MobileTargetEngine
         }
 
         // The provider leases the device, so a named local one would be a second choice.
-        return new MobileEngine(
+        return new MobileEngineAdapter(
             new MobileOptions
             {
                 Platform = platform,

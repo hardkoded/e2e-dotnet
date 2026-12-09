@@ -9,7 +9,7 @@ dotnet add package E2E.Mobile.DevFlow
 DevFlow is an HTTP agent that runs inside a MAUI app in Debug builds (`builder.AddMauiDevFlowAgent()` from the `Microsoft.Maui.DevFlow.Agent` package). This package holds an `IDeviceClient` over that agent and the provider, `DevFlowAgents`, that finds it. `MobileEngine` reads the app's visual tree from the agent instead of the OS accessibility tree, so every control reports its `AutomationId`, and no Node or agent-device daemon is needed.
 
 ```csharp
-var engine = new MobileEngine(new MobileOptions
+var engine = new MobileEngineAdapter(new MobileOptions
 {
     Platform = MobilePlatform.Ios,
     Provider = new DevFlowAgents(),

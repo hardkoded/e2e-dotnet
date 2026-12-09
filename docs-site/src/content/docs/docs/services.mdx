@@ -72,6 +72,10 @@ var mail = Context.Services.Get<Email>("mail");
 
 `ServiceValues` is also an `IReadOnlyDictionary<string, object>`. `Get<T>` throws `KeyNotFoundException` for a name the config does not have.
 
+## Use a service in agent tools
+
+An agent tool can call a service too. Give `AgentOptions.ToolFactories` an `AgentToolFactory` (or `config.WithToolFactories(factories, agent)` on the config), as [Project tools](/features/project-tools/) shows. Every agent's factories are called with the started services before any app command starts, so a factory that throws starts no app command and releases its hold on the services (they stop only when no other holder remains).
+
 ## Run a local API emulator
 
 You can run any package that emulates a third-party API as a service. See [emulate](/integrations/emulate/) for examples with Resend, GitHub, Stripe, Google, Twilio, Slack, and AI providers.

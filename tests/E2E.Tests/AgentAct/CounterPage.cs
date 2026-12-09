@@ -26,6 +26,9 @@ internal static class CounterPage
         });
     }
 
+    /// <summary>The handle of a document engine over <paramref name="world"/>.</summary>
+    public static EngineHandle Handle(DocumentWorld world) => DocumentEngine.Create(world);
+
     /// <summary>The text of every tool result the model has been sent so far.</summary>
     public static IReadOnlyList<string> ToolResults(ScriptedModel model)
     {

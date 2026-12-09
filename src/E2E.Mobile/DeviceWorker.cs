@@ -8,7 +8,7 @@ namespace E2E.Mobile;
 /// The device a worker slot drives, kept across the attempts that run on it: the agent-device client, the session and device it
 /// booted, and the recording still marked on the device. Upstream's <c>AgentDeviceSurface</c> holds these fields for the whole worker
 /// (<c>client</c>, <c>bound</c>, <c>recording</c>). The port's attempt is a <see cref="DeviceSession"/>, so the engine holds this for
-/// the slot. .NET-only holder, see <see cref="MobileEngine.WorkerOf"/>.
+/// the slot. .NET-only holder, see <see cref="MobileEngineAdapter.WorkerOf"/>.
 /// </summary>
 internal sealed class DeviceWorker
 {

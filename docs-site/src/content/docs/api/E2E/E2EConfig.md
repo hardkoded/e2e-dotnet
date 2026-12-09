@@ -831,6 +831,31 @@ it is. The target's platform is the handle's, which every engine declares.
 
 **Returns:** [E2EConfig](./)
 
+<a id="E2E_E2EConfig_WithToolFactories_"></a>
+<a id="E2E_E2EConfig_WithToolFactories_System_Collections_Generic_IReadOnlyDictionary_System_String_E2E_AgentToolFactory__System_String_"></a>
+
+### `WithToolFactories(IReadOnlyDictionary<string, AgentToolFactory>, string?)`
+
+
+```csharp
+public E2EConfig WithToolFactories(IReadOnlyDictionary<string, AgentToolFactory> factories, string? agent = null)
+```
+
+
+A copy of the config whose agent `agent` (the run's agent when null) also offers the tools `factories`
+build from the config's services (upstream's `agents.default.tools` entries of the form `({ services }) => defineTool(...)`), a
+factory replacing a declared tool of its name. .NET-only as a method: the config file cannot hold a function. Each factory is called with
+the services once they start, before any app command starts; see [AgentToolFactory](/api/E2E/AgentToolFactory/).
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `factories` | [IReadOnlyDictionary&lt;string, AgentToolFactory&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2) |  |
+| `agent` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+
+**Returns:** [E2EConfig](./)
+
 <a id="E2E_E2EConfig_WithTools_"></a>
 <a id="E2E_E2EConfig_WithTools_System_Collections_Generic_IReadOnlyDictionary_System_String_E2E_AgentTool__System_String_"></a>
 

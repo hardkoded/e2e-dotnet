@@ -28,6 +28,23 @@ public static class EngineHandleAdapter
     }
 
     /// <summary>
+    /// <see cref="ToHandle(IEngine, EngineAppInfo?)"/> whose <c>StartAttempt</c> starts the attempt with <paramref name="start"/>, and whose spec
+    /// <paramref name="shape"/> completes before it is defined: an engine that serves several workers reads the slot and environment of its
+    /// <c>Init</c> there, and declares its worker cap and isolation. .NET-only until #3048 retires <see cref="IEngine"/>.
+    /// </summary>
+    internal static EngineHandle ToHandle(
+        IEngine engine,
+        Func<EngineAttemptContext, Task<IEngineSession>> start,
+        Func<EngineSpec, EngineSpec> shape
+    )
+    {
+        ArgumentNullException.ThrowIfNull(engine);
+        ArgumentNullException.ThrowIfNull(start);
+        ArgumentNullException.ThrowIfNull(shape);
+        return ToHandle(engine, new AttemptHolder(engine, null, null) { StartSession = start }, false, null, shape);
+    }
+
+    /// <summary>
     /// <see cref="ToHandle(IEngine, EngineAppInfo?)"/> bound to <paramref name="started"/>, the session the caller already started on
     /// <paramref name="engine"/>. The handle declares no <c>StartAttempt</c>, <c>SettleAttempt</c>, or <c>EndAttempt</c>: the caller owns the
     /// session's start and its disposal. .NET-only until #2341 makes the engines handles that start their own attempts.
@@ -101,7 +118,13 @@ public static class EngineHandleAdapter
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<EngineHandle, AttemptHolder> Holders =
         new();
 
-    private static EngineHandle ToHandle(IEngine engine, AttemptHolder holder, bool bound, IEngineSession? started)
+    private static EngineHandle ToHandle(
+        IEngine engine,
+        AttemptHolder holder,
+        bool bound,
+        IEngineSession? started,
+        Func<EngineSpec, EngineSpec>? shape = null
+    )
     {
         var capabilities = engine.Capabilities;
         var restarts = (capabilities & (EngineCapabilities.History | EngineCapabilities.PinnedApp)) != 0;
@@ -223,7 +246,7 @@ public static class EngineHandleAdapter
                 }
                 : null,
         };
-        var handle = EngineManifest.DefineEngine(spec);
+        var handle = EngineManifest.DefineEngine(shape is null ? spec : shape(spec));
         Holders.Add(handle, holder);
         return handle;
     }
@@ -320,6 +343,9 @@ public static class EngineHandleAdapter
         /// <summary>The start options of the target, when the caller built them (<see cref="ToHandle(IEngine, EngineStartOptions, Func{IEngineSession, IEngineSession}, Action{Observation})"/>).</summary>
         internal EngineStartOptions? Template { get; set; }
 
+        /// <summary>Starts the attempt's session in place of <see cref="IEngine.StartAsync"/>, when the caller of <see cref="ToHandle(IEngine, Func{EngineAttemptContext, Task{IEngineSession}}, Func{EngineSpec, EngineSpec})"/> reads its own start from the worker's init.</summary>
+        internal Func<EngineAttemptContext, Task<IEngineSession>>? StartSession { get; init; }
+
         /// <summary>Wraps the session the engine started.</summary>
         internal Func<IEngineSession, IEngineSession>? Wrap { get; set; }
 
@@ -350,7 +376,9 @@ public static class EngineHandleAdapter
             }
 
             _observationGeneration = 0;
-            var started = await engine.StartAsync(StartOptions(context), context.Signal).ConfigureAwait(false);
+            var started = StartSession is { } startSession
+                ? await startSession(context).ConfigureAwait(false)
+                : await engine.StartAsync(StartOptions(context), context.Signal).ConfigureAwait(false);
             Session = Wrap is null ? started : Wrap(started);
         }
 

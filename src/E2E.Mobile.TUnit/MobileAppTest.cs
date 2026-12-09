@@ -22,7 +22,7 @@ namespace E2E.Mobile.TUnit;
 /// </summary>
 public abstract class MobileAppTest : E2ETest
 {
-    private MobileEngine? _engine;
+    private MobileEngineAdapter? _engine;
 
     /// <summary>The bundle id on iOS and the package on Android: <c>targets[0].app.bundleId</c>.</summary>
     protected virtual string AppId => MobileAppHost.AppId(Config);
@@ -46,12 +46,12 @@ public abstract class MobileAppTest : E2ETest
     protected virtual MobileOptions CreateMobileOptions(IDeviceProvider? provider) =>
         MobileAppHost.Options(Config, Platform, AppId, AppPath, MobileAppHost.DeviceName(), provider);
 
-    /// <summary>The hosted device the run leased, or a <see cref="MobileEngine"/> for the local device.</summary>
+    /// <summary>The hosted device the run leased, or a <see cref="MobileEngineAdapter"/> for the local device.</summary>
     protected override IEngine CreateEngine()
     {
         // TUnit runs the base class hooks before the derived ones, and the base hook creates the engine. So the shared engine is made here.
         MobileAppHost.ShareEngine(CreateMobileOptions);
-        return _engine = MobileAppHost.Engine ?? new MobileEngine(CreateMobileOptions(provider: null));
+        return _engine = MobileAppHost.Engine ?? new MobileEngineAdapter(CreateMobileOptions(provider: null));
     }
 
     /// <summary>The agent can open another app, swipe from point to point, and answer a system alert.</summary>

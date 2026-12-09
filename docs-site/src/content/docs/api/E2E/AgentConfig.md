@@ -281,6 +281,21 @@ Text appended to the act rules. Judges never see it.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_AgentConfig_ToolFactories_"></a>
+<a id="E2E_AgentConfig_ToolFactories"></a>
+
+### ToolFactories
+
+
+```csharp
+public IReadOnlyDictionary<string, AgentToolFactory>? ToolFactories { get; }
+```
+
+
+The tool factories `WithToolFactories` gave, or null. The config file cannot hold one: a factory is code.
+
+**Value:** [IReadOnlyDictionary&lt;string, AgentToolFactory&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
+
 <a id="E2E_AgentConfig_Tools_"></a>
 <a id="E2E_AgentConfig_Tools"></a>
 

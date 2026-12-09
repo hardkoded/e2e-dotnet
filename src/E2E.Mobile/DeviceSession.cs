@@ -39,7 +39,7 @@ public sealed partial class DeviceSession : IEngineSession, IEngineFixtureHost
     Task IEngineSession.DismissKeyboardAsync(CancellationToken cancellationToken) =>
         DismissKeyboardAsync(cancellationToken, InputBudget("keyboard dismiss", cancellationToken));
 
-    private readonly MobileEngine _engine;
+    private readonly MobileEngineAdapter _engine;
     private readonly string _name;
     private readonly string _where;
     private readonly SlotBinding? _binding;
@@ -64,7 +64,7 @@ public sealed partial class DeviceSession : IEngineSession, IEngineFixtureHost
     private readonly (string Target, int Slot) _slot;
 
     private DeviceSession(
-        MobileEngine engine,
+        MobileEngineAdapter engine,
         MobileStartInfo info,
         SlotBinding? binding,
         string name,
@@ -206,7 +206,7 @@ public sealed partial class DeviceSession : IEngineSession, IEngineFixtureHost
     /// cannot finish it fails with the worker kept, so the next attempt tries again.
     /// </summary>
     internal static async Task<DeviceSession> StartAsync(
-        MobileEngine engine,
+        MobileEngineAdapter engine,
         MobileStartInfo info,
         DeviceClientFactory createClient,
         CancellationToken cancellationToken
@@ -753,7 +753,7 @@ public sealed partial class DeviceSession : IEngineSession, IEngineFixtureHost
     /// stopped within the same budget, and a stop that hangs does not hold the close up.
     /// </summary>
     internal static async Task DisposeWorkerAsync(
-        MobileEngine engine,
+        MobileEngineAdapter engine,
         (string Target, int Slot) slot,
         DeviceWorker worker,
         TimeSpan timeout,

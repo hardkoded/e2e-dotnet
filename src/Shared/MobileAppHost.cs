@@ -17,7 +17,7 @@ internal static class MobileAppHost
     // Guards s_engine and AttachesToRunningApp; Gate above guards s_installed.
     private static readonly Lock EngineLock = new();
     private static bool s_installed;
-    private static MobileEngine? s_engine;
+    private static MobileEngineAdapter? s_engine;
 
     /// <summary>The next <see cref="ShareEngine"/> starts from no shared engine. .NET-only: a test of the host runs in a process that other tests share.</summary>
     internal static void Reset()
@@ -30,7 +30,7 @@ internal static class MobileAppHost
     }
 
     /// <summary>The engine whose hosted device the run shares, or null when the tests drive a local one.</summary>
-    internal static MobileEngine? Engine => s_engine;
+    internal static MobileEngineAdapter? Engine => s_engine;
 
     /// <summary>True when the tests attach to an app that is already running (the DevFlow agent): there is no build to install and no relaunch.</summary>
     internal static bool AttachesToRunningApp { get; private set; }
@@ -120,7 +120,7 @@ internal static class MobileAppHost
                 ?? throw new InvalidOperationException(
                     $"E2E_MOBILE_PROVIDER must be local, {HostedDeviceProviders.Names}, not {name}."
                 );
-            var engine = new MobileEngine(options(provider));
+            var engine = new MobileEngineAdapter(options(provider));
             AttachesToRunningApp = name == "devflow";
             s_engine = engine;
         }

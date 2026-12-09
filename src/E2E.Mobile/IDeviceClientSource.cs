@@ -6,7 +6,7 @@ namespace E2E.Mobile;
 
 /// <summary>
 /// A provider whose devices are not driven through an agent-device daemon: it makes the <see cref="IDeviceClient"/>
-/// for each session itself. <see cref="MobileEngine"/> asks an <see cref="MobileOptions.Provider"/> that implements
+/// for each session itself. <see cref="MobileEngineAdapter"/> asks an <see cref="MobileOptions.Provider"/> that implements
 /// this for its clients, and builds the agent-device client for any other.
 /// <para>
 /// There is no upstream counterpart: upstream's provider always names an agent-device daemon.

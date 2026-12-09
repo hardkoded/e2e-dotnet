@@ -4,10 +4,13 @@
 
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using E2E.Engine;
 using E2E.Reports;
+using E2E.Tests.AgentAct;
 using E2E.Tests.Core;
 using E2E.Tests.ManagedProcess;
+using E2E.Tests.ToolLoopToolChoice;
 
 namespace E2E.Tests.Services;
 
@@ -535,6 +538,472 @@ public sealed class ServicesTests
         Assert.Equal(ResolvedConfig.ComputeConfigDigest(plain), ResolvedConfig.ComputeConfigDigest(withEnv));
     }
 
+    // Upstream's it runs the agent tool in a worker process, over the wire; the port runs the test in the process that started the
+    // services, so the tool reads the service's own object instead of a copy. The data and function assertions are the same.
+    [Fact]
+    public async Task Partial_Gives_an_agent_tool_built_from_the_services_the_services_data_and_functions_in_the_runner_process()
+    {
+        var project = RunProject.CreateProject();
+        var events = new List<string>();
+        var model = new FakeLoopModel(call =>
+            call.ToolResults is { Count: 0 }
+                ? ModelResponses.Call("record", new { what = "from the agent" })
+                : ModelResponses.Done(
+                    call.LastToolResult == "http://alpha.test 14" ? "passed" : "failed",
+                    call.LastToolResult ?? "nothing read"
+                )
+        );
+        string? summary = null;
+        try
+        {
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                FactoryRunOptions(model, [new InMemoryTest("records through the agent", async session =>
+                        {
+                            await session.App.OpenAsync("/");
+                            summary = (await session.Agent.ActAsync("record from the agent")).Summary;
+                        })], AlphaLogged(events))
+            );
+            Assert.Empty(RunErrors(outcome));
+            Assert.Equal([E2E.Reports.ResultStatus.Passed], outcome.Report.Run.Results.Select(result => result.Status));
+            Assert.Equal("http://alpha.test 14", summary);
+            Assert.Equal(["start alpha", "alpha record from the agent", "stop alpha"], events);
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
+    [Theory]
+    [InlineData("throws", "agents.default.tools.record threw while it built its tool: alpha is not ready")]
+    [InlineData(
+        "no-tool",
+        "agents.default.tools.record was not created with defineTool; undeclared semantics are not trusted"
+    )]
+    [InlineData("buyer", "agents.buyer.tools.record threw while it built its tool: alpha is not ready")]
+    public async Task Fails_the_run_before_the_app_command_starts_when_a_factory_fails_and_stops_the_services(
+        string kind,
+        string message
+    )
+    {
+        // Upstream's it.each also has a promise row and a no-execute row. A promise cannot be written here (the delegate
+        // returns its tool synchronously), and the no-execute row is the Partial_ test below: the tool's constructor refuses
+        // a missing execute function inside the factory, so it reads as a throw.
+        var dir = Directory.CreateTempSubdirectory("e2e-services-").FullName;
+        var log = Path.Combine(dir, "events.log");
+        var events = new List<string>();
+        AgentToolFactory factory =
+            kind == "no-tool" ? _ => null! : _ => throw new InvalidOperationException("alpha is not ready");
+        var config = CommandConfig(
+                dir,
+                ["serve-env", "{port}", log, "PORT"],
+                new Dictionary<string, Service?>
+                {
+                    ["alpha"] = Define.DefineService(context => Recording(events, "alpha", context)),
+                },
+                agents: kind == "buyer" ? "\"buyer\": {}" : null
+            )
+            .WithToolFactories(
+                new Dictionary<string, AgentToolFactory> { ["record"] = factory },
+                kind == "buyer" ? "buyer" : null
+            );
+        var outcome = await RunInProcess(config);
+        Assert.Equal([("INVALID_CONFIG", message)], RunErrors(outcome));
+        Assert.Equal(2, outcome.ExitCode);
+        Assert.Equal(["start alpha", "stop alpha"], events);
+        Assert.False(File.Exists(log));
+    }
+
+    [Fact]
+    public async Task Partial_Fails_the_run_before_the_app_command_starts_when_a_factory_returns_a_tool_with_no_execute_function()
+    {
+        var dir = Directory.CreateTempSubdirectory("e2e-services-").FullName;
+        var log = Path.Combine(dir, "events.log");
+        var events = new List<string>();
+        var config = CommandConfig(
+                dir,
+                ["serve-env", "{port}", log, "PORT"],
+                new Dictionary<string, Service?>
+                {
+                    ["alpha"] = Define.DefineService(context => Recording(events, "alpha", context)),
+                }
+            )
+            .WithToolFactories(
+                new Dictionary<string, AgentToolFactory>
+                {
+                    ["record"] = _ => new AgentTool(
+                        "records",
+                        ToolSchema(),
+                        false,
+                        (Func<JsonObject, CancellationToken, Task<string>>)null!
+                    ),
+                }
+            );
+        var outcome = await RunInProcess(config);
+        var error = Assert.Single(RunErrors(outcome));
+        Assert.Equal("INVALID_CONFIG", error.Code);
+        Assert.Contains(
+            "agents.default.tools.record threw while it built its tool:",
+            error.Message,
+            StringComparison.Ordinal
+        );
+        Assert.Equal(2, outcome.ExitCode);
+        Assert.Equal(["start alpha", "stop alpha"], events);
+        Assert.False(File.Exists(log));
+    }
+
+    // Upstream lists through `e2e list`; the port has no list command, so the selection that lists a run's tests stands in:
+    // it resolves no factory and starts no service.
+    [Fact]
+    public async Task Partial_Lists_tests_without_calling_a_tool_factory()
+    {
+        var calls = 0;
+        var config = CommandConfig(
+                Directory.CreateTempSubdirectory("e2e-services-").FullName,
+                ["serve", "{port}"],
+                new Dictionary<string, Service?>()
+            )
+            .WithToolFactories(
+                new Dictionary<string, AgentToolFactory>
+                {
+                    ["record"] = _ =>
+                    {
+                        calls++;
+                        return ReadOnlyTool();
+                    },
+                }
+            );
+        var selection = await HostTestFilters.ExcludeAsync(
+            config,
+            [],
+            null,
+            [Passes],
+            _ => { },
+            CancellationToken.None
+        );
+        Assert.Equal(
+            new[] { "passes" },
+            new[] { Passes }.Where(test => !selection.Excluded.ContainsKey(test.Key)).Select(test => test.Title)
+        );
+        Assert.Equal(0, calls);
+    }
+
+    // Upstream's it.each runs through the in-process runner, where the factory failure is one run error, not a failure of
+    // every attempt: `Runner.RunAsync` checks the merged run agents once, before the attempt loop.
+    [Fact]
+    public async Task Fails_an_in_memory_run_once_when_a_factory_throws_without_running_any_attempt()
+    {
+        var project = RunProject.CreateProject();
+        var events = new List<string>();
+        var calls = 0;
+        try
+        {
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    EngineHandle = CounterPage.Handle(CounterPage.World()),
+                    Tests =
+                    [
+                        new InMemoryTest("passes", _ => Task.CompletedTask),
+                        new InMemoryTest("passes again", _ => Task.CompletedTask),
+                    ],
+                    Services = new Dictionary<string, Service> { ["alpha"] = AlphaLogged(events) },
+                    Agents = new Dictionary<string, AgentOptions>
+                    {
+                        ["default"] = new AgentOptions
+                        {
+                            ToolFactories = new Dictionary<string, AgentToolFactory>
+                            {
+                                ["record"] = _ =>
+                                {
+                                    calls++;
+                                    throw new InvalidOperationException("alpha is not ready");
+                                },
+                            },
+                        },
+                    },
+                }
+            );
+            Assert.Equal(1, calls);
+            Assert.Equal(
+                [("INVALID_CONFIG", "agents.default.tools.record threw while it built its tool: alpha is not ready")],
+                RunErrors(outcome)
+            );
+            Assert.Equal(2, outcome.ExitCode);
+            Assert.Equal(["start alpha", "stop alpha"], events);
+            Assert.DoesNotContain(outcome.Report.Run.Results, result =>
+                result.Status == E2E.Reports.ResultStatus.Passed
+            );
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
+    // Partial_: the port has no workers; its one in-process run is the worker here, and the factory still builds once for
+    // every test of the run (asserted directly, where upstream reads it from the two steps' explanations).
+    [Fact]
+    public async Task Partial_Builds_a_tool_from_its_factory_once_per_worker_so_every_test_the_worker_runs_reads_the_same_tool()
+    {
+        var project = RunProject.CreateProject();
+        var builds = 0;
+        var summaries = new List<string>();
+        var model = new FakeLoopModel(call =>
+            call.ToolResults is { Count: 0 }
+                ? ModelResponses.Call("read_build", new { })
+                : ModelResponses.Done("passed", call.LastToolResult ?? "nothing read")
+        );
+        AgentToolFactory readBuild = _ =>
+        {
+            var build = Interlocked.Increment(ref builds);
+            return new AgentTool("reads the build", ToolSchema(), false, (_, _) => Task.FromResult($"build {build}"));
+        };
+        InMemoryTest Reads(string title) => new(title, async session =>
+            {
+                await session.App.OpenAsync("/");
+                summaries.Add((await session.Agent.ActAsync("read the build")).Summary);
+            });
+        try
+        {
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    EngineHandle = CounterPage.Handle(CounterPage.World()),
+                    Tests = [Reads("reads the build first"), Reads("reads the build again")],
+                    NoCache = true,
+                    Agents = new Dictionary<string, AgentOptions>
+                    {
+                        ["default"] = new AgentOptions
+                        {
+                            Model = model.Model,
+                            ToolFactories = new Dictionary<string, AgentToolFactory> { ["read_build"] = readBuild },
+                        },
+                    },
+                }
+            );
+            Assert.Empty(RunErrors(outcome));
+            Assert.Equal(2, summaries.Count);
+            Assert.Matches(new System.Text.RegularExpressions.Regex("^build \\d+$"), summaries[0]);
+            Assert.Equal(summaries[0], summaries[1]);
+            Assert.Equal(1, builds);
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
+    [Fact]
+    public async Task Calls_no_tool_factory_when_the_run_has_no_test_to_run()
+    {
+        var calls = 0;
+        var config = CommandConfig(
+                Directory.CreateTempSubdirectory("e2e-services-").FullName,
+                ["serve", "{port}"],
+                new Dictionary<string, Service?>()
+            )
+            .WithToolFactories(
+                new Dictionary<string, AgentToolFactory>
+                {
+                    ["record"] = _ =>
+                    {
+                        calls++;
+                        return ReadOnlyTool();
+                    },
+                }
+            );
+        var outcome = await Runner.RunDiscoveredAsync(config, [], _ => Task.CompletedTask);
+        Assert.Empty(RunErrors(outcome));
+        Assert.Equal(0, outcome.ExitCode);
+        Assert.Equal(0, calls);
+    }
+
+    [Fact]
+    public async Task Replays_a_step_whole_when_a_tool_passed_to_the_call_replaces_a_configured_factory_tool_of_its_name()
+    {
+        var project = RunProject.CreateProject();
+        var summaries = new List<string>();
+        var model = new FakeLoopModel(call =>
+        {
+            var turn = call.ToolResults?.Count ?? 0;
+            return turn switch
+            {
+                0 => ModelResponses.Tap("button", "Start"),
+                1 => ModelResponses.Call("read_inbox", new { }),
+                2 => ModelResponses.Tap("button", "Finish"),
+                _ => ModelResponses.Done(
+                    "passed",
+                    call.ToolResults!.Any(result => result.Contains("from the call", StringComparison.Ordinal))
+                        ? "from the call"
+                        : "nothing read"
+                ),
+            };
+        });
+        AgentToolFactory factory = services =>
+        {
+            var inbox = services.Get<InboxService>("inbox");
+            return new AgentTool("reads the inbox", ToolSchema(), false, (_, _) => Task.FromResult(inbox.Read()));
+        };
+        var readInbox = new AgentTool("reads the inbox", ToolSchema(), false, (_, _) =>
+            Task.FromResult("from the call")
+        );
+        RunProjectOptions Options() =>
+            new()
+            {
+                EngineHandle = CounterPage.Handle(StartFinishWorld()),
+                Tests = [new InMemoryTest("reads the inbox the call passes", async session =>
+                    {
+                        await session.App.OpenAsync("/");
+                        var result = await session.Agent.ActAsync(
+                            "read the inbox",
+                            new ActOptions { Tools = new Dictionary<string, AgentTool?> { ["read_inbox"] = readInbox } }
+                        );
+                        await Expect.That(session.Screen.GetByRole("status", "Progress")).ToHaveTextAsync("Done");
+                        summaries.Add(result.Summary);
+                    })],
+                Config = """{ "cache": { "mode": "read-write" } }""",
+                Services = new Dictionary<string, Service>
+                {
+                    ["inbox"] = Define.DefineService(_ => Once(new InboxService(() => "from the service"))),
+                },
+                Agents = new Dictionary<string, AgentOptions>
+                {
+                    ["default"] = new AgentOptions
+                    {
+                        Model = model.Model,
+                        ToolFactories = new Dictionary<string, AgentToolFactory> { ["read_inbox"] = factory },
+                    },
+                },
+            };
+        try
+        {
+            var recorded = await RunProject.RunExistingAsync(project, Options());
+            Assert.Equal("from the call", Assert.Single(summaries));
+            var callsAfterRecord = model.Calls.Count;
+
+            var replayed = await RunProject.RunExistingAsync(project, Options());
+            var step = ActStep(replayed, "reads the inbox the call passes");
+            Assert.Equal(E2E.Reports.CacheMode.SelfFinalized, step.Cache!.Mode);
+            Assert.Equal(2, step.Cache.ReplayedActions);
+            Assert.Equal(2, step.Cache.TotalActions);
+            Assert.Equal(0, step.Metrics!.ModelCalls);
+            Assert.Equal(callsAfterRecord, model.Calls.Count);
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
+    [Fact]
+    public async Task Replays_a_step_up_to_its_read_only_service_tool_which_runs_live_and_reads_fresh_data_and_replays_a_step_with_a_static_read_only_tool_whole()
+    {
+        var project = RunProject.CreateProject();
+        var inboxReads = 0;
+        var noteReads = 0;
+        var model = new FakeLoopModel(call =>
+        {
+            var replayed = call.PromptText.Contains("Cached replay already performed", StringComparison.Ordinal);
+            var turn = (call.ToolResults?.Count ?? 0) + (replayed ? 1 : 0);
+            if (turn == 0)
+            {
+                return ModelResponses.Tap("button", "Start");
+            }
+
+            if (turn == 1)
+            {
+                return ModelResponses.Call(
+                    call.PromptText.Contains("inbox", StringComparison.Ordinal) ? "read_inbox" : "read_note",
+                    new { }
+                );
+            }
+
+            if (turn == 2)
+            {
+                return ModelResponses.Tap("button", "Finish");
+            }
+
+            return ModelResponses.Done(
+                "passed",
+                call.ToolResults?.FirstOrDefault(result =>
+                    result.StartsWith("code ", StringComparison.Ordinal)
+                    || result.StartsWith("note ", StringComparison.Ordinal)
+                )
+                    ?? "nothing read"
+            );
+        });
+        AgentToolFactory readInbox = services =>
+        {
+            var inbox = services.Get<InboxService>("inbox");
+            return new AgentTool("reads the inbox", ToolSchema(), false, (_, _) => Task.FromResult(inbox.Read()));
+        };
+        var readNote = new AgentTool("reads a note", ToolSchema(), false, (_, _) =>
+            Task.FromResult($"note {Interlocked.Increment(ref noteReads)}")
+        );
+        InMemoryTest Enters(string source) => new($"enters the code from the {source}", async session =>
+            {
+                await session.App.OpenAsync("/");
+                await session.Agent.ActAsync($"enter the code from the {source}");
+                await Expect.That(session.Screen.GetByRole("status", "Progress")).ToHaveTextAsync("Done");
+            });
+        RunProjectOptions Options() =>
+            new()
+            {
+                EngineHandle = CounterPage.Handle(StartFinishWorld()),
+                Tests = [Enters("inbox"), Enters("note")],
+                Config = """{ "cache": { "mode": "read-write" } }""",
+                Services = new Dictionary<string, Service>
+                {
+                    ["inbox"] = Define.DefineService(_ =>
+                        Once(new InboxService(() => $"code {Interlocked.Increment(ref inboxReads)}"))
+                    ),
+                },
+                Agents = new Dictionary<string, AgentOptions>
+                {
+                    ["default"] = new AgentOptions
+                    {
+                        Model = model.Model,
+                        ToolFactories = new Dictionary<string, AgentToolFactory> { ["read_inbox"] = readInbox },
+                        Tools = new Dictionary<string, AgentTool> { ["read_note"] = readNote },
+                    },
+                },
+            };
+        try
+        {
+            var recorded = await RunProject.RunExistingAsync(project, Options());
+            Assert.Equal(
+                [E2E.Reports.ResultStatus.Passed, E2E.Reports.ResultStatus.Passed],
+                recorded.Report.Run.Results.Select(result => result.Status)
+            );
+            Assert.Equal([1, 1], [inboxReads, noteReads]);
+
+            var replayed = await RunProject.RunExistingAsync(project, Options());
+            Assert.Equal(
+                [E2E.Reports.ResultStatus.Passed, E2E.Reports.ResultStatus.Passed],
+                replayed.Report.Run.Results.Select(result => result.Status)
+            );
+            var inboxStep = ActStep(replayed, "enters the code from the inbox");
+            Assert.Equal(E2E.Reports.CacheMissReason.Gap, inboxStep.Cache!.Reason);
+            Assert.Equal(1, inboxStep.Cache.ReplayedActions);
+            Assert.Equal(3, inboxStep.Cache.TotalActions);
+            Assert.Equal("code 2", inboxStep.Explanation);
+            var noteStep = ActStep(replayed, "enters the code from the note");
+            Assert.Equal(E2E.Reports.CacheMode.SelfFinalized, noteStep.Cache!.Mode);
+            Assert.Equal(2, noteStep.Cache.ReplayedActions);
+            Assert.Equal(2, noteStep.Cache.TotalActions);
+            Assert.Equal(0, noteStep.Metrics!.ModelCalls);
+            Assert.Equal([2, 1], [inboxReads, noteReads]);
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
     private static readonly DiscoveredTest Passes = new(
         "E2E.Tests.Services.a",
         "E2E.Tests.Services",
@@ -596,12 +1065,14 @@ public sealed class ServicesTests
         string[] args,
         IReadOnlyDictionary<string, Service?> services,
         string[]? inheritEnv = null,
-        int startupTimeout = 20000
+        int startupTimeout = 20000,
+        string? agents = null
     )
     {
+        var agentsJson = agents is null ? "" : $"\"agents\": {{ {agents} }}, ";
         var config = E2EConfig.Parse(
             $$"""
-            { "targets": [{ "name": "fake", "app": { "url": "http://127.0.0.1:0",
+            { {{agentsJson}}"targets": [{ "name": "fake", "app": { "url": "http://127.0.0.1:0",
               "command": { "executable": {{JsonSerializer.Serialize(
                 AppProgram.Executable
             )}}, "args": {{JsonSerializer.Serialize(args)}},
@@ -831,5 +1302,92 @@ public sealed class ServicesTests
         yield return new object();
     }
 
+    // Upstream's `AGENT_TEST` run: a fake-engine run whose agent records through the `alpha` service a factory tool was built from.
+    private static RunProjectOptions FactoryRunOptions(
+        FakeLoopModel model,
+        IReadOnlyList<InMemoryTest> tests,
+        Service alpha
+    ) =>
+        new()
+        {
+            EngineHandle = CounterPage.Handle(CounterPage.World()),
+            Tests = tests,
+            NoCache = true,
+            Services = new Dictionary<string, Service> { ["alpha"] = alpha },
+            Agents = new Dictionary<string, AgentOptions>
+            {
+                ["default"] = new AgentOptions
+                {
+                    Model = model.Model,
+                    ToolFactories = new Dictionary<string, AgentToolFactory>
+                    {
+                        ["record"] = services =>
+                        {
+                            var logged = services.Get<AlphaService>("alpha");
+                            return new AgentTool(
+                                "Records a line through the alpha service.",
+                                RecordSchema(),
+                                false,
+                                (input, _) =>
+                                    Task.FromResult($"{logged.Url} {logged.Record(input["what"]!.GetValue<string>())}")
+                            );
+                        },
+                    },
+                },
+            },
+        };
+
+    private static Service AlphaLogged(List<string> events) => Define.DefineService(_ => AlphaRun(events));
+
+    private static async IAsyncEnumerable<object> AlphaRun(List<string> events)
+    {
+        events.Add("start alpha");
+        await Task.Yield();
+        yield return new AlphaService("http://alpha.test", what =>
+        {
+            events.Add("alpha record " + what);
+            return what.Length;
+        });
+        events.Add("stop alpha");
+    }
+
+    // Upstream's Start/Finish scene: two buttons over a Progress status the second one sets to Done.
+    private static DocumentWorld StartFinishWorld() => new DocumentWorld().Map("/", page =>
+        {
+            var status = page.Status("Progress");
+            status.Text = "Waiting";
+            page.Button("Start", () => status.Text = "Started");
+            page.Button("Finish", () => status.Text = "Done");
+        });
+
+    private static E2E.Reports.ReportStep ActStep(RunOutcome outcome, string title)
+    {
+        var attempt = RunProject.ResultByTitle(outcome, title).Attempts[^1];
+        return Assert.Single(attempt.Steps, step => step.Api == "agent.act");
+    }
+
+    private static JsonObject ToolSchema() =>
+        new()
+        {
+            ["type"] = "object",
+            ["properties"] = new JsonObject(),
+            ["additionalProperties"] = false,
+        };
+
+    private static JsonObject RecordSchema() =>
+        new()
+        {
+            ["type"] = "object",
+            ["properties"] = new JsonObject { ["what"] = new JsonObject { ["type"] = "string" } },
+            ["required"] = new JsonArray("what"),
+            ["additionalProperties"] = false,
+        };
+
+    private static AgentTool ReadOnlyTool() => new("reads", ToolSchema(), false, (_, _) => Task.FromResult("read"));
+
     private sealed record Alpha(string Url);
+
+    private sealed record AlphaService(string Url, Func<string, int> Record);
+
+    private sealed record InboxService(Func<string> Read);
 }

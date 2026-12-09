@@ -409,7 +409,7 @@ public sealed class E2EConfig
     /// A copy of the config whose agent <paramref name="agent"/> (the run's agent when null) also offers the tools <paramref name="factories"/>
     /// build from the config's services (upstream's <c>agents.default.tools</c> entries of the form <c>({ services }) =&gt; defineTool(...)</c>), a
     /// factory replacing a declared tool of its name. .NET-only as a method: the config file cannot hold a function. Each factory is called with
-    /// the services when the session starts; see <see cref="AgentToolFactory"/>.
+    /// the services once they start, before any app command starts; see <see cref="AgentToolFactory"/>.
     /// </summary>
     public E2EConfig WithToolFactories(IReadOnlyDictionary<string, AgentToolFactory> factories, string? agent = null)
     {

@@ -38,7 +38,7 @@ internal sealed class FakeCloud : IDeviceProvider, IDeviceClientSource
     public Func<Task>? OnRelease { get; set; }
 
     /// <summary>The engine of a session on this provider, over the device the target names.</summary>
-    public MobileEngine Engine(TargetConfig target) =>
+    public MobileEngineAdapter Engine(TargetConfig target) =>
         new(
             new MobileOptions
             {

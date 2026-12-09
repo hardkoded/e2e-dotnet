@@ -95,7 +95,9 @@ public abstract class E2EFixture
     private ResolvedConfig ResolvedConfigOf(
         IAgentModel? model,
         IAgentModel? judge,
-        IReadOnlyDictionary<string, AgentOptions> others
+        IReadOnlyDictionary<string, AgentOptions> others,
+        IReadOnlyDictionary<string, AgentTool>? tools,
+        IReadOnlyDictionary<string, AgentToolFactory>? factories
     )
     {
         var agents = new Dictionary<string, AgentOptions>(others, StringComparer.Ordinal)
@@ -112,8 +114,8 @@ public abstract class E2EFixture
                 MaxInputTokens = MaxInputTokens,
                 MaxContextBytes = MaxContextBytes,
                 ProviderOptions = ProviderOptions,
-                Tools = AgentTools,
-                ToolFactories = AgentToolFactories,
+                Tools = tools,
+                ToolFactories = factories,
             },
         };
         return HostTestFilters.Resolve(Config, [], agents, DeclaredTarget);
@@ -340,6 +342,22 @@ public abstract class E2EFixture
             : await RunApps
                 .StartServicesAsync(Config, null, cancellationToken, null, ForceSignal)
                 .ConfigureAwait(false);
+        // The factories of the agents this session runs are called now, before the app command starts, so a factory that
+        // throws fails the attempt with no app started (upstream's `checkAgentTools` in `runner.ts`, over the config's agents
+        // with the run's own in-memory agents merged over them; here the fixture's agents are that merge). The session
+        // resolves the same agents at launch and reads the tools this call built.
+        var agents = CreateAgents();
+        // Captured once, for the check and for the launch below: an override that allocates a new dictionary per access
+        // would otherwise build its tools twice, since the build cache keys on the dictionary itself.
+        var agentTools = AgentTools;
+        var agentToolFactories = AgentToolFactories;
+        ResolvedAgent.CheckAgentTools(
+            new Dictionary<string, AgentOptions>(agents, StringComparer.Ordinal)
+            {
+                ["default"] = new AgentOptions { Tools = agentTools, ToolFactories = agentToolFactories },
+            },
+            services
+        );
         if (
             SessionHandover.HostTarget is null
             && declared.App.Command is not null
@@ -414,7 +432,6 @@ public abstract class E2EFixture
 
         var defaultModel = CreateModel();
         var defaultJudge = CreateJudge();
-        var agents = CreateAgents();
         // Upstream's prepare runs once per run and target, before any worker starts: what it leaves is the worker's environment, under the run's own.
         HostRun.RedactEngineLinesWith(Config);
         // What a handle's hooks are told about the app: the one running (a free port is assigned by now) with the fixture's own permissions.
@@ -488,7 +505,7 @@ public abstract class E2EFixture
                     Services = services,
                     OffersGuests = true,
                     Registry = Config.Secrets,
-                    Config = ResolvedConfigOf(defaultModel, defaultJudge, agents),
+                    Config = ResolvedConfigOf(defaultModel, defaultJudge, agents, agentTools, agentToolFactories),
                     AppIdentity = identity,
                     Sessions = sessions,
                     Model = defaultModel,
@@ -496,8 +513,8 @@ public abstract class E2EFixture
                     AgentExecutor = AgentExecutor,
                     ArtifactStore = ArtifactStore,
                     AgentSystem = AgentSystem,
-                    AgentTools = AgentTools,
-                    AgentToolFactories = AgentToolFactories,
+                    AgentTools = agentTools,
+                    AgentToolFactories = agentToolFactories,
                     AgentContext = AgentContext,
                     JudgmentTimeout = JudgmentTimeout,
                     MaxObservationBytes = MaxObservationBytes,
