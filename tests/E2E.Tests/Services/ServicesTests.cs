@@ -703,7 +703,7 @@ public sealed class ServicesTests
                 project,
                 new RunProjectOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(CounterPage.World())),
+                    EngineHandle = CounterPage.Handle(CounterPage.World()),
                     Tests =
                     [
                         new InMemoryTest("passes", _ => Task.CompletedTask),
@@ -772,7 +772,7 @@ public sealed class ServicesTests
                 project,
                 new RunProjectOptions
                 {
-                    EngineHandle = EngineHandleAdapter.ToHandle(new E2E.Engine.DocumentEngine(CounterPage.World())),
+                    EngineHandle = CounterPage.Handle(CounterPage.World()),
                     Tests = [Reads("reads the build first"), Reads("reads the build again")],
                     NoCache = true,
                     Agents = new Dictionary<string, AgentOptions>
@@ -854,7 +854,7 @@ public sealed class ServicesTests
         RunProjectOptions Options() =>
             new()
             {
-                EngineHandle = EngineHandleAdapter.ToHandle(new E2E.Engine.DocumentEngine(StartFinishWorld())),
+                EngineHandle = CounterPage.Handle(StartFinishWorld()),
                 Tests = [new InMemoryTest("reads the inbox the call passes", async session =>
                     {
                         await session.App.OpenAsync("/");
@@ -953,7 +953,7 @@ public sealed class ServicesTests
         RunProjectOptions Options() =>
             new()
             {
-                EngineHandle = EngineHandleAdapter.ToHandle(new E2E.Engine.DocumentEngine(StartFinishWorld())),
+                EngineHandle = CounterPage.Handle(StartFinishWorld()),
                 Tests = [Enters("inbox"), Enters("note")],
                 Config = """{ "cache": { "mode": "read-write" } }""",
                 Services = new Dictionary<string, Service>
@@ -1310,7 +1310,7 @@ public sealed class ServicesTests
     ) =>
         new()
         {
-            EngineHandle = EngineHandleAdapter.ToHandle(new E2E.Engine.DocumentEngine(CounterPage.World())),
+            EngineHandle = CounterPage.Handle(CounterPage.World()),
             Tests = tests,
             NoCache = true,
             Services = new Dictionary<string, Service> { ["alpha"] = alpha },

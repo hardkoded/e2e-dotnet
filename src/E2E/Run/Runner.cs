@@ -510,6 +510,7 @@ internal static partial class Runner
                 {
                     // The interrupt cut the services' start short (a handler of the starting event can do it): no factory
                     // failure to record, and the attempt loop below ends the run interrupted as it does without this check.
+                    interrupted = true;
                 }
             }
 

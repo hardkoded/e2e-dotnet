@@ -88,7 +88,7 @@ public sealed class ARunLevelErrorTests
                 project,
                 new RunProjectOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(CounterPage.World())),
+                    EngineHandle = CounterPage.Handle(CounterPage.World()),
                     Tests = [new InMemoryTest("never runs", _ => Task.CompletedTask) { Scopes = [scope] }],
                     Config = $$"""{ "secrets": { "probe": "{{Secret}}" } }""",
                 }
