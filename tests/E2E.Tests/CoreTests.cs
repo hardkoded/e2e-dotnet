@@ -1069,7 +1069,7 @@ public sealed class CoreTests
         IReadOnlyList<Secret>? secrets = null
     )
     {
-        IEngine engine = new DocumentEngine(world ?? BillingWorld.Create());
+        IEngine engine = new DocumentEngineAdapter(world ?? BillingWorld.Create());
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {

@@ -86,7 +86,7 @@ public sealed class NamedAgentsTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(BillingWorld.Create())),
+                EngineHandle = E2E.Engine.DocumentEngine.Create(BillingWorld.Create()),
                 Model = Signing(house),
                 BaseUrl = "https://billing.test",
                 CacheEnabled = false,

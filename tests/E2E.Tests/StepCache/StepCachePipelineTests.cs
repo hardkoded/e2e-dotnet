@@ -1135,7 +1135,7 @@ public sealed class StepCachePipelineTests
         int attempt = 1,
         CacheMode mode = CacheMode.ReadWrite,
         bool strict = false,
-        Func<IEngine, EngineHandle>? wrap = null,
+        Func<EngineHandle, EngineHandle>? wrap = null,
         IStepExecutor? executor = null
     )
     {
@@ -1143,8 +1143,8 @@ public sealed class StepCachePipelineTests
             new E2ESessionOptions
             {
                 EngineHandle = wrap is null
-                    ? E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(world))
-                    : wrap(new DocumentEngine(world)),
+                    ? E2E.Engine.DocumentEngine.Create(world)
+                    : wrap(DocumentEngine.Create(world)),
                 Model = model,
                 AgentExecutor = executor,
                 BaseUrl = "https://billing.test",
@@ -1240,9 +1240,9 @@ public sealed class StepCachePipelineTests
     /// <summary>An engine whose next look fails once <c>lost</c> says so, as a surface that went away can.</summary>
     internal sealed class LosingEngine
     {
-        public LosingEngine(IEngine inner, Func<bool> lost, Action recover, Func<Exception>? failure = null)
+        public LosingEngine(EngineHandle inner, Func<bool> lost, Action recover, Func<Exception>? failure = null)
         {
-            var innerHandle = E2E.Engine.EngineHandleAdapter.ToHandle(inner);
+            var innerHandle = inner;
             void ThrowIfLost()
             {
                 if (lost())

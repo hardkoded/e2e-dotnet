@@ -172,17 +172,15 @@ public sealed class JudgmentsOnACustomExecutorTests : IAsyncLifetime
         var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new DocumentEngine(new DocumentWorld().Map("/", page =>
-                        {
-                            var count = 0;
-                            page.Status("Counter").Text = "0";
-                            page.Button("Increment", () => Interlocked.Increment(ref count));
-                            late = page.Button("Late arrival");
-                            late.Hidden = true;
-                            _ = Task.Delay(400).ContinueWith(_ => late.Hidden = false, TaskScheduler.Default);
-                        }))
-                ),
+                EngineHandle = E2E.Engine.DocumentEngine.Create(new DocumentWorld().Map("/", page =>
+                    {
+                        var count = 0;
+                        page.Status("Counter").Text = "0";
+                        page.Button("Increment", () => Interlocked.Increment(ref count));
+                        late = page.Button("Late arrival");
+                        late.Hidden = true;
+                        _ = Task.Delay(400).ContinueWith(_ => late.Hidden = false, TaskScheduler.Default);
+                    })),
                 AgentExecutor = executor,
                 BaseUrl = "https://counter.test",
                 ProjectRoot = _root,

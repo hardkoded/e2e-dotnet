@@ -80,7 +80,7 @@ public sealed class SessionDebugTests
         E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(CounterPage.World())),
+                EngineHandle = E2E.Engine.DocumentEngine.Create(CounterPage.World()),
                 Model = new ScriptedModel(request =>
                     request.Messages.Any(message => message.Role == "tool")
                         ? ModelResponses.Done("passed", "tapped Increment")

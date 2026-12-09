@@ -1,6 +1,6 @@
 ---
 title: "DocumentEngine"
-description: "In-memory page engine for samples and tests that do not need a browser. Each open builds a fresh page from the route mapped on DocumentWorld. Actions mutate..."
+description: "In-memory page engine for samples and tests that do not need a browser: a handle factory built by DefineEngine(EngineSpec), its hooks delegating to the sessi..."
 editUrl: false
 prev: false
 next: false
@@ -15,41 +15,22 @@ Namespace: [E2E.Engine](/api/E2E.Engine/)
 
 
 ```csharp
-public sealed class DocumentEngine : IEngine
+public static class DocumentEngine
 ```
 
 
-In-memory page engine for samples and tests that do not need a browser.
-Each open builds a fresh page from the route mapped on
-[DocumentWorld](/api/E2E.Engine/DocumentWorld/). Actions mutate that page until the next open.
+In-memory page engine for samples and tests that do not need a browser: a handle factory
+built by [DefineEngine(EngineSpec)](/api/E2E.Engine/EngineManifest/#E2E_Engine_EngineManifest_DefineEngine_E2E_Engine_EngineSpec_), its hooks delegating to the session one
+attempt at a time holds over a [DocumentWorld](/api/E2E.Engine/DocumentWorld/). Each open builds a fresh page from
+the route mapped on the world. Actions mutate that page until the next open.
 `app.back` rebuilds the previous route, and `app.restart` and
 `app.clearState` drop the history and reopen the base URL. The document engine
-has no browser, so the [Browser](/api/E2E/Browser/) fixture is unsupported.
+has no browser, so the [Browser](/api/E2E/Browser/) fixture is unsupported. .NET-only holder name:
+C# has no free functions, and a method cannot take the name of its namespace.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
-**Implements:** [IEngine](/api/E2E.Engine/IEngine/)
-
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/DocumentEngine.cs)
-
-## Constructors
-
-<a id="E2E_Engine_DocumentEngine__ctor_"></a>
-<a id="E2E_Engine_DocumentEngine__ctor_E2E_Engine_DocumentWorld_"></a>
-
-### DocumentEngine(DocumentWorld)
-
-
-```csharp
-public DocumentEngine(DocumentWorld world)
-```
-
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `world` | [DocumentWorld](/api/E2E.Engine/DocumentWorld/) |  |
 
 ## Fields
 
@@ -65,82 +46,40 @@ public const string EngineVersion = "1.0.0"
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
-## Properties
+<a id="E2E_Engine_DocumentEngine_Name"></a>
 
-<a id="E2E_Engine_DocumentEngine_ActionKinds_"></a>
-<a id="E2E_Engine_DocumentEngine_ActionKinds"></a>
-
-### ActionKinds
+### Name
 
 
 ```csharp
-public IReadOnlyCollection<string> ActionKinds { get; }
+public const string Name = "document"
 ```
 
 
-The locator action kinds every session of this engine declares ([ActionKinds](/api/E2E.Engine/IEngineSession/#E2E_Engine_IEngineSession_ActionKinds)), known before a session starts, so an
-[EngineHandle](/api/E2E.Engine/EngineHandle/) built over the engine ([EngineHandleAdapter](/api/E2E.Engine/EngineHandleAdapter/)) can declare them up front as upstream's `actions` does.
-.NET-only and transitional, removed with [IEngine](/api/E2E.Engine/IEngine/) (#2341). The default declares every kind.
-
-**Value:** [IReadOnlyCollection&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlycollection-1)
-
-<a id="E2E_Engine_DocumentEngine_Capabilities_"></a>
-<a id="E2E_Engine_DocumentEngine_Capabilities"></a>
-
-### Capabilities
-
-
-```csharp
-public EngineCapabilities Capabilities { get; }
-```
-
-
-**Value:** [EngineCapabilities](/api/E2E.Engine/EngineCapabilities/)
-
-<a id="E2E_Engine_DocumentEngine_Platform_"></a>
-<a id="E2E_Engine_DocumentEngine_Platform"></a>
-
-### Platform
-
-
-```csharp
-public string Platform { get; }
-```
-
-
-**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
-
-<a id="E2E_Engine_DocumentEngine_Version_"></a>
-<a id="E2E_Engine_DocumentEngine_Version"></a>
-
-### Version
-
-
-```csharp
-public string Version { get; }
-```
-
+The engine's name and platform label. Upstream's `name` and `platform`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 ## Methods
 
-<a id="E2E_Engine_DocumentEngine_StartAsync_"></a>
-<a id="E2E_Engine_DocumentEngine_StartAsync_E2E_Engine_EngineStartOptions_System_Threading_CancellationToken_"></a>
+<a id="E2E_Engine_DocumentEngine_Create_"></a>
+<a id="E2E_Engine_DocumentEngine_Create_E2E_Engine_DocumentWorld_"></a>
 
-### StartAsync(EngineStartOptions, CancellationToken)
+### Create(DocumentWorld)
 
 
 ```csharp
-public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
+public static EngineHandle Create(DocumentWorld world)
 ```
 
+
+Creates one document engine over `world`. The handle serves one attempt at a time: `StartAttempt`
+opens the attempt's session over the world, and its hooks answer from that session until `EndAttempt` ends it.
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `options` | [EngineStartOptions](/api/E2E.Engine/EngineStartOptions/) |  |
-| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+| `world` | [DocumentWorld](/api/E2E.Engine/DocumentWorld/) |  |
 
-**Returns:** [Task&lt;IEngineSession&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+**Returns:** [EngineHandle](/api/E2E.Engine/EngineHandle/)

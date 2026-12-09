@@ -266,7 +266,7 @@ public sealed class TheBuiltInAgentFromItsAgentsEntryTests
         var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(BillingWorld.Create())),
+                EngineHandle = E2E.Engine.DocumentEngine.Create(BillingWorld.Create()),
                 Model = model,
                 AgentSystem = system,
                 AgentContext = context,

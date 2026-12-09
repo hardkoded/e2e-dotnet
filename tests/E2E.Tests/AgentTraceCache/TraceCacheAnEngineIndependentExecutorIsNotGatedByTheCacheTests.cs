@@ -74,7 +74,7 @@ public sealed class TraceCacheAnEngineIndependentExecutorIsNotGatedByTheCacheTes
             return Task.FromResult(Passed("done without the screen"));
         }) { Version = "test" };
         await using var session = await StartAsync(
-            E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(CounterPage.World())),
+            E2E.Engine.DocumentEngine.Create(CounterPage.World()),
             executor,
             directory
         );
@@ -96,7 +96,7 @@ public sealed class TraceCacheAnEngineIndependentExecutorIsNotGatedByTheCacheTes
         public ObservingEngine(DocumentWorld world, Action onObserve)
         {
             _onObserve = onObserve;
-            var inner = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(world));
+            var inner = E2E.Engine.DocumentEngine.Create(world);
             Handle = EngineHandleWrap.Wrap(inner, spec => spec with { Observe = (context, options) =>
                     {
                         Interlocked.Increment(ref _observations);

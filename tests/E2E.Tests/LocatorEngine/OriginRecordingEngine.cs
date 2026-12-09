@@ -15,9 +15,9 @@ internal sealed class OriginRecordingEngine
 {
     private readonly List<OperationOrigin> _origins = [];
 
-    public OriginRecordingEngine(IEngine inner)
+    public OriginRecordingEngine(EngineHandle inner)
     {
-        var innerHandle = E2E.Engine.EngineHandleAdapter.ToHandle(inner);
+        var innerHandle = inner;
         Handle = EngineHandleWrap.Wrap(innerHandle, spec => spec with { Perform = (nodeRef, action, context) =>
                 {
                     lock (_origins)

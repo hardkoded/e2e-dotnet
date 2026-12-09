@@ -95,7 +95,7 @@ internal static class BillingSession
         return E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(world)),
+                EngineHandle = E2E.Engine.DocumentEngine.Create(world),
                 Model = model,
                 BaseUrl = "https://billing.test",
                 Cache = cache,

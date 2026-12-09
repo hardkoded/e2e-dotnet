@@ -23,7 +23,7 @@ public sealed class ResolvingAnEngineSecretTests
         var undeclared = Secret.Create("undeclared", "undeclared-value");
         var resolved = new List<string>();
         var engine = new AskingEngine(
-            new DocumentEngine(BillingWorld.Create()),
+            DocumentEngine.Create(BillingWorld.Create()),
             [declared],
             async (options, attemptIndex) =>
                 resolved.Add(await options.ResolveSecret!(attemptIndex == 0 ? declared : undeclared, null))
@@ -58,12 +58,12 @@ public sealed class ResolvingAnEngineSecretTests
         private int _started = -1;
 
         public AskingEngine(
-            IEngine inner,
+            EngineHandle inner,
             IReadOnlyList<Secret> secrets,
             Func<EngineStartOptions, int, Task> onStartAttempt
         )
         {
-            var innerHandle = E2E.Engine.EngineHandleAdapter.ToHandle(inner);
+            var innerHandle = inner;
             Handle = EngineHandleWrap.Wrap(innerHandle, spec => spec with { Secrets = secrets, StartAttempt =
                         async context =>
                         {

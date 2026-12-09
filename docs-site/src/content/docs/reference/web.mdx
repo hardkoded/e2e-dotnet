@@ -283,5 +283,5 @@ Locators still find inert content, and `ToBeVisibleAsync` still passes, as in Pl
   releases it when its scope ends; it excludes `Connect`. Read a provider's
   token from `request.Env`, not the process environment. A test fixture needs
   no runner: an engine that was never `Init`ed leases for its one attempt.
-- To test without a browser or model, override `CreateEngine()` to return a
-  `DocumentEngine`, and `CreateModel()` to return a scripted `IAgentModel`.
+- To test without a browser or model, override `CreateEngineHandle()` to return
+  `DocumentEngine.Create(world)`, and `CreateModel()` to return a scripted `IAgentModel`.

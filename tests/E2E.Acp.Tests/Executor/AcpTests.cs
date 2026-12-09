@@ -547,7 +547,7 @@ public sealed class AcpTests : IDisposable
         var agent = Scripted(_directory, Turns([Pass]));
         using var abort = new CancellationTokenSource();
         var world = new TodoPage().World();
-        var engine = new HookedEngine(new DocumentEngine(world));
+        var engine = new HookedEngine(new DocumentEngineAdapter(world));
         await using var session = await StartAsync(agent.Executor, world, engine: engine);
         // The first look of the step is the one that ends it.
         engine.OnObserve = () => abort.Cancel();
@@ -565,7 +565,7 @@ public sealed class AcpTests : IDisposable
     {
         var agent = Scripted(_directory, Turns([Pass]));
         var world = new TodoPage().World();
-        var engine = new HookedEngine(new DocumentEngine(world));
+        var engine = new HookedEngine(new DocumentEngineAdapter(world));
         // The grammar tools drive a context the runtime opened, so the step's context is the one a session hands an executor.
         var capture = new CapturingExecutor();
         await using var session = await StartAsync(capture, world, engine: engine);
@@ -585,7 +585,7 @@ public sealed class AcpTests : IDisposable
     {
         var agent = Scripted(_directory, Turns([Pass], [Pass]));
         var world = new TodoPage().World();
-        var engine = new HookedEngine(new DocumentEngine(world));
+        var engine = new HookedEngine(new DocumentEngineAdapter(world));
         await using var session = await StartAsync(agent.Executor, world, engine: engine);
         await session.Agent.ActAsync("add a todo");
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -635,7 +635,7 @@ public sealed class AcpTests : IDisposable
     {
         var agent = Scripted(_directory, Turns([new { ignoreCancel = true }], [Pass]));
         var world = new TodoPage().World();
-        var engine = new HookedEngine(new DocumentEngine(world));
+        var engine = new HookedEngine(new DocumentEngineAdapter(world));
         await using var session = await StartAsync(agent.Executor, world, engine: engine);
         var run = session.Agent.ActAsync("add a todo", new ActOptions { Timeout = TimeSpan.FromSeconds(1) });
         await EventuallyAsync(() => Assert.Single(agent.Prompts()));

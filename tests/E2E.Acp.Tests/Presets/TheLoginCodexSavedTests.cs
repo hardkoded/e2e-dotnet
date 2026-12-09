@@ -259,7 +259,7 @@ public sealed class TheLoginCodexSavedTests : PresetsTestBase
         };
         var executor = InProject(directory, () => AcpExecutor.Codex(new AcpAgentOptions { Env = variables }));
         var world = new TodoPage().World();
-        var engine = new HookedEngine(new DocumentEngine(world));
+        var engine = new HookedEngine(new DocumentEngineAdapter(world));
         await using var session = await StartAsync(executor, world, engine: engine);
         await session.Agent.ActAsync("add a todo");
         File.WriteAllText(Path.Combine(home, "auth.json"), Login(new { OPENAI_API_KEY = before }));

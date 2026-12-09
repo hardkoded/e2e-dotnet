@@ -8,15 +8,22 @@ using E2E.Internal;
 namespace E2E.Engine;
 
 /// <summary>
-/// In-memory page engine for samples and tests that do not need a browser.
-/// Each open builds a fresh page from the route mapped on
-/// <see cref="DocumentWorld"/>. Actions mutate that page until the next open.
+/// In-memory page engine for samples and tests that do not need a browser: a handle factory
+/// built by <see cref="EngineManifest.DefineEngine"/>, its hooks delegating to the session one
+/// attempt at a time holds over a <see cref="DocumentWorld"/>. Each open builds a fresh page from
+/// the route mapped on the world. Actions mutate that page until the next open.
 /// <c>app.back</c> rebuilds the previous route, and <c>app.restart</c> and
 /// <c>app.clearState</c> drop the history and reopen the base URL. The document engine
-/// has no browser, so the <see cref="Browser"/> fixture is unsupported.
+/// has no browser, so the <see cref="Browser"/> fixture is unsupported. .NET-only holder name:
+/// C# has no free functions, and a method cannot take the name of its namespace.
 /// </summary>
-public sealed class DocumentEngine : IEngine
+public static class DocumentEngine
 {
+    /// <summary>The engine's name and platform label. Upstream's <c>name</c> and <c>platform</c>.</summary>
+    public const string Name = "document";
+
+    public const string EngineVersion = "1.0.0";
+
     internal static readonly string[] DocumentActionKinds =
     [
         "tap",
@@ -32,39 +39,147 @@ public sealed class DocumentEngine : IEngine
         "swipe",
     ];
 
-    /// <inheritdoc/>
-    public IReadOnlyCollection<string> ActionKinds => DocumentActionKinds;
-
-    public const string EngineVersion = "1.0.0";
-
-    private readonly DocumentWorld _world;
-
-    public DocumentEngine(DocumentWorld world)
+    /// <summary>
+    /// Creates one document engine over <paramref name="world"/>. The handle serves one attempt at a time: <c>StartAttempt</c>
+    /// opens the attempt's session over the world, and its hooks answer from that session until <c>EndAttempt</c> ends it.
+    /// </summary>
+    public static EngineHandle Create(DocumentWorld world)
     {
         ArgumentNullException.ThrowIfNull(world);
-        _world = world;
+        var gate = new object();
+        DocumentSession? session = null;
+        var busy = false;
+        var refused = 0;
+
+        DocumentSession Require()
+        {
+            lock (gate)
+            {
+                return session ?? throw new EngineException("ENGINE_FAILURE", "the engine has no attempt started.");
+            }
+        }
+
+        return EngineManifest.DefineEngine(
+            new EngineSpec
+            {
+                Name = Name,
+                Version = EngineVersion,
+                SpiVersion = EngineManifest.SpiVersion,
+                Platform = Name,
+                StartAttempt = context =>
+                {
+                    ArgumentNullException.ThrowIfNull(context);
+                    context.Signal.ThrowIfCancellationRequested();
+                    lock (gate)
+                    {
+                        if (busy)
+                        {
+                            refused++;
+                            throw new EngineException(
+                                "ENGINE_FAILURE",
+                                "the previous attempt of this engine has not ended; it cannot start another."
+                            );
+                        }
+
+                        busy = true;
+                    }
+
+                    var created = new DocumentSession(
+                        world,
+                        context.Screen is { } sink
+                            ? observation => sink(EngineHandleAdapter.ToSnapshot(observation, node => node.Ref.Id))
+                            : null
+                    );
+                    lock (gate)
+                    {
+                        session = created;
+                    }
+
+                    return Task.CompletedTask;
+                },
+                EndAttempt = async context =>
+                {
+                    ArgumentNullException.ThrowIfNull(context);
+                    lock (gate)
+                    {
+                        // The end of a start this handle refused: the attempt that holds the handle is not this one's to close.
+                        if (refused > 0)
+                        {
+                            refused--;
+                            return;
+                        }
+                    }
+
+                    DocumentSession? ending;
+                    lock (gate)
+                    {
+                        ending = session;
+                        session = null;
+                    }
+
+                    try
+                    {
+                        if (ending is not null)
+                        {
+                            await ending.DisposeAsync().ConfigureAwait(false);
+                        }
+                    }
+                    finally
+                    {
+                        lock (gate)
+                        {
+                            busy = false;
+                        }
+                    }
+                },
+                Observe = async (context, _) =>
+                    EngineHandleAdapter.ToSnapshot(
+                        await Require().ObserveAsync(context.Signal).ConfigureAwait(false),
+                        node => node.Ref.Id
+                    ),
+                Locate = (expression, context) =>
+                    Require().LocateAsync(expression, context.Timeout ?? Time.Unbounded, context.Signal),
+                Perform = (nodeRef, action, context) =>
+                {
+                    // The screen root is no node of the page: a swipe of the viewport reaches the session as it is.
+                    if (nodeRef.Id == EngineHandleAdapter.RootId)
+                    {
+                        return action switch
+                        {
+                            LocatorAction.Swipe swipe => Require().SwipeAsync(swipe.Direction, context.Signal),
+                            LocatorAction.ScrollTo => Task.FromException(
+                                new EngineException(
+                                    "UNSUPPORTED_CAPABILITY",
+                                    "scrollTo is not supported by this engine."
+                                )
+                            ),
+                            _ => throw new EngineException(
+                                "NODE_STALE",
+                                "the screen root takes only a swipe or a scrollTo."
+                            ),
+                        };
+                    }
+
+                    return Require().PerformAsync(new SemanticNode(nodeRef), action, context, context.Signal);
+                },
+                Actions = DocumentActionKinds,
+                Keyboard = new EngineKeyboardSpec
+                {
+                    Type = (text, replace, context) => Require().TypeTextAsync(text, replace, context.Signal),
+                    Press = (key, context) => Require().PressAsync(key, context.Signal),
+                },
+                Session = new EngineSessionSpec
+                {
+                    Open = (url, context) => Require().OpenAsync(url, context.Signal),
+                    Back = context => Require().BackAsync(context.Signal),
+                    Restart = context => Require().RestartAsync(context.Signal),
+                    Reset = context => Require().ClearStateAsync(context.Signal),
+                },
+            }
+        );
     }
 
-    public string Platform => "document";
-
-    public string Version => EngineVersion;
-
-    public EngineCapabilities Capabilities =>
-        EngineCapabilities.Observation
-        | EngineCapabilities.Actions
-        | EngineCapabilities.Location
-        | EngineCapabilities.Keyboard
-        | EngineCapabilities.Scroll
-        | EngineCapabilities.History;
-
-    public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        IEngineSession session = new DocumentSession(_world, options.Screen);
-        return Task.FromResult(session);
-    }
-
-    private sealed class DocumentSession : IEngineSession
+    internal sealed class DocumentSession : IEngineSession
     {
         private readonly DocumentWorld _world;
         private DocumentPage? _page;
@@ -430,6 +545,37 @@ public sealed class DocumentEngine : IEngine
             var role = element.Role ?? "node";
             return element.Name is null ? role : role + " \"" + element.Name + "\"";
         }
+    }
+}
+
+/// <summary>
+/// .NET-only (#3089): the document engine as an <see cref="IEngine"/>, for the harness paths that still take one
+/// (<see cref="Launch.LaunchAsync(IEngine, LaunchOptions?, CancellationToken)"/>, and the session-level contract fakes in the tests).
+/// The document engine itself is the handle <see cref="DocumentEngine.Create"/> builds; this adapter starts the same session over the
+/// same world, so a launch drives the document exactly as a handle does. Removed with <see cref="IEngine"/> (#2341).
+/// </summary>
+internal sealed class DocumentEngineAdapter(DocumentWorld world) : IEngine
+{
+    public string Platform => DocumentEngine.Name;
+
+    public string Version => DocumentEngine.EngineVersion;
+
+    /// <inheritdoc/>
+    public IReadOnlyCollection<string> ActionKinds => DocumentEngine.DocumentActionKinds;
+
+    public EngineCapabilities Capabilities =>
+        EngineCapabilities.Observation
+        | EngineCapabilities.Actions
+        | EngineCapabilities.Location
+        | EngineCapabilities.Keyboard
+        | EngineCapabilities.Scroll
+        | EngineCapabilities.History;
+
+    public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        IEngineSession session = new DocumentEngine.DocumentSession(world, options.Screen);
+        return Task.FromResult(session);
     }
 }
 

@@ -16,7 +16,7 @@ public sealed class EngineFixtureHostTests
     [Fact]
     public async Task Hands_a_session_that_hosts_a_fixture_a_context_that_mints_locators_on_the_attempts_screen()
     {
-        var engine = new HostingEngine(new DocumentEngine(BillingWorld.Create()));
+        var engine = new HostingEngine(new DocumentEngineAdapter(BillingWorld.Create()));
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
