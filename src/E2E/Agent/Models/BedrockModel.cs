@@ -44,7 +44,7 @@ public sealed class BedrockModel : IAgentModel, IDisposable
         var baseUrl = _options.BaseUrl ?? "https://bedrock-runtime." + region + ".amazonaws.com";
         var url = new Uri(baseUrl.TrimEnd('/') + "/model/" + Uri.EscapeDataString(_options.Model) + "/converse");
         var built = BuildBody(request);
-        var payload = built.ToJsonString();
+        var payload = ModelHttp.Text(built);
         using var message = new HttpRequestMessage(HttpMethod.Post, url)
         {
             Content = new StringContent(payload, Encoding.UTF8),
@@ -233,7 +233,7 @@ public sealed class BedrockModel : IAgentModel, IDisposable
                     {
                         ["name"] = tool.Name,
                         ["description"] = tool.Description,
-                        ["inputSchema"] = new JsonObject { ["json"] = JsonNode.Parse(tool.Parameters.GetRawText()) },
+                        ["inputSchema"] = new JsonObject { ["json"] = ModelHttp.Node(tool.Parameters) },
                     },
                 }
             );
@@ -249,7 +249,7 @@ public sealed class BedrockModel : IAgentModel, IDisposable
                     {
                         ["name"] = ModelHttp.JsonToolName,
                         ["description"] = ModelHttp.JsonToolDescription(request),
-                        ["inputSchema"] = new JsonObject { ["json"] = JsonNode.Parse(schema.GetRawText()) },
+                        ["inputSchema"] = new JsonObject { ["json"] = ModelHttp.Node(schema) },
                     },
                 }
             );

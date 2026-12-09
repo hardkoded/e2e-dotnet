@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using E2E.Internal;
 
 namespace E2E.OAuth;
 
@@ -275,7 +276,7 @@ public sealed partial class CopilotProvider : IOAuthProvider
 
         try
         {
-            var body = JsonNode.Parse(text);
+            var body = ModelHttp.Node(text);
             var responses = body?["messages"] is not JsonArray && body?["input"] is JsonArray;
             var turns = (responses ? body?["input"] : body?["messages"]) as JsonArray ?? [];
             var part = responses ? "input_image" : "image_url";

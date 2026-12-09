@@ -188,14 +188,14 @@ internal sealed class ExecutorJudge : IAgentModel
                     ["properties"] = new JsonObject
                     {
                         ["tool"] = new JsonObject { ["const"] = tool.Name },
-                        ["arguments"] = JsonNode.Parse(tool.Parameters.GetRawText()),
+                        ["arguments"] = ModelHttp.Node(tool.Parameters),
                     },
                     ["required"] = new JsonArray("tool", "arguments"),
                 }
             );
         }
 
-        return "Response schema (JSON Schema):\n" + new JsonObject { ["oneOf"] = options }.ToJsonString();
+        return "Response schema (JSON Schema):\n" + ModelHttp.Text(new JsonObject { ["oneOf"] = options });
     }
 
     // The reply of a tool-offering request: the call the executor named, or the text when it named none, which the runner repairs.

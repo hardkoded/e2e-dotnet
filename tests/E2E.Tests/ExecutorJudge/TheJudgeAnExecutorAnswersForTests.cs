@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using E2E.Internal;
 using E2E.Tests.AgentAct;
 
@@ -35,7 +36,8 @@ public sealed class TheJudgeAnExecutorAnswersForTests
     private static ModelRequest Call(
         JsonElement? schema = null,
         IReadOnlyList<ModelImage>? images = null,
-        int? maxInputTokens = null
+        int? maxInputTokens = null,
+        IReadOnlyList<ModelTool>? tools = null
     ) =>
         new()
         {
@@ -49,7 +51,7 @@ public sealed class TheJudgeAnExecutorAnswersForTests
                     Images = images,
                 },
             ],
-            Tools = [],
+            Tools = tools ?? [],
             Schema = schema,
             MaxInputTokens = maxInputTokens,
         };
@@ -126,6 +128,44 @@ public sealed class TheJudgeAnExecutorAnswersForTests
         Assert.Equal(2, question.Images.Count);
         Assert.Same(Attempt, question.Attempt);
         Assert.Equal("house-1", judge.Name);
+    }
+
+    // .NET-only (issue #3096): the grammar the executor reads is written with the same depth the mask walk reads,
+    // where System.Text.Json would otherwise stop at 64 levels.
+    [Fact]
+    public async Task Sends_a_tool_schema_nested_deeper_than_64_levels_in_the_prompt()
+    {
+        const int levels = 250;
+        JsonNode schema = new JsonObject { ["type"] = "string", ["description"] = "deep leaf" };
+        for (var level = 0; level < levels; level++)
+        {
+            schema = new JsonObject
+            {
+                ["type"] = "object",
+                ["properties"] = new JsonObject { ["inner"] = schema },
+            };
+        }
+
+        var tool = new ModelTool
+        {
+            Name = "inspect",
+            Description = "look",
+            Parameters = JsonSerializer.SerializeToElement(schema, new JsonSerializerOptions { MaxDepth = 600 }),
+        };
+        var asked = new List<ExecutorQuestion>();
+        var judge = Judge(
+            (question, _) =>
+            {
+                asked.Add(question);
+                return Task.FromResult(new ExecutorAnswer { Text = "{}" });
+            }
+        );
+
+        await judge.CompleteAsync(Call(tools: [tool]), CancellationToken.None);
+
+        var prompt = Assert.Single(asked).Prompt;
+        Assert.Equal(levels, prompt.Split("\"inner\":{").Length - 1);
+        Assert.Contains("\"description\":\"deep leaf\"", prompt, StringComparison.Ordinal);
     }
 
     [Fact]

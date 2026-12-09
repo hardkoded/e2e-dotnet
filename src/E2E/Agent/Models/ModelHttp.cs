@@ -511,9 +511,32 @@ internal static class ModelHttp
         };
     }
 
+    // .NET-only: System.Text.Json reads and writes 64 levels by default, where the walk that masked a schema reads
+    // ToolDefinitions.MaxDepth (upstream's JSON has no such limit). The slack past that depth is the provider
+    // envelope around a schema (Bedrock's toolConfig, tools, toolSpec, inputSchema and json is the deepest), so a
+    // schema the walk let through parses and writes inside every adapter's body, not only on its own.
+    private static readonly JsonDocumentOptions NodeDocumentOptions = new()
+    {
+        MaxDepth = ToolDefinitions.MaxDepth + 32,
+    };
+
+    private static readonly JsonSerializerOptions NodeWriterOptions = new()
+    {
+        MaxDepth = ToolDefinitions.MaxDepth + 32,
+    };
+
+    /// <summary>A JSON value as a node, at the depth the schema walk reads.</summary>
+    public static JsonNode? Node(JsonElement value) => JsonNode.Parse(value.GetRawText(), null, NodeDocumentOptions);
+
+    /// <summary>A request body as a node, at the depth the schema walk reads.</summary>
+    public static JsonNode? Node(string text) => JsonNode.Parse(text, null, NodeDocumentOptions);
+
+    /// <summary>A request body as JSON, at the depth the schema walk reads.</summary>
+    public static string Text(JsonNode payload) => payload.ToJsonString(NodeWriterOptions);
+
     public static StringContent Json(JsonNode payload)
     {
-        return new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json");
+        return new StringContent(Text(payload), Encoding.UTF8, "application/json");
     }
 
     /// <summary>
@@ -547,7 +570,7 @@ internal static class ModelHttp
 
     /// <summary>The argument object a provider that takes objects is sent back: the JSON, or an empty object when the call did not carry one.</summary>
     public static JsonNode ArgumentsObject(JsonElement arguments) =>
-        arguments.ValueKind == JsonValueKind.Object ? JsonNode.Parse(arguments.GetRawText())! : new JsonObject();
+        arguments.ValueKind == JsonValueKind.Object ? Node(arguments)! : new JsonObject();
 
     /// <summary>The argument text a provider is sent back: the text of an argument that did not parse, else the JSON.</summary>
     public static string ArgumentsText(JsonElement arguments) =>
@@ -587,7 +610,7 @@ internal static class ModelHttp
                 );
             }
 
-            payload[field.Name] = JsonNode.Parse(field.Value.GetRawText());
+            payload[field.Name] = Node(field.Value);
         }
     }
 

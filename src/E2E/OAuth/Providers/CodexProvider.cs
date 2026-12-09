@@ -136,7 +136,7 @@ public sealed class CodexProvider : IOAuthProvider
         try
         {
             body =
-                JsonNode.Parse(await request.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false))
+                ModelHttp.Node(await request.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false))
                     as JsonObject
                 ?? throw new OAuthException(
                     OAuthException.FlowFailed,
@@ -166,7 +166,7 @@ public sealed class CodexProvider : IOAuthProvider
         // The Codex backend sizes output itself and rejects some caps.
         body.Remove("max_output_tokens");
         request.RequestUri = new Uri(_apiUrl);
-        request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
+        request.Content = new StringContent(ModelHttp.Text(body), Encoding.UTF8, "application/json");
     }
 
     /// <summary>The models the Codex backend serves this subscription, <c>/models</c> next to <c>/responses</c>. Hidden ones are listed, marked.</summary>

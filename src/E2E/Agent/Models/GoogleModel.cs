@@ -178,7 +178,7 @@ public sealed class GoogleModel : IAgentModel, IDisposable
                 {
                     ["name"] = tool.Name,
                     ["description"] = tool.Description,
-                    ["parametersJsonSchema"] = JsonNode.Parse(tool.Parameters.GetRawText()),
+                    ["parametersJsonSchema"] = ModelHttp.Node(tool.Parameters),
                 }
             );
         }
@@ -213,7 +213,7 @@ public sealed class GoogleModel : IAgentModel, IDisposable
         {
             var generation = payload["generationConfig"] as JsonObject ?? [];
             generation["responseMimeType"] = "application/json";
-            generation["responseJsonSchema"] = JsonNode.Parse(schema.GetRawText());
+            generation["responseJsonSchema"] = ModelHttp.Node(schema);
             payload["generationConfig"] = generation;
         }
 
