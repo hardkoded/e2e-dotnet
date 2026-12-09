@@ -4,6 +4,7 @@
 
 using System.Globalization;
 using E2E.Engine;
+using DocumentEngine = E2E.Engine.DocumentEngine;
 
 namespace E2E.Tests.AgentAct;
 
