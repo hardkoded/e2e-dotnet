@@ -17,11 +17,14 @@ public sealed class ReadSupersededByAConcurrentLookupTests
 {
     private const string BannerRef = "banner";
 
+    /// <summary>Which of the two concurrent polls a call belongs to (.NET-only: upstream's fake time fixes which poll loses the race; the scheduler does not).</summary>
+    private static readonly AsyncLocal<int> s_pollId = new();
+
     /// <summary>
     /// A screen that always shows the banner, with lookups answered together in pairs: the second supersedes the first one's ref before it
     /// is read. Only the first <paramref name="racedPairs"/> pairs race.
     /// </summary>
-    private static Locator RacedScreen(int racedPairs = 1)
+    private static Locator RacedScreen(int racedPairs = 1, bool firstPollAlwaysLoses = false)
     {
         // Upstream's useFakeTime(): the poll intervals and the 300 ms budget elapse at once, so a slow runner cannot change how many
         // reads a poll gets.
@@ -83,6 +86,16 @@ public sealed class ReadSupersededByAConcurrentLookupTests
                 },
                 Read = (node, _, _) =>
                 {
+                    if (firstPollAlwaysLoses)
+                    {
+                        // Every read of the first poll finds its ref superseded by the second's lookup; the second's never is.
+                        return s_pollId.Value == 1
+                            ? Task.FromResult(node)
+                            : Task.FromException<SemanticNode>(
+                                new EngineException(EngineErrorCodes.NodeStale, "superseded", retryable: false)
+                            );
+                    }
+
                     var minted = int.Parse(
                         node.Ref.Id[(node.Ref.Id.IndexOf('@') + 1)..],
                         System.Globalization.CultureInfo.InvariantCulture
@@ -162,24 +175,20 @@ public sealed class ReadSupersededByAConcurrentLookupTests
     [Fact]
     public async Task Reports_a_last_read_that_went_stale_as_stale_not_as_a_hidden_or_missing_node()
     {
-        var locator = RacedScreen(int.MaxValue / 4);
+        var locator = RacedScreen(int.MaxValue / 4, firstPollAlwaysLoses: true);
 
-        var messages = await Task.WhenAll(
-            MessageAsync(() => Expect.That(locator).ToBeHiddenAsync()),
-            MessageAsync(() => Expect.That(locator).ToBeHiddenAsync())
-        );
+        Task<string> Poll(int id)
+        {
+            s_pollId.Value = id;
+            return MessageAsync(() => Expect.That(locator).ToBeHiddenAsync());
+        }
 
-        // Which of the two polls lost the last race depends on the scheduler (upstream's fake time fixes it): one saw the stale read, the
-        // other the node.
-        Assert.Single(messages, message =>
-            message.Contains(
-                "observed: a node that went stale before it was read (match count 1)",
-                StringComparison.Ordinal
-            )
-        );
-        Assert.Single(messages, message =>
-            message.Contains("observed: visible (match count 1)", StringComparison.Ordinal)
-        );
+        var first = Poll(0);
+        var second = Poll(1);
+        var messages = await Task.WhenAll(first, second);
+
+        Assert.Contains("observed: a node that went stale before it was read (match count 1)", messages[0]);
+        Assert.Contains("observed: visible (match count 1)", messages[1]);
     }
 
     [Theory]

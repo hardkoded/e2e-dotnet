@@ -1346,15 +1346,19 @@ public sealed class E2ESession : IAsyncDisposable
         // The timeout's clock starts before the deadline the engine calls are capped with: an engine call that ends on that deadline must find this
         // timeout due (`AttemptTimeout.TimeOutIfDue`), which a deadline made first, under load, can end more than a millisecond ahead of.
         var timeout = new AttemptTimeout(abort, cleanup, TimeProvider.System, (_, _) => { });
+        // The hook's abort timer is armed before the deadline (.NET-only): a call still waiting on the engine is then cancelled by it, never by the
+        // engine's own timer a moment ahead. Under load that engine failure is handled after the hook's race settled and closed its poll scope, so
+        // `TimeOutIfDue` refused it and the step was recorded as failed instead of cut.
+        if (Bounded(cleanup))
+        {
+            abort.CancelAfter(cleanup);
+        }
+
         var deadline = Bounded(cleanup) ? new Deadline(cleanup, TimeProvider.System) : null;
         _budget.Deadline = deadline;
         Screen.BudgetDeadline = deadline;
         Browser.BudgetDeadline = deadline;
         var timed = _scope.Steps.TimedBy(timeout);
-        if (Bounded(cleanup))
-        {
-            abort.CancelAfter(cleanup);
-        }
 
         timedOut = abort.Token;
         return new HookBudget(timeout, timed, () =>
