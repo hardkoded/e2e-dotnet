@@ -653,7 +653,7 @@ public static class AgentTools
                     definition,
                     project,
                     options?.SaveScreenshot is null,
-                    new ToolLoopTool(definition, async (call, token) =>
+                    MarkRecorded(definition, async (call, token) =>
                     {
                         // Upstream's schemaTool closes the schema of every grammar tool; a project tool's schema is the author's own.
                         if (!project.ContainsKey(definition.Name) && SchemaTool(definition, call) is { } refusal)
@@ -690,6 +690,12 @@ public static class AgentTools
             )
             .ToList();
     }
+
+    // Grammar tools run as actions and project tools through the budgets: both record their own calls, so the tool is marked with the handler that does.
+    private static ToolLoopTool MarkRecorded(
+        ModelTool definition,
+        Func<ModelToolCall, CancellationToken, Task<ToolLoopResult>> execute
+    ) => new(definition, execute) { RecordedByHarness = execute };
 
     // Only the built-in observe and the plain screenshot just look, so waiting on a save by either is a wait. The screenshot variant that saves
     // a file is not marked, and neither is a project tool under either name.

@@ -121,6 +121,7 @@ public sealed class CoreAgent
                 MaxSteps = options.MaxSteps,
                 MaxModelCalls = options.MaxModelCalls,
                 Agent = options.Agent,
+                Tools = options.Tools,
                 OnAction = options.OnAction,
                 OnBeforeAction = options.OnBeforeAction,
             };

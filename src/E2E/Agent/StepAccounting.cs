@@ -27,10 +27,6 @@ internal sealed class StepAccounting(int maxActions, int maxModelCalls, string a
     private CancellationTokenSource? _stop;
     private AgentException? _hardStop;
     private TraceRecorder? _recorder;
-    private Action<RecordedAction>? _committed;
-    private Func<string, Task>? _toolRan;
-    private Func<Task>? _beforeTool;
-    private Action<string>? _allowed;
     private int _prepaid;
     private bool _ended;
 
@@ -43,7 +39,7 @@ internal sealed class StepAccounting(int maxActions, int maxModelCalls, string a
 
     public TraceRecorder Recorder =>
         LazyInitializer.EnsureInitialized(ref _recorder, () =>
-            new TraceRecorder(() => _scope?.Redactor ?? Redactor.None, maxActions: maxActions)
+            new TraceRecorder(() => _scope?.Redactor ?? Redactor.None, maxActions: maxActions, templates: Templates)
         );
 
     /// <summary>The one queue the step's observations and actions run in, in call order.</summary>
@@ -64,22 +60,15 @@ internal sealed class StepAccounting(int maxActions, int maxModelCalls, string a
     /// <summary>
     /// Puts the step on a clock. <paramref name="stop"/> is cancelled on a hard stop other than a spent budget, so the executor
     /// and every engine operation of the step end with it. <paramref name="cancellation"/> is the caller's and the attempt's,
-    /// without the step's own deadline. <paramref name="committed"/> serves a project tool's gap, and <paramref name="toolRan"/>
-    /// hands the name of a mutating tool that ran to the test's <c>OnAction</c> hook. <paramref name="beforeTool"/> runs the test's
-    /// <c>OnBeforeAction</c> hook once a mutating tool has its slot (upstream's <c>runTool</c> calls the dispatcher's <c>before</c>). <paramref name="allowed"/> refuses a mutating tool before it takes a slot, as an assertion does (upstream's <c>assertAllowed</c>).
+    /// without the step's own deadline.
     /// </summary>
     public void Attach(
         AttemptScope scope,
         TimeSpan timeout,
         CancellationToken cancellation,
-        CancellationTokenSource stop,
-        Action<RecordedAction> committed,
-        Func<string, Task>? toolRan = null,
-        Func<Task>? beforeTool = null,
-        Action<string>? allowed = null
+        CancellationTokenSource stop
     )
     {
-        _allowed = allowed;
         _scope = scope;
         _timeout = timeout;
         // A step with no timeout has no deadline.
@@ -87,9 +76,6 @@ internal sealed class StepAccounting(int maxActions, int maxModelCalls, string a
             timeout > TimeSpan.Zero && timeout != Timeout.InfiniteTimeSpan ? DateTimeOffset.UtcNow + timeout : null;
         _cancellation = cancellation;
         _stop = stop;
-        _committed = committed;
-        _toolRan = toolRan;
-        _beforeTool = beforeTool;
     }
 
     /// <summary>Upstream's <c>MAX_TARGETED_ACTION_MS</c>: the longest one targeted action may run, whatever the action timeout is.</summary>
@@ -322,97 +308,74 @@ internal sealed class StepAccounting(int maxActions, int maxModelCalls, string a
         }
     }
 
-    /// <summary>Where what a tool returned or failed with is kept (upstream's <c>feed.noteToolOutput</c> in the <c>runTool</c> of <c>step-execution.ts</c>).</summary>
-    public Action<JsonNode?>? ToolOutputSink { get; set; }
+    /// <summary>Whether the step records its trace, so its tool calls need the checks a recording takes (upstream's <c>trace.recording</c>).</summary>
+    public bool TraceRecording { get; set; }
 
-    /// <summary>Whether a project tool reads <c>services</c>, so its read-only calls still record a trace gap (upstream's <c>serviceTool</c> of <c>ActionDispatcherOptions</c>).</summary>
-    public Func<string, bool>? ServiceTool { get; set; }
+    /// <summary>The step's <c>unique()</c> values, which a recorded tool output holds as placeholders (upstream's <c>templates</c> option of the recorder). Set before the first action is recorded.</summary>
+    public IReadOnlyList<ParamTemplate> Templates { get; set; } = [];
 
-    public async Task<T> RunToolAsync<T>(string name, bool mutates, Func<Task<T>> body)
-    {
-        try
-        {
-            var value = await RunToolCoreAsync(name, mutates, body).ConfigureAwait(false);
-            ToolOutputSink?.Invoke(Noted(value));
-            return value;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            // The loop hands a failure to the model as text, so a value in it is read like a result.
-            ToolOutputSink?.Invoke(JsonValue.Create(ex.Message));
-            throw;
-        }
-    }
+    /// <summary>Tells the cache session a project tool was called, a gap or a call alike (upstream's <c>calledStopTool</c> in <c>StepTraceSession.recordGap</c> and <c>recordToolCall</c>).</summary>
+    public Action<string>? ToolCalled { get; set; }
 
-    // A result is noted as the value the model would read: a structured one is walked, text is one string; one that cannot be written leaves no
-    // evidence beyond its failure.
-    private static JsonNode? Noted<T>(T value)
-    {
-        try
-        {
-            return value switch
-            {
-                null => null,
-                JsonNode node => node,
-                string text => JsonValue.Create(text),
-                _ => System.Text.Json.JsonSerializer.SerializeToNode(value),
-            };
-        }
-        catch (NotSupportedException)
-        {
-            return null;
-        }
-    }
+    /// <summary>
+    /// Whether a trace replay finds this project tool: one of the agent's configured tools or of this <c>agent.act</c> call, under this name
+    /// (upstream's <c>replaysTool</c> of <c>ActionDispatcherOptions</c>). A call is recorded to replay only then, so a tool an executor brought
+    /// itself, which no replay can find, is a gap, whatever its name.
+    /// </summary>
+    public Func<string, bool>? ReplaysTool { get; set; }
 
-    private async Task<T> RunToolCoreAsync<T>(string name, bool mutates, Func<Task<T>> body)
+    /// <summary>Runs one project tool for the step (upstream's <c>dispatcher.runTool</c>): the dispatcher, once the step machinery is built.</summary>
+    internal ActionDispatcher? ToolRunner { get; set; }
+
+    /// <summary>
+    /// Upstream's <c>budgets.runTool</c>: runs one project tool under the step's accounting. A mutating tool takes an action slot and is
+    /// recorded as a gap; every call is a step event. Executors reach it through <see cref="IExecutorBudgets"/>, which has no input.
+    /// </summary>
+    public Task<T> RunToolAsync<T>(string name, bool mutates, Func<Task<T>> body) =>
+        RunToolAsync(name, mutates, null, body);
+
+    /// <summary>
+    /// Upstream's <c>runProjectTool</c>: runs a project tool through <see cref="RunToolAsync{T}(string, bool, Func{Task{T}})"/>. A read-only
+    /// one a trace replay may run again hands over its <paramref name="replay"/>: its input and the check that the replay can feed that input
+    /// back, which runs only while the step records. Budgets no step built run the call without it, which records a replay-ending gap.
+    /// </summary>
+    public Task<T> RunToolAsync<T>(string name, bool mutates, ToolReplay? replay, Func<Task<T>> body)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(body);
-        if (!mutates)
-        {
-            Checkpoint();
-            // A read-only call of a tool that reads `services` ends replay too: it reads data the replay cannot check. It takes no
-            // action slot and arms no change wait, since it changes nothing on screen (upstream's `serviceTool` of `runTool`).
-            if (ServiceTool?.Invoke(name) == true)
-            {
-                Recorder.RecordGap(name);
-            }
+        return (ToolRunner ?? throw new InvalidOperationException("The step machinery is not built.")).RunToolAsync(
+            name,
+            mutates,
+            replay,
+            body
+        );
+    }
 
-            return await body().ConfigureAwait(false);
-        }
+    /// <summary>Records a project-tool call as a gap (upstream's <c>trace.recordGap</c> reaching <c>recorder.recordGap</c>), the call told to the cache session first.</summary>
+    internal RecordedAction RecordGap(string toolName, DerivedReason? derived = null)
+    {
+        ToolCalled?.Invoke(toolName);
+        return Recorder.RecordGap(toolName, derived);
+    }
 
-        // A mutating tool takes an action slot and is recorded as a gap: the grammar cannot reproduce it, so a replay ends there and
-        // hands the step to the executor. The gap is recorded before the tool runs, since a failed tool may have changed the app.
-        // Mutations run one at a time with the grammar actions, in call order.
-        return await Queue
-            .RunAsync(async () =>
-            {
-                _allowed?.Invoke("tool");
-                Reserve();
-                if (_beforeTool is { } before)
-                {
-                    await before().ConfigureAwait(false);
-                }
-
-                var gap = Recorder.RecordGap(name);
-                T value;
-                try
-                {
-                    value = await body().ConfigureAwait(false);
-                }
-                finally
-                {
-                    _committed?.Invoke(gap);
-                }
-
-                if (_toolRan is { } ran)
-                {
-                    await ran(name).ConfigureAwait(false);
-                }
-
-                return value;
-            })
-            .ConfigureAwait(false);
+    /// <summary>
+    /// Upstream's <c>StepTraceSession.recordToolCall</c>: records a read-only project-tool call that has ended, a replayable call when
+    /// <paramref name="completed"/> is given, else a gap, with the rule that made its input this run's data when one did. A read-only call
+    /// changes nothing, so it is no repair after an end-mismatch. An input number that spells a <c>unique()</c> value is a gap: a number holds
+    /// no placeholder, so it would replay last run's value.
+    /// </summary>
+    internal void RecordToolCall(string toolName, CompletedToolCall? completed, DerivedReason? derived)
+    {
+        ToolCalled?.Invoke(toolName);
+        var spellsUnique =
+            completed is not null
+            && ToolCall
+                .JsonWords(completed.Input, keys: false)
+                .Any(word =>
+                    word.IsNumber
+                    && !string.Equals(CacheKeys.TemplateText(word.Text, Templates), word.Text, StringComparison.Ordinal)
+                );
+        Recorder.RecordToolCall(toolName, spellsUnique ? null : completed, derived);
     }
 
     /// <summary>

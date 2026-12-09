@@ -51,6 +51,10 @@ public sealed class ReportV1SchemaTests
             each.Keyword == "minimum"
             && System.Text.RegularExpressions.Regex.IsMatch(each.Location, @"/steps/\d+/parent\z")
         );
+        // A tool's output no longer makes a typed value this run's data: a changed output ends the replay instead.
+        Assert.Contains(violations, each =>
+            each.Location == "/run/results/0/attempts/0/steps/1/cache/derived" && each.Keyword == "enum"
+        );
     }
 
     [Fact]

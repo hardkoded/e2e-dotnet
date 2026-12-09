@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using System.Text.Json.Nodes;
+using E2E.Cache;
 using E2E.Engine;
 using E2E.Internal;
 using static E2E.Agent;
@@ -65,12 +67,64 @@ internal interface IReplayHost
     /// <summary>Runs the test's <c>OnBeforeAction</c> hook for the action whose slot <see cref="TryReserve"/> just took (upstream's replay calls the dispatcher's <c>before</c>).</summary>
     Task BeforeAsync() => Task.CompletedTask;
 
+    /// <summary>
+    /// Upstream's <c>settle</c>: waits for the screen to settle as <paramref name="mode"/> asks before a project tool runs. Not one of the screens
+    /// the replay saw on its way to the end state: the end check measures its evidence from those.
+    /// </summary>
+    Task SettleAsync(SettleMode mode);
+
+    /// <summary>Upstream's <c>callTool</c>: runs a recorded project tool again.</summary>
+    Task<ReplayToolResult> CallToolAsync(ReplayToolCall call);
+
+    /// <summary>Upstream's <c>commitReplayedTool</c>: records a project-tool call the replay ran and whose output has a digest, whether or not it matched the recording.</summary>
+    void CommitReplayedTool(CompletedToolCall call);
+
     /// <summary>Marks the newest observation as the one the step's first action is taken on.</summary>
     void MarkActing();
 
     /// <summary>Records one action the replay finished, for the step's cache entry, and hands it to the test's <c>OnAction</c> hook.</summary>
     Task CommitAsync(RecordedAction action);
 }
+
+/// <summary>Upstream's <c>ReplayToolCall</c>: one recorded read-only project-tool call handed to the host during replay.</summary>
+/// <param name="Name">The tool's name.</param>
+/// <param name="Input">The input as recorded, expanded with this call's params.</param>
+internal sealed record ReplayToolCall(string Name, JsonNode Input);
+
+/// <summary>What <see cref="ReplayToolResult"/> says of a replayed call.</summary>
+internal enum ReplayToolStatus
+{
+    /// <summary>The call returned output as plain JSON.</summary>
+    Ok,
+
+    /// <summary>The call's output cannot be stored: it is this run's data.</summary>
+    Gap,
+
+    /// <summary>The tool no longer runs as recorded: gone, renamed, mutating, or with a schema that no longer takes the recorded input, which a recording made now would not hold.</summary>
+    Failed,
+}
+
+/// <summary>
+/// Upstream's <c>ReplayToolResult</c>: what the host returned from replaying one recorded call: its output as plain JSON, or why the call
+/// cannot replay.
+/// </summary>
+internal sealed record ReplayToolResult(ReplayToolStatus Status, JsonNode? Output = null, string? Why = null);
+
+/// <summary>Upstream's <c>ReplayOutcome.toolStop</c> kinds: how a read-only tool call stopped a replay.</summary>
+internal enum ToolStopKind
+{
+    /// <summary>The tool returned other output than recorded.</summary>
+    Changed,
+
+    /// <summary>The tool threw.</summary>
+    Threw,
+
+    /// <summary>The tool's output holds a secret or cannot be cached.</summary>
+    Uncacheable,
+}
+
+/// <summary>Upstream's <c>ReplayOutcome.toolStop</c>: the tool a replay stopped at, and how.</summary>
+internal sealed record ToolStop(string Tool, ToolStopKind Kind);
 
 /// <summary>Upstream's <c>ReplayOptions</c>.</summary>
 internal sealed class ReplayOptions
@@ -86,6 +140,9 @@ internal sealed class ReplayOptions
     /// action left goes unseen.
     /// </summary>
     public Func<bool>? LooksBeforeFree { get; init; }
+
+    /// <summary>The step's <c>unique()</c> values, which a recorded tool output digest holds as placeholders (<see cref="CacheKeys.ToolOutputDigest"/>).</summary>
+    public IReadOnlyList<ParamTemplate>? Templates { get; init; }
 }
 
 /// <summary>Upstream's options of <c>verifyEndState</c>.</summary>
@@ -109,8 +166,17 @@ internal sealed class ReplayOutcome
 
     public required int Total { get; init; }
 
-    /// <summary>Prose summaries of the executed actions, for the hand-off notice.</summary>
+    /// <summary>Prose summaries of the executed actions, for the hand-off notice, one per recorded action from the first.</summary>
     public required IReadOnlyList<string> Summaries { get; init; }
+
+    /// <summary>What each read-only tool call the replay ran returned this run, by its place in <see cref="Summaries"/>.</summary>
+    public IReadOnlyDictionary<int, JsonNode?> ToolOutputs { get; init; } = new Dictionary<int, JsonNode?>();
+
+    /// <summary>On a <see cref="ReplayHandOffReason.Gap"/> at a read-only project-tool call: the tool, and whether it returned other output than recorded, threw, or cannot replay, since its output holds a secret or cannot be cached.</summary>
+    public ToolStop? ToolStop { get; init; }
+
+    /// <summary>The zero-based place of the recorded action the replay stopped at (upstream's <c>stoppedAt.index</c>, one-based there); the count of actions on a completed replay.</summary>
+    public int StoppedIndex { get; init; }
 
     /// <summary>Present exactly when <see cref="Completed"/> is false.</summary>
     public ReplayHandOffReason? StopReason { get; init; }
@@ -156,6 +222,8 @@ internal static class Replay
     )
     {
         var summaries = new List<string>();
+        var toolOutputs = new Dictionary<int, JsonNode?>();
+        var current = 0;
         var total = trace.Count;
         var token = host.Signal;
 
@@ -164,7 +232,8 @@ internal static class Replay
             string? partial = null,
             string? detail = null,
             string? uncertainAction = null,
-            DerivedReason? derived = null
+            DerivedReason? derived = null,
+            ToolStop? toolStop = null
         )
         {
             if (partial is not null)
@@ -178,16 +247,23 @@ internal static class Replay
                 Executed = summaries.Count,
                 Total = total,
                 Summaries = summaries,
+                ToolOutputs = toolOutputs,
+                StoppedIndex = current,
                 StopReason = stopReason,
                 Detail = detail,
                 UncertainAction = uncertainAction,
                 Derived = derived,
+                ToolStop = toolStop,
             };
         }
 
         RecordedAction? previous = null;
-        foreach (var action in trace)
+        // The start capture serves the first action's look, until a tool runs: it took as long as it took.
+        var initialScreen = options?.Initial;
+        for (var position = 0; position < trace.Count; position++)
         {
+            var action = trace[position];
+            current = position;
             // An earlier look (or action) lost the semantic evidence: no further recorded action can be placed or proven.
             if (!host.TraceEligible)
             {
@@ -200,11 +276,101 @@ internal static class Replay
                 return Stop(ReplayHandOffReason.Gap, derived: action.Derived);
             }
 
+            // A read-only project tool the recording called: run again, and it must return what it did.
+            if (string.Equals(action.Kind, "callTool", StringComparison.Ordinal))
+            {
+                // A tool reads no screen, but what the action before it set off (a code "Send code" mailed) must land before the tool looks for it.
+                if (previous is not null && position > 0 && ReferenceEquals(previous, trace[position - 1]))
+                {
+                    try
+                    {
+                        await host.SettleAsync(SettlePolicy.For(previous).Look).ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                        when (!token.IsCancellationRequested
+                            && ex is not OperationCanceledException
+                            && !(ex is E2EException hard && StepExecutors.IsRuntimeHardStop(hard))
+                        )
+                    {
+                        return Stop(ReplayHandOffReason.ActionFailed, null, host.Redact.Redact(FirstLine(ex.Message)));
+                    }
+
+                    if (!host.TraceEligible)
+                    {
+                        return Stop(ReplayHandOffReason.ActionFailed);
+                    }
+                }
+
+                initialScreen = null;
+                var called = action.Tool ?? "";
+                ReplayToolResult result;
+                try
+                {
+                    result = await host.CallToolAsync(new ReplayToolCall(called, action.Input!)).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                    when (!token.IsCancellationRequested
+                        && !(ex is OperationCanceledException)
+                        && !(ex is E2EException hard && StepExecutors.IsRuntimeHardStop(hard))
+                    )
+                {
+                    // A tool that throws may work on the next run: a gap, never stale. Its message is the project's own and may quote what the
+                    // tool read, a secret split over lines included, so no part of it is kept.
+                    return Stop(
+                        ReplayHandOffReason.Gap,
+                        null,
+                        "tool threw",
+                        toolStop: new ToolStop(called, ToolStopKind.Threw)
+                    );
+                }
+
+                if (result.Status != ReplayToolStatus.Ok)
+                {
+                    return result.Status == ReplayToolStatus.Gap
+                        ? Stop(
+                            ReplayHandOffReason.Gap,
+                            null,
+                            result.Why,
+                            toolStop: new ToolStop(called, ToolStopKind.Uncacheable)
+                        )
+                        : Stop(ReplayHandOffReason.ActionFailed, null, result.Why);
+                }
+
+                var outputDigest = CacheKeys.ToolOutputDigest(result.Output, options?.Templates ?? []);
+                if (outputDigest is null)
+                {
+                    return Stop(
+                        ReplayHandOffReason.Gap,
+                        null,
+                        "tool output cannot be cached",
+                        toolStop: new ToolStop(called, ToolStopKind.Uncacheable)
+                    );
+                }
+
+                // The call ran either way: it is recorded, and the executor is handed what it returned.
+                host.CommitReplayedTool(new CompletedToolCall(called, action.Input!, result.Output));
+                toolOutputs[position] = result.Output;
+                var recordedSummary = action.Summary ?? AgentActions.DescribeAction(action, Redactor.None);
+                // A changed output is this run's data, as a fresh code is: a gap.
+                if (!string.Equals(outputDigest, action.OutputDigest, StringComparison.Ordinal))
+                {
+                    return Stop(
+                        ReplayHandOffReason.Gap,
+                        recordedSummary,
+                        "tool output changed",
+                        toolStop: new ToolStop(called, ToolStopKind.Changed)
+                    );
+                }
+
+                summaries.Add(recordedSummary);
+                continue;
+            }
+
             // The look before this action: the start capture serves the first one; after that, the previous action's settle
             // policy says how far a fresh capture settles.
             var look =
                 previous is not null ? new Look(null, SettlePolicy.For(previous).Look)
-                : options?.Initial is { } initial ? new Look(initial, SettleMode.Raw)
+                : initialScreen is { } initial ? new Look(initial, SettleMode.Raw)
                 : HeldStill;
 
             // An action with no target reads no screen, so the screen the previous action left would go unseen.
@@ -549,6 +715,7 @@ internal static class Replay
             Executed = summaries.Count,
             Total = total,
             Summaries = summaries,
+            ToolOutputs = toolOutputs,
         };
     }
 

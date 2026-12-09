@@ -45,7 +45,7 @@ public sealed class CreateAgentTests : IAsyncLifetime
     }
 
     /// <summary>Upstream's <c>shop()</c>: a product page whose button leads to a cart with a coupon and a payment button.</summary>
-    private static DocumentWorld Shop() => new DocumentWorld().Map("/", page =>
+    internal static DocumentWorld Shop() => new DocumentWorld().Map("/", page =>
         {
             var paid = new DocumentElement
             {
@@ -89,7 +89,7 @@ public sealed class CreateAgentTests : IAsyncLifetime
         });
 
     /// <summary>Upstream's <c>scripted()</c>: a brain that adds to cart, checks the coupon, and pays.</summary>
-    private static (TestExecutor Brain, Func<int> Calls) Scripted()
+    internal static (TestExecutor Brain, Func<int> Calls) Scripted()
     {
         var calls = 0;
         var brain = new TestExecutor("scripted", async (context, _) =>

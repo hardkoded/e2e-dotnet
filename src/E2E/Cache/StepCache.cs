@@ -477,6 +477,35 @@ public sealed class RecordedAction
         && Url is not { Length: > Trace.MaxTraceInputChars }
         && (Kind != "scrollUntil" || Text is not { Length: > Trace.MaxTraceInputChars });
 
+    /// <summary>Upstream's <c>tool</c> of a <c>callTool</c>: the name of the read-only project tool the replay runs again. Null on every other action.</summary>
+    public string? Tool { get; set; }
+
+    /// <summary>
+    /// Upstream's <c>input</c> of a <c>callTool</c>: the JSON the replay hands the tool, as the call had it, with a <c>unique()</c> value
+    /// as its placeholder. Null on every other action. Never changed once recorded: a copy is mapped, not edited.
+    /// </summary>
+    public JsonNode? Input { get; set; }
+
+    /// <summary>
+    /// Upstream's <c>outputDigest</c> of a <c>callTool</c>: the SHA-256 of what the tool returned (<see cref="CacheKeys.ToolOutputDigest"/>). A
+    /// replay goes on only when the tool returns output that digests to it again. Null on every other action.
+    /// </summary>
+    public string? OutputDigest { get; set; }
+
+    /// <summary>
+    /// Whether the <c>callTool</c> fields are well formed: a <c>callTool</c> holds a bounded <see cref="Tool"/> name, an <see cref="Input"/> a
+    /// recording admits (<see cref="ToolCall.ReadToolInputJson"/>) and a lowercase SHA-256 <see cref="OutputDigest"/>, and no other action
+    /// holds any of them. Upstream's <c>readAction</c> for <c>callTool</c>, which makes a malformed entry a miss.
+    /// </summary>
+    internal bool HasValidCallTool() =>
+        Kind == "callTool"
+            ? Tool is { Length: > 0 and <= Trace.MaxTraceDescriptorChars }
+                && Input is not null
+                && ToolCall.ReadToolInputJson(Input) is not null
+                && OutputDigest is { Length: 64 } digest
+                && digest.All(char.IsAsciiHexDigitLower)
+            : Tool is null && Input is null && OutputDigest is null;
+
     /// <summary>A shallow copy of this action, which <see cref="Trace.MapTraceText"/> rewrites the text of.</summary>
     internal RecordedAction Copy() => (RecordedAction)MemberwiseClone();
 

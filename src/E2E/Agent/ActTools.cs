@@ -935,10 +935,14 @@ internal sealed partial class ActTools(
             var toolContext = context is null
                 ? AgentToolContext.Unavailable
                 : new AgentToolContext(context, tool.Mutates);
+            // A read-only tool a trace replay may run again hands over its input and the check that the replay can feed it back (upstream's
+            // runProjectTool). The check runs before the call, so a call no replay could run is recorded as a gap, never as a call that fails every replay.
+            var replayCheck = tool.ReplayCheck();
+            var replay = replayCheck is null ? null : new ToolReplay(input, replayCheck);
             result = await budget
-                .RunToolAsync(call.Name, tool.Mutates, () =>
+                .RunToolAsync(call.Name, tool.Mutates, replay, () =>
                     Phases.InstrumentPhaseAsync(
-                        new PhaseHost(_scope.Steps, _scope.Debug),
+                        new PhaseHost(_scope.Steps, _scope.Debug, _scope.Redactor.Redact),
                         new PhaseSpec(
                             StepEventKind.Engine,
                             Phases.Action,
@@ -951,13 +955,10 @@ internal sealed partial class ActTools(
         }
         catch (E2EException ex) when (!StepExecutors.IsRuntimeHardStop(ex))
         {
-            // The loop hands a failure to the model as text, so a value in it is read like a result (upstream's runTool wrapper).
-            _feed.NoteToolOutput(ex.Message);
             return ToolOutcome.Fail(ex);
         }
         catch (Exception ex) when (!token.IsCancellationRequested && ex is not E2EException)
         {
-            _feed.NoteToolOutput(ex.Message);
             return ToolOutcome.Fail(call.Name + " failed: " + ex.Message);
         }
         finally
@@ -965,13 +966,12 @@ internal sealed partial class ActTools(
             budget.ClearPrepaid();
         }
 
-        // What the body returned is what the model reads: a value typed from it is this run's data, so a new recording does not replay it.
-        _feed.NoteToolOutput(result);
-
         // A result is bounded like every other thing the model reads (upstream's default-agent wrapper). Redacted first, so a cut
         // cannot split a secret in two (upstream bounds before it redacts; a deliberate difference, as in ToolLoop.Clipped). A tool with
-        // its own toModelOutput decides what the model reads of a structured result; its text result is still cut.
-        var redacted = ToolOutput.RedactToolResult(result, _scope.Redactor.Redact);
+        // its own toModelOutput decides what the model reads of a structured result, so its numbers stay as they are until the request redacts
+        // what the converter rendered; its text result is still cut. A result with no converter reaches the model as JSON, so its numbers are
+        // redacted here (upstream's redactToolResult with numbers).
+        var redacted = ToolOutput.RedactToolResult(result, _scope.Redactor.Redact, numbers: !tool.HasModelOutput);
         var failed = false;
         string output;
         if (redacted is JsonValue value && value.TryGetValue<string>(out var text))
@@ -1001,11 +1001,10 @@ internal sealed partial class ActTools(
         return tool.Mutates ? await DescribeOutcomeAsync(output, token).ConfigureAwait(false) : ToolOutcome.Ok(output);
     }
 
-    // The tool's own rendering of its result: the model reads it, so a value in it is evidence too (upstream's modelOutputEvidence).
+    // The tool's own rendering of its result.
     private (string Text, bool Failed) Rendered(AgentTool tool, JsonObject input, JsonNode? result)
     {
         var rendered = tool.ToModelOutput(input, result);
-        _feed.NoteToolOutput(ToolOutput.ModelOutputEvidence(rendered));
         return (rendered.ToText(), rendered.Failed);
     }
 

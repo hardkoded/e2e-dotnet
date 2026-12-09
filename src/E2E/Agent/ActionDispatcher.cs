@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using E2E.Cache;
 using E2E.Engine;
@@ -53,6 +54,15 @@ internal sealed partial class ActionDispatcher : IExecutorActions
 
     // Upstream's actedFrom: the look the last action of the step ran from. A count a later action takes on it may be stale (CountedOnEarlierLook).
     private PreparedObservation? _actedFrom;
+
+    // Upstream's SMALL_INPUT_NUMBER: bare integers in a tool's input below this are never this run's data; see DerivedInput.
+    private const int SmallInputNumber = 1000;
+
+    // Upstream's actionsRunning: the grammar actions and mutating tool calls running now; see InFlight.
+    private int _actionsRunning;
+
+    // Upstream's toolCalls: read-only tool calls not yet recorded, in the order they started; see RecordToolCalls.
+    private readonly List<QueuedToolCall> _toolCalls = [];
 
     // Upstream's MAX_TYPED_RUN: how many typed values in a row are judged joined: room for a code typed one character per box, and few
     // enough that judging every join after each value stays cheap.
@@ -771,17 +781,19 @@ internal sealed partial class ActionDispatcher : IExecutorActions
             // One engine event named for the action, saying what it did once the action was recorded.
             await Phases
                 .InstrumentPhaseAsync(
-                    new PhaseHost(_scope.Steps, _scope.Debug),
+                    new PhaseHost(_scope.Steps, _scope.Debug, _scope.Redactor.Redact),
                     new PhaseSpec(StepEventKind.Engine, Phases.Action, name),
                     async () =>
                     {
-                        var before = actions.Count;
-                        await body(linked.Token).ConfigureAwait(false);
+                        var before = _accounting.Recorder.PushedCount;
+                        await InFlightAsync(() => body(linked.Token)).ConfigureAwait(false);
                         return before;
                     },
+                    // The action is described whether or not the recording kept it: it ends at its first gap, and what it holds ends there.
                     before =>
-                        actions.Count > before
-                            ? new PhaseDetail(Detail: _scope.Redactor.Redact(SummaryOf(_committed ?? actions[^1])))
+                        _accounting.Recorder.PushedCount > before
+                        && (_committed ?? actions.LastOrDefault()) is { } committed
+                            ? new PhaseDetail(Detail: _scope.Redactor.Redact(SummaryOf(committed)))
                             : new PhaseDetail()
                 )
                 .ConfigureAwait(false);
@@ -1204,6 +1216,269 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     {
         await BeforeAsync().ConfigureAwait(false);
         _typedRun.Clear();
+    }
+
+    /// <summary>
+    /// Upstream's <c>runTool</c>: records project tools through the same budget and operation queue as grammar actions. A call that names its
+    /// <paramref name="replay"/> (a read-only tool a replay may run again) is recorded as a replayable <c>callTool</c> when a replay can find the
+    /// step's tools (<see cref="StepAccounting.ReplaysTool"/>), the input as stored passes <see cref="ToolReplay.Replayable"/>, it overlaps no other
+    /// action or tool call, and JSON can hold its output with no secret in it, recorded as JSON writes and reads it back. Any other call, and one that
+    /// throws, is a replay-ending <c>tool</c> gap, and so is one whose input holds a value that is this run's data (<see cref="DerivedInput"/>), with the
+    /// rule that said so. The checks run only while the step records. A trace replay records the calls it runs itself, the one whose output changed and
+    /// ended the replay included.
+    /// </summary>
+    internal Task<T> RunToolAsync<T>(string name, bool mutates, ToolReplay? replay, Func<Task<T>> body)
+    {
+        async Task<T> Run()
+        {
+            _accounting.Checkpoint();
+            if (_accounting.Closed)
+            {
+                throw new AgentException("CANCELLED", "the step has ended");
+            }
+
+            if (mutates)
+            {
+                AssertAllowed("tool");
+                _accounting.Reserve();
+                await BeforeToolAsync().ConfigureAwait(false);
+            }
+
+            var tracing = !_accounting.ReplayingTrace && _accounting.TraceRecording;
+            var redact = _scope.Redactor.Redact;
+            // Queued before anything awaits, so its place is the order the calls started in.
+            var queued = mutates ? null : new QueuedToolCall(name, tracing);
+            if (queued is not null)
+            {
+                lock (_toolCalls)
+                {
+                    _toolCalls.Add(queued);
+                }
+            }
+
+            // `_typedRun` stays intact for read-only calls so a split code typed before and after one still moves the gap back to its first piece.
+            RecordedAction? gap = null;
+            if (mutates)
+            {
+                CutToolCalls();
+                // A mutating call is a gap whether the step records or not: the next look is armed from it.
+                gap = _accounting.RecordGap(name);
+            }
+
+            var replayable =
+                !mutates && tracing && replay is not null && _accounting.ReplaysTool?.Invoke(name) == true
+                    ? replay
+                    : null;
+            CompletedToolCall? completed = null;
+            try
+            {
+                JsonNode? input = null;
+                if (replayable is not null)
+                {
+                    // Taken before the body runs: the tool may change the object it was handed.
+                    var snapshot = ToolCall.SanitizeToolInput(replayable.Input, redact);
+                    var derived = snapshot is null ? null : DerivedInput(snapshot);
+                    if (queued is not null && derived is not null)
+                    {
+                        queued.Derived = derived;
+                    }
+
+                    // The schema checks the input as stored, which the replay feeds it.
+                    if (
+                        snapshot is not null
+                        && derived is null
+                        && await replayable.Replayable(snapshot).ConfigureAwait(false)
+                    )
+                    {
+                        input = snapshot;
+                    }
+                }
+
+                // A read that starts beside an action says nothing of their order: a gap. An action that starts beside a read records the read
+                // as a gap when it starts (CutToolCalls).
+                var overlapped = Volatile.Read(ref _actionsRunning) > 0;
+                T value;
+                if (mutates)
+                {
+                    try
+                    {
+                        value = await InFlightAsync(body).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        _feed.ArmAfter(gap!);
+                    }
+                }
+                else
+                {
+                    value = await body().ConfigureAwait(false);
+                }
+
+                if (input is not null && !overlapped)
+                {
+                    if (TryJson(value, out var json))
+                    {
+                        var output = ToolCall.PlainToolOutput(json, redact, out var stored);
+                        if (stored)
+                        {
+                            completed = new CompletedToolCall(name, input, output);
+                        }
+                    }
+                }
+
+                if (mutates)
+                {
+                    await NotifyToolAsync(name).ConfigureAwait(false);
+                }
+
+                return value;
+            }
+            finally
+            {
+                // Recorded once it ends, a throw included. A read-only call is no repair after an end-mismatch, even as a gap.
+                if (queued is not null)
+                {
+                    lock (_toolCalls)
+                    {
+                        queued.Ended = true;
+                        queued.Completed = completed;
+                    }
+
+                    RecordToolCalls();
+                }
+            }
+        }
+
+        return mutates ? _accounting.Queue.RunAsync(Run) : Run();
+    }
+
+    // A tool result as the JSON a recording stores; false for one JSON cannot write (the call is a gap).
+    private static bool TryJson<T>(T value, out JsonNode? json)
+    {
+        try
+        {
+            json = value switch
+            {
+                null => null,
+                JsonNode node => node,
+                string text => JsonValue.Create(text),
+                _ => JsonSerializer.SerializeToNode(value),
+            };
+            return true;
+        }
+        catch (Exception ex) when (ex is NotSupportedException or JsonException or InvalidOperationException)
+        {
+            json = null;
+            return false;
+        }
+    }
+
+    /// <summary>Records the queued read-only tool calls that have ended, up to the first still running (upstream's <c>recordToolCalls</c>).</summary>
+    private void RecordToolCalls()
+    {
+        while (true)
+        {
+            QueuedToolCall head;
+            lock (_toolCalls)
+            {
+                if (_toolCalls.Count == 0 || !_toolCalls[0].Ended)
+                {
+                    return;
+                }
+
+                head = _toolCalls[0];
+                _toolCalls.RemoveAt(0);
+            }
+
+            if (head.Tracing)
+            {
+                _accounting.RecordToolCall(head.Name, head.Completed, head.Derived);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Upstream's <c>cutToolCalls</c>: settles the queue before an action or a mutating tool starts, and as the step ends. The calls that ended
+    /// are recorded, and the first still running is recorded as the gap it will be, since it runs beside this action or past the verdict. The
+    /// rest come after that gap and never replay, but each is still noted as a gap, which decides whether the entry is kept after a replayed call of
+    /// the same tool threw.
+    /// </summary>
+    internal void CutToolCalls()
+    {
+        RecordToolCalls();
+        List<QueuedToolCall> cut;
+        lock (_toolCalls)
+        {
+            cut = [.. _toolCalls];
+            _toolCalls.Clear();
+        }
+
+        foreach (var call in cut.Where(call => call.Tracing))
+        {
+            _accounting.RecordToolCall(call.Name, null, call.Derived);
+        }
+    }
+
+    // Upstream's inFlight: runs one grammar action or mutating tool call, which settles the read-only calls running beside it first.
+    private async Task<T> InFlightAsync<T>(Func<Task<T>> body)
+    {
+        CutToolCalls();
+        Interlocked.Increment(ref _actionsRunning);
+        try
+        {
+            return await body().ConfigureAwait(false);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _actionsRunning);
+        }
+    }
+
+    private async Task InFlightAsync(Func<Task> body) =>
+        await InFlightAsync(async () =>
+            {
+                await body().ConfigureAwait(false);
+                return true;
+            })
+            .ConfigureAwait(false);
+
+    /// <summary>
+    /// Upstream's <c>derivedInput</c>: the rule that makes a read-only tool's input this run's data, judged on each string and number in it, not its
+    /// keys (the tool's own field names), as a typed value is (<see cref="Derived.DerivedReason"/>): one read off the screen, a screenshot, or the
+    /// date would replay last run's. A value the instruction or the params spell out, <c>unique()</c> ones included, replays, and so does a bare
+    /// integer under <see cref="SmallInputNumber"/>: a page, a limit, or a count is the model's own choice, and a "1" on screen says nothing of where it came from.
+    /// </summary>
+    private DerivedReason? DerivedInput(JsonNode input)
+    {
+        var evidence = _feed.Evidence();
+        foreach (var word in ToolCall.JsonWords(input, keys: false))
+        {
+            if (word.Integer is { } whole && Math.Abs(whole) < SmallInputNumber)
+            {
+                continue;
+            }
+
+            if (Derived.DerivedReason(word.Text, _instruction, _params, evidence) is { } reason)
+            {
+                return reason;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>A read-only tool call waiting for its place in the recording, which is the order the calls started in, not the order they ended in (upstream's <c>QueuedToolCall</c>).</summary>
+    private sealed class QueuedToolCall(string name, bool tracing)
+    {
+        public string Name { get; } = name;
+
+        public bool Tracing { get; } = tracing;
+
+        public DerivedReason? Derived { get; set; }
+
+        public bool Ended { get; set; }
+
+        public CompletedToolCall? Completed { get; set; }
     }
 
     /// <summary>

@@ -31,7 +31,7 @@ What a replayed action found its target by.
 
 
 ```csharp
-Date = 4
+Date = 3
 ```
 
 
@@ -56,18 +56,6 @@ MintedToken = 2
 
 ```csharp
 Pixels = 0
-```
-
-
-**Value:** [CacheDerived](./)
-
-<a id="E2E_Reports_CacheDerived_ToolOutput"></a>
-
-### ToolOutput
-
-
-```csharp
-ToolOutput = 3
 ```
 
 

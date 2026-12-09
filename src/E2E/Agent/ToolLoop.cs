@@ -118,6 +118,17 @@ public sealed record ToolLoopTool(
 )
 {
     /// <summary>
+    /// Upstream's <c>RECORDED_BY_HARNESS</c>: marks a tool whose calls the harness records itself: a grammar tool as the action it runs, and a
+    /// project tool from the agent's own tools through <c>budgets.RunToolAsync</c>. Its value is the <see cref="ExecuteAsync"/> that records, so a
+    /// copy with another handler, or a handler replaced later, is no longer marked (<see cref="IsRecordedByHarness"/>): the tool loop records any
+    /// other tool's call as a gap.
+    /// </summary>
+    internal Func<ModelToolCall, CancellationToken, Task<ToolLoopResult>>? RecordedByHarness { get; init; }
+
+    /// <summary>Whether the harness records this tool's calls itself: the marker is the handler the tool still runs.</summary>
+    internal bool IsRecordedByHarness => ReferenceEquals(RecordedByHarness, ExecuteAsync);
+
+    /// <summary>
     /// A tool whose call answers an async sequence, as upstream's tool may return an async iterable: the earlier outputs are preliminary
     /// and the last one is the output the model reads. Upstream's <c>relayOutputs</c> reads the iterable to its end before the call
     /// settles, so a verdict sent in the same turn waits for it; a sequence that throws is a failed call, and one whose last output is
@@ -132,8 +143,8 @@ public sealed record ToolLoopTool(
 
     /// <summary>
     /// A tool whose call answers a structured value, as upstream's tool returns an object with an optional <c>toModelOutput</c>. The model reads
-    /// what <paramref name="toModelOutput"/> renders, else the result's JSON; the result itself is evidence a typed value is checked against,
-    /// as the rendering is.
+    /// what <paramref name="toModelOutput"/> renders, else the result's JSON. The harness does not record the call: the loop records a call to a
+    /// tool it was handed as a replay-ending gap.
     /// </summary>
     /// <param name="definition">The name, the description, and the input schema the model sees.</param>
     /// <param name="executeAsync">Runs the call and answers its result.</param>
@@ -764,13 +775,7 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
                 {
                     await traced
                         .ExecuteToolAsync(async () =>
-                            outcome = await RunToolAsync(
-                                    toolCall,
-                                    tools,
-                                    verdictTool,
-                                    ToolOutput.GetSink(context),
-                                    token
-                                )
+                            outcome = await RunToolAsync(toolCall, tools, verdictTool, context, token)
                                 .ConfigureAwait(false)
                         )
                         .ConfigureAwait(false);
@@ -1098,7 +1103,7 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
         ModelToolCall call,
         IReadOnlyList<ToolLoopTool> tools,
         VerdictTool verdict,
-        Action<JsonNode?>? noteToolOutput,
+        StepExecutorContext context,
         CancellationToken token
     )
     {
@@ -1122,19 +1127,21 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
             );
         }
 
-        // A grammar tool answers with the screen, which the step already keeps; any other tool's result, or the message it fails with,
-        // is its own evidence: the trace cache never replays a value typed from it (upstream's noteToolOutput in the loop).
-        var note = ActionNames.GrammarToolNames.Contains(call.Name) ? null : noteToolOutput;
+        // A tool the executor added to its own loop never reaches `budgets.RunToolAsync`, so nothing records its call. It is recorded here as a
+        // gap: a value the tool returned is this run's data, and replay hands over before it (upstream's toolGaps).
+        if (
+            !tool.IsRecordedByHarness
+            && context.Budgets is StepAccounting accounting
+            && !accounting.ReplayingTrace
+            && accounting.TraceRecording
+        )
+        {
+            accounting.RecordGap(call.Name);
+        }
+
         try
         {
             var result = await tool.ExecuteAsync(call, token).ConfigureAwait(false);
-            // What the model reads is evidence, and so is the structured result it was rendered from (upstream notes both).
-            note?.Invoke(JsonValue.Create(result.Content));
-            if (result.Output is not null)
-            {
-                note?.Invoke(result.Output);
-            }
-
             return new ToolOutcome
             {
                 Content = result.Content,
@@ -1145,12 +1152,10 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
         }
         catch (E2EException ex) when (!StepExecutors.IsRuntimeHardStop(ex))
         {
-            note?.Invoke(ex.Message);
             return ToolOutcome.Fail(ex);
         }
         catch (Exception ex) when (ex is not (OperationCanceledException or E2EException))
         {
-            note?.Invoke(ex.Message);
             return ToolOutcome.Fail(call.Name + " failed: " + ex.Message);
         }
     }

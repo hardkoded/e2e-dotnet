@@ -64,9 +64,9 @@ public AgentTool(string description, JsonObject inputSchema, bool mutates, Func<
 
 
 A tool that answers a structured value: upstream's `execute` returning an object, with an optional `toModelOutput`. A result
-is read by the model as its JSON, cut at 16 KiB, unless `toModelOutput` renders it; it is redacted first. Every string
-and number in it, and an object key with a digit in it, is evidence a typed value is checked against, so a new recording never replays
-a value typed from it.
+is read by the model as its JSON, cut at 16 KiB, unless `toModelOutput` renders it; it is redacted first, a number
+that spells a configured secret included. A read-only tool without a `toModelOutput` replays in a cached run: its result is
+compared with the recorded one, and the step hands over when it differs.
 
 **Parameters**
 

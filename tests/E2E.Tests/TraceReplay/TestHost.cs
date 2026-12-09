@@ -131,6 +131,26 @@ internal sealed class TestHost : IReplayHost
         return Task.CompletedTask;
     }
 
+    /// <summary>Upstream's host <c>callTool</c> (<c>makeHost</c> of <c>helpers/replay-host.ts</c>): none of the tools a test names is found by default.</summary>
+    public Func<ReplayToolCall, Task<ReplayToolResult>> CallTool { get; set; } =
+        _ => Task.FromResult(new ReplayToolResult(ReplayToolStatus.Failed, Why: "no project tools"));
+
+    /// <summary>The calls the replay ran and recorded, in order (upstream's <c>commitReplayedTool</c>).</summary>
+    public List<E2E.Cache.CompletedToolCall> ReplayedTools { get; } = [];
+
+    /// <summary>Upstream's host <c>settle</c> override of <c>makeHost</c>: what a test swaps in for the settling look. None looks like <see cref="ObserveAsync"/>.</summary>
+    public Func<SettleMode, Task>? OnSettle { get; set; }
+
+    /// <summary>Upstream's host <c>settle</c>: waits for the screen to settle, a look the replay keeps no evidence of.</summary>
+    public Task SettleAsync(SettleMode mode) => OnSettle is { } settle ? settle(mode) : ObserveAsync(mode);
+
+    /// <summary>Upstream's host <c>traceEligible</c>: false once a look has lost its semantic evidence, which a test flips as upstream's getter does.</summary>
+    public bool TraceEligible { get; set; } = true;
+
+    public Task<ReplayToolResult> CallToolAsync(ReplayToolCall call) => CallTool(call);
+
+    public void CommitReplayedTool(E2E.Cache.CompletedToolCall call) => ReplayedTools.Add(call);
+
     public void MarkActing() { }
 
     public Task CommitAsync(RecordedAction action)

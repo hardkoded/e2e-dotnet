@@ -99,7 +99,15 @@ public sealed class TapOnlyTests : E2ETest
 - `context.Actions` checks, counts, and records each action, so the steps
   replay from the cache and run on every engine that supports the verb. A tool
   that works outside it wraps its body in
-  `context.Budgets.RunToolAsync(name, mutates, body)`. Do not call
+  `context.Budgets.RunToolAsync(name, mutates, body)`; the cache records such a
+  call as a gap and stops recording there, whatever its `mutates`. Read-only
+  tools of the `ActAsync` call (`context.Step.Tools`) offered through
+  `AgentTools.CreateProjectTools(context, context.Step.Tools)` replay under the
+  same [cached-run rules](/features/project-tools/#cached-runs) as the built-in
+  agent, by name: a tool under another name, or one a loop adds itself with
+  `ToolLoopExecutorOptions.Tools`, ends the recording as a gap at its first
+  call. An agent with a custom executor has no configured `Tools`, so only the
+  call's tools can match. Do not call
   `context.Actions` or `context.ObserveAsync` inside a mutating body.
 - To keep the built-in actions beside your own tools, add
   `AgentTools.CreateGrammarTools(context, new GrammarToolsOptions { Guard = body => helpers.GuardAsync(body) })`
@@ -116,7 +124,10 @@ public sealed class TapOnlyTests : E2ETest
 - `Cache` sets how the executor's acts use the replay cache: `Inherit` (the
   default) replays a recorded step without calling the executor, and when a
   replay stops part way the executor gets `ReplayedPrefix` and must continue
-  from the current screen. `ExecutorCache.Off` never replays or records.
+  from the current screen. When replay ran read-only tools from
+  `context.Step.Tools`, each call's entry in `ReplayedPrefix.ReplayedActions`
+  includes the tool's trimmed JSON output when it holds no secret.
+  `ExecutorCache.Off` never replays or records.
 - On an agent with an executor, `AssertAsync` goes to it as a step with `Kind`
   `Assert` (an exploring one too). An assertion step may only read: the
   runtime refuses any action but `observe`, `screenshot`, `scroll`, and

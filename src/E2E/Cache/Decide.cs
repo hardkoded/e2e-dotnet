@@ -24,11 +24,12 @@ internal static class Decide
     /// <summary>
     /// Whether a recording establishes its own starting point by navigating first. Such a recording needs no start-path
     /// precondition. A resize before the navigate does not depend on the route, and a project-tool gap before it cannot
-    /// change where the recording begins, so both are passed over.
+    /// change where the recording begins, so both are passed over, and so is a read-only tool call: one whose output follows the
+    /// route hands the step over when it differs.
     /// </summary>
     public static bool OpensWithNavigate(CacheEntry entry) =>
         string.Equals(
-            entry.Actions.FirstOrDefault(action => action.Kind is not ("tool" or "resize"))?.Kind,
+            entry.Actions.FirstOrDefault(action => action.Kind is not ("tool" or "callTool" or "resize"))?.Kind,
             "navigate",
             StringComparison.Ordinal
         );

@@ -124,8 +124,8 @@ public static ToolLoopTool FromResult(ModelTool definition, Func<ModelToolCall, 
 
 
 A tool whose call answers a structured value, as upstream's tool returns an object with an optional `toModelOutput`. The model reads
-what `toModelOutput` renders, else the result's JSON; the result itself is evidence a typed value is checked against,
-as the rendering is.
+what `toModelOutput` renders, else the result's JSON. The harness does not record the call: the loop records a call to a
+tool it was handed as a replay-ending gap.
 
 **Parameters**
 

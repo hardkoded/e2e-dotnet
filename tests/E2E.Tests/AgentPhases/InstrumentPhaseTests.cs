@@ -23,7 +23,7 @@ public sealed class InstrumentPhaseTests
                 try
                 {
                     await Phases.InstrumentPhaseAsync(
-                        new PhaseHost(steps, DebugTrace.Off),
+                        new PhaseHost(steps, DebugTrace.Off, text => text),
                         new PhaseSpec(StepEventKind.Engine, Phases.Action, "tap"),
                         () => Task.FromException<int>(new EngineException("NOT_ACTIONABLE", "observe: NOT_ACTIONABLE"))
                     );

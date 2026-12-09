@@ -73,40 +73,6 @@ public sealed class DerivedReasonTests
     }
 
     [Fact]
-    public void Names_the_tool_rule_for_a_value_a_tool_returned_after_the_screen_rules_and_before_the_date_rule()
-    {
-        string[] toolOutput = ["TK-4972", "Issued 2026-09-03 for Jane"];
-        var evidence = new StepEvidence(ToolOutput: toolOutput);
-        Assert.Equal(DerivedReason.ToolOutput, Reason("TK-4972", "enter the next ticket", null, evidence));
-        Assert.Equal(DerivedReason.ToolOutput, Reason("2026-09-03", "enter the issue date", null, evidence));
-        Assert.Equal(
-            DerivedReason.WholeNode,
-            Reason("TK-4972", "enter the next ticket", null, new StepEvidence(["TK-4972"], ToolOutput: toolOutput))
-        );
-        Assert.Null(Reason("TK-4972", "enter ticket TK-4972", null, evidence));
-        Assert.Null(Reason("Jane", "fill in a name", null, evidence));
-        Assert.Equal(
-            DerivedReason.ToolOutput,
-            Derived.DerivedJoinReason("TK-4972", "enter the next ticket", null, evidence)
-        );
-        Assert.Null(Derived.DerivedJoinReason("TK-4972", "enter the next ticket", null));
-    }
-
-    [Fact]
-    public void Names_the_tool_rule_for_any_non_literal_value_once_the_tool_results_were_too_large_to_keep_whole()
-    {
-        var truncated = new StepEvidence(ToolOutputTruncated: true);
-        Assert.Equal(DerivedReason.ToolOutput, Reason("Jane Merchant", "fill in the form", null, truncated));
-        Assert.Null(Reason("Jane Merchant", "fill in \"Jane Merchant\"", null, truncated));
-        // Each "6" is spelled by the instruction; the code they join into is not.
-        Assert.Equal(
-            DerivedReason.ToolOutput,
-            Derived.DerivedJoinReason("666666", "fetch the 6-digit code and enter it", null, truncated)
-        );
-        Assert.Null(Derived.DerivedJoinReason("666666", "enter 666666", null, truncated));
-    }
-
-    [Fact]
     public void Names_the_date_rule_for_a_date_or_time_the_model_reckoned()
     {
         Assert.Equal(
