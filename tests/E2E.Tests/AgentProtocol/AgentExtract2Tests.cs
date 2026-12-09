@@ -149,6 +149,24 @@ public sealed class AgentExtract2Tests
             """,
             envelope
         );
+
+        // The shape upstream's derivation hands extractSchema for this same caller type: Node hoisted as a
+        // definition the caller keeps by $ref, with no root ref. ExtractSchema hoists that definition to the
+        // envelope root untouched and keeps the caller object inline in value.
+        var projected = EnvelopeOf(
+            JsonNode.Parse(
+                """
+                {"type":"object","additionalProperties":false,"properties":{"tree":{"$ref":"#/definitions/__schema0"},"email":{"type":"string"},"size":{"type":"string","enum":["S","M"]},"tags":{"type":"array","items":{"type":"string"}}},"required":["tree","email","size","tags"],"definitions":{"__schema0":{"type":"object","additionalProperties":false,"required":["name","children"],"properties":{"name":{"type":"string"},"children":{"type":"array","items":{"$ref":"#/definitions/__schema0"}}}}}}
+                """
+            )!
+        );
+
+        AssertJson(
+            """
+            {"type":"object","additionalProperties":false,"required":["found","value","missing"],"properties":{"found":{"type":"boolean","description":"false only when the observation cannot answer the instruction"},"value":{"anyOf":[{"type":"object","additionalProperties":false,"properties":{"tree":{"$ref":"#/definitions/__schema0"},"email":{"type":"string"},"size":{"type":"string","enum":["S","M"]},"tags":{"type":"array","items":{"type":"string"}}},"required":["tree","email","size","tags"]},{"type":"null"}],"description":"the extracted data; null when not found"},"missing":{"type":["string","null"],"description":"when not found, what the observation lacks; null otherwise"}},"definitions":{"__schema0":{"type":"object","additionalProperties":false,"required":["name","children"],"properties":{"name":{"type":"string"},"children":{"type":"array","items":{"$ref":"#/definitions/__schema0"}}}}}}
+            """,
+            projected
+        );
     }
 
     private sealed class Category
