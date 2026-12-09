@@ -21,92 +21,106 @@ public sealed class ReadSupersededByAConcurrentLookupTests
     /// A screen that always shows the banner, with lookups answered together in pairs: the second supersedes the first one's ref before it
     /// is read. Only the first <paramref name="racedPairs"/> pairs race.
     /// </summary>
-    private static Locator RacedScreen(int racedPairs = 1)
+    private static Locator RacedScreen(int racedPairs = 1) => RacedScreens(racedPairs, 1)[0];
+
+    /// <summary>
+    /// <paramref name="count"/> locators over one screen, each on a fake clock of its own: the polls of two assertions then make the same number of
+    /// lookups, in step, as upstream's one fake clock does, where a clock the polls share advances by whichever poll sleeps first and leaves them
+    /// uneven under load.
+    /// </summary>
+    private static Locator[] RacedScreens(int racedPairs, int count)
     {
-        // Upstream's useFakeTime(): the poll intervals and the 300 ms budget elapse at once, so a slow runner cannot change how many
-        // reads a poll gets.
-        var clock = new AutoAdvanceClock();
         var lookups = 0;
         var revision = 0;
         TaskCompletionSource? together = null;
         var gate = new object();
         var banner = new SemanticNode(new NodeRef(BannerRef, ""), Role: "alert", Name: "Saved", TestId: "banner");
-        var engine = new E2E.LocatorEngine(
-            new LocatorEngineOptions
-            {
-                Observe = _ => Task.FromResult(new Observation { Route = "/", Roots = [banner] }),
-                Locate = async (expression, _, _) =>
+        Locator Build()
+        {
+            // Upstream's useFakeTime(): the poll intervals and the 300 ms budget elapse at once, so a slow runner cannot change how many
+            // reads a poll gets.
+            var clock = new AutoAdvanceClock();
+            var engine = new E2E.LocatorEngine(
+                new LocatorEngineOptions
                 {
-                    TaskCompletionSource? waiting = null;
-                    int mine;
-                    lock (gate)
+                    Observe = _ => Task.FromResult(new Observation { Route = "/", Roots = [banner] }),
+                    Locate = async (expression, _, _) =>
                     {
-                        var lookup = ++lookups;
-                        if (lookup <= racedPairs * 2)
+                        TaskCompletionSource? waiting = null;
+                        int mine;
+                        lock (gate)
                         {
-                            if (lookup % 2 == 1)
+                            var lookup = ++lookups;
+                            if (lookup <= racedPairs * 2)
                             {
-                                together = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                            }
-                            else
-                            {
-                                together?.TrySetResult();
+                                if (lookup % 2 == 1)
+                                {
+                                    together = new TaskCompletionSource(
+                                        TaskCreationOptions.RunContinuationsAsynchronously
+                                    );
+                                }
+                                else
+                                {
+                                    together?.TrySetResult();
+                                }
+
+                                waiting = together;
                             }
 
-                            waiting = together;
+                            // A later lookup supersedes an earlier one's ref, whichever of a pair resumes first.
+                            mine = lookup;
                         }
 
-                        // A later lookup supersedes an earlier one's ref, whichever of a pair resumes first.
-                        mine = lookup;
-                    }
+                        if (waiting is not null)
+                        {
+                            // A lookup whose partner never comes (its poll ended) is not held for ever.
+                            await Task.WhenAny(waiting.Task, Task.Delay(5000)).ConfigureAwait(false);
+                        }
 
-                    if (waiting is not null)
+                        lock (gate)
+                        {
+                            revision = Math.Max(revision, mine);
+                        }
+
+                        return ExpressionResolution
+                            .ResolveExpression(expression, [banner])
+                            .Select(node => new SemanticNode(
+                                new NodeRef($"{BannerRef}@{mine}", ""),
+                                Role: node.Role,
+                                Name: node.Name,
+                                TestId: node.TestId
+                            ))
+                            .ToList();
+                    },
+                    Read = (node, _, _) =>
                     {
-                        // A lookup whose partner never comes (its poll ended) is not held for ever.
-                        await Task.WhenAny(waiting.Task, Task.Delay(100)).ConfigureAwait(false);
-                    }
+                        var minted = int.Parse(
+                            node.Ref.Id[(node.Ref.Id.IndexOf('@') + 1)..],
+                            System.Globalization.CultureInfo.InvariantCulture
+                        );
+                        bool superseded;
+                        lock (gate)
+                        {
+                            superseded = minted < revision;
+                        }
 
-                    lock (gate)
-                    {
-                        revision = Math.Max(revision, mine);
-                    }
+                        return superseded
+                            ? Task.FromException<SemanticNode>(
+                                new EngineException(EngineErrorCodes.NodeStale, "superseded", retryable: false)
+                            )
+                            : Task.FromResult(node);
+                    },
+                    Perform = (_, _, _, _) => Task.CompletedTask,
+                    Cancellation = () => CancellationToken.None,
+                    Clock = clock,
+                    ActionTimeout = TimeSpan.FromMilliseconds(300),
+                    AssertionTimeout = TimeSpan.FromMilliseconds(300),
+                }
+            );
+            return new Screen(engine, () => { }).GetByTestId("banner");
+        }
 
-                    return ExpressionResolution
-                        .ResolveExpression(expression, [banner])
-                        .Select(node => new SemanticNode(
-                            new NodeRef($"{BannerRef}@{mine}", ""),
-                            Role: node.Role,
-                            Name: node.Name,
-                            TestId: node.TestId
-                        ))
-                        .ToList();
-                },
-                Read = (node, _, _) =>
-                {
-                    var minted = int.Parse(
-                        node.Ref.Id[(node.Ref.Id.IndexOf('@') + 1)..],
-                        System.Globalization.CultureInfo.InvariantCulture
-                    );
-                    bool superseded;
-                    lock (gate)
-                    {
-                        superseded = minted < revision;
-                    }
-
-                    return superseded
-                        ? Task.FromException<SemanticNode>(
-                            new EngineException(EngineErrorCodes.NodeStale, "superseded", retryable: false)
-                        )
-                        : Task.FromResult(node);
-                },
-                Perform = (_, _, _, _) => Task.CompletedTask,
-                Cancellation = () => CancellationToken.None,
-                Clock = clock,
-                ActionTimeout = TimeSpan.FromMilliseconds(300),
-                AssertionTimeout = TimeSpan.FromMilliseconds(300),
-            }
-        );
-        return new Screen(engine, () => { }).GetByTestId("banner");
+        return [.. Enumerable.Range(0, count).Select(_ => Build())];
     }
 
     private static async Task<string> OutcomeAsync(Func<Task> run)
@@ -162,11 +176,11 @@ public sealed class ReadSupersededByAConcurrentLookupTests
     [Fact]
     public async Task Reports_a_last_read_that_went_stale_as_stale_not_as_a_hidden_or_missing_node()
     {
-        var locator = RacedScreen(int.MaxValue / 4);
+        var locators = RacedScreens(int.MaxValue / 4, 2);
 
         var messages = await Task.WhenAll(
-            MessageAsync(() => Expect.That(locator).ToBeHiddenAsync()),
-            MessageAsync(() => Expect.That(locator).ToBeHiddenAsync())
+            MessageAsync(() => Expect.That(locators[0]).ToBeHiddenAsync()),
+            MessageAsync(() => Expect.That(locators[1]).ToBeHiddenAsync())
         );
 
         // Which of the two polls lost the last race depends on the scheduler (upstream's fake time fixes it): one saw the stale read, the
