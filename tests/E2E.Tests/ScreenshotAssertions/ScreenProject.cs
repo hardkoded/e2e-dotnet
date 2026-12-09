@@ -108,33 +108,35 @@ internal sealed class ScreenProject : IDisposable
     /// A screen over the engine on <paramref name="clock"/>, as a session builds it, for a test that moves the clock itself (upstream's fake
     /// timers): a session reads the system clock. A new run, as <see cref="RunAsync"/> starts one.
     /// </summary>
-    public async Task<OpenScreen> OpenScreenAsync(string file, string title, TimeProvider clock)
+    public Task<OpenScreen> OpenScreenAsync(string file, string title, TimeProvider clock)
     {
         ScreenshotContext.ForgetWrittenUnder(Directory);
         var session = Engine.StartSession();
-        return new OpenScreen(
-            session,
-            new Screen(
-                _ => session.ObserveAsync(CancellationToken.None),
-                (node, action, token) => session.PerformAsync(node, action, token),
-                () => CancellationToken.None,
-                () => { },
-                TimeSpan.FromSeconds(5),
-                TimeSpan.FromSeconds(5),
-                clock: clock
-            )
-            {
-                ProjectRoot = Directory,
-                Screenshots = new ScreenshotContext
+        return Task.FromResult(
+            new OpenScreen(
+                session,
+                new Screen(
+                    _ => session.ObserveAsync(CancellationToken.None),
+                    (node, action, token) => session.PerformAsync(node, action, token),
+                    () => CancellationToken.None,
+                    () => { },
+                    TimeSpan.FromSeconds(5),
+                    TimeSpan.FromSeconds(5),
+                    clock: clock
+                )
                 {
                     ProjectRoot = Directory,
-                    TargetName = "fake",
-                    Title = title,
-                    ResultsDirectory = ResultsOf(title),
-                    TestFileOf = _ => "tests/" + file + ".e2e.ts",
-                    Observe = (options, budget, token) => session.ObserveAsync(options, budget, token),
-                },
-            }
+                    Screenshots = new ScreenshotContext
+                    {
+                        ProjectRoot = Directory,
+                        TargetName = "fake",
+                        Title = title,
+                        ResultsDirectory = ResultsOf(title),
+                        TestFileOf = _ => "tests/" + file + ".e2e.ts",
+                        Observe = (options, budget, token) => session.ObserveAsync(options, budget, token),
+                    },
+                }
+            )
         );
     }
 

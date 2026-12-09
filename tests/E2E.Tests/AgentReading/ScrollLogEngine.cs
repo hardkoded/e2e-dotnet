@@ -22,14 +22,14 @@ internal sealed class ScrollLogEngine
                 }, Locate = async (expression, context) =>
                 {
                     var nodes = await inner.Locate!(expression, context).ConfigureAwait(false);
-                    _nodes.Remember(nodes);
+                    _nodes.RememberLocated(nodes);
                     return nodes;
                 }, Perform = (nodeRef, action, context) =>
                 {
                     switch (action)
                     {
                         case LocatorAction.ScrollIntoView:
-                            var node = _nodes.Find(nodeRef.Id);
+                            var node = _nodes.Find(nodeRef);
                             ScrolledIntoView.Add(node?.Name ?? node?.Text);
                             break;
                         case LocatorAction.Swipe:

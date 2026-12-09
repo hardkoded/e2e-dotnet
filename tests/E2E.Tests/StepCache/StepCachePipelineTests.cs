@@ -1243,15 +1243,25 @@ public sealed class StepCachePipelineTests
         public LosingEngine(IEngine inner, Func<bool> lost, Action recover, Func<Exception>? failure = null)
         {
             var innerHandle = E2E.Engine.EngineHandleAdapter.ToHandle(inner);
+            void ThrowIfLost()
+            {
+                if (lost())
+                {
+                    recover();
+                    throw failure?.Invoke() ?? new EngineException("ENGINE_FAILURE", "surface went away");
+                }
+            }
+
             Handle = EngineHandleWrap.Wrap(innerHandle, spec => spec with { Observe = (context, options) =>
                     {
-                        if (lost())
-                        {
-                            recover();
-                            throw failure?.Invoke() ?? new EngineException("ENGINE_FAILURE", "surface went away");
-                        }
-
+                        ThrowIfLost();
                         return innerHandle.Observe!(context, options);
+                    },
+                    // The session this replaces resolved a locator over its own look, so a lost surface failed the locate too.
+                    Locate = (expression, context) =>
+                    {
+                        ThrowIfLost();
+                        return innerHandle.Locate!(expression, context);
                     } });
         }
 

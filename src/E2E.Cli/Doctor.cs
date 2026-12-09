@@ -457,10 +457,10 @@ internal static partial class Doctor
             EngineHandle? held = null;
             try
             {
-                held = target.EngineHandle
-                    ?? (
-                        options.CreateEngine is null ? options.CreateEngineHandle?.Invoke(target, options.Headed) : null
-                    );
+                // An explicit CreateEngine stays ahead of every handle, as it was before handles could be built here.
+                held = options.CreateEngine is null
+                    ? target.EngineHandle ?? options.CreateEngineHandle?.Invoke(target, options.Headed)
+                    : null;
                 // A handle is checked as it is, with its own doctor, not through an IEngine built for it.
                 if (held is not null)
                 {

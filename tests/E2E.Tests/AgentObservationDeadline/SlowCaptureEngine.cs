@@ -20,12 +20,13 @@ internal sealed class SlowCaptureEngine
         var inner = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(world));
         Handle = EngineHandleWrap.Wrap(inner, spec => spec with { Observe = async (context, options) =>
                 {
-                    var snapshot = await CaptureAsync(context, options).ConfigureAwait(false);
+                    await DelayAsync(context).ConfigureAwait(false);
+                    var snapshot = await inner.Observe!(context, options).ConfigureAwait(false);
                     _rootId = snapshot.Root.Ref.Id;
                     return snapshot;
                 }, Locate = async (expression, context) =>
                 {
-                    await CaptureAsync(context, null).ConfigureAwait(false);
+                    await DelayAsync(context).ConfigureAwait(false);
                     return await inner.Locate!(expression, context).ConfigureAwait(false);
                 }, Perform = (nodeRef, action, context) =>
                 {
@@ -37,15 +38,13 @@ internal sealed class SlowCaptureEngine
                     return inner.Perform!(nodeRef, action, context);
                 } });
 
-        async Task<EngineSnapshot> CaptureAsync(OperationContext context, ObserveOptions? options)
+        async Task DelayAsync(OperationContext context)
         {
             if (_scrolled)
             {
                 Interlocked.Increment(ref _captures);
                 await Task.Delay(_captureTime, context.Signal).ConfigureAwait(false);
             }
-
-            return await inner.Observe!(context, options).ConfigureAwait(false);
         }
     }
 

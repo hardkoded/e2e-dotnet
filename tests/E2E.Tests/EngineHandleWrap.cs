@@ -75,7 +75,8 @@ internal static class EngineHandleWrap
                 AppLog = context.AppLog,
                 Navigation = context.Navigation,
                 Environment = context.Environment,
-            }
+            },
+            screen: context.Screen is null ? null : observation => context.Screen(SnapshotOf(observation))
         );
     }
 
@@ -96,6 +97,7 @@ internal sealed class NodeTable
 {
     private readonly object _gate = new();
     private readonly Dictionary<string, SemanticNode> _nodes = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, SemanticNode> _located = new(StringComparer.Ordinal);
 
     /// <summary>The root ref id of the newest snapshot remembered, or null before one.</summary>
     public string? RootId { get; private set; }
@@ -128,13 +130,43 @@ internal sealed class NodeTable
         }
     }
 
-    /// <summary>The newest node minted as <paramref name="id"/>, or null when no observation or resolution listed it.</summary>
-    public SemanticNode? Find(string id)
+    /// <summary>
+    /// Remembers a resolution's nodes as the located ones, superseding the resolution before it: a located ref stays resolvable to its
+    /// node until the next resolution, whatever a later observation lists under the same id.
+    /// </summary>
+    public void RememberLocated(IEnumerable<SemanticNode> nodes)
     {
         lock (_gate)
         {
-            return _nodes.GetValueOrDefault(id);
+            _located.Clear();
+            foreach (var node in nodes)
+            {
+                RememberLocatedLocked(node);
+            }
         }
+    }
+
+    /// <summary>
+    /// The node <paramref name="reference"/> names: the located node under its located revision, else the newest node minted under its id,
+    /// or null when no observation or resolution listed it.
+    /// </summary>
+    public SemanticNode? Find(NodeRef reference)
+    {
+        lock (_gate)
+        {
+            if (reference.Revision.StartsWith('l') && _located.TryGetValue(reference.Id, out var located))
+            {
+                return located;
+            }
+
+            return _nodes.GetValueOrDefault(reference.Id);
+        }
+    }
+
+    private void RememberLocatedLocked(SemanticNode node)
+    {
+        _located[node.Ref.Id] = node;
+        RememberLocked(node);
     }
 
     private void RememberLocked(SemanticNode node)

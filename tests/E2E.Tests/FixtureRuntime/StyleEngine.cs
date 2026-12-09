@@ -34,8 +34,9 @@ internal sealed class StyleEngine
                 Locate = async (expression, context) =>
                 {
                     var observation = Observed();
-                    _nodes.Remember(EngineHandleWrap.SnapshotOf(observation));
-                    return E2E.LocatorResolver.Resolve(observation, expression, expression.IncludeHidden);
+                    var resolved = E2E.LocatorResolver.Resolve(observation, expression, expression.IncludeHidden);
+                    _nodes.RememberLocated(resolved);
+                    return resolved;
                 },
                 Perform = (nodeRef, action, context) => throw new NotSupportedException(),
                 Actions =
@@ -48,7 +49,7 @@ internal sealed class StyleEngine
                     ? null
                     : (nodeRef, properties, context) =>
                         ReadStyle(
-                            _nodes.Find(nodeRef.Id)
+                            _nodes.Find(nodeRef)
                                 ?? throw new EngineException(
                                     "NODE_STALE",
                                     $"node {nodeRef.Id} is not in the current observation."

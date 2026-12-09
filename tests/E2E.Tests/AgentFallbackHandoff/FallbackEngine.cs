@@ -43,14 +43,14 @@ internal sealed class FallbackEngine
                     if (Locate is { } locate)
                     {
                         var nodes = locate(expression);
-                        _nodes.Remember(nodes);
+                        _nodes.RememberLocated(nodes);
                         return nodes;
                     }
 
                     var observation = await ObserveCoreAsync(null, TimeSpan.FromSeconds(5), context.Signal)
                         .ConfigureAwait(false);
                     var resolved = E2E.LocatorResolver.Resolve(observation, expression, expression.IncludeHidden);
-                    _nodes.Remember(resolved);
+                    _nodes.RememberLocated(resolved);
                     return resolved;
                 },
                 Perform =
@@ -78,7 +78,7 @@ internal sealed class FallbackEngine
                                 }
                             }
 
-                            Perform?.Invoke(_nodes.Find(nodeRef.Id) ?? new SemanticNode(nodeRef), action);
+                            Perform?.Invoke(_nodes.Find(nodeRef) ?? new SemanticNode(nodeRef), action);
                             return Task.CompletedTask;
                         },
                 Actions = FilteredKinds().Length == 0 ? null : FilteredKinds(),
@@ -112,7 +112,7 @@ internal sealed class FallbackEngine
                     : (nodeRef, context) =>
                         Task.FromResult(
                             ViewportIntersection(
-                                _nodes.Find(nodeRef.Id)
+                                _nodes.Find(nodeRef)
                                     ?? throw new EngineException(
                                         "NODE_STALE",
                                         $"node {nodeRef.Id} is not in the current observation."

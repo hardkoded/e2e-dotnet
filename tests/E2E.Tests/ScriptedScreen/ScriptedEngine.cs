@@ -27,8 +27,10 @@ internal sealed class ScriptedEngine(ScriptedScene scene)
                 SpiVersion = EngineManifest.SpiVersion,
                 Platform = "scripted",
                 Observe = (context, options) => Task.FromResult(EngineHandleWrap.SnapshotOf(scene.Observe())),
-                Locate = async (expression, context) =>
-                    E2E.LocatorResolver.Resolve(scene.Observe(), expression, expression.IncludeHidden),
+                Locate = (expression, context) =>
+                    Task.FromResult<IReadOnlyList<SemanticNode>>(
+                        E2E.LocatorResolver.Resolve(scene.Observe(), expression, expression.IncludeHidden)
+                    ),
                 Perform = (nodeRef, action, context) =>
                 {
                     scene.Perform(nodeRef.Id, action);

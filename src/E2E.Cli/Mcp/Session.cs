@@ -584,6 +584,26 @@ internal sealed class SessionHost : IDisposable
                 {
                     handle = made;
                     TargetApps.CheckTargetApp(target, handle);
+                    // A factory handle is no config target, so the resolve that checks a held handle's secrets never sees it: check it here.
+                    ResolvedConfig.CheckEngineSecrets(
+                        [
+                            new ResolvedTarget(
+                                target.Name,
+                                target.Platform,
+                                target.App,
+                                new ResolvedEngine(
+                                    made.Name,
+                                    made.Capabilities,
+                                    made.Secrets,
+                                    made.Isolation,
+                                    made.Fixtures?.Keys.ToList()
+                                ),
+                                made
+                            ),
+                        ],
+                        config.Secrets,
+                        config.Credentials
+                    );
                 }
 
                 engine =

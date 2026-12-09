@@ -13,6 +13,8 @@ namespace E2E.Tests.Traces;
 /// </summary>
 internal sealed class FailingCloseEngine(Exception failure)
 {
+    private int _endings;
+
     /// <summary>The handle of this engine.</summary>
     public EngineHandle Handle =>
         EngineManifest.DefineEngine(
@@ -29,7 +31,15 @@ internal sealed class FailingCloseEngine(Exception failure)
                             new ViewportSize { Width = 0, Height = 0 }
                         )
                     ),
-                EndAttempt = _ => Task.FromException(failure),
+                StartAttempt = context =>
+                {
+                    Volatile.Write(ref _endings, 0);
+                    return Task.CompletedTask;
+                },
+                // The harness ends an attempt through the target and again through the starter: the close fails once, as the
+                // session this replaces was disposed once.
+                EndAttempt = _ =>
+                    Interlocked.Increment(ref _endings) == 1 ? Task.FromException(failure) : Task.CompletedTask,
             }
         );
 }

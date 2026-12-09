@@ -9,7 +9,7 @@ namespace E2E.Tests.Agent;
 /// <summary>
 /// An engine whose screen keeps its tree and moves only its address, as a page does when it rewrites its URL after it renders.
 /// The screen reads <c>before</c> until <see cref="Moved"/> is set, then <c>after</c> when one is given.
-/// A null <c>before</c> is an engine that reports no location at all.
+/// A null <c>before</c> is no location override: the inner screen's location stands, as its route does.
 /// </summary>
 internal sealed class LocationEngine
 {
