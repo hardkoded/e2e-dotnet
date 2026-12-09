@@ -15,9 +15,6 @@ internal sealed class LocationEngine
 {
     private volatile bool _moved;
 
-    public LocationEngine(IEngine inner, string? before, string? after = null)
-        : this(E2E.Engine.EngineHandleAdapter.ToHandle(inner), before, after) { }
-
     public LocationEngine(EngineHandle inner, string? before, string? after = null)
     {
         Before = before;

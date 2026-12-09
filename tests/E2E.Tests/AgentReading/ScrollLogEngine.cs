@@ -13,7 +13,7 @@ internal sealed class ScrollLogEngine
 
     public ScrollLogEngine(DocumentWorld world)
     {
-        var inner = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(world));
+        var inner = E2E.Engine.DocumentEngine.Create(world);
         Handle = EngineHandleWrap.Wrap(inner, spec => spec with { Observe = async (context, options) =>
                 {
                     var snapshot = await inner.Observe!(context, options).ConfigureAwait(false);

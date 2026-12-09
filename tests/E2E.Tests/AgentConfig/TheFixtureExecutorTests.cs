@@ -33,7 +33,7 @@ public sealed class TheFixtureExecutorTests
     {
         protected override E2EConfig Config => E2EConfig.Parse("{}", Path.GetTempPath(), _ => null);
 
-        protected override IEngine CreateEngine() => new DocumentEngine(CounterPage.World());
+        protected override EngineHandle? CreateEngineHandle() => DocumentEngine.Create(CounterPage.World());
 
         protected override string? BaseUrl => "https://counter.test";
 

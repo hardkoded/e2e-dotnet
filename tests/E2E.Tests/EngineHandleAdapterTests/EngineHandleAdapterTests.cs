@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
+using E2E.Tests.Core;
 using E2E.Tests.Helpers;
 
 namespace E2E.Tests.EngineHandleAdapterTests;
@@ -22,12 +23,11 @@ public sealed class EngineHandleAdapterTests
     [Fact]
     public async Task Observes_locates_and_performs_through_the_handle()
     {
-        var clicked = false;
-        var world = new DocumentWorld().Map("/", page => page.Button("Upgrade", () => clicked = true));
-        var handle = E2E.Engine.EngineHandleAdapter.ToHandle(
-            new DocumentEngine(world),
-            new EngineAppInfo { Origin = "https://app.test" }
+        var fake = new CoreFakeEngine(
+            [new SemanticNode(new NodeRef("upgrade", ""), Role: "button", Name: "Upgrade")],
+            locate: true
         );
+        var handle = E2E.Engine.EngineHandleAdapter.ToHandle(fake, new EngineAppInfo { Origin = "https://app.test" });
         await handle.StartAttempt!(
             new EngineAttemptContext
             {
@@ -57,7 +57,9 @@ public sealed class EngineHandleAdapterTests
             var button = Assert.Single(matches);
             await handle.Perform!(button.Ref, new LocatorAction.Tap(), Operation);
 
-            Assert.True(clicked);
+            var (performedNode, performedAction) = Assert.Single(fake.Performed);
+            Assert.Equal("Upgrade", performedNode.Name);
+            Assert.IsType<LocatorAction.Tap>(performedAction);
         }
         finally
         {
@@ -68,11 +70,11 @@ public sealed class EngineHandleAdapterTests
     [Fact]
     public async Task Refuses_a_ref_of_an_earlier_observation()
     {
-        var world = new DocumentWorld().Map("/", page => page.Button("Upgrade", () => { }));
-        var handle = E2E.Engine.EngineHandleAdapter.ToHandle(
-            new DocumentEngine(world),
-            new EngineAppInfo { Origin = "https://app.test" }
+        var fake = new CoreFakeEngine(
+            [new SemanticNode(new NodeRef("upgrade", ""), Role: "button", Name: "Upgrade")],
+            locate: true
         );
+        var handle = E2E.Engine.EngineHandleAdapter.ToHandle(fake, new EngineAppInfo { Origin = "https://app.test" });
         await handle.StartAttempt!(
             new EngineAttemptContext
             {
@@ -115,7 +117,7 @@ public sealed class EngineHandleAdapterTests
     [Fact]
     public void Declares_no_pointer_actions_or_dismissal_for_an_engine_without_them()
     {
-        var handle = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(new DocumentWorld()));
+        var handle = E2E.Engine.EngineHandleAdapter.ToHandle(new CoreFakeEngine());
 
         Assert.Null(handle.PerformAt);
         Assert.Null(handle.PointerActions);

@@ -14,14 +14,8 @@ public sealed class TraceCacheKeyEngineNameTests
 {
     private sealed class NamedEngine
     {
-        public NamedEngine(IEngine inner) =>
-            Handle = EngineHandleWrap.Wrap(E2E.Engine.EngineHandleAdapter.ToHandle(inner), spec =>
-                spec with
-                {
-                    Name = "mobile",
-                    Platform = "ios",
-                }
-            );
+        public NamedEngine(EngineHandle inner) =>
+            Handle = EngineHandleWrap.Wrap(inner, spec => spec with { Name = "mobile", Platform = "ios" });
 
         /// <summary>The handle of this engine, over the inner engine's but under another name.</summary>
         public EngineHandle Handle { get; }
@@ -46,7 +40,7 @@ public sealed class TraceCacheKeyEngineNameTests
             var session = await E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    EngineHandle = new NamedEngine(new DocumentEngine(world)).Handle,
+                    EngineHandle = new NamedEngine(DocumentEngine.Create(world)).Handle,
                     Model = BillingSession.UpgradeModel(() => { }),
                     BaseUrl = "https://app.test",
                     Cache = new FileStepCache(directory),

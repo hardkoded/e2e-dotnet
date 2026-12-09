@@ -12,9 +12,9 @@ namespace E2E.Tests.AgentTapModifiers;
 /// </summary>
 internal sealed class TapModifiersEngine
 {
-    public TapModifiersEngine(IEngine inner)
+    public TapModifiersEngine(EngineHandle inner)
     {
-        var innerHandle = E2E.Engine.EngineHandleAdapter.ToHandle(inner);
+        var innerHandle = inner;
         Handle = EngineHandleWrap.Wrap(innerHandle, spec =>
             spec with
             {

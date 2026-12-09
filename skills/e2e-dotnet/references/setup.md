@@ -275,7 +275,7 @@ Override `CreateEngineHandle()` instead to supply an `EngineHandle`, served as i
 `BrowserName` picks the browser, `Headless` follows `E2E_HEADLESS`, and
 `Headers`, `BasicAuth`, `Connect`, and `Browser` have their own rules
 (docs/reference/web.mdx, "WebEngine options"). To test without a browser or
-model, override `CreateEngine()` to return a `DocumentEngine` and `CreateModel()`
+model, override `CreateEngineHandle()` to return `DocumentEngine.Create(world)` and `CreateModel()`
 to return a scripted `IAgentModel`.
 
 Hosted browsers the port ships: Kernel (`E2E.Kernel`, `new KernelProvider()`,

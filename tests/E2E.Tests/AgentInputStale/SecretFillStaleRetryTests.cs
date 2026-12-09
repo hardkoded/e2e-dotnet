@@ -130,7 +130,7 @@ public sealed class SecretFillStaleRetryTests
             page.Roots.Add(field);
         });
         var engine = new StaleOnceEngine(
-            new DocumentEngine(world),
+            DocumentEngine.Create(world),
             () =>
             {
                 // The input moved and, in the disabled case, was disabled, before the engine saw the fill.
@@ -199,9 +199,9 @@ public sealed class SecretFillStaleRetryTests
     /// <summary>The document engine, failing the first fill after <see cref="Stale"/> is set with a stale node, once the page has changed.</summary>
     private sealed class StaleOnceEngine
     {
-        public StaleOnceEngine(IEngine inner, Action onStale, Recorder recorder)
+        public StaleOnceEngine(EngineHandle inner, Action onStale, Recorder recorder)
         {
-            var innerHandle = E2E.Engine.EngineHandleAdapter.ToHandle(inner);
+            var innerHandle = inner;
             Handle = EngineHandleWrap.Wrap(innerHandle, spec => spec with { Perform = (nodeRef, action, context) =>
                     {
                         if (action is LocatorAction.Fill)

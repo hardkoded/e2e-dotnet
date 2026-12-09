@@ -18,9 +18,9 @@ internal sealed class TickingEngine
     private readonly EngineHandle _inner;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
 
-    public TickingEngine(IEngine inner)
+    public TickingEngine(EngineHandle inner)
     {
-        _inner = E2E.Engine.EngineHandleAdapter.ToHandle(inner);
+        _inner = inner;
         Handle = EngineHandleWrap.Wrap(_inner, spec => spec with { StartAttempt = context =>
                 {
                     _clock.Restart();

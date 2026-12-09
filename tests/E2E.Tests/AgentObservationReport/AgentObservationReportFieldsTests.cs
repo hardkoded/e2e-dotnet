@@ -58,7 +58,7 @@ public sealed class AgentObservationReportFieldsTests
                     : ModelResponses.Done("passed", "the result is visible")
             );
             var engine = new TruncatedEngine(
-                new DocumentEngine(new DocumentWorld().Map("/result", page => page.Paragraph("Save")))
+                DocumentEngine.Create(new DocumentWorld().Map("/result", page => page.Paragraph("Save")))
             );
             await using (
                 var session = await E2ESession.StartAsync(
@@ -91,9 +91,9 @@ public sealed class AgentObservationReportFieldsTests
     /// <summary>An engine over another that marks every observation as stopped at a limit.</summary>
     private sealed class TruncatedEngine
     {
-        public TruncatedEngine(IEngine inner)
+        public TruncatedEngine(EngineHandle inner)
         {
-            var innerHandle = E2E.Engine.EngineHandleAdapter.ToHandle(inner);
+            var innerHandle = inner;
             Handle = EngineHandleWrap.Wrap(innerHandle, spec => spec with { Observe = async (context, options) =>
                     {
                         var snapshot = await innerHandle.Observe!(context, options).ConfigureAwait(false);

@@ -34,7 +34,7 @@ public sealed class CacheModelProvenanceTests
             new E2ESessionOptions
             {
                 ResultsDirectory = report?.Results,
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(CounterPage.World())),
+                EngineHandle = E2E.Engine.DocumentEngine.Create(CounterPage.World()),
                 Model = model,
                 AgentExecutor = executor,
                 BaseUrl = "https://counter.test",

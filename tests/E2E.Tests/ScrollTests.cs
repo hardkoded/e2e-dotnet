@@ -161,7 +161,7 @@ public sealed class ScrollTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(world)),
+                EngineHandle = E2E.Engine.DocumentEngine.Create(world),
                 Model = model,
                 BaseUrl = "https://rows.test",
                 Cache = cacheDirectory is null ? null : new FileStepCache(cacheDirectory),

@@ -397,7 +397,7 @@ public sealed class AgentJudgmentTierTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(world)),
+                EngineHandle = E2E.Engine.DocumentEngine.Create(world),
                 Judge = judge,
                 BaseUrl = "https://app.test",
                 TestTitle = "agent judgment route",
@@ -444,7 +444,7 @@ public sealed class AgentJudgmentTierTests
     public async Task A_judgment_keeps_the_origin_of_a_screen_off_the_app()
     {
         // A path on another site would read as the app's own route, so the judge is shown the whole address.
-        var engine = new LocationEngine(new DocumentEngine(World()), "https://idp.test/login");
+        var engine = new LocationEngine(DocumentEngine.Create(World()), "https://idp.test/login");
         var judge = new ScriptedModel(request =>
             request.Messages[0].Content!.Contains(" location=\"https://idp.test/login\" ", StringComparison.Ordinal)
                 ? ModelResponses.Done("passed", "the judge read the whole address")
@@ -466,7 +466,7 @@ public sealed class AgentJudgmentTierTests
     [Fact]
     public async Task A_judgment_redacts_a_secret_in_the_address_of_the_screen()
     {
-        var engine = new LocationEngine(new DocumentEngine(World()), "https://idp.test/cb?code=hunter2-secret#done");
+        var engine = new LocationEngine(DocumentEngine.Create(World()), "https://idp.test/cb?code=hunter2-secret#done");
         var judge = new ScriptedModel(_ => ModelResponses.Done("passed", "the callback page is open"));
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
@@ -494,7 +494,7 @@ public sealed class AgentJudgmentTierTests
     public async Task A_judgment_redacts_a_secret_the_address_spells_percent_encoded()
     {
         // The secret holds a space and an @, which the address spells as %20 and %40. The raw value is not in the URL at all.
-        var engine = new LocationEngine(new DocumentEngine(World()), "https://idp.test/cb?user=p%40ss%20word#done");
+        var engine = new LocationEngine(DocumentEngine.Create(World()), "https://idp.test/cb?user=p%40ss%20word#done");
         var judge = new ScriptedModel(_ => ModelResponses.Done("passed", "the callback page is open"));
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
@@ -522,7 +522,7 @@ public sealed class AgentJudgmentTierTests
     [Fact]
     public async Task A_judgment_redacts_a_secret_the_address_spells_with_an_escaped_letter()
     {
-        var engine = new LocationEngine(new DocumentEngine(World()), "https://idp.test/cb?k=%68unter2");
+        var engine = new LocationEngine(DocumentEngine.Create(World()), "https://idp.test/cb?k=%68unter2");
         var judge = new ScriptedModel(_ => ModelResponses.Done("passed", "ok"));
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
@@ -549,7 +549,7 @@ public sealed class AgentJudgmentTierTests
     public async Task Judges_again_when_only_the_URL_changed()
     {
         var engine = new LocationEngine(
-            new DocumentEngine(World().Map("/moves", page => page.Heading("Moves"))),
+            DocumentEngine.Create(World().Map("/moves", page => page.Heading("Moves"))),
             "https://app.test/moves",
             "https://app.test/moved"
         );
@@ -591,7 +591,7 @@ public sealed class AgentJudgmentTierTests
     public async Task Judges_a_change_as_soon_as_it_is_seen_not_after_the_interval()
     {
         var engine = new LocationEngine(
-            new DocumentEngine(World().Map("/moves", page => page.Heading("Moves"))),
+            DocumentEngine.Create(World().Map("/moves", page => page.Heading("Moves"))),
             "https://app.test/moves",
             "https://app.test/moved"
         );
@@ -647,7 +647,7 @@ public sealed class AgentJudgmentTierTests
                     }
                 );
             },
-            new TickingEngine(new DocumentEngine(World())).Handle,
+            new TickingEngine(DocumentEngine.Create(World())).Handle,
             judge: judge
         );
 
@@ -677,7 +677,7 @@ public sealed class AgentJudgmentTierTests
                     new WaitForOptions { Interval = TimeSpan.FromMilliseconds(1500), Timeout = TimeSpan.FromSeconds(6) }
                 );
             },
-            new TickingEngine(new DocumentEngine(World())).Handle,
+            new TickingEngine(DocumentEngine.Create(World())).Handle,
             judge: judge
         );
 
@@ -729,7 +729,7 @@ public sealed class AgentJudgmentTierTests
     public async Task Partial_leaves_the_location_out_when_the_engine_reports_none()
     {
         // An engine with no location: the judge reads the screen's route in the header, and no <location> is compared.
-        var engine = new LocationEngine(new DocumentEngine(World()), null);
+        var engine = new LocationEngine(DocumentEngine.Create(World()), null);
         var judge = new ScriptedModel(_ => ModelResponses.Done("passed", "the About page is open"));
         var result = await RunAsync(
             async ctx =>
@@ -779,7 +779,7 @@ public sealed class AgentJudgmentTierTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = engine ?? E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(World())),
+                EngineHandle = engine ?? E2E.Engine.DocumentEngine.Create(World()),
                 Model = actor,
                 Judge = judge,
                 AgentContext = context,

@@ -90,7 +90,7 @@ public sealed class AssertEvidenceUnderACustomExecutorTests
 
         public HungScreenshotEngine(DocumentWorld world)
         {
-            var inner = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(world));
+            var inner = E2E.Engine.DocumentEngine.Create(world);
             Handle = EngineHandleWrap.Wrap(inner, spec => spec with { Artifacts = new EngineArtifactsSpec
                     {
                         // Upstream's `artifacts.screenshot`, which the engine never answers.

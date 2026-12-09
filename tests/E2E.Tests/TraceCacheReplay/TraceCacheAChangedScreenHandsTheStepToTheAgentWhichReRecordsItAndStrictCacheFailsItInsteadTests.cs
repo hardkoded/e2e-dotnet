@@ -194,7 +194,7 @@ public sealed class TraceCacheAChangedScreenHandsTheStepToTheAgentWhichReRecords
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(flow.World(replay))),
+                EngineHandle = E2E.Engine.DocumentEngine.Create(flow.World(replay)),
                 Model = model,
                 BaseUrl = "https://app.test",
                 Cache = new FileStepCache(directory),

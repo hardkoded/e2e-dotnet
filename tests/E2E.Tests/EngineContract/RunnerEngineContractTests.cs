@@ -81,7 +81,7 @@ public sealed class RunnerEngineContractTests : IDisposable
             new E2ESessionOptions
             {
                 EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new SettlingEngine(new DocumentEngine(BillingWorld.Create()))
+                    new SettlingEngine(new DocumentEngineAdapter(BillingWorld.Create()))
                 ),
                 BaseUrl = "https://billing.test",
                 TestTitle = "taps a node",
@@ -284,7 +284,7 @@ public sealed class RunnerEngineContractTests : IDisposable
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(BillingWorld.Create())),
+                EngineHandle = E2E.Engine.DocumentEngine.Create(BillingWorld.Create()),
                 BaseUrl = "https://billing.test",
                 TestTitle = "needs browser",
             }
@@ -302,7 +302,10 @@ public sealed class RunnerEngineContractTests : IDisposable
         // finish. The engine failure that follows describes a truncated budget, not a broken app. Only the second
         // observation stalls, so the first one reads at once.
         var timeout = TimeSpan.FromMilliseconds(300);
-        var engine = new StallingEngine(new DocumentEngine(BillingWorld.Create()), TimeSpan.FromMilliseconds(50));
+        var engine = new StallingEngine(
+            new DocumentEngineAdapter(BillingWorld.Create()),
+            TimeSpan.FromMilliseconds(50)
+        );
         var model = new ScriptedModel(_ => ModelResponses.Done("failed", "the Submit button is disabled"));
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
@@ -338,9 +341,7 @@ public sealed class RunnerEngineContractTests : IDisposable
     [Fact]
     public async Task Leaves_vision_out_of_an_inconclusive_judgment_on_an_engine_that_declares_no_screenshot_capture()
     {
-        var error = await InconclusiveAsync(
-            E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(BillingWorld.Create()))
-        );
+        var error = await InconclusiveAsync(E2E.Engine.DocumentEngine.Create(BillingWorld.Create()));
         Assert.Equal("ASSERTION_INCONCLUSIVE", error.Code);
         // A retry with Vision = VisionMode.On could only record UnsupportedCapability here.
         Assert.Equal("the tree lists no state for the Submit button", error.Message);
@@ -358,7 +359,11 @@ public sealed class RunnerEngineContractTests : IDisposable
     }
 
     private static FakeEngine Fake(Action<string>? onNavigate = null, Action? onDispose = null) =>
-        new(new DocumentEngine(BillingWorld.Create("Submit"))) { OnNavigate = onNavigate, OnDispose = onDispose };
+        new(new DocumentEngineAdapter(BillingWorld.Create("Submit")))
+        {
+            OnNavigate = onNavigate,
+            OnDispose = onDispose,
+        };
 
     private Task<E2ESession> StartAsync(IEngine engine, string title) =>
         E2ESession.StartAsync(

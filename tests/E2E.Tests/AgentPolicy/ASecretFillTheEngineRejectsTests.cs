@@ -45,7 +45,7 @@ public sealed class ASecretFillTheEngineRejectsTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(world)),
+                EngineHandle = E2E.Engine.DocumentEngine.Create(world),
                 AgentExecutor = executor,
                 BaseUrl = "https://app.test",
                 TestTitle = "fills a token the engine rejects",

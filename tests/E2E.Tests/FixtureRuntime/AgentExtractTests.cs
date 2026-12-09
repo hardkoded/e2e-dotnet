@@ -24,7 +24,7 @@ public sealed class AgentExtractTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new DocumentEngine(Todos())),
+                EngineHandle = E2E.Engine.DocumentEngine.Create(Todos()),
                 Model = model,
                 BaseUrl = "https://todos.test",
                 TestTitle = "extract",
