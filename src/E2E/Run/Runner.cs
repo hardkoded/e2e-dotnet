@@ -478,7 +478,57 @@ internal static partial class Runner
         var serialGroups = new List<ReportSerialGroup>();
         try
         {
-            for (var index = 0; index < options.Tests.Tests.Count; index++)
+            // Eager `checkAgentTools` (upstream `runner.ts`): the config's agents with this run's in-memory agents merged over
+            // them are called with the started services once, before any app command or attempt, so a factory that throws is
+            // one run error (`INVALID_CONFIG`, exit 2) with the services stopped in the teardown below — not a failure of
+            // every attempt. A run with no test to run checks none, as upstream's `hasWork` guard does.
+            E2EException? factoryFailure = null;
+            if (options.Tests.Tests.Count > 0 && !interrupt.IsCancellationRequested)
+            {
+                try
+                {
+                    var services = await RunApps
+                        .StartServicesAsync(config, null, signal, null, options.ForceSignal)
+                        .ConfigureAwait(false);
+                    var mergedAgents = config.Agents.ToDictionary(
+                        pair => pair.Key,
+                        pair => pair.Value.CreateOptions(),
+                        StringComparer.Ordinal
+                    );
+                    foreach (var pair in options.Agents ?? new Dictionary<string, AgentOptions>())
+                    {
+                        mergedAgents[pair.Key] = pair.Value;
+                    }
+
+                    ResolvedAgent.CheckAgentTools(mergedAgents, services);
+                }
+                catch (E2EException ex)
+                {
+                    factoryFailure = ex;
+                }
+                catch (OperationCanceledException) when (signal.IsCancellationRequested)
+                {
+                    // The interrupt cut the services' start short (a handler of the starting event can do it): no factory
+                    // failure to record, and the attempt loop below ends the run interrupted as it does without this check.
+                    interrupted = true;
+                }
+            }
+
+            if (factoryFailure is not null)
+            {
+                suiteRunErrors.Add(
+                    ReportError.Of(
+                        ErrorSerializer.Serialize(
+                            factoryFailure,
+                            config.ProjectRoot,
+                            Redactor.For(config.AllSecrets).Redact
+                        )
+                    )
+                );
+                exitCodes.Add(ExitCodeOf(factoryFailure));
+            }
+
+            for (var index = 0; factoryFailure is null && index < options.Tests.Tests.Count; index++)
             {
                 var test = options.Tests.Tests[index];
                 var following = registeredTests.Skip(index + 1).ToList();

@@ -118,7 +118,11 @@ same dictionary. A config file cannot declare one as code.
   and returns the `AgentTool` synchronously. The tool's own delegate awaits the service. The runner
   may call a factory more than once (once per services object), so start nothing and keep no state
   in it. A factory that throws, or returns no tool, is `INVALID_CONFIG`, and a factory name follows
-  the same name rules as a tool. A tool passed to one `ActAsync` call replaces a configured one of
+  the same name rules as a tool. Every configured agent's factories are called with the started
+  services before any app command starts (in a run, in `E2EHost.OpenAsync`, and in an MCP
+  session), so a factory that throws starts no app command and releases its hold on the services
+  it started (they stop only when no other holder remains);
+  a run with no test to run, and test discovery, call none. A tool passed to one `ActAsync` call replaces a configured one of
   its name, a factory tool included, and `CreateAgent` takes no factories, since a program starts
   no services. A step that calls a tool built by a factory replays from the cache only up to that
   call, even with `mutates: false`, so the tool runs live and reads fresh data; under strict cache

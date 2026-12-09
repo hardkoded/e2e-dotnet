@@ -5,6 +5,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using E2E.Cli.Mcp;
 using E2E.Cli.Tests.Helpers;
@@ -143,6 +144,98 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
             ],
             EventLines()
         );
+    }
+
+    [Fact]
+    public async Task Lists_an_agent_tool_built_from_the_services_and_calls_the_services_through_it()
+    {
+        var port = FreePort();
+        var host = Host(_ =>
+            LoggingConfig(port, null)
+                .WithToolFactories(new Dictionary<string, AgentToolFactory> { ["record"] = RecordTool })
+        );
+        try
+        {
+            var opening = await host.OpenAsync(new Mcp.OpenSessionOptions());
+            var id = SessionId(opening);
+
+            Assert.Contains("Records a line through the alpha service.", opening, StringComparison.Ordinal);
+            Assert.Contains(
+                "Records a line through the alpha service.",
+                host.Catalog(id, "record"),
+                StringComparison.Ordinal
+            );
+            Assert.Equal(
+                "http://alpha.test 8",
+                Text(await host.CallAsync(id, "record", Json("""{"what":"from mcp"}"""), CancellationToken.None))
+            );
+        }
+        finally
+        {
+            await host.CloseAllAsync("done");
+        }
+
+        Assert.Contains("alpha record from mcp", EventLines());
+    }
+
+    [Fact]
+    public async Task Stops_the_services_it_started_when_a_tool_factory_throws()
+    {
+        var port = FreePort();
+        var host = Host(_ =>
+            LoggingConfig(port, null)
+                .WithToolFactories(
+                    new Dictionary<string, AgentToolFactory>
+                    {
+                        ["record"] = _ => throw new InvalidOperationException("alpha is not ready"),
+                    }
+                )
+        );
+
+        var failure = await Assert.ThrowsAnyAsync<E2EException>(() => host.OpenAsync(new Mcp.OpenSessionOptions()));
+
+        Assert.Equal("INVALID_CONFIG", failure.Code);
+        Assert.Contains("alpha is not ready", failure.Message, StringComparison.Ordinal);
+        Assert.Equal(["start alpha", "start beta", "stop beta", "stop alpha"], EventLines());
+    }
+
+    [Fact]
+    public async Task Keeps_the_services_and_the_tools_of_an_open_session_when_a_later_sessions_tool_factory_throws()
+    {
+        var port = FreePort();
+        var loads = 0;
+        var host = Host(_ =>
+        {
+            var load = loads++;
+            return LoggingConfig(port, null)
+                .WithToolFactories(
+                    new Dictionary<string, AgentToolFactory>
+                    {
+                        ["record"] =
+                            load == 0 ? RecordTool : _ => throw new InvalidOperationException("alpha is not ready"),
+                    }
+                );
+        });
+        try
+        {
+            var id = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions()));
+
+            var failure = await Assert.ThrowsAnyAsync<E2EException>(() => host.OpenAsync(new Mcp.OpenSessionOptions()));
+
+            Assert.Equal("INVALID_CONFIG", failure.Code);
+            Assert.Contains("alpha is not ready", failure.Message, StringComparison.Ordinal);
+            Assert.Equal(
+                "http://alpha.test 5",
+                Text(await host.CallAsync(id, "record", Json("""{"what":"after"}"""), CancellationToken.None))
+            );
+            Assert.DoesNotContain("stop alpha", EventLines());
+        }
+        finally
+        {
+            await host.CloseAllAsync("done");
+        }
+
+        Assert.Equal(["stop beta", "stop alpha"], EventLines()[^2..]);
     }
 
     [Fact]
@@ -456,7 +549,37 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
 
     private void Log(string line) => File.AppendAllText(Path.Combine(_dir, "events.log"), line + "\n");
 
-    private sealed record Alpha(string Url);
+    private sealed record Alpha(string Url, Func<string, int> Record);
+
+    // Upstream's `recordTool`: a factory tool that reads the alpha service's URL and records through it.
+    private static AgentTool RecordTool(ServiceValues services)
+    {
+        var alpha = services.Get<Alpha>("alpha");
+        return new AgentTool(
+            "Records a line through the alpha service.",
+            new JsonObject
+            {
+                ["type"] = "object",
+                ["properties"] = new JsonObject { ["what"] = new JsonObject { ["type"] = "string" } },
+                ["required"] = new JsonArray("what"),
+                ["additionalProperties"] = false,
+            },
+            false,
+            (input, _) => Task.FromResult($"{alpha.Url} {alpha.Record(input["what"]!.GetValue<string>())}")
+        );
+    }
+
+    private static JsonElement Json(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.Clone();
+    }
+
+    private static string Text(ModelContextProtocol.Protocol.CallToolResult result) =>
+        string.Join(
+            '\n',
+            result.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Select(part => part.Text)
+        );
 
     /// <summary>
     /// Upstream's <c>loggingConfig</c>: <c>alpha</c> and <c>beta</c> services and an app command that log to <c>events.log</c> in the project.
@@ -517,7 +640,11 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
             throw new InvalidOperationException($"{name} is down");
         }
 
-        yield return new Alpha($"http://{name}.test");
+        yield return new Alpha($"http://{name}.test", what =>
+        {
+            Log($"{name} record {what}");
+            return what.Length;
+        });
         Log($"stop {name}");
     }
 

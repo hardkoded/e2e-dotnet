@@ -315,8 +315,11 @@ Full reference: docs/features/caching.md.
    coupon), as a project tool (below), on the agent or for one step:
    `ActAsync(goal, new ActOptions { Tools = ... })`. To call a configured
    service, give `ToolFactories` an `AgentToolFactory`
-   (`services => new AgentTool(...)`); a step that calls one replays from the
-   cache only up to that call. Keep secret values out of a tool's definition:
+   (`services => new AgentTool(...)`); every agent's factories are called with
+   the started services before any app command starts, so a throwing factory
+   starts no app command and releases its hold on the services (they stop
+   only when no other holder remains), and a step that calls one replays
+   from the cache only up to that call. Keep secret values out of a tool's definition:
    only its description and the `description`, `title` and `$comment` texts of
    its input schema are masked, and under the ACP executor only the tool's own
    description.

@@ -300,6 +300,7 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | Type | Summary |
 | --- | --- |
 | [ActionHook](/api/E2E/ActionHook/) | The onAction hook of an agent.act call. |
+| [AgentToolFactory](/api/E2E/AgentToolFactory/) | Builds a project tool from the ServiceValues tests get, so the tool can call the config's services: upstream's ({ services }) => defineTool(...) entry of an agent's tools (AgentToolFactory). It runs synchronously, possibly more than once, and returns the tool; the tool's own execute function awaits the service. A throw, or a null return, is INVALID_CONFIG. |
 | [BeforeActionHook](/api/E2E/BeforeActionHook/) | The onBeforeAction hook of an agent.act call. |
 | [CommandEnv](/api/E2E/CommandEnv/) | The function that builds app.command.env from the services (upstream's env function, types.ts CommandConfig). The run calls it once, after the services start and before any app command starts, and checks what it returns like an env object. A null value is dropped, so the app keeps the variable it inherits. cancellationToken is cancelled when the run is. |
 | [ExploreListener](/api/E2E/ExploreListener/) | Receives every change of the exploration, in order. |
