@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using E2E.Engine;
@@ -242,6 +243,9 @@ public sealed partial class DeviceSession : IEngineSession, IEngineFixtureHost
 
         try
         {
+            // A restore the last attempt's end could not make is made before this attempt runs: a failure here fails the launch, not a
+            // test that never asked for another locale.
+            await started.RestoreLocaleAsync(cancellationToken).ConfigureAwait(false);
             await started.ResetRetainedRecordingAsync(cancellationToken).ConfigureAwait(false);
         }
         catch
@@ -692,6 +696,7 @@ public sealed partial class DeviceSession : IEngineSession, IEngineFixtureHost
             await CleanupBudget
                 .WithinAsync(token => StopDanglingAsync(token), timeout, cancellationToken)
                 .ConfigureAwait(false);
+            await RestoreLocaleWithinAsync(timeout, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -701,6 +706,26 @@ public sealed partial class DeviceSession : IEngineSession, IEngineFixtureHost
                 _engine.ReleaseSlot(_slot.Target, _slot.Slot);
             }
         }
+    }
+
+    /// <summary>
+    /// Puts back a device locale within the cleanup budget. Unlike the cleanup that absorbs its failures, a restore that fails or outlives
+    /// the budget is the attempt's cleanup failure, and is tried again before the next attempt starts (upstream's <c>endAttempt</c>).
+    /// </summary>
+    private async Task RestoreLocaleWithinAsync(TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        if (_worker.LocaleToRestore is null && _worker.LocaleChanges.Count == 0)
+        {
+            return;
+        }
+
+        using var budget = new CancellationTokenSource(
+            timeout == Timeout.InfiniteTimeSpan ? Timeout.InfiniteTimeSpan
+            : timeout < TimeSpan.Zero ? TimeSpan.Zero
+            : timeout
+        );
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
+        await RestoreLocaleAsync(linked.Token).ConfigureAwait(false);
     }
 
     private void ClearAttemptState()
@@ -761,15 +786,40 @@ public sealed partial class DeviceSession : IEngineSession, IEngineFixtureHost
         CancellationToken cancellationToken
     )
     {
+        // The last chance to put back a locale a failed restore left set: the next worker on this slot would start in it. Half the budget, so
+        // the session still gets time to close. A replacement worker cannot take the restore over, so a failure keeps no session for one and
+        // is the worker's run error once the session is closed.
+        Exception? restoreFailure = null;
+        if (worker.LocaleToRestore is not null || worker.LocaleChanges.Count > 0)
+        {
+            using var half = new CancellationTokenSource(
+                timeout == Timeout.InfiniteTimeSpan ? Timeout.InfiniteTimeSpan
+                : timeout < TimeSpan.Zero ? TimeSpan.Zero
+                : timeout / 2
+            );
+            using var restoring = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, half.Token);
+            try
+            {
+                await RestoreLocaleAsync(engine, worker, null, restoring.Token).ConfigureAwait(false);
+            }
+            catch (Exception cause)
+            {
+                restoreFailure = cause;
+            }
+        }
+
         var client = worker.Client;
         var dangling = worker.Recording;
         var keep =
-            worker.Binding?.LeaseId is not null
+            restoreFailure is null
+            && worker.Binding?.LeaseId is not null
             && dangling is not ScreenRecording
             && reuse is { IsCancellationRequested: false };
         worker.Client = null;
         worker.Tracked = null;
         worker.Bound = null;
+        // A restore that failed above is thrown below; the next init may bind another device.
+        worker.LocaleToRestore = null;
         engine.DropWorker(slot, worker);
 
         // The caller and the reuse revocation may both close: one send, under a lock, so sessions.close goes out once.
@@ -810,6 +860,11 @@ public sealed partial class DeviceSession : IEngineSession, IEngineFixtureHost
         finally
         {
             registration?.Dispose();
+        }
+
+        if (restoreFailure is not null)
+        {
+            ExceptionDispatchInfo.Capture(restoreFailure).Throw();
         }
     }
 

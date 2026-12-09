@@ -26,4 +26,17 @@ internal sealed class DeviceWorker
 
     /// <summary>The recording still marked on the device, retained across attempts until a stop or native session reset is confirmed (upstream's <c>recording</c>).</summary>
     public DeviceSession.Recording? Recording { get; set; }
+
+    /// <summary>
+    /// The device locale to put back when the attempt ends, from the first <c>device.setLocale</c> that changed it: what agent-device reported
+    /// the device held before, <c>null</c> for none. Kept until a restore succeeds, so a failed one is tried again before the next attempt
+    /// starts (upstream's <c>localeToRestore</c>).
+    /// </summary>
+    public LocaleRestore? LocaleToRestore { get; set; }
+
+    /// <summary><c>settings locale</c> changes still pending, including one its caller abandoned past its budget (upstream's <c>localeChanges</c>).</summary>
+    public HashSet<Task> LocaleChanges { get; } = [];
 }
+
+/// <summary>The locale a restore puts back: <c>null</c> is agent-device's <c>reset</c>. Upstream's <c>{ locale: string | null }</c>.</summary>
+internal sealed record LocaleRestore(string? Locale);

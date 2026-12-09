@@ -194,7 +194,7 @@ A device node is hidden when the platform reports it off screen, or when the sof
     }
 ```
 
-The fixture also has `SetAppearanceAsync(Appearance.Dark)` and `InstallAppAsync()`.
+The fixture also has `SetAppearanceAsync(Appearance.Dark)`, `SetLocaleAsync("fr-FR")` (see "Run the app in another language"), and `InstallAppAsync()`.
 
 `Device.SetLocationAsync` refuses a latitude outside -90 to 90, a longitude outside -180 to 180, or a coordinate that is not a finite number with `INVALID_ARGUMENT`, before any device command.
 
@@ -301,7 +301,19 @@ A provider that drives its devices without agent-device implements `IDeviceClien
 
 ## Run the app in another language
 
-On iOS, launch arguments set the app's language and region for that launch. The device keeps its own language. Set them in `MobileApp.LaunchArguments` (`MobileOptions.App`), one run per language:
+`Device.SetLocaleAsync("fr-FR")` sets the device's language and region on an iOS simulator or an Android 8.0 or newer device, through agent-device's `settings locale`, and puts the old one back when the test ends. Call it before `App.OpenAsync()`: an iOS app reads its locale at launch (or open the app again with `Relaunch = true`); Android applies it to running apps at once.
+
+```csharp
+await Device.SetLocaleAsync("fr-FR");
+await App.OpenAsync();
+```
+
+- The whole device changes, every app on it. The tag is a BCP 47 language, an optional script, and an optional region (`"fr-FR"`, `"ja"`, `"zh-Hans-CN"`), written in canonical case (`"fr-fr"` is `"fr-FR"`). Anything else (`"en_US"`, a variant, an extension) is `INVALID_ARGUMENT` before any device command. A physical iPhone or iPad, Android older than 8.0, or a device a provider drives through a backend that can't change the locale is `UNSUPPORTED_CAPABILITY`.
+- When the attempt ends (a serial group's whole attempt), the engine puts back the locale the device had before the first `SetLocaleAsync`, or resets it when there was none. It restores one locale: on iOS the old `AppleLocale`, which becomes the only language, and on Android the first locale of the system list. A failed restore is the attempt's cleanup failure, is tried again before the next attempt starts, and once more when the worker is disposed, where a failure is a run error and a leased session is not kept for a replacement worker.
+- It counts as an action for the transition budget, since Android redraws a running app in the new language.
+- An app shows only the languages it ships.
+
+On iOS, launch arguments set the app's language and region for that launch only, and leave the device alone. They are the way on a physical iPhone. Set them in `MobileApp.LaunchArguments` (`MobileOptions.App`), one run per language:
 
 ```csharp
 App = new MobileApp
@@ -315,9 +327,7 @@ App = new MobileApp
 - On iOS an entry becomes `-name value` as `NSUserDefaults` reads it: `YES` or `NO` for a boolean, an old-style plist array for a list, quotes around a string the parser could misread (`(draft)`, `a b`, `//cdn`, `-1`). An app that reads `ProcessInfo.processInfo.arguments` takes the list form instead.
 - On Android an entry becomes an `am start` extra of the value's type: `--ez` boolean, `--ei` whole number (`--el` beyond Java's `int`), `--ef` fraction, `--es` string, `--esa` list. Apple's arguments (`AppleLanguages`, `AppleLocale`, and the like) in an object fail with `INVALID_CONFIG`, and so does a list `am start` would read back changed: an empty list, an empty item, an item with a comma or a trailing backslash.
 - `OpenAppOptions.LaunchArgumentValues` does the same for one `Device.OpenAppAsync` launch.
-- The app must ship the language. If it doesn't, iOS shows its development language.
-- Android has no launch argument for the language. Set the device's language before the run.
-- BrowserStack takes `Language` and `Locale` in `BrowserStackDevicesOptions`, for example `fr` and `fr_FR`. Other hosted providers may lack these options. Set the device's language before the run in that case.
+- BrowserStack takes `Language` and `Locale` in `BrowserStackDevicesOptions`, for example `fr` and `fr_FR`. Other hosted providers may lack these options.
 
 ## Video
 

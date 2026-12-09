@@ -83,7 +83,7 @@ public sealed class DeviceFixtureTests
     }
 
     [Fact]
-    public async Task Counts_a_back_home_remote_or_hardware_button_press_shake_lock_unlock_alert_keyboard_rotation_or_fold_as_an_action_so_a_control_that_arrives_with_it_waits_out_the_transition_budget()
+    public async Task Counts_a_back_home_remote_or_hardware_button_press_shake_lock_unlock_alert_keyboard_rotation_fold_or_locale_change_as_an_action_so_a_control_that_arrives_with_it_waits_out_the_transition_budget()
     {
         var h = Harness.Create(options => options with { TransitionMilliseconds = 120 });
         var session = await OpenAttempt(h);
@@ -103,6 +103,7 @@ public sealed class DeviceFixtureTests
             () => device.DismissKeyboardAsync(),
             () => device.SetOrientationAsync(DeviceOrientation.LandscapeLeft),
             () => device.FoldAsync(FoldPose.HalfOpen),
+            () => device.SetLocaleAsync("fr-FR"),
         ];
         foreach (var change in changes)
         {
@@ -1593,6 +1594,151 @@ public sealed class DeviceFixtureTests
         var count = android.Fake.Calls.Count;
         await androidSession.Device.FoldAsync(FoldPose.HalfOpen);
         JsonAssert.Calls(android.Fake.Calls, count, ("command.fold", """{"platform":"android","pose":"half-open"}"""));
+    }
+
+    private static JsonObject LocaleResult(JsonObject? args, string? previous) =>
+        new() { ["locale"] = args?["state"]?.DeepClone(), ["previousLocale"] = previous };
+
+    private static string LocaleCalls(Harness h, int skip) =>
+        string.Join(
+            ",",
+            h.Fake.Calls.Skip(skip).Select(call => call.Method + ":" + call.Args?["state"]?.GetValue<string>())
+        );
+
+    [Fact]
+    public async Task Sets_the_device_locale_through_agent_device_and_puts_back_the_one_it_replaced_when_the_attempt_ends()
+    {
+        var h = Android("com.example.app");
+        Queue<string> previous = new(["de-DE", "fr-FR"]);
+        h.Fake.Respond(DeviceMethods.SettingsUpdate, args =>
+            args?["setting"]?.GetValue<string>() == "locale"
+                ? LocaleResult(args, previous.TryDequeue(out var held) ? held : null)
+                : new JsonObject()
+        );
+        var session = await OpenAttempt(h);
+        var before = h.Fake.Calls.Count;
+        await session.Device.SetLocaleAsync("fr-fr");
+        await session.Device.SetLocaleAsync("zh-hans-cn");
+        await h.Engine.EndAttemptAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+
+        // A later attempt that changes nothing restores nothing.
+        await h.Boot();
+        await h.Engine.EndAttemptAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+        JsonAssert.Calls(
+            h.Fake.Calls,
+            before,
+            ("settings.update", """{"platform":"android","setting":"locale","state":"fr-FR"}"""),
+            ("settings.update", """{"platform":"android","setting":"locale","state":"zh-Hans-CN"}"""),
+            // The locale before the attempt's first change, not the one before its last.
+            ("settings.update", """{"platform":"android","setting":"locale","state":"de-DE"}""")
+        );
+    }
+
+    [Fact]
+    public async Task Resets_the_locale_when_agent_device_reported_none_before_and_retries_a_failed_restore_before_the_next_attempt_runs()
+    {
+        var h = Harness.Create();
+        var refuse = true;
+        h.Fake.Respond(DeviceMethods.SettingsUpdate, args =>
+        {
+            if (args?["state"]?.GetValue<string>() == "reset" && refuse)
+            {
+                refuse = false;
+                throw new AgentDeviceError("COMMAND_FAILED", "simctl spawn failed");
+            }
+
+            return LocaleResult(args, null);
+        });
+        var session = await OpenAttempt(h);
+        var before = h.Fake.Calls.Count;
+        await session.Device.SetLocaleAsync("ja");
+        var ending = await Assert.ThrowsAsync<EngineException>(() =>
+            h.Engine.EndAttemptAsync(TimeSpan.FromSeconds(5), CancellationToken.None)
+        );
+        Assert.Equal("ENGINE_FAILURE", ending.Code);
+        await h.Boot();
+
+        // The retry went out before the second attempt's test could run in Japanese.
+        var started = h.Fake.Calls.Count;
+        await h.Engine.EndAttemptAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+        Assert.Equal(started, h.Fake.Calls.Count);
+        Assert.Equal("settings.update:ja,settings.update:reset,settings.update:reset", LocaleCalls(h, before));
+    }
+
+    [Fact]
+    public async Task Puts_back_a_locale_whose_change_landed_after_its_caller_gave_up()
+    {
+        var h = Android("com.example.app");
+        var land = new TaskCompletionSource<JsonNode?>();
+        h.Fake.RespondAsync(DeviceMethods.SettingsUpdate, (args, _) =>
+            args?["state"]?.GetValue<string>() == "fr-FR"
+                ? land.Task
+                : Task.FromResult<JsonNode?>(LocaleResult(args, "de-DE"))
+        );
+        var session = await OpenAttempt(h);
+        var before = h.Fake.Calls.Count;
+        using var abandon = new CancellationTokenSource();
+        var change = session.Device.SetLocaleAsync("fr-FR", abandon.Token);
+        while (h.Fake.Calls.Count == before)
+        {
+            await Task.Delay(5);
+        }
+
+        await abandon.CancelAsync();
+        await Assert.ThrowsAnyAsync<Exception>(() => change);
+        var ending = h.Engine.EndAttemptAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+        await Task.Delay(50);
+
+        // Nothing is restored while the change is still on its way.
+        Assert.Equal(before + 1, h.Fake.Calls.Count);
+        land.SetResult(LocaleResult(new JsonObject { ["state"] = "fr-FR" }, "de-DE"));
+        await ending;
+        Assert.Equal("settings.update:fr-FR,settings.update:de-DE", LocaleCalls(h, before));
+    }
+
+    [Fact]
+    public async Task Tries_a_restore_the_attempt_could_not_make_once_more_when_the_worker_is_disposed_before_the_session_closes()
+    {
+        var h = Harness.Create();
+        var refusals = 1;
+        h.Fake.Respond(DeviceMethods.SettingsUpdate, args =>
+        {
+            if (args?["state"]?.GetValue<string>() == "en-GB" && refusals-- > 0)
+            {
+                throw new AgentDeviceError("COMMAND_FAILED", "simctl spawn failed");
+            }
+
+            return LocaleResult(args, "en-GB");
+        });
+        var session = await OpenAttempt(h);
+        var before = h.Fake.Calls.Count;
+        await session.Device.SetLocaleAsync("fr-FR");
+        await Assert.ThrowsAsync<EngineException>(() =>
+            h.Engine.EndAttemptAsync(TimeSpan.FromSeconds(5), CancellationToken.None)
+        );
+
+        // An odd budget halves to a fraction, which a timeout must not refuse.
+        await h.Engine.DisposeAsync(TimeSpan.FromMilliseconds(5001), CancellationToken.None);
+        Assert.Equal(
+            "settings.update:fr-FR,settings.update:en-GB,settings.update:en-GB,sessions.close:",
+            LocaleCalls(h, before)
+        );
+    }
+
+    [Fact]
+    public async Task Refuses_a_locale_that_is_not_a_language_script_and_region_tag_before_any_device_command()
+    {
+        var h = Harness.Create();
+        var session = await OpenAttempt(h);
+        var before = h.Fake.Calls.Count;
+        foreach (var locale in new string?[] { "en_US", "de-DE-u-co-phonebk", "sl-rozaj", "", "not a locale", null })
+        {
+            var refused = await Assert.ThrowsAsync<TestException>(() => session.Device.SetLocaleAsync(locale!));
+            Assert.Equal("INVALID_ARGUMENT", refused.Code);
+        }
+
+        await h.Engine.EndAttemptAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+        Assert.Equal(before, h.Fake.Calls.Count);
     }
 
     // Upstream reads the labels off the declared `openApp`, `openLink`, and `setClipboard` operations. The port records each fixture call as a step, so the labels are read off the steps.
