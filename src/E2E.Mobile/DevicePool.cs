@@ -595,7 +595,7 @@ public sealed partial class DevicePool
     }
 
     /// <summary>Whether a configured device string already reads as an id agent-device selects by: a simulator UDID or an emulator serial.</summary>
-    public static bool ReadsAsDeviceId(string device) => Udid().IsMatch(device) || EmulatorSerial().IsMatch(device);
+    internal static bool ReadsAsDeviceId(string device) => Udid().IsMatch(device) || EmulatorSerial().IsMatch(device);
 
     /// <summary>
     /// The inventory of one platform, read through the slot 0 session of the owner. A device's <c>Id</c> is a simulator UDID,
