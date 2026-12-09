@@ -110,7 +110,7 @@ internal static class ElementScreenshots
                             var relative = await engine
                                 .ScreenshotArtifactAsync(label, engine.OperationWithin(deadline), token)
                                 .ConfigureAwait(false);
-                            file = Path.Combine(artifactsDir, relative);
+                            file = ArtifactPaths.ArtifactFile(artifactsDir, relative);
                             var after = await BoxOf(reads).ConfigureAwait(false);
                             var settled = await ViewportOf(reads).ConfigureAwait(false);
                             if (after is not { } box || before != box || settled != viewport)

@@ -102,6 +102,22 @@ public sealed class AppRecordingsTests : IDisposable
     }
 
     [Fact]
+    public async Task Refuses_a_span_with_a_file_outside_the_attempt_directory_before_moving_any_of_its_files()
+    {
+        // Climbs out of the attempt directory and back in: the file is inside, the path is not.
+        _written = ["video/video.webm", $"../{Path.GetFileName(_dir)}/video/video-part2.webm"];
+        var recordings = Recordings();
+        await recordings.StartSpanAsync("escape", default);
+
+        var refused = await Assert.ThrowsAsync<EngineException>(() => recordings.StopSpanAsync(Sink(), default));
+
+        Assert.Equal("ENGINE_FAILURE", refused.Code);
+        Assert.True(File.Exists(Path.Combine(_dir, "video", "video.webm")));
+        Assert.False(Directory.Exists(Path.Combine(_dir, "recordings")));
+        Assert.Empty(_registered);
+    }
+
+    [Fact]
     public async Task Refuses_a_span_while_the_attempts_video_holds_the_recorder_and_leaves_the_attempts_video_alone()
     {
         var recordings = Recordings();

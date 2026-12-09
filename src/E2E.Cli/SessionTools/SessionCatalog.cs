@@ -1156,7 +1156,7 @@ internal sealed class SessionCatalog
         }
 
         var label = Path.GetFileNameWithoutExtension(destination);
-        var source = Path.Combine(
+        var source = ArtifactPaths.ArtifactFile(
             attemptDir,
             await context
                 .Session.TargetSession.Artifacts.ScreenshotAsync(label, OperationContext.Agent with { Signal = token })

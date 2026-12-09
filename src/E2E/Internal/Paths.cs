@@ -28,6 +28,23 @@ internal static class Paths
     }
 
     /// <summary>
+    /// <paramref name="relative"/> joined onto <paramref name="directory"/> when it names a path strictly below it, judged as
+    /// <see cref="RelativeToProjectRoot"/> judges (symlinks of existing ancestors resolved); null for a path with a root or drive, one with
+    /// a <c>..</c> that climbs above <paramref name="directory"/> even if it comes back down, one that leads out, or one with a NUL byte,
+    /// which no file can be named. For a path someone else reported, such as an engine's artifact path (upstream's <c>joinInside</c>).
+    /// </summary>
+    public static string? JoinInside(string directory, string relative)
+    {
+        if (relative.Contains('\0') || Path.IsPathRooted(relative) || !StaysBelow(relative))
+        {
+            return null;
+        }
+
+        var joined = Path.Combine(directory, relative);
+        return RelativeToProjectRoot(directory, Path.GetFullPath(joined)) is null ? null : joined;
+    }
+
+    /// <summary>
     /// Whether <paramref name="target"/> is a path strictly below <paramref name="directory"/> (upstream's <c>isStrictlyInside</c>). A
     /// name that merely starts with <c>..</c> is an ordinary entry, not a way out.
     /// </summary>
@@ -48,6 +65,33 @@ internal static class Paths
     /// <summary>Whether <paramref name="target"/> is a path strictly below the project root; see <see cref="RelativeToProjectRoot"/>.</summary>
     public static bool InsideProjectRoot(string projectRoot, string target) =>
         RelativeToProjectRoot(projectRoot, target) is not null;
+
+    // `strictlyRelative(path.normalize(relative))`: a `..` that finds nothing to pop climbs out, and nothing left names the directory itself.
+    private static bool StaysBelow(string relative)
+    {
+        var depth = 0;
+        foreach (
+            var part in relative.Split(
+                [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
+                StringSplitOptions.RemoveEmptyEntries
+            )
+        )
+        {
+            if (part == "..")
+            {
+                if (--depth < 0)
+                {
+                    return false;
+                }
+            }
+            else if (part != ".")
+            {
+                depth++;
+            }
+        }
+
+        return depth > 0;
+    }
 
     private static string? StrictlyRelative(string relative)
     {

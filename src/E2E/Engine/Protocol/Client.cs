@@ -364,10 +364,19 @@ public static partial class ProtocolClient
                         : null,
                     StopVideo = has("artifacts/stopVideo")
                         ? async operation =>
-                            WireCodec.DecodeVideoSegments(
+                        {
+                            EngineAttemptContext? attempt;
+                            lock (_gate)
+                            {
+                                attempt = _attempt;
+                            }
+
+                            return DecodeVideos(
+                                attempt,
                                 await OperateAsync("artifacts/stopVideo", link => OperationOnly(link, operation))
                                     .ConfigureAwait(false)
-                            )
+                            );
+                        }
                         : null,
                 }
                 : null;
@@ -484,13 +493,121 @@ public static partial class ProtocolClient
             }
 
             var result = await CallAsync(link, "artifacts/screenshot", parameters).ConfigureAwait(false);
-            return await WriteScreenshotAsync(
-                    attempt,
-                    new ScreenshotResult(Text(result?["path"]), Text(result?["data"])),
-                    label
-                )
-                .ConfigureAwait(false);
+            return await WriteScreenshotAsync(attempt, ScreenshotResultOf(result), label).ConfigureAwait(false);
         }
+
+        /// <summary>The answer held to upstream's <c>ScreenshotResult</c>: a <c>path</c> string, or <c>data</c> with the <c>image/png</c> media type; else <c>ENGINE_FAILURE</c>.</summary>
+        private static ScreenshotResult ScreenshotResultOf(JsonNode? result)
+        {
+            if (result is JsonObject answer)
+            {
+                if (answer.ContainsKey("path"))
+                {
+                    if (Text(answer["path"]) is { } written)
+                    {
+                        return new ScreenshotResult(written, null);
+                    }
+                }
+                else if (Text(answer["data"]) is { } data && Text(answer["mediaType"]) == "image/png")
+                {
+                    return new ScreenshotResult(null, data);
+                }
+            }
+
+            throw new EngineException(
+                EngineErrorCodes.EngineFailure,
+                "engine server answered artifacts/screenshot with neither a path nor PNG data",
+                retryable: false
+            );
+        }
+
+        /// <summary>
+        /// The segments <c>artifacts/stopVideo</c> answered, held to <see cref="VideoSegment"/>: a file whose path stays under the artifact
+        /// directory of the attempt that asked, since the harness deletes, moves, and reads it, or a link, whose URL is checked where it is
+        /// registered. Anything else fails the stop. Each <c>startedAt</c> is rewritten as a UTC ISO timestamp (upstream's <c>decodeVideos</c>).
+        /// </summary>
+        private static IReadOnlyList<VideoSegment> DecodeVideos(EngineAttemptContext? attempt, JsonNode? result)
+        {
+            if (result is not JsonArray segments)
+            {
+                throw MalformedVideos();
+            }
+
+            var decoded = new List<VideoSegment>();
+            foreach (var segment in segments)
+            {
+                if (segment is not JsonObject)
+                {
+                    throw MalformedVideos();
+                }
+
+                if (
+                    Text(segment["startedAt"]) is not { } started
+                    || !DateTimeOffset.TryParse(
+                        started,
+                        CultureInfo.InvariantCulture,
+                        DateTimeStyles.AssumeUniversal,
+                        out var time
+                    )
+                )
+                {
+                    throw MalformedVideos();
+                }
+
+                // The report takes one spelling of a time; a server in another language may send an offset.
+                var startedAt = time.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+                if (Text(segment["path"]) is { } file)
+                {
+                    if (attempt is null)
+                    {
+                        throw new EngineException(
+                            EngineErrorCodes.InvalidState,
+                            "video stopped outside an attempt",
+                            retryable: false
+                        );
+                    }
+
+                    if (Paths.JoinInside(attempt.ArtifactsDir, file) is null)
+                    {
+                        throw new EngineException(
+                            EngineErrorCodes.EngineFailure,
+                            $"engine server wrote a video outside the attempt's artifact directory: {JsonQuote.Of(file)}",
+                            retryable: false
+                        );
+                    }
+
+                    decoded.Add(new VideoFile { Path = file, StartedAt = startedAt });
+                }
+                else if (
+                    Text(segment["url"]) is { } url
+                    && Text(segment["mediaType"]) is { } mediaType
+                    && mediaType.Trim().Length > 0
+                )
+                {
+                    decoded.Add(
+                        new VideoLink
+                        {
+                            Url = url,
+                            MediaType = mediaType,
+                            StartedAt = startedAt,
+                        }
+                    );
+                }
+                else
+                {
+                    throw MalformedVideos();
+                }
+            }
+
+            return decoded;
+        }
+
+        private static EngineException MalformedVideos() =>
+            new(
+                EngineErrorCodes.EngineFailure,
+                "engine server answered artifacts/stopVideo with something other than a list of video files and links",
+                retryable: false
+            );
 
         private static string? Text(JsonNode? node) =>
             node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
@@ -934,32 +1051,27 @@ public static partial class ProtocolClient
             string? label
         )
         {
+            if (attempt is null)
+            {
+                throw new EngineException(
+                    EngineErrorCodes.InvalidState,
+                    "screenshot outside an attempt",
+                    retryable: false
+                );
+            }
+
             if (result.Path is { } written)
             {
-                if (
-                    attempt is not null
-                    && (
-                        Path.IsPathRooted(written)
-                        || Paths.RelativeToProjectRoot(
-                            attempt.ArtifactsDir,
-                            Path.GetFullPath(Path.Combine(attempt.ArtifactsDir, written))
-                        )
-                            is null
-                    )
-                )
+                if (Paths.JoinInside(attempt.ArtifactsDir, written) is null)
                 {
                     throw new EngineException(
                         EngineErrorCodes.EngineFailure,
-                        $"engine server wrote a screenshot outside the attempt's artifact directory: {written}"
+                        $"engine server wrote a screenshot outside the attempt's artifact directory: {JsonQuote.Of(written)}",
+                        retryable: false
                     );
                 }
 
                 return written;
-            }
-
-            if (attempt is null)
-            {
-                throw new EngineException(EngineErrorCodes.InvalidState, "screenshot outside an attempt");
             }
 
             int number;

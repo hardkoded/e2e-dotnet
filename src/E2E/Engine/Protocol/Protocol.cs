@@ -12,7 +12,7 @@ namespace E2E.Engine.Protocol;
 /// <summary>A method that carries one engine operation: the member it calls and that member's arguments by name, in order. Upstream's <c>OperationMethod</c>.</summary>
 /// <param name="Member">The engine member: a top-level one (<c>observe</c>) or a hook of a nested one (<c>keyboard.type</c>).</param>
 /// <param name="Args">The member's arguments, named as the params carry them; <c>operation</c> is its operation context.</param>
-/// <param name="Result">A result that is not plain JSON: a snapshot's pixels cross as base64, a screenshot may cross as its bytes.</param>
+/// <param name="Result">A result that is not plain JSON: a snapshot's pixels cross as base64, a screenshot may cross as its bytes, and a video's file paths are checked against the attempt's directory.</param>
 public sealed record OperationMethod(string Member, IReadOnlyList<string> Args, string? Result = null) : ProtocolMethod;
 
 /// <summary>A method that carries one lifecycle hook, whose single argument is an info or cleanup object. Upstream's <c>LifecycleMethod</c>.</summary>
@@ -154,7 +154,7 @@ public static class Protocol
                 "screenshot"
             ),
             ["artifacts/startVideo"] = Operation("artifacts.startVideo", ["operation"]),
-            ["artifacts/stopVideo"] = Operation("artifacts.stopVideo", ["operation"]),
+            ["artifacts/stopVideo"] = Operation("artifacts.stopVideo", ["operation"], "video"),
             ["session/open"] = Operation("session.open", ["url", "operation"]),
             ["session/openLink"] = Operation("session.openLink", ["url", "operation"]),
             ["session/back"] = Operation("session.back", ["operation"]),

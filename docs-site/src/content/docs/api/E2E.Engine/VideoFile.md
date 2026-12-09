@@ -40,6 +40,6 @@ public required string Path { get; init; }
 ```
 
 
-Path relative to the attempt artifact directory.
+Path relative to the attempt artifact directory. A path that is absolute or leads out of it fails the stop with `ENGINE_FAILURE`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)

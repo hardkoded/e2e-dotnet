@@ -626,4 +626,155 @@ public sealed class EngineProtocolAgainstAServerWrittenFromTheMessagesAloneTests
         Assert.Equal("ENGINE_FAILURE", refused.Code);
         await remote.Dispose!(DisposeContext());
     }
+
+    [Fact]
+    public async Task Refuses_a_screenshot_answer_with_neither_a_path_nor_image_data_and_one_outside_an_attempt()
+    {
+        JsonNode? answer = null;
+        var remote = Connect(
+            new HandWritten(
+                ["engine/observe", "artifacts/screenshot", "lifecycle/startAttempt"],
+                new Dictionary<string, Func<JsonNode?, Task<JsonNode?>>>
+                {
+                    ["artifacts/screenshot"] = _ => Task.FromResult(answer?.DeepClone()),
+                }
+            ),
+            "engine/observe",
+            "artifacts/screenshot",
+            "lifecycle/startAttempt"
+        );
+        await remote.Init!(InitInfo());
+        answer = new JsonObject { ["path"] = "screenshots/one.png" };
+        var outside = await Assert.ThrowsAsync<EngineException>(() =>
+            remote.Artifacts!.Screenshot!(null, Operation(), null)
+        );
+        Assert.Equal("INVALID_STATE", outside.Code);
+
+        await remote.StartAttempt!(Attempt(artifactsDir: Path.GetTempPath()));
+        foreach (
+            var refused in new JsonNode?[]
+            {
+                null,
+                "screenshots/one.png",
+                new JsonObject { ["path"] = 7 },
+                new JsonObject { ["mediaType"] = "image/png" },
+                new JsonObject { ["data"] = "cG5n" },
+                new JsonObject { ["data"] = "cG5n", ["mediaType"] = "image/jpeg" },
+            }
+        )
+        {
+            answer = refused;
+            var failure = await Assert.ThrowsAsync<EngineException>(() =>
+                remote.Artifacts!.Screenshot!(null, Operation(), null)
+            );
+            Assert.Equal("ENGINE_FAILURE", failure.Code);
+        }
+
+        await remote.Dispose!(DisposeContext());
+    }
+
+    [Fact]
+    public async Task Hands_over_a_servers_video_files_and_links_and_refuses_a_file_outside_the_attempt_directory_or_an_answer_that_is_not_segments()
+    {
+        string[] methods =
+        [
+            "engine/observe",
+            "artifacts/screenshot",
+            "artifacts/startVideo",
+            "artifacts/stopVideo",
+            "lifecycle/startAttempt",
+        ];
+        const string startedAt = "2026-01-01T00:00:00.000Z";
+        JsonNode? answer = null;
+        var remote = Connect(
+            new HandWritten(
+                methods,
+                new Dictionary<string, Func<JsonNode?, Task<JsonNode?>>>
+                {
+                    ["artifacts/startVideo"] = _ => Task.FromResult<JsonNode?>(null),
+                    ["artifacts/stopVideo"] = _ => Task.FromResult(answer?.DeepClone()),
+                }
+            ),
+            methods
+        );
+        var artifactsDir = Scratch();
+        try
+        {
+            await remote.Init!(InitInfo());
+            await remote.StartAttempt!(Attempt(artifactsDir: artifactsDir));
+
+            answer = new JsonArray(
+                new JsonObject
+                {
+                    ["path"] = "video/one.webm",
+                    ["startedAt"] = "2026-01-01T01:00:00+01:00",
+                    ["extra"] = "dropped",
+                },
+                new JsonObject
+                {
+                    ["url"] = "https://videos.example/1",
+                    ["mediaType"] = "video/mp4",
+                    ["startedAt"] = startedAt,
+                }
+            );
+            Assert.Equal(
+                [
+                    new VideoFile { Path = "video/one.webm", StartedAt = startedAt },
+                    new VideoLink
+                    {
+                        Url = "https://videos.example/1",
+                        MediaType = "video/mp4",
+                        StartedAt = startedAt,
+                    },
+                ],
+                await remote.Artifacts!.StopVideo!(Operation())
+            );
+
+            JsonNode?[] answers =
+            [
+                new JsonArray(new JsonObject { ["path"] = "../../elsewhere.webm", ["startedAt"] = startedAt }),
+                new JsonArray(
+                    new JsonObject
+                    {
+                        ["path"] = $"../{Path.GetFileName(artifactsDir)}/video/one.webm",
+                        ["startedAt"] = startedAt,
+                    }
+                ),
+                new JsonArray(
+                    new JsonObject
+                    {
+                        ["path"] = Path.Combine(artifactsDir, "video", "one.webm"),
+                        ["startedAt"] = startedAt,
+                    }
+                ),
+                new JsonArray(new JsonObject { ["path"] = "", ["startedAt"] = startedAt }),
+                new JsonObject { ["path"] = "video/one.webm", ["startedAt"] = startedAt },
+                new JsonArray(new JsonObject { ["path"] = "video/one.webm" }),
+                new JsonArray(new JsonObject { ["path"] = "video/one.webm", ["startedAt"] = "not a time" }),
+                new JsonArray(new JsonObject { ["url"] = "https://videos.example/1", ["startedAt"] = startedAt }),
+                new JsonArray(
+                    new JsonObject
+                    {
+                        ["url"] = "https://videos.example/1",
+                        ["mediaType"] = " ",
+                        ["startedAt"] = startedAt,
+                    }
+                ),
+            ];
+            foreach (var refused in answers)
+            {
+                answer = refused;
+                var failure = await Assert.ThrowsAsync<EngineException>(() =>
+                    remote.Artifacts!.StopVideo!(Operation())
+                );
+                Assert.Equal("ENGINE_FAILURE", failure.Code);
+            }
+
+            await remote.Dispose!(DisposeContext());
+        }
+        finally
+        {
+            Directory.Delete(artifactsDir, true);
+        }
+    }
 }
