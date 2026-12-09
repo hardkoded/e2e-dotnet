@@ -732,7 +732,7 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
     /// <summary>
     /// Bytes one act observation may contribute to a model turn, clamped like a judgment's. The loop's history grows past what any one
     /// observation costs, so the fixed part counted here is what every turn resends: the project context, the prior-step ledger, and the
-    /// step's instruction.
+    /// step's instruction and params.
     /// </summary>
     private int ByteBudget(bool pixels) =>
         Options is not { } options
@@ -892,7 +892,7 @@ internal sealed record Lookup(string Id, SemanticNode? Node, PreparedObservation
 /// <summary>What the step's observations are cut under (upstream's <c>ObservationFeedOptions</c>).</summary>
 /// <param name="MaxObservationBytes">The agent's observation byte ceiling, clamped per capture by the token limit.</param>
 /// <param name="MaxInputTokens">The agent's per-request input token ceiling.</param>
-/// <param name="InstructionBytes">Bytes of the step's instruction, which opens the history every turn resends.</param>
+/// <param name="InstructionBytes">Bytes of the step's instruction and params, which open the history every turn resends.</param>
 /// <param name="ContextBytes">Bytes of the project context every turn resends (upstream reads them from the step's metrics).</param>
 /// <param name="LedgerBytes">Bytes of the prior-step ledger every turn resends (upstream reads them from the step's metrics).</param>
 /// <param name="PixelsAllowed">False when the step asked for semantic evidence only (upstream's <c>pixelsAllowed</c>).</param>

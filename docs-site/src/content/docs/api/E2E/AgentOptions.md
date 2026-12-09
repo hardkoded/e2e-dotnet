@@ -123,7 +123,9 @@ public int MaxInputTokens { get; init; }
 
 
 The input one model request of this agent may carry, upstream's `maxInputTokens`, 1 through 1000000, counted as upstream's
-`tokenUpperBound` does: in UTF-8 bytes. The screen is cut to fit under it, and a judgment whose request is over it fails
+`tokenUpperBound` does: in UTF-8 bytes. The screen is cut to fit under it. The step's instruction and `Params` count against it and
+leave the screen less room: an `ActAsync` step, and an `AssertAsync` that explores or runs on a custom executor, count their
+params as a judgment does. A judgment whose request is over it fails
 with `STEP_BUDGET_EXHAUSTED` before it is sent.
 
 **Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)

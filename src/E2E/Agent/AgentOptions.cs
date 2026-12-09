@@ -63,7 +63,9 @@ public class AgentOptions
 
     /// <summary>
     /// The input one model request of this agent may carry, upstream's <c>maxInputTokens</c>, 1 through 1000000, counted as upstream's
-    /// <c>tokenUpperBound</c> does: in UTF-8 bytes. The screen is cut to fit under it, and a judgment whose request is over it fails
+    /// <c>tokenUpperBound</c> does: in UTF-8 bytes. The screen is cut to fit under it. The step's instruction and <c>Params</c> count against it and
+    /// leave the screen less room: an <c>ActAsync</c> step, and an <c>AssertAsync</c> that explores or runs on a custom executor, count their
+    /// params as a judgment does. A judgment whose request is over it fails
     /// with <c>STEP_BUDGET_EXHAUSTED</c> before it is sent.
     /// </summary>
     public int MaxInputTokens { get; init; } = E2EDefaults.MaxInputTokens;
