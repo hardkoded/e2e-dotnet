@@ -1726,6 +1726,23 @@ public sealed class DeviceFixtureTests
     }
 
     [Fact]
+    public async Task Fails_an_unleased_close_when_a_locale_cannot_be_put_back_even_if_the_session_close_never_answers()
+    {
+        var h = Harness.Create();
+        h.Fake.Respond(DeviceMethods.SettingsUpdate, args =>
+            args?["state"]?.GetValue<string>() == "en-GB"
+                ? throw new AgentDeviceError("COMMAND_FAILED", "simctl spawn failed")
+                : LocaleResult(args, "en-GB")
+        );
+        h.Fake.RespondAsync(DeviceMethods.SessionsClose, (_, _) => new TaskCompletionSource<JsonNode?>().Task);
+        var session = await OpenAttempt(h);
+        await session.Device.SetLocaleAsync("fr-FR");
+        await Assert.ThrowsAsync<EngineException>(() =>
+            session.CloseAsync(TimeSpan.FromMilliseconds(400), CancellationToken.None)
+        );
+    }
+
+    [Fact]
     public async Task Refuses_a_locale_that_is_not_a_language_script_and_region_tag_before_any_device_command()
     {
         var h = Harness.Create();

@@ -674,23 +674,21 @@ public sealed partial class DeviceSession : IEngineSession, IEngineFixtureHost
             await CleanupBudget
                 .WithinAsync(token => StopDanglingAsync(token), timeout, cancellationToken)
                 .ConfigureAwait(false);
-            // The budget absorbs a failed close, but a locale that could not be put back is the dispose's failure.
+            // The budget absorbs a failed close, but a locale that could not be put back is the dispose's failure. It is reported
+            // as soon as the restore fails, so a close that hangs past the budget cannot lose it.
             Exception? restoreFailure = null;
             await CleanupBudget
                 .WithinAsync(
-                    async token =>
-                    {
-                        try
-                        {
-                            await DisposeWorkerAsync(_engine, _slot, _worker, timeout, reuse: null, token)
-                                .ConfigureAwait(false);
-                        }
-                        catch (Exception cause)
-                        {
-                            restoreFailure = cause;
-                            throw;
-                        }
-                    },
+                    token =>
+                        DisposeWorkerAsync(
+                            _engine,
+                            _slot,
+                            _worker,
+                            timeout,
+                            reuse: null,
+                            token,
+                            onRestoreFailure: cause => restoreFailure = cause
+                        ),
                     timeout,
                     cancellationToken
                 )
@@ -807,7 +805,8 @@ public sealed partial class DeviceSession : IEngineSession, IEngineFixtureHost
         DeviceWorker worker,
         TimeSpan timeout,
         CancellationToken? reuse,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        Action<Exception>? onRestoreFailure = null
     )
     {
         // The last chance to put back a locale a failed restore left set: the next worker on this slot would start in it. Half the budget, so
@@ -829,6 +828,7 @@ public sealed partial class DeviceSession : IEngineSession, IEngineFixtureHost
             catch (Exception cause)
             {
                 restoreFailure = cause;
+                onRestoreFailure?.Invoke(cause);
             }
         }
 
