@@ -247,6 +247,109 @@ public sealed class WebAndDocumentEngineLocateTests
     }
 
     [Fact]
+    public async Task The_document_engine_refuses_a_saved_ref_of_an_earlier_observation()
+    {
+        var tapped = new List<string>();
+        var world = new DocumentWorld()
+            .Map("/", page => page.Button("First", () => tapped.Add("First")))
+            .Map("/next", page => page.Button("Second", () => tapped.Add("Second")));
+        var handle = DocumentEngine.Create(world);
+        await handle.StartAttempt!(AttemptContext());
+        try
+        {
+            var operation = OperationContext.Test with { Timeout = Budget };
+            await handle.Session!.Open!("/", operation);
+            var first = await handle.Observe!(operation, null);
+            var saved = first.Root.Children![0].Ref;
+
+            await handle.Session!.Open!("/next", operation);
+            var second = await handle.Observe!(operation, null);
+            var fresh = second.Root.Children![0].Ref;
+            Assert.NotEqual(saved.Id, fresh.Id);
+
+            // The saved ref names the earlier observation's button, not the node that took its place.
+            var stale = await Assert.ThrowsAsync<EngineException>(() =>
+                handle.Perform!(saved, new LocatorAction.Tap(), operation)
+            );
+            Assert.Equal(EngineErrorCodes.NodeStale, stale.Code);
+            Assert.True(stale.Retryable);
+            Assert.Empty(tapped);
+
+            await handle.Perform!(fresh, new LocatorAction.Tap(), operation);
+            Assert.Equal(["Second"], tapped);
+        }
+        finally
+        {
+            await handle.EndAttempt!(new EngineCleanupContext(CancellationToken.None, TimeSpan.FromSeconds(5)));
+        }
+    }
+
+    [Fact]
+    public async Task A_cancelled_overlapping_document_start_does_not_end_the_live_attempt()
+    {
+        var tapped = new List<string>();
+        var world = new DocumentWorld().Map("/", page => page.Button("Save", () => tapped.Add("Save")));
+        var handle = DocumentEngine.Create(world);
+        var operation = OperationContext.Test with { Timeout = Budget };
+        var cleanup = new EngineCleanupContext(CancellationToken.None, TimeSpan.FromSeconds(5));
+        await handle.StartAttempt!(AttemptContext());
+        try
+        {
+            await handle.Session!.Open!("/", operation);
+
+            // A second start on the shared handle, already cancelled: it is refused, and the end its failure
+            // path runs must not clear the live attempt's session.
+            using var cancelled = new CancellationTokenSource();
+            cancelled.Cancel();
+            var refused = await Assert.ThrowsAsync<EngineException>(() =>
+                handle.StartAttempt!(AttemptContext(cancelled.Token))
+            );
+            Assert.Equal("ENGINE_FAILURE", refused.Code);
+            await handle.EndAttempt!(cleanup);
+
+            var snapshot = await handle.Observe!(operation, null);
+            Assert.Equal("root", snapshot.Root.Ref.Id);
+            var button = Assert.Single(snapshot.Root.Children!);
+            await handle.Perform!(button.Ref, new LocatorAction.Tap(), operation);
+            Assert.Equal(["Save"], tapped);
+        }
+        finally
+        {
+            await handle.EndAttempt!(cleanup);
+        }
+
+        // A cancelled start that owns the handle fails before any session: its end releases the handle again.
+        using var cancelledStart = new CancellationTokenSource();
+        cancelledStart.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            handle.StartAttempt!(AttemptContext(cancelledStart.Token))
+        );
+        await handle.EndAttempt!(cleanup);
+        await handle.StartAttempt!(AttemptContext());
+        try
+        {
+            await handle.Session!.Open!("/", operation);
+            Assert.Equal("root", (await handle.Observe!(operation, null)).Root.Ref.Id);
+        }
+        finally
+        {
+            await handle.EndAttempt!(cleanup);
+        }
+    }
+
+    private static EngineAttemptContext AttemptContext(CancellationToken signal = default) =>
+        new()
+        {
+            AttemptId = "attempt-1",
+            ArtifactsDir = Path.GetTempPath(),
+            Signal = signal,
+            ResolveSecret = (_, _) => Task.FromResult(""),
+            AppLog = _ => { },
+            Navigation = _ => { },
+            Environment = _ => { },
+        };
+
+    [Fact]
     public async Task A_locator_waits_for_a_hidden_role_node_to_be_attached_through_the_engine()
     {
         using var site = await TinySite.StartAsync(Page);

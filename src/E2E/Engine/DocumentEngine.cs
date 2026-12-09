@@ -69,7 +69,10 @@ public static class DocumentEngine
                 StartAttempt = context =>
                 {
                     ArgumentNullException.ThrowIfNull(context);
-                    context.Signal.ThrowIfCancellationRequested();
+                    // Ownership first: a start this handle refuses is counted before it throws, so its failure-path
+                    // EndAttempt spends the refusal instead of clearing the live attempt's session. A cancelled signal
+                    // is only read once this start owns the handle; it then fails with no session taken, and that same
+                    // EndAttempt releases the ownership (the handle stays held until its end, as the runner calls it).
                     lock (gate)
                     {
                         if (busy)
@@ -83,6 +86,8 @@ public static class DocumentEngine
 
                         busy = true;
                     }
+
+                    context.Signal.ThrowIfCancellationRequested();
 
                     var created = new DocumentSession(
                         world,
@@ -185,6 +190,11 @@ public static class DocumentEngine
         private DocumentPage? _page;
         private DocumentElement? _focused;
         private Dictionary<string, DocumentElement> _refs = new(StringComparer.Ordinal);
+
+        // Ids are minted by place on the page and stay stable while the page stands (the feed's change detection and
+        // a replayed action read them across looks), qualified by the page's generation from the second page on, so
+        // a ref of a page since replaced cannot land on the node that took its place on the new page.
+        private int _pageGeneration;
         private readonly List<string> _history = [];
 
         private readonly Action<Observation>? _screen;
@@ -242,7 +252,7 @@ public static class DocumentEngine
             var roots = new List<SemanticNode>();
             foreach (var element in page.Roots)
             {
-                roots.Add(ToNode(element, ref next, refs));
+                roots.Add(ToNode(element, _pageGeneration, ref next, refs));
             }
 
             _refs = refs;
@@ -287,13 +297,11 @@ public static class DocumentEngine
         {
             ArgumentNullException.ThrowIfNull(node);
             ArgumentNullException.ThrowIfNull(context);
-            if (_refs.TryGetValue(node.Ref.Id, out var element))
+            var element = ElementFor(node.Ref.Id);
+            var wait = Stopwatch.StartNew();
+            while (element.Disabled && wait.Elapsed < (context.Timeout ?? TimeSpan.FromSeconds(5)))
             {
-                var wait = Stopwatch.StartNew();
-                while (element.Disabled && wait.Elapsed < (context.Timeout ?? TimeSpan.FromSeconds(5)))
-                {
-                    await Task.Delay(10, cancellationToken).ConfigureAwait(false);
-                }
+                await Task.Delay(10, cancellationToken).ConfigureAwait(false);
             }
 
             await PerformAsync(node, action, cancellationToken).ConfigureAwait(false);
@@ -304,10 +312,7 @@ public static class DocumentEngine
             cancellationToken.ThrowIfCancellationRequested();
             ArgumentNullException.ThrowIfNull(node);
             ArgumentNullException.ThrowIfNull(action);
-            if (!_refs.TryGetValue(node.Ref.Id, out var element))
-            {
-                throw new EngineException("NOT_FOUND", $"Node {node.Ref.Id} is not in the latest observation.");
-            }
+            var element = ElementFor(node.Ref.Id);
 
             if (element.Disabled)
             {
@@ -459,6 +464,25 @@ public static class DocumentEngine
             _page = page;
             _focused = null;
             _refs = new Dictionary<string, DocumentElement>(StringComparer.Ordinal);
+            if (page is not null)
+            {
+                _pageGeneration++;
+            }
+        }
+
+        /// <summary>
+        /// The element <paramref name="id"/> names in the newest look. A ref of a page since replaced carries that
+        /// page's generation and no look of the page now shown mints it, so it is stale, never the node that took
+        /// its place on the new page.
+        /// </summary>
+        private DocumentElement ElementFor(string id)
+        {
+            if (_refs.TryGetValue(id, out var current))
+            {
+                return current;
+            }
+
+            throw new EngineException(EngineErrorCodes.NodeStale, $"node {id} is stale; re-resolve", retryable: true);
         }
 
         private DocumentPage RequirePage()
@@ -473,17 +497,25 @@ public static class DocumentEngine
 
         private static SemanticNode ToNode(
             DocumentElement element,
+            int generation,
             ref int next,
             Dictionary<string, DocumentElement> refs
         )
         {
-            var id = "e" + next.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            // The first page's ids are the plain places the session always minted; a later page's carry its
+            // generation, so a saved ref of an earlier page cannot resolve on this one.
+            var id =
+                generation <= 1
+                    ? "e" + next.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    : generation.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        + ".e"
+                        + next.ToString(System.Globalization.CultureInfo.InvariantCulture);
             next++;
             refs[id] = element;
             var children = new List<SemanticNode>();
             foreach (var child in element.Children)
             {
-                children.Add(ToNode(child, ref next, refs));
+                children.Add(ToNode(child, generation, ref next, refs));
             }
 
             var secure = element.Secure || element.InputPurpose == "password";
