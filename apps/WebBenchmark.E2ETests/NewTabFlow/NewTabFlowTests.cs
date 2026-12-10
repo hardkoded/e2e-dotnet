@@ -16,9 +16,10 @@ public sealed class NewTabFlowTests : BenchmarkTest
     [Test]
     public async Task Reads_the_code_in_the_tab_the_app_opens_and_enters_it_back_in_the_original_tab()
     {
-        var verification = await Browser.WaitForPopupAsync(() => Screen.GetByTestId("open-tab-button").TapAsync());
-        await Expect.That(Browser).ToHaveTitleAsync("Verification");
-        var code = await Screen.GetByText(new Regex(@"^TAB-\d+$")).TextContentAsync();
+        var context = (WindowContext)Context.Context!;
+        var verification = await context.WaitForScreenAsync(() => Screen.GetByTestId("open-tab-button").TapAsync());
+        await Expect.Poll(() => verification.TitleAsync()).ToBeAsync("Verification");
+        var code = await verification.GetByText(new Regex(@"^TAB-\d+$")).TextContentAsync();
         await verification.CloseAsync();
         await Screen.GetByTestId("code-input").FillAsync(code ?? "");
         await Screen.GetByTestId("verify-button").TapAsync();
