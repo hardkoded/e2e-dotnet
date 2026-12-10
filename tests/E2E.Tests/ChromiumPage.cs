@@ -39,7 +39,7 @@ public sealed class ChromiumPage : IAsyncLifetime
             }
         );
         // The init script that records closed roots runs on a navigation; setContent alone is none.
-        await Page.AddInitScriptAsync(PageScript.RecordClosedShadowRoots);
+        await Page.AddInitScriptAsync(DocumentScripts.ClosedShadowRootsInitScript);
         await Page.GotoAsync("about:blank");
     }
 
@@ -57,7 +57,7 @@ public sealed class ChromiumPage : IAsyncLifetime
         );
         try
         {
-            await page.AddInitScriptAsync(PageScript.RecordClosedShadowRoots);
+            await page.AddInitScriptAsync(DocumentScripts.ClosedShadowRootsInitScript);
             await page.GotoAsync("about:blank");
             return page;
         }

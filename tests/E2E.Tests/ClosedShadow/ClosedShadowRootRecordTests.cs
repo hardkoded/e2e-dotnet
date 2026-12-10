@@ -45,7 +45,7 @@ public sealed class ClosedShadowRootRecordTests(ChromiumPage chromium) : IClassF
               return globalThis[key] === record && Element.prototype.attachShadow === attachShadow;
             }
             """,
-            PageScript.RecordClosedShadowRoots
+            DocumentScripts.ClosedShadowRootsInitScript
         );
         Assert.True(unchanged);
     }
@@ -56,7 +56,7 @@ public sealed class ClosedShadowRootRecordTests(ChromiumPage chromium) : IClassF
         // A page of its own, since the other tests attach closed roots to the shared one.
         await using var context = await NewContextAsync();
         var page = await context.NewPageAsync();
-        await page.AddInitScriptAsync(PageScript.RecordClosedShadowRoots);
+        await page.AddInitScriptAsync(DocumentScripts.ClosedShadowRootsInitScript);
         await page.GotoAsync("about:blank");
         var answered = await page.EvaluateAsync<string>(
             """
@@ -106,7 +106,7 @@ public sealed class ClosedShadowRootRecordTests(ChromiumPage chromium) : IClassF
         // A page of its own, since the other test attaches a closed root to the shared one.
         await using var trackedContext = await NewContextAsync();
         var tracked = await trackedContext.NewPageAsync();
-        await tracked.AddInitScriptAsync(PageScript.RecordClosedShadowRoots);
+        await tracked.AddInitScriptAsync(DocumentScripts.ClosedShadowRootsInitScript);
         await tracked.GotoAsync("about:blank");
         Assert.Equal("0,0", await tracked.EvaluateAsync<string>(Probe, PageScript.ClosedShadowSelectorEngineSource));
 
@@ -143,7 +143,7 @@ public sealed class ClosedShadowRootRecordTests(ChromiumPage chromium) : IClassF
         // A page of its own, since the page replaces a global for good.
         await using var context = await NewContextAsync();
         var page = await context.NewPageAsync();
-        await page.AddInitScriptAsync(PageScript.RecordClosedShadowRoots);
+        await page.AddInitScriptAsync(DocumentScripts.ClosedShadowRootsInitScript);
         await page.GotoAsync("about:blank");
         var found = await page.EvaluateAsync<string>(
             """

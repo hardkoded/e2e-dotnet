@@ -189,7 +189,7 @@ internal static class PageScript
             for (let node = slot; node && node !== shadow; node = node.parentNode) if (node.inert) return true;
             return false;
           };
-          // Upstream's modalOrder: the order the context's init script (ModalOrderInitScript) saw each modal dialog shown in.
+          // Upstream's modalOrder: the order the context's init script (DocumentScripts.ModalOrderInitScript) saw each modal dialog shown in.
           const modalOrder = globalThis[Symbol.for("e2e.modalDialogOrder")];
           // Upstream's isOpenModalDialog: dialog:modal, not :modal, which a fullscreen element matches too.
           const isOpenModalDialog = (el) => {
@@ -771,67 +771,6 @@ internal static class PageScript
         }
         """;
 
-    // Context init script that keeps closed shadow roots reachable for
-    // Collect. attachShadow is the one way a script makes such a root;
-    // declarative closed roots are parsed, not attached, and stay out of reach.
-    // The record is a WeakMap from host to root with one own property beside the
-    // map: count, the number of closed roots the document has attached. It lets
-    // the mask engine answer for a document without closed roots without walking it.
-    public const string RecordClosedShadowRoots = """
-        (() => {
-          const key = Symbol.for("e2e.closedShadowRoots");
-          if (Object.prototype.hasOwnProperty.call(globalThis, key)) return;
-          const roots = new WeakMap();
-          Object.defineProperty(roots, "count", { value: 0, enumerable: false, configurable: false, writable: true });
-          Object.defineProperty(globalThis, key, { value: roots, enumerable: false, configurable: false, writable: false });
-          const attachShadow = Element.prototype.attachShadow;
-          Element.prototype.attachShadow = function (init) {
-            const root = attachShadow.call(this, init);
-            if (root.mode === "closed") {
-              roots.set(this, root);
-              roots.count += 1;
-            }
-            return root;
-          };
-        })();
-        """;
-
-    // Upstream's MODAL_ORDER_INIT_SCRIPT (modal-dialogs.ts): numbers each opening of a dialog showModal() has shown, in a WeakMap under
-    // Symbol.for("e2e.modalDialogOrder"), so the highest number among the open modal dialogs is the one on top. A dialog a show-modal
-    // command reopens is numbered from its beforetoggle; a browser that fires none is numbered by the call. A call on a dialog already
-    // open records nothing.
-    public const string ModalOrderInitScript = """
-        (() => {
-          const key = Symbol.for("e2e.modalDialogOrder");
-          if (Object.prototype.hasOwnProperty.call(globalThis, key)) return;
-          if (typeof HTMLDialogElement === "undefined" || typeof HTMLDialogElement.prototype.showModal !== "function") return;
-          const order = new WeakMap();
-          const watched = new WeakSet();
-          let opened = 0;
-          Object.defineProperty(globalThis, key, { value: order, enumerable: false, configurable: false, writable: false });
-          const listen = EventTarget.prototype.addEventListener;
-          const number = (dialog) => {
-            opened += 1;
-            order.set(dialog, opened);
-          };
-          const showModal = HTMLDialogElement.prototype.showModal;
-          HTMLDialogElement.prototype.showModal = function () {
-            const dialog = this;
-            if (!watched.has(dialog)) {
-              watched.add(dialog);
-              listen.call(dialog, "beforetoggle", (event) => {
-                if (event.newState === "open") number(dialog);
-              });
-            }
-            const opens = !dialog.open;
-            const before = order.get(dialog);
-            const result = showModal.call(dialog);
-            if (opens && order.get(dialog) === before) number(dialog);
-            return result;
-          };
-        })();
-        """;
-
     // Playwright selector engine name; e2e-closed=<css> matches inside recorded closed shadow roots.
     public const string ClosedShadowSelectorEngine = "e2e-closed";
 
@@ -914,7 +853,7 @@ internal static class PageScript
         }
         """;
 
-    // Whether a document ran RecordClosedShadowRoots.
+    // Whether a document ran DocumentScripts.ClosedShadowRootsInitScript.
     public const string TracksClosedShadowRoots = """
         () => Symbol.for("e2e.closedShadowRoots") in globalThis
         """;

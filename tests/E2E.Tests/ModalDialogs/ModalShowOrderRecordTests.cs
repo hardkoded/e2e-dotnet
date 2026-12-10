@@ -50,7 +50,7 @@ public sealed class ModalShowOrderRecordTests(ChromiumPage chromium) : IClassFix
         """;
 
     private async Task<T> RunAsync<T>(string body) =>
-        await chromium.Page.EvaluateAsync<T>(Harness, new object[] { body, PageScript.ModalOrderInitScript });
+        await chromium.Page.EvaluateAsync<T>(Harness, new object[] { body, DocumentScripts.ModalOrderInitScript });
 
     [Fact]
     public async Task Numbers_every_opening_and_a_dialog_closed_and_shown_again_gets_a_new_number()

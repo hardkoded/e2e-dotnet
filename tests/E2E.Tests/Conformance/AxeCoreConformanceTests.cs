@@ -199,7 +199,7 @@ public sealed class AxePage : IAsyncLifetime
         {
             _browser = await _playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
             var context = await _browser.NewContextAsync();
-            await context.AddInitScriptAsync(PageScript.RecordClosedShadowRoots);
+            await context.AddInitScriptAsync(DocumentScripts.ClosedShadowRootsInitScript);
             Page = await context.NewPageAsync();
         }
         catch

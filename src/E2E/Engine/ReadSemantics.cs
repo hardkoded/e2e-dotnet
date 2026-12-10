@@ -817,13 +817,15 @@ internal static class ReadSemantics
           const mixedOf = (el) => el instanceof HTMLInputElement && el.type === "checkbox"
             ? el.indeterminate
             : el.getAttribute("aria-checked") === "mixed" || el.getAttribute("aria-pressed") === "mixed";
-          // aria-level wins; an h1 to h6 reads its tag; any other heading is level 2 (HTML-AAM).
+          // Upstream's level (read-semantics.ts): the roles aria-level applies to, read as Playwright's role selector reads a level. A
+          // heading tag's own level wins over aria-level; a role="heading" with no aria-level has no level a query can ask for.
           const levelOf = (el, role) => {
-            const tagLevel = /^H[1-6]$/.test(el.tagName) ? Number(el.tagName.slice(1)) : null;
-            if (role !== "heading") return tagLevel;
+            if (role !== "heading" && role !== "listitem" && role !== "row" && role !== "treeitem") return null;
+            if (role === "heading" && /^H[1-6]$/.test(el.tagName)) return Number(el.tagName.slice(1));
             const ariaLevel = Number.parseInt(el.getAttribute("aria-level") || "", 10);
-            return Number.isInteger(ariaLevel) && ariaLevel > 0 ? ariaLevel : tagLevel ?? 2;
+            return Number.isInteger(ariaLevel) && ariaLevel > 0 ? ariaLevel : null;
           };
+
           // A link target as the model reads it: origin and path, without
           // userinfo, query, or fragment, which routinely carry tokens. A
           // dropped query or fragment leaves "?…" or "#…" behind, so the value

@@ -175,8 +175,8 @@ public static partial class Crosscheck
         var context = await browser.NewContextAsync();
         try
         {
-            await context.AddInitScriptAsync(PageScript.RecordClosedShadowRoots);
-            await context.AddInitScriptAsync(PageScript.ModalOrderInitScript);
+            await context.AddInitScriptAsync(DocumentScripts.ClosedShadowRootsInitScript);
+            await context.AddInitScriptAsync(DocumentScripts.ModalOrderInitScript);
             var start = DateTime.UtcNow;
             await context.Clock.InstallAsync(new ClockInstallOptions { TimeDate = start });
             await context.Clock.PauseAtAsync(start);

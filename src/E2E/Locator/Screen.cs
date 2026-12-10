@@ -2364,10 +2364,11 @@ internal static class LocatorResolver
         LocatorExpression query,
         IReadOnlyList<SemanticNode> nodes,
         Func<string, IReadOnlyList<SemanticNode>, IReadOnlyList<SemanticNode>>? selector,
-        bool textOnly = false
+        bool textOnly = false,
+        Func<SemanticNode, bool>? offTree = null
     )
     {
-        var tree = new TreeIndex(nodes, selector, textOnly);
+        var tree = new TreeIndex(nodes, selector, textOnly) { OffTree = offTree };
         return Resolve(query, tree.Whole, tree, query.IncludeHidden);
     }
 
@@ -2490,7 +2491,12 @@ internal static class LocatorResolver
                 var scope = query.Parent is null ? null : Resolve(query.Parent, within, tree, includeHidden);
                 var pool = scope is null ? [within] : tree.DescendantSpans(scope, within);
                 var matches = new List<SemanticNode>();
-                var matchesQuery = CompileQueryMatcher(query, includeHidden, tree.TextOnly);
+                var matchesKind = CompileQueryMatcher(query, includeHidden, tree.TextOnly);
+                // Upstream's ResolveExpressionOptions.offTree: a role query leaves out a node the tree lists but a role query must not find.
+                var matchesQuery =
+                    query.Kind == "role" && tree.OffTree is { } offTree
+                        ? node => matchesKind(node) && !offTree(node)
+                        : matchesKind;
                 foreach (var span in pool)
                 {
                     foreach (var node in tree.Candidates(span))
@@ -2708,6 +2714,9 @@ internal static class LocatorResolver
 
         /// <summary>Whether a <c>text</c> query reads the text alone (<see cref="TextQuery.Text"/>).</summary>
         public bool TextOnly { get; }
+
+        /// <summary>Names a node a role query leaves out (upstream's <c>offTree</c>), or null when every node is on the tree.</summary>
+        public Func<SemanticNode, bool>? OffTree { get; init; }
 
         /// <summary>Every node of the tree.</summary>
         public Span Whole => new(0, _all.Count, int.MaxValue);
