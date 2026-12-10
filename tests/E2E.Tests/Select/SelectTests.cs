@@ -235,4 +235,51 @@ public sealed class SelectTests
         var error = Assert.Throws<ConfigurationException>(() => Selector.Select(col, cfg, new SelectionFilters()));
         Assert.Matches(@"cannot run on target ""web"": test declares targets \[other\]", error.Message);
     }
+
+    [Fact]
+    public void Selects_the_setup_of_every_session_a_test_lists_in_sessions_beside_the_one_of_its_session()
+    {
+        var col = CollectionOf(
+            "tests/a.e2e.ts",
+            new Decl("author signs in") { Sessions = ["author"] },
+            new Decl("reviewer signs in") { Sessions = ["reviewer"] },
+            new Decl("stranger signs in") { Sessions = ["stranger"] },
+            new Decl("two users")
+            {
+                Session = "author",
+                ContextSessions = ["reviewer"],
+                Tags = ["smoke"],
+            }
+        );
+        var selection = Selector.Select(
+            col,
+            ConfigOf(targets: [Web("web", StateEngine)]),
+            new SelectionFilters { Tags = ["smoke"] }
+        );
+        var dispositions = selection.Pairs.ToDictionary(pair => pair.Test.Title, pair => pair.Disposition);
+        Assert.Equal(Disposition.Run, dispositions["author signs in"]);
+        Assert.Equal(Disposition.Run, dispositions["reviewer signs in"]);
+        Assert.Equal(Disposition.Run, dispositions["two users"]);
+        Assert.NotEqual(Disposition.Run, dispositions["stranger signs in"]);
+        var options = selection.Pairs.First(pair => pair.Test.Title == "two users").Options;
+        Assert.Equal("author", options.Session);
+        Assert.Equal(["reviewer"], options.Sessions);
+    }
+
+    [Fact]
+    public void Fails_when_a_session_a_test_lists_in_sessions_has_no_producer()
+    {
+        var col = CollectionOf(
+            "tests/a.e2e.ts",
+            new Decl("author signs in") { Sessions = ["author"] },
+            new Decl("two users") { Session = "author", ContextSessions = ["reviwer"] }
+        );
+        var error = Assert.Throws<ConfigurationException>(() =>
+            Selector.Select(col, ConfigOf(targets: [Web("web", StateEngine)]), new SelectionFilters())
+        );
+        Assert.Matches(
+            @"consumes session ""reviwer"" but no setup test produces it; setup tests declare ""author""",
+            error.Message
+        );
+    }
 }

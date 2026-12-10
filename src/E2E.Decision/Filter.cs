@@ -140,7 +140,7 @@ public static partial class Filter
     {
         var (changes, signal, log, redact) = (context.Changes, context.Signal, context.Log, context.Redact);
         var touched = TouchedBy(context);
-        var tests = given.Where(test => !touched(test.File) && !touched(test.SetupFile)).ToList();
+        var tests = given.Where(test => !touched(test.File) && !SetupFilesOf(test).Any(file => touched(file))).ToList();
         var relevance = UnaskedRelevance(given, touched);
         var everything = RunAllFile(context);
         if (everything is not null)
@@ -221,7 +221,10 @@ public static partial class Filter
         var scores = new Dictionary<string, double>(StringComparer.Ordinal);
         foreach (var test in given)
         {
-            scores[test.Id] = touched(test.File) || touched(test.SetupFile) ? TouchedRelevance : UnjudgedRelevance;
+            scores[test.Id] =
+                touched(test.File) || SetupFilesOf(test).Any(file => touched(file))
+                    ? TouchedRelevance
+                    : UnjudgedRelevance;
         }
 
         return scores;
@@ -243,10 +246,16 @@ public static partial class Filter
         foreach (var test in tests)
         {
             var hasOwn = answers.Tests.TryGetValue(test.Id, out var own);
+            // The likeliest of its setup files decides, and one the model did not judge leaves the test unjudged.
             double? setup = 0;
-            if (test.SetupFile is not null)
+            foreach (var file in SetupFilesOf(test))
             {
-                setup = answers.Setups.TryGetValue(test.SetupFile, out var answered) ? answered : null;
+                if (setup is null)
+                {
+                    break;
+                }
+
+                setup = answers.Setups.TryGetValue(file, out var answered) ? Math.Max(setup.Value, answered) : null;
             }
 
             if (!hasOwn || setup is null)
@@ -265,6 +274,13 @@ public static partial class Filter
 
         return (exclude, relevance, missed);
     }
+
+    /// <summary>
+    /// The setup files a test depends on. <see cref="TestFilterCandidate.SetupFiles"/> lists them all; a candidate from before a test could list
+    /// <c>sessions</c> gives the one of its <c>session</c> (upstream's <c>setupFilesOf</c>).
+    /// </summary>
+    private static IReadOnlyList<string> SetupFilesOf(TestFilterCandidate test) =>
+        test.SetupFiles ?? (test.SetupFile is null ? [] : [test.SetupFile]);
 
     /// <summary>Why some tests went unjudged: the first failed call's first line, and the files too large to send with the diff.</summary>
     private static string UnjudgedBecause(IReadOnlyList<Exception> failures, IReadOnlyList<Subject> tooLarge)
@@ -371,11 +387,7 @@ public static partial class Filter
     )
     {
         var (projectRoot, signal, redact) = (context.ProjectRoot, context.Signal, context.Redact);
-        var setups = tests
-            .Where(test => test.SetupFile is not null)
-            .Select(test => test.SetupFile!)
-            .Distinct()
-            .ToList();
+        var setups = tests.SelectMany(SetupFilesOf).Distinct(StringComparer.Ordinal).ToList();
         var files = tests.Select(test => test.File).Concat(setups).Distinct().ToList();
         var read = await Task.WhenAll(
                 files.Select(file => File.ReadAllTextAsync(Path.Combine(projectRoot, file), Encoding.UTF8, signal))
