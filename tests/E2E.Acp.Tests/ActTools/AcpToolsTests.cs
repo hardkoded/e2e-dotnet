@@ -37,12 +37,10 @@ public sealed class AcpToolsTests : IDisposable
             mutates: false,
             (_, _, _) => Task.FromResult<JsonNode?>(JsonValue.Create("drawn")),
             toModelOutput: (_, _) =>
-                new AgentToolModelOutput.Content(
-                    [
-                        new AgentToolOutputPart.Text("the chart"),
-                        new AgentToolOutputPart.Media(Convert.ToBase64String([137, 80, 78, 71]), "image/png"),
-                    ]
-                )
+                new AgentToolModelOutput.Content([
+                    new AgentToolOutputPart.Text("the chart"),
+                    new AgentToolOutputPart.Media(Convert.ToBase64String([137, 80, 78, 71]), "image/png"),
+                ])
         );
         var agent = Scripted(_directory, Turns([Call("chart"), Pass]));
         await using var session = await StartAsync(agent.Executor, new TodoPage().World());

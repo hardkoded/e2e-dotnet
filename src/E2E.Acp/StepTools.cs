@@ -134,7 +134,9 @@ internal static class StepTools
                                 // An extension's tool is the project's code, and what it throws or returns may quote a secret.
                                 return new ToolResult(
                                     Redact(active.Context, result.Content),
-                                    result.Pixels is { } pixels ? (Convert.ToBase64String(pixels.Data), pixels.MediaType) : null,
+                                    result.Pixels is { } pixels
+                                        ? (Convert.ToBase64String(pixels.Data), pixels.MediaType)
+                                        : null,
                                     result.Failed
                                 );
                             }

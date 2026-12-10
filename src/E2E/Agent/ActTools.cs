@@ -1028,7 +1028,11 @@ internal sealed partial class ActTools(
     }
 
     // The tool's own rendering of its result, with the first image of a content output.
-    private (string Text, bool Failed, ExecutorPixels? Image) Rendered(AgentTool tool, JsonObject input, JsonNode? result)
+    private (string Text, bool Failed, ExecutorPixels? Image) Rendered(
+        AgentTool tool,
+        JsonObject input,
+        JsonNode? result
+    )
     {
         var rendered = tool.ToModelOutput(input, result);
         return (rendered.ToText(), rendered.Failed, rendered.FirstImage());

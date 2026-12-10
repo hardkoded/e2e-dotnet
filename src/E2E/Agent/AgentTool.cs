@@ -350,9 +350,10 @@ public abstract record AgentToolModelOutput
     /// <summary>The first inline image of a content output, which goes to the model beside its text (upstream's <c>imageOf</c> in the ACP tools).</summary>
     internal ExecutorPixels? FirstImage() =>
         this is Content content
-        && content.Parts.OfType<AgentToolOutputPart.Media>().FirstOrDefault(media =>
-            media.MediaType.StartsWith("image/", StringComparison.Ordinal)
-        ) is { } image
+        && content
+            .Parts.OfType<AgentToolOutputPart.Media>()
+            .FirstOrDefault(media => media.MediaType.StartsWith("image/", StringComparison.Ordinal))
+            is { } image
         && TryDecode(image.Data) is { } bytes
             ? new ExecutorPixels(bytes, image.MediaType, 0, 0, 1, 0)
             : null;
