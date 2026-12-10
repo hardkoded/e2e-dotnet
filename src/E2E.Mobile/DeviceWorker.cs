@@ -7,7 +7,7 @@ namespace E2E.Mobile;
 /// <summary>
 /// The device a worker slot drives, kept across the attempts that run on it: the agent-device client, the session and device it
 /// booted, and the recording still marked on the device. Upstream's <c>AgentDeviceSurface</c> holds these fields for the whole worker
-/// (<c>client</c>, <c>bound</c>, <c>recording</c>). The port's attempt is a <see cref="DeviceSession"/>, so the engine holds this for
+/// (<c>client</c>, <c>bound</c>, <c>recording</c>). The port's attempt is a <see cref="MobileSurface"/>, so the engine holds this for
 /// the slot. .NET-only holder, see <see cref="MobileEngineAdapter.WorkerOf"/>.
 /// </summary>
 internal sealed class DeviceWorker
@@ -25,7 +25,7 @@ internal sealed class DeviceWorker
     public BoundDevice? Bound { get; set; }
 
     /// <summary>The recording still marked on the device, retained across attempts until a stop or native session reset is confirmed (upstream's <c>recording</c>).</summary>
-    public DeviceSession.Recording? Recording { get; set; }
+    public MobileSurface.Recording? Recording { get; set; }
 
     /// <summary>
     /// The device locale to put back when the attempt ends, from the first <c>device.setLocale</c> that changed it: what agent-device reported

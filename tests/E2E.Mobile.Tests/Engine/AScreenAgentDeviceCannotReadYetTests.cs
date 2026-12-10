@@ -94,7 +94,7 @@ public sealed class AScreenAgentDeviceCannotReadYetTests
             ["appId"] = "com.example.app",
             ["wasInstalled"] = true,
         });
-        await session.UninstallAppAsync("com.example.app");
+        await session.Surface.UninstallAppAsync("com.example.app");
         h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
             throw new AgentDeviceError(
                 "COMMAND_FAILED",

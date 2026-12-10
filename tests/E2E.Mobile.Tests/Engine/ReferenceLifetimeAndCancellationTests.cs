@@ -52,7 +52,7 @@ public sealed class ReferenceLifetimeAndCancellationTests
         using var aborted = new CancellationTokenSource();
         await aborted.CancelAsync();
         var home = await Assert.ThrowsAsync<EngineException>(() =>
-            session.CommandAsync(
+            session.Surface.CommandAsync(
                 "home",
                 DeviceMethods.CommandHome,
                 new System.Text.Json.Nodes.JsonObject(),

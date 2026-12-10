@@ -1738,7 +1738,7 @@ public sealed class DeviceFixtureTests
         var session = await OpenAttempt(h);
         await session.Device.SetLocaleAsync("fr-FR");
         await Assert.ThrowsAsync<EngineException>(() =>
-            session.CloseAsync(TimeSpan.FromMilliseconds(400), CancellationToken.None)
+            session.Surface.CloseAsync(TimeSpan.FromMilliseconds(400), CancellationToken.None)
         );
     }
 

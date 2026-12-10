@@ -200,7 +200,7 @@ public sealed class DeviceProviderTests
         Assert.Equal(["devices.boot"], worker.Fake.Methods());
 
         // The suite's device.installApp() installs the build on the leased device.
-        await session.InstallAppAsync(cancellationToken: CancellationToken.None);
+        await session.Surface.InstallAppAsync(cancellationToken: CancellationToken.None);
         var install = worker.Fake.LastArgs("apps.install");
         Assert.NotNull(install);
         Assert.Equal("sim-0", install["device"]?.GetValue<string>());

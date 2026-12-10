@@ -27,10 +27,10 @@ public sealed class PerformTests
         await session.PerformAsync(about, new LocatorAction.Tap(), CancellationToken.None);
         await session.PerformAsync(about, new LocatorAction.DoubleTap(), CancellationToken.None);
         await session.PerformAsync(about, new LocatorAction.MultiTap(3), CancellationToken.None);
-        await session.LongPressAsync(about, TimeSpan.FromMilliseconds(900));
-        await session.LongPressAsync(about);
+        await session.Surface.LongPressAsync(about, TimeSpan.FromMilliseconds(900));
+        await session.Surface.LongPressAsync(about);
         await session.PerformAsync(search, new LocatorAction.Focus(), CancellationToken.None);
-        await session.HoverAsync(about);
+        await session.Surface.HoverAsync(about);
         await session.PerformAsync(search, new LocatorAction.Fill("blue"), CancellationToken.None);
         await session.PerformAsync(search, new LocatorAction.Clear(), CancellationToken.None);
         await session.PerformAsync(toggle, new LocatorAction.Uncheck(), CancellationToken.None);
@@ -39,8 +39,8 @@ public sealed class PerformTests
         await session.PerformAsync(search, new LocatorAction.Press("a"), CancellationToken.None);
         await session.PerformAsync(search, new LocatorAction.Press("Space"), CancellationToken.None);
         await session.PerformAsync(scroller, new LocatorAction.Swipe(ScrollDirection.Down), CancellationToken.None);
-        await session.SwipeAsync(root, ScrollDirection.Up, Momentum.Fast);
-        await session.DragToAsync(about, back);
+        await session.Surface.SwipeAsync(root, ScrollDirection.Up, Momentum.Fast);
+        await session.Surface.DragToAsync(about, back);
         JsonAssert.Calls(
             h.Fake.Calls,
             before,

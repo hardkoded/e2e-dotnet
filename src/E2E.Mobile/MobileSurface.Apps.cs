@@ -10,7 +10,7 @@ using E2E.Internal;
 
 namespace E2E.Mobile;
 
-/// <summary>Hinge poses <see cref="DeviceSession.FoldAsync"/> accepts: <see cref="Closed"/> lights the outer display, <see cref="HalfOpen"/> and <see cref="Open"/> the inner one.</summary>
+/// <summary>Hinge poses <see cref="MobileSurface.FoldAsync"/> accepts: <see cref="Closed"/> lights the outer display, <see cref="HalfOpen"/> and <see cref="Open"/> the inner one.</summary>
 public enum FoldPose
 {
     Closed,
@@ -18,7 +18,7 @@ public enum FoldPose
     Open,
 }
 
-/// <summary>How <see cref="DeviceSession.InstallAppAsync"/> puts a build on the device.</summary>
+/// <summary>How <see cref="MobileSurface.InstallAppAsync"/> puts a build on the device.</summary>
 public sealed record InstallAppOptions
 {
     /// <summary>
@@ -36,7 +36,7 @@ public sealed record InstallAppOptions
 /// <param name="BundleId">The identity agent-device reported, when it reported one.</param>
 public sealed record InstalledApp(string App, string? BundleId = null);
 
-/// <summary>How <see cref="DeviceSession.OpenAppAsync"/> launches an app.</summary>
+/// <summary>How <see cref="MobileSurface.OpenAppAsync"/> launches an app.</summary>
 public sealed record OpenAppOptions
 {
     /// <summary>Terminate the app first, so it starts fresh. Without it a running app is brought forward as it is.</summary>
@@ -67,7 +67,7 @@ public sealed record OpenAppOptions
     public bool AllPermissions { get; init; }
 }
 
-public sealed partial class DeviceSession
+internal sealed partial class MobileSurface
 {
     private static readonly Regex ListedApp = new(
         @"^(.*) \(([^()]+)\)\z",

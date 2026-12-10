@@ -1,0 +1,1357 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Runtime.ExceptionServices;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using E2E.Engine;
+
+namespace E2E.Mobile;
+
+/// <summary>
+/// One simulator or emulator session, driven through an <see cref="IDeviceClient"/>, exposed to the runner as the
+/// contract's session. Its device and session come from the target's <see cref="DevicePool"/>, by worker slot. Every
+/// observation projects the device's accessibility tree under one root of a stable id
+/// (<see cref="SnapshotProjection.RootId"/>), and its node refs are valid for that observation only. It owns the id
+/// space (one fresh generation per observation), the transition state, and every translation between the contract's
+/// vocabulary and agent-device's commands. The actions themselves are <see cref="DeviceActions"/>.
+/// </summary>
+internal sealed partial class MobileSurface
+{
+    /// <summary>
+    /// The Apple runner defers a full snapshot after slow accessibility work and returns a sparse one-node tree.
+    /// Retrying device-side costs under a second. Returning the sparse tree costs the model a confused turn.
+    /// </summary>
+    private static readonly int[] SparseRetryBackoffMilliseconds = [0, 1_200, 3_000];
+
+    private static readonly JsonSerializerOptions NodeJson = new() { PropertyNameCaseInsensitive = true };
+
+    /// <inheritdoc />
+    public IReadOnlyCollection<string> ActionKinds => DeviceActions.NodeActionKinds;
+
+    /// <inheritdoc />
+    public IReadOnlyCollection<string> PointerActionKinds => DeviceActions.PointerActionKinds;
+
+    /// <inheritdoc />
+    public bool CanDismissKeyboard => true;
+
+    private readonly MobileEngineAdapter _engine;
+    private readonly string _name;
+    private readonly string _where;
+    private readonly SlotBinding? _binding;
+    private readonly MobileApp _app;
+    private readonly string _projectRoot;
+    private readonly string? _artifactsDir;
+    private readonly Action<Observation>? _screenSink;
+    private readonly InflightCommands _inflight;
+
+    /// <summary>The device this attempt runs on: the client, the booted session and device, and the recording marked on it. The engine keeps it across the attempts of its slot (upstream's surface fields).</summary>
+    private readonly DeviceWorker _worker;
+    private int _idCounter;
+
+    /// <summary>Screenshots the attempt kept, which number their files (upstream's <c>attempt.screenshots</c>).</summary>
+    private int _screenshots;
+    private string? _appIdentity;
+
+    /// <summary>True from a launch until a snapshot succeeds: an app iOS reports not running in between is still starting, not gone.</summary>
+    private bool _launching;
+    private ViewportSize? _knownViewport;
+
+    private readonly (string Target, int Slot) _slot;
+
+    private MobileSurface(
+        MobileEngineAdapter engine,
+        MobileStartInfo info,
+        SlotBinding? binding,
+        string name,
+        string where,
+        DeviceWorker worker
+    )
+    {
+        _engine = engine;
+        _name = name;
+        _app = engine.Options.App;
+        _projectRoot = info.ProjectRoot;
+        _artifactsDir = info.ArtifactsDir;
+        _screenSink = info.Screen;
+        ActionTimeout = info.ActionTimeout;
+        _binding = binding;
+        _where = where;
+        _worker = worker;
+        _inflight = engine.InflightOf(info.TargetName, info.WorkerSlot, binding);
+        _slot = (info.TargetName, info.WorkerSlot);
+        if (engine.Pool.Recorder is { } provider && DeviceProviders.TravelledLease(binding) is { } lease)
+        {
+            _leaseRecorder = new LeaseRecorder(provider, lease, info.RunId, info.TargetName, info.AttemptId, info.Env);
+        }
+        InstalledApp = binding?.InstalledApp;
+    }
+
+    public string Route { get; private set; } = "";
+
+    /// <summary>
+    /// The budget of one input (a tap or other node action, a point action, typing, a key, <c>back</c>): <c>actionTimeout</c>. Upstream passes
+    /// each call its remaining budget, <c>operation.timeoutMs</c>. The port's session calls carry no timeout, so every input gets this.
+    /// </summary>
+    public TimeSpan ActionTimeout { get; }
+
+    public MobileOptions Options => _engine.Options;
+
+    /// <summary>The device this worker drives: the pool's binding for its slot. Empty leaves the choice to agent-device.</summary>
+    public DeviceSelection Selection => DevicePool.DeviceSelectionFor(Options.Platform, _binding);
+
+    /// <summary>The app the build <c>appPath</c> installed, once a device provider (or the suite) has.</summary>
+    public string? InstalledApp { get; set; }
+
+    /// <summary>The app <c>app.open()</c> launches: the target's bundle id, else the app its build installed.</summary>
+    public string? PinnedApp => DeviceBindings.PinnedApp(_app, InstalledApp);
+
+    /// <summary>The build the target names, resolved against the project root.</summary>
+    public string? BuildPath => _app.AppPath is null ? null : Path.GetFullPath(_app.AppPath, _projectRoot);
+
+    /// <summary>The build the target's <c>appPath</c> names, as declared.</summary>
+    public string? AppPath => _app.AppPath;
+
+    /// <summary>
+    /// Who acts through this session when a caller does not say: the members that take no <see cref="OperationContext"/> (the ones
+    /// <see cref="IEngineSession"/> had before it). The default is the agent's.
+    /// </summary>
+    [Obsolete(
+        "Every action now carries an OperationContext: call the overload that takes one. Removed in the next release."
+    )]
+    public ActionOrigin Origin
+    {
+        get => _origin == OperationOrigin.Test ? ActionOrigin.Test : ActionOrigin.Agent;
+        set => _origin = value == ActionOrigin.Test ? OperationOrigin.Test : OperationOrigin.Agent;
+    }
+
+    private OperationOrigin _origin = OperationOrigin.Agent;
+
+    internal OperationContext DefaultContext =>
+        _origin == OperationOrigin.Test ? OperationContext.Test : OperationContext.Agent;
+
+    /// <summary>The attempt's view of this surface, the session the runner drives (see <see cref="DeviceSession"/>).</summary>
+    internal DeviceSession View => _view ??= new DeviceSession(this);
+
+    private DeviceSession? _view;
+
+    /// <summary>The device fixture of this session: deterministic device management for a test.</summary>
+    public Device Device => _device ??= new Device(this);
+
+    private Device? _device;
+
+    private EngineFixtureContext? _fixtureContext;
+
+    /// <summary>Takes the context the harness hands the device fixture when the attempt starts (the view's <c>CreateFixtures</c>): the locator <see cref="Device.Locator"/> mints with.</summary>
+    internal void SetFixtureContext(EngineFixtureContext context) => _fixtureContext = context;
+
+    /// <summary>The attempt's fixture context, or <c>INVALID_STATE</c> for a session no test harness started.</summary>
+    internal EngineFixtureContext FixtureContext =>
+        _fixtureContext
+        ?? throw DeviceSupport.InvalidState(
+            "device.locator needs the attempt's test session: start the engine through a test, not on its own"
+        );
+
+    /// <summary>The attempt's fixture context, or null for a session no test harness started, whose fixture calls then run unrecorded.</summary>
+    internal EngineFixtureContext? FixtureContextOrNull => _fixtureContext;
+
+    /// <summary>The agent-device client of the live session, or <c>INVALID_STATE</c> once it closed.</summary>
+    internal IDeviceClient Client =>
+        _worker.Tracked ??= _worker.Client switch
+        {
+            null => throw DeviceSupport.InvalidState("the agent-device engine is not initialized"),
+            ICancellableDeviceClient cancellable => cancellable,
+            var client => new TrackedClient(client, _inflight),
+        };
+
+    /// <summary>The agent-device session and the device it runs on; <c>INVALID_STATE</c> before the boot or after the session closed (upstream's <c>boundDevice</c>).</summary>
+    internal BoundDevice BoundDevice =>
+        _worker.Bound ?? throw DeviceSupport.InvalidState("the agent-device engine is not initialized");
+
+    /// <summary>The session and device this worker drives, for the error messages whose recovery is per device.</summary>
+    internal string Where => _where;
+
+    /// <summary>The target and worker slot the attempt runs on.</summary>
+    internal (string Target, int Slot) Slot => _slot;
+
+    /// <summary>Whether the target pins an app for <c>app.open()</c>, <c>app.restart()</c>, and <c>app.clearState()</c> to launch.</summary>
+    private bool ManagesApp => _app.BundleId is not null || _app.AppPath is not null;
+
+    /// <summary>
+    /// Upstream's <c>startAttempt</c> waits for the commands an earlier attempt abandoned before anything of this one goes out. The wait is
+    /// bounded by the launch timeout, as the web engine's connects are, so a start given no token still ends.
+    /// </summary>
+    private static async Task SettleBeforeStartAsync(InflightCommands inflight, CancellationToken cancellationToken)
+    {
+        using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        bound.CancelAfter(E2EDefaults.LaunchTimeout);
+        try
+        {
+            await inflight.SettleAsync(bound.Token).ConfigureAwait(false);
+        }
+        catch (EngineException ex)
+            when (ex.Code == EngineErrorCodes.Cancelled && !cancellationToken.IsCancellationRequested)
+        {
+            throw new EngineException(
+                EngineErrorCodes.EngineFailure,
+                $"device commands an earlier attempt abandoned did not settle within {E2EDefaults.LaunchTimeout.TotalSeconds:0} s",
+                retryable: false,
+                ex
+            );
+        }
+    }
+
+    /// <summary>
+    /// Starts an attempt on the slot's worker. A worker the engine still holds keeps its client and booted device, so its attempt
+    /// boots nothing again (upstream's <c>startAttempt</c> on a live surface); a retained recording is finished first, and a start that
+    /// cannot finish it fails with the worker kept, so the next attempt tries again.
+    /// </summary>
+    internal static async Task<MobileSurface> StartAsync(
+        MobileEngineAdapter engine,
+        MobileStartInfo info,
+        DeviceClientFactory createClient,
+        CancellationToken cancellationToken
+    )
+    {
+        engine.ClaimSlot(info.TargetName, info.WorkerSlot);
+        MobileSurface started;
+        DeviceWorker worker;
+        try
+        {
+            var binding = engine.Pool.Binding(
+                new SessionOwner(info.TargetName, info.HostId),
+                info.WorkerSlot,
+                info.Env
+            );
+            await SettleBeforeStartAsync(
+                    engine.InflightOf(info.TargetName, info.WorkerSlot, binding),
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+            var session = engine.Pool.Session(new SessionOwner(info.TargetName, info.HostId), info.WorkerSlot);
+            var label = DeviceBindings.DeviceLabel(binding);
+            var where = $"session {session}{(label is null ? "" : $" on {label}")}";
+            worker = engine.WorkerOf(info.TargetName, info.WorkerSlot, binding);
+            worker.Client ??= createClient(session, binding);
+            started = new MobileSurface(engine, info, binding, session, where, worker);
+        }
+        catch
+        {
+            engine.ReleaseSlot(info.TargetName, info.WorkerSlot);
+            throw;
+        }
+
+        try
+        {
+            // A restore the last attempt's end could not make is made before this attempt runs: a failure here fails the launch, not a
+            // test that never asked for another locale.
+            // .NET-only bound: a caller's token may never cancel, and the restore request has no timeout of its own.
+            using var restoreBudget = new CancellationTokenSource(E2EDefaults.LaunchTimeout);
+            using var restoring = CancellationTokenSource.CreateLinkedTokenSource(
+                cancellationToken,
+                restoreBudget.Token
+            );
+            await started.RestoreLocaleAsync(restoring.Token).ConfigureAwait(false);
+            await started.ResetRetainedRecordingAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            // The worker keeps its client and its recording: the next attempt finishes or resets them.
+            engine.ReleaseSlot(info.TargetName, info.WorkerSlot);
+            throw;
+        }
+
+        if (worker.Bound is null)
+        {
+            try
+            {
+                await started.BootAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                // The boot may have opened the agent-device session. Close it without hiding why the boot failed.
+                await started
+                    .CloseAsync(E2EDefaults.CleanupTimeout, CancellationToken.None)
+                    .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                throw;
+            }
+        }
+
+        engine.Register(started);
+        started.TellEnvironment(info.Environment);
+        return started;
+    }
+
+    /// <summary>
+    /// Finishes what an earlier attempt left on the device before this one starts (upstream's <c>startAttempt</c>, first its
+    /// <c>recording</c> checks). A provider's recording is stopped, and a native one is reset by closing its agent-device session;
+    /// either that fails and the error goes to the caller.
+    /// </summary>
+    private async Task ResetRetainedRecordingAsync(CancellationToken cancellationToken)
+    {
+        switch (_worker.Recording)
+        {
+            case LeaseRecording lease:
+                await StopLeaseRecordingAsync(_worker, lease, cancellationToken).ConfigureAwait(false);
+                break;
+            case ScreenRecording:
+                await CommandAsync("reset video recording", DeviceMethods.SessionsClose, null, cancellationToken)
+                    .ConfigureAwait(false);
+                ClearRecording(_worker, _worker.Recording!);
+                ScreenReplaced();
+                break;
+        }
+    }
+
+    /// <summary>Tells the trace what the attempt runs on. The trace is a reader of the attempt, so a hook that throws never fails it.</summary>
+    private void TellEnvironment(Action<IReadOnlyDictionary<string, string>>? environment)
+    {
+        var facts = new Dictionary<string, string> { ["platform"] = Options.Platform.WireName() };
+        if (DeviceBindings.DeviceLabel(_binding) is { } device)
+        {
+            facts["device"] = device;
+        }
+
+        try
+        {
+            environment?.Invoke(facts);
+        }
+        catch (Exception)
+        {
+            // The trace is a reader of the attempt, never a reason it fails.
+        }
+    }
+
+    /// <summary>
+    /// Runs one agent-device command under a cancellation token and translates its failure. Fixture methods route
+    /// through here too, so none carries its own error mapping.
+    /// </summary>
+    public Task<T> CommandAsync<T>(
+        string label,
+        Func<IDeviceClient, CancellationToken, Task<T>> run,
+        CancellationToken cancellationToken
+    )
+    {
+        var client = Client;
+        return DeviceErrors.RunCommandAsync(label, token => Track(run(client, token)), cancellationToken, _where);
+    }
+
+    /// <summary>The budget one input runs under. Its device commands stay in flight until they settle. Upstream's <c>inputBudget</c>.</summary>
+    internal InputBudget InputBudget(string label, CancellationToken signal) =>
+        InputBudget(label, ActionTimeout, signal);
+
+    /// <summary>The budget of one operation on <paramref name="timeout"/>, such as the <c>timeout</c> a locate gets. Upstream's <c>inputBudget(label, timeoutMs)</c>.</summary>
+    internal InputBudget InputBudget(string label, TimeSpan timeout, CancellationToken signal) =>
+        new(label, timeout, pending => Track(pending), _engine.Clock, signal);
+
+    /// <summary>Registers one device command as in flight until it settles. Upstream's <c>track</c>.</summary>
+    internal Task<T> Track<T>(Task<T> pending)
+    {
+        _inflight.Track(pending);
+        return pending;
+    }
+
+    /// <summary>Registers one device command as in flight until it settles. Upstream's <c>track</c>.</summary>
+    internal Task Track(Task pending)
+    {
+        _inflight.Track(pending);
+        return pending;
+    }
+
+    /// <summary>Waits for every command an earlier attempt abandoned. Upstream's <c>settleInflight</c>.</summary>
+    internal Task SettleInflightAsync(CancellationToken cancellationToken) => _inflight.SettleAsync(cancellationToken);
+
+    /// <summary>Sends an input under its operation's budget, or directly from a fixture call, which has none. Upstream's <c>sendInput</c>.</summary>
+    internal static Task<T> SendInputAsync<T>(
+        InputBudget? input,
+        Func<Task<T>> dispatch,
+        CancellationToken cancellationToken,
+        TimeSpan? hold = null
+    ) => input is null ? dispatch() : input.SendAsync(_ => dispatch(), cancellationToken, hold);
+
+    public Task<JsonNode?> CommandAsync(
+        string label,
+        string method,
+        JsonObject? options,
+        CancellationToken cancellationToken
+    ) => CommandAsync(label, (client, token) => client.CallAsync(method, options, token), cancellationToken);
+
+    private async Task BootAsync(CancellationToken cancellationToken)
+    {
+        var booted = await CommandAsync(
+                "boot",
+                DeviceMethods.DevicesBoot,
+                DevicePool.BootRequest(Selection),
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+        _worker.Bound = new BoundDevice(_name, Text(booted?["id"]) ?? "", Text(booted?["device"]) ?? "");
+
+        // Nothing is installed here: a device provider that installed the build from appPath says so on the binding,
+        // and otherwise the suite installs it where it wants to, with device.installApp().
+    }
+
+    public Task OpenAsync(string url, CancellationToken cancellationToken)
+    {
+        // A device app has no URL: app.open() is the fresh launch of the pinned app.
+        if (DeviceLinks.IsLink(url))
+        {
+            return Task.FromException(
+                DeviceSupport.Unsupported(
+                    "a device app has no URL to open; app.open() launches the pinned app, and a deep link opens with device.openLink"
+                )
+            );
+        }
+
+        // A provider whose agent lives inside the running app cannot relaunch it: the open attaches to the app you launched.
+        return Options.Provider is { AttachesToRunningApp: true }
+            ? AttachAsync(cancellationToken)
+            : RestartAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// <c>App.OpenAsync(path)</c> on a target with <c>app.linkBase</c>: the link, joined and checked by the harness, opens in the pinned app as
+    /// <see cref="OpenLinkAsync(Uri, string?, CancellationToken)"/> would. Upstream's <c>session.openLink</c> in <c>mobile/src/engine.ts</c>.
+    /// </summary>
+    public async Task OpenLinkAsync(string url, OperationContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        var target = DeviceLinks.LinkTarget(url);
+        await OpenLinkAsync(
+                target,
+                null,
+                cancellationToken,
+                InputBudget("open link", context.Timeout ?? ActionTimeout, cancellationToken)
+            )
+            .ConfigureAwait(false);
+    }
+
+    private async Task AttachAsync(CancellationToken cancellationToken)
+    {
+        var app = PinnedApp
+            ?? throw DeviceSupport.Unsupported(
+                $"launching the app needs the target's `app.bundleId`, or {UninstalledBuild}"
+            );
+        await OpenAppAsync(app, cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Launches the pinned app fresh: the device's "recreate the context".</summary>
+    public async Task RestartAsync(CancellationToken cancellationToken)
+    {
+        var app = PinnedApp
+            ?? throw DeviceSupport.Unsupported(
+                $"launching the app needs the target's `app.bundleId`, or {UninstalledBuild}"
+            );
+        await OpenAppAsync(app, new OpenAppOptions { Relaunch = true }, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Clears the pinned app's persisted state and relaunches it: the device equivalent of a fresh context.</summary>
+    public async Task ClearStateAsync(CancellationToken cancellationToken)
+    {
+        var app = PinnedApp
+            ?? throw DeviceSupport.Unsupported(
+                $"app.clearState needs the target's `app.bundleId`, or {UninstalledBuild}"
+            );
+        await CommandAsync(
+                "clear app state",
+                DeviceMethods.SettingsUpdate,
+                Selection.ToArgs(
+                    ("setting", JsonValue.Create("clear-app-state")),
+                    ("state", JsonValue.Create("clear")),
+                    ("app", JsonValue.Create(app))
+                ),
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+        await OpenAppAsync(app, new OpenAppOptions { Relaunch = true }, cancellationToken).ConfigureAwait(false);
+    }
+
+    public Task BackAsync(CancellationToken cancellationToken) => BackAsync(DefaultContext, cancellationToken);
+
+    public async Task BackAsync(OperationContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        var input = InputBudget("back", cancellationToken);
+        var before = _latestScreen;
+        await CommandAsync(
+                "back",
+                (client, token) =>
+                    SendInputAsync(
+                        input,
+                        () => client.CallAsync(DeviceMethods.CommandBack, ActionSettle(context), token),
+                        token
+                    ),
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+        MarkAction(before);
+    }
+
+    public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
+        ObserveAsync(ActionTimeout, cancellationToken);
+
+    /// <summary>
+    /// Observes the screen within <paramref name="timeout"/>, the operation budget that bounds every device command of the observation:
+    /// the snapshot and the viewport probe share it (upstream's <c>observe</c> under <c>inputBudget('observe', operation.timeoutMs)</c>).
+    /// </summary>
+    public Task<Observation> ObserveAsync(TimeSpan timeout, CancellationToken cancellationToken) =>
+        ObserveAsync(null, timeout, cancellationToken);
+
+    /// <summary>
+    /// Reads the screen size in the coordinate space of screen taps under one <c>device.viewport</c> budget shared by the snapshot and the
+    /// viewport probe (upstream's <c>AgentDeviceSurface.viewport</c>). It binds no generation, so refs of an earlier observation stay valid.
+    /// </summary>
+    public Task<ViewportSize> ViewportAsync(CancellationToken cancellationToken) =>
+        ViewportAsync(ActionTimeout, cancellationToken);
+
+    /// <summary><see cref="ViewportAsync(CancellationToken)"/> under the operation budget <paramref name="timeout"/> (upstream's <c>viewport(operation, budget)</c>).</summary>
+    public async Task<ViewportSize> ViewportAsync(TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        var budget = InputBudget("device.viewport", timeout, cancellationToken);
+        var raw = await SnapshotOrEmptyAsync(Options.Snapshot == SnapshotMode.Interactive, budget, cancellationToken)
+            .ConfigureAwait(false);
+        var projected = Project(raw);
+        return await ViewportForAsync(projected.Viewport, budget, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// <see cref="ObserveAsync(TimeSpan, CancellationToken)"/> with <paramref name="options"/>: with <see cref="ObserveOptions.Pixels"/> the
+    /// screenshot is taken under the same budget as the snapshot and the viewport probe (upstream's <c>observe(operation, options)</c>).
+    /// </summary>
+    public async Task<Observation> ObserveAsync(
+        ObserveOptions? options,
+        TimeSpan timeout,
+        CancellationToken cancellationToken
+    )
+    {
+        var budget = InputBudget("observe", timeout, cancellationToken);
+        var raw = await SnapshotOrEmptyAsync(Options.Snapshot == SnapshotMode.Interactive, budget, cancellationToken)
+            .ConfigureAwait(false);
+        var projected = Project(raw);
+        _generation = projected.Index.ToDictionary(entry => entry.Id, entry => Bind(entry, projected));
+        var viewport = await ViewportForAsync(projected.Viewport, budget, cancellationToken).ConfigureAwait(false);
+        Route = DeviceSupport.ScreenLocation(
+            raw.AppBundleId ?? raw.AppName ?? _appIdentity,
+            SnapshotProjection.ScreenTitle(projected)
+        ) ?? "";
+        var (pixels, maskedRegionCount) =
+            options?.Pixels == true
+                ? await CapturePixelsAsync(projected, viewport, options.Comparable, budget, cancellationToken)
+                    .ConfigureAwait(false)
+                : (null, null);
+        return new Observation
+        {
+            Route = Route,
+            Pixels = pixels,
+            MaskedRegionCount = maskedRegionCount,
+            Roots = [SnapshotProjection.ScreenRoot(projected.Roots, viewport)],
+            Viewport = new TraceViewport((int)Math.Round(viewport.Width), (int)Math.Round(viewport.Height)),
+            Truncated = raw.Truncated || raw.Sparse,
+            KeyboardVisible = MeasuredKeyboard(raw),
+        };
+    }
+
+    public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
+        PerformAsync(node, action, DefaultContext, cancellationToken);
+
+    public Task PerformAsync(
+        SemanticNode node,
+        LocatorAction action,
+        OperationContext context,
+        CancellationToken cancellationToken
+    ) => _engine.Actions.PerformAsync(this, node, action, context, cancellationToken);
+
+    public Task PressAsync(string key, CancellationToken cancellationToken) =>
+        _engine.Actions.PressAsync(this, key, cancellationToken);
+
+    /// <summary>One key to the focused field for <c>device.keyboard.press</c>: <see cref="PressAsync"/>, its budget named after the fixture call.</summary>
+    internal Task PressFocusedKeyAsync(string key, CancellationToken cancellationToken) =>
+        _engine.Actions.PressAsync(this, key, "device.keyboard.press", cancellationToken);
+
+    public Task SwipeAsync(ScrollDirection direction, CancellationToken cancellationToken) =>
+        SwipeAsync(direction, null, DefaultContext, cancellationToken);
+
+    /// <summary>A device has one stride for a viewport swipe, so <paramref name="momentum"/> is dropped.</summary>
+    public Task SwipeAsync(
+        ScrollDirection direction,
+        Momentum? momentum,
+        OperationContext context,
+        CancellationToken cancellationToken
+    ) => _engine.Actions.SwipeAsync(this, direction, context, cancellationToken);
+
+    /// <summary>
+    /// <see cref="LocatorAction.ScrollTo"/> on the screen: upstream's <c>perform(rootRef, scrollTo, operation)</c> on the observation root,
+    /// which is <see cref="SnapshotProjection.RootId"/>.
+    /// </summary>
+    public Task ScrollToAsync(ScrollEdge edge, OperationContext context, CancellationToken cancellationToken) =>
+        PerformAsync(
+            new SemanticNode(new NodeRef(SnapshotProjection.RootId, "")),
+            new LocatorAction.ScrollTo(edge),
+            context,
+            cancellationToken
+        );
+
+    public Task<EngineScreenshot> ScreenshotAsync(CancellationToken cancellationToken) =>
+        ScreenshotAsync(ActionTimeout, cancellationToken);
+
+    /// <summary>The masked screenshot within <paramref name="timeout"/>, the operation budget its snapshot and capture share.</summary>
+    public Task<EngineScreenshot> ScreenshotAsync(TimeSpan timeout, CancellationToken cancellationToken) =>
+        _engine.Actions.ScreenshotAsync(this, timeout, cancellationToken);
+
+    /// <summary>
+    /// A redacted screenshot artifact. The device paints secure fields as dots, but the last typed character shows in clear, so every
+    /// secure node's bounds are painted over before the file is kept. An image that cannot be redacted is not written at all (upstream's
+    /// <c>screenshot</c> in <c>mobile/src/surface.ts</c>).
+    /// </summary>
+    public Task<string> ScreenshotArtifactAsync(string? label, CancellationToken cancellationToken) =>
+        ScreenshotArtifactAsync(label, ActionTimeout, cancellationToken);
+
+    /// <summary><see cref="ScreenshotArtifactAsync(string?, CancellationToken)"/> within <paramref name="timeout"/>, the operation budget its snapshot and capture share.</summary>
+    public async Task<string> ScreenshotArtifactAsync(
+        string? label,
+        TimeSpan timeout,
+        CancellationToken cancellationToken
+    )
+    {
+        var artifactsDir = _artifactsDir ?? throw DeviceSupport.InvalidState("screenshot outside an attempt");
+        var masked = await MaskedScreenshotAsync(
+                normalizeStatusBar: false,
+                InputBudget("screenshot", timeout, cancellationToken),
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+        var name =
+            Interlocked.Increment(ref _screenshots).ToString("D3", System.Globalization.CultureInfo.InvariantCulture)
+            + "-"
+            + DeviceSupport.SanitizeFilename(label ?? "screenshot")
+            + ".png";
+        var directory = Path.Combine(artifactsDir, "screenshots");
+        Directory.CreateDirectory(directory);
+        var absolute = Path.Combine(directory, name);
+        var temporary = absolute + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            await File.WriteAllBytesAsync(temporary, masked.Png, cancellationToken).ConfigureAwait(false);
+            File.Move(temporary, absolute, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(temporary);
+        }
+
+        return "screenshots/" + name;
+    }
+
+    /// <summary>
+    /// Ends this attempt (the run's <c>IEngineSession.DisposeAsync</c>, once per test attempt). A leased device stays booted under its
+    /// session for the next attempt on the slot, as upstream's <c>endAttempt</c> leaves its worker; the run's finish closes it. A device
+    /// without a lease closes with its attempt, as it always did.
+    /// </summary>
+    public ValueTask DisposeAsync() =>
+        new(
+            _worker.Binding?.LeaseId is null
+                ? CloseAsync(E2EDefaults.CleanupTimeout, CancellationToken.None)
+                : EndAttemptAsync(E2EDefaults.CleanupTimeout, CancellationToken.None)
+        );
+
+    /// <summary>
+    /// Ends this attempt and closes the agent-device session it runs on, within a budget: a close that outlives it is abandoned, as one
+    /// that fails is. The engine's worker is dropped with it (upstream's <c>endAttempt</c> then <c>dispose</c> without reuse).
+    /// </summary>
+    internal async Task CloseAsync(TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        var client = _worker.Client;
+        _engine.Unregister(this);
+        ClearAttemptState();
+        if (client is null)
+        {
+            return;
+        }
+
+        try
+        {
+            // Upstream's endAttempt, then dispose without reuse: a recording still marked is stopped before the session closes.
+            await CleanupBudget
+                .WithinAsync(token => StopDanglingAsync(token), timeout, cancellationToken)
+                .ConfigureAwait(false);
+            // The budget absorbs a failed close, but a locale that could not be put back is the dispose's failure. It is reported
+            // as soon as the restore fails, so a close that hangs past the budget cannot lose it.
+            Exception? restoreFailure = null;
+            await CleanupBudget
+                .WithinAsync(
+                    token =>
+                        DisposeWorkerAsync(
+                            _engine,
+                            _slot,
+                            _worker,
+                            timeout,
+                            reuse: null,
+                            token,
+                            onRestoreFailure: cause => restoreFailure = cause
+                        ),
+                    timeout,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+            if (restoreFailure is not null)
+            {
+                ExceptionDispatchInfo.Capture(restoreFailure).Throw();
+            }
+        }
+        finally
+        {
+            // After the close, as upstream clears `attempt` once `dispose` is done. Only the close that held the client frees the slot,
+            // so a second close of the same session never frees the slot a newer attempt took.
+            _engine.ReleaseSlot(_slot.Target, _slot.Slot);
+        }
+    }
+
+    /// <summary>
+    /// Ends this attempt and keeps its worker: the device stays booted for the next attempt on the slot (upstream's <c>endAttempt</c>).
+    /// A provider's recording still marked is stopped, and a native one is stopped too; a stop that fails stays marked for the next
+    /// attempt, which finishes it before it records.
+    /// </summary>
+    internal async Task EndAttemptAsync(TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await CleanupBudget
+                .WithinAsync(token => StopDanglingAsync(token), timeout, cancellationToken)
+                .ConfigureAwait(false);
+            await RestoreLocaleWithinAsync(timeout, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            ClearAttemptState();
+            if (_engine.Unregister(this))
+            {
+                _engine.ReleaseSlot(_slot.Target, _slot.Slot);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Puts back a device locale within the cleanup budget. Unlike the cleanup that absorbs its failures, a restore that fails or outlives
+    /// the budget is the attempt's cleanup failure, and is tried again before the next attempt starts (upstream's <c>endAttempt</c>).
+    /// </summary>
+    private async Task RestoreLocaleWithinAsync(TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        if (_worker.LocaleToRestore is null && _worker.LocaleChanges.Count == 0)
+        {
+            return;
+        }
+
+        using var budget = new CancellationTokenSource(
+            timeout == Timeout.InfiniteTimeSpan ? Timeout.InfiniteTimeSpan
+            : timeout < TimeSpan.Zero ? TimeSpan.Zero
+            : timeout
+        );
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
+        await RestoreLocaleAsync(linked.Token).ConfigureAwait(false);
+    }
+
+    private void ClearAttemptState()
+    {
+        _appIdentity = null;
+        InstalledApp = null;
+        _knownViewport = null;
+        _latestScreen = null;
+        _generation = [];
+        ClearLocated();
+    }
+
+    /// <summary>
+    /// The harness stops the video before it ends the attempt. A recording still marked belongs to an attempt cut short, or to a stop
+    /// that failed, and the device must not keep recording into the next attempt. A screen recording's pending start is settled first.
+    /// </summary>
+    private async Task StopDanglingAsync(CancellationToken cancellationToken)
+    {
+        switch (_worker.Recording)
+        {
+            case LeaseRecording lease:
+                await StopLeaseQuietlyAsync(_worker, lease, cancellationToken).ConfigureAwait(false);
+                break;
+            case ScreenRecording video when _worker.Client is { } client:
+                try
+                {
+                    await _inflight.SettleAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception) when (!cancellationToken.IsCancellationRequested)
+                {
+                    // A command that never settles is abandoned here, as upstream's settle is; the stop goes on. A caller's cancel is not
+                    // absorbed: it surfaces as cancellation.
+                }
+
+                await StopQuietlyAsync(
+                        client,
+                        Selection.ToArgs(("action", JsonValue.Create("stop"))),
+                        video,
+                        cancellationToken
+                    )
+                    .ConfigureAwait(false);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Disposes a worker (upstream's <c>dispose</c>): closes its agent-device session, and with it the device's recording, unless
+    /// <paramref name="reuse"/> is granted and the device is leased, in which case the lease and its session stay for the next worker.
+    /// A reuse that is revoked while the worker is disposing closes the session at once. A provider's recording still marked is
+    /// stopped within the same budget, and a stop that hangs does not hold the close up.
+    /// </summary>
+    internal static async Task DisposeWorkerAsync(
+        MobileEngineAdapter engine,
+        (string Target, int Slot) slot,
+        DeviceWorker worker,
+        TimeSpan timeout,
+        CancellationToken? reuse,
+        CancellationToken cancellationToken,
+        Action<Exception>? onRestoreFailure = null
+    )
+    {
+        // The last chance to put back a locale a failed restore left set: the next worker on this slot would start in it. Half the budget, so
+        // the session still gets time to close. A replacement worker cannot take the restore over, so a failure keeps no session for one and
+        // is the worker's run error once the session is closed.
+        Exception? restoreFailure = null;
+        if (worker.LocaleToRestore is not null || worker.LocaleChanges.Count > 0)
+        {
+            using var half = new CancellationTokenSource(
+                timeout == Timeout.InfiniteTimeSpan ? Timeout.InfiniteTimeSpan
+                : timeout < TimeSpan.Zero ? TimeSpan.Zero
+                : timeout / 2
+            );
+            using var restoring = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, half.Token);
+            try
+            {
+                await RestoreLocaleAsync(engine, worker, null, restoring.Token).ConfigureAwait(false);
+            }
+            catch (Exception cause)
+            {
+                restoreFailure = cause;
+                onRestoreFailure?.Invoke(cause);
+            }
+        }
+
+        var client = worker.Client;
+        var dangling = worker.Recording;
+        var keep =
+            restoreFailure is null
+            && worker.Binding?.LeaseId is not null
+            && dangling is not ScreenRecording
+            && reuse is { IsCancellationRequested: false };
+        worker.Client = null;
+        worker.Tracked = null;
+        worker.Bound = null;
+        // A restore that failed above is thrown below; the next init may bind another device.
+        worker.LocaleToRestore = null;
+        engine.DropWorker(slot, worker);
+
+        // The caller and the reuse revocation may both close: one send, under a lock, so sessions.close goes out once.
+        var closeGate = new object();
+        Task? closing = null;
+        Task Close()
+        {
+            lock (closeGate)
+            {
+                return closing ??= client is null ? Task.CompletedTask : CloseSessionQuietlyAsync(client);
+            }
+        }
+        var registration = reuse?.Register(() => Close());
+        try
+        {
+            if (!keep)
+            {
+                // Sent now and awaited through `closing` below, so the close is never held up by the stop.
+                _ = Close();
+            }
+
+            await CleanupBudget
+                .WithinAsync(
+                    async token =>
+                    {
+                        if (dangling is LeaseRecording lease)
+                        {
+                            await StopLeaseQuietlyAsync(worker, lease, token).ConfigureAwait(false);
+                        }
+
+                        await (closing ?? Task.CompletedTask).ConfigureAwait(false);
+                    },
+                    timeout,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            registration?.Dispose();
+        }
+
+        if (restoreFailure is not null)
+        {
+            ExceptionDispatchInfo.Capture(restoreFailure).Throw();
+        }
+    }
+
+    /// <summary>Sends the agent-device session close. The session is going away either way, so a failure is absorbed.</summary>
+    private static async Task CloseSessionQuietlyAsync(IDeviceClient client)
+    {
+        try
+        {
+            await client.CallAsync(DeviceMethods.SessionsClose, null, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // The session is going away either way.
+        }
+    }
+
+    /// <summary>
+    /// Snapshot for an observation. Without a pinned app, an observation before anything is open is an empty screen
+    /// rather than a fault: the model's next move is the open tool, and failing the step would take that move away.
+    /// </summary>
+    private async Task<RawSnapshot> SnapshotOrEmptyAsync(
+        bool interactiveOnly,
+        InputBudget? budget,
+        CancellationToken cancellationToken
+    )
+    {
+        try
+        {
+            return await SnapshotAsync(interactiveOnly, budget, cancellationToken).ConfigureAwait(false);
+        }
+        catch (EngineException cause)
+            when (_worker.Client is not null && !ManagesApp && cause.Code == EngineErrorCodes.InvalidState)
+        {
+            return RawSnapshot.Empty;
+        }
+    }
+
+    internal async Task<RawSnapshot> SnapshotAsync(
+        bool interactiveOnly,
+        InputBudget? budget,
+        CancellationToken cancellationToken
+    )
+    {
+        var last = RawSnapshot.Empty;
+        var captured = TimeSpan.Zero;
+        foreach (var backoff in SparseRetryBackoffMilliseconds)
+        {
+            if (backoff > 0)
+            {
+                // A sparse capture is still the screen: a retry the budget cannot fit returns it instead of timing out.
+                if (budget is not null && budget.Remaining <= TimeSpan.FromMilliseconds(backoff) + captured)
+                {
+                    return last;
+                }
+
+                await _engine.Delay(TimeSpan.FromMilliseconds(backoff), cancellationToken).ConfigureAwait(false);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            var startedAt = _engine.Clock.GetTimestamp();
+            last = await CaptureAsync(interactiveOnly, budget, cancellationToken).ConfigureAwait(false);
+            captured = _engine.Clock.GetElapsedTime(startedAt);
+            _launching = false;
+            if ((last.AppBundleId ?? last.AppName) is { } identity)
+            {
+                _appIdentity = identity;
+            }
+
+            if (!last.Sparse)
+            {
+                return last;
+            }
+        }
+
+        return last;
+    }
+
+    /// <summary>
+    /// One capture, taken again once when the iOS runner acquired the tree but failed its own presentation check on it
+    /// (a viewport it could not read, a malformed graph). The check is per capture and a capture is a read, so the
+    /// retry is safe. A second failure is the runner's and propagates.
+    /// </summary>
+    private async Task<RawSnapshot> CaptureAsync(
+        bool interactiveOnly,
+        InputBudget? budget,
+        CancellationToken cancellationToken
+    )
+    {
+        Task<JsonNode?> Command() =>
+            CommandAsync(
+                "snapshot",
+                DeviceMethods.CaptureSnapshot,
+                DeviceArgs.Of(("interactiveOnly", JsonValue.Create(interactiveOnly))),
+                cancellationToken
+            );
+
+        async Task<RawSnapshot> Take() =>
+            RawSnapshot.Read(
+                await (budget is null ? Command() : budget.ReadAsync(Command, cancellationToken)).ConfigureAwait(false)
+            );
+
+        try
+        {
+            return await Take().ConfigureAwait(false);
+        }
+        catch (Exception cause)
+            when (!cancellationToken.IsCancellationRequested && DeviceErrors.IsSnapshotPresentationFailure(cause))
+        {
+            return await Take().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Whether two viewports are one screen, in the same orientation or rotated; rects from the tree carry fractions.</summary>
+    private static bool SameScreen(ViewportSize a, ViewportSize b)
+    {
+        static bool Near(double x, double y) => Math.Abs(x - y) < 1;
+        return (Near(a.Width, b.Width) && Near(a.Height, b.Height))
+            || (Near(a.Width, b.Height) && Near(a.Height, b.Width));
+    }
+
+    /// <summary>
+    /// Projects a snapshot and learns its viewport when it is plainly the screen's: the first one the session reads, the one it
+    /// knows, or that one rotated. A tree of any other size may be an app drawn smaller than the screen (behind Notification
+    /// Center, iOS shrinks it to a third), so an observation's <see cref="ViewportForAsync"/> checks it against the device
+    /// before it replaces the known one.
+    /// </summary>
+    private ProjectedSnapshot Project(RawSnapshot raw)
+    {
+        var projected = SnapshotProjection.ProjectSnapshot(
+            raw.Nodes,
+            () => $"n{++_idCounter}",
+            raw.Viewport,
+            raw.RefsGeneration,
+            SnapshotProjection.KeyboardBand(
+                raw.Nodes,
+                raw.KeyboardKind,
+                raw.KeyboardFrame,
+                raw.KeyboardProbeVisible,
+                raw.Viewport
+            )
+        );
+        projected.KeyboardVisible = KeyboardShowing(raw);
+        projected.OriginUnknown = raw.Warnings?.Contains(DeviceErrors.OriginWarning) == true;
+        _latestScreen = projected;
+        if (projected.Viewport is { } read && (_knownViewport is not { } known || SameScreen(read, known)))
+        {
+            _knownViewport = read;
+        }
+
+        return projected;
+    }
+
+    /// <summary>
+    /// The viewport of a snapshot: its own geometry when that is the screen, else the last one this session learned, else the
+    /// device's logical screen size read off one screenshot. A tree whose size is neither the known one nor that one rotated
+    /// replaces it only when the screenshot's size, in either orientation, agrees: a screenshot reports the portrait size even
+    /// in landscape, so it confirms a size but cannot pick the orientation. Only a simulator's screenshot reports a logical
+    /// size; on a real device the tree's size is taken as it comes. A device whose size cannot be learned at all fails the
+    /// observation: the harness measures every rect and point against the viewport, so an invented one would misplace every tap.
+    /// </summary>
+    private async Task<ViewportSize> ViewportForAsync(
+        ViewportSize? captureViewport,
+        InputBudget budget,
+        CancellationToken cancellationToken
+    )
+    {
+        if (_knownViewport is { } known)
+        {
+            if (captureViewport is not { } read)
+            {
+                return known;
+            }
+
+            if (
+                !SameScreen(read, known)
+                && await ProbeViewportAsync(budget, cancellationToken).ConfigureAwait(false) is { } device
+                && !SameScreen(read, device)
+            )
+            {
+                return known;
+            }
+
+            _knownViewport = read;
+            return read;
+        }
+
+        var probed = await ProbeViewportAsync(budget, cancellationToken).ConfigureAwait(false)
+            ?? throw new EngineException(
+                EngineErrorCodes.EngineFailure,
+                "the device reported no screen geometry: the snapshot has no bounds and the screenshot no logical size, so the viewport is unknown",
+                retryable: false
+            );
+        _knownViewport = probed;
+        return probed;
+    }
+
+    /// <summary>The device's logical screen size as its screenshot reports it. Null when it reports none.</summary>
+    private Task<ViewportSize?> ProbeViewportAsync(InputBudget budget, CancellationToken cancellationToken) =>
+        CaptureScreenshotAsync(
+            (shot, _) => Task.FromResult(DeviceSupport.LogicalScreenSize(shot)),
+            normalizeStatusBar: false,
+            budget,
+            cancellationToken
+        );
+
+    private const string UninstalledBuild =
+        "the build the target's `app.appPath` names installed first with `device.installApp()`";
+
+    private static string? Text(JsonNode? node) =>
+        node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
+    /// <summary>A JSON number, whatever type backs it: one parsed from the daemon's text and one built in code differ.</summary>
+    private static double? Number(JsonNode? node) =>
+        node is JsonValue && JsonSerializer.SerializeToElement(node) is { ValueKind: JsonValueKind.Number } element
+            ? element.GetDouble()
+            : null;
+
+    /// <summary>The snapshot fields this engine reads off agent-device's response.</summary>
+    internal sealed record RawSnapshot(
+        IReadOnlyList<RawNode> Nodes,
+        bool Truncated,
+        string? AppName,
+        string? AppBundleId,
+        bool Sparse,
+        ViewportSize? Viewport = null,
+        string? KeyboardKind = null,
+        Rect? KeyboardFrame = null,
+        long? RefsGeneration = null,
+        bool? KeyboardProbeVisible = null,
+        IReadOnlyList<string>? Warnings = null,
+        string? KeyboardReason = null
+    )
+    {
+        public static RawSnapshot Empty { get; } = new([], false, null, null, false);
+
+        public static RawSnapshot Read(JsonNode? response)
+        {
+            if (response is not JsonObject data)
+            {
+                return Empty;
+            }
+
+            IReadOnlyList<RawNode> nodes;
+            try
+            {
+                nodes = data["nodes"] is JsonArray array ? array.Deserialize<List<RawNode>>(NodeJson) ?? [] : [];
+            }
+            catch (JsonException cause)
+            {
+                throw new EngineException(
+                    EngineErrorCodes.EngineFailure,
+                    $"the device returned a snapshot this engine cannot read: {cause.Message}",
+                    retryable: false,
+                    cause
+                );
+            }
+
+            ViewportSize? viewport =
+                Number(data["viewport"]?["width"]) is > 0 and var width
+                && Number(data["viewport"]?["height"]) is > 0 and var height
+                    ? new ViewportSize(width, height)
+                    : null;
+            return new RawSnapshot(
+                nodes,
+                data["truncated"] is JsonValue truncated && truncated.TryGetValue<bool>(out var cut) && cut,
+                Text(data["appName"]),
+                Text(data["appBundleId"]),
+                Text(data["snapshotQuality"]?["state"]) == "sparse",
+                viewport,
+                Text(data["keyboard"]?["kind"]),
+                Number(data["keyboard"]?["frame"]?["x"]) is { } frameX
+                && Number(data["keyboard"]?["frame"]?["y"]) is { } frameY
+                && Number(data["keyboard"]?["frame"]?["width"]) is { } frameWidth
+                && Number(data["keyboard"]?["frame"]?["height"]) is { } frameHeight
+                    ? new Rect(frameX, frameY, frameWidth, frameHeight)
+                    : null,
+                Number(data["refsGeneration"]) is { } generation ? (long)generation : null,
+                data["keyboard"]?["visible"] is JsonValue probe && probe.TryGetValue<bool>(out var probed)
+                    ? probed
+                    : null,
+                data["warnings"] is JsonArray warnings ? [.. warnings.Select(Text).OfType<string>()] : null,
+                Text(data["keyboard"]?["reason"])
+            );
+        }
+    }
+}
+
+/// <summary>
+/// Commands still running on a device. agent-device takes no abort signal, so a cancelled or timed-out call is only abandoned by its
+/// caller: it keeps executing. The next attempt waits for these to settle before it opens anything, so a ghost tap can never land in
+/// a retry. Upstream's <c>inflight</c> set, with its <c>track</c> and <c>settleInflight</c>, on the surface.
+/// </summary>
+internal sealed class InflightCommands
+{
+    private readonly HashSet<Task> _pending = [];
+    private bool _unconfirmedAbort;
+
+    /// <summary>Registers one device command as in flight until it settles.</summary>
+    public void Track(Task pending, Func<Task, bool>? unconfirmed = null)
+    {
+        lock (_pending)
+        {
+            if (!_pending.Add(pending))
+            {
+                return;
+            }
+        }
+
+        _ = pending.ContinueWith(
+            settled =>
+            {
+                // Read, so a command that fails after its caller gave up is not left unobserved.
+                _ = settled.Exception;
+                lock (_pending)
+                {
+                    // A request the caller left that ends without the daemon's answer is not confirmation that the daemon finished the command.
+                    _unconfirmedAbort |= unconfirmed?.Invoke(settled) ?? false;
+                    _pending.Remove(settled);
+                }
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default
+        );
+    }
+
+    /// <summary>
+    /// Waits for every abandoned command to settle, within the caller's budget. A command that never settles fails the attempt launch
+    /// instead of racing it: the launch timeout is the honest bound on a stuck device. Upstream's <c>settleInflight</c>.
+    /// </summary>
+    public async Task SettleAsync(CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            Task[] pending;
+            lock (_pending)
+            {
+                if (_unconfirmedAbort)
+                {
+                    throw new EngineException(
+                        EngineErrorCodes.EngineFailure,
+                        "an earlier device request was aborted without confirmation that the daemon finished; later attempts on this device are blocked",
+                        retryable: false
+                    );
+                }
+
+                pending = [.. _pending];
+            }
+
+            if (pending.Length == 0)
+            {
+                return;
+            }
+
+            try
+            {
+                var settled = pending.Select(task =>
+                    task.ContinueWith(
+                        static _ => { },
+                        CancellationToken.None,
+                        TaskContinuationOptions.ExecuteSynchronously,
+                        TaskScheduler.Default
+                    )
+                );
+                await Task.WhenAll(settled).WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw DeviceSupport.Cancelled("settling in-flight device commands cancelled");
+            }
+        }
+    }
+}
+
+/// <summary>
+/// The client a session's commands go through. agent-device takes no abort signal, and upstream's client is called without one, so a command
+/// the caller gave up on keeps running on the device. The port's HTTP client would abort its request on a cancel and end the tracked task
+/// while the daemon may still run the command; this call runs under a token the caller cannot cancel, and the caller leaves by racing it
+/// (<c>WaitAsync</c> in <c>RunCommandAsync</c>, <c>ActAsync</c>, and <see cref="InputBudget"/>). The call is tracked in flight itself, so it
+/// stays there until the daemon answers. Once the caller left, the request is given <see cref="E2EDefaults.LaunchTimeout"/> to answer (the
+/// bound of <c>SettleInflightAsync</c> on the next start) and is aborted after that. An abort without a successful answer blocks later
+/// attempts on that device, since daemon completion is unknown. .NET-only: upstream's client has no signal to detach.
+/// A press and a hardware button press are the exception, as in upstream's client, which takes a signal for <c>interactions.press</c> (tester-army/e2e#1685) and <c>command.hardwareButton</c> (tester-army/e2e#2297): its
+/// request is aborted as soon as the caller leaves, and that abort does not block later attempts, since agent-device owns the drain of
+/// native work it already accepted.
+/// </summary>
+internal sealed class TrackedClient(IDeviceClient inner, InflightCommands inflight, TimeProvider? timeProvider = null)
+    : IDeviceClient
+{
+    public Task<JsonNode?> CallAsync(string method, JsonObject? options, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var abort = new CancellationTokenSource(Timeout.InfiniteTimeSpan, timeProvider ?? TimeProvider.System);
+        var callerLeft = new System.Runtime.CompilerServices.StrongBox<bool>();
+        var cancellable = method is DeviceMethods.InteractionsPress or DeviceMethods.CommandHardwareButton;
+        var left = cancellationToken.CanBeCanceled
+            ? cancellationToken.Register(
+                static state =>
+                {
+                    var (source, flag, now) = ((
+                        CancellationTokenSource,
+                        System.Runtime.CompilerServices.StrongBox<bool>,
+                        bool
+                    ))
+                        state!;
+                    Volatile.Write(ref flag.Value, true);
+                    if (now)
+                    {
+                        try
+                        {
+                            source.Cancel();
+                        }
+                        catch (AggregateException)
+                        {
+                            // A callback of the client's own registration threw; the caller is leaving either way.
+                        }
+
+                        return;
+                    }
+
+                    source.CancelAfter(E2EDefaults.LaunchTimeout);
+                },
+                (abort, callerLeft, cancellable)
+            )
+            : default;
+        Task<JsonNode?> pending;
+        try
+        {
+            pending = inner.CallAsync(method, options, abort.Token);
+        }
+        catch
+        {
+            left.Dispose();
+            abort.Dispose();
+            throw;
+        }
+
+        inflight.Track(pending, settled =>
+            Volatile.Read(ref callerLeft.Value)
+            && !settled.IsCompletedSuccessfully
+            && !DaemonAnswered(settled)
+            && !(cancellable && settled.IsCanceled)
+        );
+        _ = pending.ContinueWith(
+            static (_, state) =>
+            {
+                var (registration, source) = ((CancellationTokenRegistration, CancellationTokenSource))state!;
+                registration.Dispose();
+                source.Dispose();
+            },
+            (left, abort),
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default
+        );
+        return pending;
+    }
+
+    /// <summary>True when the daemon itself answered with a failure: an error it reported, not a transport failure that carries a cause.</summary>
+    private static bool DaemonAnswered(Task settled) =>
+        settled.Exception?.InnerException is AgentDeviceError { Reported: true };
+}
+
+/// <summary>The agent-device session a worker drives, and the device agent-device booted for it (upstream's <c>BoundDevice</c>, <c>surface.ts</c>).</summary>
+internal sealed record BoundDevice(string Session, string DeviceId, string DeviceName);

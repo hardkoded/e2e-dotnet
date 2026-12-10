@@ -87,7 +87,7 @@ public sealed class AgentToolPackTests
         Assert.Equal(count, tv.Fake.Calls.Count);
         var refused = await Assert.ThrowsAsync<EngineException>(() => Run(tools, "tv_remote", """{"key":"menu"}"""));
         Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
-        await session.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+        await session.Surface.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
     }
 
     [Fact]
@@ -117,7 +117,7 @@ public sealed class AgentToolPackTests
             androidHarness.Fake.LastArgs("command.alert")
         );
         Assert.Empty(iosHarness.Fake.Methods());
-        await androidSession.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+        await androidSession.Surface.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
 
         await iosHarness.Boot("ios");
         Assert.Equal("Opened Reminders.", await Run(tools, "open_app", """{"app":"Reminders"}"""));
@@ -143,15 +143,15 @@ public sealed class AgentToolPackTests
         var raw = MobileTools.UnstableDeviceSession(ios, android);
         Assert.Equal(MobilePlatform.Android, raw.Platform);
         Assert.Equal("e2e-android-0", raw.Session);
-        Assert.Same(androidSession.Client, raw.Client);
+        Assert.Same(androidSession.Surface.Client, raw.Client);
 
         var iosSession = await iosHarness.Boot("ios");
         var several = Assert.Throws<EngineException>(() => MobileTools.UnstableDeviceSession(ios, android));
         Assert.Equal("INVALID_STATE", several.Code);
         Assert.Contains("several mobile attempts", several.Message, StringComparison.Ordinal);
 
-        await iosSession.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
-        await androidSession.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+        await iosSession.Surface.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+        await androidSession.Surface.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
         Assert.Equal(
             "INVALID_STATE",
             Assert.Throws<EngineException>(() => MobileTools.UnstableDeviceSession(ios, android)).Code
