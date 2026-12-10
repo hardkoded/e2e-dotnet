@@ -20,18 +20,24 @@ internal static class Downloads
     > BrowserSessions = new();
 
     /// <summary>
-    /// Has the browser behind <paramref name="page"/> save the downloads of the page's context under <paramref name="dir"/> on its own
+    /// Has the browser behind <paramref name="context"/> save the downloads of every tab of it under <paramref name="dir"/> on its own
     /// disk, each file named by its download id, with the download events Playwright's waiter reads left on (upstream's
-    /// <c>saveDownloadsTo</c>).
+    /// <c>saveDownloadsTo</c>). The browser names the context to one of its pages only, so one has to be open.
     /// </summary>
-    public static async Task SaveDownloadsToAsync(IPage page, string dir, CancellationToken cancellationToken = default)
+    public static async Task SaveDownloadsToAsync(
+        IBrowserContext context,
+        string dir,
+        CancellationToken cancellationToken = default
+    )
     {
-        var context = page.Context;
         var browser = context.Browser
             ?? throw new EngineException(
                 EngineErrorCodes.InvalidState,
-                "the page has no browser to set a download directory on"
+                "the context has no browser to set a download directory on"
             );
+        var page =
+            context.Pages.FirstOrDefault(each => !each.IsClosed)
+            ?? throw new EngineException(EngineErrorCodes.InvalidState, TabSet.NoPageOpen);
         var pageSession = await context.NewCDPSessionAsync(page).ConfigureAwait(false);
         string? browserContextId;
         try
@@ -74,6 +80,43 @@ internal static class Downloads
         }
 
         await session.SendAsync("Browser.setDownloadBehavior", arguments).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Hears the downloads of every tab of a context, the ones that open later too, until what it returns is called. Playwright tells a
+    /// download to its page only, and the trigger's tab need not be the active one (upstream's <c>onDownloads</c>).
+    /// </summary>
+    public static Action OnDownloads(IBrowserContext context, EventHandler<IDownload> listener)
+    {
+        var watched = new List<IPage>();
+        void Watch(IPage page)
+        {
+            lock (watched)
+            {
+                watched.Add(page);
+            }
+
+            page.Download += listener;
+        }
+
+        EventHandler<IPage> opened = (_, page) => Watch(page);
+        foreach (var page in context.Pages)
+        {
+            Watch(page);
+        }
+
+        context.Page += opened;
+        return () =>
+        {
+            context.Page -= opened;
+            lock (watched)
+            {
+                foreach (var page in watched)
+                {
+                    page.Download -= listener;
+                }
+            }
+        };
     }
 
     /// <summary>

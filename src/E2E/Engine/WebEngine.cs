@@ -1420,6 +1420,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             ? new LiveSurface(() => web.LivePage, () => web.LiveContext, web.ArtifactPath)
             : null;
 
+    /// <summary>The page members of a web session (<c>goto</c>, <c>url</c>, <c>evaluate</c> on the tab a call names); null for any other session.</summary>
+    internal static IPageMembers? PageMembersOf(IEngineSession session) => EngineSession.Unwrap(session) as IPageMembers;
+
     /// <summary>The ref registry of a web session, for tests that wrap its lookup (upstream's <c>RefRegistry.prototype.lookup</c> spy).</summary>
     internal static RefRegistry RefsOf(IEngineSession session) => ((WebSession)EngineSession.Unwrap(session)).Refs;
 
@@ -1856,7 +1859,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             .ConfigureAwait(false);
     }
 
-    private sealed partial class WebSession : IBrowserSession, ITabHost
+    private sealed partial class WebSession : IBrowserSession, ITabHost, IPageMembers
     {
         private readonly IPlaywright _playwright;
         private readonly TimeSpan _actionTimeout;
@@ -3382,6 +3385,27 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             GotoWaitUntil waitUntil,
             TimeSpan timeout,
             CancellationToken cancellationToken
+        ) => GotoAsync(url, waitUntil, timeout, OperationContext.Test, cancellationToken);
+
+        /// <summary><see cref="GotoAsync(string, GotoWaitUntil, TimeSpan, CancellationToken)"/> of the tab <paramref name="context"/> names (<see cref="OperationContext.Screen"/>), else the one shown (upstream's <c>goto</c> of <c>page-members.ts</c>).</summary>
+        public Task GotoAsync(
+            string url,
+            GotoWaitUntil waitUntil,
+            TimeSpan timeout,
+            OperationContext context,
+            CancellationToken cancellationToken
+        ) => OnTabAsync(
+            context,
+            () => GotoOnTabAsync(url, waitUntil, timeout, cancellationToken),
+            openPage: true,
+            cancellationToken: cancellationToken
+        );
+
+        private Task GotoOnTabAsync(
+            string url,
+            GotoWaitUntil waitUntil,
+            TimeSpan timeout,
+            CancellationToken cancellationToken
         ) => GuardAsync("goto", cancellationToken, async () =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -3604,6 +3628,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         }
 
         public Task<string> GetUrlAsync(CancellationToken cancellationToken) =>
+            GetUrlAsync(OperationContext.Test, cancellationToken);
+
+        /// <summary><see cref="GetUrlAsync(CancellationToken)"/> of the tab <paramref name="context"/> names (<see cref="OperationContext.Screen"/>), else the one shown (upstream's <c>url</c> of <c>page-members.ts</c>).</summary>
+        public Task<string> GetUrlAsync(OperationContext context, CancellationToken cancellationToken) =>
+            OnTabAsync(context, () => GetUrlOnTabAsync(cancellationToken), cancellationToken: cancellationToken);
+
+        private Task<string> GetUrlOnTabAsync(CancellationToken cancellationToken) =>
             GuardAsync("url", cancellationToken, () =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -3617,6 +3648,26 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             });
 
         public Task<System.Text.Json.JsonElement?> EvaluateAsync(
+            string expression,
+            object? arg,
+            bool hasArg,
+            CancellationToken cancellationToken
+        ) => EvaluateAsync(expression, arg, hasArg, OperationContext.Test, cancellationToken);
+
+        /// <summary><see cref="EvaluateAsync(string, object?, bool, CancellationToken)"/> on the tab <paramref name="context"/> names (<see cref="OperationContext.Screen"/>), else the one shown (upstream's <c>evaluate</c> of <c>page-members.ts</c>).</summary>
+        public Task<System.Text.Json.JsonElement?> EvaluateAsync(
+            string expression,
+            object? arg,
+            bool hasArg,
+            OperationContext context,
+            CancellationToken cancellationToken
+        ) => OnTabAsync(
+            context,
+            () => EvaluateOnTabAsync(expression, arg, hasArg, cancellationToken),
+            cancellationToken: cancellationToken
+        );
+
+        private Task<System.Text.Json.JsonElement?> EvaluateOnTabAsync(
             string expression,
             object? arg,
             bool hasArg,
@@ -3694,26 +3745,17 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     // Before the first page exists, the wait listens on the context, which needs no page and
                     // starts listening in this call, so a navigation started right after it cannot get ahead.
                     var viewed = new Dictionary<IResponse, BrowserResponse>(ReferenceEqualityComparer.Instance);
-                    var context = _page is { IsClosed: false } ? null! : RequireContext();
-                    var response = await (
-                        _page is { IsClosed: false } page
-                            ? WaitForNetworkAsync<IResponse>(
-                                "Response",
-                                listener => page.Response += listener,
-                                listener => page.Response -= listener,
-                                candidate => matches(ViewOf(candidate)),
-                                timeout,
-                                cancellationToken
-                            )
-                            : WaitForNetworkAsync<IResponse>(
-                                "Response",
-                                listener => context.Response += listener,
-                                listener => context.Response -= listener,
-                                candidate => matches(ViewOf(candidate)),
-                                timeout,
-                                cancellationToken
-                            )
-                    ).ConfigureAwait(false);
+                    // The context, so the wait hears every tab, the ones the app opens in the background too, from before the first page exists.
+                    var context = RequireContext();
+                    var response = await WaitForNetworkAsync<IResponse>(
+                            "Response",
+                            listener => context.Response += listener,
+                            listener => context.Response -= listener,
+                            async candidate => OfPage(candidate.Request) && await matches(ViewOf(candidate)).ConfigureAwait(false),
+                            timeout,
+                            cancellationToken
+                        )
+                        .ConfigureAwait(false);
 
                     // Started now, while the browser still holds the body, and awaited
                     // only by the caller's body read on a budget of its own: the timeout
@@ -3754,26 +3796,16 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 try
                 {
                     var viewed = new Dictionary<IRequest, WebRequest>(ReferenceEqualityComparer.Instance);
-                    var context = _page is { IsClosed: false } ? null! : RequireContext();
-                    var request = await (
-                        _page is { IsClosed: false } page
-                            ? WaitForNetworkAsync<IRequest>(
-                                "Request",
-                                listener => page.Request += listener,
-                                listener => page.Request -= listener,
-                                candidate => matches(ViewOf(candidate)),
-                                timeout,
-                                cancellationToken
-                            )
-                            : WaitForNetworkAsync<IRequest>(
-                                "Request",
-                                listener => context.Request += listener,
-                                listener => context.Request -= listener,
-                                candidate => matches(ViewOf(candidate)),
-                                timeout,
-                                cancellationToken
-                            )
-                    ).ConfigureAwait(false);
+                    var context = RequireContext();
+                    var request = await WaitForNetworkAsync<IRequest>(
+                            "Request",
+                            listener => context.Request += listener,
+                            listener => context.Request -= listener,
+                            async candidate => OfPage(candidate) && await matches(ViewOf(candidate)).ConfigureAwait(false),
+                            timeout,
+                            cancellationToken
+                        )
+                        .ConfigureAwait(false);
                     return ViewOf(request);
 
                     WebRequest ViewOf(IRequest candidate)
@@ -3795,6 +3827,29 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     throw WebErrors.Translate(ex, "waitForRequest");
                 }
             });
+
+        /// <summary>
+        /// Whether a request is the page's own, not a service worker's fetch for it: the page's request, and the response the worker answered
+        /// it with, are what a wait names. .NET-only probe: Playwright .NET has no <c>request.serviceWorker()</c>, but a worker's request has no
+        /// frame, which a navigation request without one (a popup's first, whose frame is not reported yet) is not.
+        /// </summary>
+        private static bool OfPage(IRequest request)
+        {
+            if (request.IsNavigationRequest)
+            {
+                return true;
+            }
+
+            try
+            {
+                _ = request.Frame;
+                return true;
+            }
+            catch (PlaywrightException)
+            {
+                return false;
+            }
+        }
 
         /// <summary>The <see cref="WebRequest"/> over a Playwright request: one reading for route handlers and <c>WaitForRequestAsync</c>, so the two cannot drift (upstream's <c>webRequest</c>).</summary>
         internal static WebRequest RequestView(IRequest request) =>
@@ -4010,7 +4065,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             long? triggerMs = null;
             var closed = false;
             var finished = false;
-            IPage? page = null;
+            Action? stopListening = null;
             EventHandler<IDownload>? onDownload = null;
 
             int StartedCount()
@@ -4053,12 +4108,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 if (remote is not null)
                 {
                     await budget
-                        .WithinAsync(Downloads.SaveDownloadsToAsync(Page, remote.Dir, scope.Token))
+                        .WithinAsync(Downloads.SaveDownloadsToAsync(RequireContext(), remote.Dir, scope.Token))
                         .ConfigureAwait(false);
                 }
 
                 budget.ThrowIfExpired();
-                page = Page;
                 onDownload = (_, download) =>
                 {
                     lock (started)
@@ -4075,7 +4129,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         }
                     }
                 };
-                page.Download += onDownload;
+                stopListening = Downloads.OnDownloads(RequireContext(), onDownload);
                 var running = RunTriggerAsync();
 
                 // A trigger abandoned at the deadline that fails later is already reported as the timeout.
@@ -4140,10 +4194,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 }
                 finally
                 {
-                    if (page is not null && onDownload is not null)
-                    {
-                        page.Download -= onDownload;
-                    }
+                    stopListening?.Invoke();
 
                     if (!finished)
                     {

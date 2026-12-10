@@ -155,7 +155,13 @@ public sealed partial class WebEngine
         /// <see cref="Resolved"/>, once the tab is set up. With <paramref name="openPage"/>, for a navigation, the attempt's page is opened
         /// first when no tab is open and the call names the first screen or none: it is then both (upstream's <c>readyTarget</c>).
         /// </summary>
-        private async Task<TabTarget> ReadyTargetAsync(string? screen, bool openPage = false)
+        private async Task<TabTarget> ReadyTargetAsync(
+            string? screen,
+            bool openPage = false,
+            TimeSpan? timeout = null,
+            string label = "tab setup",
+            CancellationToken cancellationToken = default
+        )
         {
             if (openPage && (screen is null || (screen == OperationContext.FirstScreen && !_tabs.AnyOpen)))
             {
@@ -165,7 +171,15 @@ public sealed partial class WebEngine
             var (target, ready) = Resolved(screen);
             if (ready is not null)
             {
-                await ready.ConfigureAwait(false);
+                // The setup can outlast the call: it fails at the call's own time, and nothing reaches the page once its caller was told so.
+                try
+                {
+                    await ready.WaitAsync(timeout ?? _actionTimeout, cancellationToken).ConfigureAwait(false);
+                }
+                catch (TimeoutException)
+                {
+                    throw new EngineException(EngineErrorCodes.OperationTimeout, label + " timed out", retryable: false);
+                }
             }
 
             return target;
@@ -187,7 +201,7 @@ public sealed partial class WebEngine
         {
             ThrowPending();
             var outer = _request.Value;
-            _request.Value = new ScopeRequest(operation.Screen, openPage);
+            _request.Value = new ScopeRequest(operation.Screen, openPage, operation.Timeout);
             try
             {
                 return await work().ConfigureAwait(false);
@@ -201,7 +215,8 @@ public sealed partial class WebEngine
         /// <summary>Resolves the tab <paramref name="request"/> names and runs <paramref name="work"/> on it (the other half of <see cref="OnTabAsync{T}"/>, inside the guard).</summary>
         private async Task<T> RunOnTabAsync<T>(ScopeRequest request, Func<Task<T>> work, CancellationToken cancellationToken)
         {
-            var target = await ReadyTargetAsync(request.Screen, request.OpenPage).ConfigureAwait(false);
+            var target = await ReadyTargetAsync(request.Screen, request.OpenPage, request.Timeout, "tab setup", cancellationToken)
+                .ConfigureAwait(false);
             if (request.Screen is not null)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -1194,13 +1209,15 @@ public sealed partial class WebEngine
 public sealed partial class WebEngine
 {
     /// <summary>The tab an operation names, taken by the first guard it enters, which sets <see cref="Target"/> once it has resolved it.</summary>
-    private sealed class ScopeRequest(string? screen, bool openPage)
+    private sealed class ScopeRequest(string? screen, bool openPage, TimeSpan? timeout)
     {
         private int _taken;
 
         public string? Screen { get; } = screen;
 
         public bool OpenPage { get; } = openPage;
+
+        public TimeSpan? Timeout { get; } = timeout;
 
         public TabTarget? Target { get; set; }
 
