@@ -468,6 +468,8 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
         {
             { "returns other data", "other", "the read-only tool \"read_code\" returned other data than it recorded" },
             { "throws", "throws", "the read-only tool \"read_code\" threw when the replay ran it again" },
+            // A BigInt has no JsonNode, so a NaN stands in: JSON cannot hold it either.
+            { "returns what no cache can store", "uncacheable", "the read-only tool \"read_code\" no longer replays" },
         };
 
     [Theory]
@@ -485,6 +487,11 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
             if (behavior == "throws" && round == 2)
             {
                 throw new InvalidOperationException("the inbox is down");
+            }
+
+            if (behavior == "uncacheable" && round == 2)
+            {
+                return Task.FromResult<JsonNode?>(new JsonObject { ["code"] = double.NaN });
             }
 
             return Task.FromResult<JsonNode?>(
