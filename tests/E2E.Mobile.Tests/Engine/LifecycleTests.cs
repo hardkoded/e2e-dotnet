@@ -559,7 +559,7 @@ public sealed class LifecycleTests
     }
 
     [Fact]
-    public async Task Binds_a_configured_name_that_is_a_listed_device_id_as_that_id_on_both_platforms_case_aside_and_keeps_every_other_entry_a_name_without_the_device_flag()
+    public async Task Binds_a_configured_name_that_is_a_listed_device_id_as_that_id_on_both_platforms_case_aside_and_keeps_every_other_entry_a_name()
     {
         var listed = Inventory(
             ("android", "R58M12ABCDE", "Pixel 8", true),
@@ -585,6 +585,19 @@ public sealed class LifecycleTests
         JsonAssert.Args("""{"platform":"android","serial":"R58M12ABCDE"}""", boots[0].Args);
         JsonAssert.Args("""{"platform":"android","serial":"1A2B3C4D"}""", boots[1].Args);
         JsonAssert.Args("""{"platform":"android","device":"Pixel_9"}""", boots[2].Args);
+
+        // E2E_DEVICE takes a serial the same way.
+        var flag = Harness.Create(options => options with { Platform = MobilePlatform.Android });
+        flag.Fake.Respond(DeviceMethods.DevicesList, _ => listed);
+        await flag.Engine.PrepareAsync(
+            flag.PrepareInfo(
+                1,
+                targetName: "android",
+                env: new Dictionary<string, string?> { [DevicePool.DeviceVariable] = "1A2B3C4D" }
+            ),
+            CancellationToken.None
+        );
+        JsonAssert.Args("""{"platform":"android","serial":"1A2B3C4D"}""", flag.Fake.LastArgs("devices.boot"));
 
         // agent-device lists a shut-down AVD under its AVD name, which is no serial: it boots by name.
         var avd = Harness.Create(options => options with { Device = "Pixel_8_Pro", Platform = MobilePlatform.Android });
@@ -650,6 +663,34 @@ public sealed class LifecycleTests
         );
         Assert.Contains("adb is missing", failure.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("devices.boot", offline.Fake.Methods());
+    }
+
+    [Fact]
+    public async Task Binds_the_one_device_E2E_DEVICE_names_over_a_configured_pool_or_the_booted_devices_by_name_without_resolving_its_id()
+    {
+        var env = new Dictionary<string, string?> { [DevicePool.DeviceVariable] = "iPhone 17 Pro" };
+        foreach (string[]? configured in new string[]?[] { ["iPhone 16e", "iPad Pro 11-inch"], null })
+        {
+            var h = Harness.Create(options => configured is null ? options : options with { Devices = configured });
+            h.Fake.Respond(
+                DeviceMethods.DevicesList,
+                _ => Inventory(("ios", "U-16E", "iPhone 16e", true), ("ios", "U-17P", "iPhone 17 Pro", true))
+            );
+            var result = await h.Engine.PrepareAsync(h.PrepareInfo(2, env: env), CancellationToken.None);
+            // One named device is one worker, whatever the run planned.
+            Assert.Equal(1, result.Workers);
+            // Partial: upstream then reads the id the inventory lists for the name and boots by `udid: U-17P`; the port boots by name.
+            JsonAssert.Args("""{"platform":"ios","device":"iPhone 17 Pro"}""", h.Fake.LastArgs("devices.boot"));
+        }
+
+        // A blank one names nothing.
+        var blank = Harness.Create(options => options with { Device = "iPhone 16e" });
+        blank.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "U-16E", "iPhone 16e", true)));
+        await blank.Engine.PrepareAsync(
+            blank.PrepareInfo(1, env: new Dictionary<string, string?> { [DevicePool.DeviceVariable] = " " }),
+            CancellationToken.None
+        );
+        JsonAssert.Args("""{"platform":"ios","device":"iPhone 16e"}""", blank.Fake.LastArgs("devices.boot"));
     }
 
     [Fact]
