@@ -395,7 +395,7 @@ and the agent sees windows as tabs. The engine also names each window as a scree
 (`first` for the one that loaded) in a call that reads or acts on it without
 making it active; on a session started from `ElectronEngine.Create()`, `Screen`
 stays on the first window while the `Electron` fixture and the agent follow the
-active one; a screen per window in a test (`Context`) comes with #3200. `FullPage` screenshots work, as on the web.
+active one; a screen per window in a test is `Context.ScreensAsync()`, and `screen.Members<ElectronScreenMembers>()` reads its `UrlAsync`, `Locator`, and `EvaluateAsync`. `FullPage` screenshots work, as on the web.
 
 Full reference: docs/get-started/electron.mdx and docs/reference/electron.mdx.
 
