@@ -152,23 +152,50 @@ internal static class AttemptDownloads
                 continue;
             }
 
-            await using (destination.ConfigureAwait(false))
+            var kept = false;
+            try
             {
-                var input = new FileStream(
-                    source,
-                    FileMode.Open,
-                    FileAccess.Read,
-                    FileShare.ReadWrite | FileShare.Delete,
-                    81920,
-                    useAsync: true
-                );
-                await using (input.ConfigureAwait(false))
+                await using (destination.ConfigureAwait(false))
                 {
-                    await input.CopyToAsync(destination, cancellationToken).ConfigureAwait(false);
+                    var input = new FileStream(
+                        source,
+                        FileMode.Open,
+                        FileAccess.Read,
+                        FileShare.ReadWrite | FileShare.Delete,
+                        81920,
+                        useAsync: true
+                    );
+                    await using (input.ConfigureAwait(false))
+                    {
+                        await input.CopyToAsync(destination, cancellationToken).ConfigureAwait(false);
+                    }
+                }
+
+                kept = true;
+            }
+            finally
+            {
+                // A partial copy is never registered, so the sink would never redact it: only this call's own file goes.
+                if (!kept)
+                {
+                    TryDelete(Path.Combine(directory, name));
                 }
             }
 
             return name;
+        }
+    }
+
+    private static void TryDelete(string file)
+    {
+        try
+        {
+            File.Delete(file);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Nothing more to do: the original failure is the one the caller sees.
+            _ = ex;
         }
     }
 

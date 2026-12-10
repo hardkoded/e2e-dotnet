@@ -8,9 +8,10 @@ namespace E2E.Tests.DownloadArtifacts;
 
 /// <summary>
 /// <c>describe('download artifacts')</c> of upstream <c>download-artifacts.test.ts</c>: downloads as an attempt keeps them, with numbered
-/// names that never repeat in a shared directory, and only allow-listed extensions. The last three upstream tests need
-/// <c>routeDownloads</c> over a session and a sink (the scan label the sink is handed, a producer's label, and the step captured when the
-/// event fired); the port has no download event, so they are not ported.
+/// names that never repeat in a shared directory, and only allow-listed extensions. Upstream has six tests; the two here are partial: they
+/// call <c>AttemptDownloads.KeepAsync</c>, not <c>routeDownloads</c> over a session and a sink, so they do not cover the registration path.
+/// Four are not ported: the scan of a download named only <c>.txt</c>, the label the sink is handed, the label a producer registers, and
+/// the step captured when the event fired. They need the download event and the sink's scan, which the port does not have.
 /// </summary>
 public sealed class DownloadArtifactsTests : IDisposable
 {
@@ -25,7 +26,7 @@ public sealed class DownloadArtifactsTests : IDisposable
     }
 
     [Fact]
-    public async Task Numbers_downloads_past_what_the_shared_directory_holds_so_neither_a_later_serial_member_nor_one_writing_at_once_overwrites_another()
+    public async Task Partial_Numbers_downloads_past_what_the_shared_directory_holds_so_neither_a_later_serial_member_nor_one_writing_at_once_overwrites_another()
     {
         var shared = NewDirectory();
         var registered = new List<string>();
@@ -52,7 +53,7 @@ public sealed class DownloadArtifactsTests : IDisposable
     }
 
     [Fact]
-    public async Task Keeps_only_an_allow_listed_extension_so_a_page_cannot_put_a_secret_into_a_report_path()
+    public async Task Partial_Keeps_only_an_allow_listed_extension_so_a_page_cannot_put_a_secret_into_a_report_path()
     {
         string?[] suggested =
         [
