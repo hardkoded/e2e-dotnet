@@ -672,9 +672,8 @@ public sealed class LifecycleTests
         foreach (string[]? configured in new string[]?[] { ["iPhone 16e", "iPad Pro 11-inch"], null })
         {
             var h = Harness.Create(options => configured is null ? options : options with { Devices = configured });
-            h.Fake.Respond(
-                DeviceMethods.DevicesList,
-                _ => Inventory(("ios", "U-16E", "iPhone 16e", true), ("ios", "U-17P", "iPhone 17 Pro", true))
+            h.Fake.Respond(DeviceMethods.DevicesList, _ =>
+                Inventory(("ios", "U-16E", "iPhone 16e", true), ("ios", "U-17P", "iPhone 17 Pro", true))
             );
             var result = await h.Engine.PrepareAsync(h.PrepareInfo(2, env: env), CancellationToken.None);
             // One named device is one worker, whatever the run planned.
