@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
 using System.Text;
 using E2E.Cache;
 using E2E.Engine;
@@ -134,6 +135,15 @@ internal static class SnapshotText
         if (node.InputPurpose is not (null or "" or "none"))
         {
             builder.Append(" purpose=").Append(node.InputPurpose);
+        }
+
+        // Without it, the children listed read as the whole list: a reader would rank one screen of rows as all of them.
+        if (node.ChildrenOutOfView is > 0)
+        {
+            builder
+                .Append(" (")
+                .Append(node.ChildrenOutOfView.Value.ToString(CultureInfo.InvariantCulture))
+                .Append(" more out of view)");
         }
 
         if (node.States?.Checked == true)

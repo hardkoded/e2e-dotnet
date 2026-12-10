@@ -512,7 +512,8 @@ internal static partial class AgentObservation
             node.Rect,
             node.Origin,
             Text(node.Selector),
-            node.FramePath?.Select(selector => RedactText(selector, redactor)).ToList()
+            node.FramePath?.Select(selector => RedactText(selector, redactor)).ToList(),
+            node.ChildrenOutOfView
         );
     }
 
@@ -593,6 +594,7 @@ internal static partial class AgentObservation
                         : TreeAttributes(node.Attributes, redactor, appOrigin),
                     Rect = node.Rect,
                     FramePath = node.FramePath?.Select(selector => RedactText(selector, redactor)).ToList(),
+                    ChildrenOutOfView = node.ChildrenOutOfView,
                     Children = children,
                 }
             );
