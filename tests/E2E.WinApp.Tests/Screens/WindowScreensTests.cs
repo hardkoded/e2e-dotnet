@@ -18,13 +18,7 @@ public sealed class WindowScreensTests
         var harness = new Harness();
         var session = await harness.OpenAsync();
         var pid = session.App!.ProcessId;
-        harness.Driver.Script(
-            pid,
-            Second,
-            "Controls",
-            RawElements.Settings(),
-            new Rect(300, 200, 400, 300)
-        );
+        harness.Driver.Script(pid, Second, "Controls", RawElements.Settings(), new Rect(300, 200, 400, 300));
         return (harness, session);
     }
 

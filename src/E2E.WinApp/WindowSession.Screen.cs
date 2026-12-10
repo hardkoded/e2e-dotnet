@@ -72,7 +72,9 @@ public sealed partial class WindowSession
             .ConfigureAwait(false);
         if (windows.Count == 0)
         {
-            throw WinAppSupport.InvalidState($"{app.Name} has no window open; the app may have exited, call app.open()");
+            throw WinAppSupport.InvalidState(
+                $"{app.Name} has no window open; the app may have exited, call app.open()"
+            );
         }
 
         SeeWindows(windows);

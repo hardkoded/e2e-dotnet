@@ -51,11 +51,7 @@ public sealed partial class WindowSession
     }
 
     /// <summary><c>screens.activate</c>: reads and acts in the window from now on, rather than the app's main one, until it closes.</summary>
-    public async Task ActivateScreenAsync(
-        string id,
-        OperationContext context,
-        CancellationToken cancellationToken
-    )
+    public async Task ActivateScreenAsync(string id, OperationContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(id);
         var windows = await WindowsAsync(cancellationToken).ConfigureAwait(false);
@@ -73,11 +69,7 @@ public sealed partial class WindowSession
     }
 
     /// <summary><c>screens.close</c>: closes the window as its close button does. One that already closed is a closed screen.</summary>
-    public async Task CloseScreenAsync(
-        string id,
-        OperationContext context,
-        CancellationToken cancellationToken
-    )
+    public async Task CloseScreenAsync(string id, OperationContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(id);
         var windows = await WindowsAsync(cancellationToken).ConfigureAwait(false);
@@ -100,11 +92,10 @@ public sealed partial class WindowSession
     /// <summary>The window a screen names; a window that closed is <c>ACTION_FAILED</c>, never another window in its place.</summary>
     private WindowInfo ScreenWindow(string screen, IReadOnlyList<WindowInfo> windows)
     {
-        var handle = screen == OperationContext.FirstScreen
-            ? _first
-            : long.TryParse(screen, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed)
-                ? parsed
-                : null;
+        var handle =
+            screen == OperationContext.FirstScreen ? _first
+            : long.TryParse(screen, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) ? parsed
+            : null;
         return (handle is { } id ? windows.FirstOrDefault(window => window.Handle == id) : null)
             ?? throw new EngineException(
                 EngineErrorCodes.NotActionable,
@@ -135,7 +126,9 @@ public sealed partial class WindowSession
             _ranks.Remove(handle);
         }
 
-        foreach (var window in windows.Where(window => !_ranks.ContainsKey(window.Handle)).OrderBy(window => window.Handle))
+        foreach (
+            var window in windows.Where(window => !_ranks.ContainsKey(window.Handle)).OrderBy(window => window.Handle)
+        )
         {
             _ranks[window.Handle] = ++_rank;
         }
