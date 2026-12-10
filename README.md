@@ -481,6 +481,14 @@ The `migrate-to-e2e` skill moves a Playwright .NET, Selenium .NET, Appium, Cypre
 npx skills add hardkoded/e2e-dotnet --skill migrate-to-e2e
 ```
 
+### Using a desktop app
+
+The `desktop-computer-use` skill lets an agent use a native app on your computer for you, such as "open the calculator and compute 12 × 34": it opens the app over `e2e mcp` with no project or config, reads its controls as text, and acts on them while your pointer and keyboard stay free in most apps. Install it, then ask your agent for `/desktop-computer-use`:
+
+```bash
+npx skills add hardkoded/e2e-dotnet --skill desktop-computer-use
+```
+
 See [the coding-agents page](docs-site/src/content/docs/coding-agents.mdx).
 
 ## Sample

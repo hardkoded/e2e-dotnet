@@ -137,3 +137,5 @@ Temporary state is cleaned up when the attempt ends, and if an app or worker get
 | `MaxDepth` | `int` | `24` |
 
 `PhysicalInput` allows the real pointer and keyboard, which move your cursor and bring the app forward. `Interactive` makes the agent's observations read only controls, without static text; locators and `Expect` read the whole window either way. `SettleMilliseconds` is how long the engine waits after an agent action before the agent reads the screen. `MaxDepth` is how many levels of a window a read goes down, from 1 to 50; raise it when locators on a deeply nested app time out on a read only in part.
+
+To let a coding agent use a desktop app for you, with no e2e project, see [Use a desktop app](/coding-agents/#use-a-desktop-app).

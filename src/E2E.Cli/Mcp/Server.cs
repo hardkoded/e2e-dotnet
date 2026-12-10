@@ -63,11 +63,12 @@ internal sealed class ServeOptions
 /// </summary>
 internal static class Server
 {
-    public const string Instructions = $$"""
-        e2e-dotnet is the .NET port of the e2e end-to-end test framework; this server drives an e2e project's app (its e2e.config.json) live.
+    public const string Instructions = $$$"""
+        e2e-dotnet is the .NET port of the e2e end-to-end test framework. This server drives an app live: an e2e project's app (its e2e.config.json), or, with no project, the app open_session names by engine.
+        To use a desktop app on this computer for the user (open it, click, type, read a result), no project is needed: open_session {engine: {package: "@e2e-dev/desktop", options: {platform: "macos"}}, app: {bundleId: "<app>"}} (platform "windows" on Windows). The session reads the app's controls as text, so it needs no screenshot, and in most apps it works in the background, leaving the user's pointer and keyboard free.
         open_session returns a session ID and the session's tools. call {tool, args} runs one of those tools; call {tool: "observe"} lists the screen. close_session when done.
         Several sessions can be open at once, so each parallel agent can open its own browser or device. Pass the session ID from open_session to tools, call, and close_session.
-        {{SessionHost.ReadWritingGuide}} Write the test (an E2ETest class, or MobileAppTest or WinAppTest for a mobile or Windows target) while you walk the flow, adding each step to the file as you take it, and run it with dotnet test. To fix a failing NUnit test, open_session {test: "Namespace.Class.Method"} runs it from the config's testAssembly in a session and stops on the screen where it failed. Resources e2e://guide and e2e://guide/{topic} hold the guides.
+        {{{SessionHost.ReadWritingGuide}}} When you write one, write it (an E2ETest class, or MobileAppTest or WinAppTest for a mobile or Windows target) while you walk the flow, adding each step to the file as you take it, and run it with dotnet test. To fix a failing NUnit test, open_session {test: "Namespace.Class.Method"} runs it from the config's testAssembly in a session and stops on the screen where it failed. Resources e2e://guide and e2e://guide/{topic} hold the guides.
         """;
 
     private const string GuideUri = "e2e://guide";

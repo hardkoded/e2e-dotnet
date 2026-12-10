@@ -186,6 +186,18 @@ Then ask the agent for `/migrate-to-e2e`. It ports the slice you pick as NUnit o
 
 The skill reads the [migration guide](/migrate/) for the runner first (`docs/migrate/*.mdx` upstream), then the e2e skill's topics. See [COMPATIBILITY.md](/compatibility/#migration-guides).
 
+## Use a desktop app
+
+The `desktop-computer-use` skill lets an agent use a native app on your computer for you, such as "open the calculator and compute 12 × 34". The agent opens the app over `e2e mcp` with no project or config, reads its controls as text from the accessibility tree, and acts on them while your pointer and keyboard stay free in most apps. Install it with:
+
+```bash
+npx skills add hardkoded/e2e-dotnet --skill desktop-computer-use
+```
+
+It runs where the desktop engines do: [macOS](/get-started/macos/) and [Windows](/get-started/windows/). The engines ship in the `E2E.Cli` tool, so there is no per-directory engine install; `e2e mcp` names one with `open_session {engine: {package: "@e2e-dev/desktop", options: {platform: "macos"}}, app: {bundleId: "<app>"}}` (platform `"windows"` on Windows). On macOS the engine also takes `options.attach`, to work in the copy you already have open, and `options.physicalInput`, for steps that need the real pointer and keyboard; the Windows engine takes neither, and names a running app by `app.bundleId` alone instead.
+
+It suits apps made of controls: buttons, lists, forms, and settings screens. Content an app draws itself, such as a spreadsheet's cell grid or a design canvas, is not in the accessibility tree. On macOS, an app in the background turns off commands such as Bold and Save, so the agent brings the app to the front to edit a document: your pointer stays free, but your typing goes to that app while it is in front.
+
 ## Run steps on a coding agent
 
 The other direction also works. `E2E.Acp` runs every agent step and `e2e explore` on a coding agent that speaks the [Agent Client Protocol](https://agentclientprotocol.com) on stdio. `AcpExecutor.ClaudeCode()`, `AcpExecutor.Codex()`, `AcpExecutor.Devin()`, and `AcpExecutor.Antigravity()` start those agents with the step tools as their only tools (Codex can still start a subagent, which fails the step), and `AcpExecutor.Create(command, args)` starts any other. Set the executor as `AgentOptions.Executor`. The agent gets the built-in action tools and `complete_step` as an MCP server on `127.0.0.1`, and every action goes through the step's own actions, so cached steps replay as usual. The presets run the agent's npm adapter with `node`, so Node must be on the `PATH`. See [Run steps on your coding agent](/features/acp/).

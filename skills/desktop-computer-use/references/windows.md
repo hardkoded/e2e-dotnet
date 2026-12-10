@@ -1,0 +1,63 @@
+# Windows
+
+The engine (`WinAppEngine`, built into the `E2E.Cli` tool) runs on Windows
+10 or 11 only, on an unlocked, interactive desktop. There is no engine to
+install and no `physicalInput` option: the Windows engine takes no such
+option in `open_session`.
+
+## Name the app
+
+- `appPath`: the executable to launch fresh, such as `build/MyApp.exe`,
+  absolute or relative to the server's working directory. The session quits
+  the app it launched at `close_session`.
+- `bundleId`: the app's process name. Alone, it attaches to the running app
+  of that name (the user starts it first) and leaves it running at
+  `close_session`, so tests and sessions share its state. With `appPath` it
+  is the name the app is known by.
+
+```text
+open_session {engine: {package: "@e2e-dev/desktop", options: {platform: "windows"}}, app: {appPath: "build/MyApp.exe"}}
+open_session {engine: {package: "@e2e-dev/desktop", options: {platform: "windows"}}, app: {bundleId: "MyApp"}}
+```
+
+## Set up
+
+Windows asks for no permission. The server must run in a signed-in desktop
+session, not as a service: a locked screen, a disconnected remote desktop,
+or a session with no desktop fails key and click actions with
+`NOT_ACTIONABLE`.
+
+## Which apps work
+
+- Win32, Windows Forms, WPF, and WinUI apps expose UI Automation, which is
+  what the engine reads and drives. Content an app draws itself is not in
+  the tree, as everywhere.
+- An unpackaged build launches from its executable. A packaged (MSIX) app
+  starts through a broker and exits at once, so the engine cannot launch
+  it: start it yourself and name its process in `bundleId`, which attaches
+  to the running app.
+- There is no `attach` option on Windows: `attach: true` is a macOS desktop
+  engine option, and naming it with platform `windows` fails with
+  `INVALID_CONFIG`. To work in the user's own copy, name the app by
+  `bundleId` alone, as above.
+- The session cannot pass launch arguments to a copy it attaches to; it
+  launches fresh only from `appPath`, with `app.launchArguments` when given.
+
+## Limits
+
+- Actions through a control's UI Automation pattern (tap to invoke, select,
+  or toggle; `type` through the value pattern) work with the window
+  anywhere, in the background. Keys, clicks on a control with no pattern,
+  drags, and the mouse wheel go through `SendInput`, which reaches the
+  window in the foreground only; on a window in the background they fail
+  with `NOT_ACTIONABLE`. Ask the user to bring the app's window forward
+  before pressing again.
+- A shortcut with a modifier (`ControlOrMeta+s`, `Alt+f`) is sent as real
+  keys to the foreground window, like any key: it needs the app in front.
+  `ControlOrMeta` is Control and `Meta` the Windows key. `Shift` with a
+  letter types the capital letter.
+- Do not press a shortcut that quits the app, locks the session, or opens
+  Task Manager: `close_session` ends an app the session launched.
+- A screenshot is the main window only; a flyout, menu, or combo box list
+  in its own popup window is in the observation, not in the image. Secure
+  fields are painted black in it.
