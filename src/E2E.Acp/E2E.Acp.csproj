@@ -21,6 +21,24 @@
     Packs the relay (assembly, runtimeconfig.json, deps.json) under build/relay/. The package has no apphost, because an apphost
     belongs to one OS: McpToolServer starts `dotnet E2E.Acp.McpStdioRelay.dll` when no apphost sits beside E2E.Acp.dll.
   -->
+  <!-- PrivateAssets keeps the relay out of the package's dependencies and from flowing to projects in this repository, so its files flow as content. -->
+  <Target Name="RelayContent" BeforeTargets="AssignTargetPaths">
+    <MSBuild
+      Projects="../E2E.Acp.McpStdioRelay/E2E.Acp.McpStdioRelay.csproj"
+      Targets="GetTargetPath"
+      Properties="Configuration=$(Configuration)"
+    >
+      <Output TaskParameter="TargetOutputs" PropertyName="RelayAssembly" />
+    </MSBuild>
+    <ItemGroup>
+      <Content
+        Include="$([System.IO.Path]::GetDirectoryName('$(RelayAssembly)'))/E2E.Acp.McpStdioRelay.dll"
+        Link="E2E.Acp.McpStdioRelay.dll"
+        CopyToOutputDirectory="PreserveNewest"
+        Pack="false"
+      />
+    </ItemGroup>
+  </Target>
   <Target Name="PackStdioRelay" BeforeTargets="_GetPackageFiles">
     <MSBuild
       Projects="../E2E.Acp.McpStdioRelay/E2E.Acp.McpStdioRelay.csproj"
