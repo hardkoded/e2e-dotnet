@@ -15,13 +15,16 @@ internal interface ILaunchedApp
     /// <summary>Whether the app was launched in the foreground.</summary>
     bool Foreground { get; }
 
+    /// <summary>Whether the app is a copy the user already ran, which an <c>e2e mcp</c> session attached to instead of launching one.</summary>
+    bool Attached { get; }
+
     /// <summary>The copies of the app that ran before the launch.</summary>
     IReadOnlyList<int> RunningBefore { get; }
 
     /// <summary>One read of the app's windows, with <paramref name="timeout"/> shared by its calls.</summary>
     Task<WindowsRead> ReadAsync(TimeSpan timeout);
 
-    /// <summary>The screen of a read; throws the retryable <c>NODE_STALE</c> of one that found windows and could read none.</summary>
+    /// <summary>The screen of a read; throws the retryable <c>NODE_STALE</c> of one that found windows and could read none, and <c>LockedScreen</c> on a locked screen.</summary>
     ProjectedScreen? Readable(WindowsRead read);
 
     /// <summary>Whether the launched process is gone, which the surface has then forgotten.</summary>
@@ -45,7 +48,7 @@ internal static class LaunchWait
     /// every later step would only time out on an empty screen. The last read gets as long as the slowest finished read, within the operation's
     /// budget, as in core's waits, so a read that runs out of time was slow, not one the wait ended mid-read. Any other failure of a read is
     /// reported as it is. An app in the background is never brought forward: one that opens no window there (a document-based app opens its first
-    /// one only when it comes forward) fails the open, and needs <c>physicalInput</c>. Upstream's <c>windowReadable</c>.
+    /// one only when it comes forward) fails the open, and needs <c>physicalInput</c>. A copy the session attached to has no window to wait for: with none open it opens on an empty screen, as after a test closes its last one, and one it has must be readable as a launched app's must. Upstream's <c>windowReadable</c>.
     /// </summary>
     public static async Task WindowReadableAsync(
         DesktopOperation operation,
@@ -58,6 +61,7 @@ internal static class LaunchWait
         ArgumentNullException.ThrowIfNull(launched);
         clock ??= TimeProvider.System;
         var app = launched.App;
+        var opened = launched.Attached ? "runs" : "launched";
         // .NET-only: the operation counts its budget down on the real clock, so a test on a fake clock hands the budget in.
         var budgetMs = operationMs ?? operation.TimeoutMs;
         var budgetBound = budgetMs < LaunchReadyMs;
@@ -82,6 +86,8 @@ internal static class LaunchWait
             }
 
             ProjectedScreen? screen = null;
+            // Whether this read finished and the app showed no window to read.
+            var noWindow = false;
             WindowsRead? current = null;
             try
             {
@@ -90,6 +96,7 @@ internal static class LaunchWait
                 lastRead = current;
                 lastFailure = null;
                 screen = launched.Readable(current);
+                noWindow = screen is null;
             }
             catch (EngineException cause)
             {
@@ -146,11 +153,16 @@ internal static class LaunchWait
             // An app that quit (or crashed) on its own never shows a window.
             if (await launched.ExitedAsync().ConfigureAwait(false))
             {
-                throw new EngineException(
-                    EngineErrorCodes.EngineFailure,
-                    $"{app} quit right after it launched, before it showed a window{LaunchReport.HandOffClause(": ", launched.RunningBefore)}",
-                    retryable: false
-                );
+                var quit = launched.Attached
+                    ? $"{app} quit while the session attached to it"
+                    : $"{app} quit right after it launched, before it showed a window{LaunchReport.HandOffClause(": ", launched.RunningBefore)}";
+                throw new EngineException(EngineErrorCodes.EngineFailure, quit, retryable: false);
+            }
+
+            // Only once the copy still runs: one that quit during the read lists no window too, and is no empty screen.
+            if (launched.Attached && noWindow)
+            {
+                return;
             }
 
             var left = (int)Math.Ceiling(deadline.Remaining(clock.GetUtcNow()).TotalMilliseconds);
@@ -164,19 +176,15 @@ internal static class LaunchWait
         {
             throw new EngineException(
                 EngineErrorCodes.OperationTimeout,
-                $"{app} launched, but the open ran out of time before its window could be read",
+                $"{app} {opened}, but the open ran out of time before its window could be read",
                 retryable: false
             );
         }
 
-        // A locked screen hides every window from accessibility: neither read tells it from an app with no window, so macOS is asked.
+        // The surface's read refuses a locked screen, but a read that ran out of time never got that far, so macOS is asked.
         if (launched.ScreenLocked() == true)
         {
-            throw new EngineException(
-                EngineErrorCodes.EngineFailure,
-                $"{app} launched, but the Mac's screen is locked, so no window can be read through accessibility; unlock it and run again",
-                retryable: false
-            );
+            throw DesktopSurface.LockedScreen(app);
         }
 
         if (!sawWindow && listedNone && !launched.Foreground)
@@ -200,7 +208,7 @@ internal static class LaunchWait
 
         throw new EngineException(
             EngineErrorCodes.EngineFailure,
-            $"{app} launched, but its window cannot be read through accessibility{(timedOut ? " (a read ran out of time)" : "")}: {LaunchReport.DescribeLastRead(lastRead, lastFailure, cutOff)}. The window may be off screen",
+            $"{app} {opened}, but its window cannot be read through accessibility{(timedOut ? " (a read ran out of time)" : "")}: {LaunchReport.DescribeLastRead(lastRead, lastFailure, cutOff)}. The window may be off screen",
             retryable: false
         );
     }

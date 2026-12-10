@@ -205,6 +205,43 @@ public sealed class WindowReadableTests
         );
     }
 
+    [Fact]
+    public async Task Opens_an_attached_copy_that_lists_no_window_at_once_on_an_empty_screen()
+    {
+        var (app, starts) = FakeApp([new(50, ListedNone())], attached: true);
+        Assert.Null(await WaitFor(app));
+        Assert.Single(starts);
+    }
+
+    [Fact]
+    public async Task Fails_an_attached_copy_whose_window_stays_unreadable_as_a_launch_does_naming_it_as_running()
+    {
+        var (app, starts) = FakeApp([new(50, Unreadable())], attached: true);
+        var outcome = await WaitFor(app);
+        AssertEngine(
+            outcome,
+            "ENGINE_FAILURE",
+            "SpikeForm runs, but its window cannot be read through accessibility: the last read listed 1 window, 1 unreadable. The window may be off screen"
+        );
+        // The wait's own 10 s, not the open's 15 s budget.
+        Assert.True(starts[^1].OffsetMs < 10_000);
+    }
+
+    [Fact]
+    public async Task Says_an_attached_copy_quit_while_the_session_waited_for_its_window_not_that_it_quit_after_a_launch()
+    {
+        var (app, _) = FakeApp([new(50, Unreadable())], attached: true, exited: true);
+        AssertEngine(await WaitFor(app), "ENGINE_FAILURE", "SpikeForm quit while the session attached to it");
+    }
+
+    [Fact]
+    public async Task Fails_an_attached_copy_that_quit_while_its_windows_were_listed_rather_than_open_on_its_empty_list()
+    {
+        var (app, starts) = FakeApp([new(50, ListedNone())], attached: true, exited: true);
+        AssertEngine(await WaitFor(app), "ENGINE_FAILURE", "SpikeForm quit while the session attached to it");
+        Assert.Single(starts);
+    }
+
     private static void AssertEngine(Exception? outcome, string code, string message)
     {
         var error = Assert.IsType<EngineException>(outcome);
@@ -247,9 +284,13 @@ public sealed class WindowReadableTests
     private static WindowsRead Readable() => new([new RawWindow { Id = "w-mine", Pid = 1 }], 1, [], Screen());
 
     /// <summary>A launched app on scripted reads, recording the budget of each read the wait starts.</summary>
-    private static (FakeLaunchedApp App, List<ReadStart> Starts) FakeApp(IReadOnlyList<ScriptedRead> reads)
+    private static (FakeLaunchedApp App, List<ReadStart> Starts) FakeApp(
+        IReadOnlyList<ScriptedRead> reads,
+        bool attached = false,
+        bool exited = false
+    )
     {
-        var app = new FakeLaunchedApp(reads);
+        var app = new FakeLaunchedApp(reads, attached, exited);
         return (app, app.Starts);
     }
 
@@ -282,7 +323,7 @@ public sealed class WindowReadableTests
     /// <summary>The budget and start of one read the wait made, from the wait's first read.</summary>
     private sealed record ReadStart(int BudgetMs, int OffsetMs);
 
-    private sealed class FakeLaunchedApp(IReadOnlyList<ScriptedRead> reads) : ILaunchedApp
+    private sealed class FakeLaunchedApp(IReadOnlyList<ScriptedRead> reads, bool attached, bool exited) : ILaunchedApp
     {
         private DateTimeOffset? _firstAt;
         private int _index;
@@ -294,6 +335,8 @@ public sealed class WindowReadableTests
         public string App => "SpikeForm";
 
         public bool Foreground => false;
+
+        public bool Attached => attached;
 
         public IReadOnlyList<int> RunningBefore { get; } = [];
 
@@ -349,7 +392,7 @@ public sealed class WindowReadableTests
             );
         }
 
-        public Task<bool> ExitedAsync() => Task.FromResult(false);
+        public Task<bool> ExitedAsync() => Task.FromResult(exited);
 
         public bool? ScreenLocked() => false;
     }

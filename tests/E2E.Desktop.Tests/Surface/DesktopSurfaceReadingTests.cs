@@ -231,9 +231,9 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
         var (surface, _, _) = await Launched(fake, new LaunchOptions { Observe = false });
         await surface.ActivateWindowAsync("w-panel", Operation(timeoutMs: 5_000));
         fake.Locked = true;
-        await Rejects(surface.LocateAsync(TestId("username"), Operation()), "NODE_STALE", "screen is locked", true);
+        await Rejects(surface.LocateAsync(TestId("username"), Operation()), "ENGINE_FAILURE", LockedMessage, false);
         // The window stays the active one: a locked screen lists none, which is no proof that it closed.
-        await Rejects(surface.LocateAsync(TestId("username"), Operation()), "NODE_STALE", "screen is locked", true);
+        await Rejects(surface.LocateAsync(TestId("username"), Operation()), "ENGINE_FAILURE", LockedMessage, false);
     }
 
     [Fact]
@@ -262,7 +262,7 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
         var fake = NewFake(new Scenario { ["listWindows"] = [Windows(_ => Focused()), unreadable] });
         var (surface, _, _) = await Launched(fake, new LaunchOptions { Observe = false });
         fake.Locked = true;
-        await Rejects(surface.ObserveAsync(Operation(), null), "NODE_STALE", "screen is locked", true);
+        await Rejects(surface.ObserveAsync(Operation(), null), "ENGINE_FAILURE", LockedMessage, false);
     }
 
     [Fact]
@@ -278,7 +278,7 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
         var (surface, _, _) = await Launched(fake, new LaunchOptions { Observe = false });
         await surface.ActivateWindowAsync("w-panel", Operation(timeoutMs: 5_000));
         fake.Locked = true;
-        await Rejects(surface.LocateAsync(TestId("username"), Operation()), "NODE_STALE", "screen is locked", true);
+        await Rejects(surface.LocateAsync(TestId("username"), Operation()), "ENGINE_FAILURE", LockedMessage, false);
     }
 
     [Fact]

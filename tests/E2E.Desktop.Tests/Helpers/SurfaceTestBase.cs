@@ -344,6 +344,9 @@ public abstract class SurfaceTestBase : IAsyncLifetime
         return pid;
     }
 
+    /// <summary>Upstream's <c>LOCKED</c>: a read on a locked screen, no race to read through again, as only the user can unlock it.</summary>
+    internal const string LockedMessage = "^the screen is locked, so no window of SpikeForm can be read";
+
     /// <summary>Awaits a rejection with the code and message pattern upstream's <c>rejects.toMatchObject</c> / <c>rejects.toThrow</c> name.</summary>
     internal static async Task<Exception> Rejects(
         Task task,

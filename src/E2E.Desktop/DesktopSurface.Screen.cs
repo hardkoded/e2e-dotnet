@@ -79,8 +79,8 @@ internal sealed partial class DesktopSurface
     /// <paramref name="whole"/> reads every node too, with ids, for a locator: a label left out of an interactive read would match nothing, and a
     /// negative assertion on it pass. Null, an empty screen, before <c>app.open()</c> and while the running app has no window; a copy of the app the
     /// engine did not launch is never read. A read that fails is no empty screen, which would let a negative assertion pass: an app that quit is
-    /// <c>INVALID_STATE</c>, and windows none of which could be read, or none listed while the screen is locked,
-    /// are a retryable <c>NODE_STALE</c>, so a locator reads again until its deadline.
+    /// <c>INVALID_STATE</c>, a locked screen is <c>ENGINE_FAILURE</c>, and windows none of which could be read are a retryable
+    /// <c>NODE_STALE</c>, so a locator reads again until its deadline.
     /// </summary>
     private async Task<ProjectedScreen?> CaptureAsync(
         DesktopOperation operation,
@@ -215,23 +215,13 @@ internal sealed partial class DesktopSurface
         };
     }
 
-    /// <summary>
-    /// Throws a retryable <c>NODE_STALE</c> while the Mac's screen is locked: macOS then lists the app's windows as unreadable, or none of them,
-    /// which must not read as a window that closed or an app with none open.
-    /// </summary>
+    /// <summary>Throws <see cref="LockedScreen"/> while the Mac's screen is locked.</summary>
     private void UnlessLocked()
     {
-        if (RequireDriver().ScreenLocked() != true)
+        if (RequireDriver().ScreenLocked() == true)
         {
-            return;
+            throw LockedScreen(_appProcess.AppName);
         }
-
-        throw new EngineException(
-            "NODE_STALE",
-            $"the Mac's screen is locked, so no window of {_appProcess.AppName ?? "the app"} can be read through accessibility; reading again",
-            retryable: true,
-            Unreadable
-        );
     }
 
     /// <summary>Throws <c>INVALID_STATE</c> unless the process the engine launched still runs.</summary>

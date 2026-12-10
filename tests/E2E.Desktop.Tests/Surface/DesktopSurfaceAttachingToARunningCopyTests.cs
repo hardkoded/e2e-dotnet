@@ -144,6 +144,53 @@ public sealed class DesktopSurfaceAttachingToARunningCopyTests : SurfaceTestBase
     }
 
     [Fact]
+    public async Task Fails_the_open_at_once_on_a_locked_screen_as_a_launch_does_rather_than_hand_the_session_a_screen_it_reads_again_for_hours()
+    {
+        // A locked screen lists none of the copy's windows.
+        var (surface, fake) = await Initialized(
+            new Scenario { ["runningCopies"] = [RunningCopy()], ["listWindows"] = [Ok(Array.Empty<object>())] },
+            Attach
+        );
+        fake.Locked = true;
+        var started = DateTime.UtcNow;
+        await Rejects(surface.RestartAsync(Operation()), "ENGINE_FAILURE", LockedMessage, false);
+        Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(5));
+        await Rejects(surface.ObserveAsync(Operation(), null), "ENGINE_FAILURE", LockedMessage, false);
+        Assert.True(LaunchOwnership.Alive(fake.Pid));
+    }
+
+    [Fact]
+    public async Task Waits_for_the_attached_copys_window_to_become_readable_and_fails_as_a_launch_does_when_it_never_does()
+    {
+        var (surface, _) = await Initialized(
+            new Scenario
+            {
+                ["runningCopies"] = [RunningCopy()],
+                ["listWindows"] = [Windows(_ => [new { id = "w-mine", is_focused = true, accessible = false }])],
+            },
+            Attach
+        );
+        await Rejects(
+            surface.RestartAsync(Operation(timeoutMs: 15_000)),
+            "ENGINE_FAILURE",
+            @"^SpikeForm runs, but its window cannot be read through accessibility: the last read listed 1 window, 1 unreadable\. The window may be off screen$"
+        );
+    }
+
+    [Fact]
+    public async Task Opens_an_attached_copy_with_no_window_open_on_an_empty_screen_without_waiting_for_one()
+    {
+        var (surface, _) = await Initialized(
+            new Scenario { ["runningCopies"] = [RunningCopy()], ["listWindows"] = [Ok(Array.Empty<object>())] },
+            Attach
+        );
+        var started = DateTime.UtcNow;
+        await surface.RestartAsync(Operation());
+        Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(5));
+        Assert.Empty((await surface.ObserveAsync(Operation(), null)).Roots[0].Children ?? []);
+    }
+
+    [Fact]
     public async Task Says_which_app_is_missing_when_the_bundle_id_names_none()
     {
         var (surface, _) = await Initialized(

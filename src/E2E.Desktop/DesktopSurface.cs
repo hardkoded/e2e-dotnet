@@ -384,6 +384,7 @@ internal sealed partial class DesktopSurface
                 _log(
                     $"attached to the copy of {_appProcess.AppName ?? target.Label} the user already runs (process {copy.Pid}), with the user's own documents and accounts; closing the session leaves it open"
                 );
+                await WaitReadableAsync(operation, target.Label, attached: true, []).ConfigureAwait(false);
                 return;
             }
         }
@@ -396,13 +397,34 @@ internal sealed partial class DesktopSurface
             )
             .ConfigureAwait(false);
         Forget();
-        await LaunchWait
-            .WindowReadableAsync(
-                operation,
-                new LaunchedSurface(this, operation, _appProcess.AppName ?? target.Label, launched)
-            )
+        // A driver built before it reported them answers without the list.
+        await WaitReadableAsync(operation, target.Label, attached: false, launched.RunningBefore ?? [])
             .ConfigureAwait(false);
     }
+
+    /// <summary>Waits until the window of the app the engine launched or attached to can be read, as <see cref="LaunchWait.WindowReadableAsync"/> says. Upstream's <c>waitReadable</c>.</summary>
+    private Task WaitReadableAsync(
+        DesktopOperation operation,
+        string label,
+        bool attached,
+        IReadOnlyList<int> runningBefore
+    ) =>
+        LaunchWait.WindowReadableAsync(
+            operation,
+            new LaunchedSurface(this, operation, _appProcess.AppName ?? label, attached, runningBefore)
+        );
+
+    /// <summary>
+    /// A locked screen: macOS then lists the app's windows as unreadable, or none of them, which must not read as a window that closed or an app with none
+    /// open. It is no race a read gets past: only the user can unlock it, so it is never retryable, or a read would wait out its whole deadline, which in
+    /// an <c>e2e mcp</c> session is the session's lifetime. Upstream's <c>lockedScreen</c>.
+    /// </summary>
+    internal static EngineException LockedScreen(string? appName) =>
+        new(
+            "ENGINE_FAILURE",
+            $"the screen is locked, so no window of {appName ?? "the app"} can be read through accessibility; unlock it and run again",
+            retryable: false
+        );
 
     /// <summary>What the app process needs of this surface. Upstream passes an object literal to <c>new AppProcess</c>; .NET-only adapter for <see cref="IAppProcessHost"/>.</summary>
     private sealed class AppHost(DesktopSurface surface) : IAppProcessHost
@@ -419,15 +441,17 @@ internal sealed partial class DesktopSurface
         DesktopSurface surface,
         DesktopOperation operation,
         string app,
-        Launched launched
+        bool attached,
+        IReadOnlyList<int> runningBefore
     ) : ILaunchedApp
     {
         public string App { get; } = app;
 
         public bool Foreground => surface._foreground;
 
-        // A driver built before it reported them answers without the list.
-        public IReadOnlyList<int> RunningBefore { get; } = launched.RunningBefore ?? [];
+        public bool Attached { get; } = attached;
+
+        public IReadOnlyList<int> RunningBefore { get; } = runningBefore;
 
         public Task<WindowsRead> ReadAsync(TimeSpan timeout) =>
             surface.ReadWindowsAsync(
@@ -539,7 +563,7 @@ internal sealed partial class DesktopSurface
 
     /// <summary>
     /// The window a test made active, while the app still lists it. Once it closed, commands follow the focused window again, as a closed tab hands
-    /// the screen to another. A locked screen lists no window, which is no proof that one closed: it is a retryable <c>NODE_STALE</c>.
+    /// the screen to another. A locked screen lists no window, which is no proof that one closed: it fails the read instead.
     /// Upstream's <c>activeChoice</c>.
     /// </summary>
     private string? ActiveChoice(IReadOnlyList<RawWindow> windows)
