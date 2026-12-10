@@ -14,6 +14,8 @@ namespace E2E.Electron.Tests.Screens;
 /// with three windows, driven through the engine's surface as the harness drives it, with operations that name a window (<see cref="OperationContext.Screen"/>)
 /// and ones that name none.
 /// </summary>
+[Trait("TestCategory", "RealModel")]
+[Trait("TestCategory", "Electron")]
 public sealed class ScreensTests : IAsyncDisposable
 {
     private static readonly string[] s_titles = ["First", "Second", "Third"];
