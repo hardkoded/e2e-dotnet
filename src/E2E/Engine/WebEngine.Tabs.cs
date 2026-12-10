@@ -11,7 +11,8 @@ namespace E2E.Engine;
 /// from one of the attempt's tabs (a <c>target="_blank"</c> link, <c>window.open</c>), or one a test opened. The object outlives a CDP
 /// reconnect, which hands it the page of the same target on the new connection.
 /// </summary>
-internal sealed class AttemptTab(IPage page, AttemptTab? opener, WebEngine.TargetIdentity? target, RefIds ids) : IAttemptTab
+internal sealed class AttemptTab(IPage page, AttemptTab? opener, WebEngine.TargetIdentity? target, RefIds ids)
+    : IAttemptTab
 {
     /// <summary>The tab's page; a reconnect replaces it with the page of the same target.</summary>
     public IPage Page { get; set; } = page;
@@ -181,7 +182,11 @@ public sealed partial class WebEngine
                 }
                 catch (TimeoutException)
                 {
-                    throw new EngineException(EngineErrorCodes.OperationTimeout, label + " timed out", retryable: false);
+                    throw new EngineException(
+                        EngineErrorCodes.OperationTimeout,
+                        label + " timed out",
+                        retryable: false
+                    );
                 }
             }
 
@@ -216,9 +221,19 @@ public sealed partial class WebEngine
         }
 
         /// <summary>Resolves the tab <paramref name="request"/> names and runs <paramref name="work"/> on it (the other half of <see cref="OnTabAsync{T}"/>, inside the guard).</summary>
-        private async Task<T> RunOnTabAsync<T>(ScopeRequest request, Func<Task<T>> work, CancellationToken cancellationToken)
+        private async Task<T> RunOnTabAsync<T>(
+            ScopeRequest request,
+            Func<Task<T>> work,
+            CancellationToken cancellationToken
+        )
         {
-            var target = await ReadyTargetAsync(request.Screen, request.OpenPage, request.Timeout, "tab setup", cancellationToken)
+            var target = await ReadyTargetAsync(
+                    request.Screen,
+                    request.OpenPage,
+                    request.Timeout,
+                    "tab setup",
+                    cancellationToken
+                )
                 .ConfigureAwait(false);
             if (request.Screen is not null)
             {
@@ -315,7 +330,12 @@ public sealed partial class WebEngine
                 await EnsurePageAsync().ConfigureAwait(false);
             }
 
-            var tab = Adopt(await CreatePageAsync(RequireContext()).ConfigureAwait(false), null, null, TabOrigin.Attempt);
+            var tab = Adopt(
+                await CreatePageAsync(RequireContext()).ConfigureAwait(false),
+                null,
+                null,
+                TabOrigin.Attempt
+            );
             try
             {
                 await Readied(tab).ConfigureAwait(false);

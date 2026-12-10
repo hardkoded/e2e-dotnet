@@ -120,8 +120,7 @@ public sealed class WebScreensTests : IAsyncLifetime
         return Task.CompletedTask;
     }
 
-    private static LocatorExpression Selector(string selector) =>
-        new() { Kind = "selector", Selector = selector };
+    private static LocatorExpression Selector(string selector) => new() { Kind = "selector", Selector = selector };
 
     /// <summary>A call on the tab shown, or on the screen <paramref name="screen"/> names.</summary>
     private static OperationContext At(string? screen = null, TimeSpan? timeout = null) =>
@@ -185,8 +184,7 @@ public sealed class WebScreensTests : IAsyncLifetime
     private static IEnumerable<SemanticNode> Flatten(SemanticNode node) =>
         [node, .. node.Children!.SelectMany(Flatten)];
 
-    private static IEnumerable<SemanticNode> NodesOf(Observation observation) =>
-        observation.Roots.SelectMany(Flatten);
+    private static IEnumerable<SemanticNode> NodesOf(Observation observation) => observation.Roots.SelectMany(Flatten);
 
     private static SemanticNode CountOf(Observation observation) =>
         NodesOf(observation).First(node => node.Name == "Count");
@@ -384,7 +382,10 @@ public sealed class WebScreensTests : IAsyncLifetime
             var onShown = (await opened.LocateAsync(Count))[0];
             Assert.Equal(
                 5,
-                new[] { onFirst, onSecond, seenFirst, seenSecond, onShown }.Select(node => node.Ref.Id).Distinct().Count()
+                new[] { onFirst, onSecond, seenFirst, seenSecond, onShown }
+                    .Select(node => node.Ref.Id)
+                    .Distinct()
+                    .Count()
             );
 
             for (var round = 0; round < 3; round++)
@@ -440,7 +441,10 @@ public sealed class WebScreensTests : IAsyncLifetime
             var onFirst = (await opened.LocateAsync(Count, FirstScreen))[0];
             var seenSecond = CountOf(await opened.ObserveAsync(popup.Id));
             async Task StaleAsync(Task refused) =>
-                Assert.Equal(EngineErrorCodes.NodeStale, (await Assert.ThrowsAsync<EngineException>(() => refused)).Code);
+                Assert.Equal(
+                    EngineErrorCodes.NodeStale,
+                    (await Assert.ThrowsAsync<EngineException>(() => refused)).Code
+                );
 
             await StaleAsync(opened.PerformAsync(onFirst, new LocatorAction.Tap(), popup.Id));
             await StaleAsync(opened.PerformAsync(seenSecond, new LocatorAction.Tap(), FirstScreen));
@@ -480,7 +484,9 @@ public sealed class WebScreensTests : IAsyncLifetime
             await ClosedAsync(opened.CloseAsync(popup.Id));
             Assert.Equal(
                 EngineErrorCodes.NodeStale,
-                (await Assert.ThrowsAsync<EngineException>(() => opened.PerformAsync(count, new LocatorAction.Tap()))).Code
+                (
+                    await Assert.ThrowsAsync<EngineException>(() => opened.PerformAsync(count, new LocatorAction.Tap()))
+                ).Code
             );
         });
     }
@@ -625,14 +631,11 @@ public sealed class WebScreensTests : IAsyncLifetime
         await WithHandleAsync(async opened =>
         {
             var popup = await opened.OpenPopupAsync();
-            await opened.Browser.RouteAsync(
-                "**/aborted",
-                async route =>
-                {
-                    await opened.FocusAsync(popup.Id);
-                    await route.AbortAsync();
-                }
-            );
+            await opened.Browser.RouteAsync("**/aborted", async route =>
+            {
+                await opened.FocusAsync(popup.Id);
+                await route.AbortAsync();
+            });
             var failure = await Assert.ThrowsAsync<TestException>(() => opened.Browser.GotoAsync("/aborted"));
             Assert.Equal("ACTION_FAILED", failure.Code);
             Assert.Contains($"navigation failed: a route aborted the request for {_url}/aborted", failure.Message);
@@ -667,12 +670,12 @@ public sealed class WebScreensTests : IAsyncLifetime
         {
             await opened.CloseAsync(FirstScreen);
             Assert.Empty(await opened.ListAsync());
-            var both = await Task.WhenAll(opened.Handle.OpenScreenAsync(At(), None), opened.Handle.OpenScreenAsync(At(), None));
-            Assert.NotEqual(both[0].Id, both[1].Id);
-            Assert.Equal(
-                [(false, false), (false, false)],
-                both.Select(screen => (screen.Active, screen.First))
+            var both = await Task.WhenAll(
+                opened.Handle.OpenScreenAsync(At(), None),
+                opened.Handle.OpenScreenAsync(At(), None)
             );
+            Assert.NotEqual(both[0].Id, both[1].Id);
+            Assert.Equal([(false, false), (false, false)], both.Select(screen => (screen.Active, screen.First)));
             Assert.Equal(
                 [(true, true), (false, false), (false, false)],
                 (await opened.ListAsync()).Select(screen => (screen.Active, screen.First))
@@ -726,7 +729,13 @@ public sealed class WebScreensTests : IAsyncLifetime
             Assert.Equal(
                 "Popup!",
                 (
-                    await opened.Members.EvaluateAsync("(suffix) => document.title + suffix", "!", true, At(popup.Id), None)
+                    await opened.Members.EvaluateAsync(
+                        "(suffix) => document.title + suffix",
+                        "!",
+                        true,
+                        At(popup.Id),
+                        None
+                    )
                 )!.Value.GetString()
             );
             Assert.Equal(["Popup"], (await opened.LocateAsync(Selector("h1"), popup.Id)).Select(node => node.Name));

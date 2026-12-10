@@ -24,32 +24,27 @@ public sealed partial class WebEngine
         public Task<IReadOnlyList<EngineScreen>> ListScreensAsync(
             OperationContext context,
             CancellationToken cancellationToken
-        ) =>
-            GuardAsync(
-                "screens",
-                cancellationToken,
-                async () =>
-                {
-                    RequireContext();
-                    var tabs = OpenTabs().Where(IsOpen).ToArray();
-                    var listed = await Task.WhenAll(
-                            tabs.Select(async tab =>
+        ) => GuardAsync("screens", cancellationToken, async () =>
+            {
+                RequireContext();
+                var tabs = OpenTabs().Where(IsOpen).ToArray();
+                var listed = await Task.WhenAll(
+                        tabs.Select(async tab =>
+                        {
+                            try
                             {
-                                try
-                                {
-                                    return await DescribeAsync(tab, context, cancellationToken).ConfigureAwait(false);
-                                }
-                                catch when (tab.Page.IsClosed && !cancellationToken.IsCancellationRequested)
-                                {
-                                    // A tab that closed while it was read is not an open screen.
-                                    return null;
-                                }
-                            })
-                        )
-                        .ConfigureAwait(false);
-                    return (IReadOnlyList<EngineScreen>)[.. listed.OfType<EngineScreen>()];
-                }
-            );
+                                return await DescribeAsync(tab, context, cancellationToken).ConfigureAwait(false);
+                            }
+                            catch when (tab.Page.IsClosed && !cancellationToken.IsCancellationRequested)
+                            {
+                                // A tab that closed while it was read is not an open screen.
+                                return null;
+                            }
+                        })
+                    )
+                    .ConfigureAwait(false);
+                return (IReadOnlyList<EngineScreen>)[.. listed.OfType<EngineScreen>()];
+            });
 
         /// <summary>Shows the tab <paramref name="id"/> names (upstream's <c>screens.focus</c>).</summary>
         public Task ActivateScreenAsync(string id, OperationContext context, CancellationToken cancellationToken) =>
@@ -61,16 +56,9 @@ public sealed partial class WebEngine
 
         /// <summary>Opens a blank tab in the background (upstream's <c>screens.open</c>).</summary>
         public Task<EngineScreen> OpenScreenAsync(OperationContext context, CancellationToken cancellationToken) =>
-            GuardAsync(
-                "screens",
-                cancellationToken,
-                async () =>
-                    await DescribeAsync(
-                            await OpenTabAsync().ConfigureAwait(false),
-                            context,
-                            cancellationToken
-                        )
-                        .ConfigureAwait(false)
+            GuardAsync("screens", cancellationToken, async () =>
+                await DescribeAsync(await OpenTabAsync().ConfigureAwait(false), context, cancellationToken)
+                    .ConfigureAwait(false)
             );
 
         private async Task<EngineScreen> DescribeAsync(

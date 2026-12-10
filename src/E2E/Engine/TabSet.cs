@@ -65,11 +65,8 @@ internal sealed class TabSet
     public static TestException ClosedScreen(string screen) =>
         new(
             "ACTION_FAILED",
-            (
-                screen == OperationContext.FirstScreen
-                    ? "the first screen, the one `screen` stays on,"
-                    : "the screen"
-            ) + " has closed; context.screens() lists the open ones"
+            (screen == OperationContext.FirstScreen ? "the first screen, the one `screen` stays on," : "the screen")
+                + " has closed; context.screens() lists the open ones"
         );
 
     /// <summary>
@@ -163,7 +160,9 @@ internal sealed class TabSet
     {
         lock (_gate)
         {
-            return _ids.TryGetValue(tab, out var id) ? id : throw new TestException("ACTION_FAILED", "the tab has closed");
+            return _ids.TryGetValue(tab, out var id)
+                ? id
+                : throw new TestException("ACTION_FAILED", "the tab has closed");
         }
     }
 

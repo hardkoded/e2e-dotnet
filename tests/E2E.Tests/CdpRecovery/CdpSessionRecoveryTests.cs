@@ -444,9 +444,10 @@ public sealed class CdpSessionRecoveryTests
             $"void window.open({JsonSerializer.Serialize(app.Url + "login")}, '_blank')"
         );
         await PollAsync(
-            async () => (await session.ListScreensAsync(OperationContext.Test, None)).Count.ToString(
-                System.Globalization.CultureInfo.InvariantCulture
-            ),
+            async () =>
+                (await session.ListScreensAsync(OperationContext.Test, None)).Count.ToString(
+                    System.Globalization.CultureInfo.InvariantCulture
+                ),
             "2"
         );
         var blank = await session.OpenScreenAsync(OperationContext.Test, None);

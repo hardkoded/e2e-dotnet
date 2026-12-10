@@ -84,17 +84,19 @@ public sealed class ContextScreensTests : IAsyncLifetime
     [Fact]
     public async Task Fails_as_ACTION_FAILED_when_the_trigger_opens_no_screen()
     {
-        await RunAsync(async (session, context) =>
-        {
-            var failure = await Assert.ThrowsAsync<TestException>(() =>
-                context.WaitForScreenAsync(
-                    () => session.Screen.GetByRole("status").TapAsync(),
-                    new ActionOptions { Timeout = Short }
-                )
-            );
-            Assert.Equal("ACTION_FAILED", failure.Code);
-            Assert.Contains("no new screen was open in time", failure.Message, StringComparison.Ordinal);
-        });
+        await RunAsync(
+            async (session, context) =>
+            {
+                var failure = await Assert.ThrowsAsync<TestException>(() =>
+                    context.WaitForScreenAsync(
+                        () => session.Screen.GetByRole("status").TapAsync(),
+                        new ActionOptions { Timeout = Short }
+                    )
+                );
+                Assert.Equal("ACTION_FAILED", failure.Code);
+                Assert.Contains("no new screen was open in time", failure.Message, StringComparison.Ordinal);
+            }
+        );
     }
 
     [Fact]
@@ -102,74 +104,99 @@ public sealed class ContextScreensTests : IAsyncLifetime
     {
         // `popup.url()` is a member of the engine, which the harness does not give a screen yet (#3200), and `expect(context)` is a matcher
         // of the context fixture, so the titles are read through the screens and the browser.
-        await RunAsync(async (session, context) =>
-        {
-            var screen = context.Screen;
-            var popup = await context.WaitForScreenAsync(() => screen.GetByRole("button", "Pay").TapAsync());
+        await RunAsync(
+            async (session, context) =>
+            {
+                var screen = context.Screen;
+                var popup = await context.WaitForScreenAsync(() => screen.GetByRole("button", "Pay").TapAsync());
 
-            // A popup is listed once its navigation commits, which is before its document has a title.
-            Assert.Equal("Receipt", await TitleEventuallyAsync(popup, "Receipt"));
+                // A popup is listed once its navigation commits, which is before its document has a title.
+                Assert.Equal("Receipt", await TitleEventuallyAsync(popup, "Receipt"));
 
-            // Opening it did not make it the active tab.
-            await Expect.That(session.Browser).ToHaveTitleAsync("Checkout");
-            Assert.Equal(new[] { true, false }, new[] { await screen.IsActiveAsync(), await popup.IsActiveAsync() });
+                // Opening it did not make it the active tab.
+                await Expect.That(session.Browser).ToHaveTitleAsync("Checkout");
+                Assert.Equal(
+                    new[] { true, false },
+                    new[] { await screen.IsActiveAsync(), await popup.IsActiveAsync() }
+                );
 
-            // A matcher finds the open popup by its URL or title, and waits for one that is not open yet.
-            Assert.Same(
-                popup,
-                await context.WaitForScreenAsync(
-                    new ScreenMatcher { Title = "Receipt", Url = new System.Text.RegularExpressions.Regex(@"/content\?html=") }
-                )
-            );
-            var missing = await Assert.ThrowsAsync<TestException>(() =>
-                context.WaitForScreenAsync(new ScreenMatcher { Title = "Refund" }, new ActionOptions { Timeout = Short })
-            );
-            Assert.Equal("ACTION_FAILED", missing.Code);
-            Assert.Equal(
-                "context.waitForScreen: no screen with title \"Refund\" was open in time; open: \"Checkout\", \"Receipt\"",
-                missing.Message
-            );
-            await popup.GetByRole("textbox", "Note").FillAsync("order 7");
-            await popup.GetByRole("button", "Confirm").TapAsync();
+                // A matcher finds the open popup by its URL or title, and waits for one that is not open yet.
+                Assert.Same(
+                    popup,
+                    await context.WaitForScreenAsync(
+                        new ScreenMatcher
+                        {
+                            Title = "Receipt",
+                            Url = new System.Text.RegularExpressions.Regex(@"/content\?html="),
+                        }
+                    )
+                );
+                var missing = await Assert.ThrowsAsync<TestException>(() =>
+                    context.WaitForScreenAsync(
+                        new ScreenMatcher { Title = "Refund" },
+                        new ActionOptions { Timeout = Short }
+                    )
+                );
+                Assert.Equal("ACTION_FAILED", missing.Code);
+                Assert.Equal(
+                    "context.waitForScreen: no screen with title \"Refund\" was open in time; open: \"Checkout\", \"Receipt\"",
+                    missing.Message
+                );
+                await popup.GetByRole("textbox", "Note").FillAsync("order 7");
+                await popup.GetByRole("button", "Confirm").TapAsync();
 
-            await popup.ActivateAsync();
-            Assert.Equal(new[] { false, true }, new[] { await screen.IsActiveAsync(), await popup.IsActiveAsync() });
-            await Expect.That(session.Browser).ToHaveTitleAsync("Receipt");
+                await popup.ActivateAsync();
+                Assert.Equal(
+                    new[] { false, true },
+                    new[] { await screen.IsActiveAsync(), await popup.IsActiveAsync() }
+                );
+                await Expect.That(session.Browser).ToHaveTitleAsync("Receipt");
 
-            // The popup is the active tab, and `screen` still reads the opener.
-            await Expect.That(screen.GetByRole("status")).ToHaveTextAsync("Paid: order 7");
-            await Expect.That(screen.GetByRole("heading", "Receipt")).ToHaveCountAsync(0);
-            Assert.Equal("Checkout", await screen.TitleAsync());
-            Assert.Equal(
-                ["screen", "popup"],
-                (await context.ScreensAsync()).Select(each => ReferenceEquals(each, screen) ? "screen" : ReferenceEquals(each, popup) ? "popup" : "other")
-            );
-            Assert.Equal(
-                [true],
-                (
-                    await context.ScreensAsync(new ScreenMatcher { Title = new System.Text.RegularExpressions.Regex("^Rec") })
-                ).Select(each => ReferenceEquals(each, popup))
-            );
+                // The popup is the active tab, and `screen` still reads the opener.
+                await Expect.That(screen.GetByRole("status")).ToHaveTextAsync("Paid: order 7");
+                await Expect.That(screen.GetByRole("heading", "Receipt")).ToHaveCountAsync(0);
+                Assert.Equal("Checkout", await screen.TitleAsync());
+                Assert.Equal(
+                    ["screen", "popup"],
+                    (await context.ScreensAsync()).Select(each =>
+                        ReferenceEquals(each, screen) ? "screen"
+                        : ReferenceEquals(each, popup) ? "popup"
+                        : "other"
+                    )
+                );
+                Assert.Equal(
+                    [true],
+                    (
+                        await context.ScreensAsync(
+                            new ScreenMatcher { Title = new System.Text.RegularExpressions.Regex("^Rec") }
+                        )
+                    ).Select(each => ReferenceEquals(each, popup))
+                );
 
-            await popup.CloseAsync();
-            Assert.True(await popup.IsClosedAsync());
-            Assert.Equal([true], (await context.ScreensAsync()).Select(each => ReferenceEquals(each, screen)));
-            await Expect.That(session.Browser).ToHaveTitleAsync("Checkout");
-            await Expect.That(screen.GetByRole("status")).ToHaveTextAsync("Paid: order 7");
-        });
+                await popup.CloseAsync();
+                Assert.True(await popup.IsClosedAsync());
+                Assert.Equal([true], (await context.ScreensAsync()).Select(each => ReferenceEquals(each, screen)));
+                await Expect.That(session.Browser).ToHaveTitleAsync("Checkout");
+                await Expect.That(screen.GetByRole("status")).ToHaveTextAsync("Paid: order 7");
+            }
+        );
     }
 
     [Fact]
     public async Task Types_into_the_screen_it_is_called_on_whichever_tab_is_active()
     {
-        await RunAsync(async (session, context) =>
-        {
-            var popup = await context.WaitForScreenAsync(() => session.Screen.GetByRole("button", "Pay").TapAsync());
-            await popup.GetByRole("textbox", "Note").FocusAsync();
-            await popup.Keyboard.TypeAsync("by keys");
-            await popup.Keyboard.PressAsync("Backspace");
-            await Expect.That(popup.GetByRole("textbox", "Note")).ToHaveValueAsync("by key");
-        });
+        await RunAsync(
+            async (session, context) =>
+            {
+                var popup = await context.WaitForScreenAsync(() =>
+                    session.Screen.GetByRole("button", "Pay").TapAsync()
+                );
+                await popup.GetByRole("textbox", "Note").FocusAsync();
+                await popup.Keyboard.TypeAsync("by keys");
+                await popup.Keyboard.PressAsync("Backspace");
+                await Expect.That(popup.GetByRole("textbox", "Note")).ToHaveValueAsync("by key");
+            }
+        );
     }
 
     /// <summary>The title of <paramref name="screen"/> once it says <paramref name="expected"/>, for up to ten seconds (upstream's <c>expect.poll</c>).</summary>

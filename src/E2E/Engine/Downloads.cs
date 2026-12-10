@@ -35,8 +35,7 @@ internal static class Downloads
                 EngineErrorCodes.InvalidState,
                 "the context has no browser to set a download directory on"
             );
-        var page =
-            context.Pages.FirstOrDefault(each => !each.IsClosed)
+        var page = context.Pages.FirstOrDefault(each => !each.IsClosed)
             ?? throw new EngineException(EngineErrorCodes.InvalidState, TabSet.NoPageOpen);
         var pageSession = await context.NewCDPSessionAsync(page).ConfigureAwait(false);
         string? browserContextId;

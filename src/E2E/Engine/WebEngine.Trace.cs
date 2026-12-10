@@ -39,7 +39,8 @@ public sealed partial class WebEngine
         /// The attempt's open page, or null, for a reader beside the test (the trace): unlike <see cref="Page"/>, it leaves an error
         /// a handler latched for the test's next operation to throw.
         /// </summary>
-        private IPage? OpenPage() => (_scope.Value?.Page ?? _request.Value?.Target?.Page ?? _page) is { IsClosed: false } page ? page : null;
+        private IPage? OpenPage() =>
+            (_scope.Value?.Page ?? _request.Value?.Target?.Page ?? _page) is { IsClosed: false } page ? page : null;
 
         /// <summary>
         /// Captures the page as an observation without publishing it: the refs, frames, and twins the test and the model act on

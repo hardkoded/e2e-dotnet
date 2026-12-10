@@ -59,17 +59,14 @@ public sealed class AttemptSessionTests
             closing.Add((EventHandler<IPage>)args[0]!);
             return null;
         };
-        return (
-            target,
-            () =>
+        return (target, () =>
+        {
+            target.Closed = true;
+            foreach (var listener in closing.ToArray())
             {
-                target.Closed = true;
-                foreach (var listener in closing.ToArray())
-                {
-                    listener(null, target.Page);
-                }
+                listener(null, target.Page);
             }
-        );
+        });
     }
 
     [Fact]
