@@ -48,7 +48,13 @@ directory and an `ExampleTests.cs`. A flag per question overrides one default
 `--endpoint`, and `--model` apply to a new config only. Without `--model`, the wizard lists the models Vercel AI Gateway or OpenRouter serves for agent steps, in a searchable picker; offline it writes the gateway's default. `--engine electron` scaffolds an `electron` target (`app.appPath: "."`, which you point at your app) and an `ElectronTest` example; `--ci` writes no job for it, since an Electron app needs a display (`xvfb-run` on Linux). Init leaves an existing config
 alone, refreshes the skill and MCP entries on a re-run, and never writes
 through a symlink. A subscription gateway needs its sign-in before the first
-run (`e2e login <provider>`).
+run (`e2e login <provider>`). `--gateway claude-code` and `--gateway codex` write
+`"executor": "claude-code"` or `"codex"` as `agents.default` (no `provider`,
+`model`, or `system`) and add `E2E.Acp` to the test project. The agent signs in
+with its own command (`claude`, `codex login`) or with `ANTHROPIC_API_KEY` /
+`OPENAI_API_KEY`, and its adapter is an npm package: init's next steps name
+`npm install -D @agentclientprotocol/claude-agent-acp` (or `codex-acp`).
+`--model` is ignored for them.
 
 - In a directory with a `.csproj`, init adds only the package references that
   project lacks, keeping its framework. `--install` runs `dotnet restore`;

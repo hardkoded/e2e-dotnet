@@ -156,9 +156,10 @@ public sealed class E2EConfig
         "maxContextBytes",
         "providerOptions",
         "tools",
+        "executor",
     ];
 
-    private static readonly string[] UnsupportedAgentKeys = ["executor"];
+    private static readonly string[] UnsupportedAgentKeys = [];
 
     private static readonly string[] CacheKeys = ["mode", "dir", "strict"];
 
@@ -1271,8 +1272,43 @@ public sealed class E2EConfig
                     throw Invalid(label + ".baseUrl is required for provider \"openai-compatible\"");
                 }
 
+                var executorName = OptionalString(value, "executor", label + ".executor");
+                if (executorName is not null && !ExecutorPresets.Names.Contains(executorName, StringComparer.Ordinal))
+                {
+                    throw Invalid(
+                        label
+                            + ".executor must be one of "
+                            + string.Join(", ", ExecutorPresets.Names.Select(name => "\"" + name + "\""))
+                            + ": the config file names a coding agent, and any other executor is code, so set AgentOptions.Executor, or call E2EConfig.WithExecutor"
+                    );
+                }
+
+                if (executorName is not null)
+                {
+                    // The coding agent brings its own prompt and tools, so the built-in agent's are refused beside it, as ResolvedAgent does.
+                    foreach (var (key, brings) in new[] { ("system", "prompt"), ("tools", "tools") })
+                    {
+                        if (Property(value, key) is { ValueKind: not JsonValueKind.Null })
+                        {
+                            throw Invalid(
+                                label
+                                    + "."
+                                    + key
+                                    + " is an option of the built-in agent, and "
+                                    + label
+                                    + ".executor replaces it: a custom executor brings its own "
+                                    + brings
+                                    + "; drop "
+                                    + key
+                                    + " or drop executor"
+                            );
+                        }
+                    }
+                }
+
                 agents[property.Name] = new AgentConfig
                 {
+                    ExecutorPreset = executorName,
                     Model = OptionalString(value, "model", label + ".model"),
                     Judge = OptionalString(value, "judge", label + ".judge"),
                     Provider = provider,
@@ -2548,9 +2584,21 @@ public sealed class AgentConfig
     public IReadOnlyDictionary<string, AgentToolFactory>? ToolFactories => _toolFactories;
     private IAgentModel? _judgeInstance;
     private IStepExecutor? _executor;
+    private IStepExecutor? _presetExecutor;
 
-    /// <summary>The executor <see cref="E2EConfig.WithExecutor"/> gave, or null for the built-in agent. The config file cannot name one.</summary>
-    public IStepExecutor? Executor => _executor;
+    /// <summary>
+    /// The coding agent the config file names as <c>executor</c>: <c>claude-code</c> or <c>codex</c> (upstream's <c>claudeCode()</c> and
+    /// <c>codex()</c>, which <c>e2e init --gateway claude-code|codex</c> writes). .NET-only: a JSON file holds no code, so it names the preset
+    /// and <c>E2E.Acp</c> builds it. Null for the built-in agent.
+    /// </summary>
+    public string? ExecutorPreset { get; init; }
+
+    /// <summary>
+    /// The executor <see cref="E2EConfig.WithExecutor"/> gave, else the preset <see cref="ExecutorPreset"/> names, or null for the built-in agent.
+    /// Throws <c>INVALID_CONFIG</c> for a preset that is unknown or whose package is not referenced.
+    /// </summary>
+    public IStepExecutor? Executor =>
+        _executor ?? (ExecutorPreset is null ? null : _presetExecutor ??= ExecutorPresets.Create(ExecutorPreset));
 
     /// <summary>
     /// Whether a model is configured, by id or by an instance, without creating it (upstream's <c>agent.model !== undefined</c>). .NET-only: the
