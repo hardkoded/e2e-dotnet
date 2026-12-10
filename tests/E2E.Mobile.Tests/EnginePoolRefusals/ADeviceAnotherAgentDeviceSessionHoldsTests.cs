@@ -291,6 +291,7 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
             session,
             new HashSet<string> { "A" },
             null,
+            _ => { },
             CancellationToken.None
         );
         Assert.Equal("B", next?.DeviceId);
@@ -302,6 +303,7 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
             session,
             new HashSet<string> { "A", "B" },
             null,
+            _ => { },
             CancellationToken.None
         );
         Assert.Equal("C", next?.DeviceId);
@@ -314,6 +316,7 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
             session,
             new HashSet<string> { "A" },
             new AcquireOptions { Reserve = device => device != "B" && Reserved(reserved, device) },
+            _ => { },
             CancellationToken.None
         );
         Assert.Equal("C", next?.DeviceId);
@@ -335,6 +338,7 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
             session,
             new HashSet<string> { "A" },
             null,
+            _ => { },
             CancellationToken.None
         );
         Assert.Equal("C", next?.DeviceId);
@@ -347,6 +351,7 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
                 session,
                 new HashSet<string> { "A", "B", "C" },
                 null,
+                _ => { },
                 CancellationToken.None
             )
         );
@@ -358,6 +363,7 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
                 session,
                 new HashSet<string>(),
                 null,
+                _ => { },
                 CancellationToken.None
             )
         );
