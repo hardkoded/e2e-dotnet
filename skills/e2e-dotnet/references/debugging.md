@@ -195,7 +195,8 @@ Full reference: docs/reference/environment.mdx.
 ## Timings and model calls
 
 `E2E_DEBUG=1` prints phase timings and an agent step table to stderr and keeps
-each agent step's transcript. `E2E_AI_TRACE=1` writes every model round trip to
+each agent step's transcript (an ACP agent's transcript is saved as a `log`
+artifact of the step; `E2E_TRACE=on` keeps the trace). `E2E_AI_TRACE=1` writes every model round trip to
 `ai-trace-<pid>.json` next to the results directory; read it with
 `npx unbox-ai runs .e2e/ai-trace-<pid>.json`, never raw in your context. Add
 `.e2e/ai-trace-*.json` to `.gitignore`.
