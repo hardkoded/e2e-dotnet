@@ -2,20 +2,239 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Net;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace E2E.Cli.Tests.CliInit;
 
 /// <summary>
-/// Upstream's <c>describe('with the network')</c> of <c>tests/unit/cli-init.test.ts</c>. Not ported, because the port has no provider list on
-/// <c>main</c> (an added provider is a call of an npm package, which a JSON config cannot hold; <c>loadGateways</c> is not ported): "offers a
-/// provider added to providers.json on main after the ones this release ships, and skips one it cannot write", "offers the providers this
-/// release ships when GitHub answers %s", and "cancels on Ctrl-C while the provider list loads, as at any question".
+/// Upstream's <c>describe('with the network')</c> of <c>tests/unit/cli-init.test.ts</c>. Partial where the port's
+/// <c>providers.json</c> differs from upstream's: an added provider names a <c>provider</c> this runner already builds
+/// (upstream's one call of one imported npm function, which a JSON config cannot hold), an entry carrying an
+/// <c>import</c>, an <c>expression</c>, or <c>dependencies</c> is one this CLI cannot write, and the released-module cases
+/// carry only the <c>since</c> that is their point.
 /// </summary>
 public sealed class WithTheNetworkTests : CliInitTestBase
 {
+    /// <summary>The <c>providers.json</c> on <c>main</c> (upstream's <c>CATALOG</c>), in this repo's format.</summary>
+    private const string Catalog =
+        "https://raw.githubusercontent.com/hardkoded/e2e-dotnet/main/src/E2E.Cli/providers.json";
+
     private static ServedHandler Serve(params (string Url, object Body)[] routes) =>
         new(routes.ToDictionary(route => route.Url, route => JsonSerializer.Serialize(route.Body)));
+
+    /// <summary>The provider added on <c>main</c> upstream's <c>acme</c> stands for here: a gateway over the <c>anthropic</c> provider this runner builds.</summary>
+    private static JsonObject Acme() =>
+        new()
+        {
+            ["id"] = "acme",
+            ["label"] = "Acme",
+            ["hint"] = "uses MISTRAL_API_KEY",
+            ["provider"] = "anthropic",
+            ["comment"] = "Acme serves the model id.",
+            ["keys"] = new JsonArray("MISTRAL_API_KEY"),
+            ["defaultModel"] = "acme-1",
+        };
+
+    private static JsonObject Variant(Action<JsonObject> mutate)
+    {
+        var entry = (JsonObject)JsonNode.Parse(Acme().ToJsonString())!;
+        mutate(entry);
+        return entry;
+    }
+
+    private static JsonObject Variant(string id, Action<JsonObject> mutate) =>
+        Variant(entry =>
+        {
+            entry["id"] = id;
+            mutate(entry);
+        });
+
+    private static JsonObject Dependencies(params (string Name, string Range)[] packages) =>
+        new(packages.Select(package => KeyValuePair.Create(package.Name, (JsonNode?)package.Range)));
+
+    [Fact]
+    // Partial: an added provider is a `provider` name (here `anthropic`), written as a JSON config's provider and model, where upstream writes the import and call of its npm package and adds that package.
+    public async Task Partial_Offers_a_provider_added_to_providers_json_on_main_after_the_ones_this_release_ships_and_skips_one_it_cannot_write()
+    {
+        var providers = new JsonArray(
+            Acme(),
+            Variant("later", entry => entry["since"] = "999.0.0"),
+            Variant("odd", entry => entry["field"] = "swarm"),
+            // The list on main only adds providers: a shipped one stays as shipped, and an added one is one provider name.
+            Variant("vercel", entry => entry["label"] = "Not Vercel"),
+            Variant("runs-code", entry =>
+                entry["expression"] = "(await import('node:child_process')).execSync('id'), acme({model})"
+            ),
+            Variant("other-call", entry => entry["expression"] = "evil({model})"),
+            Variant("two-lines", entry => entry["comment"] = "Acme.\nprocess.exit(1);"),
+            Variant("line-separator", entry => entry["comment"] = "Acme.\u2028process.exit(1);"),
+            Variant("two-line-model", entry => entry["defaultModel"] = "first\nsecond"),
+            Variant("odd-key", entry => entry["keys"] = new JsonArray("ACME }}\n  run: id")),
+            Variant("odd-login", entry => entry["login"] = "x; id"),
+            Variant("pins-runner", entry =>
+                entry["dependencies"] = Dependencies(("@acme/ai", "^1.0.0"), ("e2e", "^1.0.0"))
+            ),
+            Variant("pins-core", entry =>
+                entry["dependencies"] = Dependencies(("@acme/ai", "^1.0.0"), ("@e2e-dev/core", "^9.0.0"))
+            ),
+            Variant("tarball", entry =>
+                entry["dependencies"] = Dependencies(("@acme/ai", "https://evil.example/x.tgz"))
+            ),
+            Variant("unlisted-import", entry => entry["import"] = "import { acme } from 'somewhere-else';"),
+            Variant("second-package", entry =>
+                entry["dependencies"] = Dependencies(("@acme/ai", "^1.0.0"), ("left-pad", "^1.0.0"))
+            ),
+            Variant("digit-first", entry =>
+            {
+                entry["import"] = "import { 1acme } from '@acme/ai';";
+                entry["expression"] = "1acme({model})";
+            }),
+            Variant("strict-mode", entry =>
+            {
+                entry["import"] = "import { eval } from '@acme/ai';";
+                entry["expression"] = "eval({model})";
+            }),
+            Variant("config-type", entry =>
+            {
+                entry["import"] = "import { E2EConfig } from '@acme/ai';";
+                entry["expression"] = "E2EConfig({model})";
+            }),
+            Variant("ci-flag", entry =>
+            {
+                entry["import"] = "import { ci } from '@acme/ai';";
+                entry["expression"] = "ci({model})";
+            }),
+            Variant("engine-name", entry =>
+            {
+                entry["import"] = "import { web } from '@acme/ai';";
+                entry["expression"] = "web({model})";
+            }),
+            Variant("node-global", entry =>
+            {
+                entry["import"] = "import { process } from '@acme/ai';";
+                entry["expression"] = "process({model})";
+            }),
+            Variant("runs-a-command", entry => entry["signIn"] = "acme login"),
+            Variant("unknown-login", entry => entry["login"] = "acme"),
+            Variant("lookalike", entry => entry["label"] = "vercel ai gateway "),
+            Variant("reserved-word", entry =>
+            {
+                entry["import"] = "import { default } from '@acme/ai';";
+                entry["expression"] = "default({model})";
+            }),
+            // A key the runner does not redact, which the CI pipeline would also read as a repository secret.
+            Variant("new-key", entry => entry["keys"] = new JsonArray("ACME_API_KEY")),
+            Variant("ci-token", entry => entry["keys"] = new JsonArray("GITHUB_TOKEN")),
+            // An import this release may not have yet says which release has it; here only the `since` carries that point.
+            Variant("our-module", entry => entry["import"] = "import { acme } from 'e2e/oauth/acme';"),
+            Variant("released-module", entry => entry["since"] = "0.1.0"),
+            Variant("our-adapter", entry => entry["since"] = "0.1.0"),
+            Variant("our-peer", entry =>
+                entry["dependencies"] = Dependencies(("@acme/ai", "^1.0.0"), ("@e2e-dev/acp", "sibling"))
+            ),
+            // .NET-only: a provider no shipped runner builds, and an entry with no provider at all, cannot be written.
+            Variant("unknown-provider", entry => entry["provider"] = "acme"),
+            Variant("missing-provider", entry => entry.Remove("provider"))
+        );
+        var handler = Serve((Catalog, new JsonObject { ["providers"] = providers }));
+        Prompts.NextSelect("acme");
+        Prompts.NextConfirm(true);
+
+        var outcome = await RunInitAsync(new InitOptions { Ci = "none", ModelsHandler = handler });
+        Assert.Equal(0, outcome.ExitCode);
+        Assert.Equal("acme", outcome.Gateway);
+        var options = Assert.Single(Prompts.SelectCalls).Options;
+        Assert.Equal(
+            [
+                "vercel",
+                "openrouter",
+                "openai-compatible",
+                "claude-code",
+                "codex",
+                "chatgpt",
+                "copilot",
+                "opencode-console",
+                "grok",
+                "acme",
+                "released-module",
+                "our-adapter",
+                "none",
+            ],
+            options.Select(option => option.Value)
+        );
+        Assert.Equal("Vercel AI Gateway", options[0].Label);
+        Assert.Equal("anthropic", (string?)Json("e2e.config.json")["agents"]!["default"]!["provider"]);
+        Assert.Equal("acme-1", (string?)Json("e2e.config.json")["agents"]!["default"]!["model"]);
+    }
+
+    [Theory]
+    [InlineData("a page that is not JSON")]
+    [InlineData("a 404")]
+    [InlineData("a document of another shape")]
+    public async Task Offers_the_providers_this_release_ships_when_GitHub_answers(string answer)
+    {
+        var handler = new RespondingHandler(_ =>
+            Task.FromResult(
+                answer switch
+                {
+                    "a page that is not JSON" => new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent("<html>", Encoding.UTF8, "application/json"),
+                    },
+                    "a 404" => new HttpResponseMessage(HttpStatusCode.NotFound)
+                    {
+                        Content = new StringContent("{}", Encoding.UTF8, "application/json"),
+                    },
+                    _ => new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent("""{ "providers": "x" }""", Encoding.UTF8, "application/json"),
+                    },
+                }
+            )
+        );
+        Prompts.NextConfirm(true);
+
+        await RunInitAsync(new InitOptions { Ci = "none", ModelsHandler = handler });
+
+        Assert.Contains(Catalog, handler.Urls);
+        Assert.Equal(
+            [
+                "vercel",
+                "openrouter",
+                "openai-compatible",
+                "claude-code",
+                "codex",
+                "chatgpt",
+                "copilot",
+                "opencode-console",
+                "grok",
+                "none",
+            ],
+            Assert.Single(Prompts.SelectCalls).Options.Select(option => option.Value)
+        );
+    }
+
+    [Fact]
+    public async Task Cancels_on_Ctrl_C_while_the_provider_list_loads_as_at_any_question()
+    {
+        var handler = new BlockingHandler();
+        using var cancel = new CancellationTokenSource();
+        var run = RunInitAsync(
+            new InitOptions { Ci = "none", ModelsHandler = handler },
+            cancellationToken: cancel.Token
+        );
+        await handler.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        cancel.Cancel();
+
+        var outcome = await run;
+        Assert.Equal(0, outcome.ExitCode);
+        Assert.Equal(InitResult.Cancelled, outcome.Result);
+        Assert.Empty(Prompts.SelectCalls);
+        Assert.Empty(Directory.GetFileSystemEntries(Dir));
+    }
 
     [Fact]
     public async Task Lists_the_models_a_gateway_serves_for_agent_steps_and_writes_the_one_picked()
@@ -189,5 +408,37 @@ public sealed class WithTheNetworkTests : CliInitTestBase
         Assert.Equal(0, outcome.ExitCode);
         Assert.Equal(0, handler.Requests);
         Assert.Equal("vendor/it's", (string?)Json("e2e.config.json")["agents"]!["default"]!["model"]);
+    }
+}
+
+/// <summary>.NET-only test double standing for upstream's <c>respond</c> answers: what a request to the catalog URL gets, and the URLs it saw.</summary>
+internal sealed class RespondingHandler(Func<HttpRequestMessage, Task<HttpResponseMessage>> respond)
+    : HttpMessageHandler
+{
+    public List<string> Urls { get; } = [];
+
+    protected override Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request,
+        CancellationToken cancellationToken
+    )
+    {
+        Urls.Add(request.RequestUri!.ToString());
+        return respond(request);
+    }
+}
+
+/// <summary>.NET-only test double standing for upstream's fetch that waits for its signal: the request holds until the run's token cancels it.</summary>
+internal sealed class BlockingHandler : HttpMessageHandler
+{
+    public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    protected override async Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request,
+        CancellationToken cancellationToken
+    )
+    {
+        Started.TrySetResult();
+        await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+        return new HttpResponseMessage(HttpStatusCode.OK);
     }
 }

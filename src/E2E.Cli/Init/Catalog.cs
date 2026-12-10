@@ -15,14 +15,62 @@ namespace E2E.Cli;
 internal sealed record ListedModel(string Id, string? Name = null);
 
 /// <summary>
-/// Upstream's <c>cli/init/catalog.ts</c>: what the <c>e2e init</c> wizard reads over the network before it asks about the model, the models a
-/// provider lists publicly. It is optional: offline, the wizard writes the gateway's default model. Not ported: <c>loadGateways</c>, which reads
-/// the provider list on <c>main</c> (an added provider is a call of an npm package, which a .NET config cannot hold).
+/// Upstream's <c>cli/init/catalog.ts</c>: what the <c>e2e init</c> wizard reads over the network before it asks about the
+/// model: the provider list on <c>main</c>, so a provider added to <c>providers.json</c> is offered without a release, and
+/// the models a provider lists publicly. Both are optional: offline, the wizard offers the providers this release ships
+/// and writes each one's default model. The list on <c>main</c> only adds providers, and a fetched one the JSON config
+/// cannot hold is skipped (see <c>Gateways.IsPlainEntry</c>).
 /// </summary>
 internal static partial class Catalog
 {
+    /// <summary>The <c>providers.json</c> on <c>main</c> .NET builds from (upstream's <c>CATALOG_URL</c>).</summary>
+    internal const string CatalogUrl =
+        "https://raw.githubusercontent.com/hardkoded/e2e-dotnet/main/src/E2E.Cli/providers.json";
+
+    /// <summary>The provider list is a few kilobytes; a wizard question should not wait longer than this on a bad connection.</summary>
+    private static readonly TimeSpan CatalogTimeout = TimeSpan.FromMilliseconds(2500);
+
     /// <summary>The model list is large; a wizard question should not wait longer than this on a bad connection.</summary>
     private static readonly TimeSpan ModelsTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// The providers to offer: the ones this release ships, then any <c>main</c> has added since. The shipped list alone
+    /// when GitHub does not answer in time. Upstream's <c>loadGateways</c>. A caller cancellation is not a failed read: it
+    /// propagates, so the wizard can cancel as at any question.
+    /// </summary>
+    public static async Task<IReadOnlyList<GatewayPreset>> LoadGatewaysAsync(
+        HttpMessageHandler? handler = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        IReadOnlyList<GatewayPreset> latest;
+        try
+        {
+            using var document = await FetchJsonAsync(CatalogUrl, CatalogTimeout, handler, cancellationToken)
+                .ConfigureAwait(false);
+            latest = Gateways.ParseGateways(document.RootElement, fetched: true);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+#pragma warning disable CA1031 // Any failure to read the list on main offers the shipped providers, as upstream.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return Gateways.All;
+        }
+
+        // The prompt shows the label alone, so an added provider under a shipped one's would pass for it.
+        static string Name(GatewayPreset preset) => preset.Label.Trim().ToLowerInvariant();
+        return
+        [
+            .. Gateways.All,
+            .. latest.Where(added =>
+                !Gateways.All.Any(shipped => shipped.Id == added.Id || Name(shipped) == Name(added))
+            ),
+        ];
+    }
 
     /// <summary>
     /// The models at a provider's public <c>/models</c> URL that an agent step can run on, as far as the listing says: language models that
@@ -34,30 +82,11 @@ internal static partial class Catalog
         CancellationToken cancellationToken = default
     )
     {
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        limit.CancelAfter(ModelsTimeout);
-        using var http = handler is null ? new HttpClient() : new HttpClient(handler, disposeHandler: false);
-        http.Timeout = Timeout.InfiniteTimeSpan;
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("E2E.Cli/" + (Versions.RunnerVersion ?? "0.0.0"));
-        http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         var host = new Uri(url).Host;
-        using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, limit.Token)
-            .ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
-        {
-            throw new HttpRequestException(
-                host + " answered " + ((int)response.StatusCode).ToString(CultureInfo.InvariantCulture)
-            );
-        }
-
         JsonDocument body;
         try
         {
-            var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
-            await using (stream.ConfigureAwait(false))
-            {
-                body = await JsonDocument.ParseAsync(stream, cancellationToken: limit.Token).ConfigureAwait(false);
-            }
+            body = await FetchJsonAsync(url, ModelsTimeout, handler, cancellationToken).ConfigureAwait(false);
         }
         catch (JsonException)
         {
@@ -85,6 +114,37 @@ internal static partial class Catalog
             }
 
             return [.. models.OrderByDescending(model => model.Date).Select(model => model.Model)];
+        }
+    }
+
+    /// <summary>The JSON at <paramref name="url"/>, bounded by <paramref name="timeout"/> and the caller's token (upstream's <c>fetchJson</c>).</summary>
+    private static async Task<JsonDocument> FetchJsonAsync(
+        string url,
+        TimeSpan timeout,
+        HttpMessageHandler? handler,
+        CancellationToken cancellationToken
+    )
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(timeout);
+        using var http = handler is null ? new HttpClient() : new HttpClient(handler, disposeHandler: false);
+        http.Timeout = Timeout.InfiniteTimeSpan;
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("E2E.Cli/" + (Versions.RunnerVersion ?? "0.0.0"));
+        http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        var host = new Uri(url).Host;
+        using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, limit.Token)
+            .ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new HttpRequestException(
+                host + " answered " + ((int)response.StatusCode).ToString(CultureInfo.InvariantCulture)
+            );
+        }
+
+        var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+        await using (stream.ConfigureAwait(false))
+        {
+            return await JsonDocument.ParseAsync(stream, cancellationToken: limit.Token).ConfigureAwait(false);
         }
     }
 

@@ -234,7 +234,7 @@ internal static class Secrecy
     /// The variables a model provider or a coding agent reads its key from. A closed list, not a pattern over names: a value redacted
     /// from every report must be one the run is known to sign in with. Upstream's <c>PROVIDER_KEY_VARIABLES</c>.
     /// </summary>
-    private static readonly string[] ProviderKeyVariables =
+    internal static readonly string[] ProviderKeyVariables =
     [
         "AIHUBMIX_API_KEY",
         "AIMLAPI_API_KEY",

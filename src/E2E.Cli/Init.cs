@@ -476,7 +476,7 @@ internal static partial class Init
 
             model = chosen.Model;
             engineFact = string.Join(",", engines);
-            gatewayFact = model?.Gateway ?? "none";
+            gatewayFact = model?.Gateway.Id ?? "none";
         }
 
         var skillDirs = givenSkills
@@ -923,7 +923,7 @@ internal static partial class Init
         }
 
         // A subscription gateway has no key to set; the sign-in is the step before the first run.
-        var chosenGateway = model is null ? null : Gateways.GetGatewayPreset(model.Gateway);
+        var chosenGateway = model?.Gateway;
         var subscription = chosenGateway?.Login;
         // A coding agent signs in with its own command, unless a key in the environment already does; an empty one does not.
         var signIn =
@@ -1001,7 +1001,7 @@ internal static partial class Init
     private static List<string> ContinueSteps(IReadOnlyList<string> engines, ScaffoldModel? model)
     {
         // A coding agent signed in on this machine needs no key here.
-        var chosen = model is null ? null : Gateways.GetGatewayPreset(model.Gateway);
+        var chosen = model?.Gateway;
         IReadOnlyList<string> keys = chosen is null || chosen.SignIn is not null ? [] : chosen.Keys ?? [];
         List<string> steps = [];
         if (model is null)
@@ -1165,7 +1165,7 @@ internal static partial class Init
         var gateways = existingConfigText is null
             ? model is null
                 ? []
-                : [Gateways.GetGatewayPreset(model.Gateway)]
+                : [model.Gateway]
             : config is null
                 ? []
                 : Ci.GatewaysInConfig(config);
@@ -1265,7 +1265,8 @@ internal static partial class Init
         }
 
         var localModel = existingConfigText is null
-            ? model?.Gateway == "openai-compatible"
+            ? model is not null
+                && Gateways.TakesEndpoint(model.Gateway)
                 && Uri.TryCreate(model.Endpoint ?? Gateways.DefaultEndpoint, UriKind.Absolute, out var endpoint)
                 && Urls.IsLoopbackHost(endpoint.Host)
             : config is not null && Ci.ConfigUsesLocalModel(config);

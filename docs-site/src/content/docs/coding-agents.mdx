@@ -48,6 +48,8 @@ The closing line points at `dotnet test` (`dotnet run` for a TUnit project, beca
 
 `--engine`, `--gateway`, `--endpoint`, and `--model` apply only to a new config. Exit code 2 means an unknown flag value, no terminal and no `--yes`, a directory argument that is a file or, with `--example`, not empty, no engine or more than one chosen for a new config, a `.csproj` that cannot be read, a directory with more than one `.csproj`, a failed example download or restore, the skill missing from the installed tool, or an invalid MCP file. A file or directory in the way of the skill, and a symlink that cannot be replaced, are warned about and skipped; a replaceable symlink asks first, except under `--yes`, which leaves it alone.
 
+The gateway question reads the network: `providers.json` from `main` of this repository, so a provider added there is offered without a release, after the ones this release ships. Offline or behind a firewall, the shipped list is offered. `--gateway` takes shipped ids only, and `--yes` reads nothing.
+
 The model question reads the network: the model list from `ai-gateway.vercel.sh` or `openrouter.ai`. Offline or behind a firewall, the wizard writes the gateway's default model. `--model` skips the read, and `--yes` skips it too.
 
 For a subscription gateway, sign in before the first run with `e2e login <provider>`. See [COMPATIBILITY.md](/compatibility/#coding-agents) for what the port leaves out.
