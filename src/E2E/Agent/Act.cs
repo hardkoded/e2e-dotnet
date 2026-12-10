@@ -311,21 +311,31 @@ public sealed partial class Agent
             // The tool gets a copy: it may change the input it was handed, and the recording keeps what it was.
             var input = (JsonObject)recorded.DeepClone();
             var toolContext = new AgentToolContext(replayContext.Value, mutates: false);
-            var output = await budget
-                .RunToolAsync(call.Name, false, () =>
-                    Phases.InstrumentPhaseAsync(
-                        new PhaseHost(_scope.Steps, _scope.Debug, _scope.Redactor.Redact),
-                        new PhaseSpec(
-                            StepEventKind.Engine,
-                            Phases.Action,
-                            ActionNames.ProjectToolEventPrefix + call.Name
-                        ),
-                        () => defined.RunResultAsync(input, toolContext, token)
-                    )
+            var running = budget.RunToolAsync(call.Name, false, () =>
+                Phases.InstrumentPhaseAsync(
+                    new PhaseHost(_scope.Steps, _scope.Debug, _scope.Redactor.Redact),
+                    new PhaseSpec(StepEventKind.Engine, Phases.Action, ActionNames.ProjectToolEventPrefix + call.Name),
+                    () => defined.RunResultAsync(input, toolContext, token)
                 )
+            );
+            JsonNode? output;
+            try
+            {
                 // A tool that ignores cancellation cannot hold the step past its deadline: the stop token ends the wait.
-                .WaitAsync(token)
-                .ConfigureAwait(false);
+                output = await running.WaitAsync(token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!running.IsCompleted)
+            {
+                // The abandoned call may still fault later: observe it so it surfaces nowhere.
+                _ = running.ContinueWith(
+                    static task => task.Exception,
+                    CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default
+                );
+                throw;
+            }
+
             var plain = ToolCall.PlainToolOutput(output, _scope.Redactor.Redact, out var storable);
             return storable
                 ? new ReplayToolResult(ReplayToolStatus.Ok, plain)
