@@ -140,7 +140,10 @@ internal sealed partial class UiAutomationDriver : IWindowDriver
                 var (root, children) = Nest(elements, windowHandle);
                 var read = new Dictionary<string, (UiElement, UiTarget)>(StringComparer.Ordinal);
                 var selection = await ReadSelectionAsync(target, root, children, token).ConfigureAwait(false);
-                var raw = ToRaw(root, children, target, read, selection, isRoot: true);
+                // Windows gives no input to a disabled window, as a window is while a dialog is open over it, though the
+                // controls in it still read as enabled themselves (upstream's `takes_input` in `win/window_list.rs`).
+                var takesInput = IsWindowEnabled((IntPtr)windowHandle);
+                var raw = ToRaw(root, children, target, read, selection, isRoot: true, takesInput);
                 Remember(windowHandle, read);
                 return raw;
             },
@@ -632,7 +635,8 @@ internal sealed partial class UiAutomationDriver : IWindowDriver
         UiTarget target,
         Dictionary<string, (UiElement, UiTarget)> read,
         Dictionary<UiElement, bool> selection,
-        bool isRoot
+        bool isRoot,
+        bool takesInput = true
     )
     {
         var handle = HandleOf(element);
@@ -645,7 +649,7 @@ internal sealed partial class UiAutomationDriver : IWindowDriver
             Name = element.Name,
             AutomationId = element.AutomationId,
             ClassName = element.ClassName,
-            IsEnabled = element.IsEnabled,
+            IsEnabled = element.IsEnabled && takesInput,
             IsOffscreen = element.IsOffscreen && !isRoot,
             Bounds =
                 element.Width > 0 && element.Height > 0
@@ -659,7 +663,10 @@ internal sealed partial class UiAutomationDriver : IWindowDriver
             IsInvokable = element.IsInvokable,
             IsPassword = null,
             HasMoreChildren = element.HasMoreChildren,
-            Children = [.. nested.Select(child => ToRaw(child, children, target, read, selection, isRoot: false))],
+            Children =
+            [
+                .. nested.Select(child => ToRaw(child, children, target, read, selection, isRoot: false, takesInput)),
+            ],
         };
     }
 
@@ -886,6 +893,10 @@ internal sealed partial class UiAutomationDriver : IWindowDriver
     private const uint SwpNoMove = 0x0002;
     private const uint SwpNoZOrder = 0x0004;
     private const uint SwpNoActivate = 0x0010;
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsWindowEnabled(IntPtr hwnd);
 
     [LibraryImport("user32.dll")]
     private static partial uint GetDpiForWindow(IntPtr hwnd);
