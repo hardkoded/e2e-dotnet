@@ -967,21 +967,6 @@ internal static class WireCodec
                 }
             ),
         ]);
-
-    internal static IReadOnlyList<VideoSegment> DecodeVideoSegments(JsonNode? node) =>
-        [
-            .. (node as JsonArray ?? throw new JsonException("video segments must be an array")).Select(segment =>
-                segment?["url"] is not null
-                    ? (VideoSegment)
-                        new VideoLink
-                        {
-                            Url = Required(segment, "url"),
-                            MediaType = Required(segment, "mediaType"),
-                            StartedAt = Required(segment, "startedAt"),
-                        }
-                    : new VideoFile { Path = Required(segment, "path"), StartedAt = Required(segment, "startedAt") }
-            ),
-        ];
 }
 
 /// <summary>

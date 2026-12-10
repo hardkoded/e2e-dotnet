@@ -82,7 +82,7 @@ public abstract record VideoSegment
 /// <summary>A video file in the attempt artifact directory.</summary>
 public sealed record VideoFile : VideoSegment
 {
-    /// <summary>Path relative to the attempt artifact directory.</summary>
+    /// <summary>Path relative to the attempt artifact directory. A path that is absolute or leads out of it fails the stop with <c>ENGINE_FAILURE</c>.</summary>
     public required string Path { get; init; }
 }
 

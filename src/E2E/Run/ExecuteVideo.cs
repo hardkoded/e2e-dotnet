@@ -156,19 +156,12 @@ internal sealed class ExecuteVideo
             // Recorded so a failure could be looked at; a pass has nothing to show.
             if (!RecordingModes.Keeps(_recording.Keep, status))
             {
-                foreach (var file in segments.OfType<VideoFile>())
+                var files = segments
+                    .OfType<VideoFile>()
+                    .Select(file => ArtifactPaths.ArtifactFile(_artifactsDir, file.Path));
+                foreach (var file in files.ToList())
                 {
-                    // An engine's path is its own word: only a file inside the attempt's directory is ours to delete.
-                    var full = Path.GetFullPath(Path.Combine(_artifactsDir, file.Path));
-                    if (
-                        full.StartsWith(
-                            Path.GetFullPath(_artifactsDir) + Path.DirectorySeparatorChar,
-                            StringComparison.Ordinal
-                        )
-                    )
-                    {
-                        File.Delete(full);
-                    }
+                    File.Delete(file);
                 }
 
                 return;
@@ -187,11 +180,6 @@ internal sealed class ExecuteVideo
     /// provider's is, an http(s) URL; one that is not fails the cleanup once every other recording is kept, so it costs no
     /// other video. Upstream <c>registerVideos</c>.
     /// </summary>
-    // An engine's path is its own word: only a file inside the attempt's directory is ours to register.
-    private bool InsideAttemptDir(string path) =>
-        Path.GetFullPath(Path.Combine(_artifactsDir, path))
-            .StartsWith(Path.GetFullPath(_artifactsDir) + Path.DirectorySeparatorChar, StringComparison.Ordinal);
-
     private void Register(IReadOnlyList<VideoSegment> segments, IArtifactSink? sink)
     {
         var rejected = segments
@@ -211,10 +199,10 @@ internal sealed class ExecuteVideo
                 : (DateTimeOffset?)null;
             switch (segment)
             {
-                case VideoFile file when sink is not null && InsideAttemptDir(file.Path):
+                case VideoFile file when sink is not null:
                     sink.Register(
                         E2E.Reports.ArtifactKind.Video,
-                        file.Path.Replace(Path.DirectorySeparatorChar, '/'),
+                        file.Path,
                         new ArtifactRegistration { StartedAt = startedAt }
                     );
                     break;

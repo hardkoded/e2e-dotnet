@@ -602,7 +602,7 @@ public sealed record VideoFile : VideoSegment { public required string Path { ge
 public sealed record VideoLink : VideoSegment { public required string Url { get; init; } public required string MediaType { get; init; } }
 ```
 
-A `VideoFile` is a path relative to the attempt artifact directory, and a `VideoLink` is a recording a hosted service keeps: an `http(s)` URL with a media type (`video/mp4`, or `text/html` for a player page). `StartedAt` is an ISO timestamp; the first frame is at or just after it. A link must be an `http(s)` URL of at most 2048 characters, or the cleanup fails once every other recording is kept.
+A `VideoFile` is a path relative to the attempt artifact directory; a path that is absolute or leads out of it fails the stop with `ENGINE_FAILURE`, as does a `StopVideo` or `Screenshot` answer from an engine server that is not the shape the protocol names. A `VideoLink` is a recording a hosted service keeps: an `http(s)` URL with a media type (`video/mp4`, or `text/html` for a player page). `StartedAt` is an ISO timestamp; the first frame is at or just after it. A link must be an `http(s)` URL of at most 2048 characters, or the cleanup fails once every other recording is kept.
 
 #### Provider recordings
 

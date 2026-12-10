@@ -237,6 +237,106 @@ public sealed class CreateAttemptArtifactsWithAnArtifactStoreTests : ArtifactSto
     }
 
     [Fact]
+    public async Task Refuses_a_path_outside_the_attempt_directory_before_reading_it_or_handing_it_to_the_store()
+    {
+        var store = Capturing();
+        var artifactsRoot = Root();
+        var artifacts = ArtifactPaths.CreateAttemptArtifacts(
+            new AttemptArtifactsOptions
+            {
+                ArtifactsRoot = artifactsRoot,
+                Segments = ["web", "test-1", "attempt-0"],
+                AttemptId = "att-1",
+                Store = store,
+            }
+        );
+        var outside = Path.Combine(artifactsRoot, "outside.webm");
+        File.WriteAllText(outside, "not the attempt's");
+        File.CreateSymbolicLink(Path.Combine(artifacts.Dir, "linked.webm"), outside);
+        // `../attempt-0/video/one.webm` climbs out and back: the file is inside, but the report path would not be.
+        Directory.CreateDirectory(Path.Combine(artifacts.Dir, "video"));
+        File.WriteAllText(Path.Combine(artifacts.Dir, "video", "one.webm"), "inside");
+
+        foreach (
+            var escaping in new[]
+            {
+                "../../../outside.webm",
+                outside,
+                "linked.webm",
+                "../attempt-0/video/one.webm",
+                "",
+                ".",
+                "video/one.webm\0",
+            }
+        )
+        {
+            var refused = Assert.Throws<EngineException>(() => artifacts.Sink.Register(ArtifactKind.Video, escaping));
+            Assert.Equal("ENGINE_FAILURE", refused.Code);
+        }
+
+        await artifacts.SettleAsync();
+        Assert.Empty(artifacts.Records);
+        Assert.Empty(store.Puts);
+    }
+
+    /// <summary>.NET-only (no upstream <c>it</c>): a link whose name holds a search-pattern character still counts as the link it is.</summary>
+    [Fact]
+    public async Task Refuses_a_symbolic_link_whose_name_holds_a_wildcard()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var artifactsRoot = Root();
+        var artifacts = ArtifactPaths.CreateAttemptArtifacts(
+            new AttemptArtifactsOptions
+            {
+                ArtifactsRoot = artifactsRoot,
+                Segments = ["web", "test-1", "attempt-0"],
+                AttemptId = "att-1",
+                Store = Capturing(),
+            }
+        );
+        var outside = Path.Combine(artifactsRoot, "outside.webm");
+        File.WriteAllText(outside, "not the attempt's");
+        File.CreateSymbolicLink(Path.Combine(artifacts.Dir, "capture?.webm"), outside);
+        Directory.CreateDirectory(Path.Combine(artifacts.Dir, "*"));
+        Directory.CreateSymbolicLink(Path.Combine(artifacts.Dir, "*", "out"), artifactsRoot);
+
+        foreach (var escaping in new[] { "capture?.webm", "*/out/outside.webm" })
+        {
+            var refused = Assert.Throws<EngineException>(() => artifacts.Sink.Register(ArtifactKind.Video, escaping));
+            Assert.Equal("ENGINE_FAILURE", refused.Code);
+        }
+
+        await artifacts.SettleAsync();
+        Assert.Empty(artifacts.Records);
+    }
+
+    [Fact]
+    public async Task Reports_an_artifact_under_its_normalized_path()
+    {
+        var store = Capturing();
+        var artifacts = ArtifactPaths.CreateAttemptArtifacts(
+            new AttemptArtifactsOptions
+            {
+                ArtifactsRoot = Root(),
+                Segments = ["web", "test-1", "attempt-0"],
+                AttemptId = "att-1",
+                Store = store,
+            }
+        );
+        Directory.CreateDirectory(Path.Combine(artifacts.Dir, "video"));
+        File.WriteAllText(Path.Combine(artifacts.Dir, "video", "one.webm"), "inside");
+        artifacts.Sink.Register(ArtifactKind.Video, "./video/../video/one.webm");
+        await artifacts.SettleAsync();
+
+        Assert.Equal("web/test-1/attempt-0/video/one.webm", artifacts.Records[0].Path);
+        Assert.Equal("web/test-1/attempt-0/video/one.webm", store.Puts[0].Path);
+    }
+
+    [Fact]
     public async Task Without_a_store_measures_by_streaming_and_records_no_ref()
     {
         var artifacts = ArtifactPaths.CreateAttemptArtifacts(

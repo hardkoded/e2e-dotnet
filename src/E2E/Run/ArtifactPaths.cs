@@ -14,6 +14,20 @@ namespace E2E;
 /// <summary>The names a run's files go by on disk (upstream's <c>run/artifacts.ts</c>, the part a trace page needs).</summary>
 internal static partial class ArtifactPaths
 {
+    /// <summary>
+    /// Where an artifact at <paramref name="relativePath"/> under the attempt artifact directory <paramref name="dir"/> lives. A path that
+    /// is absolute or climbs out of <paramref name="dir"/> is refused with <c>ENGINE_FAILURE</c> before anything reads, moves, or deletes
+    /// it: the paths here are the ones an engine reported (upstream's <c>artifactFile</c>).
+    /// </summary>
+    public static string ArtifactFile(string dir, string relativePath) =>
+        Paths.JoinInside(dir, relativePath) is { } absolute
+            ? Path.GetFullPath(absolute)
+            : throw new EngineException(
+                EngineErrorCodes.EngineFailure,
+                $"artifact path is outside the attempt's artifact directory: {JsonQuote.Of(relativePath)}",
+                retryable: false
+            );
+
     /// <summary>Characters of the test file's name a result's segment keeps.</summary>
     private const int MaxFileSlugChars = 40;
 
@@ -659,11 +673,15 @@ internal sealed class AttemptArtifacts
         public string Register(ArtifactKind kind, string relativePath, ArtifactRegistration? registration = null)
         {
             var options = owner._options;
-            var absolute = Path.Combine(owner.Dir, relativePath);
+            var absolute = ArtifactPaths.ArtifactFile(owner.Dir, relativePath);
+            // Normalized, with `/`: the report and the store take no other spelling.
+            var canonical = Path.GetRelativePath(owner.Dir, absolute)
+                .Replace(Path.DirectorySeparatorChar, '/')
+                .Replace(Path.AltDirectorySeparatorChar, '/');
             var stepId = registration?.StepId ?? (registration?.Actor is null ? owner.StepId() : null);
             var startedAt = registration?.StartedAt;
-            var mediaType = ArtifactPaths.MediaTypeFor(relativePath);
-            var reportPath = string.Join('/', [.. options.Segments, relativePath]);
+            var mediaType = ArtifactPaths.MediaTypeFor(canonical);
+            var reportPath = string.Join('/', [.. options.Segments, canonical]);
             var ledger = kind == ArtifactKind.Download ? options.Ledger?.Invoke() : null;
             int index;
             string id;
@@ -687,7 +705,7 @@ internal sealed class AttemptArtifacts
 
             if (kind == ArtifactKind.Screenshot)
             {
-                options.OnScreenshot?.Invoke(new SessionScreenshot(absolute, relativePath, stepId));
+                options.OnScreenshot?.Invoke(new SessionScreenshot(absolute, canonical, stepId));
             }
 
             owner.Track(owner.RunAsync(index, kind, absolute, reportPath, mediaType, stepId, startedAt, ledger));

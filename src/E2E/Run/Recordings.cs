@@ -212,6 +212,15 @@ internal sealed partial class SessionRecordings
         var ids = new List<string>();
         var videos = new List<RecordedVideo>();
         var directory = Path.GetFullPath(sink.Dir);
+        // Every file is checked before the first one moves, so a refused path leaves none half-moved.
+        foreach (var segment in segments)
+        {
+            if (segment is VideoFile checkedFile)
+            {
+                ArtifactPaths.ArtifactFile(sink.Dir, checkedFile.Path);
+            }
+        }
+
         for (var position = 0; position < segments.Count; position++)
         {
             var segment = segments[position];
@@ -242,16 +251,7 @@ internal sealed partial class SessionRecordings
             var relative = "recordings/" + span.Stem + part + Path.GetExtension(file.Path);
             var absolute = Path.GetFullPath(Path.Combine(directory, relative));
 
-            // .NET-only hardening: an engine's path is its own word, so only a file inside the attempt's directory is ours to move.
-            var source = Path.GetFullPath(Path.Combine(directory, file.Path));
-            if (!source.StartsWith(directory + Path.DirectorySeparatorChar, StringComparison.Ordinal))
-            {
-                throw new EngineException(
-                    EngineErrorCodes.EngineFailure,
-                    $"the engine returned a video outside the attempt's directory: {System.Text.Json.JsonSerializer.Serialize(file.Path)}",
-                    retryable: false
-                );
-            }
+            var source = ArtifactPaths.ArtifactFile(sink.Dir, file.Path);
 
             Directory.CreateDirectory(Path.GetDirectoryName(absolute)!);
             File.Move(source, absolute, overwrite: true);

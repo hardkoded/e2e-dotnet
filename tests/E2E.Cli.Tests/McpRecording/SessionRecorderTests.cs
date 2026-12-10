@@ -94,6 +94,26 @@ public sealed class SessionRecorderTests : IDisposable
     }
 
     [Fact]
+    public async Task Refuses_a_recording_with_a_file_outside_the_attempt_directory_before_moving_any_of_its_files()
+    {
+        // Climbs out of the attempt directory and back in: the file is inside, the path is not.
+        _written = ["video/video.webm", "../attempt/video/video-part2.webm"];
+        using var recordings = Recorder();
+        await recordings.StartAsync("escape");
+
+        var refused = await Assert.ThrowsAsync<EngineException>(() => recordings.StopAsync());
+
+        Assert.Equal("ENGINE_FAILURE", refused.Code);
+        Assert.True(File.Exists(Path.Combine(_attemptDir, "video", "video.webm")));
+        Assert.False(Directory.Exists(_outDir));
+        // The refusal ends the recording, so the session can record again.
+        Assert.False(recordings.IsRecording);
+        _written = ["video/video.webm"];
+        await recordings.StartAsync("again");
+        Assert.Equal([Path.Combine(_outDir, "2-again.webm")], (await recordings.StopAsync())!.Files);
+    }
+
+    [Fact]
     public async Task Says_so_when_the_engine_wrote_nothing()
     {
         _written = [];

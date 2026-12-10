@@ -95,7 +95,7 @@ internal static class AppScreenshots
         var relative = await session
             .Artifacts.ScreenshotAsync(label, operation() with { Signal = cancellationToken })
             .ConfigureAwait(false);
-        var file = Path.Combine(artifactsDir, relative);
+        var file = ArtifactPaths.ArtifactFile(artifactsDir, relative);
         var kept = false;
         try
         {

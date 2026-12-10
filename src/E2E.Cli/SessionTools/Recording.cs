@@ -84,7 +84,8 @@ internal sealed partial class SessionRecorder(
     /// <summary>
     /// Stops the running recording and moves its files out of the attempt directory; null when nothing records. A stop or a move that fails
     /// leaves the recording in place, so stop_recording or close_session can try again: the engine is asked to stop only once, and a file
-    /// already moved stays where it went.
+    /// already moved stays where it went. A file the engine reported outside the attempt directory ends the recording instead, since a retry
+    /// would be refused the same way.
     /// </summary>
     public Task<FinishedRecording?> StopAsync(CancellationToken cancellationToken = default) =>
         SerialAsync<FinishedRecording?>(
@@ -102,6 +103,21 @@ internal sealed partial class SessionRecorder(
                     using var bound = Bounded(cancellationToken);
                     active.Segments = await stopVideo(bound.Token).ConfigureAwait(false);
                     active.StoppedAt = at;
+                }
+
+                // Every file is checked before the first one moves, so a refused path leaves none half-moved. A refusal does not
+                // change on a retry, so it ends the recording and the next one can start.
+                try
+                {
+                    foreach (var segment in active.Segments.OfType<VideoFile>())
+                    {
+                        ArtifactPaths.ArtifactFile(attemptDir, segment.Path);
+                    }
+                }
+                catch (EngineException)
+                {
+                    _active = null;
+                    throw;
                 }
 
                 var files = active.Segments.Select((segment, position) => Keep(active, segment, position)).ToList();
@@ -214,18 +230,7 @@ internal sealed partial class SessionRecorder(
         );
         var destination = Path.Combine(outDir, stem + Path.GetExtension(file.Path));
 
-        // .NET-only hardening: an engine's path is its own word, so only a file inside the attempt's directory is ours to move.
-        var directory = Path.GetFullPath(attemptDir);
-        var source = Path.GetFullPath(Path.Combine(directory, file.Path));
-        if (!source.StartsWith(directory + Path.DirectorySeparatorChar, StringComparison.Ordinal))
-        {
-            throw new EngineException(
-                EngineErrorCodes.EngineFailure,
-                "the engine returned a video outside the attempt's directory: " + JsonSerializer.Serialize(file.Path),
-                retryable: false
-            );
-        }
-
+        var source = ArtifactPaths.ArtifactFile(attemptDir, file.Path);
         if (!File.Exists(source) && File.Exists(destination))
         {
             return destination;
