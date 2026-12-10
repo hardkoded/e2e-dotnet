@@ -279,6 +279,20 @@ public sealed class ElectronSession : IEngineSession, IEngineFixtureHost
         _surface.BackAsync(Operation(context, cancellationToken));
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<EngineScreen>> ScreensAsync(
+        OperationContext context,
+        CancellationToken cancellationToken
+    ) => _surface.ScreensAsync(Operation(context, cancellationToken));
+
+    /// <inheritdoc />
+    public Task ActivateScreenAsync(string id, OperationContext context, CancellationToken cancellationToken) =>
+        _surface.ActivateWindowAsync(_surface.ScreenWindow(id), Operation(context, cancellationToken));
+
+    /// <inheritdoc />
+    public Task CloseScreenAsync(string id, OperationContext context, CancellationToken cancellationToken) =>
+        _surface.CloseWindowAsync(_surface.ScreenWindow(id), Operation(context, cancellationToken));
+
+    /// <inheritdoc />
     public Task SwitchTabAsync(int index, OperationContext context, CancellationToken cancellationToken) =>
         _surface.SwitchTabAsync(index, Operation(context, cancellationToken));
 

@@ -92,14 +92,16 @@ public sealed class ScreenshotsTests : TestbedTest
     [Fact]
     public async Task Withholds_a_screenshot_of_a_window_whose_password_field_no_mask_reaches()
     {
-        await Electron.WaitForWindowAsync(() => Screen.GetByRole("button", "Open settings").TapAsync());
-        await Expect.That(Screen.GetByRole("textbox", "Vault key")).ToHaveCountAsync(1);
-        var refused = await RefusedAsync(() => App.ScreenshotAsync("vault"));
+        var settings = await ScreenContext.WaitForScreenAsync(() =>
+            Screen.GetByRole("button", "Open settings").TapAsync()
+        );
+        await Expect.That(settings.GetByRole("textbox", "Vault key")).ToHaveCountAsync(1);
+        var refused = await RefusedAsync(() => settings.GetByRole("textbox", "Vault key").ScreenshotAsync("vault"));
         Assert.Equal("POLICY_DENIED", refused.Code);
         // The observation's pixels, what an agent and toHaveScreenshot read, are withheld too.
         var compared = await RefusedAsync(() =>
             Expect
-                .That(Screen)
+                .That((Screen)settings)
                 .ToHaveScreenshotAsync("vault.png", new ScreenshotOptions { Timeout = TimeSpan.FromSeconds(2) })
         );
         Assert.Equal("POLICY_DENIED", compared.Code);
