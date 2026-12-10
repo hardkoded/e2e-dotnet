@@ -635,6 +635,24 @@ public sealed class ActionsTests
     }
 
     [Fact]
+    public void Ends_the_menu_scan_in_time_to_send_the_key()
+    {
+        var menuScan = TimeSpan.FromMilliseconds(1000);
+        var sendReserve = TimeSpan.FromMilliseconds(500);
+        var now = Instant.Now;
+
+        // A press with time to spare scans for the menu scan's time.
+        Assert.Equal(now + menuScan, Actions.MenuScanEnd(now, now + TimeSpan.FromSeconds(5)));
+
+        // A press with less than that left keeps the send reserve for the key.
+        var soon = now + sendReserve + TimeSpan.FromMilliseconds(300);
+        Assert.Equal(now + TimeSpan.FromMilliseconds(300), Actions.MenuScanEnd(now, soon));
+
+        // A press with less than the send reserve left scans nothing.
+        Assert.True(Actions.MenuScanEnd(now, now + TimeSpan.FromMilliseconds(100)) <= now);
+    }
+
+    [Fact]
     public void Stops_watching_for_a_gone_element_in_time_to_answer()
     {
         var margin = TimeSpan.FromMilliseconds(200);
