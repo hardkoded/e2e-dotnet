@@ -13,11 +13,10 @@ namespace E2E.Tests.Core;
 
 /// <summary>
 /// Upstream's <c>describe('project tools on a cached run')</c> (<c>tests/integration/core.test.ts</c>): a cached <c>agent.act</c> runs its read-only
-/// project tools again and goes on only when each returns what it did before. The port has no runtime schema validation of a tool's input, no
-/// <c>needsApproval</c>, and no input transforms, so "replays a call to a tool whose JSON schema has a validate function", the cases of "hands every
+/// project tools again and goes on only when each returns what it did before. The port checks a recorded input against the tool's JSON schema, but has no
+/// <c>needsApproval</c> and no input transforms, so "replays a call to a tool whose JSON schema has a validate function" is ported as a partial test (the port has no validate function), the cases of "hands every
 /// later checkout to the model at a call to %s" that name a schema with no runtime validator or an approval, "fails the checkout under cache.strict
-/// naming a read-only tool that returns what no cache can store", every case of "runs a tool whose schema turns its input into %s live", and the case of
-/// "re-records the checkout when %s" that names a schema are not ported. "Replays %s a tool returned" is not ported either: it needs the scripted
+/// naming a read-only tool that returns what no cache can store", every case of "runs a tool whose schema turns its input into %s live". The other cases of "re-records the checkout when %s" are ported. "Replays %s a tool returned" is not ported either: it needs the scripted
 /// scene's swipes, which the document engine has no counterpart of.
 /// </summary>
 [Collection(E2E.Tests.SessionSecrecy.SharedSecretsCollection.Name)]
@@ -364,6 +363,27 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
         Assert.Equal(0, played.Results[1].ModelCalls);
         const string looked = "lookup_item {\"item\":\"book\",\"tags\":[\"new\"]}";
         Assert.Equal(["check_ready", looked, "check_ready", looked], runs);
+    }
+
+    [Fact]
+    public async Task Partial_Replays_a_call_to_a_tool_whose_JSON_schema_has_a_validate_function()
+    {
+        // The port has no validate function: its JSON schema is the check, so this covers the replay, not a custom validator.
+        var validated = new AgentTool(
+            "looks an item up",
+            new JsonObject
+            {
+                ["type"] = "object",
+                ["properties"] = new JsonObject { ["item"] = new JsonObject { ["type"] = "string" } },
+            },
+            false,
+            (_, _, _) => Task.FromResult<JsonNode?>(new JsonObject { ["stock"] = 3 })
+        );
+
+        var played = await CheckoutAsync(_ => [Turn.Add, LookupBook, Turn.Pay], _ => Tools(("lookup_item", validated)));
+
+        Assert.Equal(0, played.Results[1].ModelCalls);
+        AssertCache(played.Results[1], "self-finalized", replayed: 4, total: 4);
     }
 
     [Fact]
@@ -862,6 +882,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
     public static TheoryData<string> Changed =>
         new()
         {
+            "its schema no longer accepts the recorded input",
             "the tool now changes state",
             "the tool was renamed",
             "the tool is now offered on another platform only",
@@ -873,6 +894,32 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
     ) ChangedTools(string label) =>
         label switch
         {
+            "its schema no longer accepts the recorded input" => (
+                round =>
+                    Tools(
+                        (
+                            "lookup_item",
+                            new AgentTool(
+                                "looks an item up",
+                                new JsonObject
+                                {
+                                    ["type"] = "object",
+                                    ["properties"] = new JsonObject
+                                    {
+                                        ["item"] =
+                                            round == 2
+                                                ? new JsonObject { ["const"] = "pen" }
+                                                : new JsonObject { ["type"] = "string" },
+                                    },
+                                    ["required"] = new JsonArray("item"),
+                                },
+                                false,
+                                (_, _, _) => Task.FromResult<JsonNode?>(new JsonObject { ["stock"] = 3 })
+                            )
+                        )
+                    ),
+                _ => [Turn.Add, LookupBook, Turn.Pay]
+            ),
             "the tool now changes state" => (
                 round => Tools(("lookup_item", Lookup(_ => new JsonObject { ["stock"] = 3 }, mutates: round == 2))),
                 _ => [Turn.Add, LookupBook, Turn.Pay]

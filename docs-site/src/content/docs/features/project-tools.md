@@ -183,9 +183,11 @@ To keep a read-only tool replayable:
   [custom executor](/features/custom-executors/) brings itself. A tool that
   keeps the recording moving must be one of the agent's configured tools or one
   the `ActAsync` call passed.
-- **Know what a replay checks.** The port runs no schema validation of a
-  tool's input on a live call, so replay hands the tool the stored input as it
-  handed it the model's, with no check beforehand. It has no `needsApproval`.
+- **Know what a replay checks.** Before a replay runs a tool again, e2e checks
+  the stored input against the tool's `InputSchema` and hands the tool that
+  input unchanged. A schema that no longer accepts it ends the replay as stale
+  and the step is recorded again (`REPLAY_STALE` under `cache.strict`). The port
+  has no `needsApproval`, and a JSON schema has no input transforms.
 - **Return a stable id from `AttachScreenshotAsync`.** The artifact id a tool
   gets back changes on every run, so a replay stops at a tool that returns it.
   Return a stable value, such as `{ "saved": true }`, to keep the step
