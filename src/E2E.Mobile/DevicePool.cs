@@ -444,7 +444,7 @@ public sealed partial class DevicePool
         // Only a local pool has another device to move to; a provider's lease is the provider's to place.
         var local = source as ILocalSource;
         var owner = new SessionOwner(info.TargetName, info.HostId);
-        var own = bindings.Select((_, slot) => Session(owner, slot)).ToHashSet(StringComparer.Ordinal);
+        var own = Enumerable.Range(0, info.Slots).Select(slot => Session(owner, slot)).ToHashSet(StringComparer.Ordinal);
         var taken = new HashSet<string>(StringComparer.Ordinal);
         var slot = 0;
 
@@ -528,6 +528,12 @@ public sealed partial class DevicePool
         CancellationToken cancellationToken
     )
     {
+        // A configured id already is the device's id: upstream's `identify` takes it as it is.
+        if (local && bindings[slot] is { DeviceId: null, Device: { } named } && ReadsAsDeviceId(named))
+        {
+            bindings[slot] = bindings[slot] with { Device = null, DeviceId = named };
+        }
+
         var session = Session(new SessionOwner(info.TargetName, info.HostId), slot);
         try
         {
@@ -575,7 +581,12 @@ public sealed partial class DevicePool
             held?.RemoveAll(warmed => warmed.Session == session);
         }
 
-        await Task.WhenAll(gone.Select(warmed => CloseQuietlyAsync(warmed.Client, cancellationToken)))
+        await CleanupBudget
+            .WithinAsync(
+                token => Task.WhenAll(gone.Select(warmed => CloseQuietlyAsync(warmed.Client, token))),
+                E2EDefaults.CleanupTimeout,
+                cancellationToken
+            )
             .ConfigureAwait(false);
     }
 

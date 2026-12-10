@@ -285,6 +285,7 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
                 $"rejected: boot failed: ios device A is owned by session \"transient:prepare\" in workspace \"/elsewhere\"; {NoneFree}"
             ),
         };
+        string actual;
         foreach (var (method, devices, maxWorkers, expected) in cases)
         {
             var pool = new Pool(
@@ -298,7 +299,7 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
                 }
             );
             var label = $"{method} on {string.Join(",", devices.Select(device => device!["id"]))} with {maxWorkers} slot(s)";
-            Assert.True(expected == await pool.PrepareAsync(maxWorkers), label);
+            Assert.True(expected == (actual = await pool.PrepareAsync(maxWorkers)), $"{label}: {actual}");
         }
     }
 
@@ -368,7 +369,7 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
     }
 
     [Fact]
-    public async Task Fails_with_the_last_refusal_when_no_device_is_left_and_never_reads_a_failed_inventory_as_nothing_free()
+    public async Task Partial_Fails_with_the_last_refusal_when_no_device_is_left_and_never_reads_a_failed_inventory_as_nothing_free()
     {
         var inventories = 0;
         var blind = new Pool(
