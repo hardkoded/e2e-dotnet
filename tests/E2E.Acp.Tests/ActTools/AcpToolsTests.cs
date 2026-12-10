@@ -22,9 +22,10 @@ public sealed class AcpToolsTests : IDisposable
         {
             Directory.Delete(_directory, recursive: true);
         }
-        catch (IOException)
+        catch (IOException error)
         {
             // The scripted agent may still hold its log open.
+            Console.Error.WriteLine("Could not remove " + _directory + ": " + error.Message);
         }
     }
 
