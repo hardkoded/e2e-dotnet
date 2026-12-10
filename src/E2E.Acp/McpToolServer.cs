@@ -314,7 +314,11 @@ internal sealed class McpToolServer : IDisposable
                                     {
                                         ["name"] = tool.Name,
                                         ["description"] = tool.Description,
-                                        ["inputSchema"] = JsonNode.Parse(tool.InputSchema.GetRawText(), null, SchemaDocumentOptions),
+                                        ["inputSchema"] = JsonNode.Parse(
+                                            tool.InputSchema.GetRawText(),
+                                            null,
+                                            SchemaDocumentOptions
+                                        ),
                                         ["annotations"] = new JsonObject
                                         {
                                             ["readOnlyHint"] = tool.ReadOnly,

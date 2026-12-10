@@ -102,9 +102,15 @@ internal static partial class Tools
 
     // .NET-only: System.Text.Json reads and writes 64 levels by default, where a catalog tool's schema (upstream's JSON has no
     // such limit) is read and written down to the depth the agent's schema walk reads (ToolDefinitions.MaxDepth).
-    private static readonly JsonDocumentOptions SchemaDocumentOptions = new() { MaxDepth = E2E.ToolDefinitions.MaxDepth };
+    private static readonly JsonDocumentOptions SchemaDocumentOptions = new()
+    {
+        MaxDepth = E2E.ToolDefinitions.MaxDepth,
+    };
 
-    private static readonly JsonSerializerOptions SchemaWriterOptions = new(Json) { MaxDepth = E2E.ToolDefinitions.MaxDepth };
+    private static readonly JsonSerializerOptions SchemaWriterOptions = new(Json)
+    {
+        MaxDepth = E2E.ToolDefinitions.MaxDepth,
+    };
 
     public static CallToolResult TextResult(string text)
     {
