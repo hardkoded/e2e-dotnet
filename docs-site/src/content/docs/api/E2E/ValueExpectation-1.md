@@ -398,6 +398,12 @@ Requires a `length` equal to `expected`: a string, an array, a collection, or an
 | --- | --- | --- |
 | `expected` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
 
+**Exceptions**
+
+| Type | Condition |
+| --- | --- |
+| [TestException](/api/E2E/TestException/) | `INVALID_ARGUMENT` when `expected` is negative, negated too. |
+
 <a id="E2E_ValueExpectation_1_ToHaveProperty_"></a>
 <a id="E2E_ValueExpectation_1_ToHaveProperty_System_Collections_Generic_IReadOnlyList_System_Object__"></a>
 

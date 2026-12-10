@@ -207,8 +207,17 @@ public sealed class ValueExpectation<T>
         );
 
     /// <summary>Requires a <c>length</c> equal to <paramref name="expected"/>: a string, an array, a collection, or anything with a numeric <c>Length</c> or <c>Count</c>.</summary>
+    /// <exception cref="TestException"><c>INVALID_ARGUMENT</c> when <paramref name="expected"/> is negative, negated too.</exception>
     public void ToHaveLength(int expected)
     {
+        if (expected < 0)
+        {
+            throw new TestException(
+                "INVALID_ARGUMENT",
+                $"toHaveLength expected must be a non-negative integer, got {expected.ToString(CultureInfo.InvariantCulture)}"
+            );
+        }
+
         object? actual = _actual;
         var length = LengthOf(actual)
             ?? throw Failure($"toHaveLength requires a value with a numeric length, got {ValueFormat.Of(actual)}");
