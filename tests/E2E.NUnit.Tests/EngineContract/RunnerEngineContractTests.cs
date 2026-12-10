@@ -61,7 +61,7 @@ public sealed class RunnerEngineContractTests
         Assert.That(results["capture session"].ResultState.Status, Is.EqualTo(TestStatus.Failed));
         Assert.That(
             results["capture session"].Message,
-            Does.Contain("has no engine state capability for session.save()")
+            Does.Contain("has no engine storage capability for session.save()")
         );
         Assert.That(
             results[nameof(SessionContractFixture.Consumes_session)].ResultState.Status,
@@ -69,7 +69,7 @@ public sealed class RunnerEngineContractTests
         );
         Assert.That(
             results[nameof(SessionContractFixture.Consumes_session)].Message,
-            Does.Contain("has no engine state capability for session restore")
+            Does.Contain("has no engine storage capability for session restore")
         );
         Assert.That(SessionFixtureBase.Spy.Captured, Is.Empty);
     }

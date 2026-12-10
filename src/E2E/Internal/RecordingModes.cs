@@ -41,7 +41,7 @@ internal enum VideoPolicy
 }
 
 /// <summary>The video one attempt records.</summary>
-internal sealed record VideoRecording(Keep Keep, VideoPolicy Policy);
+internal sealed record VideoRecording(Keep Keep, VideoPolicy Policy, RecordingSource Source = RecordingSource.Default);
 
 /// <summary>What one attempt captures: the trace's keep rule and the video; null captures nothing of that kind (upstream's <c>AttemptRecordings</c>).</summary>
 internal sealed record AttemptRecordings(Keep? Trace, VideoRecording? Video);
@@ -152,7 +152,8 @@ internal static class RecordingModes
         return AttemptKeep(recording.Mode, attemptIndex) is { } keep
             ? new VideoRecording(
                 keep,
-                recording.Source == RecordingSource.Default ? VideoPolicy.BestEffort : VideoPolicy.Required
+                recording.Source == RecordingSource.Default ? VideoPolicy.BestEffort : VideoPolicy.Required,
+                recording.Source
             )
             : null;
     }

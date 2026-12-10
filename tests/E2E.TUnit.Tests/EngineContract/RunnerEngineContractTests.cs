@@ -22,11 +22,11 @@ public sealed class RunnerEngineContractTests
         await Assert.That(results["CaptureSession"].Result).IsEqualTo("Failed");
         await Assert
             .That(results["CaptureSession"].Message)
-            .Contains("has no engine state capability for session.save()");
+            .Contains("has no engine storage capability for session.save()");
         await Assert.That(results["Consumes_session"].Result).IsEqualTo("Failed");
         await Assert
             .That(results["Consumes_session"].Message)
-            .Contains("has no engine state capability for session restore");
+            .Contains("has no engine storage capability for session restore");
     }
 
     [Test]

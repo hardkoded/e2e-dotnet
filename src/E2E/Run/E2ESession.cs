@@ -1049,8 +1049,8 @@ public sealed class E2ESession : IAsyncDisposable
     /// <summary>
     /// Captures the engine's state and stages it under <paramref name="name"/> with the secret values this session learned, to be saved
     /// when the setup test passes. Upstream's <c>session.save(name)</c> fixture. Fails with <c>SESSION_CONTRACT</c> outside a setup test,
-    /// for a name the setup did not declare, or for a name saved twice, and with <c>UNSUPPORTED_CAPABILITY</c> on an engine with no
-    /// state capability. Assert that the sign-in worked before you save: the state is saved as it is.
+    /// for a name the setup did not declare, or for a name saved twice, and with <c>UNSUPPORTED_CAPABILITY</c> on a handle with no
+    /// storage. Assert that the sign-in worked before you save: the state is saved as it is.
     /// </summary>
     internal async Task SaveSessionAsync(string name, CancellationToken cancellationToken = default)
     {
@@ -1064,7 +1064,7 @@ public sealed class E2ESession : IAsyncDisposable
         {
             throw new ConfigurationException(
                 "UNSUPPORTED_CAPABILITY",
-                $"target \"{_scope.TargetName}\" has no engine state capability for session.save()"
+                $"target \"{_scope.TargetName}\" has no engine storage capability for session.save()"
             );
         }
 
@@ -1094,7 +1094,7 @@ public sealed class E2ESession : IAsyncDisposable
 
     /// <summary>
     /// Captures the engine's state and the secret values this session learned, in memory. What an <c>@e2e-dev/core</c> session's
-    /// <c>saveState()</c> reads off the attempt. Fails with <c>UNSUPPORTED_CAPABILITY</c> on an engine with no state capability.
+    /// <c>saveState()</c> reads off the attempt. Fails with <c>UNSUPPORTED_CAPABILITY</c> on a handle with no storage capability.
     /// </summary>
     internal async Task<SavedSession> CaptureStateAsync(CancellationToken cancellationToken = default)
     {
@@ -1102,7 +1102,7 @@ public sealed class E2ESession : IAsyncDisposable
         {
             throw new ConfigurationException(
                 "UNSUPPORTED_CAPABILITY",
-                $"engine {_scope.EngineName} has no state capability, so a session on it cannot be saved"
+                $"engine {_scope.EngineName} has no storage capability, so a session on it cannot be saved"
             );
         }
 

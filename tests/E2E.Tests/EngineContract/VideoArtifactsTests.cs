@@ -25,7 +25,7 @@ public sealed class VideoArtifactsTests : IDisposable
     public void Dispose() => Directory.Delete(Path.GetDirectoryName(_results)!, recursive: true);
 
     [Fact]
-    public async Task Applies_video_best_effort_an_engine_that_cannot_record_runs_without_one_PARTIAL_the_run_says_nothing()
+    public async Task Applies_video_best_effort_a_handle_that_cannot_record_runs_without_one_silently_PARTIAL_the_run_has_no_notices_to_say_nothing_to()
     {
         var fake = new FakeVideoEngine(video: false);
         var kept = await RunAsync(fake, "taps a node", Run(RecordingMode.On), passes: true);
@@ -152,7 +152,7 @@ public sealed class VideoArtifactsTests : IDisposable
     }
 
     [Fact]
-    public async Task Fails_pre_flight_only_when_a_test_that_runs_would_record_on_an_engine_that_cannot_PARTIAL_a_session_is_refused_before_its_engine_starts_where_a_run_is_before_any_attempt()
+    public async Task Refuses_a_video_a_test_sets_on_a_handle_that_cannot_record_and_asks_nothing_of_one_no_attempt_records_on_PARTIAL_a_session_is_refused_where_a_run_reports_the_attempt_s_error()
     {
         var fake = new FakeVideoEngine(video: false);
         var byTest = await Assert.ThrowsAsync<ConfigurationException>(() =>
@@ -163,26 +163,12 @@ public sealed class VideoArtifactsTests : IDisposable
                 attempt: 1
             )
         );
-        Assert.Equal("UNSUPPORTED_ARTIFACT", byTest.Code);
+        Assert.Equal("UNSUPPORTED_CAPABILITY", byTest.Code);
         Assert.Equal(
-            "target \"fake\" (engine fake) cannot record video, and test \"checkout > records\" sets video: 'on'",
+            "target \"fake\" (engine fake) cannot record video: the handle it opened declares no artifacts.startVideo, and the test sets video",
             byTest.Message
         );
-
-        // A mode a target sets is required of its engine, like a test's.
-        var byTarget = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            StartAsync(
-                fake,
-                "taps a node",
-                new ResolvedRecording(RecordingMode.RetainOnFailure, RecordingSource.Target),
-                attempt: 1
-            )
-        );
-        Assert.Equal(
-            "target \"fake\" (engine fake) cannot record video, and the target sets video: 'retain-on-failure'",
-            byTarget.Message
-        );
-        Assert.Equal(0, fake.Started);
+        Assert.Equal(1, fake.Started);
 
         // on-first-retry never records the first attempt, and a test that opts out asks nothing.
         Assert.Empty(

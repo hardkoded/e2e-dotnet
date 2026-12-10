@@ -20,9 +20,9 @@ public sealed class RunnerEngineContractTests
         // Upstream fails the run with COLLECTION_ERROR before any setup runs, and no attempt starts. xUnit has no such step: the setup fails
         // at session.save(), and the consumer, which no setup saved, fails when it is consumed.
         Assert.Equal("Fail", results["CaptureSession"].Result);
-        Assert.Contains("has no engine state capability for session.save()", results["CaptureSession"].Message);
+        Assert.Contains("has no engine storage capability for session.save()", results["CaptureSession"].Message);
         Assert.Equal("Fail", results["Consumes_session"].Result);
-        Assert.Contains("has no engine state capability for session restore", results["Consumes_session"].Message);
+        Assert.Contains("has no engine storage capability for session restore", results["Consumes_session"].Message);
     }
 
     [Fact]

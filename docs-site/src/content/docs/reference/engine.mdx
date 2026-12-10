@@ -135,7 +135,7 @@ public enum OperationOrigin { Test, Agent }
 
 `IEngine.Capabilities` is a `[Flags]` `EngineCapabilities` that the engine declares. A `Screen`, `Locator`, or `App` call that needs a missing one fails with `UNSUPPORTED_CAPABILITY`. Three gaps end differently:
 
-- A video mode set on a target or a test, on an engine without `Video`, fails the session start with `UNSUPPORTED_ARTIFACT`. A mode from the config root or `E2E_VIDEO` skips the engine and records no video. (Upstream prints a notice for the second case and fails the first the same way.)
+- A video mode set on a target or a test, on an engine without `Video`, fails the attempt with `UNSUPPORTED_CAPABILITY` as its session opens. A mode from the config root or `E2E_VIDEO` skips the engine and records no video. (Upstream prints a notice for the second case and fails the first the same way.)
 - A saved session on an engine without `State` fails with a configuration error `UNSUPPORTED_CAPABILITY` before the restore.
 - A test that `requires` a capability the engine lacks is skipped (`capability-unavailable`) in the selection core. The test attributes expose no `requires`: see [Not in the port](#not-in-the-port).
 

@@ -810,15 +810,6 @@ internal static class Selector
                 );
             }
 
-            // Saving and restoring a session ride the engine's state capability; refused here, before the setup runs its login only to fail at save.
-            if (pair.Target.Engine is { } engine && !engine.Capabilities.Contains("state"))
-            {
-                throw new ConfigurationException(
-                    "COLLECTION_ERROR",
-                    $"setup test {pair.Test.Id} saves session {string.Join(", ", sessions.Select(name => $"\"{name}\""))} for a selected test, but target \"{pair.Target.Name}\" cannot save or restore a session: engine {engine.Name}, as configured, has no state capability"
-                );
-            }
-
             result.Add(pair with { Disposition = Disposition.Run, Skip = null });
         }
 
