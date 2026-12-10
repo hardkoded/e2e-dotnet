@@ -1251,7 +1251,11 @@ public sealed class AcpTests : IDisposable
         });
         var agent = Scripted(
             _directory,
-            Turns([Call("seedCart", new { sku = "SHIRT" }), Pass], [Call("seedCart", new { sku = "HAT" }), Pass], [Pass])
+            Turns(
+                [Call("seedCart", new { sku = "SHIRT" }), Pass],
+                [Call("seedCart", new { sku = "HAT" }), Pass],
+                [Pass]
+            )
         );
         Assert.True(agent.Executor.Tools);
         await using var session = await StartAsync(agent.Executor, new TodoPage().World());
@@ -1279,11 +1283,7 @@ public sealed class AcpTests : IDisposable
         // Keyed by step: each session's agent counts its turns from one.
         var agent = Scripted(
             _directory,
-            new Dictionary<string, object[]>
-            {
-                ["look up the order"] = [Call("lookup"), Pass],
-                ["add a todo"] = [Pass],
-            }
+            new Dictionary<string, object[]> { ["look up the order"] = [Call("lookup"), Pass], ["add a todo"] = [Pass] }
         );
         await using var session = await StartAsync(agent.Executor, new TodoPage().World());
 
@@ -1305,8 +1305,7 @@ public sealed class AcpTests : IDisposable
     public async Task Starts_a_fresh_session_listing_the_extensions_tool_for_a_step_after_one_whose_agent_act_tool_of_the_same_name_replaced_it()
     {
         var ran = new List<string>();
-        AgentTool Tool(string name) =>
-            new(name, EmptySchema(), mutates: false, (_, _) =>
+        AgentTool Tool(string name) => new(name, EmptySchema(), mutates: false, (_, _) =>
             {
                 ran.Add(name);
                 return Task.FromResult(name);
@@ -1336,7 +1335,9 @@ public sealed class AcpTests : IDisposable
     {
         // Partial: every tool schema of the port is a JSON Schema, so the case of a schema with no Standard Schema interface does not exist;
         // the scalar case checks the same refusal before any session closes.
-        var scalar = new AgentTool("Looks up", new JsonObject { ["type"] = "string" }, mutates: false, (_, _) => Task.FromResult("found"));
+        var scalar = new AgentTool("Looks up", new JsonObject { ["type"] = "string" }, mutates: false, (_, _) =>
+            Task.FromResult("found")
+        );
         var agent = Scripted(_directory, Turns([Pass], [Pass]));
         await using var session = await StartAsync(agent.Executor, new TodoPage().World());
         await session.Agent.ActAsync("add a todo");
@@ -1356,7 +1357,13 @@ public sealed class AcpTests : IDisposable
     public async Task Ignores_an_agent_act_tool_scoped_to_another_platform_no_schema_check_and_no_fresh_session()
     {
         AgentTool Elsewhere(string description) =>
-            new(description, new JsonObject { ["type"] = "string" }, mutates: true, (_, _) => Task.FromResult("swiped"), ["ios"]);
+            new(
+                description,
+                new JsonObject { ["type"] = "string" },
+                mutates: true,
+                (_, _) => Task.FromResult("swiped"),
+                ["ios"]
+            );
         var agent = Scripted(_directory, Turns([Pass], [Pass]));
         await using var session = await StartAsync(agent.Executor, new TodoPage().World());
 
@@ -1382,7 +1389,13 @@ public sealed class AcpTests : IDisposable
         var agent = Scripted(_directory, Turns([Call("lookup", new { kind = "sku", sku = "HAT" }), Pass]));
         await using var session = await StartAsync(agent.Executor, new TodoPage().World());
         var scalars = Tool(
-            new JsonObject { ["anyOf"] = new JsonArray(new JsonObject { ["type"] = "array" }, new JsonObject { ["type"] = "number" }) }
+            new JsonObject
+            {
+                ["anyOf"] = new JsonArray(
+                    new JsonObject { ["type"] = "array" },
+                    new JsonObject { ["type"] = "number" }
+                ),
+            }
         );
 
         var scalarError = await Assert.ThrowsAsync<AgentException>(() =>
@@ -1406,7 +1419,10 @@ public sealed class AcpTests : IDisposable
         );
         await session.Agent.ActAsync(
             "add a todo",
-            WithTools(("order", Tool(Referring(new JsonObject { ["type"] = new JsonArray("object") }))), ("lookup", union))
+            WithTools(
+                ("order", Tool(Referring(new JsonObject { ["type"] = new JsonArray("object") }))),
+                ("lookup", union)
+            )
         );
 
         Assert.Equal("POLICY_DENIED", scalarError.Code);
@@ -1475,7 +1491,9 @@ public sealed class AcpTests : IDisposable
     [Fact]
     public async Task Refuses_an_extension_tool_whose_schema_is_not_an_object()
     {
-        var scalar = new AgentTool("Looks up", new JsonObject { ["type"] = "string" }, mutates: false, (_, _) => Task.FromResult("found"));
+        var scalar = new AgentTool("Looks up", new JsonObject { ["type"] = "string" }, mutates: false, (_, _) =>
+            Task.FromResult("found")
+        );
         var agent = Scripted(_directory, Turns([Pass]));
         var extended = agent.Executor.Extend(
             new ExecutorExtension { Tools = new Dictionary<string, AgentTool> { ["scalar"] = scalar } }
@@ -1529,7 +1547,9 @@ public sealed class AcpTests : IDisposable
         [
             .. agent
                 .Sessions()
-                .Select(entry => entry["session"]!["tools"]!.AsArray().Select(tool => tool!.GetValue<string>()).ToList()),
+                .Select(entry =>
+                    entry["session"]!["tools"]!.AsArray().Select(tool => tool!.GetValue<string>()).ToList()
+                ),
         ];
 
     private static JsonObject EmptySchema() => new() { ["type"] = "object", ["properties"] = new JsonObject() };

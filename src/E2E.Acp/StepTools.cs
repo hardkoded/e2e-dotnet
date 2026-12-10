@@ -200,7 +200,10 @@ internal static class StepTools
     /// <summary>The JSON Schema an MCP server lists for a schema: an object, or a root with no type, which it lists as one. Upstream's <c>inputJsonSchema</c>.</summary>
     private static JsonObject InputJsonSchema(JsonObject schema)
     {
-        if (schema["type"] is { } type && !(type is JsonValue value && value.TryGetValue<string>(out var name) && name == "object"))
+        if (
+            schema["type"] is { } type
+            && !(type is JsonValue value && value.TryGetValue<string>(out var name) && name == "object")
+        )
         {
             throw new InvalidOperationException($"its inputSchema describes {type.ToJsonString()}, not an object");
         }
@@ -227,7 +230,10 @@ internal static class StepTools
         var type = node["type"];
         if (
             type is JsonValue single && single.TryGetValue<string>(out var typeName) && typeName == "object"
-            || type is JsonArray { Count: 1 } list && list[0] is JsonValue only && only.TryGetValue<string>(out var item) && item == "object"
+            || type is JsonArray { Count: 1 } list
+                && list[0] is JsonValue only
+                && only.TryGetValue<string>(out var item)
+                && item == "object"
         )
         {
             return true;

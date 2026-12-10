@@ -395,7 +395,9 @@ public static class AcpExecutor
         /// started. Upstream's <c>lists</c>.
         /// </summary>
         private static bool Lists(Held held, IReadOnlyDictionary<string, AgentTool> offered) =>
-            offered.All(pair => held.Offered.TryGetValue(pair.Key, out var listed) && ReferenceEquals(listed, pair.Value));
+            offered.All(pair =>
+                held.Offered.TryGetValue(pair.Key, out var listed) && ReferenceEquals(listed, pair.Value)
+            );
 
         /// <summary>Refuses an <c>agent.act</c> tool an MCP server cannot list, before the step closes a session for it. Upstream's <c>checkStepTools</c>.</summary>
         private static void CheckStepTools(StepExecutorContext context)
