@@ -273,7 +273,7 @@ public abstract class SurfaceTestBase : IAsyncLifetime
                     },
                 Headed = launch.RunHeaded,
                 LiveSession = launch.LiveSession,
-                TargetName = "macos",
+                TargetName = launch.Platform,
                 Log = Logs.Add,
             }
         );
