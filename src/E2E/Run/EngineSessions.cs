@@ -48,6 +48,9 @@ internal sealed record EngineSessionsOptions
     /// <summary>Whether the run asked for a visible surface. Upstream's <c>headed</c>.</summary>
     public bool Headed { get; init; }
 
+    /// <summary>Whether the worker serves a live <c>e2e mcp</c> session; see <see cref="EngineInitInfo.LiveSession"/>. Upstream's <c>liveSession</c>.</summary>
+    public bool LiveSession { get; init; }
+
     /// <summary>This worker's slot among the target's workers; see <see cref="EngineInitInfo.WorkerSlot"/>. Upstream's <c>workerSlot</c>.</summary>
     public int WorkerSlot { get; init; }
 
@@ -237,6 +240,7 @@ internal sealed class EngineSessions
                                     WorkerSlot = _options.WorkerSlot,
                                     Env = _options.Env ?? new Dictionary<string, string?>(),
                                     Headed = _options.Headed,
+                                    LiveSession = _options.LiveSession,
                                     ProjectRoot = _options.ProjectRoot,
                                     App = _options.App,
                                     Log = line => _options.OnNotice?.Invoke(line),

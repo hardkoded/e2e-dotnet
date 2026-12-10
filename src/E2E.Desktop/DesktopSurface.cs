@@ -23,6 +23,12 @@ internal sealed record DesktopInitInfo
 
     public bool Headed { get; init; }
 
+    /// <summary>The worker serves a live <c>e2e mcp</c> session; see <see cref="EngineInitInfo.LiveSession"/>. Upstream's <c>liveSession</c>.</summary>
+    public bool LiveSession { get; init; }
+
+    /// <summary>The target's name, for the errors init raises about the config. Upstream's <c>targetName</c>.</summary>
+    public string? TargetName { get; init; }
+
     public IReadOnlyDictionary<string, string?> Env { get; init; } = new Dictionary<string, string?>();
 
     public CancellationToken Signal { get; init; }
@@ -102,6 +108,9 @@ internal sealed partial class DesktopSurface
     /// <summary>The run's environment cut to <c>INHERITED_ENV</c>: all the app is given of it.</summary>
     private IReadOnlyDictionary<string, string> _appEnv = new Dictionary<string, string>();
 
+    /// <summary>The worker's progress line, which tells an <c>e2e mcp</c> session it attached to the user's copy rather than launched one. Upstream's <c>log</c>.</summary>
+    private Action<string> _log = static _ => { };
+
     /// <summary><paramref name="loadDriver"/> is how the native driver is loaded; tests pass a scripted one. Upstream's <c>loadDriver</c> parameter.</summary>
     public DesktopSurface(ResolvedDesktopOptions options, string platform, Func<IDesktopDriver>? loadDriver = null)
     {
@@ -148,8 +157,27 @@ internal sealed partial class DesktopSurface
     public async Task InitAsync(DesktopInitInfo info)
     {
         ArgumentNullException.ThrowIfNull(info);
+        // Before anything is touched: a test must start from a copy the engine launched, never from the user's own.
+        if (Options.Attach && !info.LiveSession)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                $"desktop({{ attach: true }}) on target \"{info.TargetName}\" attaches to a copy of the app the user already runs, which only an e2e mcp session may do; a test run launches its own copy and quits it at the end. Remove attach from the config"
+            );
+        }
+
+        // The Windows driver cannot yet tell a copy the user started from one another run launched, so it never attaches.
+        if (Options.Attach && Platform != DesktopOptionsResolver.Platform)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                $"desktop({{ attach: true }}) on target \"{info.TargetName}\" attaches on macOS only; on Windows the session launches its own copy. Remove attach from the config"
+            );
+        }
+
         _projectRoot = info.ProjectRoot;
         _app = info.App;
+        _log = info.Log;
         // An engine handle can serve one host after another: nothing of the last one's app or screen carries over. Cleared before
         // anything below can throw, so a dispose after a failed init never quits the last host's app.
         _appProcess.ClearLaunch();
@@ -338,6 +366,28 @@ internal sealed partial class DesktopSurface
     {
         var target = _launchTarget
             ?? throw Unsupported("launching the app needs the target's app.bundleId or app.appPath");
+        if (Options.Attach)
+        {
+            var copy = await _appProcess.AttachAsync(target, operation).ConfigureAwait(false);
+            Forget();
+            if (copy is not null)
+            {
+                // The copy runs with the arguments the user started it with: a session that needs its own cannot have them, so it fails rather than drive a copy set up otherwise.
+                if (DesktopLaunchArguments.LaunchArgumentList(_app).Count > 0)
+                {
+                    _appProcess.Drop();
+                    throw InvalidState(
+                        $"{(copy.App == "" ? target.Label : copy.App)} is already running (process {copy.Pid}), and desktop({{ attach: true }}) cannot give a running copy the target's launchArguments; quit the app, or remove launchArguments"
+                    );
+                }
+
+                _log(
+                    $"attached to the copy of {_appProcess.AppName ?? target.Label} the user already runs (process {copy.Pid}), with the user's own documents and accounts; closing the session leaves it open"
+                );
+                return;
+            }
+        }
+
         var launched = await _appProcess
             .LaunchAsync(
                 target,
@@ -517,7 +567,11 @@ internal sealed partial class DesktopSurface
 
     /// <summary><c>desktop.closeApp()</c>: the app quit, as at the end of every test. Upstream's <c>closeApp</c>.</summary>
     public Task CloseAppAsync(DesktopOperation operation) =>
-        _appProcess.QuitAsync(operation.Signal, operation.TimeoutMs);
+        _appProcess.QuitLaunchedAsync(operation.Signal, operation.TimeoutMs, () =>
+            Unsupported(
+                $"{_appProcess.AppName ?? "the app"} is a copy the user started, which the session attached to; the engine never quits it. Ask the user to quit it"
+            )
+        );
 
     /// <summary>Every binding of the screen before: after a launch or a quit, none names a control that still exists.</summary>
     private void Forget()

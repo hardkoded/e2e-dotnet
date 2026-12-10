@@ -55,6 +55,14 @@ public sealed class DesktopTests : SurfaceTestBase
         }
     }
 
+    /// <summary>Partial: upstream also passes <c>attach: 'yes'</c>, which a C# <c>bool?</c> cannot hold.</summary>
+    [Fact]
+    public void Attaches_to_a_running_copy_only_when_desktop_attach_says_so()
+    {
+        Assert.False(DesktopOptionsResolver.Resolve(new DesktopOptions()).Attach);
+        Assert.True(DesktopOptionsResolver.Resolve(new DesktopOptions { Attach = true }).Attach);
+    }
+
     [Fact]
     public void Refuses_an_app_it_cannot_launch()
     {

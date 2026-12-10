@@ -30,13 +30,13 @@ target's `app.bundleId` and `app.appPath` reach the engine when a session starts
 ## Methods
 
 <a id="E2E_Desktop_DesktopTargetEngine_Create_"></a>
-<a id="E2E_Desktop_DesktopTargetEngine_Create_E2E_TargetConfig_"></a>
+<a id="E2E_Desktop_DesktopTargetEngine_Create_E2E_TargetConfig_E2E_Desktop_DesktopOptions_"></a>
 
-### Create(TargetConfig)
+### Create(TargetConfig, DesktopOptions?)
 
 
 ```csharp
-public static DesktopEngineAdapter Create(TargetConfig target)
+public static DesktopEngineAdapter Create(TargetConfig target, DesktopOptions? options = null)
 ```
 
 
@@ -47,6 +47,7 @@ Builds the engine of `target`.
 | Name | Type | Description |
 | --- | --- | --- |
 | `target` | [TargetConfig](/api/E2E/TargetConfig/) |  |
+| `options` | [DesktopOptions](/api/E2E.Desktop/DesktopOptions/) |  |
 
 **Returns:** [DesktopEngineAdapter](/api/E2E.Desktop/DesktopEngineAdapter/)
 

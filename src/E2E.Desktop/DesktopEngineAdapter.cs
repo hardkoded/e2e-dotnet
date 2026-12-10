@@ -139,8 +139,10 @@ public sealed class DesktopEngineAdapter : IEngine<DesktopFixtures>, IDoctorEngi
                             LaunchArgumentValues = options.LaunchArgumentValues,
                         },
                         Headed = options.Headed,
+                        LiveSession = options.LiveSession,
                         Env = options.Env ?? EnvironmentVariables(),
                         Signal = cancellationToken,
+                        Log = options.Log ?? (static _ => { }),
                     }
                 )
                 .ConfigureAwait(false);

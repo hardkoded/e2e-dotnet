@@ -57,6 +57,15 @@ public sealed class ProcessTests
     }
 
     [Fact]
+    public void Tells_a_launch_of_the_engine_from_a_copy_the_user_started()
+    {
+        Assert.True(ProcessInfo.NamesLaunch([], ["HOME=/u", "E2E_DESKTOP_LAUNCH=tok"]));
+        Assert.True(ProcessInfo.NamesLaunch(["-E2EDesktopLaunch=tok"], null));
+        Assert.False(ProcessInfo.NamesLaunch(["-Greeting"], ["HOME=/u"]));
+        Assert.False(ProcessInfo.NamesLaunch([], null));
+    }
+
+    [Fact]
     public void Refuses_a_buffer_cut_short()
     {
         Assert.Null(ProcessInfo.ParseProcArgs([1, 0]));

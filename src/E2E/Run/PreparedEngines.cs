@@ -27,6 +27,12 @@ internal sealed record PrepareScope
 
     /// <summary>Whether the run would show the surface. Upstream's <c>headed</c> of <c>ProvisionScope</c>.</summary>
     public bool Headed { get; init; }
+
+    /// <summary>
+    /// Whether the worker serves a live <c>e2e mcp</c> session; see <see cref="EngineInitInfo.LiveSession"/>. .NET-only place: upstream's
+    /// <c>WorkerPolicy.liveSession</c> reaches the worker's <c>EngineSessionsOptions</c>, and the port's worker is built from this scope.
+    /// </summary>
+    public bool LiveSession { get; init; }
 }
 
 /// <summary>What <see cref="PreparedEngines.FinishAsync"/> is given. Upstream's <c>FinishScope</c> (<c>run/provision.ts</c>).</summary>
@@ -225,6 +231,7 @@ internal sealed class PreparedEngines
                         CleanupTimeout = cleanupTimeout,
                         HostId = scope.HostId,
                         Headed = scope.Headed,
+                        LiveSession = scope.LiveSession,
                         Env = env,
                         App = app,
                         ProjectRoot = scope.ProjectRoot,

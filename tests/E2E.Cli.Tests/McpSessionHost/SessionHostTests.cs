@@ -59,6 +59,16 @@ public sealed class SessionHostTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Tells_the_engine_it_serves_a_live_session_which_no_test_run_is()
+    {
+        var fake = new FakeEngine();
+        var session = Host(fake);
+        await session.OpenAsync(new Mcp.OpenSessionOptions());
+        Assert.True(fake.Inits[0].LiveSession);
+        await session.CloseAsync("done");
+    }
+
+    [Fact]
     public async Task Boots_the_engine_headed_when_asked_and_headless_otherwise()
     {
         var headedValues = new List<bool>();
@@ -675,6 +685,28 @@ public sealed class SessionHostTests : IAsyncLifetime
         Assert.Contains("App: com.example.greeter, launched fresh.", text, StringComparison.Ordinal);
         Assert.Matches(@"\n\nScreen: revision \S+, path /, \d+ nodes, not listed\..*\z", text);
         Assert.Equal(["restart", "observe"], fake.Operations.Take(2));
+        await device.CloseAsync("done");
+    }
+
+    [Fact]
+    public async Task Says_how_the_engine_opened_the_pinned_app_when_it_logged_that_not_that_it_launched_it_fresh()
+    {
+        var fake = new FakeEngine
+        {
+            Device = true,
+            RestartLog = "attached to the copy of Greeter the user already runs (process 42)",
+        };
+        var device = Host(
+            fake,
+            config: """{ "targets": [{ "name": "device", "platform": "ios", "app": { "bundleId": "com.example.greeter" } }] }"""
+        );
+        var text = await device.OpenAsync(new Mcp.OpenSessionOptions());
+        Assert.Contains(
+            "App: com.example.greeter; attached to the copy of Greeter the user already runs (process 42).\n",
+            text,
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain("launched fresh", text, StringComparison.Ordinal);
         await device.CloseAsync("done");
     }
 

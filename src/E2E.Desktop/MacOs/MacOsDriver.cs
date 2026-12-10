@@ -150,6 +150,10 @@ public sealed class MacOsDriver : IDesktopDriver
     }
 
     /// <inheritdoc />
+    public Task<Envelope<IReadOnlyList<RunningCopy>>> RunningCopiesAsync(string? path, string? bundleId) =>
+        Blocking<IReadOnlyList<RunningCopy>>(() => MacOs.Launch.Running(path, bundleId));
+
+    /// <inheritdoc />
     public Task<Envelope<IReadOnlyList<RawWindow>>> ListWindowsAsync(int pid) =>
         Blocking<IReadOnlyList<RawWindow>>(() => Windows.List(pid));
 

@@ -163,6 +163,22 @@ internal static unsafe class ProcessInfo
     /// <summary>A process's environment, null when it cannot be read.</summary>
     private static List<string>? Environment(int pid) => ProcArgs(pid)?.Environment;
 
+    /// <summary>
+    /// Whether a process carries a launch token of the engine's, from any run or worker, in its environment or its arguments; null when the
+    /// process cannot be read. Such a copy is a run's own, which that run's end or a later sweep quits. Upstream's <c>launched_by_engine</c>.
+    /// </summary>
+    public static bool? LaunchedByEngine(int pid) =>
+        ProcArgs(pid) is { } read ? NamesLaunch(read.Arguments, read.Environment) : null;
+
+    /// <summary>Whether arguments or an environment hold a launch token. Upstream's <c>names_launch</c>.</summary>
+    internal static bool NamesLaunch(IReadOnlyList<string> arguments, IReadOnlyList<string>? environment)
+    {
+        var variable = $"{Launch.TokenVariable}=";
+        var argument = Launch.TokenArgument("");
+        return arguments.Any(entry => entry.StartsWith(argument, StringComparison.Ordinal))
+            || (environment?.Any(entry => entry.StartsWith(variable, StringComparison.Ordinal)) ?? false);
+    }
+
     /// <summary>Whether one of a process's arguments is <paramref name="argument"/>, whole.</summary>
     public static bool HoldsArgument(int pid, string argument) =>
         ProcArgs(pid) is { } read && read.Arguments.Any(entry => entry == argument);

@@ -17,13 +17,50 @@ description: "Reference for DesktopEngine and the Desktop fixture: options, the 
 | `PhysicalInput` | `bool` | `false` |
 | `Settle`, `SettleMilliseconds` | `bool`, `int` | `true`, `150` |
 | `MaxDepth` | `int`, 1 through 50 | `24` |
+| `Attach` | `bool` | `false` |
 
 - `Snapshot`: what an observation captures. `Full` includes static text, so judgments can read labels. `Interactive` keeps only the controls and the nodes that hold them. Locators read the whole window either way.
-- `PhysicalInput`: turns on the real pointer and keyboard. `App.OpenAsync()` brings the app forward, keys and typing go through the real keyboard, and the engine also offers `DoubleTapAsync`, `HoverAsync`, and taps at a point.
+- `PhysicalInput`: turns on the real pointer and keyboard. `App.OpenAsync()` brings the app it launches forward (a copy it [attaches](#attach) to stays where it is), keys and typing go through the real keyboard, and the engine also offers `DoubleTapAsync`, `HoverAsync`, and taps at a point.
 - `Settle` and `SettleMilliseconds`: how long the engine waits after an action the agent took before the agent observes again. `Settle = false` skips the wait. A test's own steps never wait: `Expect` polls their outcome.
 - `MaxDepth`: how many levels of the accessibility tree a read walks. Raise it for an app nested deeper.
 
 A value out of range, such as a `MaxDepth` of 0 or 51, is `INVALID_CONFIG`.
+
+| Throws | When |
+| --- | --- |
+| `INVALID_CONFIG` | `Attach` is `true` in a test run: only an `e2e mcp` session that runs no test takes it. Fails when the worker starts. |
+| `INVALID_CONFIG` | `Attach` is `true` on a platform that is not macOS. Fails when the worker starts. |
+
+#### `Attach`
+
+```csharp
+public bool? Attach { get; init; }
+```
+
+```json title="open_session"
+{
+  "engine": { "package": "@e2e-dev/desktop", "options": { "platform": "macos", "attach": true } },
+  "app": { "bundleId": "com.apple.Notes" }
+}
+```
+
+For an `e2e mcp` session on macOS only. `App.OpenAsync()` attaches to the copy of the app you already run, with your documents and signed-in accounts, instead of launching a fresh one.
+
+- The copy stays as it is. It is not brought forward, and no launch argument or environment variable reaches it.
+- Closing the session leaves the copy running. `CloseAppAsync()` refuses to quit it, and no later run's cleanup ends it.
+- When no copy runs, `App.OpenAsync()` launches one as without `Attach`, and the session quits that copy when it closes.
+- When several copies run, it attaches to the one in front, and fails with `INVALID_STATE` when none is.
+- For an `appPath` target, only a copy started from that bundle counts. For a `bundleId` target, any copy with that bundle id counts.
+- A copy another e2e run or session launched never counts: that run quits it at its end.
+- A test run (`e2e run`, `OpenHost`, `open_session {test}`) refuses the option: a test starts from a copy the engine launched, so no test reads or changes your own copy and its data.
+- The session's opening text says `App: <app>; attached to the copy of ...` where it would say `launched fresh`.
+
+| Throws | When |
+| --- | --- |
+| `INVALID_STATE` | `App.OpenAsync()`: several copies run and none is in front, or a copy runs and the target declares `launchArguments`, which a running copy cannot be given. |
+| `UNSUPPORTED_CAPABILITY` | `CloseAppAsync()` on a copy the session attached to. |
+
+The model reads what the attached copy shows, such as your messages and documents, as on any screen the agent observes. See [Security](/reference/security/#attached-desktop-apps).
 
 ### The app under test
 
@@ -33,7 +70,7 @@ The app is the target's `app`. See [the app under test](/reference/config/).
 - `app.launchArguments` go to every launch. An object entry becomes `-name value`, as on iOS, so `{ "AppleLanguages": ["fr"] }` opens the app in French.
 - Every launch also gets `-ApplePersistenceIgnoreState YES` first, so no window or document the app saved at its last quit comes back.
 - `App.OpenAsync()` quits the copy the engine launched before, then launches the app fresh. It leaves the app in the background unless the run is `--headed` or `PhysicalInput` is on.
-- A copy you opened yourself is left alone, and the engine never reads or drives it. An app that runs one copy at a time hands the launch to a copy that is already running, so `App.OpenAsync()` fails and names that copy: quit it first.
+- A copy you opened yourself is left alone, and the engine never reads or drives it, except in an `e2e mcp` session with [`Attach`](#attach). An app that runs one copy at a time hands the launch to a copy that is already running, so `App.OpenAsync()` fails and names that copy: quit it first, or attach to it from an `e2e mcp` session whose target has no `launchArguments`.
 - Every test ends with the app quit, and with it the processes the app started that still run, such as a helper tool. An app it opened through LaunchServices (`NSWorkspace`, `open`) is not one of them and keeps running.
 - `App.ClearStateAsync()` and `App.BackAsync()` are not supported yet.
 
@@ -108,7 +145,7 @@ Every async member is a recorded step named `desktop.<method>`, bounded by the a
 
 #### `WindowsAsync`
 
-Lists the windows of the copy of the app the engine launched, and none while that app is not running. The same window is the same object for as long as it stays open.
+Lists the windows of the copy of the app the engine launched or [attached](#attach) to, and none while that app is not running. The same window is the same object for as long as it stays open.
 
 - While a window is recorded or shared, macOS 27 puts a Window sharing button, and a small window of its own, in its title bar. Neither is read: the button is window chrome, and the window isn't listed.
 
@@ -161,7 +198,7 @@ await Desktop.Keyboard.TypeAsync("hello");
 
 #### `CloseAppAsync`
 
-Ends the app at once, with the processes it started, as the end of a test does. An app that the app opened through LaunchServices keeps running, and so does a process it started as another user, such as through `sudo`. When the engine cannot list the app's processes, `CloseAppAsync()` throws `ENGINE_FAILURE` before it ends any of them; call it again. The app's quit handlers do not run: it does not save state or ask about unsaved changes as it would on Quit. To test what the app does on Quit, trigger Quit from the app's own controls; the engine refuses `ControlOrMeta+q`.
+Ends the app at once, with the processes it started, as the end of a test does. An app that the app opened through LaunchServices keeps running, and so does a process it started as another user, such as through `sudo`. When the engine cannot list the app's processes, `CloseAppAsync()` throws `ENGINE_FAILURE` before it ends any of them; call it again. The app's quit handlers do not run: it does not save state or ask about unsaved changes as it would on Quit. To test what the app does on Quit, trigger Quit from the app's own controls; the engine refuses `ControlOrMeta+q`. On a copy an `e2e mcp` session [attached](#attach) to, `CloseAppAsync()` throws `UNSUPPORTED_CAPABILITY` and the copy keeps running.
 
 #### Windows and the active window
 

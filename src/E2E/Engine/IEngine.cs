@@ -197,6 +197,18 @@ public sealed class EngineStartOptions
     /// </summary>
     public bool Headed { get; init; }
 
+    /// <summary>
+    /// Whether the worker serves a live <c>e2e mcp</c> session; see <see cref="EngineInitInfo.LiveSession"/>. .NET-only place, as
+    /// <see cref="Headed"/>: upstream hands it to <c>init</c>, which the port does not call per worker.
+    /// </summary>
+    public bool LiveSession { get; init; }
+
+    /// <summary>
+    /// Takes a progress line the engine logs while it starts, as <see cref="EngineInitInfo.Log"/> does. .NET-only place, as <see cref="Headed"/>:
+    /// upstream's <c>init</c> takes it.
+    /// </summary>
+    public Action<string>? Log { get; init; }
+
     /// <summary>The installed app to launch, as the target declared it (upstream's <c>EngineAppInfo.bundleId</c>). Unset for a target without one.</summary>
     public string? BundleId { get; init; }
 
@@ -1126,6 +1138,14 @@ public sealed record EngineInitInfo : IEngineHostIdentity
 
     /// <summary>Whether the run asked for a visible surface (<c>--headed</c>). Upstream's <c>headed</c>.</summary>
     public bool Headed { get; init; }
+
+    /// <summary>
+    /// True when the worker serves a live session that a coding agent drives (<c>e2e mcp</c>), and never for a test run (<c>e2e run</c>,
+    /// <c>OpenHost</c>, a <c>launch()</c> host, or an <c>e2e mcp</c> session that runs a test first, <c>open_session {test}</c>). An engine can offer a
+    /// session what a test must not do, such as driving an app the user already has open. False from a harness older than this field: treat
+    /// false as a test run. Upstream's <c>liveSession</c>.
+    /// </summary>
+    public bool LiveSession { get; init; }
 
     /// <summary>The directory relative paths in the config resolve against, as <see cref="EnginePrepareInfo.ProjectRoot"/>. Upstream's <c>projectRoot</c>.</summary>
     public string? ProjectRoot { get; init; }

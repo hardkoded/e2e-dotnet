@@ -17,7 +17,11 @@ internal static class MacosTargets
     /// <summary>Builds the engine of <paramref name="target"/>. The app is launched when the session opens, not here.</summary>
     public static DesktopEngineAdapter Create(TargetConfig target) => Create(target, OperatingSystem.IsMacOS());
 
-    internal static DesktopEngineAdapter Create(TargetConfig target, bool isMacOS)
+    /// <summary>Builds the engine of <paramref name="target"/> with <paramref name="options"/>, such as <c>desktop({ attach: true })</c> of an <c>e2e mcp</c> session.</summary>
+    public static DesktopEngineAdapter Create(TargetConfig target, DesktopOptions options) =>
+        Create(target, OperatingSystem.IsMacOS(), options);
+
+    internal static DesktopEngineAdapter Create(TargetConfig target, bool isMacOS, DesktopOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(target);
         if (!isMacOS)
@@ -28,6 +32,6 @@ internal static class MacosTargets
             );
         }
 
-        return DesktopTargetEngine.Create(target);
+        return DesktopTargetEngine.Create(target, options);
     }
 }

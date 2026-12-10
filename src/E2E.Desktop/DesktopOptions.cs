@@ -57,10 +57,24 @@ public sealed record DesktopOptions
     /// absent or the only one, so a locator on such a window reads again until its timeout: raise it for an app nested deeper. Default 24.
     /// </summary>
     public int? MaxDepth { get; init; }
+
+    /// <summary>
+    /// For an <c>e2e mcp</c> session only: <c>app.open()</c> attaches to the copy of the app the user already runs, with the user's documents and
+    /// accounts, and the end of the session leaves it open. When no copy runs, the engine launches one as usual and quits it at the end. A test
+    /// run (<c>e2e run</c>, <c>OpenHost</c>, <c>open_session {test}</c>) refuses this option: a test must start from a copy the engine launched.
+    /// Off by default.
+    /// </summary>
+    public bool? Attach { get; init; }
 }
 
 /// <summary>The options with defaults applied, checked once at config load. Port of upstream's <c>ResolvedDesktopOptions</c>.</summary>
-public sealed record ResolvedDesktopOptions(bool InteractiveOnly, bool PhysicalInput, int SettleMs, int MaxDepth);
+public sealed record ResolvedDesktopOptions(
+    bool InteractiveOnly,
+    bool PhysicalInput,
+    int SettleMs,
+    int MaxDepth,
+    bool Attach = false
+);
 
 /// <summary>
 /// .NET-only holder name (C# has no free functions): upstream's <c>resolveOptions</c>, <c>unsupportedPlatform</c> and <c>requireMacOS</c> in
@@ -104,7 +118,8 @@ public static class DesktopOptionsResolver
             bag.Snapshot == DesktopSnapshotMode.Interactive,
             bag.PhysicalInput == true,
             bag.Settle ? bag.SettleMilliseconds ?? DesktopOptions.DefaultSettleMilliseconds : 0,
-            bag.MaxDepth ?? DesktopOptions.DefaultMaxDepth
+            bag.MaxDepth ?? DesktopOptions.DefaultMaxDepth,
+            bag.Attach == true
         );
     }
 
