@@ -241,6 +241,7 @@ public sealed class RecordSinceLastRunTests : TempDirTests
         [
             new("seed", Kind: Wire.ResultKind.Setup, File: "tests/auth.setup.e2e.ts"),
             new("consumer"),
+            new("second-context"),
             new("other-session"),
             new("plain"),
             new("skipped-after-failure", Wire.ResultStatus.Skipped, Skip: SkipOf(Wire.SkipCause.Explicit, "gave up")),
@@ -253,6 +254,8 @@ public sealed class RecordSinceLastRunTests : TempDirTests
             Pair("seed", kind: TestKind.Setup, sessions: ["seeded"]),
             Pair("clean", kind: TestKind.Setup, sessions: ["other"]),
             Pair("consumer", session: "seeded"),
+            // `second-context` starts a made context from the owed session, beside its own from a clean one.
+            Pair("second-context", session: "other", contextSessions: ["seeded"]),
             Pair("other-session", session: "other"),
             Pair("plain"),
         ];

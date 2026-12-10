@@ -423,7 +423,9 @@ internal static class TestFilters
             }
         }
 
-        var tests = new Dictionary<string, (CollectedTest Test, string? SetupFile)>(StringComparer.Ordinal);
+        var tests = new Dictionary<string, (CollectedTest Test, string? SetupFile, IReadOnlyList<string> SetupFiles)>(
+            StringComparer.Ordinal
+        );
         foreach (
             var (test, options, disposition) in selection.Pairs.Select(pair =>
                 (pair.Test, pair.Options, pair.Disposition)
@@ -435,7 +437,17 @@ internal static class TestFilters
                 continue;
             }
 
-            tests[test.Id] = (test, options.Session is { } session ? producers.GetValueOrDefault(session) : null);
+            var setupFiles = options
+                .ConsumedSessions()
+                .Select(session => producers.GetValueOrDefault(session))
+                .OfType<string>()
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            tests[test.Id] = (
+                test,
+                options.Session is { } session ? producers.GetValueOrDefault(session) : null,
+                setupFiles
+            );
         }
 
         return
@@ -447,7 +459,8 @@ internal static class TestFilters
                     entry.Test.File,
                     [.. entry.Test.TitlePath],
                     [.. entry.Test.Tags],
-                    entry.SetupFile
+                    entry.SetupFile,
+                    entry.SetupFiles.Count == 0 ? null : entry.SetupFiles
                 )),
         ];
     }

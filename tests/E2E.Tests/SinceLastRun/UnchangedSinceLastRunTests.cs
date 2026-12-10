@@ -31,7 +31,8 @@ internal static class PairKit
         Disposition disposition = Disposition.Run,
         TestKind kind = TestKind.Test,
         string[]? sessions = null,
-        string? session = null
+        string? session = null,
+        string[]? contextSessions = null
     ) =>
         new()
         {
@@ -44,16 +45,16 @@ internal static class PairKit
                 Sessions = sessions ?? [],
                 File = "tests/a.e2e.ts",
                 Id = id,
-                Options = Options(session),
+                Options = Options(session, contextSessions),
             },
             Target = new ResolvedTarget(target, "web", new AppConfig()),
             Agent = "default",
-            Options = Options(session),
+            Options = Options(session, contextSessions),
             Disposition = disposition,
         };
 
-    private static ResolvedTestOptions Options(string? session) =>
-        new(null, null, [], session, ["default"], null, false);
+    private static ResolvedTestOptions Options(string? session, string[]? contextSessions) =>
+        new(null, null, [], session, ["default"], null, false) { Sessions = contextSessions ?? [] };
 }
 
 /// <summary>Upstream's <c>describe('unchangedSinceLastRun')</c> (<c>tests/unit/since-last-run.test.ts</c>).</summary>

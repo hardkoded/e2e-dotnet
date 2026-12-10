@@ -654,6 +654,25 @@ public sealed class DecisionFilterTests : IDisposable
     }
 
     [Fact]
+    public async Task Keeps_a_test_when_the_change_touched_the_setup_file_of_a_session_it_lists_in_sessions()
+    {
+        var model = ScriptedJudge(_ => 0);
+        // Search stands for the setup file of a second session; the first's, Cart, did not change.
+        var twoUsers = SignsIn with { SetupFile = Cart, SetupFiles = [Cart, Search] };
+        using var repo = CartRepo(
+            new Dictionary<string, string> { [Search] = "test('finds a product', async () => { /* edited */ });\n" }
+        );
+        var result = await Filter(model).FilterAsync([twoUsers], FilterContext(repo));
+        AssertResult(
+            result,
+            [],
+            new Dictionary<string, double> { [SignsIn.Id] = 1 },
+            "1 test ran without asking: the test file, setup file, or stored screenshots changed"
+        );
+        Assert.Empty(model.Requests);
+    }
+
+    [Fact]
     public async Task Makes_no_call_when_the_change_touched_every_test_it_was_given()
     {
         var model = ScriptedJudge(_ => 0);
