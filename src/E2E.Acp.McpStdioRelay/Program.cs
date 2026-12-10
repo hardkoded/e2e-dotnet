@@ -64,8 +64,7 @@ async Task Forward(string line)
             Content = new StringContent(line, Encoding.UTF8, "application/json"),
         };
         request.Headers.Accept.ParseAdd("application/json, text/event-stream");
-        using var response = await http
-            .SendAsync(request, HttpCompletionOption.ResponseHeadersRead)
+        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead)
             .ConfigureAwait(false);
         if (response.Content.Headers.ContentType?.MediaType == "text/event-stream")
         {

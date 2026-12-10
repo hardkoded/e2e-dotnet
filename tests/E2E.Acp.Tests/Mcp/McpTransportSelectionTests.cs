@@ -30,7 +30,11 @@ public sealed class McpTransportSelectionTests
         // .NET-only: the port's server answers POST only, so the upgrade headers ride on a POST instead of a GET.
         using var request = new HttpRequestMessage(HttpMethod.Post, server.Url)
         {
-            Content = new StringContent("""{"jsonrpc":"2.0","id":1,"method":"ping"}""", Encoding.UTF8, "application/json"),
+            Content = new StringContent(
+                """{"jsonrpc":"2.0","id":1,"method":"ping"}""",
+                Encoding.UTF8,
+                "application/json"
+            ),
         };
         request.Headers.TryAddWithoutValidation("Connection", "Upgrade");
         request.Headers.TryAddWithoutValidation("Upgrade", "h2c");
@@ -50,10 +54,7 @@ public sealed class McpTransportSelectionTests
             ["jsonrpc"] = "2.0",
             ["id"] = 1,
             ["method"] = "server/discover",
-            ["params"] = new JsonObject
-            {
-                ["_meta"] = Meta("2099-01-01"),
-            },
+            ["params"] = new JsonObject { ["_meta"] = Meta("2099-01-01") },
         };
         var initialize = new JsonObject
         {

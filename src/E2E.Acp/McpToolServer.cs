@@ -403,10 +403,11 @@ internal sealed class McpToolServer : IDisposable
             ["method"] = "notifications/subscriptions/acknowledged",
             ["params"] = new JsonObject
             {
-                ["notifications"] = parameters.ValueKind == JsonValueKind.Object
-                && parameters.TryGetProperty("notifications", out var notifications)
-                    ? JsonNode.Parse(notifications.GetRawText())
-                    : new JsonObject(),
+                ["notifications"] =
+                    parameters.ValueKind == JsonValueKind.Object
+                    && parameters.TryGetProperty("notifications", out var notifications)
+                        ? JsonNode.Parse(notifications.GetRawText())
+                        : new JsonObject(),
             },
         };
         response.StatusCode = 200;
