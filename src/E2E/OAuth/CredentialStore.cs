@@ -11,6 +11,12 @@ namespace E2E.OAuth;
 /// <summary>Where credentials live between runs, keyed by provider id.</summary>
 public interface ICredentialStore
 {
+    /// <summary>
+    /// Names the credentials source, so every store over it in the process shares one refresh and what it renewed;
+    /// null (the default) makes the store object its own source. Upstream's <c>sharedKey</c>.
+    /// </summary>
+    string? SharedKey => null;
+
     Task<OAuthCredentials?> GetAsync(string providerId, CancellationToken cancellationToken = default);
 
     Task SetAsync(string providerId, OAuthCredentials credentials, CancellationToken cancellationToken = default);
@@ -145,6 +151,9 @@ public sealed class FileCredentialStore : ICredentialStore
     }
 
     public string FilePath { get; }
+
+    /// <summary>Every store over this file shares one refresh state.</summary>
+    public string? SharedKey => "file:" + FilePath;
 
     public Task<OAuthCredentials?> GetAsync(string providerId, CancellationToken cancellationToken = default)
     {
@@ -327,7 +336,16 @@ public sealed class EnvironmentCredentialStore : ICredentialStore
     public EnvironmentCredentialStore(string json)
     {
         _entries = CredentialStores.ParseFile(json, CredentialStores.EnvironmentVariable);
+        // By the value, hashed so no token is a key: each constructor builds its own store over the same variable.
+        SharedKey =
+            "env:"
+            + Convert
+                .ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(json)))
+                .ToLowerInvariant();
     }
+
+    /// <summary>Every store over the same <see cref="CredentialStores.EnvironmentVariable"/> value shares one refresh state.</summary>
+    public string? SharedKey { get; }
 
     public Task<OAuthCredentials?> GetAsync(string providerId, CancellationToken cancellationToken = default)
     {

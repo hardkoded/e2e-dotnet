@@ -293,23 +293,30 @@ public static partial class Program
         {
             OnAuth = info =>
             {
+                // A device flow's URL, code, and instructions come from the vendor's answer. The URL is printed as the browser opener reads it, so
+                // the two never differ; each value prints on one line, so a second address can't pass for one of ours.
+                var url = OneLine(
+                    Uri.TryCreate(info.Url, UriKind.Absolute, out var parsed) ? parsed.AbsoluteUri : info.Url
+                );
+                var userCode = info.UserCode is null ? null : OneLine(info.UserCode);
+                var instructions = OneLine(info.Instructions);
                 // The URL gets a line of its own, with nothing before or after it on that line, so a line copy takes it whole.
                 if (interactive)
                 {
                     stdout.WriteLine(
                         "Opening your browser. If it does not open, use this link"
-                            + (info.UserCode is null ? "" : " and enter the code")
+                            + (userCode is null ? "" : " and enter the code")
                             + ":"
                     );
                 }
 
-                stdout.WriteLine(Clean(info.Url));
-                if (info.UserCode is not null)
+                stdout.WriteLine(url);
+                if (userCode is not null)
                 {
-                    stdout.WriteLine("Code: " + Clean(info.UserCode));
+                    stdout.WriteLine("Code: " + userCode);
                 }
 
-                stdout.WriteLine(Clean(info.Instructions));
+                stdout.WriteLine(instructions);
                 if (interactive)
                 {
                     OpenUrl(info.Url);
@@ -685,6 +692,12 @@ public static partial class Program
     /// <summary>A CSI sequence, a terminated string sequence (OSC, DCS, SOS, PM, APC), or a two-character escape.</summary>
     [GeneratedRegex(@"\u001b(?:\[[0-?]*[ -/]*[@-~]|[\]PX^_][^\u0007\u001b]*(?:\u0007|\u001b\\)|[@-Z\\-_])")]
     private static partial Regex EscapeSequence();
+
+    /// <summary>Vendor text printed as one line: controls stripped and line breaks folded, so it can't add a line that passes for ours. Upstream's <c>oneLine</c>.</summary>
+    internal static string OneLine(string text) => NewlineRuns().Replace(TextRules.SanitizeText(text), " ");
+
+    [GeneratedRegex(@"\s*\n\s*")]
+    private static partial Regex NewlineRuns();
 
     /// <summary>Vendor text is untrusted: escape sequences are stripped whole, and the other terminal control characters are dropped.</summary>
     internal static string Clean(string text)

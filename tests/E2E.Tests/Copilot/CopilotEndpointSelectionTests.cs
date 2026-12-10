@@ -137,6 +137,31 @@ public sealed class CopilotEndpointSelectionTests
     }
 
     [Fact]
+    public async Task Starts_no_lookup_for_a_call_aborted_before_it_started()
+    {
+        var api = new FakeApi(_ => (HttpStatusCode.OK, """{ "data": [] }"""));
+        var store = new MemoryCredentialStore(
+            new()
+            {
+                ["github-copilot"] = new OAuthCredentials
+                {
+                    Access = "gho_x",
+                    Refresh = "",
+                    Expires = 0,
+                },
+            }
+        );
+        using var model = new CopilotModel("m", Subscriptions.Client(new CopilotProvider(), store, inner: api));
+        using var aborted = new CancellationTokenSource();
+        await aborted.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => model.CompleteAsync(Request(), aborted.Token));
+
+        // The model lookup never reached the plan's listing.
+        Assert.Empty(api.Requests);
+    }
+
+    [Fact]
     public async Task Lets_one_caller_give_up_on_the_listing_without_failing_the_others_waiting_on_it()
     {
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -452,6 +452,214 @@ public sealed class CreateOAuthFetchTests
     }
 
     [Fact]
+    public async Task Shares_one_refresh_between_model_instances_that_each_read_the_same_environment_variable()
+    {
+        var api = new FakeApi(_ => (HttpStatusCode.OK, "{}"));
+        // A login no other test uses: refresh state is shared by the variable's value for the whole process.
+        var json =
+            """{ "test": { "access": "env-stale", "refresh": "rt-0", "expires": """
+            + RotatingProvider.Soon().ToString(System.Globalization.CultureInfo.InvariantCulture)
+            + " } }";
+        var provider = new RotatingProvider();
+        // Each model constructor builds its own store over the variable.
+        using var first = Client(provider, new EnvironmentCredentialStore(json), api);
+        using var second = Client(provider, new EnvironmentCredentialStore(json), api);
+
+        await Task.WhenAll(first.GetAsync(new Uri(Url)), second.GetAsync(new Uri(Url)));
+        await second.GetAsync(new Uri(Url));
+
+        Assert.Equal(["rt-0"], provider.Refreshes);
+        Assert.Equal(
+            ["Bearer fresh-1", "Bearer fresh-1", "Bearer fresh-1"],
+            api.Requests.Select(request => request.Header("authorization"))
+        );
+    }
+
+    [Fact]
+    public async Task Keeps_a_renewed_login_the_store_failed_to_save_reports_the_failure_and_saves_it_on_the_next_refresh()
+    {
+        var api = new FakeApi(_ => (HttpStatusCode.OK, "{}"));
+        var store = new MemoryCredentialStore(
+            new()
+            {
+                ["test"] = new OAuthCredentials
+                {
+                    Access = "stale",
+                    Refresh = "rt-0",
+                    Expires = RotatingProvider.Soon(),
+                },
+            }
+        );
+        store.ReplaceError = new Exception("ENOSPC: no space left on device");
+        var provider = new LapsingFirstRenewalProvider();
+        using var http = Client(provider, store, api, "run `npx e2e login test`");
+
+        var error = await Assert.ThrowsAsync<OAuthException>(() => http.GetAsync(new Uri(Url)));
+        Assert.Equal(
+            (
+                OAuthException.FlowFailed,
+                "the renewed Test login could not be saved (ENOSPC: no space left on device); this process keeps using it, other processes have to run `npx e2e login test`"
+            ),
+            (error.Code, error.Message)
+        );
+
+        store.ReplaceError = null;
+        await http.GetAsync(new Uri(Url));
+
+        Assert.Equal(["rt-0", "rt-1"], provider.Refreshes);
+        Assert.Equal(["Bearer fresh-2"], api.Requests.Select(request => request.Header("authorization")));
+        var stored = await store.GetAsync("test");
+        Assert.Equal(("fresh-2", "rt-2"), (stored!.Access, stored.Refresh));
+    }
+
+    [Fact]
+    public async Task Drops_a_kept_login_once_a_login_replaces_the_one_it_stood_in_for()
+    {
+        var api = new FakeApi(_ => (HttpStatusCode.OK, "{}"));
+        var store = new MemoryCredentialStore(
+            new()
+            {
+                ["test"] = new OAuthCredentials
+                {
+                    Access = "stale",
+                    Refresh = "rt-0",
+                    Expires = RotatingProvider.Soon(),
+                },
+            }
+        );
+        store.ReplaceError = new Exception("EACCES: permission denied");
+        var provider = new RotatingProvider();
+        using var http = Client(provider, store, api);
+
+        var error = await Assert.ThrowsAsync<OAuthException>(() => http.GetAsync(new Uri(Url)));
+        Assert.Equal(OAuthException.FlowFailed, error.Code);
+        await http.GetAsync(new Uri(Url));
+        await store.SetAsync(
+            "test",
+            new OAuthCredentials
+            {
+                Access = "signed-in",
+                Refresh = "rt-new",
+                Expires = RotatingProvider.Later(),
+            }
+        );
+        await http.GetAsync(new Uri(Url));
+
+        Assert.Equal(
+            ["Bearer fresh-1", "Bearer signed-in"],
+            api.Requests.Select(request => request.Header("authorization"))
+        );
+    }
+
+    [Fact]
+    public async Task Keeps_a_login_renewed_while_a_slow_store_read_was_answering_over_what_that_read_returns()
+    {
+        var api = new FakeApi(_ => (HttpStatusCode.OK, "{}"));
+        var store = new MemoryCredentialStore(
+            new()
+            {
+                ["test"] = new OAuthCredentials
+                {
+                    Access = "old",
+                    Refresh = "rt-old",
+                    Expires = RotatingProvider.Later(),
+                },
+            }
+        );
+        store.ReplaceError = new Exception("ENOSPC: no space left on device");
+        // The next read returns what the store held when it started, once released.
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        store.GetGate = gate;
+        var provider = new RotatingProvider();
+        using var http = Client(provider, store, api);
+
+        var slow = http.GetAsync(new Uri(Url));
+        while (store.GetGate is not null)
+        {
+            await Task.Yield();
+        }
+
+        // Meanwhile a login lands, expiring, and another call renews it but cannot save the result.
+        await store.SetAsync(
+            "test",
+            new OAuthCredentials
+            {
+                Access = "signed-in",
+                Refresh = "rt-signed-in",
+                Expires = RotatingProvider.Soon(),
+            }
+        );
+        var failed = await Assert.ThrowsAsync<OAuthException>(() => http.GetAsync(new Uri(Url)));
+        Assert.Equal(OAuthException.FlowFailed, failed.Code);
+        gate.SetResult();
+        await slow;
+        await http.GetAsync(new Uri(Url));
+
+        Assert.Equal(["rt-signed-in"], provider.Refreshes);
+        Assert.Equal(
+            ["Bearer fresh-1", "Bearer fresh-1"],
+            api.Requests.Select(request => request.Header("authorization"))
+        );
+    }
+
+    [Fact]
+    public async Task Uses_a_login_that_landed_before_a_slow_store_read_over_one_renewed_from_the_login_it_replaced()
+    {
+        var api = new FakeApi(_ => (HttpStatusCode.OK, "{}"));
+        var store = new MemoryCredentialStore(
+            new()
+            {
+                ["test"] = new OAuthCredentials
+                {
+                    Access = "old",
+                    Refresh = "rt-old",
+                    Expires = RotatingProvider.Soon(),
+                },
+            }
+        );
+        store.ReplaceError = new Exception("ENOSPC: no space left on device");
+        var provider = new GatedProvider();
+        using var http = Client(provider, store, api);
+
+        // One call renews the old login; while the vendor answers, a login lands and a second call starts reading.
+        var renewing = http.GetAsync(new Uri(Url));
+        await provider.Started.Task;
+        await store.SetAsync(
+            "test",
+            new OAuthCredentials
+            {
+                Access = "signed-in",
+                Refresh = "rt-signed-in",
+                Expires = RotatingProvider.Later(),
+            }
+        );
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        store.GetGate = gate;
+        var slow = http.GetAsync(new Uri(Url));
+        while (store.GetGate is not null)
+        {
+            await Task.Yield();
+        }
+
+        // The renewal can't be saved, so it is kept, standing in for the old login.
+        provider.Release.SetResult(
+            new OAuthCredentials
+            {
+                Access = "fresh-old",
+                Refresh = "rt-fresh-old",
+                Expires = RotatingProvider.Later(),
+            }
+        );
+        var failed = await Assert.ThrowsAsync<OAuthException>(() => renewing);
+        Assert.Equal(OAuthException.FlowFailed, failed.Code);
+        gate.SetResult();
+        await slow;
+
+        Assert.Equal(["rt-old"], provider.Refreshes);
+        Assert.Equal(["Bearer signed-in"], api.Requests.Select(request => request.Header("authorization")));
+    }
+
+    [Fact]
     public async Task Fails_with_LOGIN_REQUIRED_and_the_hint_when_the_refresh_token_is_rejected_for_good()
     {
         var store = new MemoryCredentialStore(
@@ -746,10 +954,64 @@ public sealed class CreateOAuthFetchTests
         ) => Task.FromResult<IReadOnlyList<SubscriptionModel>>([]);
     }
 
+    /// <summary>Like <see cref="RotatingProvider"/>, but the first renewal lapses at once, so the next call refreshes the kept login again.</summary>
+    private sealed class LapsingFirstRenewalProvider : IOAuthProvider
+    {
+        public List<string> Refreshes { get; } = [];
+
+        public string Id => "test";
+
+        public string Name => "Test";
+
+        public Task<OAuthCredentials> LoginAsync(
+            OAuthLoginCallbacks callbacks,
+            OAuthLoginOptions options,
+            CancellationToken cancellationToken
+        ) => Task.FromResult(new OAuthCredentials { Access = "x", Refresh = "y" });
+
+        public Task<OAuthCredentials> RefreshAsync(OAuthCredentials credentials, CancellationToken cancellationToken)
+        {
+            lock (Refreshes)
+            {
+                if (Refreshes.Contains(credentials.Refresh))
+                {
+                    throw new OAuthException(
+                        OAuthException.LoginRequired,
+                        "refresh token " + credentials.Refresh + " was already used"
+                    );
+                }
+
+                Refreshes.Add(credentials.Refresh);
+                var n = Refreshes.Count;
+                return Task.FromResult(
+                    new OAuthCredentials
+                    {
+                        Access = "fresh-" + n,
+                        Refresh = "rt-" + n,
+                        Expires = n == 1 ? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() : RotatingProvider.Later(),
+                    }
+                );
+            }
+        }
+
+        public Task PrepareAsync(
+            HttpRequestMessage request,
+            OAuthCredentials credentials,
+            CancellationToken cancellationToken
+        ) => Task.CompletedTask;
+
+        public Task<IReadOnlyList<SubscriptionModel>> ListModelsAsync(
+            HttpClient http,
+            CancellationToken cancellationToken
+        ) => Task.FromResult<IReadOnlyList<SubscriptionModel>>([]);
+    }
+
     /// <summary>A provider whose refresh waits until the test releases it, so a second request can queue behind it.</summary>
     private sealed class GatedProvider : IOAuthProvider
     {
         private int _refreshCount;
+
+        public List<string> Refreshes { get; } = [];
 
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -771,6 +1033,11 @@ public sealed class CreateOAuthFetchTests
         public Task<OAuthCredentials> RefreshAsync(OAuthCredentials credentials, CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _refreshCount);
+            lock (Refreshes)
+            {
+                Refreshes.Add(credentials.Refresh);
+            }
+
             Started.TrySetResult();
             return Release.Task;
         }

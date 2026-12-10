@@ -8,6 +8,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using E2E.Internal;
 
 namespace E2E.OAuth;
 
@@ -23,6 +24,49 @@ internal sealed record TokenResponse(
 /// <summary>The HTTP an OAuth flow is made of: form POSTs to a token endpoint, and the vendor's error text.</summary>
 internal static class TokenEndpoint
 {
+    /// <summary>
+    /// POSTs a body that carries a credential: a refresh token, a code and its verifier, a device code. A redirect is refused, not followed: a
+    /// 307 or 308 would send the body again to whatever host the answer names, and token endpoints have no redirect semantics (RFC 6749). Upstream's
+    /// <c>postCredential</c> sets fetch's <c>redirect: 'manual'</c>; .NET follows redirects in the handler, not per request, so the shared login client
+    /// (<see cref="OAuthHttp.Shared"/>) does not follow them and this refusal names a redirect that still arrives. A caller-supplied
+    /// <see cref="HttpClient"/> that follows redirects can resend the body to the redirect target before this refusal ever runs, so one passed to a
+    /// login provider must have redirect following disabled.
+    /// </summary>
+    public static async Task<HttpResponseMessage> PostCredentialAsync(
+        HttpClient http,
+        string url,
+        string contentType,
+        string body,
+        CancellationToken cancellationToken
+    )
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = new StringContent(body) };
+        request.Content.Headers.ContentType = System.Net.Http.Headers.MediaTypeHeaderValue.Parse(contentType);
+        request.Headers.TryAddWithoutValidation("Accept", "application/json");
+        request.Headers.TryAddWithoutValidation("User-Agent", Internal.ModelHttp.UserAgent);
+        var response = await OAuthHttp
+            .SendAsync(http, request, new Uri(url).Host, cancellationToken)
+            .ConfigureAwait(false);
+        if ((int)response.StatusCode is >= 300 and < 400)
+        {
+            var status = (int)response.StatusCode;
+            response.Dispose();
+            throw new OAuthException(
+                OAuthException.FlowFailed,
+                // The origin, without any userinfo the URL carries.
+                new Uri(url).Scheme
+                    + "://"
+                    + new Uri(url).Authority
+                    + " answered a token request with a redirect ("
+                    + status.ToString(CultureInfo.InvariantCulture)
+                    + "), which was not followed"
+            );
+        }
+
+        return response;
+    }
+
+    /// <summary>POSTs a grant as a form, the way RFC 6749 token endpoints take it. Upstream's <c>postForm</c>.</summary>
     public static async Task<HttpResponseMessage> PostFormAsync(
         HttpClient http,
         string url,
@@ -30,10 +74,10 @@ internal static class TokenEndpoint
         CancellationToken cancellationToken
     )
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = new FormUrlEncodedContent(form) };
-        request.Headers.TryAddWithoutValidation("Accept", "application/json");
-        request.Headers.TryAddWithoutValidation("User-Agent", Internal.ModelHttp.UserAgent);
-        return await OAuthHttp.SendAsync(http, request, new Uri(url).Host, cancellationToken).ConfigureAwait(false);
+        using var content = new FormUrlEncodedContent(form);
+        var body = await content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        return await PostCredentialAsync(http, url, "application/x-www-form-urlencoded", body, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -161,6 +205,16 @@ internal static class TokenEndpoint
         return DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + (long)(seconds * 1000);
     }
 
+    /// <summary>
+    /// Text a vendor sent, fit for an error message the terminal prints: redacted before the cut, since half a token the vendor quoted back is no
+    /// longer a match, with terminal controls stripped, and cut to 200 characters. Upstream's <c>vendorText</c> in <c>errors.ts</c>.
+    /// </summary>
+    public static string VendorText(string text)
+    {
+        var sanitized = TextRules.SanitizeText(Secrecy.RedactError(text));
+        return sanitized.Length > 200 ? sanitized[..200] : sanitized;
+    }
+
     /// <summary>Reads an error body for a message without assuming JSON.</summary>
     public static async Task<string> DescribeAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
@@ -177,7 +231,7 @@ internal static class TokenEndpoint
 
         if (text.Length == 0)
         {
-            return (status + " " + response.ReasonPhrase).Trim();
+            return VendorText((status + " " + response.ReasonPhrase).Trim());
         }
 
         JsonObject? json;
@@ -191,26 +245,13 @@ internal static class TokenEndpoint
             json = null;
         }
 
-        if (json is not null)
-        {
-            var detail = Text(json, "error_description")
+        var detail = json is null
+            ? null
+            : Text(json, "error_description")
                 ?? (json["error"] is JsonObject error ? Text(error, "message") : null)
                 ?? Text(json, "message")
                 ?? Text(json, "error");
-            if (detail is not null)
-            {
-                return status + ": " + Secrecy.RedactError(detail);
-            }
-        }
-
-        return status + ": " + Excerpt(text);
-    }
-
-    /// <summary>The start of an error body, redacted before the cut: half a token the vendor quoted back is no longer a match. Upstream's <c>excerpt</c>.</summary>
-    private static string Excerpt(string text)
-    {
-        var redacted = Secrecy.RedactError(text);
-        return redacted.Length > 200 ? redacted[..200] : redacted;
+        return status + ": " + VendorText(detail ?? text);
     }
 }
 
@@ -474,9 +515,10 @@ internal static class DeviceFlow
                         vendor
                             + " device login failed: "
                             + (
-                                TokenEndpoint.Text(json, "error_description")
-                                ?? TokenEndpoint.Text(json, "error")
-                                ?? ((int)response.StatusCode).ToString(CultureInfo.InvariantCulture)
+                                TokenEndpoint.Text(json, "error_description") is { } reason
+                                    ? TokenEndpoint.VendorText(reason)
+                                : TokenEndpoint.Text(json, "error") is { } named ? TokenEndpoint.VendorText(named)
+                                : ((int)response.StatusCode).ToString(CultureInfo.InvariantCulture)
                             )
                     ),
                 };

@@ -18,6 +18,7 @@ public sealed class OpenCodeConsoleProvider : IOAuthProvider
 {
     /// <summary>Console accepts any client id.</summary>
     private const string ClientId = "e2e";
+    private const string OpenCodeHost = "opencode.ai";
     private const string ZenProvider = "opencode";
     private const string GoProvider = "opencode-go";
 
@@ -118,7 +119,10 @@ public sealed class OpenCodeConsoleProvider : IOAuthProvider
         return ToCredentials(tokens, credentials);
     }
 
-    /// <summary>Names the workspace as each API expects it.</summary>
+    /// <summary>
+    /// Names the workspace as each API expects it. A request off opencode.ai is refused before it carries the token anywhere: the token is a bearer
+    /// for the whole workspace, and where inference goes is read from the workspace config, so it is sent nowhere else.
+    /// </summary>
     public Task PrepareAsync(
         HttpRequestMessage request,
         OAuthCredentials credentials,
@@ -127,6 +131,14 @@ public sealed class OpenCodeConsoleProvider : IOAuthProvider
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(credentials);
+        if (
+            request.RequestUri is { } uri
+            && !uri.AbsoluteUri.StartsWith(ConsoleUrl + "/", StringComparison.Ordinal)
+            && !OnOpencode(uri.AbsoluteUri)
+        )
+        {
+            throw OffOpencode(uri.AbsoluteUri);
+        }
         if (credentials.Get("orgId") is { } org)
         {
             var console =
@@ -158,18 +170,34 @@ public sealed class OpenCodeConsoleProvider : IOAuthProvider
         CancellationToken cancellationToken
     )
     {
-        JsonObject providers;
+        HttpResponseMessage response;
         try
         {
-            providers = await ReadConfigAsync(http, cancellationToken).ConfigureAwait(false);
+            using var request = new HttpRequestMessage(HttpMethod.Get, ConsoleUrl + "/api/config");
+            response = await http.SendAsync(request, cancellationToken).ConfigureAwait(false);
         }
-        catch (OAuthException ex) when (ex.Code == OAuthException.FlowFailed)
+        catch (OAuthException)
+        {
+            // The login's own failures (signed out, a rejected refresh, a renewal that could not be saved) belong to the call.
+            throw;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
         {
             return null;
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+
+        JsonObject providers;
+        using (response)
         {
-            return null;
+            try
+            {
+                providers = await ParseConfigAsync(response, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+                when (ex is OAuthException or JsonException or HttpRequestException or OperationCanceledException)
+            {
+                return null;
+            }
         }
 
         var (go, id) = Split(modelId);
@@ -200,6 +228,11 @@ public sealed class OpenCodeConsoleProvider : IOAuthProvider
         if (npm is null || api is null)
         {
             return null;
+        }
+
+        if (!OnOpencode(api))
+        {
+            throw OffOpencode(api);
         }
 
         return new OpenCodeRoute(
@@ -239,6 +272,15 @@ public sealed class OpenCodeConsoleProvider : IOAuthProvider
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, ConsoleUrl + "/api/config");
         using var response = await OAuthHttp.SendAsync(http, request, Name, cancellationToken).ConfigureAwait(false);
+        return await ParseConfigAsync(response, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The workspace config in a <c>/api/config</c> response; <see cref="OAuthException.FlowFailed"/> when the response is not one.</summary>
+    private static async Task<JsonObject> ParseConfigAsync(
+        HttpResponseMessage response,
+        CancellationToken cancellationToken
+    )
+    {
         if (!response.IsSuccessStatusCode)
         {
             throw new OAuthException(
@@ -263,6 +305,37 @@ public sealed class OpenCodeConsoleProvider : IOAuthProvider
                 ex
             );
         }
+    }
+
+    /// <summary>
+    /// True for an <c>https:</c> URL on opencode.ai or a host under it. The token is a bearer for the whole workspace, and where inference goes is
+    /// read from the workspace config, so it is sent nowhere else.
+    /// </summary>
+    private static bool OnOpencode(string url)
+    {
+        return Uri.TryCreate(url, UriKind.Absolute, out var parsed)
+            && parsed.Scheme == "https"
+            && (
+                parsed.Host == OpenCodeHost
+                || parsed.Host.EndsWith("." + OpenCodeHost, StringComparison.OrdinalIgnoreCase)
+            );
+    }
+
+    private static OAuthException OffOpencode(string url)
+    {
+        // A scheme with no host has no authority.
+        // The origin, without any userinfo the URL carries.
+        var where =
+            !Uri.TryCreate(url, UriKind.Absolute, out var parsed) ? "an unreadable URL"
+            : parsed.Host.Length == 0 ? parsed.Scheme + ":"
+            : parsed.Scheme + "://" + parsed.Authority;
+        return new OAuthException(
+            OAuthException.Misconfigured,
+            "the OpenCode Console workspace config routes a model to "
+                + where
+                + "; an OpenCode login is only sent over https to "
+                + OpenCodeHost
+        );
     }
 
     private static IEnumerable<SubscriptionModel> Listed(JsonObject providers, string key, string prefix, string plan)

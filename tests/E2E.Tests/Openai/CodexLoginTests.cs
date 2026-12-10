@@ -81,6 +81,98 @@ public sealed class CodexLoginTests
     }
 
     [Fact]
+    public async Task Answers_a_request_target_the_URL_parser_refuses_with_400_and_keeps_waiting_for_the_browser()
+    {
+        var issuer = new FakeApi(_ => (HttpStatusCode.OK, TokenReply));
+        var provider = new CodexProvider(new HttpClient(issuer), issuer: Issuer, callbackPort: 0);
+        var replies = new List<string>();
+
+        var credentials = await provider.LoginAsync(
+            new OAuthLoginCallbacks
+            {
+                OnAuth = info => _ = RawTargetsThenBrowserAsync(info.Url, replies),
+                OnPrompt = (_, _) => Task.FromResult(""),
+            },
+            new OAuthLoginOptions(),
+            CancellationToken.None
+        );
+
+        Assert.Equal(
+            ["HTTP/1.1 400 Bad Request", "HTTP/1.1 400 Bad Request", "HTTP/1.1 400 Bad Request"],
+            replies.Select(reply => reply.Split("\r\n")[0])
+        );
+        Assert.Equal(AccessToken, credentials.Access);
+    }
+
+    [Fact]
+    public async Task Closes_the_callback_server_when_the_terminal_fails_to_show_the_sign_in_link()
+    {
+        var issuer = new FakeApi(_ => (HttpStatusCode.OK, TokenReply));
+        var port = FreePort();
+        var provider = new CodexProvider(new HttpClient(issuer), issuer: Issuer, callbackPort: port);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            provider.LoginAsync(
+                new OAuthLoginCallbacks
+                {
+                    OnAuth = _ => throw new InvalidOperationException("no terminal"),
+                    OnPrompt = (_, _) => Task.FromResult(""),
+                },
+                new OAuthLoginOptions(),
+                CancellationToken.None
+            )
+        );
+
+        Assert.Equal("no terminal", error.Message);
+        using var reuse = new TcpListener(IPAddress.Loopback, port);
+        reuse.Start();
+        reuse.Stop();
+    }
+
+    /// <summary>Sends each target the URL parser refuses over a raw socket, then returns like the browser.</summary>
+    private static async Task RawTargetsThenBrowserAsync(string authorizeUrl, List<string> replies)
+    {
+        var authorize = HttpUtility.ParseQueryString(new Uri(authorizeUrl).Query);
+        var port = new Uri(authorize["redirect_uri"]!).Port;
+        // A client normalizes the target, so these go out over a raw socket.
+        foreach (var target in new[] { "//", "//[", "//%zz" })
+        {
+            replies.Add(await RawGetAsync(port, target));
+        }
+
+        await BrowserReturns(
+            authorizeUrl,
+            new Dictionary<string, string> { ["code"] = "the-code", ["state"] = "$state" }
+        );
+    }
+
+    /// <summary>Sends <c>GET &lt;target&gt;</c> as written and resolves with the raw reply.</summary>
+    private static async Task<string> RawGetAsync(int port, string target)
+    {
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, port);
+        var stream = client.GetStream();
+        await stream.WriteAsync(
+            System.Text.Encoding.ASCII.GetBytes(
+                "GET " + target + " HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+            )
+        );
+        using var reply = new MemoryStream();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await stream.CopyToAsync(reply, timeout.Token);
+        return System.Text.Encoding.ASCII.GetString(reply.ToArray());
+    }
+
+    private static int FreePort()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        return port;
+    }
+
+    [Fact]
     public async Task Cancels_a_held_authorization_code_exchange_after_the_browser_returns()
     {
         var issuer = new HeldExchange(_ => (HttpStatusCode.OK, TokenReply));

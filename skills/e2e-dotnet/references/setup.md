@@ -97,7 +97,7 @@ Pick the model in `agents.<name>.provider` and `model`:
 | --- | --- | --- |
 | Claude on a subscription | `copilot` | `e2e login github-copilot` (reuses `gh auth token`, or your own `--client-id`) |
 | OpenAI on a subscription | `chatgpt` | `e2e login openai` (`--device` without a browser) |
-| OpenCode Console (Zen and Go) | `opencode-console` | `e2e login opencode-console`, or `OPENCODE_API_KEY` |
+| OpenCode Console (Zen and Go) | `opencode-console` | `e2e login opencode-console`, or `OPENCODE_API_KEY`. The login is sent only over `https:` to `opencode.ai` (and hosts under it); a workspace config routing a model elsewhere fails `MISCONFIGURED` |
 | SuperGrok or X Premium+ | `grok` | `e2e login spacexsi` |
 | Claude on an API key | `anthropic` | `ANTHROPIC_API_KEY`, a workspace key (`sk-ant-api03-...`) |
 | OpenAI on an API key | `openai` (the default) | `OPENAI_API_KEY` |

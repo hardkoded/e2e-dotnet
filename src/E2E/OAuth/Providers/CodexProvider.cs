@@ -406,7 +406,10 @@ public sealed class CodexProvider : IOAuthProvider
                 {
                     throw answer.Error == "access_denied"
                         ? new OAuthException(OAuthException.Cancelled, "the sign-in was declined in the browser")
-                        : new OAuthException(OAuthException.FlowFailed, "ChatGPT refused the sign-in: " + answer.Error);
+                        : new OAuthException(
+                            OAuthException.FlowFailed,
+                            "ChatGPT refused the sign-in: " + TokenEndpoint.VendorText(answer.Error)
+                        );
                 }
 
                 code = answer.Code;
@@ -530,14 +533,15 @@ public sealed class CodexProvider : IOAuthProvider
         );
     }
 
-    private async Task<HttpResponseMessage> PostJsonAsync(
-        string url,
-        JsonObject body,
-        CancellationToken cancellationToken
-    )
+    /// <summary>Posts a device-login body as JSON through the credential POST, so a redirect is refused as upstream's <c>postCredential</c> refuses it.</summary>
+    private Task<HttpResponseMessage> PostJsonAsync(string url, JsonObject body, CancellationToken cancellationToken)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = ModelHttp.Json(body) };
-        request.Headers.TryAddWithoutValidation("User-Agent", ModelHttp.UserAgent);
-        return await OAuthHttp.SendAsync(_http, request, Name, cancellationToken).ConfigureAwait(false);
+        return TokenEndpoint.PostCredentialAsync(
+            _http,
+            url,
+            "application/json",
+            ModelHttp.Text(body),
+            cancellationToken
+        );
     }
 }

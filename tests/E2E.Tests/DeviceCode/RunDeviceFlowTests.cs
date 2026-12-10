@@ -243,6 +243,37 @@ public sealed class RunDeviceFlowTests
     }
 
     [Fact]
+    public async Task Strips_terminal_controls_from_the_failure_a_poll_answer_names()
+    {
+        var device =
+            """{ "device_code": "dev", "user_code": "ABCD-1234", "verification_uri": "https://x/device", "expires_in": 60, "interval": 5 }""";
+        var api = new FakeApi(request =>
+            request.Uri.AbsolutePath == "/device/code"
+                ? (System.Net.HttpStatusCode.OK, device)
+                : (
+                    System.Net.HttpStatusCode.BadRequest,
+                    """{ "error": "invalid_client", "error_description": "\u001b[2Kbad client\u0007" }"""
+                )
+        );
+        using var http = new HttpClient(api);
+
+        var error = await Assert.ThrowsAsync<OAuthException>(() =>
+            DeviceFlow.Rfc8628Async(
+                http,
+                "Acme",
+                "https://auth.test/device/code",
+                "https://auth.test/token",
+                "client",
+                new Dictionary<string, string>(),
+                Callbacks(),
+                CancellationToken.None
+            )
+        );
+
+        Assert.Equal((OAuthException.FlowFailed, "Acme device login failed: bad client�"), (error.Code, error.Message));
+    }
+
+    [Fact]
     public async Task Stops_at_an_abort_signal()
     {
         using var cts = new CancellationTokenSource();

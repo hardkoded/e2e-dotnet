@@ -43,7 +43,7 @@ The stored subscription logins as JSON, the contents of `oauth.json`, for a mach
 
 - The subscription models and `e2e models` read it in place of `$XDG_CONFIG_HOME/e2e/oauth.json`.
 - `e2e login` and `e2e logout` refuse to change it.
-- Refreshed tokens are not written back.
+- Refreshed tokens are not written back, but every model in a process shares them, so a second model never sends a token the first already rotated.
 
 ### Credentials and secrets
 

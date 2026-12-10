@@ -26,7 +26,7 @@ public sealed class OAuthHandler : DelegatingHandler
 
     private static readonly string[] KeyHeaders = ["x-api-key", "x-goog-api-key", "api-key"];
 
-    private static readonly ConcurrentDictionary<string, SharedState> ByPath = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, SharedState> ByKey = new(StringComparer.Ordinal);
     private static readonly ConditionalWeakTable<ICredentialStore, SharedState> ByStore = new();
 
     private readonly IOAuthProvider _provider;
@@ -47,8 +47,8 @@ public sealed class OAuthHandler : DelegatingHandler
         _provider = provider;
         _store = store;
         _remedy = loginHint ?? "run `e2e login " + provider.Id + "`";
-        _shared = store is FileCredentialStore file
-            ? ByPath.GetOrAdd(file.FilePath, _ => new SharedState())
+        _shared = store.SharedKey is { } key
+            ? ByKey.GetOrAdd(key, _ => new SharedState())
             : ByStore.GetValue(store, _ => new SharedState());
     }
 
@@ -131,14 +131,41 @@ public sealed class OAuthHandler : DelegatingHandler
 
     private async Task<OAuthCredentials> CurrentAsync(CancellationToken cancellationToken)
     {
-        var stored = await _store.GetAsync(_provider.Id, cancellationToken).ConfigureAwait(false)
-            ?? throw new OAuthException(
+        var before = _shared.Renewed.TryGetValue(_provider.Id, out var noted) ? noted : null;
+        var stored = await _store.GetAsync(_provider.Id, cancellationToken).ConfigureAwait(false);
+        var kept = _shared.Renewed.TryGetValue(_provider.Id, out var heldRenewed) ? heldRenewed : null;
+        // A login renewed while the store answered can't be weighed against that answer, which may be older or newer: read again.
+        while (!ReferenceEquals(kept, before))
+        {
+            before = kept;
+            stored = await _store.GetAsync(_provider.Id, cancellationToken).ConfigureAwait(false);
+            kept = _shared.Renewed.TryGetValue(_provider.Id, out heldRenewed) ? heldRenewed : null;
+        }
+
+        // What this process renewed wins while the source still holds the login it stands in for; a login or logout meanwhile wins over it.
+        if (kept is not null)
+        {
+            if (CredentialStores.SameLogin(stored, kept.Over))
+            {
+                return Known(kept.Credentials);
+            }
+
+            // Only the renewal this read validated: a newer one installed meanwhile stands.
+            ((System.Collections.Generic.ICollection<KeyValuePair<string, Renewed>>)_shared.Renewed).Remove(
+                new KeyValuePair<string, Renewed>(_provider.Id, kept)
+            );
+        }
+
+        if (stored is null)
+        {
+            throw new OAuthException(
                 OAuthException.NotLoggedIn,
                 "no " + _provider.Name + " login is stored; " + _remedy
             );
+        }
 
-        // What this process renewed wins over a source that could not keep it.
-        return Known(_shared.Renewed.TryGetValue(_provider.Id, out var renewed) ? renewed : stored);
+        // The store holds this provider's own shape.
+        return Known(stored);
     }
 
     /// <summary>
@@ -247,22 +274,50 @@ public sealed class OAuthHandler : DelegatingHandler
         return null;
     }
 
-    /// <summary>Stores what <paramref name="sent"/> was renewed to, unless a login or logout replaced <paramref name="sent"/> meanwhile.</summary>
+    /// <summary>
+    /// Stores what <paramref name="sent"/> was renewed to, unless a login or logout replaced the stored login meanwhile. The vendor has already
+    /// rotated <paramref name="sent"/>, so when the store cannot take <paramref name="renewed"/>, this process keeps it rather than lose the login;
+    /// a failed write still fails the call, since every other process reads the rotated token from the file.
+    /// </summary>
     private async Task PersistAsync(
         OAuthCredentials sent,
         OAuthCredentials renewed,
         CancellationToken cancellationToken
     )
     {
+        var kept = _shared.Renewed.TryGetValue(_provider.Id, out var held) ? held : null;
+        // When `sent` was itself kept in memory, the store still holds the login it stood in for.
+        var stored = kept is not null && CredentialStores.SameLogin(sent, kept.Credentials) ? kept.Over : sent;
         try
         {
-            await _store.ReplaceAsync(_provider.Id, sent, renewed, cancellationToken).ConfigureAwait(false);
-            _shared.Renewed.TryRemove(_provider.Id, out _);
+            await _store.ReplaceAsync(_provider.Id, stored, renewed, cancellationToken).ConfigureAwait(false);
+            if (kept is not null)
+            {
+                // Only the kept login this renewal stood in for: a newer one installed meanwhile stands.
+                ((System.Collections.Generic.ICollection<KeyValuePair<string, Renewed>>)_shared.Renewed).Remove(
+                    new KeyValuePair<string, Renewed>(_provider.Id, kept)
+                );
+            }
         }
-        catch (OAuthException ex) when (ex.Code == OAuthException.Misconfigured)
+        catch (Exception cause)
         {
-            // A read-only store (the environment) keeps the renewal for this process.
-            _shared.Renewed[_provider.Id] = renewed;
+            _shared.Renewed[_provider.Id] = new Renewed(renewed, stored);
+            if (cause is OAuthException { Code: OAuthException.Misconfigured })
+            {
+                // A read-only store (the environment) keeps the renewal for this process.
+                return;
+            }
+
+            throw new OAuthException(
+                OAuthException.FlowFailed,
+                "the renewed "
+                    + _provider.Name
+                    + " login could not be saved ("
+                    + cause.Message
+                    + "); this process keeps using it, other processes have to "
+                    + _remedy,
+                cause
+            );
         }
     }
 
@@ -274,10 +329,13 @@ public sealed class OAuthHandler : DelegatingHandler
 
     private sealed record RefreshOutcome(OAuthCredentials? Renewed, OAuthException? Rejected, OAuthCredentials? Sent);
 
+    /// <summary>Credentials renewed for this process that the source does not hold, and the stored login they stand in for. Upstream's <c>Renewed</c>.</summary>
+    private sealed record Renewed(OAuthCredentials Credentials, OAuthCredentials Over);
+
     private sealed class SharedState
     {
         public Dictionary<string, Task<OAuthCredentials>> Refreshing { get; } = new(StringComparer.Ordinal);
 
-        public ConcurrentDictionary<string, OAuthCredentials> Renewed { get; } = new(StringComparer.Ordinal);
+        public ConcurrentDictionary<string, Renewed> Renewed { get; } = new(StringComparer.Ordinal);
     }
 }
