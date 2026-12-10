@@ -60,6 +60,9 @@ internal sealed record InitOptions
     /// <summary>The base URL for the <c>openai-compatible</c> gateway.</summary>
     public string? Endpoint { get; init; }
 
+    /// <summary>The model id for a gateway that takes one; its default otherwise.</summary>
+    public string? Model { get; init; }
+
     public IReadOnlyList<string>? Skills { get; init; }
 
     public IReadOnlyList<string>? Mcp { get; init; }
@@ -84,6 +87,9 @@ internal sealed record InitOptions
 
     /// <summary>Test seam (.NET-only): the handler that answers the example download, in place of stubbing <c>fetch</c>.</summary>
     public HttpMessageHandler? ExampleHandler { get; init; }
+
+    /// <summary>.NET-only test seam: the handler that serves a gateway's model listing, in place of the network.</summary>
+    public HttpMessageHandler? ModelsHandler { get; init; }
 
     /// <summary>.NET-only: where the questions are asked, in place of <c>@clack/prompts</c>. Unset, they are asked on the console.</summary>
     internal IInitPrompts? Prompts { get; init; }
@@ -133,8 +139,6 @@ internal sealed record InitRunOutcome(
 /// </summary>
 internal static partial class Init
 {
-    private const string GatewayDefault = "vercel";
-
     private static readonly string[] GitignoreEntries =
     [
         "bin/",
@@ -387,6 +391,11 @@ internal static partial class Init
             configFlags.Add("--endpoint");
         }
 
+        if (options.Model is not null)
+        {
+            configFlags.Add("--model");
+        }
+
         if (existingConfig && configFlags.Count > 0)
         {
             log.Warn(
@@ -445,53 +454,27 @@ internal static partial class Init
                 }
             }
 
-            // The gateway is a visible choice, not a runner default: the config names its provider.
-            var gateway = options.Gateway
-                ?? (
-                    options.Yes
-                        ? GatewayDefault
-                        : prompts.Select(
-                            "Which model gateway for agent steps?",
-                            [
-                                .. Gateways.All.Select(preset => new PromptOption(
-                                    preset.Id,
-                                    preset.Label,
-                                    preset.Hint
-                                )),
-                                new PromptOption("none", "None", "deterministic tests only; add a gateway later"),
-                            ],
-                            GatewayDefault
-                        )
-                );
-            if (gateway is null)
+            var chosen = await ModelChoice
+                .ChooseModelAsync(
+                    new ModelAnswers(
+                        options.Gateway ?? (options.Yes ? ModelChoice.DefaultGateway : null),
+                        options.Endpoint,
+                        options.Model,
+                        options.Yes
+                    ),
+                    prompts,
+                    output,
+                    log.Warn,
+                    options.ModelsHandler,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+            if (chosen.Cancelled)
             {
                 return Cancel();
             }
 
-            if (gateway == "openai-compatible")
-            {
-                var endpoint = options.Endpoint
-                    ?? (
-                        options.Yes
-                            ? Gateways.DefaultEndpoint
-                            : prompts.Text(
-                                "Base URL of the OpenAI-compatible API",
-                                Gateways.DefaultEndpoint,
-                                Gateways.ValidateEndpoint
-                            )
-                    );
-                if (endpoint is null)
-                {
-                    return Cancel();
-                }
-
-                model = new ScaffoldModel(gateway, endpoint.Trim());
-            }
-            else if (gateway != "none")
-            {
-                model = new ScaffoldModel(gateway);
-            }
-
+            model = chosen.Model;
             engineFact = string.Join(",", engines);
             gatewayFact = model?.Gateway ?? "none";
         }

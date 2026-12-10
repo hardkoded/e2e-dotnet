@@ -16,7 +16,7 @@ internal static class InitFlags
     private static readonly string[] McpFiles = [.. McpConfig.McpLocations.Select(location => location.File)];
 
     public const string Usage = """
-        e2e init [directory] [--yes] [--example <name>] [--framework <id>] [--engine <ids>] [--gateway <id>] [--endpoint <url>] [--skills <dirs>] [--mcp <files>] [--ci <id>] [--install | --no-install]
+        e2e init [directory] [--yes] [--example <name>] [--framework <id>] [--engine <ids>] [--gateway <id>] [--endpoint <url>] [--model <id>] [--skills <dirs>] [--mcp <files>] [--ci <id>] [--install | --no-install]
 
         Scaffolds a test project (a .csproj and ExampleTests.cs) with e2e.config.json, installs the agent skill, registers the MCP server, and updates .gitignore. Existing files are never overwritten.
           --yes             accept the defaults for every question a flag does not answer, and ask nothing
@@ -28,6 +28,7 @@ internal static class InitFlags
           --engine <ids>    engine for a new config: web, mobile, electron, desktop
           --gateway <id>    model gateway for agent steps in a new config: vercel, openrouter, openai-compatible, chatgpt, copilot, opencode-console, grok, or none
           --endpoint <url>  base URL of the API for --gateway openai-compatible, which it implies
+          --model <id>      model id for the gateway, such as openai/gpt-6-luna-fast; the gateway's default when omitted
           --skills <dirs>   where to install the agent skill, comma-separated: .agents/skills, .claude/skills, or none
           --mcp <files>     where to register the MCP server, comma-separated: .mcp.json, .cursor/mcp.json, .codex/config.toml, or none
         """;
@@ -72,6 +73,7 @@ internal static class InitFlags
                         "engine"
                         or "gateway"
                         or "endpoint"
+                        or "model"
                         or "skills"
                         or "mcp"
                         or "example"
@@ -155,7 +157,9 @@ internal static class InitFlags
                 );
             }
 
-            var conflicts = new[] { "engine", "gateway", "endpoint", "framework" }.Where(values.ContainsKey).ToList();
+            var conflicts = new[] { "engine", "gateway", "endpoint", "model", "framework" }
+                .Where(values.ContainsKey)
+                .ToList();
             if (conflicts.Count > 0)
             {
                 return (
@@ -200,6 +204,20 @@ internal static class InitFlags
                         + "' is invalid. Allowed choices are "
                         + string.Join(", ", Ci.Services.Select(service => service.Id).Append("none"))
                         + "."
+                );
+            }
+        }
+
+        string? model = null;
+        if (values.TryGetValue("model", out var modelValue))
+        {
+            // The id is written into the config as a one-line string (upstream's parseModel).
+            model = modelValue.Trim();
+            if (model == "" || Gateways.LineBreak.IsMatch(model))
+            {
+                return (
+                    null,
+                    "error: option '--model' argument '" + modelValue + "' is invalid. expected a model id on one line"
                 );
             }
         }
@@ -280,6 +298,7 @@ internal static class InitFlags
                 Engines = engines,
                 Gateway = values.GetValueOrDefault("gateway"),
                 Endpoint = endpoint,
+                Model = model,
                 Skills = skills,
                 Mcp = mcp,
                 Example = example,

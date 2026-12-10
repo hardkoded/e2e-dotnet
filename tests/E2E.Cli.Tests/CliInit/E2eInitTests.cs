@@ -573,10 +573,10 @@ public sealed partial class E2eInitTests : CliInitTestBase
         );
         Assert.Equal(
             [
-                ("Web", "Playwright"),
-                ("Mobile (iOS/Android)", "agent-device"),
-                ("Electron", "desktop app"),
-                ("Desktop (macOS)", "native app"),
+                ("Web", "Chrome, Firefox, WebKit"),
+                ("Mobile", "iOS, Android"),
+                ("Electron", "macOS, Windows, Linux"),
+                ("Desktop", "macOS"),
             ],
             Engines.GetEnginePresets(darwin).Select(preset => (preset.Label, preset.Hint))
         );
@@ -602,7 +602,7 @@ public sealed partial class E2eInitTests : CliInitTestBase
             ).ExitCode
         );
         Assert.Contains(
-            "Desktop (macOS) does not run on this operating system: pick the other targets here with --target",
+            "Desktop does not run on this operating system: pick the other targets here with --target",
             Output,
             StringComparison.Ordinal
         );
@@ -1065,6 +1065,11 @@ public sealed partial class E2eInitTests : CliInitTestBase
             reference => Assert.Equal(range, (string)reference.Attribute("Version")!)
         );
         Assert.Equal(ai, Json("e2e.config.json")["agents"] is not null);
+        if (ai)
+        {
+            Assert.Equal("openai/gpt-6-luna", (string?)Json("e2e.config.json")["agents"]!["default"]!["model"]);
+        }
+
         Assert.Equal(
             ai,
             Read("ExampleTests.cs")

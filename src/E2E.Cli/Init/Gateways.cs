@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.RegularExpressions;
 using E2E.Internal;
 
 namespace E2E.Cli;
@@ -16,6 +17,7 @@ namespace E2E.Cli;
 /// <param name="Login">For a subscription: the <c>e2e login</c> provider that signs in, which init names as the next step.</param>
 /// <param name="Keys">The environment variables the provider authenticates with, any one of them enough; the first is the one to set.</param>
 /// <param name="SendsEmptyKey">True when the provider sends an empty variable as the key, where the others read an empty one as unset.</param>
+/// <param name="Models">The provider's public model listing, which the wizard reads to offer a model picker; null for a provider with none.</param>
 internal sealed record GatewayPreset(
     string Id,
     string Label,
@@ -25,12 +27,16 @@ internal sealed record GatewayPreset(
     string Comment,
     string? Login = null,
     IReadOnlyList<string>? Keys = null,
-    bool SendsEmptyKey = false
+    bool SendsEmptyKey = false,
+    string? Models = null
 );
 
 /// <summary>Upstream's <c>cli/init/gateways.ts</c>: the model gateways `e2e init` offers.</summary>
-internal static class Gateways
+internal static partial class Gateways
 {
+    /// <summary>A line break of any kind, which a label, a hint, a comment, or a model id may not hold: each is written on one line (upstream's <c>LINE_BREAK</c>).</summary>
+    public static readonly Regex LineBreak = LineBreakPattern();
+
     /// <summary>The local server an OpenAI-compatible gateway points at unless an endpoint is given.</summary>
     public const string DefaultEndpoint = "http://127.0.0.1:11434/v1";
 
@@ -43,17 +49,19 @@ internal static class Gateways
             "gateway",
             "openai/gpt-6-luna-fast",
             "The Vercel AI Gateway serves the model id and reads AI_GATEWAY_API_KEY, or the OIDC token of a linked Vercel project.",
-            Keys: ["AI_GATEWAY_API_KEY", "VERCEL_OIDC_TOKEN"]
+            Keys: ["AI_GATEWAY_API_KEY", "VERCEL_OIDC_TOKEN"],
+            Models: "https://ai-gateway.vercel.sh/v1/models"
         ),
         new(
             "openrouter",
             "OpenRouter",
             "one key for every provider; reads OPENROUTER_API_KEY",
             "openrouter",
-            "openai/gpt-6-luna-fast",
+            "openai/gpt-6-luna",
             "OpenRouter serves the model id and reads OPENROUTER_API_KEY.",
             Keys: ["OPENROUTER_API_KEY"],
-            SendsEmptyKey: true
+            SendsEmptyKey: true,
+            Models: "https://openrouter.ai/api/v1/models"
         ),
         new(
             "openai-compatible",
@@ -131,4 +139,10 @@ internal static class Gateways
 
         return "Must use HTTPS unless the host is loopback";
     }
+
+    /// <summary>Whether the gateway is written with a base URL (upstream's <c>takesEndpoint</c>).</summary>
+    public static bool TakesEndpoint(GatewayPreset gateway) => gateway.Id == "openai-compatible";
+
+    [GeneratedRegex(@"[\n\r\u2028\u2029]")]
+    private static partial Regex LineBreakPattern();
 }

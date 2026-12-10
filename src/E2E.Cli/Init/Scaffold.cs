@@ -8,10 +8,11 @@ using System.Text.Json.Nodes;
 
 namespace E2E.Cli;
 
-/// <summary>The model choice <c>init</c> writes: which gateway, and for an OpenAI-compatible one, where.</summary>
+/// <summary>The model choice <c>init</c> writes: which gateway, the model id when one was picked, and for an OpenAI-compatible one, where.</summary>
 /// <param name="Gateway">The <see cref="GatewayPreset.Id"/>.</param>
 /// <param name="Endpoint">The base URL of an OpenAI-compatible gateway.</param>
-internal sealed record ScaffoldModel(string Gateway, string? Endpoint = null);
+/// <param name="Model">The model id picked or given with <c>--model</c>; the gateway's default when null.</param>
+internal sealed record ScaffoldModel(string Gateway, string? Endpoint = null, string? Model = null);
 
 /// <summary>One test file the scaffold writes, as <c>&lt;Name&gt;.cs</c> (upstream's <c>ScaffoldTest</c>, which writes <c>tests/&lt;name&gt;.e2e.ts</c>).</summary>
 /// <param name="Name">The file's name without its extension.</param>
@@ -58,7 +59,7 @@ internal static class Scaffold
     private static JsonObject AgentConfig(ScaffoldModel model)
     {
         var preset = Gateways.GetGatewayPreset(model.Gateway);
-        var agent = new JsonObject { ["provider"] = preset.Provider, ["model"] = preset.Model };
+        var agent = new JsonObject { ["provider"] = preset.Provider, ["model"] = model.Model ?? preset.Model };
         if (model.Gateway == "openai-compatible")
         {
             agent["baseUrl"] = model.Endpoint ?? Gateways.DefaultEndpoint;
