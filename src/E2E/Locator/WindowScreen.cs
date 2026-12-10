@@ -34,7 +34,8 @@ public class WindowScreen : Screen
     }
 
     private ISessionWindows Windows =>
-        Engine.Windows ?? throw new InvalidOperationException("a window screen needs an engine session that lists screens");
+        Engine.Windows
+        ?? throw new InvalidOperationException("a window screen needs an engine session that lists screens");
 
     private async Task<EngineScreen?> FindAsync(CancellationToken cancellationToken)
     {
@@ -69,39 +70,31 @@ public class WindowScreen : Screen
     /// it there.
     /// </summary>
     public Task ActivateAsync(CancellationToken cancellationToken = default) =>
-        RunStepAsync(
-            StepKind.Screen,
-            "screen.activate",
-            "",
-            () => Windows.ActivateAsync(_id, Operation(cancellationToken))
+        RunStepAsync(StepKind.Screen, "screen.activate", "", () =>
+            Windows.ActivateAsync(_id, Operation(cancellationToken))
         );
 
     /// <summary>Closes the screen. Idempotent: a screen that has closed stays as it is.</summary>
     public Task CloseAsync(CancellationToken cancellationToken = default) =>
-        RunStepAsync(
-            StepKind.Screen,
-            "screen.close",
-            "",
-            async () =>
+        RunStepAsync(StepKind.Screen, "screen.close", "", async () =>
+        {
+            // Engines refuse an id that names no open screen, and closing is idempotent everywhere else: a closed screen is already what was asked for.
+            if (await FindAsync(cancellationToken).ConfigureAwait(false) is null)
             {
-                // Engines refuse an id that names no open screen, and closing is idempotent everywhere else: a closed screen is already what was asked for.
-                if (await FindAsync(cancellationToken).ConfigureAwait(false) is null)
-                {
-                    return;
-                }
+                return;
+            }
 
-                try
+            try
+            {
+                await Windows.CloseAsync(_id, Operation(cancellationToken)).ConfigureAwait(false);
+            }
+            catch (Exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                // It closed between the listing and the call, by itself or through a second close().
+                if (await FindAsync(cancellationToken).ConfigureAwait(false) is not null)
                 {
-                    await Windows.CloseAsync(_id, Operation(cancellationToken)).ConfigureAwait(false);
-                }
-                catch (Exception) when (!cancellationToken.IsCancellationRequested)
-                {
-                    // It closed between the listing and the call, by itself or through a second close().
-                    if (await FindAsync(cancellationToken).ConfigureAwait(false) is not null)
-                    {
-                        throw;
-                    }
+                    throw;
                 }
             }
-        );
+        });
 }

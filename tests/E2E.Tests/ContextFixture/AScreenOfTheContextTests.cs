@@ -13,7 +13,11 @@ public sealed class AScreenOfTheContextTests
     private static readonly ActionOptions Short = new() { Timeout = TimeSpan.FromMilliseconds(50) };
 
     private static string[] MethodsWithoutListings(FakeScreensEngine fake) =>
-        [.. fake.Operations.Select(operation => operation.Method).Where(method => !method.StartsWith("screens.list", StringComparison.Ordinal))];
+        [
+            .. fake
+                .Operations.Select(operation => operation.Method)
+                .Where(method => !method.StartsWith("screens.list", StringComparison.Ordinal)),
+        ];
 
     [Fact]
     public async Task Names_itself_on_every_engine_call_it_makes()
@@ -26,7 +30,10 @@ public sealed class AScreenOfTheContextTests
         await popup.GetByRole("button").TapAsync();
         await popup.TreeAsync();
 
-        Assert.Equal(["locate", "perform(node-1,tap)", "observe"], windowed.Fake.Operations.Select(operation => operation.Method));
+        Assert.Equal(
+            ["locate", "perform(node-1,tap)", "observe"],
+            windowed.Fake.Operations.Select(operation => operation.Method)
+        );
         Assert.Equal([id], windowed.Fake.Operations.Select(operation => operation.Screen).Distinct());
     }
 
@@ -50,17 +57,10 @@ public sealed class AScreenOfTheContextTests
         Assert.Equal([true, false], windows.List().Select(screen => screen.Active));
         await popup.CloseAsync();
         Assert.Equal(
-            [
-                $"screens.activate({id})",
-                $"screens.activate({OperationContext.FirstScreen})",
-                $"screens.close({id})",
-            ],
+            [$"screens.activate({id})", $"screens.activate({OperationContext.FirstScreen})", $"screens.close({id})"],
             MethodsWithoutListings(fake)
         );
-        Assert.Equal(
-            ["screen.activate:passed", "screen.activate:passed", "screen.close:passed"],
-            windowed.Apis()
-        );
+        Assert.Equal(["screen.activate:passed", "screen.activate:passed", "screen.close:passed"], windowed.Apis());
 
         Assert.True(await popup.IsClosedAsync());
         Assert.False(await popup.IsActiveAsync());
@@ -86,7 +86,9 @@ public sealed class AScreenOfTheContextTests
 
         Assert.Equal(
             [$"screens.close({id})", $"screens.close({OperationContext.FirstScreen})"],
-            windowed.Fake.Operations.Select(operation => operation.Method).Where(method => method.StartsWith("screens.close", StringComparison.Ordinal))
+            windowed
+                .Fake.Operations.Select(operation => operation.Method)
+                .Where(method => method.StartsWith("screens.close", StringComparison.Ordinal))
         );
         Assert.Equal(
             ["screen.close:passed", "screen.close:passed", "screen.close:passed", "screen.close:passed"],
@@ -148,14 +150,11 @@ public sealed class AScreenOfTheContextTests
         var scroll = await Assert.ThrowsAsync<TestException>(() =>
             popup.ScrollUntilVisibleAsync(screen.GetByRole("button"))
         );
-        Assert.All(
-            [drag, or, scroll],
-            error =>
-            {
-                Assert.Equal("INVALID_LOCATOR", error.Code);
-                Assert.Contains("belongs to another screen", error.Message, StringComparison.Ordinal);
-            }
-        );
+        Assert.All([drag, or, scroll], error =>
+        {
+            Assert.Equal("INVALID_LOCATOR", error.Code);
+            Assert.Contains("belongs to another screen", error.Message, StringComparison.Ordinal);
+        });
 
         // A mask resolves on the screen the screenshot is of, so one from another screen would cover the wrong element.
         var store = new ScreenshotContext

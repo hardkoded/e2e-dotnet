@@ -452,7 +452,10 @@ public class App
                 Timeout = Time.Between(budget(), TimeSpan.FromMilliseconds(1), Time.Unbounded),
                 Screen = PinnedScreen,
             }
-            : context with { Screen = PinnedScreen };
+            : context with
+            {
+                Screen = PinnedScreen,
+            };
 
     /// <summary>The context of an app call on <paramref name="api"/>: <paramref name="context"/> with the call's budget as its <c>Timeout</c>, or as it is outside a session.</summary>
     private OperationContext Operation(string api, OperationContext context) =>
@@ -462,7 +465,10 @@ public class App
                 Timeout = Time.Between(budget(api), TimeSpan.FromMilliseconds(1), Time.Unbounded),
                 Screen = PinnedScreen,
             }
-            : context with { Screen = PinnedScreen };
+            : context with
+            {
+                Screen = PinnedScreen,
+            };
 
     /// <summary>
     /// The screen every call of this app names (<see cref="OperationContext.Screen"/>): <see cref="OperationContext.FirstScreen"/> where the engine

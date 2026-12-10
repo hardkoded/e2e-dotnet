@@ -45,5 +45,6 @@ internal sealed class Windowed : IAsyncDisposable
     }
 
     /// <summary>The steps the attempt recorded, as <c>api:status</c>.</summary>
-    public string[] Apis() => [.. Session.StepRecords.Select(step => $"{step.Api}:{step.Status.ToString().ToLowerInvariant()}")];
+    public string[] Apis() =>
+        [.. Session.StepRecords.Select(step => $"{step.Api}:{step.Status.ToString().ToLowerInvariant()}")];
 }

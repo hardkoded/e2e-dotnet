@@ -72,9 +72,7 @@ internal sealed class FakeScreensEngine
     public FakeScreensEngine(FakeEngineBehavior? behavior = null)
     {
         _behavior = behavior ?? new FakeEngineBehavior();
-        Windows = _behavior.Screens
-            ? new FakeScreens(_behavior.OpensScreens, Record)
-            : null;
+        Windows = _behavior.Screens ? new FakeScreens(_behavior.OpensScreens, Record) : null;
         Handle = EngineManifest.DefineEngine(Spec());
     }
 
@@ -188,9 +186,13 @@ internal sealed class FakeScreensEngine
                 Record($"perform({reference.Id},{EngineActionKinds.Of(action)})", operation);
                 return Task.CompletedTask;
             },
-            Actions =
-                _behavior.Actions
-                ?? [.. EngineActionKinds.Locator.Where(kind => kind is not ("swipe" or "scrollIntoView" or "setInputFiles"))],
+            Actions = _behavior.Actions
+                ??
+                [
+                    .. EngineActionKinds.Locator.Where(kind =>
+                        kind is not ("swipe" or "scrollIntoView" or "setInputFiles")
+                    ),
+                ],
         };
         if (_behavior.PointerActions)
         {

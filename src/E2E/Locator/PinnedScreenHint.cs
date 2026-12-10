@@ -20,7 +20,10 @@ internal static partial class PinnedScreenHint
     private const int MaxQuotedTitle = 80;
 
     /// <summary>JSON as <c>JSON.stringify</c> writes it: a quote, a backslash, and a control character escaped, anything else as it is.</summary>
-    private static readonly JsonSerializerOptions Literal = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    private static readonly JsonSerializerOptions Literal = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
 
     [GeneratedRegex(@"['\\\n\r]", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex NeedsJson();

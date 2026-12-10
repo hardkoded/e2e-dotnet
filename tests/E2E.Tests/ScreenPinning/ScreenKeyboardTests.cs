@@ -48,7 +48,8 @@ public sealed class ScreenKeyboardTests
                 ("keyboard.type", "2 chars", StepStatus.Passed),
                 ("keyboard.press", "Enter", StepStatus.Passed),
             ],
-            session.StepRecords.Where(step => step.Api.StartsWith("keyboard.", StringComparison.Ordinal))
+            session
+                .StepRecords.Where(step => step.Api.StartsWith("keyboard.", StringComparison.Ordinal))
                 .Select(step => (step.Api, step.Label, step.Status))
         );
     }
@@ -88,7 +89,9 @@ public sealed class ScreenKeyboardTests
             keyboard.PressAsync("Enter", new ActionOptions { Timeout = TimeSpan.FromMilliseconds(-5) })
         );
 
-        Assert.All([typed, pressed], error => Assert.Equal("INVALID_ARGUMENT", Assert.IsType<TestException>(error).Code));
+        Assert.All([typed, pressed], error =>
+            Assert.Equal("INVALID_ARGUMENT", Assert.IsType<TestException>(error).Code)
+        );
         Assert.Empty(session.StepRecords);
         Assert.Empty(fake.Operations);
     }
@@ -106,14 +109,11 @@ public sealed class ScreenKeyboardTests
         await using var session = await ScreenPinningSession.StartAsync(fake.Handle);
         var type = await Assert.ThrowsAsync<EngineException>(() => session.Screen.Keyboard.TypeAsync("abc"));
         var press = await Assert.ThrowsAsync<EngineException>(() => session.Screen.Keyboard.PressAsync("Enter"));
-        Assert.All(
-            [type, press],
-            error =>
-            {
-                Assert.Equal("UNSUPPORTED_CAPABILITY", error.Code);
-                Assert.Contains("its engine declares no keyboard", error.Message, StringComparison.Ordinal);
-            }
-        );
+        Assert.All([type, press], error =>
+        {
+            Assert.Equal("UNSUPPORTED_CAPABILITY", error.Code);
+            Assert.Contains("its engine declares no keyboard", error.Message, StringComparison.Ordinal);
+        });
         Assert.Empty(fake.Operations);
     }
 

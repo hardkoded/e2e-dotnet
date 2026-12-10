@@ -213,11 +213,8 @@ public class WindowContext : Context
             );
         }
 
-        return _first.RunStepAsync(
-            StepKind.Screen,
-            "context.newScreen",
-            "",
-            async () => ScreenOf(await Windows.OpenAsync(Operation(cancellationToken)).ConfigureAwait(false))
+        return _first.RunStepAsync(StepKind.Screen, "context.newScreen", "", async () =>
+            ScreenOf(await Windows.OpenAsync(Operation(cancellationToken)).ConfigureAwait(false))
         );
     }
 
@@ -237,80 +234,76 @@ public class WindowContext : Context
         ScreenMatcher? match,
         ActionOptions? options,
         CancellationToken cancellationToken
-    ) =>
-        _first.RunStepAsync(
-            StepKind.Screen,
-            "context.waitForScreen",
-            "",
-            async () =>
+    ) => _first.RunStepAsync(StepKind.Screen, "context.waitForScreen", "", async () =>
+        {
+            var token = _engine.Token(cancellationToken);
+            var deadline = _engine.DeadlineFor(options?.Timeout);
+            Func<EngineScreen, bool> wanted;
+            if (trigger is not null)
             {
-                var token = _engine.Token(cancellationToken);
-                var deadline = _engine.DeadlineFor(options?.Timeout);
-                Func<EngineScreen, bool> wanted;
-                if (trigger is not null)
+                var before = (
+                    await Windows
+                        .ListAsync(_engine.OperationWithin(deadline) with { Signal = token })
+                        .ConfigureAwait(false)
+                )
+                    .Select(each => each.Id)
+                    .ToHashSet(StringComparer.Ordinal);
+                await trigger().ConfigureAwait(false);
+                wanted = each => !before.Contains(each.Id);
+            }
+            else
+            {
+                wanted = match!.Matches;
+            }
+
+            IReadOnlyList<EngineScreen> last = [];
+            while (true)
+            {
+                Exception? cut = null;
+                IReadOnlyList<EngineScreen>? listed = null;
+                try
                 {
-                    var before = (
-                        await Windows
-                            .ListAsync(_engine.OperationWithin(deadline) with { Signal = token })
-                            .ConfigureAwait(false)
-                    )
-                        .Select(each => each.Id)
-                        .ToHashSet(StringComparer.Ordinal);
-                    await trigger().ConfigureAwait(false);
-                    wanted = each => !before.Contains(each.Id);
-                }
-                else
-                {
-                    wanted = match!.Matches;
-                }
-
-                IReadOnlyList<EngineScreen> last = [];
-                while (true)
-                {
-                    Exception? cut = null;
-                    IReadOnlyList<EngineScreen>? listed = null;
-                    try
-                    {
-                        listed = await Windows
-                            .ListAsync(_engine.OperationWithin(deadline) with { Signal = token })
-                            .ConfigureAwait(false);
-                    }
-                    catch (Exception error)
-                        when (error is not OperationCanceledException
-                            && !token.IsCancellationRequested
-                            && (
-                                error is EngineException { Retryable: true }
-                                || deadline.Remaining(_engine.Clock.GetUtcNow()) <= TimeSpan.Zero
-                            )
-                        )
-                    {
-                        // A listing that could not be read yet is this call still waiting, and at the deadline its cause: not a failure of its own.
-                        cut = error;
-                    }
-
-                    var found = listed?.FirstOrDefault(wanted);
-                    if (found is not null)
-                    {
-                        return ScreenOf(found);
-                    }
-
-                    last = listed ?? last;
-                    var remaining = deadline.Remaining(_engine.Clock.GetUtcNow());
-                    if (remaining <= TimeSpan.Zero)
-                    {
-                        var message = match is null
-                            ? "context.waitForScreen: no new screen was open in time; the trigger must open a tab or a window, and one that closes itself right after it opens is missed"
-                            : $"context.waitForScreen: no screen with {match.Describe()} was open in time; open: {(last.Count == 0 ? "none" : string.Join(", ", last.Select(each => System.Text.Json.JsonSerializer.Serialize(each.Title))))}";
-                        throw cut is null ? new TestException("ACTION_FAILED", message) : new TestException("ACTION_FAILED", message, cut);
-                    }
-
-                    await Time.Sleep(
-                            remaining < _engine.PollInterval ? remaining : _engine.PollInterval,
-                            _engine.Clock,
-                            token
-                        )
+                    listed = await Windows
+                        .ListAsync(_engine.OperationWithin(deadline) with { Signal = token })
                         .ConfigureAwait(false);
                 }
+                catch (Exception error)
+                    when (error is not OperationCanceledException
+                        && !token.IsCancellationRequested
+                        && (
+                            error is EngineException { Retryable: true }
+                            || deadline.Remaining(_engine.Clock.GetUtcNow()) <= TimeSpan.Zero
+                        )
+                    )
+                {
+                    // A listing that could not be read yet is this call still waiting, and at the deadline its cause: not a failure of its own.
+                    cut = error;
+                }
+
+                var found = listed?.FirstOrDefault(wanted);
+                if (found is not null)
+                {
+                    return ScreenOf(found);
+                }
+
+                last = listed ?? last;
+                var remaining = deadline.Remaining(_engine.Clock.GetUtcNow());
+                if (remaining <= TimeSpan.Zero)
+                {
+                    var message = match is null
+                        ? "context.waitForScreen: no new screen was open in time; the trigger must open a tab or a window, and one that closes itself right after it opens is missed"
+                        : $"context.waitForScreen: no screen with {match.Describe()} was open in time; open: {(last.Count == 0 ? "none" : string.Join(", ", last.Select(each => System.Text.Json.JsonSerializer.Serialize(each.Title))))}";
+                    throw cut is null
+                        ? new TestException("ACTION_FAILED", message)
+                        : new TestException("ACTION_FAILED", message, cut);
+                }
+
+                await Time.Sleep(
+                        remaining < _engine.PollInterval ? remaining : _engine.PollInterval,
+                        _engine.Clock,
+                        token
+                    )
+                    .ConfigureAwait(false);
             }
-        );
+        });
 }

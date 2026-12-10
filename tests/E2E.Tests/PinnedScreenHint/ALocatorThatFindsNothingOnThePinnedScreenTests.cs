@@ -34,7 +34,12 @@ public sealed class ALocatorThatFindsNothingOnThePinnedScreenTests
         FakeEngineBehavior? behavior = null
     )
     {
-        var fake = new FakeScreensEngine((behavior ?? new FakeEngineBehavior { Screens = true }) with { Locate = Locate });
+        var fake = new FakeScreensEngine(
+            (behavior ?? new FakeEngineBehavior { Screens = true }) with
+            {
+                Locate = Locate,
+            }
+        );
         var session = await ScreenPinningSession.StartAsync(fake.Handle);
         if (fake.Windows is not null)
         {

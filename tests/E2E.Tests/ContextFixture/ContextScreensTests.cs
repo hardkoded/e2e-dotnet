@@ -90,10 +90,7 @@ public sealed class ContextScreensTests
         Assert.Equal(2, matched.Count);
         Assert.Same(receipt, matched[0]);
         Assert.Same(second, matched[1]);
-        Assert.Same(
-            windowed.Session.Screen,
-            (await context.ScreensAsync(new ScreenMatcher { Title = "Main" }))[0]
-        );
+        Assert.Same(windowed.Session.Screen, (await context.ScreensAsync(new ScreenMatcher { Title = "Main" }))[0]);
         Assert.Empty(await context.ScreensAsync(new ScreenMatcher { Title = "receipt" }));
         Assert.Equal([receipt], await context.ScreensAsync(new ScreenMatcher { Title = new Regex("^Receipt$") }));
     }

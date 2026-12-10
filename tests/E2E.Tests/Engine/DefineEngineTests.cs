@@ -468,21 +468,20 @@ public sealed class DefineEngineTests
         var opening = EngineManifest.DefineEngine(
             Toy() with
             {
-                Screens = screens with
-                {
-                    Open = _ => Task.FromResult(new EngineScreen("s2", "", false, false)),
-                },
+                Screens = screens with { Open = _ => Task.FromResult(new EngineScreen("s2", "", false, false)) },
             }
         );
         Assert.NotNull(opening.Screens!.Open);
         Assert.DoesNotContain("screens", EngineManifest.DefineEngine(Toy()).Capabilities);
 
-        foreach (var (member, declared) in new (string, EngineScreensSpec)[]
-        {
-            ("list", screens with { List = null }),
-            ("activate", screens with { Activate = null }),
-            ("close", screens with { Close = null }),
-        })
+        foreach (
+            var (member, declared) in new (string, EngineScreensSpec)[]
+            {
+                ("list", screens with { List = null }),
+                ("activate", screens with { Activate = null }),
+                ("close", screens with { Close = null }),
+            }
+        )
         {
             var refused = Assert.Throws<ConfigurationException>(() =>
                 EngineManifest.DefineEngine(Toy() with { Screens = declared })
@@ -516,7 +515,9 @@ public sealed class DefineEngineTests
         var member = new Func<object>(() => new object());
 
         Assert.NotNull(
-            EngineManifest.DefineEngine(Toy() with { Members = new EngineMembersSpec { Context = member } }).Members!.Context
+            EngineManifest
+                .DefineEngine(Toy() with { Members = new EngineMembersSpec { Context = member } })
+                .Members!.Context
         );
         var both = EngineManifest.DefineEngine(
             Toy() with
@@ -552,10 +553,7 @@ public sealed class DefineEngineTests
     [Fact]
     public void Partial_Keeps_a_declared_sibling_bound_to_the_spec()
     {
-        var spec = Toy() with
-        {
-            Sibling = () => EngineManifest.DefineEngine(Toy() with { Version = "1.0.0-bound" }),
-        };
+        var spec = Toy() with { Sibling = () => EngineManifest.DefineEngine(Toy() with { Version = "1.0.0-bound" }) };
 
         var handle = EngineManifest.DefineEngine(spec);
 

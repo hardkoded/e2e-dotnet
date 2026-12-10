@@ -176,6 +176,7 @@ export default defineConfig({
                         { label: "Agent behavior details", slug: "reference/agent" },
                         { label: "Security rules", slug: "reference/security" },
                         { label: "Errors", slug: "reference/errors" },
+                        { label: "Context and screens", slug: "reference/context" },
                         { label: "Browser", slug: "reference/web" },
                         { label: "macOS desktop", slug: "reference/desktop" },
                         { label: "Electron", slug: "reference/electron" },

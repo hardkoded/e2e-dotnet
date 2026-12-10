@@ -97,7 +97,10 @@ internal sealed class FakeScreens
     {
         lock (_gate)
         {
-            return [.. _open.Select(each => new EngineScreen(each.Id, each.Title, each.Id == _active, each.Id == _first))];
+            return
+            [
+                .. _open.Select(each => new EngineScreen(each.Id, each.Title, each.Id == _active, each.Id == _first)),
+            ];
         }
     }
 
@@ -122,8 +125,6 @@ internal sealed class FakeScreens
     private (string Id, string Title) Held(string id)
     {
         var found = _open.FirstOrDefault(each => each.Id == (id == OperationContext.FirstScreen ? _first : id));
-        return found.Id is null
-            ? throw new TestException("ACTION_FAILED", $"no open screen has the id {id}")
-            : found;
+        return found.Id is null ? throw new TestException("ACTION_FAILED", $"no open screen has the id {id}") : found;
     }
 }

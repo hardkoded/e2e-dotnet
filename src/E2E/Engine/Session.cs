@@ -196,6 +196,7 @@ public static class EngineSessionFactory
         private readonly EngineHandle? _engine;
         private readonly string _targetName;
         private readonly TimeProvider _clock;
+
         // What the session remembers of one screen. Each screen an operation names has its own, and so do the calls that name none: a ref never crosses screens.
         private readonly Dictionary<string, ScreenMemory> _memories = new(StringComparer.Ordinal);
 
@@ -457,8 +458,8 @@ public static class EngineSessionFactory
                 // Entries of a ref located again behind a live head are dropped once they outnumber the live ones, so the queue stays bounded.
                 if (m.Order.Count > 2 * keep)
                 {
-                    var live = m.Order
-                        .Where(entry =>
+                    var live = m
+                        .Order.Where(entry =>
                             m.Sequence.TryGetValue(entry.Id, out var latest) && latest == entry.Sequence
                         )
                         .ToArray();
@@ -739,17 +740,15 @@ public static class EngineSessionFactory
             {
                 try
                 {
-                    return await Call(
-                            "screens",
-                            () =>
-                                list(
-                                    spent == TimeSpan.Zero
-                                        ? operation
-                                        : operation with
-                                        {
-                                            Timeout = operation.Timeout is { } budget ? budget - spent : null,
-                                        }
-                                )
+                    return await Call("screens", () =>
+                            list(
+                                spent == TimeSpan.Zero
+                                    ? operation
+                                    : operation with
+                                    {
+                                        Timeout = operation.Timeout is { } budget ? budget - spent : null,
+                                    }
+                            )
                         )
                         .ConfigureAwait(false);
                 }
@@ -826,10 +825,7 @@ public static class EngineSessionFactory
             public async Task CloseAsync(string id, OperationContext operation)
             {
                 await session
-                    .Call(
-                        "screens",
-                        session._engine?.Screens?.Close is { } close ? () => close(id, operation) : null
-                    )
+                    .Call("screens", session._engine?.Screens?.Close is { } close ? () => close(id, operation) : null)
                     .ConfigureAwait(false);
                 lock (session._locatedGate)
                 {

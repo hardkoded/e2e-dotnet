@@ -32,7 +32,9 @@ public sealed class ContextWaitForScreenTests
         var step = windowed.Session.StepRecords[0];
         Assert.Equal(("context.waitForScreen", StepStatus.Passed), (step.Api, step.Status));
         // Waiting for it made no screen the active one.
-        Assert.DoesNotContain(fake.Operations, operation => operation.Method.StartsWith("screens.activate", StringComparison.Ordinal));
+        Assert.DoesNotContain(fake.Operations, operation =>
+            operation.Method.StartsWith("screens.activate", StringComparison.Ordinal)
+        );
         Assert.Equal([true, false, false], windows.List().Select(screen => screen.Active));
     }
 
@@ -115,7 +117,9 @@ public sealed class ContextWaitForScreenTests
         _ = Task.Delay(30).ContinueWith(_ => windows.Add("About"), TaskScheduler.Default);
         var about = await context.WaitForScreenAsync(new ScreenMatcher { Title = new Regex("^About") });
         Assert.Equal("About", await about.TitleAsync());
-        Assert.DoesNotContain(fake.Operations, operation => operation.Method.StartsWith("screens.activate", StringComparison.Ordinal));
+        Assert.DoesNotContain(fake.Operations, operation =>
+            operation.Method.StartsWith("screens.activate", StringComparison.Ordinal)
+        );
         Assert.Equal(
             ["context.waitForScreen:passed", "context.waitForScreen:passed"],
             windowed.Apis().Where(api => api.StartsWith("context.", StringComparison.Ordinal))

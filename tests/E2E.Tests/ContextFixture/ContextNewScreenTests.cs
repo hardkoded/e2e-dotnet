@@ -33,9 +33,6 @@ public sealed class ContextNewScreenTests
         var step = windowed.Session.StepRecords[0];
         Assert.Equal(("context.newScreen", StepStatus.Passed), (step.Api, step.Status));
         await opened.GetByRole("button").TapAsync();
-        Assert.Equal(
-            [windows.List()[1].Id],
-            fake.OperationsOf("perform").Select(operation => operation.Screen)
-        );
+        Assert.Equal([windows.List()[1].Id], fake.OperationsOf("perform").Select(operation => operation.Screen));
     }
 }

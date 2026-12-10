@@ -440,7 +440,9 @@ internal sealed class LocatorEngine
                 () =>
                 {
                     var diagnostic = new Deadline(StepCountBudget, Clock);
-                    return OperationWithin(BudgetDeadline is { } budget ? Deadline.Min(diagnostic, budget) : diagnostic);
+                    return OperationWithin(
+                        BudgetDeadline is { } budget ? Deadline.Min(diagnostic, budget) : diagnostic
+                    );
                 },
                 token
             )
@@ -480,9 +482,7 @@ internal sealed class LocatorEngine
                 "keyboard.dismiss is not available on this target: its engine has no on-screen keyboard"
             );
         var token = Token(cancellationToken);
-        await AppNotOpen
-            .GuardAsync(() => dismiss(OperationWithin(DeadlineFor(timeout)), token))
-            .ConfigureAwait(false);
+        await AppNotOpen.GuardAsync(() => dismiss(OperationWithin(DeadlineFor(timeout)), token)).ConfigureAwait(false);
     }
 
     /// <summary>Whether the engine can hide an on-screen keyboard, for the screen's <c>keyboard.dismiss</c> (upstream's <c>session.verbs.has('dismissKeyboard')</c>).</summary>

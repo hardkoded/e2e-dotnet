@@ -19,13 +19,7 @@ internal static class TargetLocatorCalls
         CancellationToken token,
         TimeSpan? timeout = null,
         string? screen = null
-    ) =>
-        OperationContext.Test with
-        {
-            Signal = token,
-            Timeout = timeout,
-            Screen = screen,
-        };
+    ) => OperationContext.Test with { Signal = token, Timeout = timeout, Screen = screen };
 
     /// <summary><paramref name="operation"/> cancelled by <paramref name="token"/>.</summary>
     private static OperationContext Signalled(OperationContext operation, CancellationToken token) =>

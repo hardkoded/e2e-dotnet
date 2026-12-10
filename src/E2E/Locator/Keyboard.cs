@@ -29,11 +29,8 @@ public sealed class Keyboard
     {
         ArgumentNullException.ThrowIfNull(text);
         CheckOptions("keyboard.type", options);
-        return _screen.RunStepAsync(
-            StepKind.Screen,
-            "keyboard.type",
-            $"{text.Length} chars",
-            () => _screen.Engine.TypeTextAsync(text, options?.Timeout, cancellationToken)
+        return _screen.RunStepAsync(StepKind.Screen, "keyboard.type", $"{text.Length} chars", () =>
+            _screen.Engine.TypeTextAsync(text, options?.Timeout, cancellationToken)
         );
     }
 
@@ -45,11 +42,8 @@ public sealed class Keyboard
     {
         ArgumentNullException.ThrowIfNull(key);
         CheckOptions("keyboard.press", options);
-        return _screen.RunStepAsync(
-            StepKind.Screen,
-            "keyboard.press",
-            key,
-            () => _screen.Engine.PressKeyAsync(key, options?.Timeout, cancellationToken)
+        return _screen.RunStepAsync(StepKind.Screen, "keyboard.press", key, () =>
+            _screen.Engine.PressKeyAsync(key, options?.Timeout, cancellationToken)
         );
     }
 
@@ -60,11 +54,8 @@ public sealed class Keyboard
     public Task DismissAsync(ActionOptions? options = null, CancellationToken cancellationToken = default)
     {
         CheckOptions("keyboard.dismiss", options);
-        return _screen.RunStepAsync(
-            StepKind.Screen,
-            "keyboard.dismiss",
-            "",
-            () => _screen.Engine.DismissKeyboardAsync(options?.Timeout, cancellationToken)
+        return _screen.RunStepAsync(StepKind.Screen, "keyboard.dismiss", "", () =>
+            _screen.Engine.DismissKeyboardAsync(options?.Timeout, cancellationToken)
         );
     }
 

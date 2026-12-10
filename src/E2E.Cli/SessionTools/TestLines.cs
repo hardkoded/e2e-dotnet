@@ -537,9 +537,7 @@ internal sealed class SessionTestLines(TestLineOptions options)
                         + " from context.screens() and act on that screen"
                 );
             case "close_tab":
-                return LinePlan.None(
-                    "take tab " + Side(args, "tab") + " from context.screens() and close() it"
-                );
+                return LinePlan.None("take tab " + Side(args, "tab") + " from context.screens() and close() it");
             case "tap_at":
             case "hover_at":
                 return await PointVerbAsync(name, args, token).ConfigureAwait(false);
