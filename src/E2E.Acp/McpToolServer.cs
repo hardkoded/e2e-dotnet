@@ -117,13 +117,26 @@ internal sealed class McpToolServer : IDisposable
         var assembly = Path.Combine(AppContext.BaseDirectory, "E2E.Acp.McpStdioRelay.dll");
         if (File.Exists(assembly))
         {
-            return ("dotnet", [assembly]);
+            return (DotnetHost(), [assembly]);
         }
 
         throw new ConfigurationException(
             "INVALID_CONFIG",
             $"the agent does not accept MCP servers over HTTP, and the stdio relay {apphost} that the step tools need instead was not found"
         );
+    }
+
+    /// <summary>The <c>dotnet</c> host that runs this process, so the relay does not depend on the agent's <c>PATH</c>.</summary>
+    private static string DotnetHost()
+    {
+        var current = Environment.ProcessPath;
+        if (current is not null && Path.GetFileNameWithoutExtension(current) == "dotnet")
+        {
+            return current;
+        }
+
+        var host = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH");
+        return string.IsNullOrEmpty(host) ? "dotnet" : host;
     }
 
     /// <summary>Starts the tool server on an ephemeral 127.0.0.1 port. Upstream's <c>serveTools</c>.</summary>
