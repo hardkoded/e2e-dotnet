@@ -36,7 +36,7 @@ internal sealed partial class MobileSurface
     /// <inheritdoc />
     public bool CanDismissKeyboard => true;
 
-    private readonly MobileEngineAdapter _engine;
+    private readonly MobileRuntime _runtime;
     private readonly string _name;
     private readonly string _where;
     private readonly SlotBinding? _binding;
@@ -46,7 +46,7 @@ internal sealed partial class MobileSurface
     private readonly Action<Observation>? _screenSink;
     private readonly InflightCommands _inflight;
 
-    /// <summary>The device this attempt runs on: the client, the booted session and device, and the recording marked on it. The engine keeps it across the attempts of its slot (upstream's surface fields).</summary>
+    /// <summary>The device this attempt runs on: the client, the booted session and device, and the recording marked on it. The runtime keeps it across the attempts of its slot (upstream's surface fields).</summary>
     private readonly DeviceWorker _worker;
     private int _idCounter;
 
@@ -61,7 +61,7 @@ internal sealed partial class MobileSurface
     private readonly (string Target, int Slot) _slot;
 
     private MobileSurface(
-        MobileEngineAdapter engine,
+        MobileRuntime runtime,
         MobileStartInfo info,
         SlotBinding? binding,
         string name,
@@ -69,9 +69,9 @@ internal sealed partial class MobileSurface
         DeviceWorker worker
     )
     {
-        _engine = engine;
+        _runtime = runtime;
         _name = name;
-        _app = engine.Options.App;
+        _app = runtime.Options.App;
         _projectRoot = info.ProjectRoot;
         _artifactsDir = info.ArtifactsDir;
         _screenSink = info.Screen;
@@ -79,9 +79,9 @@ internal sealed partial class MobileSurface
         _binding = binding;
         _where = where;
         _worker = worker;
-        _inflight = engine.InflightOf(info.TargetName, info.WorkerSlot, binding);
+        _inflight = runtime.InflightOf(info.TargetName, info.WorkerSlot, binding);
         _slot = (info.TargetName, info.WorkerSlot);
-        if (engine.Pool.Recorder is { } provider && DeviceProviders.TravelledLease(binding) is { } lease)
+        if (runtime.Pool.Recorder is { } provider && DeviceProviders.TravelledLease(binding) is { } lease)
         {
             _leaseRecorder = new LeaseRecorder(provider, lease, info.RunId, info.TargetName, info.AttemptId, info.Env);
         }
@@ -96,7 +96,7 @@ internal sealed partial class MobileSurface
     /// </summary>
     public TimeSpan ActionTimeout { get; }
 
-    public MobileOptions Options => _engine.Options;
+    public MobileOptions Options => _runtime.Options;
 
     /// <summary>The device this worker drives: the pool's binding for its slot. Empty leaves the choice to agent-device.</summary>
     public DeviceSelection Selection => DevicePool.DeviceSelectionFor(Options.Platform, _binding);
@@ -208,37 +208,36 @@ internal sealed partial class MobileSurface
     /// cannot finish it fails with the worker kept, so the next attempt tries again.
     /// </summary>
     internal static async Task<MobileSurface> StartAsync(
-        MobileEngineAdapter engine,
+        MobileRuntime runtime,
         MobileStartInfo info,
-        DeviceClientFactory createClient,
         CancellationToken cancellationToken
     )
     {
-        engine.ClaimSlot(info.TargetName, info.WorkerSlot);
+        runtime.ClaimSlot(info.TargetName, info.WorkerSlot);
         MobileSurface started;
         DeviceWorker worker;
         try
         {
-            var binding = engine.Pool.Binding(
+            var binding = runtime.Pool.Binding(
                 new SessionOwner(info.TargetName, info.HostId),
                 info.WorkerSlot,
                 info.Env
             );
             await SettleBeforeStartAsync(
-                    engine.InflightOf(info.TargetName, info.WorkerSlot, binding),
+                    runtime.InflightOf(info.TargetName, info.WorkerSlot, binding),
                     cancellationToken
                 )
                 .ConfigureAwait(false);
-            var session = engine.Pool.Session(new SessionOwner(info.TargetName, info.HostId), info.WorkerSlot);
+            var session = runtime.Pool.Session(new SessionOwner(info.TargetName, info.HostId), info.WorkerSlot);
             var label = DeviceBindings.DeviceLabel(binding);
             var where = $"session {session}{(label is null ? "" : $" on {label}")}";
-            worker = engine.WorkerOf(info.TargetName, info.WorkerSlot, binding);
-            worker.Client ??= createClient(session, binding);
-            started = new MobileSurface(engine, info, binding, session, where, worker);
+            worker = runtime.WorkerOf(info.TargetName, info.WorkerSlot, binding);
+            worker.Client ??= runtime.CreateClient(session, binding);
+            started = new MobileSurface(runtime, info, binding, session, where, worker);
         }
         catch
         {
-            engine.ReleaseSlot(info.TargetName, info.WorkerSlot);
+            runtime.ReleaseSlot(info.TargetName, info.WorkerSlot);
             throw;
         }
 
@@ -258,7 +257,7 @@ internal sealed partial class MobileSurface
         catch
         {
             // The worker keeps its client and its recording: the next attempt finishes or resets them.
-            engine.ReleaseSlot(info.TargetName, info.WorkerSlot);
+            runtime.ReleaseSlot(info.TargetName, info.WorkerSlot);
             throw;
         }
 
@@ -278,7 +277,7 @@ internal sealed partial class MobileSurface
             }
         }
 
-        engine.Register(started);
+        runtime.Register(started);
         started.TellEnvironment(info.Environment);
         return started;
     }
@@ -343,7 +342,7 @@ internal sealed partial class MobileSurface
 
     /// <summary>The budget of one operation on <paramref name="timeout"/>, such as the <c>timeout</c> a locate gets. Upstream's <c>inputBudget(label, timeoutMs)</c>.</summary>
     internal InputBudget InputBudget(string label, TimeSpan timeout, CancellationToken signal) =>
-        new(label, timeout, pending => Track(pending), _engine.Clock, signal);
+        new(label, timeout, pending => Track(pending), _runtime.Clock, signal);
 
     /// <summary>Registers one device command as in flight until it settles. Upstream's <c>track</c>.</summary>
     internal Task<T> Track<T>(Task<T> pending)
@@ -560,14 +559,14 @@ internal sealed partial class MobileSurface
         LocatorAction action,
         OperationContext context,
         CancellationToken cancellationToken
-    ) => _engine.Actions.PerformAsync(this, node, action, context, cancellationToken);
+    ) => _runtime.Actions.PerformAsync(this, node, action, context, cancellationToken);
 
     public Task PressAsync(string key, CancellationToken cancellationToken) =>
-        _engine.Actions.PressAsync(this, key, cancellationToken);
+        _runtime.Actions.PressAsync(this, key, cancellationToken);
 
     /// <summary>One key to the focused field for <c>device.keyboard.press</c>: <see cref="PressAsync"/>, its budget named after the fixture call.</summary>
     internal Task PressFocusedKeyAsync(string key, CancellationToken cancellationToken) =>
-        _engine.Actions.PressAsync(this, key, "device.keyboard.press", cancellationToken);
+        _runtime.Actions.PressAsync(this, key, "device.keyboard.press", cancellationToken);
 
     public Task SwipeAsync(ScrollDirection direction, CancellationToken cancellationToken) =>
         SwipeAsync(direction, null, DefaultContext, cancellationToken);
@@ -578,7 +577,7 @@ internal sealed partial class MobileSurface
         Momentum? momentum,
         OperationContext context,
         CancellationToken cancellationToken
-    ) => _engine.Actions.SwipeAsync(this, direction, context, cancellationToken);
+    ) => _runtime.Actions.SwipeAsync(this, direction, context, cancellationToken);
 
     /// <summary>
     /// <see cref="LocatorAction.ScrollTo"/> on the screen: upstream's <c>perform(rootRef, scrollTo, operation)</c> on the observation root,
@@ -597,7 +596,7 @@ internal sealed partial class MobileSurface
 
     /// <summary>The masked screenshot within <paramref name="timeout"/>, the operation budget its snapshot and capture share.</summary>
     public Task<EngineScreenshot> ScreenshotAsync(TimeSpan timeout, CancellationToken cancellationToken) =>
-        _engine.Actions.ScreenshotAsync(this, timeout, cancellationToken);
+        _runtime.Actions.ScreenshotAsync(this, timeout, cancellationToken);
 
     /// <summary>
     /// A redacted screenshot artifact. The device paints secure fields as dots, but the last typed character shows in clear, so every
@@ -662,7 +661,7 @@ internal sealed partial class MobileSurface
     internal async Task CloseAsync(TimeSpan timeout, CancellationToken cancellationToken)
     {
         var client = _worker.Client;
-        _engine.Unregister(this);
+        _runtime.Unregister(this);
         ClearAttemptState();
         if (client is null)
         {
@@ -682,7 +681,7 @@ internal sealed partial class MobileSurface
                 .WithinAsync(
                     token =>
                         DisposeWorkerAsync(
-                            _engine,
+                            _runtime,
                             _slot,
                             _worker,
                             timeout,
@@ -703,7 +702,7 @@ internal sealed partial class MobileSurface
         {
             // After the close, as upstream clears `attempt` once `dispose` is done. Only the close that held the client frees the slot,
             // so a second close of the same session never frees the slot a newer attempt took.
-            _engine.ReleaseSlot(_slot.Target, _slot.Slot);
+            _runtime.ReleaseSlot(_slot.Target, _slot.Slot);
         }
     }
 
@@ -724,9 +723,9 @@ internal sealed partial class MobileSurface
         finally
         {
             ClearAttemptState();
-            if (_engine.Unregister(this))
+            if (_runtime.Unregister(this))
             {
-                _engine.ReleaseSlot(_slot.Target, _slot.Slot);
+                _runtime.ReleaseSlot(_slot.Target, _slot.Slot);
             }
         }
     }
@@ -801,7 +800,7 @@ internal sealed partial class MobileSurface
     /// stopped within the same budget, and a stop that hangs does not hold the close up.
     /// </summary>
     internal static async Task DisposeWorkerAsync(
-        MobileEngineAdapter engine,
+        MobileRuntime runtime,
         (string Target, int Slot) slot,
         DeviceWorker worker,
         TimeSpan timeout,
@@ -824,7 +823,7 @@ internal sealed partial class MobileSurface
             using var restoring = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, half.Token);
             try
             {
-                await RestoreLocaleAsync(engine, worker, null, restoring.Token).ConfigureAwait(false);
+                await RestoreLocaleAsync(runtime, worker, null, restoring.Token).ConfigureAwait(false);
             }
             catch (Exception cause)
             {
@@ -845,7 +844,7 @@ internal sealed partial class MobileSurface
         worker.Bound = null;
         // A restore that failed above is thrown below; the next init may bind another device.
         worker.LocaleToRestore = null;
-        engine.DropWorker(slot, worker);
+        runtime.DropWorker(slot, worker);
 
         // The caller and the reuse revocation may both close: one send, under a lock, so sessions.close goes out once.
         var closeGate = new object();
@@ -945,13 +944,13 @@ internal sealed partial class MobileSurface
                     return last;
                 }
 
-                await _engine.Delay(TimeSpan.FromMilliseconds(backoff), cancellationToken).ConfigureAwait(false);
+                await _runtime.Delay(TimeSpan.FromMilliseconds(backoff), cancellationToken).ConfigureAwait(false);
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            var startedAt = _engine.Clock.GetTimestamp();
+            var startedAt = _runtime.Clock.GetTimestamp();
             last = await CaptureAsync(interactiveOnly, budget, cancellationToken).ConfigureAwait(false);
-            captured = _engine.Clock.GetElapsedTime(startedAt);
+            captured = _runtime.Clock.GetElapsedTime(startedAt);
             _launching = false;
             if ((last.AppBundleId ?? last.AppName) is { } identity)
             {

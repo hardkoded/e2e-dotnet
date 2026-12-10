@@ -616,10 +616,10 @@ internal sealed partial class MobileSurface
     /// surface <c>restoreLocale</c>.
     /// </summary>
     internal Task RestoreLocaleAsync(CancellationToken cancellationToken) =>
-        RestoreLocaleAsync(_engine, _worker, _where, cancellationToken);
+        RestoreLocaleAsync(_runtime, _worker, _where, cancellationToken);
 
     internal static async Task RestoreLocaleAsync(
-        MobileEngineAdapter engine,
+        MobileRuntime runtime,
         DeviceWorker worker,
         string? where,
         CancellationToken cancellationToken
@@ -667,7 +667,7 @@ internal sealed partial class MobileSurface
                     client.CallAsync(
                         DeviceMethods.SettingsUpdate,
                         DevicePool
-                            .DeviceSelectionFor(engine.Options.Platform, worker.Binding)
+                            .DeviceSelectionFor(runtime.Options.Platform, worker.Binding)
                             .ToArgs(
                                 ("setting", JsonValue.Create("locale")),
                                 ("state", JsonValue.Create(restore.Locale ?? "reset"))

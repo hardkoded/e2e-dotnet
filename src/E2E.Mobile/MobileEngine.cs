@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
+using E2E.Internal;
 
 namespace E2E.Mobile;
 
@@ -10,8 +11,11 @@ namespace E2E.Mobile;
 /// The agent-device engine for e2e: a mobile body built with the public <see cref="EngineManifest.DefineEngine"/>, validated by the same
 /// rules and graded by the same capabilities as any other engine. Upstream's <c>mobile()</c> in <c>@e2e-dev/mobile</c> <c>engine.ts</c>; it
 /// contributes the <c>device</c> fixture the way the browser engine contributes <c>browser</c>. .NET-only holder name: C# has no free
-/// functions. The handle runs over <see cref="MobileEngineAdapter"/>, the in-tree <see cref="IEngine"/> that owns the device pool and the
-/// device sessions, until #3048 retires <see cref="IEngine"/>.
+/// functions. The handle owns one <see cref="MobileSurface"/> per worker (<see cref="MobileWorkerScope"/>) over the
+/// <see cref="MobileRuntime"/> every worker shares, as upstream's <c>buildEngine</c> assembles its engine over a
+/// <c>MobileRuntime</c> (<c>worker.ts</c>) whose <c>startWorker</c> drives an <c>AgentDeviceSurface</c> (<c>surface.ts</c>).
+/// <see cref="MobileEngineAdapter"/> remains the in-tree <see cref="IEngine"/> the fixture hosts and the standalone
+/// hosts still start sessions on, until #3019 retires <see cref="IEngine"/>.
 /// </summary>
 public static class MobileEngine
 {
@@ -32,58 +36,145 @@ public static class MobileEngine
     /// </summary>
     /// <param name="options">The engine's options. Needs a platform.</param>
     /// <exception cref="ConfigurationException"><c>INVALID_CONFIG</c>: the options are invalid.</exception>
-    public static EngineHandle Create(MobileOptions options) => Create(new MobileEngineAdapter(options));
-
-    /// <summary>The engine over the in-tree engine that owns the pool and starts the device sessions: the seam unit tests script. .NET-only (removed with <see cref="IEngine"/>).</summary>
-    internal static EngineHandle Create(MobileEngineAdapter engine)
+    public static EngineHandle Create(MobileOptions options)
     {
-        ArgumentNullException.ThrowIfNull(engine);
-        EngineInitInfo? init = null;
-        return EngineHandleAdapter.ToHandle(
-            engine,
-            async context =>
+        ArgumentNullException.ThrowIfNull(options);
+        return BuildEngine(new MobileRuntime(options));
+    }
+
+    /// <summary>Assembles the engine for one runtime: the seam unit tests script. Upstream's <c>buildEngine</c>.</summary>
+    internal static EngineHandle BuildEngine(MobileRuntime runtime)
+    {
+        ArgumentNullException.ThrowIfNull(runtime);
+        var scope = new MobileWorkerScope(runtime);
+        MobileSurface Surface() => scope.Require();
+        return EngineManifest.DefineEngine(
+            new EngineSpec
             {
-                ArgumentNullException.ThrowIfNull(context);
-                return await engine
-                    .StartAsync(
-                        new MobileStartInfo
-                        {
-                            TargetName = init?.TargetName ?? engine.Options.TargetName,
-                            WorkerSlot = init?.WorkerSlot ?? 0,
-                            HostId = init?.HostId,
-                            AttemptId = context.AttemptId,
-                            ProjectRoot = init?.ProjectRoot ?? Directory.GetCurrentDirectory(),
-                            Env = init?.Env ?? new Dictionary<string, string?>(),
-                            Log = init?.Log ?? (static _ => { }),
-                            ArtifactsDir = context.ArtifactsDir,
-                            // A screen the engine reports for the trace is display-only: its refs are never kept, so none can be acted on.
-                            Screen = context.Screen is { } screen
-                                ? observation =>
-                                    screen(EngineHandleAdapter.ToSnapshot(observation, node => node.Ref.Id))
-                                : null,
-                            Environment = context.Environment,
-                        },
-                        context.Signal
-                    )
-                    .ConfigureAwait(false);
-            },
-            spec =>
-                spec with
+                Name = Name,
+                Version = EngineVersion,
+                SpiVersion = EngineManifest.SpiVersion,
+                Platform = runtime.Options.Platform.WireName(),
+                Workers = runtime.Pool.Size,
+                // `e2e run --device` names the device `prepare` binds; a provider's leases have none to name.
+                SelectsDevice = runtime.Pool.SelectsDevice ? true : null,
+                // The device engine grants `app.permissions: 'all'` as one agent-device `all` grant.
+                GrantsAllPermissions = true,
+                // The device engine reads the object form of `app.launchArguments`, spelling it for the platform.
+                LaunchArgumentValues = true,
+                // A device keeps permissions, keychain, and installed apps from one attempt to the next, so `device`, `app`, and `screen`
+                // are worker fixtures: `beforeAll` and `afterAll` can drive them.
+                Isolation = EngineIsolation.Worker,
+                ValidateApp = (app, info) => MobileEngineAdapter.ValidateApp(app, info, runtime.Options.Platform),
+                Prepare = async info =>
+                    (EnginePrepareResult?)await runtime.PrepareEngineAsync(info, info.Signal).ConfigureAwait(false),
+                Finish = info => runtime.FinishEngineAsync(info, info.Signal),
+                Doctor = info => runtime.DoctorAsync(info, info.Signal),
+                Init = info =>
                 {
-                    Name = Name,
-                    Workers = engine.Pool.Size,
-                    // `e2e run --device` names the device `prepare` binds; a provider's leases have none to name.
-                    SelectsDevice = engine.Pool.SelectsDevice ? true : null,
-                    // A device keeps permissions, keychain, and installed apps from one attempt to the next, so `device`, `app`, and `screen`
-                    // are worker fixtures: `beforeAll` and `afterAll` can drive them.
-                    Isolation = EngineIsolation.Worker,
-                    Init = info =>
+                    scope.Init(info);
+                    return Task.CompletedTask;
+                },
+                StartAttempt = scope.StartAttemptAsync,
+                SettleAttempt = scope.SettleAttemptAsync,
+                EndAttempt = scope.EndAttemptAsync,
+                Dispose = scope.DisposeAsync,
+                Observe = async (operation, options) =>
+                    EngineHandleAdapter.ToSnapshot(
+                        await Surface()
+                            .ObserveAsync(options, operation.Timeout ?? Time.Unbounded, operation.Signal)
+                            .ConfigureAwait(false),
+                        node => node.Ref.Id
+                    ),
+                Locate = (expression, operation) =>
+                    Surface().LocateAsync(expression, operation.Timeout ?? Time.Unbounded, operation.Signal),
+                Perform = (reference, action, operation) => Perform(Surface(), reference, action, operation),
+                Actions = DeviceActions.NodeActionKinds,
+                ViewportIntersection = (reference, operation) =>
+                    Surface().ViewportIntersectionAsync(Surface().Resolve(reference).Node, operation, operation.Signal),
+                PerformAt = (point, action, operation) =>
+                    Surface().PerformAtAsync(point, action, operation, operation.Signal),
+                PointerActions = DeviceActions.PointerActionKinds,
+                Keyboard = new EngineKeyboardSpec
+                {
+                    Dismiss = operation =>
                     {
-                        ArgumentNullException.ThrowIfNull(info);
-                        init = info;
-                        return Task.CompletedTask;
+                        var surface = Surface();
+                        return surface.DismissKeyboardAsync(
+                            operation.Signal,
+                            surface.InputBudget("keyboard dismiss", operation.Signal)
+                        );
                     },
-                }
+                    Type = (text, replace, operation) => Surface().TypeTextAsync(text, replace, operation.Signal),
+                    Press = (key, operation) => Surface().PressAsync(key, operation.Signal),
+                },
+                // A pinned-app engine opens no URL: its restart launches the app (upstream's launchesPinnedApp reads restart-without-open).
+                Session = new EngineSessionSpec
+                {
+                    OpenLink = (url, operation) => Surface().OpenLinkAsync(url, operation, operation.Signal),
+                    Back = operation => Surface().BackAsync(operation, operation.Signal),
+                    Restart = operation => Surface().RestartAsync(operation.Signal),
+                    Reset = operation => Surface().ClearStateAsync(operation.Signal),
+                },
+                Artifacts = new EngineArtifactsSpec
+                {
+                    Screenshot = (label, operation, options) =>
+                        options is null
+                            ? Surface()
+                                .ScreenshotArtifactAsync(label, operation.Timeout ?? Time.Unbounded, operation.Signal)
+                            : Task.FromException<string>(
+                                new EngineException(
+                                    "UNSUPPORTED_CAPABILITY",
+                                    "full-page screenshots are not supported by this engine."
+                                )
+                            ),
+                    StartVideo = operation => Surface().StartVideoAsync(operation.Signal),
+                    StopVideo = operation => Surface().StopVideoAsync(operation.Signal),
+                },
+                Fixtures = new Dictionary<string, Delegate>
+                {
+                    [FixtureName] = new Func<EngineFixtureContext, Device>(context =>
+                    {
+                        var surface = Surface();
+                        surface.SetFixtureContext(context);
+                        return surface.Device;
+                    }),
+                },
+            }
         );
+    }
+
+    /// <summary>
+    /// Performs one action on the surface: the screen root takes a swipe or a scrollTo of the whole viewport, every
+    /// other ref is the surface's own, resolved against its newest observation or its located nodes. Upstream's
+    /// <c>perform</c> on <c>AgentDeviceSurface</c> (<c>surface.ts</c>), root branch included.
+    /// </summary>
+    private static Task Perform(
+        MobileSurface surface,
+        NodeRef reference,
+        LocatorAction action,
+        OperationContext operation
+    )
+    {
+        ArgumentNullException.ThrowIfNull(surface);
+        ArgumentNullException.ThrowIfNull(reference);
+        ArgumentNullException.ThrowIfNull(action);
+        ArgumentNullException.ThrowIfNull(operation);
+        if (reference.Id == SnapshotProjection.RootId)
+        {
+            return action switch
+            {
+                LocatorAction.ScrollTo scrollTo => surface.ScrollToAsync(scrollTo.Edge, operation, operation.Signal),
+                LocatorAction.Swipe swipe => surface.SwipeAsync(
+                    swipe.Direction,
+                    swipe.Momentum,
+                    operation,
+                    operation.Signal
+                ),
+                _ => throw new EngineException("NODE_STALE", "the screen root takes only a swipe or a scrollTo."),
+            };
+        }
+
+        return surface.PerformAsync(surface.Resolve(reference).Node, action, operation, operation.Signal);
     }
 }

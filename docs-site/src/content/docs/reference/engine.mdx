@@ -737,7 +737,7 @@ An engine that has more than one tab or window declares `EngineSpec.Screens` (up
 
 - [Writing an engine](/docs/writing-an-engine/) walks through a complete engine.
 - [Compatibility](/compatibility/) lists every difference from upstream.
-- The first-party engines implement this contract: `WebEngine` and `DocumentEngine` (the handle factory `DocumentEngine.Create`) ([browser guide](/reference/web/)), `MobileEngine` (the handle factory `MobileEngine.Create`, over the in-tree `MobileEngineAdapter`) ([mobile guide](/get-started/mobile/)), and `WinAppEngine` ([Windows guide](/get-started/windows/)).
+- The first-party engines implement this contract: `WebEngine` and `DocumentEngine` (the handle factory `DocumentEngine.Create`) ([browser guide](/reference/web/)), `MobileEngine` (the handle factory `MobileEngine.Create`, whose handle owns one `MobileSurface` per worker) ([mobile guide](/get-started/mobile/)), and `WinAppEngine` ([Windows guide](/get-started/windows/)).
 
 ## Engine behaviors
 
