@@ -102,10 +102,11 @@ The app that starts e2e (your terminal, your IDE, or your CI agent) needs two pe
 
 | Contract member | On a desktop target |
 | --- | --- |
-| `Observe` | The active window's accessibility tree, with sheets and open context or pop-up menus. See [Reading a window](#reading-a-window). |
+| `Observe` | A window's accessibility tree, with sheets and open context or pop-up menus: the first window for `Screen`, the active one for the agent. See [Reading a window](#reading-a-window). |
 | `Perform` | `TapAsync`, `SecondaryTapAsync`, `FillAsync`, `ClearAsync`, `CheckAsync`, `UncheckAsync`, `FocusAsync`, scroll into view, `SelectOptionAsync`, swipe, and `PressAsync`. With `PhysicalInput`, also `DoubleTapAsync` and `HoverAsync`. Blur, long press, drag, `SetInputFilesAsync`, and tap modifiers are not declared. |
 | Perform at a point | With `PhysicalInput` only: tap, double tap, secondary tap, and hover at a point. |
-| `Keyboard` | `TypeAsync` and `PressAsync` into whatever has focus. |
+| `Keyboard` | `TypeAsync` and `PressAsync` into whatever has focus. A screen's `Keyboard` makes that screen's window the app's key window first. |
+| `Screens` | Each window is a [screen of the test's `Context`](/reference/context/): `ScreensAsync()` and `WaitForScreenAsync()`, and on each screen `TitleAsync`, `IsClosedAsync`, `IsActiveAsync`, `ActivateAsync`, and `CloseAsync`. No `NewScreenAsync`: only the app opens a window. |
 | Locate | Every `Screen` query except `GetByPlaceholder`. |
 | Session | Restart only. `App.OpenAsync()` is a fresh launch. |
 | Artifacts | Screenshots, with password fields painted black. No video: it is refused when tests are collected. |
@@ -202,24 +203,26 @@ Ends the app at once, with the processes it started, as the end of a test does. 
 
 #### Windows and the active window
 
-`Screen`, `Expect`, and the agent act on one active window:
+`Screen` reads the app's first window for the whole test: the one a launch showed. A window opened later is a screen of the test's [`Context`](/reference/context/), and `ScreensAsync()` lists the windows with the first one first, the rest in the order they opened. A window the first one's close left open is not the first: a call that names the first screen fails with `ACTION_FAILED` until the app has no window and opens one again. A listing that fails while the app runs, or a locked screen's, is never an empty list: it is a retryable `NODE_STALE`.
+
+The `Desktop` fixture and the agent act on one active window:
 
 1. The window a test made active, with `WaitForWindowAsync` or `ActivateAsync()`, until it closes or the app quits.
-2. Otherwise the app's focused window, so a dialog that takes focus is read without a step of its own. A window with a sheet open counts as focused.
+2. Otherwise the app's focused window, so the agent reads a dialog that takes focus without a step of its own. A window with a sheet open counts as focused.
 3. Otherwise the app's main window.
 4. Otherwise the first visible window.
 
 A `DesktopWindow` has `TitleAsync()`, `IsActiveAsync()`, `IsClosedAsync()`, `ActivateAsync()`, and `CloseAsync()`. Each is a recorded step named `window.<method>`, bounded by the action timeout.
 
 - `CloseAsync()` presses the window's close button, so it fails on a window that stays open to ask about unsaved changes. Closing a window that already closed does nothing.
-- When the active window closes, `Screen` reads the focused window again.
+- When the active window closes, the focused window is active again.
 - The Siri dialog macOS 27 can put over an app is read only when a test makes it active.
 - Windows on another macOS Space stay readable.
 - `ACTION_FAILED`: `TitleAsync` or `ActivateAsync` on a window that has closed, or `CloseAsync` on a window that has no close button or that stays open.
 
 ## Reading a window
 
-A read is one snapshot of the active window. Sheets and open context or pop-up menus are included, so `GetByRole("menuitem", "Copy")` finds a menu's items. Window chrome (Close, Minimize, Zoom) is left out.
+A read is one snapshot of one window: the first for `Screen`, its own for another screen, the active one for the agent. Sheets and open context or pop-up menus are included, so `GetByRole("menuitem", "Copy")` finds a menu's items. Window chrome (Close, Minimize, Zoom) is left out.
 
 - Only an app with no open windows reads as empty. A window that can't be read never reads as empty, so `ToBeHiddenAsync` can't pass on it.
 - Before `App.OpenAsync()`, or after `Desktop.CloseAppAsync()`, a locator fails at once with `APP_NOT_OPEN`, so a negative assertion can't pass on an app that is not running.

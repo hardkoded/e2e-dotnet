@@ -30,13 +30,13 @@ An operation context on the wire. Upstream's `WireOperation`.
 ## Constructors
 
 <a id="E2E_Engine_Protocol_WireOperation__ctor_"></a>
-<a id="E2E_Engine_Protocol_WireOperation__ctor_E2E_Engine_Protocol_WireSignal_System_Double_System_String_System_String_System_String_"></a>
+<a id="E2E_Engine_Protocol_WireOperation__ctor_E2E_Engine_Protocol_WireSignal_System_Double_System_String_System_String_System_String_System_String_"></a>
 
-### WireOperation(WireSignal, double, string, string, string)
+### WireOperation(WireSignal, double, string, string, string, string?)
 
 
 ```csharp
-public WireOperation(WireSignal Signal, double TimeoutMs, string RunId, string AttemptId, string Origin)
+public WireOperation(WireSignal Signal, double TimeoutMs, string RunId, string AttemptId, string Origin, string? Screen = null)
 ```
 
 
@@ -51,6 +51,7 @@ An operation context on the wire. Upstream's `WireOperation`.
 | `RunId` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 | `AttemptId` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 | `Origin` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `Screen` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 
 ## Properties
 
@@ -88,6 +89,19 @@ public string Origin { get; init; }
 
 ```csharp
 public string RunId { get; init; }
+```
+
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_Engine_Protocol_WireOperation_Screen_"></a>
+<a id="E2E_Engine_Protocol_WireOperation_Screen"></a>
+
+### Screen
+
+
+```csharp
+public string? Screen { get; init; }
 ```
 
 

@@ -75,6 +75,21 @@ manifest from `initialize` must match it.
 
 **Value:** [EngineManifest](/api/E2E.Engine.Protocol/EngineManifest/)
 
+<a id="E2E_Engine_Protocol_ConnectEngineOptions_Members_"></a>
+<a id="E2E_Engine_Protocol_ConnectEngineOptions_Members"></a>
+
+### Members
+
+
+```csharp
+public EngineMembersSpec? Members { get; init; }
+```
+
+
+What this process adds to `context` and each `screen`; see [Members](/api/E2E.Engine/EngineHandle/#E2E_Engine_EngineHandle_Members). They run on the client, as fixtures do.
+
+**Value:** [EngineMembersSpec](/api/E2E.Engine/EngineMembersSpec/)
+
 <a id="E2E_Engine_Protocol_ConnectEngineOptions_ResolveLocators_"></a>
 <a id="E2E_Engine_Protocol_ConnectEngineOptions_ResolveLocators"></a>
 
@@ -121,6 +136,22 @@ Session hooks this process answers instead of the server, such as a relaunch the
 the server's method of the same name.
 
 **Value:** [EngineSessionSpec](/api/E2E.Engine/EngineSessionSpec/)
+
+<a id="E2E_Engine_Protocol_ConnectEngineOptions_Sibling_"></a>
+<a id="E2E_Engine_Protocol_ConnectEngineOptions_Sibling"></a>
+
+### Sibling
+
+
+```csharp
+public Func<EngineHandle>? Sibling { get; init; }
+```
+
+
+A fresh handle of this engine for a second, isolated host; see [Sibling](/api/E2E.Engine/EngineHandle/#E2E_Engine_EngineHandle_Sibling). Called on the client; a connection that names none
+cannot host a second context.
+
+**Value:** [Func&lt;EngineHandle&gt;](https://learn.microsoft.com/dotnet/api/system.func-1)
 
 <a id="E2E_Engine_Protocol_ConnectEngineOptions_Transport_"></a>
 <a id="E2E_Engine_Protocol_ConnectEngineOptions_Transport"></a>

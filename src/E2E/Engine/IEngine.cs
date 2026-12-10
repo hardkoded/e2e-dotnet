@@ -87,13 +87,6 @@ public enum EngineCapabilities
     /// node is inside the viewport, which <c>ToBeInViewportAsync</c> needs. Upstream's <c>viewport-intersection</c> capability.
     /// </summary>
     ViewportIntersection = 131072,
-
-    /// <summary>
-    /// <see cref="IEngineSession.ListScreensAsync(OperationContext, CancellationToken)"/>, <see cref="IEngineSession.ActivateScreenAsync(string, OperationContext, CancellationToken)"/>,
-    /// and <see cref="IEngineSession.CloseScreenAsync(string, OperationContext, CancellationToken)"/>: the engine's tabs or windows, each addressable on its own through
-    /// <see cref="OperationContext.Screen"/>. Upstream's <c>screens</c> capability (requires observation).
-    /// </summary>
-    Screens = 262144,
 }
 
 /// <summary>
@@ -358,6 +351,13 @@ public interface IEngine
     bool CanDismissKeyboard => false;
 
     /// <summary>
+    /// Whether every session of this engine lists, activates, and closes its screens (<see cref="IEngineSession.ScreensAsync"/>), known before a
+    /// session starts, so a handle can declare <see cref="EngineSpec.Screens"/> up front. .NET-only and transitional, removed with
+    /// <see cref="IEngine"/> (#2341). The default is false. A desktop engine opens no screen of its own: only the app opens a window.
+    /// </summary>
+    bool AddressesScreens => false;
+
+    /// <summary>
     /// The name of the fixture this engine's sessions contribute (<c>browser</c> on a web engine, <c>device</c> on a mobile one), known before a session
     /// starts, so a handle can declare its factory up front as upstream's <c>fixtures</c> does (<c>run/fixtures.ts</c>). .NET-only and transitional,
     /// removed with <see cref="IEngine"/> (#2341). Null contributes none.
@@ -612,6 +612,21 @@ public interface IEngineSession : IAsyncDisposable
         DismissKeyboardAsync(cancellationToken);
 
     /// <summary>
+    /// The open screens of the session, the first one at the front (<see cref="EngineScreensSpec.List"/>). Only an engine whose
+    /// <see cref="IEngine.AddressesScreens"/> is true implements it; the default refuses with <c>UNSUPPORTED_CAPABILITY</c> (.NET-only).
+    /// </summary>
+    Task<IReadOnlyList<EngineScreen>> ScreensAsync(OperationContext context, CancellationToken cancellationToken) =>
+        Unsupported<IReadOnlyList<EngineScreen>>("screens");
+
+    /// <summary>Makes a screen the active one (<see cref="EngineScreensSpec.Activate"/>); see <see cref="ScreensAsync"/>.</summary>
+    Task ActivateScreenAsync(string id, OperationContext context, CancellationToken cancellationToken) =>
+        Unsupported("screens");
+
+    /// <summary>Closes a screen (<see cref="EngineScreensSpec.Close"/>); see <see cref="ScreensAsync"/>.</summary>
+    Task CloseScreenAsync(string id, OperationContext context, CancellationToken cancellationToken) =>
+        Unsupported("screens");
+
+    /// <summary>
     /// Resolves a locator against the screen as it is now and returns every match in document order. Polling and strictness stay with
     /// the harness. A screen the engine cannot read yet matches nothing, so the harness keeps polling. <paramref name="timeout"/> is the
     /// budget left for the resolve, which an engine uses to tell a screen that is still arriving from one that never rendered. A
@@ -706,20 +721,6 @@ public interface IEngineSession : IAsyncDisposable
     /// </summary>
     Task CloseTabAsync(int index, OperationContext context, CancellationToken cancellationToken) =>
         Unsupported("tab closing");
-
-    /// <summary>The open screens, in the order they opened. Engines that declare <see cref="EngineCapabilities.Screens"/> implement it. Upstream's <c>screens.list</c>.</summary>
-    Task<IReadOnlyList<EngineScreen>> ListScreensAsync(OperationContext context, CancellationToken cancellationToken) =>
-        Task.FromException<IReadOnlyList<EngineScreen>>(
-            new EngineException("UNSUPPORTED_CAPABILITY", "screens is not supported by this engine.")
-        );
-
-    /// <summary>Makes the screen <paramref name="id"/> names the active one, and brings it to the front where the platform has a front. Upstream's <c>screens.focus</c>.</summary>
-    Task ActivateScreenAsync(string id, OperationContext context, CancellationToken cancellationToken) =>
-        Unsupported("screens");
-
-    /// <summary>Closes the screen <paramref name="id"/> names; the engine picks the next active one when it was active. Upstream's <c>screens.close</c>.</summary>
-    Task CloseScreenAsync(string id, OperationContext context, CancellationToken cancellationToken) =>
-        Unsupported("screens");
 
     /// <summary>Opens a blank screen, which becomes neither active nor first. Upstream's <c>screens.open</c>.</summary>
     Task<EngineScreen> OpenScreenAsync(OperationContext context, CancellationToken cancellationToken) =>
@@ -896,6 +897,11 @@ public interface IEngineSession : IAsyncDisposable
     /// </summary>
     Task SettleAttemptAsync(TimeSpan timeout, OperationContext context, CancellationToken cancellationToken) =>
         SettleAttemptAsync(timeout, cancellationToken);
+
+    private static Task<T> Unsupported<T>(string operation) =>
+        Task.FromException<T>(
+            new EngineException("UNSUPPORTED_CAPABILITY", operation + " is not supported by this engine.")
+        );
 
     private static Task Unsupported(string operation) =>
         Task.FromException(

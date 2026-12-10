@@ -23,6 +23,12 @@ public abstract class TestbedTest : DesktopTest
         Environment.SetEnvironmentVariable("E2E_USER_ADA_PASSWORD", "hunter2");
     }
 
+    /// <summary>
+    /// The test's context: the app with every window it has open as a screen, which <c>Screen</c> stays off but the first. Upstream's <c>context</c>
+    /// fixture, a <c>WindowContext</c> on the desktop engine.
+    /// </summary>
+    protected WindowContext ScreenContext => (WindowContext)Context.Context!;
+
     /// <summary>The agentic suite gives each test 300 seconds, as upstream's <c>e2e.agent.config.ts</c> does.</summary>
     protected override TimeSpan StepTimeout => TimeSpan.FromMinutes(5);
 

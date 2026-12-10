@@ -31,13 +31,13 @@ getter; the port's [OperationContext](/api/E2E.Engine/OperationContext/) holds a
 ## Constructors
 
 <a id="E2E_Desktop_DesktopOperation__ctor_"></a>
-<a id="E2E_Desktop_DesktopOperation__ctor_E2E_Engine_OperationOrigin_System_Int32_System_Threading_CancellationToken_"></a>
+<a id="E2E_Desktop_DesktopOperation__ctor_E2E_Engine_OperationOrigin_System_Int32_System_Threading_CancellationToken_System_String_"></a>
 
-### DesktopOperation(OperationOrigin, int, CancellationToken)
+### DesktopOperation(OperationOrigin, int, CancellationToken, string?)
 
 
 ```csharp
-public DesktopOperation(OperationOrigin origin, int timeoutMs, CancellationToken signal)
+public DesktopOperation(OperationOrigin origin, int timeoutMs, CancellationToken signal, string? screen = null)
 ```
 
 
@@ -50,6 +50,7 @@ An operation whose budget of `timeoutMs` counts from now.
 | `origin` | [OperationOrigin](/api/E2E.Engine/OperationOrigin/) |  |
 | `timeoutMs` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
 | `signal` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+| `screen` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 
 ## Properties
 
@@ -82,6 +83,21 @@ public OperationOrigin Origin { get; }
 Who acts: the agent settles after an action, a test's own step does not. Upstream's `origin`.
 
 **Value:** [OperationOrigin](/api/E2E.Engine/OperationOrigin/)
+
+<a id="E2E_Desktop_DesktopOperation_Screen_"></a>
+<a id="E2E_Desktop_DesktopOperation_Screen"></a>
+
+### Screen
+
+
+```csharp
+public string? Screen { get; }
+```
+
+
+The window the call reads or acts on: an id a listing gave, or [FirstScreen](/api/E2E.Engine/OperationContext/#E2E_Engine_OperationContext_FirstScreen). Null, the call goes to the active window. Upstream's `screen`.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 <a id="E2E_Desktop_DesktopOperation_Signal_"></a>
 <a id="E2E_Desktop_DesktopOperation_Signal"></a>
@@ -142,5 +158,20 @@ public DesktopOperation WithDeadline()
 
 
 This operation with the budget it has left starting now. Upstream's `withDeadline`.
+
+**Returns:** [DesktopOperation](./)
+
+<a id="E2E_Desktop_DesktopOperation_WithoutScreen_"></a>
+<a id="E2E_Desktop_DesktopOperation_WithoutScreen"></a>
+
+### WithoutScreen()
+
+
+```csharp
+public DesktopOperation WithoutScreen()
+```
+
+
+This operation naming no window: the whole app's, as a launch is. Upstream's `const { screen: _named, ...appWide } = context`.
 
 **Returns:** [DesktopOperation](./)

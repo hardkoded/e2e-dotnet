@@ -82,14 +82,22 @@ public sealed class DesktopSession : IEngineSession, IEngineFixtureHost
         ObserveAsync(null, timeout, cancellationToken);
 
     /// <inheritdoc />
+    public Task<Observation> ObserveAsync(
+        ObserveOptions? options,
+        TimeSpan timeout,
+        CancellationToken cancellationToken
+    ) => ObserveAsync(options, timeout, OperationContext.Agent, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<Observation> ObserveAsync(
         ObserveOptions? options,
         TimeSpan timeout,
+        OperationContext context,
         CancellationToken cancellationToken
     )
     {
         var observation = await _surface
-            .ObserveAsync(Operation(OperationContext.Agent, timeout, cancellationToken), options)
+            .ObserveAsync(Operation(context, timeout, cancellationToken), options)
             .ConfigureAwait(false);
         Route = observation.Route;
         return observation;
@@ -180,12 +188,33 @@ public sealed class DesktopSession : IEngineSession, IEngineFixtureHost
         );
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<EngineScreen>> ScreensAsync(
+        OperationContext context,
+        CancellationToken cancellationToken
+    ) => _surface.ScreensAsync(Operation(context, cancellationToken));
+
+    /// <inheritdoc />
+    public Task ActivateScreenAsync(string id, OperationContext context, CancellationToken cancellationToken) =>
+        _surface.ActivateScreenAsync(id, Operation(context, cancellationToken));
+
+    /// <inheritdoc />
+    public Task CloseScreenAsync(string id, OperationContext context, CancellationToken cancellationToken) =>
+        _surface.CloseScreenAsync(id, Operation(context, cancellationToken));
+
+    /// <inheritdoc />
     public Task<EngineScreenshot> ScreenshotAsync(CancellationToken cancellationToken) =>
         ScreenshotAsync(_actionTimeout, cancellationToken);
 
     /// <inheritdoc />
     public Task<EngineScreenshot> ScreenshotAsync(TimeSpan timeout, CancellationToken cancellationToken) =>
-        _surface.CaptureScreenshotAsync(Operation(OperationContext.Test, timeout, cancellationToken));
+        ScreenshotAsync(timeout, OperationContext.Test, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<EngineScreenshot> ScreenshotAsync(
+        TimeSpan timeout,
+        OperationContext context,
+        CancellationToken cancellationToken
+    ) => _surface.CaptureScreenshotAsync(Operation(context, timeout, cancellationToken));
 
     /// <inheritdoc />
     public Task<string> ScreenshotArtifactAsync(string? label, CancellationToken cancellationToken) =>
@@ -193,7 +222,15 @@ public sealed class DesktopSession : IEngineSession, IEngineFixtureHost
 
     /// <inheritdoc />
     public Task<string> ScreenshotArtifactAsync(string? label, TimeSpan timeout, CancellationToken cancellationToken) =>
-        _surface.ScreenshotAsync(label, Operation(OperationContext.Test, timeout, cancellationToken));
+        ScreenshotArtifactAsync(label, timeout, OperationContext.Test, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<string> ScreenshotArtifactAsync(
+        string? label,
+        TimeSpan timeout,
+        OperationContext context,
+        CancellationToken cancellationToken
+    ) => _surface.ScreenshotAsync(label, Operation(context, timeout, cancellationToken));
 
     /// <summary>Ends this attempt: the app the attempt launched is quit, and the worker's private state removed. Upstream's <c>endAttempt</c> then <c>dispose</c>.</summary>
     public async ValueTask DisposeAsync()

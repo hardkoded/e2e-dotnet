@@ -154,6 +154,13 @@ public static partial class DesktopEngine
                 },
                 // No `Open`: a desktop app loads its own windows, so the runner serves `app.open()` with `Restart`, a fresh launch.
                 Session = new EngineSessionSpec { Restart = context => surface.RestartAsync(Operation(context)) },
+                // No `Open`: only the app opens a window.
+                Screens = new EngineScreensSpec
+                {
+                    List = async context => await surface.ScreensAsync(Operation(context)).ConfigureAwait(false),
+                    Activate = (id, context) => surface.ActivateScreenAsync(id, Operation(context)),
+                    Close = (id, context) => surface.CloseScreenAsync(id, Operation(context)),
+                },
                 Artifacts = new EngineArtifactsSpec
                 {
                     Screenshot = (label, context, _) => surface.ScreenshotAsync(label, Operation(context)),

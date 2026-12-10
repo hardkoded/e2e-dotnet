@@ -49,7 +49,14 @@ internal sealed class Scripted
 }
 
 /// <summary>The async methods a scenario scripts, by upstream's names.</summary>
-internal sealed class Scenario : Dictionary<string, Scripted[]>;
+internal sealed class Scenario : Dictionary<string, Scripted[]>
+{
+    public Scenario() { }
+
+    /// <summary>A scenario with the answers of <paramref name="other"/>: upstream's <c>{ ...scenario, ... }</c>.</summary>
+    public Scenario(Scenario other)
+        : base(other) { }
+}
 
 /// <summary>
 /// The processes the fakes of one test started, killed when it ends. .NET-only: upstream's <c>children</c> is a module global, which is safe

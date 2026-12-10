@@ -16,7 +16,11 @@ internal sealed record WindowsRead(
     int Candidates,
     IReadOnlyList<DriverFailure> Failures,
     ProjectedScreen? Screen = null
-);
+)
+{
+    /// <summary>Where the read went among the app's windows, for a read of the surface's own calls. .NET-only: upstream's <c>readWindows</c> returns <c>WindowsRead &amp; { where }</c>.</summary>
+    public CallWindow? Where { get; init; }
+}
 
 /// <summary>What the launch wait says about the reads it made. Upstream's <c>launch-report.ts</c>.</summary>
 internal static class LaunchReport

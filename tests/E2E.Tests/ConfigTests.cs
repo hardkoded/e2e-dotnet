@@ -244,7 +244,11 @@ public sealed class ConfigTests
     )]
     [InlineData(
         """{ "agents": { "default": { "executor": {} } } }""",
-        "agents.default key \"executor\" is not supported by the .NET port: an executor is code, so set AgentOptions.Executor, or call E2EConfig.WithExecutor"
+        "agents.default.executor must be a non-empty string"
+    )]
+    [InlineData(
+        """{ "agents": { "default": { "executor": "decision" } } }""",
+        "agents.default.executor must be one of \"claude-code\", \"codex\": the config file names a coding agent, and any other executor is code, so set AgentOptions.Executor, or call E2EConfig.WithExecutor"
     )]
     [InlineData(
         """{ "agents": { "default": { "maxSteps": 101 } } }""",

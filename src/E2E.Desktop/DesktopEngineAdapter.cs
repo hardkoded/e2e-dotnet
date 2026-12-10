@@ -77,6 +77,9 @@ public sealed class DesktopEngineAdapter : IEngine<DesktopFixtures>, IDoctorEngi
     /// <summary>The desktop engine reads the object form of <c>app.launchArguments</c>, spelling it as Apple user defaults.</summary>
     bool IEngine.LaunchArgumentValues => true;
 
+    /// <summary>Every window of the app is a screen: listed, activated, and closed through the session, never opened (only the app opens a window). Upstream's <c>screens</c>.</summary>
+    bool IEngine.AddressesScreens => true;
+
     /// <summary>The locator action kinds this engine declares. Upstream's <c>actions</c>.</summary>
     public IReadOnlyCollection<string> ActionKinds => DesktopEngine.ActionKinds(Options.PhysicalInput);
 

@@ -1,0 +1,118 @@
+---
+title: "Keyboard"
+description: "Keyboard input to one screen: keys go to whatever holds focus on it, not to a locator's element (a locator has no keyboard; PressAsync and FillAsync send key..."
+editUrl: false
+prev: false
+next: false
+sidebar:
+  label: "Keyboard"
+  hidden: true
+---
+
+<a id="E2E_Keyboard"></a>
+
+Namespace: [E2E](/api/E2E/)
+
+
+```csharp
+public sealed class Keyboard
+```
+
+
+Keyboard input to one screen: keys go to whatever holds focus on it, not to a locator's element (a locator has no keyboard; `PressAsync`
+and `FillAsync` send keys to that element). Upstream's `Keyboard`
+(`screen.keyboard`).
+
+**Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
+
+[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Locator/Keyboard.cs)
+
+## Properties
+
+<a id="E2E_Keyboard_CanDismiss_"></a>
+<a id="E2E_Keyboard_CanDismiss"></a>
+
+### CanDismiss
+
+
+```csharp
+public bool CanDismiss { get; }
+```
+
+
+Whether the engine has an on-screen keyboard `DismissAsync` hides. .NET-only: see `DismissAsync`.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+## Methods
+
+<a id="E2E_Keyboard_DismissAsync_"></a>
+<a id="E2E_Keyboard_DismissAsync_E2E_ActionOptions_System_Threading_CancellationToken_"></a>
+
+### DismissAsync(ActionOptions?, CancellationToken)
+
+
+```csharp
+public Task DismissAsync(ActionOptions? options = null, CancellationToken cancellationToken = default)
+```
+
+
+Hides the on-screen keyboard. Upstream's `dismiss` exists only where the engine declares it; C# has no optional member, so
+[CanDismiss](#E2E_Keyboard_CanDismiss) says whether it does, and a call without it throws `UNSUPPORTED_CAPABILITY`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `options` | [ActionOptions](/api/E2E/ActionOptions/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_Keyboard_PressAsync_"></a>
+<a id="E2E_Keyboard_PressAsync_System_String_E2E_ActionOptions_System_Threading_CancellationToken_"></a>
+
+### PressAsync(string, ActionOptions?, CancellationToken)
+
+
+```csharp
+public Task PressAsync(string key, ActionOptions? options = null, CancellationToken cancellationToken = default)
+```
+
+
+Sends one key or chord: `Enter`, `Escape`, `Shift+Tab`, a character. Throws `UNSUPPORTED_CAPABILITY` on an engine that
+declares no keyboard.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `key` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `options` | [ActionOptions](/api/E2E/ActionOptions/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_Keyboard_TypeAsync_"></a>
+<a id="E2E_Keyboard_TypeAsync_System_String_E2E_ActionOptions_System_Threading_CancellationToken_"></a>
+
+### TypeAsync(string, ActionOptions?, CancellationToken)
+
+
+```csharp
+public Task TypeAsync(string text, ActionOptions? options = null, CancellationToken cancellationToken = default)
+```
+
+
+Types plain text into whatever holds focus, as keystrokes. A secret goes through `FillAsync`,
+which never types it. Throws `UNSUPPORTED_CAPABILITY` on an engine that declares no keyboard.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `text` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `options` | [ActionOptions](/api/E2E/ActionOptions/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)

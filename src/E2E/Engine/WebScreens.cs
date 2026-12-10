@@ -21,7 +21,7 @@ public sealed partial class WebEngine
     private sealed partial class WebSession
     {
         /// <summary>The open tabs as the engine's screens, in the order they opened (upstream's <c>screens.list</c>).</summary>
-        public Task<IReadOnlyList<EngineScreen>> ListScreensAsync(
+        public Task<IReadOnlyList<EngineScreen>> ScreensAsync(
             OperationContext context,
             CancellationToken cancellationToken
         ) => GuardAsync("screens", cancellationToken, async () =>

@@ -492,10 +492,10 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
     public Task CloseTabAsync(int index, OperationContext context, CancellationToken cancellationToken) =>
         Guard("tab closing", cancellationToken, () => _engine.CloseTabAsync(index, Stamp(context), cancellationToken));
 
-    public Task<IReadOnlyList<EngineScreen>> ListScreensAsync(
+    public Task<IReadOnlyList<EngineScreen>> ScreensAsync(
         OperationContext context,
         CancellationToken cancellationToken
-    ) => Guard("screens", cancellationToken, () => _engine.ListScreensAsync(Stamp(context), cancellationToken));
+    ) => Guard("screens", cancellationToken, () => _engine.ScreensAsync(Stamp(context), cancellationToken));
 
     public Task ActivateScreenAsync(string id, OperationContext context, CancellationToken cancellationToken) =>
         Guard("screens", cancellationToken, () => _engine.ActivateScreenAsync(id, Stamp(context), cancellationToken));

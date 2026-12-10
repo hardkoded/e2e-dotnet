@@ -43,6 +43,9 @@ internal sealed class TraceRecorder(
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private long? _lastActionAtMs;
 
+    // A read-only tool call that ends records itself beside an action or a mutating call (the tool loop starts a turn's calls together), so every write to the trace takes this lock.
+    private readonly object _gate = new();
+
     /// <summary>Number of actions recorded so far, gaps included.</summary>
     public int RecordedCount => _actions.Count;
 
@@ -197,6 +200,14 @@ internal sealed class TraceRecorder(
 
     /// <summary>Records <paramref name="action"/>; <paramref name="target"/> and <paramref name="destination"/> are the point targets its summary reads (see <see cref="AgentActions.DescribeAction"/>).</summary>
     private RecordedAction Record(RecordedAction action, RecordedTarget? target, RecordedTarget? destination = null)
+    {
+        lock (_gate)
+        {
+            return RecordLocked(action, target, destination);
+        }
+    }
+
+    private RecordedAction RecordLocked(RecordedAction action, RecordedTarget? target, RecordedTarget? destination)
     {
         ArgumentNullException.ThrowIfNull(action);
 
@@ -366,6 +377,14 @@ internal sealed class TraceRecorder(
     /// </summary>
     public void RecordScroll(RecordedAction scroll)
     {
+        lock (_gate)
+        {
+            RecordScrollLocked(scroll);
+        }
+    }
+
+    private void RecordScrollLocked(RecordedAction scroll)
+    {
         ArgumentNullException.ThrowIfNull(scroll);
         if (
             _actions.Count > 0
@@ -431,6 +450,14 @@ internal sealed class TraceRecorder(
         DerivedReason? derived = null
     )
     {
+        lock (_gate)
+        {
+            return RecordToolCallLocked(toolName, completed, derived);
+        }
+    }
+
+    private RecordedAction RecordToolCallLocked(string toolName, CompletedToolCall? completed, DerivedReason? derived)
+    {
         // A read-only call changes nothing, so it is no repair after an end-mismatch, even as a gap: it does not count (upstream's session counts
         // only the actions and gaps it is handed, not a tool call).
         var pushed = PushedCount;
@@ -477,6 +504,14 @@ internal sealed class TraceRecorder(
     /// </summary>
     public void GapFrom(int index, DerivedReason reason)
     {
+        lock (_gate)
+        {
+            GapFromLocked(index, reason);
+        }
+    }
+
+    private void GapFromLocked(int index, DerivedReason reason)
+    {
         if (_truncated || index < 0 || index >= _actions.Count)
         {
             return;
@@ -497,6 +532,14 @@ internal sealed class TraceRecorder(
     /// keep, and the port's replay commits through this recorder.
     /// </summary>
     public void Clear()
+    {
+        lock (_gate)
+        {
+            ClearLocked();
+        }
+    }
+
+    private void ClearLocked()
     {
         _actions.Clear();
         PushedCount = 0;

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using DesktopTestbed.E2ETests.Fixtures;
+using E2E;
 
 namespace DesktopTestbed.E2ETests.Physical;
 
@@ -15,18 +16,24 @@ public sealed class PhysicalInputTests : TestbedTest
     /// <summary>Upstream's <c>e2e.physical.config.ts</c>: <c>desktop({ physicalInput: true })</c>.</summary>
     protected override DesktopOptions CreateDesktopOptions() => new() { PhysicalInput = true };
 
+    /// <summary>The Controls window as a screen: <c>Screen</c> stays on the Sign In window. Upstream's <c>controls</c> fixture.</summary>
+    private WindowScreen Controls { get; set; } = null!;
+
+    /// <summary>Upstream's <c>controls</c> fixture, which is <c>auto</c>: the Controls window open and active in every test, and that window as a screen.</summary>
     [SetUp]
     public async Task OpenTheControlsWindow()
     {
         await App.OpenAsync();
+        // Through `desktop`, which makes the window active: the real pointer and keyboard go to the active window.
         await Desktop.WaitForWindowAsync(() => Screen.GetByRole("button", "Controls…").TapAsync());
+        Controls = (await ScreenContext.ScreensAsync(new ScreenMatcher { Title = "Controls" }))[0];
     }
 
     [Test]
     public async Task Double_clicks_a_control_with_the_real_pointer()
     {
-        await Screen.GetByRole("button", "Double-click me").DoubleTapAsync();
-        await Expect.That(Screen.GetByTestId("controls-status")).ToHaveTextAsync("Double-clicked");
+        await Controls.GetByRole("button", "Double-click me").DoubleTapAsync();
+        await Expect.That(Controls.GetByTestId("controls-status")).ToHaveTextAsync("Double-clicked");
     }
 
     [Test]
@@ -34,7 +41,7 @@ public sealed class PhysicalInputTests : TestbedTest
     {
         // AppKit takes the clicks and ignores them: the gesture waits for the button to be enabled, then fails.
         var refused = await RefusedAsync(() =>
-            Screen
+            Controls
                 .GetByRole("button", "Disabled")
                 .DoubleTapAsync(new ActionOptions { Timeout = TimeSpan.FromSeconds(1) })
         );
@@ -44,8 +51,8 @@ public sealed class PhysicalInputTests : TestbedTest
     [Test]
     public async Task Hovers_a_view_with_the_real_pointer()
     {
-        await Screen.GetByTestId("hover").HoverAsync();
-        await Expect.That(Screen.GetByTestId("hover-status")).ToHaveTextAsync("Hovered");
+        await Controls.GetByTestId("hover").HoverAsync();
+        await Expect.That(Controls.GetByTestId("hover-status")).ToHaveTextAsync("Hovered");
     }
 
     [Test]
@@ -61,14 +68,14 @@ public sealed class PhysicalInputTests : TestbedTest
     [Test]
     public async Task Taps_a_point_in_the_window_and_types_through_the_real_keyboard()
     {
-        var note = Screen.GetByRole("textbox", "Note");
+        var note = Controls.GetByRole("textbox", "Note");
         var box = await note.BoundingBoxAsync();
         Assert.That(box, Is.Not.Null);
-        await Screen.TapAtAsync(new ScreenPoint(box!.X + box.Width / 2, box.Y + box.Height / 2));
+        await Controls.TapAtAsync(new ScreenPoint(box!.X + box.Width / 2, box.Y + box.Height / 2));
         // The tap put focus in the field: typing below would focus it by itself, and pass whether the tap landed or not.
         await Expect.That(note).ToBeFocusedAsync();
         await note.PressSequentiallyAsync("by hand");
         await note.PressAsync("Enter");
-        await Expect.That(Screen.GetByTestId("controls-status")).ToHaveTextAsync("Submitted: by hand");
+        await Expect.That(Controls.GetByTestId("controls-status")).ToHaveTextAsync("Submitted: by hand");
     }
 }

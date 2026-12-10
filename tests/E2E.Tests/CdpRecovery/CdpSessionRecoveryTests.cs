@@ -445,13 +445,13 @@ public sealed class CdpSessionRecoveryTests
         );
         await PollAsync(
             async () =>
-                (await session.ListScreensAsync(OperationContext.Test, None)).Count.ToString(
+                (await session.ScreensAsync(OperationContext.Test, None)).Count.ToString(
                     System.Globalization.CultureInfo.InvariantCulture
                 ),
             "2"
         );
         var blank = await session.OpenScreenAsync(OperationContext.Test, None);
-        var before = await session.ListScreensAsync(OperationContext.Test, None);
+        var before = await session.ScreensAsync(OperationContext.Test, None);
         Assert.Equal(
             [(true, true), (false, false), (false, false)],
             before.Select(screen => (screen.Active, screen.First))
@@ -464,7 +464,7 @@ public sealed class CdpSessionRecoveryTests
         await session.ObserveAsync(On(popup.Id), None);
 
         await WebEngine.SurfaceOf(session)!.Context().Browser!.CloseAsync();
-        Assert.Equal(before, await session.ListScreensAsync(OperationContext.Test, None));
+        Assert.Equal(before, await session.ScreensAsync(OperationContext.Test, None));
         Assert.Equal(
             "NODE_STALE",
             (
@@ -495,7 +495,7 @@ public sealed class CdpSessionRecoveryTests
         Assert.Equal("about:blank", (await session.ObserveAsync(On(blank.Id), None)).Location);
         Assert.Equal(
             [true, false, false],
-            (await session.ListScreensAsync(OperationContext.Test, None)).Select(screen => screen.Active)
+            (await session.ScreensAsync(OperationContext.Test, None)).Select(screen => screen.Active)
         );
     }
 

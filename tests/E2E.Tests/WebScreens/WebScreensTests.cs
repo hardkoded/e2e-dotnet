@@ -139,7 +139,7 @@ public sealed class WebScreensTests : IAsyncLifetime
         List<string> Went
     )
     {
-        public Task<IReadOnlyList<EngineScreen>> ListAsync() => Handle.ListScreensAsync(At(), None);
+        public Task<IReadOnlyList<EngineScreen>> ListAsync() => Handle.ScreensAsync(At(), None);
 
         public Task FocusAsync(string id) => Handle.ActivateScreenAsync(id, At(), None);
 
@@ -690,7 +690,7 @@ public sealed class WebScreensTests : IAsyncLifetime
         {
             var blank = await opened.Handle.OpenScreenAsync(At(), None);
             await opened.GotoAsync(blank.Id, _url + "/busy");
-            var listed = await opened.Handle.ListScreensAsync(At(null, TimeSpan.FromSeconds(10)), None);
+            var listed = await opened.Handle.ScreensAsync(At(null, TimeSpan.FromSeconds(10)), None);
             Assert.Equal(
                 [("Opener", _url + "/opener"), ("", _url + "/busy")],
                 listed.Select(screen => (screen.Title, screen.Location))

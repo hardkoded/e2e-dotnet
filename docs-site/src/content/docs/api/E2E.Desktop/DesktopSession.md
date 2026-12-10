@@ -97,6 +97,52 @@ Location of the current screen: its path, query and fragment, without the origin
 
 ## Methods
 
+<a id="E2E_Desktop_DesktopSession_ActivateScreenAsync_"></a>
+<a id="E2E_Desktop_DesktopSession_ActivateScreenAsync_System_String_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
+
+### ActivateScreenAsync(string, OperationContext, CancellationToken)
+
+
+```csharp
+public Task ActivateScreenAsync(string id, OperationContext context, CancellationToken cancellationToken)
+```
+
+
+Makes a screen the active one ([Activate](/api/E2E.Engine/EngineScreensSpec/#E2E_Engine_EngineScreensSpec_Activate)); see `ScreensAsync`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `id` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_Desktop_DesktopSession_CloseScreenAsync_"></a>
+<a id="E2E_Desktop_DesktopSession_CloseScreenAsync_System_String_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
+
+### CloseScreenAsync(string, OperationContext, CancellationToken)
+
+
+```csharp
+public Task CloseScreenAsync(string id, OperationContext context, CancellationToken cancellationToken)
+```
+
+
+Closes a screen ([Close](/api/E2E.Engine/EngineScreensSpec/#E2E_Engine_EngineScreensSpec_Close)); see `ScreensAsync`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `id` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_Desktop_DesktopSession_DisposeAsync_"></a>
 <a id="E2E_Desktop_DesktopSession_DisposeAsync"></a>
 
@@ -165,6 +211,29 @@ An engine ends the resolve at this budget, with `OPERATION_TIMEOUT`, and does no
 **Returns:** [Task&lt;IReadOnlyList&lt;SemanticNode&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_Desktop_DesktopSession_ObserveAsync_"></a>
+<a id="E2E_Desktop_DesktopSession_ObserveAsync_E2E_Engine_ObserveOptions_System_TimeSpan_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
+
+### ObserveAsync(ObserveOptions?, TimeSpan, OperationContext, CancellationToken)
+
+
+```csharp
+public Task<Observation> ObserveAsync(ObserveOptions? options, TimeSpan timeout, OperationContext context, CancellationToken cancellationToken)
+```
+
+
+`ObserveAsync` with `context`: upstream's `observe(operation, { pixels, comparable })`. The default drops the context (.NET-only).
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `options` | [ObserveOptions](/api/E2E.Engine/ObserveOptions/) |  |
+| `timeout` | [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan) |  |
+| `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task&lt;Observation&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
 <a id="E2E_Desktop_DesktopSession_ObserveAsync_E2E_Engine_ObserveOptions_System_TimeSpan_System_Threading_CancellationToken_"></a>
 
 ### ObserveAsync(ObserveOptions?, TimeSpan, CancellationToken)
@@ -458,6 +527,29 @@ Closes the current document and opens a blank one, keeping cookies and storage.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
+<a id="E2E_Desktop_DesktopSession_ScreensAsync_"></a>
+<a id="E2E_Desktop_DesktopSession_ScreensAsync_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
+
+### ScreensAsync(OperationContext, CancellationToken)
+
+
+```csharp
+public Task<IReadOnlyList<EngineScreen>> ScreensAsync(OperationContext context, CancellationToken cancellationToken)
+```
+
+
+The open screens of the session, the first one at the front ([List](/api/E2E.Engine/EngineScreensSpec/#E2E_Engine_EngineScreensSpec_List)). Only an engine whose
+[AddressesScreens](/api/E2E.Engine/IEngine/#E2E_Engine_IEngine_AddressesScreens) is true implements it; the default refuses with `UNSUPPORTED_CAPABILITY` (.NET-only).
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task&lt;IReadOnlyList&lt;EngineScreen&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
 <a id="E2E_Desktop_DesktopSession_ScreenshotArtifactAsync_"></a>
 <a id="E2E_Desktop_DesktopSession_ScreenshotArtifactAsync_System_String_System_Threading_CancellationToken_"></a>
 
@@ -478,6 +570,29 @@ fails with `UNSUPPORTED_CAPABILITY`, as upstream's guard does.
 | Name | Type | Description |
 | --- | --- | --- |
 | `label` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Desktop_DesktopSession_ScreenshotArtifactAsync_System_String_System_TimeSpan_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
+
+### ScreenshotArtifactAsync(string?, TimeSpan, OperationContext, CancellationToken)
+
+
+```csharp
+public Task<string> ScreenshotArtifactAsync(string? label, TimeSpan timeout, OperationContext context, CancellationToken cancellationToken)
+```
+
+
+`ScreenshotArtifactAsync` with `context`: upstream's `artifacts.screenshot`. The default passes the timeout on as the context's timeout (.NET-only).
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `label` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `timeout` | [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan) |  |
+| `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
@@ -525,6 +640,28 @@ and every secure field covered before the image leaves the engine. Engines that 
 
 | Name | Type | Description |
 | --- | --- | --- |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task&lt;EngineScreenshot&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Desktop_DesktopSession_ScreenshotAsync_System_TimeSpan_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
+
+### ScreenshotAsync(TimeSpan, OperationContext, CancellationToken)
+
+
+```csharp
+public Task<EngineScreenshot> ScreenshotAsync(TimeSpan timeout, OperationContext context, CancellationToken cancellationToken)
+```
+
+
+`ScreenshotAsync` with `context`: upstream's `artifacts.screenshot` with its `operation.timeoutMs`. The default passes the timeout on as the context's timeout (.NET-only).
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `timeout` | [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan) |  |
+| `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task&lt;EngineScreenshot&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)

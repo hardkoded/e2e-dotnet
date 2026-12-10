@@ -4,6 +4,8 @@
 
 using System.Globalization;
 using E2E.Engine;
+using static E2E.Desktop.DesktopWindows;
+using static E2E.Desktop.NodeChecks;
 
 namespace E2E.Desktop;
 
@@ -17,9 +19,6 @@ internal sealed partial class DesktopSurface
             Momentum.Slow => 0.75,
             _ => 0.5,
         };
-
-    /// <summary>Roles whose <c>Click</c> may be a selection (<c>AXSelected</c>), not a press of their own.</summary>
-    private static readonly HashSet<string> SelectedByClick = ["row", "cell", "treeitem", "option", "tab"];
 
     /// <summary>The names the driver gives a scroll's direction.</summary>
     private static string DirectionName(ScrollDirection direction) =>
@@ -46,6 +45,11 @@ internal sealed partial class DesktopSurface
         ArgumentNullException.ThrowIfNull(action);
         var operation = context.WithDeadline();
         var kind = EngineActionKinds.Of(action);
+        // Only a call that names a window lists them here: one that names none acts on the node's own window, as read.
+        var listed = operation.Screen is null
+            ? null
+            : await OwnWindowsAsync(operation, WindowListing.AppMustRun).ConfigureAwait(false);
+        var where = listed is null ? CallWindow.Active : Named(operation.Screen, listed);
         if (refId == DesktopNodes.RootId)
         {
             // The window is in view unless it is minimized: toHaveScreenshot on a window locator scrolls it into view first.
@@ -86,13 +90,13 @@ internal sealed partial class DesktopSurface
                 throw NotActionable($"the window has nothing that scrolls {(horizontal ? "sideways" : "up and down")}");
             }
 
-            await ScrollAsync(Binding(target), rootSwipe.Direction, rootSwipe.Momentum, operation)
+            await ScrollAsync(Binding(target, where), rootSwipe.Direction, rootSwipe.Momentum, operation)
                 .ConfigureAwait(false);
             await SettleAsync(operation).ConfigureAwait(false);
             return;
         }
 
-        var binding = Binding(refId);
+        var binding = Binding(refId, where);
         switch (action)
         {
             case LocatorAction.Tap:
@@ -121,7 +125,7 @@ internal sealed partial class DesktopSurface
                 // A double click needs the real pointer; declared with `physicalInput` alone. A node with no ref (a plain view, text) takes it at its center.
                 if (binding.Ref is null)
                 {
-                    await PointAtNodeAsync(binding, "doubleTap", operation).ConfigureAwait(false);
+                    await PointAtNodeAsync(binding, "doubleTap", where, operation).ConfigureAwait(false);
                     return;
                 }
 
@@ -155,7 +159,7 @@ internal sealed partial class DesktopSurface
             case LocatorAction.Hover:
                 if (binding.Ref is null)
                 {
-                    await PointAtNodeAsync(binding, "hover", operation).ConfigureAwait(false);
+                    await PointAtNodeAsync(binding, "hover", where, operation).ConfigureAwait(false);
                     return;
                 }
 
@@ -194,26 +198,12 @@ internal sealed partial class DesktopSurface
                 // window a test made active while another held the keyboard can take focus. The checks below still run before the key.
                 if (Options.PhysicalInput && _appProcess.Pid is { } pid)
                 {
-                    var focusId = RequireDriver().InputId();
-                    try
-                    {
-                        await InputAsync(
-                                (driver, timeoutMs) => driver.FocusWindowAsync(pid, window, focusId, timeoutMs),
-                                new DriverCall
-                                {
-                                    Label = "focus window",
-                                    Input = true,
-                                    Signal = operation.Signal,
-                                    TimeoutMs = operation.TimeoutMs,
-                                    OnCutOff = () => _driver?.CancelInput(focusId),
-                                }
-                            )
-                            .ConfigureAwait(false);
-                    }
-                    catch (Exception cause) when (cause is not OperationCanceledException)
-                    {
-                        throw DesktopDriverCalls.Translate(cause, "focus window", true);
-                    }
+                    await RaiseAsync(pid, window, operation).ConfigureAwait(false);
+                }
+                // A call that names the window sends its key there, whichever window holds the keyboard: it is made the key window first.
+                else if (listed is not null)
+                {
+                    await MakeKeyAsync(window, listed, $"press {press.Key}", operation).ConfigureAwait(false);
                 }
 
                 await RefCommandAsync("focus", binding, operation).ConfigureAwait(false);
@@ -480,7 +470,7 @@ internal sealed partial class DesktopSurface
     /// A pointer action at the center of a node the driver gave no ref, through the checks a point action makes: the node's window forward, the
     /// point inside it.
     /// </summary>
-    private async Task PointAtNodeAsync(NodeBinding binding, string kind, DesktopOperation operation)
+    private async Task PointAtNodeAsync(NodeBinding binding, string kind, CallWindow where, DesktopOperation operation)
     {
         var what = kind == "hover" ? "hover" : "double-click";
         if (binding.WindowId is null)
@@ -552,7 +542,7 @@ internal sealed partial class DesktopSurface
             }
         }
 
-        _pointWindow = new PointWindow(binding.WindowId, now?.Sheet);
+        _points.Taken(where, new PointWindow(binding.WindowId, now?.Sheet));
         // Coming forward can reveal a control over the node: the driver checks after the move that none is under a double-click.
         await PointerAtAsync(center, kind, operation, content: kind == "doubleTap").ConfigureAwait(false);
     }
@@ -580,12 +570,19 @@ internal sealed partial class DesktopSurface
     {
         var operation = context.WithDeadline();
         // The point is in the observed window's coordinates: find that window where it is now (it may have moved), or the app's own window before any observation.
-        var observed = _pointWindow;
-        var target = observed is null
-            ? await OwnWindowAsync(operation).ConfigureAwait(false)
-            : (await OwnWindowsAsync(operation).ConfigureAwait(false)).FirstOrDefault(candidate =>
-                candidate.Id == observed.Id
-            );
+        var windows = await OwnWindowsAsync(
+                operation,
+                operation.Screen is null ? WindowListing.Lenient : WindowListing.AppMustRun
+            )
+            .ConfigureAwait(false);
+        var where = Named(operation.Screen, windows);
+        // A call that names a window measures in that one, and from the sheet its last read there saw.
+        var observed = _points.Observed(where);
+        var measured = where is CallWindow.NamedWindow named ? named.Id : observed?.Id;
+        var target =
+            where is CallWindow.ActiveWindow && measured is null
+                ? ActiveWindow(windows)
+                : windows.FirstOrDefault(candidate => candidate.Id == measured);
         if (target is null || target.Bounds is not { } window)
         {
             throw NotActionable("the window the point was taken from is no longer on screen; observe again");
@@ -601,26 +598,7 @@ internal sealed partial class DesktopSurface
         var pid = _appProcess.Pid ?? throw InvalidState("the app is not running; open it with app.open()");
         // Physical input lands on whatever is frontmost at the point: bring the window forward first. Finding the window can wait on the app: a call
         // given up on must not bring it forward later, over what the user or the next step is doing.
-        var focusId = RequireDriver().InputId();
-        try
-        {
-            await InputAsync(
-                    (driver, timeoutMs) => driver.FocusWindowAsync(pid, target.Id, focusId, timeoutMs),
-                    new DriverCall
-                    {
-                        Label = "focus window",
-                        Input = true,
-                        Signal = operation.Signal,
-                        TimeoutMs = operation.TimeoutMs,
-                        OnCutOff = () => _driver?.CancelInput(focusId),
-                    }
-                )
-                .ConfigureAwait(false);
-        }
-        catch (Exception cause) when (cause is not OperationCanceledException)
-        {
-            throw DesktopDriverCalls.Translate(cause, "focus window", true);
-        }
+        await RaiseAsync(pid, target.Id, operation).ConfigureAwait(false);
 
         // Coming forward can move the window (onto another space, out from under the menu bar): the click is measured from where it is now.
         var forward = (await OwnWindowsAsync(operation).ConfigureAwait(false)).FirstOrDefault(candidate =>
@@ -670,7 +648,7 @@ internal sealed partial class DesktopSurface
             pid,
             target.Id,
             sheetNow is not null,
-            sheetNow is null || sheetNow == UnknownSheet ? null : sheetNow,
+            sheetNow is null || sheetNow == DesktopWindows.UnknownSheet ? null : sheetNow,
             content ? true : null
         );
         try
@@ -710,6 +688,13 @@ internal sealed partial class DesktopSurface
         }
 
         var operation = context.WithDeadline();
+        // A call that names a window types into that one: it is made the key window before its focused field is read.
+        var where = await KeyWindowAsync("type", operation).ConfigureAwait(false);
+        if (where is CallWindow.PendingFirstWindow)
+        {
+            await NoWindowForKeyAsync().ConfigureAwait(false);
+        }
+
         var screen = await CaptureAsync(operation).ConfigureAwait(false);
         if (screen is null && _appProcess.Pid is null)
         {
@@ -745,7 +730,12 @@ internal sealed partial class DesktopSurface
         {
             // Cleared as on a keyboard, select all and then delete: the app's key handlers see the delete, and a field that takes keys but refuses
             // an accessibility write is cleared too.
-            var window = focused.WindowId ?? (await OwnWindowAsync(operation).ConfigureAwait(false))?.Id;
+            var window = focused.WindowId
+                ?? (
+                    where is CallWindow.NamedWindow named
+                        ? named.Id
+                        : (await OwnWindowAsync(operation).ConfigureAwait(false))?.Id
+                );
             if (window is null)
             {
                 throw InvalidState("the app is not running; open it with app.open()");
@@ -826,25 +816,121 @@ internal sealed partial class DesktopSurface
     {
         var operation = context.WithDeadline();
         var combo = DesktopKeys.ToCombo(key);
-        var window = await OwnWindowAsync(operation).ConfigureAwait(false);
+        var where = await KeyWindowAsync($"press {key}", operation).ConfigureAwait(false);
+        var window = where switch
+        {
+            CallWindow.NamedWindow named => named.Id,
+            CallWindow.ActiveWindow => (await OwnWindowAsync(operation).ConfigureAwait(false))?.Id,
+            _ => null,
+        };
         if (window is null)
         {
-            if (_appProcess.Pid is not { } pid || !await _appProcess.RunningAsync(pid).ConfigureAwait(false))
-            {
-                throw InvalidState("the app is not running; open it with app.open()");
-            }
-
-            // Most apps run on with their last window closed: a key goes to a window, so none can be sent. A locked screen lists
-            // none of the windows it hides, so it is no proof of that.
-            UnlessLocked();
-            throw NotActionable(
-                $"{_appProcess.AppName ?? "the app"} runs but has no window, so no key can reach it; nothing was sent"
-            );
+            await NoWindowForKeyAsync().ConfigureAwait(false);
+        }
+        else
+        {
+            await SendKeyAsync(combo, window, $"press {key}", operation, null).ConfigureAwait(false);
         }
 
-        await SendKeyAsync(combo, window.Id, $"press {key}", operation, null).ConfigureAwait(false);
         // As after every other agent action: the app reacts to the key before the agent reads the screen again.
         await SettleAsync(operation).ConfigureAwait(false);
+    }
+
+    /// <summary>Where a call's keys go; a window it names is made the app's key window first. Upstream's <c>keyWindow</c>.</summary>
+    private async Task<CallWindow> KeyWindowAsync(string label, DesktopOperation operation)
+    {
+        if (operation.Screen is null)
+        {
+            return CallWindow.Active;
+        }
+
+        var windows = await OwnWindowsAsync(operation, WindowListing.AppMustRun).ConfigureAwait(false);
+        var where = Named(operation.Screen, windows);
+        if (where is CallWindow.NamedWindow named)
+        {
+            await MakeKeyAsync(named.Id, windows, label, operation).ConfigureAwait(false);
+        }
+
+        return where;
+    }
+
+    /// <summary>Throws for a key with no window to go to: the app is not running, or runs with none open. Upstream's <c>noWindowForKey</c>.</summary>
+    private async Task NoWindowForKeyAsync()
+    {
+        if (_appProcess.Pid is not { } pid || !await _appProcess.RunningAsync(pid).ConfigureAwait(false))
+        {
+            throw InvalidState("the app is not running; open it with app.open()");
+        }
+
+        // Most apps run on with their last window closed: a key goes to a window, so none can be sent. A locked screen lists
+        // none of the windows it hides, so it is no proof of that.
+        UnlessLocked();
+        throw NotActionable(
+            $"{_appProcess.AppName ?? "the app"} runs but has no window, so no key can reach it; nothing was sent"
+        );
+    }
+
+    /// <summary>
+    /// Brings a window of the app forward, and the app with it. Finding the window can wait on the app: a call given up on must not bring it
+    /// forward later, over what the user or the next step is doing. Upstream's <c>raise</c>.
+    /// </summary>
+    private async Task RaiseAsync(int pid, string window, DesktopOperation operation)
+    {
+        var focusId = RequireDriver().InputId();
+        try
+        {
+            await InputAsync(
+                    (driver, timeoutMs) => driver.FocusWindowAsync(pid, window, focusId, timeoutMs),
+                    new DriverCall
+                    {
+                        Label = "focus window",
+                        Input = true,
+                        Signal = operation.Signal,
+                        TimeoutMs = operation.TimeoutMs,
+                        OnCutOff = () => _driver?.CancelInput(focusId),
+                    }
+                )
+                .ConfigureAwait(false);
+        }
+        catch (Exception cause) when (cause is not OperationCanceledException)
+        {
+            throw DesktopDriverCalls.Translate(cause, "focus window", true);
+        }
+    }
+
+    /// <summary>
+    /// Makes the window a call named the app's key window before a key goes to it: macOS hands a key to the key window alone, so the window
+    /// comes forward first, and the app with it. <paramref name="windows"/> is the listing the window was found in. Nothing is sent unless the
+    /// window is then shown to be key. Upstream's <c>makeKey</c>.
+    /// </summary>
+    private async Task MakeKeyAsync(
+        string window,
+        IReadOnlyList<RawWindow> windows,
+        string label,
+        DesktopOperation operation
+    )
+    {
+        if (windows.FirstOrDefault(candidate => candidate.Id == window)?.IsFocused == true)
+        {
+            return;
+        }
+
+        var pid = _appProcess.Pid ?? throw InvalidState("the app is not running; open it with app.open()");
+        await RaiseAsync(pid, window, operation).ConfigureAwait(false);
+        var forward = (await OwnWindowsAsync(operation, WindowListing.AppMustRun).ConfigureAwait(false)).FirstOrDefault(
+            candidate => candidate.Id == window
+        );
+        if (forward is null)
+        {
+            throw NotActionable($"{label}: the window closed as it was brought forward; nothing was sent");
+        }
+
+        if (forward.IsFocused != true)
+        {
+            throw NotActionable(
+                $"{label}: the window was brought forward but did not become the app's key window (another window, a sheet or a panel of the app, kept the keyboard), so a key would land elsewhere; nothing was sent"
+            );
+        }
     }
 
     /// <summary>
@@ -1173,51 +1259,6 @@ internal sealed partial class DesktopSurface
     private static EngineException Unsupported(string text) => new("UNSUPPORTED_CAPABILITY", text, retryable: false);
 
     private static EngineException InvalidState(string text) => new("INVALID_STATE", text, retryable: false);
-
-    /// <summary>
-    /// Whether a node of a fresh read is the one a binding names: by its id when that comes from its identity, else by its role, name, developer
-    /// id, place, and as many twins around it as before.
-    /// </summary>
-    private static bool SameNode(NodeBinding candidate, NodeBinding binding) =>
-        binding.Stable
-            ? candidate.Id == binding.Id
-            : candidate.Role == binding.Role
-                && candidate.Name == binding.Name
-                && candidate.TestId == binding.TestId
-                && SameRect(candidate.Rect, binding.Rect)
-                && candidate.Likeness == binding.Likeness;
-
-    /// <summary>Whether a node takes a press of its own, as the driver's hit test judges an element under the pointer.</summary>
-    private static bool Pressable(NodeBinding binding) =>
-        binding.Actions.Contains("Click") && !SelectedByClick.Contains(binding.Role ?? "");
-
-    /// <summary>The ids of the nodes above the node <paramref name="id"/> in a tree, from the root down; none when the tree does not hold it.</summary>
-    private static List<string> Ancestors(SemanticNode root, string id)
-    {
-        static List<string>? Above(SemanticNode node, string id)
-        {
-            if (node.Ref.Id == id)
-            {
-                return [];
-            }
-
-            foreach (var child in node.Children ?? [])
-            {
-                if (Above(child, id) is { } below)
-                {
-                    return [node.Ref.Id, .. below];
-                }
-            }
-
-            return null;
-        }
-
-        return Above(root, id) ?? [];
-    }
-
-    /// <summary>Whether a rect holds a point.</summary>
-    private static bool Holds(Rect rect, Point point) =>
-        point.X >= rect.X && point.Y >= rect.Y && point.X < rect.X + rect.Width && point.Y < rect.Y + rect.Height;
 
     /// <summary>
     /// Runs the input that follows one that already changed the app (a clear before a type): its failure, whatever the driver says it sent, is

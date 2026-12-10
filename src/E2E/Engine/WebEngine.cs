@@ -452,11 +452,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         | EngineCapabilities.ComputedStyle
         | EngineCapabilities.ViewportIntersection
         | EngineCapabilities.Upload
-        | EngineCapabilities.State
-        | EngineCapabilities.Screens;
+        | EngineCapabilities.State;
 
     /// <summary>The engine opens a <c>file:</c> app.url, in a browser it launches itself; see <see cref="ValidateFileApp"/>. Upstream's <c>fileApps: true</c>.</summary>
     bool IEngine.FileApps => true;
+
+    /// <inheritdoc />
+    bool IEngine.AddressesScreens => true;
 
     /// <inheritdoc />
     bool IEngine.OpensScreens => true;

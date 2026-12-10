@@ -25,9 +25,26 @@ assertion fails when the query matches more than one node. Narrow it with
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
-**Derived:** [FrameScreen](/api/E2E/FrameScreen/)
+**Derived:** [FrameScreen](/api/E2E/FrameScreen/), [WindowScreen](/api/E2E/WindowScreen/)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Locator/Screen.cs)
+
+## Properties
+
+<a id="E2E_Screen_Keyboard_"></a>
+<a id="E2E_Screen_Keyboard"></a>
+
+### Keyboard
+
+
+```csharp
+public Keyboard Keyboard { get; }
+```
+
+
+Keys sent to this screen, to whatever holds focus on it. Upstream's `screen.keyboard`.
+
+**Value:** [Keyboard](/api/E2E/Keyboard/)
 
 ## Methods
 

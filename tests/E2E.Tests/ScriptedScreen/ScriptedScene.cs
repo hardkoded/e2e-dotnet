@@ -87,7 +87,7 @@ internal sealed class ScriptedScene : IDisposable
         }
     }
 
-    private static SemanticNode ToSemantic(ScriptedNode node) =>
+    private SemanticNode ToSemantic(ScriptedNode node) =>
         new SemanticNode(
             new NodeRef(node.Id, ""),
             Role: node.Role,
@@ -114,12 +114,27 @@ internal sealed class ScriptedScene : IDisposable
             ),
             Attributes: node.Attributes,
             Rect: node.Rect,
-            Children: node.Children.Select(ToSemantic).ToList()
+            Children: node.Children.Where(Present).Select(ToSemantic).ToList()
         );
 
-    private static IEnumerable<ScriptedNode> All(IEnumerable<ScriptedNode> level)
+    private int _swipes;
+
+    /// <summary>Whether the node is in the tree right now: revealed by enough viewport swipes.</summary>
+    private bool Present(ScriptedNode node) => node.AppearsAfterSwipes <= Volatile.Read(ref _swipes);
+
+    /// <summary>The viewport swipe: reveals what <see cref="ScriptedNode.AppearsAfterSwipes"/> hides. Upstream's <c>perform(root, swipe)</c>.</summary>
+    public void Swipe()
     {
-        foreach (var node in level)
+        lock (_gate)
+        {
+            Interlocked.Increment(ref _swipes);
+            Log.Add("swipe:root");
+        }
+    }
+
+    private IEnumerable<ScriptedNode> All(IEnumerable<ScriptedNode> level)
+    {
+        foreach (var node in level.Where(Present))
         {
             yield return node;
             foreach (var child in All(node.Children))
@@ -145,7 +160,7 @@ internal sealed class ScriptedScene : IDisposable
             throw new EngineException(EngineErrorCodes.InvalidState, "no app is open; call app.open() first");
         }
 
-        return new Observation { Route = "/", Roots = [.. (_nodes.Select(ToSemantic).ToList()).Select(n => n)] };
+        return new Observation { Route = "/", Roots = [.. _nodes.Where(Present).Select(ToSemantic)] };
     }
 
     public void Perform(string id, LocatorAction action)

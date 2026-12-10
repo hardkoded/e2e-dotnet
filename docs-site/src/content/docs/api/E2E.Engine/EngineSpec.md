@@ -262,6 +262,21 @@ Resolves a query against the surface, returning the nodes it matches.
 
 **Value:** [Func&lt;LocatorExpression, OperationContext, Task&lt;IReadOnlyList&lt;SemanticNode&gt;&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
 
+<a id="E2E_Engine_EngineSpec_Members_"></a>
+<a id="E2E_Engine_EngineSpec_Members"></a>
+
+### Members
+
+
+```csharp
+public EngineMembersSpec? Members { get; init; }
+```
+
+
+What this engine adds to the core `context` and to each `screen`; see [EngineMembersSpec](/api/E2E.Engine/EngineMembersSpec/).
+
+**Value:** [EngineMembersSpec](/api/E2E.Engine/EngineMembersSpec/)
+
 <a id="E2E_Engine_EngineSpec_Name_"></a>
 <a id="E2E_Engine_EngineSpec_Name"></a>
 
@@ -383,6 +398,21 @@ Reads only the requested, allow-listed rendered properties of a node the engine 
 
 **Value:** [Func&lt;NodeRef, IReadOnlyList&lt;string&gt;, OperationContext, Task&lt;IReadOnlyDictionary&lt;string, string&gt;&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-4)
 
+<a id="E2E_Engine_EngineSpec_Screens_"></a>
+<a id="E2E_Engine_EngineSpec_Screens"></a>
+
+### Screens
+
+
+```csharp
+public EngineScreensSpec? Screens { get; init; }
+```
+
+
+capability: screens - requires observation. The session's tabs or windows, each addressable; see [EngineScreensSpec](/api/E2E.Engine/EngineScreensSpec/).
+
+**Value:** [EngineScreensSpec](/api/E2E.Engine/EngineScreensSpec/)
+
 <a id="E2E_Engine_EngineSpec_Secrets_"></a>
 <a id="E2E_Engine_EngineSpec_Secrets"></a>
 
@@ -443,6 +473,23 @@ public Func<EngineCleanupContext, Task>? SettleAttempt { get; init; }
 Settles an attempt, rethrowing a failure no step awaited.
 
 **Value:** [Func&lt;EngineCleanupContext, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
+
+<a id="E2E_Engine_EngineSpec_Sibling_"></a>
+<a id="E2E_Engine_EngineSpec_Sibling"></a>
+
+### Sibling
+
+
+```csharp
+public Func<EngineHandle>? Sibling { get; init; }
+```
+
+
+A fresh handle with the same options: a host on it is isolated from this one's, with cookies, storage, and app data of its own, and both run
+at once. `context.create()` hosts the context it makes on one. Without it the engine cannot host a second context beside the test's.
+Read in the process that holds the handle, never over the protocol. Upstream's `sibling`.
+
+**Value:** [Func&lt;EngineHandle&gt;](https://learn.microsoft.com/dotnet/api/system.func-1)
 
 <a id="E2E_Engine_EngineSpec_SpiVersion_"></a>
 <a id="E2E_Engine_EngineSpec_SpiVersion"></a>

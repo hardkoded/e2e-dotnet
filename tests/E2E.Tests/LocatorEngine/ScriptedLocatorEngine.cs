@@ -43,6 +43,7 @@ internal sealed class ScriptedLocatorEngine
     private readonly List<(Point Point, PointerAction Action)> _performedAt = [];
     private readonly object _gate = new();
     private readonly List<Func<SemanticNode, Task<SemanticNode>>> _read;
+    private readonly ResolveStep? _afterScript;
     private int _reads;
     private int _resolves;
     private int _performs;
@@ -53,9 +54,11 @@ internal sealed class ScriptedLocatorEngine
         TimeSpan actionTimeout,
         TimeProvider? clock,
         bool measuresViewport,
-        List<Func<SemanticNode, Task<SemanticNode>>> read
+        List<Func<SemanticNode, Task<SemanticNode>>> read,
+        ResolveStep? afterScript
     )
     {
+        _afterScript = afterScript;
         _resolve = resolve;
         _perform = perform;
         _read = read;
@@ -165,7 +168,8 @@ internal sealed class ScriptedLocatorEngine
         TimeSpan? actionTimeout = null,
         TimeProvider? clock = null,
         bool measuresViewport = false,
-        IEnumerable<Func<SemanticNode, Task<SemanticNode>>>? read = null
+        IEnumerable<Func<SemanticNode, Task<SemanticNode>>>? read = null,
+        ResolveStep? afterScript = null
     ) =>
         new(
             [.. resolve ?? []],
@@ -173,7 +177,8 @@ internal sealed class ScriptedLocatorEngine
             actionTimeout ?? TimeSpan.FromMilliseconds(1_000),
             clock,
             measuresViewport,
-            [.. read ?? []]
+            [.. read ?? []],
+            afterScript
         );
 
     /// <summary>A read that fails with a retryable <c>NODE_STALE</c>, as a ref superseded between the resolve and the read does.</summary>
@@ -230,7 +235,7 @@ internal sealed class ScriptedLocatorEngine
             _resolves++;
         }
 
-        return (step ?? Nodes(Node))(budget);
+        return (step ?? _afterScript ?? Nodes(Node))(budget);
     }
 
     private Task PerformAsync(LocatorAction action, OperationContext context)

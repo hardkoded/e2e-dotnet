@@ -923,16 +923,38 @@ internal static partial class Init
         }
 
         // A subscription gateway has no key to set; the sign-in is the step before the first run.
-        var subscription = model is null ? null : Gateways.GetGatewayPreset(model.Gateway).Login;
+        var chosenGateway = model is null ? null : Gateways.GetGatewayPreset(model.Gateway);
+        var subscription = chosenGateway?.Login;
+        // A coding agent signs in with its own command, unless a key in the environment already does; an empty one does not.
+        var signIn =
+            chosenGateway?.Keys?.Any(key => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(key))) == true
+                ? null
+                : chosenGateway?.SignIn;
+        var signInStep = signIn is null ? null : signIn + " to sign in";
+        // .NET-only: the executor starts its npm adapter, which a .NET project does not restore, so install it unless one is in reach.
+        var adapterStep =
+            chosenGateway?.Adapter is { } adapter && !AdapterInstalled(cwd, adapter)
+                ? "npm install -D " + adapter
+                : null;
         var before = new List<string>();
         if (options.Directory is not null)
         {
             before.Add("cd " + ShellArgument(options.Directory, options.Windows ?? OperatingSystem.IsWindows()));
         }
 
+        if (adapterStep is not null)
+        {
+            before.Add(adapterStep);
+        }
+
         if (subscription is not null)
         {
             before.Add("e2e login " + subscription);
+        }
+
+        if (signInStep is not null)
+        {
+            before.Add(signInStep);
         }
 
         if (options.ContinueWith is not null)
@@ -947,7 +969,8 @@ internal static partial class Init
             }
 
             steps.AddRange(existingConfig ? [] : ContinueSteps(engines, model));
-            if (steps.Count == 0)
+            // Init cannot see an agent's own sign-in, so that step alone does not hold the command back.
+            if (steps.All(step => step == signInStep))
             {
                 var target =
                     app is not null ? " on " + app.App.Url
@@ -977,7 +1000,9 @@ internal static partial class Init
     /// </summary>
     private static List<string> ContinueSteps(IReadOnlyList<string> engines, ScaffoldModel? model)
     {
-        var keys = model is null ? [] : Gateways.GetGatewayPreset(model.Gateway).Keys ?? [];
+        // A coding agent signed in on this machine needs no key here.
+        var chosen = model is null ? null : Gateways.GetGatewayPreset(model.Gateway);
+        IReadOnlyList<string> keys = chosen is null || chosen.SignIn is not null ? [] : chosen.Keys ?? [];
         List<string> steps = [];
         if (model is null)
         {
@@ -991,6 +1016,20 @@ internal static partial class Init
 
         steps.AddRange(engines.Select(id => Engines.GetEnginePreset(id).PointAtApp).OfType<string>());
         return steps;
+    }
+
+    /// <summary>Whether <c>node_modules/&lt;adapter&gt;</c> exists from <paramref name="directory"/> up, where the executor looks for it.</summary>
+    private static bool AdapterInstalled(string directory, string adapter)
+    {
+        for (var current = new DirectoryInfo(directory); current is not null; current = current.Parent)
+        {
+            if (System.IO.Directory.Exists(Path.Combine(current.FullName, "node_modules", adapter)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>.NET-only: detection never stops init, so a regex that times out on a huge config counts as no framework.</summary>

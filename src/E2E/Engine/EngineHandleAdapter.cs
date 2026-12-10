@@ -190,6 +190,16 @@ public static class EngineHandleAdapter
                     Press = (key, op) => holder.Require().PressAsync(key, op, op.Signal),
                 }
                 : null,
+            // .NET-only: an in-tree engine that addresses its screens lists, activates, and closes them through its session; it opens one only where it says so (`OpensScreens`).
+            Screens = engine.AddressesScreens
+                ? new EngineScreensSpec
+                {
+                    List = op => holder.Require().ScreensAsync(op, op.Signal),
+                    Activate = (id, op) => holder.Require().ActivateScreenAsync(id, op, op.Signal),
+                    Close = (id, op) => holder.Require().CloseScreenAsync(id, op, op.Signal),
+                    Open = engine.OpensScreens ? op => holder.Require().OpenScreenAsync(op, op.Signal) : null,
+                }
+                : null,
             Session = new EngineSessionSpec
             {
                 // A pinned-app engine opens no URL: its restart launches the app (upstream's launchesPinnedApp reads restart-without-open).
@@ -216,15 +226,6 @@ public static class EngineHandleAdapter
                 Restart = restarts ? op => holder.Require().RestartAsync(op, op.Signal) : null,
                 Reset = restarts ? op => holder.Require().ClearStateAsync(op, op.Signal) : null,
             },
-            Screens = capabilities.HasFlag(EngineCapabilities.Screens)
-                ? new EngineScreensSpec
-                {
-                    List = op => holder.Require().ListScreensAsync(op, op.Signal),
-                    Activate = (id, op) => holder.Require().ActivateScreenAsync(id, op, op.Signal),
-                    Close = (id, op) => holder.Require().CloseScreenAsync(id, op, op.Signal),
-                    Open = engine.OpensScreens ? op => holder.Require().OpenScreenAsync(op, op.Signal) : null,
-                }
-                : null,
             State = capabilities.HasFlag(EngineCapabilities.State)
                 ? new EngineStateSpec
                 {
