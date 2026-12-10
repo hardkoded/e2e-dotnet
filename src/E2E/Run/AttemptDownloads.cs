@@ -167,16 +167,7 @@ internal static class AttemptDownloads
                     );
                     await using (input.ConfigureAwait(false))
                     {
-                        try
-                        {
-                            await input.CopyToAsync(destination, cancellationToken).ConfigureAwait(false);
-                        }
-                        catch
-                        {
-                            // Empty the file before the delete below, so a delete that fails leaves no unredacted bytes in the report.
-                            Truncate(destination);
-                            throw;
-                        }
+                        await input.CopyToAsync(destination, cancellationToken).ConfigureAwait(false);
                     }
                 }
 
@@ -187,7 +178,7 @@ internal static class AttemptDownloads
                 // A partial copy is never registered, so the sink would never redact it: only this call's own file goes.
                 if (!kept)
                 {
-                    TryDelete(Path.Combine(directory, name));
+                    RemovePartial(Path.Combine(directory, name));
                 }
             }
 
@@ -195,29 +186,35 @@ internal static class AttemptDownloads
         }
     }
 
-    private static void Truncate(FileStream file)
-    {
-        try
-        {
-            file.SetLength(0);
-        }
-        catch (Exception ex) when (ex is IOException or NotSupportedException or ObjectDisposedException)
-        {
-            // The delete that follows is the next attempt.
-            _ = ex;
-        }
-    }
-
-    private static void TryDelete(string file)
+    /// <summary>
+    /// Removes the partial copy of a failed call, which the sink never redacts. When it cannot be deleted its bytes are emptied by
+    /// reopening it; when neither works the call fails, since an unredacted file would stay in the report.
+    /// </summary>
+    private static void RemovePartial(string file)
     {
         try
         {
             File.Delete(file);
+            return;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Nothing more to do: the original failure is the one the caller sees.
+            // Emptied below.
             _ = ex;
+        }
+
+        try
+        {
+            using var emptied = new FileStream(
+                file,
+                FileMode.Truncate,
+                FileAccess.Write,
+                FileShare.ReadWrite | FileShare.Delete
+            );
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new IOException($"the partial copy of a download could not be removed or emptied: {file}", ex);
         }
     }
 
