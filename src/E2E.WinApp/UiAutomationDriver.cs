@@ -143,7 +143,14 @@ internal sealed partial class UiAutomationDriver : IWindowDriver
                 // Windows gives no input to a disabled window, as a window is while a dialog is open over it, though the
                 // controls in it still read as enabled themselves (upstream's `takes_input` in `win/window_list.rs`).
                 var takesInput = IsWindowEnabled((IntPtr)windowHandle);
-                var raw = ToRaw(root, children, target, read, selection, isRoot: true, takesInput);
+                // UI Automation nests a window the observed one owns (a dialog) inside it, and that window takes input of its
+                // own: the other windows of the process tell it apart (upstream's per-element `host` in `win/snapshot.rs`).
+                GetWindowThreadProcessId((IntPtr)windowHandle, out var processId);
+                var facts = new WindowFacts(
+                    [.. Windows((int)processId).Where(window => window.Handle != windowHandle)],
+                    PasswordEdits(windowHandle)
+                );
+                var raw = ToRaw(root, children, target, read, selection, isRoot: true, takesInput, facts);
                 Remember(windowHandle, read);
                 return raw;
             },
@@ -626,8 +633,9 @@ internal sealed partial class UiAutomationDriver : IWindowDriver
     }
 
     /// <summary>
-    /// One element as the projection reads it, collected under its handle into <paramref name="read"/>. The password flag is not read:
-    /// the library's <c>IsPassword</c> answers true for a plain rich edit, so the projection goes by the framework class instead.
+    /// One element as the projection reads it, collected under its handle into <paramref name="read"/>. The library reads no password
+    /// flag, so a Win32 or Windows Forms edit counts as one by its window's <c>ES_PASSWORD</c> style (<see cref="PasswordEdits"/>); the
+    /// projection goes by the framework class for the rest.
     /// </summary>
     private RawElement ToRaw(
         UiElement element,
@@ -636,9 +644,20 @@ internal sealed partial class UiAutomationDriver : IWindowDriver
         Dictionary<string, (UiElement, UiTarget)> read,
         Dictionary<UiElement, bool> selection,
         bool isRoot,
-        bool takesInput = true
+        bool takesInput = true,
+        WindowFacts? facts = null
     )
     {
+        if (
+            !isRoot
+            && element.Type == "Window"
+            && element.Name is { Length: > 0 }
+            && HostOf(element, facts?.Others) is { } host
+        )
+        {
+            takesInput = IsWindowEnabled((IntPtr)host);
+        }
+
         var handle = HandleOf(element);
         read[handle] = (element, target);
         var nested = children.TryGetValue(element, out var list) ? list : [];
@@ -650,6 +669,7 @@ internal sealed partial class UiAutomationDriver : IWindowDriver
             AutomationId = element.AutomationId,
             ClassName = element.ClassName,
             IsEnabled = element.IsEnabled && takesInput,
+            TakesInput = takesInput,
             IsOffscreen = element.IsOffscreen && !isRoot,
             Bounds =
                 element.Width > 0 && element.Height > 0
@@ -661,14 +681,72 @@ internal sealed partial class UiAutomationDriver : IWindowDriver
             ExpandState = element.ExpandState,
             ScrollDir = element.ScrollDir,
             IsInvokable = element.IsInvokable,
-            IsPassword = null,
+            IsPassword =
+                element.Type == "Edit" && facts is not null && IsPasswordEdit(element, facts.PasswordEdits)
+                    ? true
+                    : null,
             HasMoreChildren = element.HasMoreChildren,
             Children =
             [
-                .. nested.Select(child => ToRaw(child, children, target, read, selection, isRoot: false, takesInput)),
+                .. nested.Select(child =>
+                    ToRaw(child, children, target, read, selection, isRoot: false, takesInput, facts)
+                ),
             ],
         };
     }
+
+    /// <summary>What the walk of one window reads of the windows around it: the other windows of its process, and the boxes of its password edits.</summary>
+    private sealed record WindowFacts(IReadOnlyList<WindowInfo> Others, IReadOnlyList<Rect> PasswordEdits);
+
+    /// <summary>
+    /// The screen boxes of the Win32 and Windows Forms edit controls inside <paramref name="windowHandle"/> that hide their text
+    /// (<c>ES_PASSWORD</c>). UI Automation reads such a control's box from its window, so an edit element with the same box is that control.
+    /// </summary>
+    private List<Rect> PasswordEdits(long windowHandle)
+    {
+        var boxes = new List<Rect>();
+        var pending = new Stack<IntPtr>();
+        pending.Push(GetWindow((IntPtr)windowHandle, GwChild));
+        while (pending.Count > 0)
+        {
+            for (var child = pending.Pop(); child != IntPtr.Zero; child = GetWindow(child, GwHwndNext))
+            {
+                pending.Push(GetWindow(child, GwChild));
+                if (
+                    (GetWindowLongPtrW(child, GwlStyle) & EsPassword) != 0
+                    && (_system.GetWindowClassName((long)child) ?? "").Contains(
+                        "EDIT",
+                        StringComparison.OrdinalIgnoreCase
+                    )
+                    && GetWindowRect(child, out var rect)
+                )
+                {
+                    boxes.Add(new Rect(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top));
+                }
+            }
+        }
+
+        return boxes;
+    }
+
+    private static bool IsPasswordEdit(UiElement element, IReadOnlyList<Rect> boxes) =>
+        boxes.Any(box =>
+            Math.Abs(box.X - element.X) <= 1
+            && Math.Abs(box.Y - element.Y) <= 1
+            && Math.Abs(box.Width - element.Width) <= 1
+            && Math.Abs(box.Height - element.Height) <= 1
+        );
+
+    /// <summary>
+    /// The top-level window of the process a nested window element stands for: the one of its title, nearest its box. Null when none
+    /// is, and the element keeps the input state of the window it sits in.
+    /// </summary>
+    private static long? HostOf(UiElement element, IReadOnlyList<WindowInfo>? others) =>
+        others
+            ?.Where(window => string.Equals(window.Title, element.Name, StringComparison.Ordinal))
+            .OrderBy(window => Math.Abs(window.Bounds.X - element.X) + Math.Abs(window.Bounds.Y - element.Y))
+            .Select(window => (long?)window.Handle)
+            .FirstOrDefault();
 
     /// <summary>The element's selector slug, which the library computes from its runtime id or unique automation id; an element without one gets a key of this driver's.</summary>
     /// <summary>
@@ -897,6 +975,31 @@ internal sealed partial class UiAutomationDriver : IWindowDriver
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool IsWindowEnabled(IntPtr hwnd);
+
+    private const uint GwHwndNext = 2;
+    private const uint GwChild = 5;
+    private const int GwlStyle = -16;
+    private const nint EsPassword = 0x0020;
+
+    [LibraryImport("user32.dll")]
+    private static partial IntPtr GetWindow(IntPtr hwnd, uint command);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint GetWindowLongPtrW(IntPtr hwnd, int index);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    // The library's window box is the top-level window's frame; a child control's box is its own window rectangle.
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetWindowRect(IntPtr hwnd, out NativeRect rect);
 
     [LibraryImport("user32.dll")]
     private static partial uint GetDpiForWindow(IntPtr hwnd);

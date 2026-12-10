@@ -1,0 +1,2 @@
+# Upstream's Windows testbed app, kept as upstream writes it: the C# 5 compiler of .NET Framework 4 builds it.
+apps/DesktopTestbed/app/windows/

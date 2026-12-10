@@ -65,7 +65,7 @@ public sealed class SettingsTests : WinAppTest
 
 ## A test
 
-`Screen` finds controls by test id, which is the control's `AutomationId` (`AutomationProperties.AutomationId` in XAML, `.AutomationId(...)` in Microsoft.UI.Reactor), by role, by name, and by text. The roles follow the browser vocabulary: a `Button` is `button`, a `ToggleSwitch` is `switch`, an `Edit` is `textbox`, a `PasswordBox` is a secure `textbox`, a `ListView` is `list` with `listitem`s, a `ComboBox` is `combobox`, a `ContentDialog`, flyout, or popup is `dialog`, and the app's window is `window`. A control type the map does not name keeps its UI Automation type, lower-cased, as its role.
+`Screen` finds controls by test id, which is the control's `AutomationId` (`AutomationProperties.AutomationId` in XAML, `.AutomationId(...)` in Microsoft.UI.Reactor), by role, by name, and by text. The roles follow the browser vocabulary: a `Button` is `button`, a `ToggleSwitch` is `switch`, an `Edit` is `textbox`, a `PasswordBox` or a Win32 or Windows Forms password edit is a secure `textbox`, a `ListView` is `list` with `listitem`s, a `ComboBox` is `combobox`, a `ContentDialog`, flyout, or popup is `dialog`, and the app's window is `window`. A control type the map does not name keeps its UI Automation type, lower-cased, as its role.
 
 ```csharp
 [Test]
@@ -172,4 +172,4 @@ On another host a `windows` target is `INVALID_CONFIG` before any session opens.
 - The agent's `open_app` opens apps, not URLs. There is no deep-link tool.
 - The app's console output reaches the attempt's app log; a WinUI app writes little there.
 
-A control in a window that a modal dialog has disabled reads as disabled, and a node action on it waits for the dialog to close within the action's timeout, then fails with `NOT_ACTIONABLE`.
+A control in a window that a Win32, Windows Forms, or WPF modal dialog has disabled reads as disabled. Any node action on it but a hover, a scroll, or a focus waits for the dialog to close within the action's timeout, then fails with `ACTION_FAILED` (engine code `NOT_ACTIONABLE`) and the reason `the window is disabled, as it is while a dialog is open over it`. A box that already shows the state `CheckAsync` or `UncheckAsync` asks for is left alone, with no wait. The dialog itself is in the observation, nested in the window it disabled and enabled, so `Screen.GetByRole("dialog", "Confirm").GetByRole("button", "OK")` reaches its button.

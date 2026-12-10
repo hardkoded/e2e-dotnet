@@ -7,6 +7,7 @@
     <Project Path="apps/DesktopTestbed.E2ETests/DesktopTestbed.E2ETests.csproj" />
     <Project Path="apps/ElectronTestbed/ElectronTestbed.E2ETests.csproj" />
     <Project Path="apps/DesktopTestbed.SwiftUI.E2ETests/DesktopTestbed.SwiftUI.E2ETests.csproj" />
+    <Project Path="apps/DesktopTestbed.Windows.E2ETests/DesktopTestbed.Windows.E2ETests.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/AcpSample/AcpSample.csproj" />

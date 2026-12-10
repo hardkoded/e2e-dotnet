@@ -86,13 +86,8 @@ public sealed class WindowActions : IWindowActions
         }
 
         var entry = session.Resolve(node);
-        if (action is not (LocatorAction.ScrollIntoView or LocatorAction.Focus or LocatorAction.Hover))
-        {
-            await WaitEnabledAsync(session, entry, context.Timeout ?? DefaultEnabledWait, cancellationToken)
-                .ConfigureAwait(false);
-        }
-
-        // A toggle already in the wanted state sends nothing, as the newest observation saw it; one this session toggled since is read again.
+        // A toggle already in the wanted state sends nothing, as the newest observation saw it, and waits for nothing: not even for a
+        // window a dialog has disabled (upstream's `check` in `win/actions/mod.rs`). One this session toggled since is read again.
         if (
             action is LocatorAction.Check or LocatorAction.Uncheck
             && !session.Toggled(entry.Id)
@@ -100,6 +95,12 @@ public sealed class WindowActions : IWindowActions
         )
         {
             return;
+        }
+
+        if (action is not (LocatorAction.ScrollIntoView or LocatorAction.Focus or LocatorAction.Hover))
+        {
+            await WaitEnabledAsync(session, entry, context.Timeout ?? DefaultEnabledWait, cancellationToken)
+                .ConfigureAwait(false);
         }
 
         try
@@ -129,7 +130,8 @@ public sealed class WindowActions : IWindowActions
 
     /// <summary>
     /// Waits until the control is enabled, as the tree reads it now, for at most <paramref name="timeout"/>, then refuses it with <c>it is
-    /// disabled</c> (upstream's Electron engine, <c>waitReady</c>). A control the fresh tree no longer holds is left to the action.
+    /// disabled</c> (upstream's Electron engine, <c>waitReady</c>), or, when the control's window is what takes no input, with the reason
+    /// upstream's Windows guard gives (<c>Guard::go</c> in <c>win/actions/mod.rs</c>). A control the fresh tree no longer holds is left to the action.
     /// </summary>
     private static async Task WaitEnabledAsync(
         WindowSession session,
@@ -146,14 +148,31 @@ public sealed class WindowActions : IWindowActions
         var stamp = System.Diagnostics.Stopwatch.GetTimestamp();
         while (true)
         {
-            var raw = await session
-                .CommandAsync(
-                    "perform",
-                    (driver, token) => driver.InspectAsync(entry.WindowHandle, token),
-                    cancellationToken
+            RawElement? fresh;
+            try
+            {
+                fresh = Find(
+                    await session
+                        .CommandAsync(
+                            "perform",
+                            (driver, token) => driver.InspectAsync(entry.WindowHandle, token),
+                            cancellationToken
+                        )
+                        .ConfigureAwait(false),
+                    entry.Handle
+                );
+            }
+            catch (EngineException unread)
+                when (unread.Code == EngineErrorCodes.EngineFailure
+                    && System.Diagnostics.Stopwatch.GetElapsedTime(stamp) < timeout
                 )
-                .ConfigureAwait(false);
-            var fresh = Find(raw, entry.Handle);
+            {
+                // UI Automation fails a read of a tree that changes under it, as the form's does while a dialog over it closes: the
+                // next poll reads it again, and a read that keeps failing past the wait is the action's failure.
+                await session.Delay(EnabledPoll, cancellationToken).ConfigureAwait(false);
+                continue;
+            }
+
             if (fresh is null || fresh.IsEnabled)
             {
                 return;
@@ -162,7 +181,11 @@ public sealed class WindowActions : IWindowActions
             var left = timeout - System.Diagnostics.Stopwatch.GetElapsedTime(stamp);
             if (left <= TimeSpan.Zero)
             {
-                throw WinAppSupport.NotActionable("it is disabled");
+                throw WinAppSupport.NotActionable(
+                    !fresh.TakesInput
+                        ? "the window is disabled, as it is while a dialog is open over it"
+                        : "it is disabled"
+                );
             }
 
             await session.Delay(left < EnabledPoll ? left : EnabledPoll, cancellationToken).ConfigureAwait(false);
@@ -687,8 +710,26 @@ public sealed class WindowActions : IWindowActions
     {
         if (entry.Role == "combobox" && entry.Node.States?.Expanded is not true)
         {
-            await driver.InvokeAsync(entry.Handle, InvokeKind.Expand, cancellationToken).ConfigureAwait(false);
-            await session.SettleAsync(cancellationToken).ConfigureAwait(false);
+            // A combo box without an expand pattern (a Windows Forms drop-down list, read through its MSAA proxy) opens its list
+            // through its own Open button.
+            var opener = entry.Raw.ExpandState is not null
+                ? entry.Handle
+                : session
+                    .Latest.FirstOrDefault(candidate =>
+                        candidate.Role == "button" && Contains(entry.Node, candidate.Id)
+                    )
+                    ?.Handle;
+            if (opener is not null)
+            {
+                await driver
+                    .InvokeAsync(
+                        opener,
+                        opener == entry.Handle ? InvokeKind.Expand : InvokeKind.Invoke,
+                        cancellationToken
+                    )
+                    .ConfigureAwait(false);
+                await session.SettleAsync(cancellationToken).ConfigureAwait(false);
+            }
         }
 
         // The options may live in a popup window of their own, so the whole app is read again.
