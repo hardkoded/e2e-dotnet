@@ -76,7 +76,7 @@ internal static partial class ScreenshotAssertion
         ScreenScreenshotOptions? options
     )
     {
-        var call = ParseScreenshotCall(api[7..], store, subject, name, options);
+        var call = ParseScreenshotCall(api[7..], screen, store, subject, name, options);
         await screen.RunStepAsync(
             StepKind.Assertion,
             api,
@@ -136,7 +136,7 @@ internal static partial class ScreenshotAssertion
                 "UNSUPPORTED_CAPABILITY",
                 api + " keeps screenshots beside a test file, so it runs only inside a test"
             );
-        var call = ParseScreenshotCall(api, store, subject, name, options);
+        var call = ParseScreenshotCall(api, screen, store, subject, name, options);
         var file = store.FileOf(call.Stem, callerFile)
             ?? throw new TestException("INVALID_ARGUMENT", api + " could not tell which test file it was called from");
         var shown = Shown(store, file);

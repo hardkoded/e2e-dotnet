@@ -889,14 +889,7 @@ public sealed class Locator
     public Locator Or(Locator other)
     {
         ArgumentNullException.ThrowIfNull(other);
-        if (!ReferenceEquals(other._screen.Root, _screen.Root))
-        {
-            throw new TestException(
-                "INVALID_LOCATOR",
-                "or requires a locator made by this screen; the one given belongs to another target's screen or another engine session"
-            );
-        }
-
+        _screen.OwnLocator(other, "or");
         return new Locator(
             _screen,
             new LocatorExpression

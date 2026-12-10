@@ -42,6 +42,9 @@ internal sealed record FakeEngineBehavior
     /// <summary>Contributes a <c>gadget</c> fixture, whose locators name no screen.</summary>
     public bool Fixtures { get; init; }
 
+    /// <summary>The action kinds <c>perform</c> honors; default every kind but <c>swipe</c>, so the scroll verb and <c>screen.swipe()</c> stay absent unless declared.</summary>
+    public IReadOnlyList<string>? Actions { get; init; }
+
     /// <summary>Overrides locate; default resolves one stable node.</summary>
     public Func<LocatorExpression, IReadOnlyList<SemanticNode>>? Locate { get; init; }
 }
@@ -164,7 +167,10 @@ internal sealed class FakeScreensEngine
             {
                 Record("observe", operation);
                 return Task.FromResult(
-                    new EngineSnapshot(ShownOn(operation), new ViewportSize { Width = 1280, Height = 720 })
+                    new EngineSnapshot(
+                        new SemanticNode(new NodeRef("root", ""), Role: "document", Children: [ShownOn(operation)]),
+                        new ViewportSize { Width = 1280, Height = 720 }
+                    )
                     {
                         Location = "http://127.0.0.1:4599/",
                     }
@@ -182,7 +188,9 @@ internal sealed class FakeScreensEngine
                 Record($"perform({reference.Id},{EngineActionKinds.Of(action)})", operation);
                 return Task.CompletedTask;
             },
-            Actions = [.. EngineActionKinds.Locator.Where(kind => kind is not ("swipe" or "scrollIntoView" or "setInputFiles"))],
+            Actions =
+                _behavior.Actions
+                ?? [.. EngineActionKinds.Locator.Where(kind => kind is not ("swipe" or "scrollIntoView" or "setInputFiles"))],
         };
         if (_behavior.PointerActions)
         {

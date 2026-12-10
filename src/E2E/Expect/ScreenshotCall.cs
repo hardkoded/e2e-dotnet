@@ -23,7 +23,7 @@ internal static partial class ScreenshotAssertion
     private const int MaxTitleNameBytes = 100;
 
     /// <summary>One checked call.</summary>
-    private sealed record ScreenshotCall(
+    internal sealed record ScreenshotCall(
         string Stem,
         ImageTolerance Tolerance,
         IReadOnlyList<Locator> Masks,
@@ -38,8 +38,9 @@ internal static partial class ScreenshotAssertion
     /// Checks a call's arguments and names its screenshot; <c>INVALID_ARGUMENT</c> before the screen is read. <paramref name="subject"/> is the
     /// locator of a locator's call, which compares the match's box and so takes no <c>FullPage</c> or <c>Clip</c>.
     /// </summary>
-    private static ScreenshotCall ParseScreenshotCall(
+    internal static ScreenshotCall ParseScreenshotCall(
         string api,
+        Screen screen,
         ScreenshotContext store,
         Locator? subject,
         string? name,
@@ -83,6 +84,12 @@ internal static partial class ScreenshotAssertion
         if (masks.Any(mask => mask is null))
         {
             throw new TestException("INVALID_ARGUMENT", api + " option mask must be an array of locators");
+        }
+
+        // A mask resolves on the screen the screenshot is of, so one another screen made would cover the wrong element.
+        foreach (var mask in masks)
+        {
+            screen.OwnLocator(mask, api + " option mask");
         }
 
         var color = options?.MaskColor is { } written
