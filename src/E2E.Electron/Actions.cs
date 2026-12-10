@@ -13,8 +13,11 @@ using PageFilePayload = E2E.Electron.InPage.FilePayload;
 
 namespace E2E.Electron;
 
-/// <summary>What every action reads beside its window. Upstream's <c>ActionContext</c>.</summary>
-internal sealed record ActionContext(DevTools DevTools, Windows Windows, string ProjectRoot);
+/// <summary>
+/// What every action reads beside its window. <paramref name="Screen"/> is the window the operation names (<see cref="OperationContext.Screen"/>), which a
+/// ref the action carries is bound in. Upstream's <c>ActionContext</c>.
+/// </summary>
+internal sealed record ActionContext(DevTools DevTools, Windows Windows, string ProjectRoot, string? Screen = null);
 
 /// <summary>A size in CSS pixels, as <c>viewportSize</c> answers it.</summary>
 internal sealed record Size
@@ -1011,7 +1014,7 @@ internal static class Actions
 
     private static async Task DragToAsync(Step step, LocatorAction.DragTo action)
     {
-        var target = step.Context.Windows.Bind(action.Target);
+        var target = step.Context.Windows.Bind(action.Target, step.Context.Screen);
         // The source is pressed where it is now; only then does the target scroll into view, under the held pointer. It is
         // waited for as the source was: in view, and the topmost element at the point the drop lands on.
         await DragAsync(

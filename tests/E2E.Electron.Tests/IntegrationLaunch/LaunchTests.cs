@@ -128,6 +128,8 @@ public sealed class LaunchTests : IAsyncDisposable
         await app.LaunchAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(2, app.Windows.Open().Count);
         Assert.Equal("Loaded", await app.Windows.Require().Page.TitleAsync());
+        // The window the launch ended on is the first one, the one a test's `screen` stays on, not the one registered first.
+        Assert.Equal(app.Windows.Require(), app.Windows.First());
     }
 
     [Fact]

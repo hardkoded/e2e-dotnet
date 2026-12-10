@@ -385,7 +385,9 @@ empties it. The `Electron` fixture holds `UserDataDir`, `LaunchAsync`,
 `Locator`, `Keyboard`, `Mouse`, and `WaitForUrlAsync`;
 `Electron.Expect` has `ToHaveUrlAsync`, `ToHaveTitleAsync`, and
 `ToHaveClassAsync`. `Screen`, `Expect`, and the agent act on the active window,
-and the agent sees windows as tabs. `FullPage` screenshots work, as on the web.
+and the agent sees windows as tabs. The engine also names each window as a screen
+(`first` for the one that loaded) in a call that reads or acts on it without
+making it active; a screen per window in a test (`Context`) comes with #3200. `FullPage` screenshots work, as on the web.
 
 Full reference: docs/get-started/electron.mdx and docs/reference/electron.mdx.
 

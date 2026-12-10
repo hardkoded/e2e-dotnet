@@ -393,7 +393,7 @@ internal sealed partial class AppProcess
             }
 
             // The window that loaded is the one read, not one still on its way.
-            _windows.Show(Open().IndexOf(first));
+            _windows.StartOn(_windows.Show(Open().IndexOf(first)));
         }
         catch (Exception cause)
         {

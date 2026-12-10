@@ -30,7 +30,8 @@ public static class ElectronEngine
     /// <summary>
     /// Creates one Electron engine. A test launches the app with <c>app.open()</c>, on an empty user-data directory of its attempt's own;
     /// <c>app.restart()</c> relaunches it on the same data, <c>app.clearState()</c> on empty data, and every test ends with the app quit.
-    /// Its windows are the tabs the agent and a window's <c>activate()</c> switch between. Upstream's <c>electron()</c>.
+    /// Its windows are the tabs the agent and a window's <c>activate()</c> switch between, and the screens of a test's <c>context</c>: <c>screen</c> stays
+    /// on the first, whichever one is active. Upstream's <c>electron()</c>.
     /// </summary>
     /// <param name="options">The engine's options.</param>
     public static EngineHandle Create(ElectronOptions? options = null)
@@ -84,6 +85,21 @@ public static class ElectronEngine
                     StartVideo = surface.StartVideoAsync,
                     StopVideo = _ => surface.StopVideoAsync(),
                 },
+                // No `Open`: only the app opens a window.
+                Screens = new EngineScreensSpec
+                {
+                    List = surface.ScreensAsync,
+                    Activate = (id, operation) => surface.ActivateWindowAsync(surface.ScreenWindow(id), operation),
+                    Close = (id, operation) => surface.CloseWindowAsync(surface.ScreenWindow(id), operation),
+                },
+                Members = new EngineMembersSpec
+                {
+                    Screen = new Func<EngineFixtureContext, ElectronScreenMembers>(context =>
+                        ElectronScreenMembers.Create(surface, context)
+                    ),
+                },
+                // Each launch gets a user-data directory of its attempt's own, so a second app process shares nothing with the first.
+                Sibling = () => Create(options),
                 Fixtures = new Dictionary<string, Delegate>
                 {
                     [FixtureName] = new Func<EngineFixtureContext, Electron>(context => new Electron(

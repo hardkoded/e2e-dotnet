@@ -2,7 +2,6 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Collections;
 using System.Runtime.CompilerServices;
 using E2E.Electron.Cdp;
 using E2E.Engine;
@@ -38,7 +37,7 @@ public sealed class ElectronWindow
             Task.FromResult(_window.Page.Url())
         );
 
-    /// <summary>Whether this is the active window, the one <c>screen</c>, <c>expect</c>, and the agent act on. Upstream's <c>isActive()</c>.</summary>
+    /// <summary>Whether this is the active window, the one the <c>electron</c> fixture and the agent act on. A test's <c>screen</c> stays on the first window. Upstream's <c>isActive()</c>.</summary>
     public bool IsActive => _electron.Surface.IsActiveWindow(_window);
 
     /// <summary>Whether the window has closed. Upstream's <c>isClosed()</c>.</summary>
@@ -59,7 +58,7 @@ public sealed class ElectronWindow
         ArgumentNullException.ThrowIfNull(function);
         return _electron.RunAsync("window.evaluate", "", null, ElectronDefault.Action, cancellationToken, operation =>
         {
-            if (Electron.HoldsSecret(arg))
+            if (FixtureArguments.HoldsSecret(arg))
             {
                 throw new ConfigurationException(
                     "POLICY_DENIED",
@@ -422,7 +421,7 @@ public sealed class Electron
             return true;
         });
 
-    /// <summary>The active window, the one <c>screen</c>, <c>expect</c>, and the agent act on. Throws <c>INVALID_STATE</c> when the app has no open window. Upstream's <c>activeWindow()</c>.</summary>
+    /// <summary>The active window, the one the <c>electron</c> fixture, <c>expect</c>, and the agent act on. Throws <c>INVALID_STATE</c> when the app has no open window. Upstream's <c>activeWindow()</c>.</summary>
     public ElectronWindow ActiveWindow() => Handle(Surface.ShownWindow());
 
     /// <summary>
@@ -462,7 +461,7 @@ public sealed class Electron
         return RunAsync("evaluate", "", null, ElectronDefault.Action, cancellationToken, operation =>
         {
             // A secret handle would reach the main process as its name and purpose, never its value: refused, as every JSON sink refuses one.
-            if (HoldsSecret(arg))
+            if (FixtureArguments.HoldsSecret(arg))
             {
                 throw new ConfigurationException(
                     "POLICY_DENIED",
@@ -579,48 +578,12 @@ public sealed class Electron
     }
 
     /// <summary>
-    /// A locator for a CSS selector in the window <c>screen</c> reads, for an element no role, label, text, or test id names. It matches in the
+    /// A locator for a CSS selector in the active window, for an element no role, label, text, or test id names. It matches in the
     /// window's document and in each open shadow root, one root at a time, and never enters a frame. Upstream's <c>locator</c>.
     /// </summary>
     public Locator Locator(string selector)
     {
-        if (string.IsNullOrWhiteSpace(selector))
-        {
-            throw new TestException("INVALID_ARGUMENT", "electron.locator() takes a CSS selector string");
-        }
-
-        var context = _context()
-            ?? throw new InvalidOperationException(
-                "electron.locator() reads the attempt's screen: it has no harness here."
-            );
-        return context.Locator(new LocatorExpression { Kind = "selector", Selector = selector });
-    }
-
-    /// <summary>Whether a value is a secret handle or holds one in a list or a dictionary, at any depth. Upstream's <c>holdsSecret</c>.</summary>
-    internal static bool HoldsSecret(object? value, HashSet<object>? seen = null)
-    {
-        if (value is Secret)
-        {
-            return true;
-        }
-
-        if (value is null or string || value.GetType().IsPrimitive)
-        {
-            return false;
-        }
-
-        seen ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
-        if (!seen.Add(value))
-        {
-            return false;
-        }
-
-        return value switch
-        {
-            IDictionary dictionary => dictionary.Values.Cast<object?>().Any(item => HoldsSecret(item, seen)),
-            IEnumerable list => list.Cast<object?>().Any(item => HoldsSecret(item, seen)),
-            _ => false,
-        };
+        return FixtureArguments.SelectorLocator(_context(), selector, "electron.locator()");
     }
 
     internal ElectronWindow Handle(AppWindow window) => _handles.GetValue(window, key => new ElectronWindow(this, key));
