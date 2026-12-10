@@ -79,15 +79,17 @@ public sealed class AutomationRunnerFailuresThroughTheEngineTests
         Assert.Contains("npx agent-device daemon stop", again.Message, StringComparison.Ordinal);
         // A failed open is timed too: the step times are logged as the error propagates.
         const string stepTimes = @"^iPhone 17 Pro: boot \d+\.\ds, iOS runner \d+\.\ds, open Settings \d+\.\ds$";
-        Assert.Equal(4, lines.Count);
-        Assert.Equal("booting iPhone 17 Pro (1 of 1)", lines[0]);
-        Assert.Matches(stepTimes, lines[1]);
-        Assert.Equal("booting iPhone 17 Pro (1 of 1)", lines[2]);
-        Assert.Matches(stepTimes, lines[3]);
+        Assert.Equal(6, lines.Count);
+        Assert.Equal("booting iPhone 17 Pro to learn its id", lines[0]);
+        Assert.Equal("booting iPhone 17 Pro (1 of 1)", lines[1]);
+        Assert.Matches(stepTimes, lines[2]);
+        Assert.Equal("booting iPhone 17 Pro to learn its id", lines[3]);
+        Assert.Equal("booting iPhone 17 Pro (1 of 1)", lines[4]);
+        Assert.Matches(stepTimes, lines[5]);
 
         h.Fake.Respond(DeviceMethods.AppsOpen, _ => throw new InvalidOperationException("runner still installing"));
         await h.Engine.PrepareAsync(h.PrepareInfo(log: lines.Add), CancellationToken.None);
-        Assert.Matches(@"Settings did not open.*runner still installing", lines[5]);
+        Assert.Matches(@"Settings did not open.*runner still installing", lines[8]);
     }
 
     [Fact]
@@ -122,8 +124,24 @@ public sealed class AutomationRunnerFailuresThroughTheEngineTests
     public async Task Closes_the_sessions_a_local_pool_warmed_too_a_boot_that_failed_included()
     {
         var h = Harness.Create(options => options with { Devices = ["iPhone 17", "iPhone 17 Pro"] });
+        h.Fake.Respond(DeviceMethods.DevicesList, _ => new JsonArray(
+            new JsonObject
+            {
+                ["platform"] = "ios",
+                ["id"] = "U-17",
+                ["name"] = "iPhone 17",
+                ["booted"] = true,
+            },
+            new JsonObject
+            {
+                ["platform"] = "ios",
+                ["id"] = "U-17P",
+                ["name"] = "iPhone 17 Pro",
+                ["booted"] = true,
+            }
+        ));
         h.Fake.Respond(DeviceMethods.DevicesBoot, args =>
-            args?["device"]?.GetValue<string>() == "iPhone 17 Pro"
+            args?["udid"]?.GetValue<string>() == "U-17P"
                 ? throw new AgentDeviceError("DEVICE_NOT_FOUND", "no such device")
                 : new JsonObject()
         );

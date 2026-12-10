@@ -548,10 +548,9 @@ public sealed partial class DevicePool
         CancellationToken cancellationToken
     )
     {
-        // A configured id already is the device's id: upstream's `identify` takes it as it is.
-        if (local && bindings[slot] is { DeviceId: null, Device: { } named } && ReadsAsDeviceId(named))
+        if (local && bindings[slot].DeviceId is null)
         {
-            bindings[slot] = bindings[slot] with { Device = null, DeviceId = named };
+            bindings[slot] = await IdentifyAsync(bindings[slot], info, cancellationToken).ConfigureAwait(false);
         }
 
         var session = Session(new SessionOwner(info.TargetName, info.HostId), slot);
@@ -572,6 +571,81 @@ public sealed partial class DevicePool
             throw;
         }
     }
+
+    /// <summary>
+    /// The device a local binding without an id drives, by id: a configured id as it is, else the one booted device of that name
+    /// when the inventory lists exactly one, else the one agent-device boots for the selection (a shut-down simulator, an AVD by
+    /// name, or the newest when nothing is named) under a session of its own, closed right after, so the device's own session can
+    /// be named after it. Upstream's <c>identify</c>.
+    /// </summary>
+    private async Task<SlotBinding> IdentifyAsync(
+        SlotBinding binding,
+        MobilePrepareInfo info,
+        CancellationToken cancellationToken
+    )
+    {
+        if (binding.Device is { } named)
+        {
+            if (ReadsAsDeviceId(named))
+            {
+                return ById(binding, named);
+            }
+
+            var listed = await _inventory(new SessionOwner(info.TargetName, info.HostId), cancellationToken)
+                .ConfigureAwait(false);
+            var booted = listed
+                .Where(device => device.Booted && string.Equals(device.Name, named, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (booted.Count == 1)
+            {
+                return ById(binding, booted[0].Id);
+            }
+        }
+
+        var client = _createClient($"{_options.Session ?? "e2e"}-boot-{Guid.NewGuid().ToString("n")[..8]}", binding);
+        info.Log(
+            $"booting {DeviceBindings.DeviceLabel(binding) ?? $"a {_options.Platform.WireName()} device"} to learn its id"
+        );
+        Task<JsonNode?>? boot = null;
+        try
+        {
+            var result = await DeviceErrors
+                .RunCommandAsync(
+                    "boot",
+                    token =>
+                        boot = client.CallAsync(
+                            DeviceMethods.DevicesBoot,
+                            BootRequest(DeviceSelectionFor(_options.Platform, binding)),
+                            token
+                        ),
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+
+            // A daemon that names no id leaves the device as configured.
+            return Text(result?["id"]) is { Length: > 0 } id ? ById(binding, id) : binding;
+        }
+        finally
+        {
+            await CloseBootAsync(client).ConfigureAwait(false);
+
+            // A boot cancelled before it landed opens its session when it does; that session is closed then.
+            if (cancellationToken.IsCancellationRequested && boot is not null)
+            {
+                _ = boot.ContinueWith(_ => CloseBootAsync(client), TaskScheduler.Default);
+            }
+        }
+    }
+
+    private static Task CloseBootAsync(IDeviceClient client) =>
+        CleanupBudget.WithinAsync(
+            token => CloseQuietlyAsync(client, token),
+            E2EDefaults.CleanupTimeout,
+            CancellationToken.None
+        );
+
+    /// <summary>A binding that drives the device by its id instead of its name. Upstream's <c>byId</c>.</summary>
+    private static SlotBinding ById(SlotBinding binding, string id) => binding with { Device = null, DeviceId = id };
 
     /// <summary>Whether a binding selects, by id, a device another session holds. Upstream's <c>isHeld</c>.</summary>
     private static bool IsHeld(SlotBinding binding, IReadOnlySet<string> held) =>
