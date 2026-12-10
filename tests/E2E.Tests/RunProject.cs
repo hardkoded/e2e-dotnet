@@ -65,6 +65,9 @@ internal sealed record RunProjectOptions
     /// <summary>The services given in code, by name (upstream's <c>config.services</c>).</summary>
     public IReadOnlyDictionary<string, Service>? Services { get; init; }
 
+    /// <summary>The secrets computed at fill time, by name (upstream's <c>config.secrets</c> functions).</summary>
+    public IReadOnlyDictionary<string, SecretProvider>? SecretProviders { get; init; }
+
     /// <summary>Upstream's <c>runOptions.interruptSignal</c>.</summary>
     public CancellationToken InterruptSignal { get; init; }
 
@@ -109,6 +112,7 @@ internal static class RunProject
                 EngineFixtures = options.EngineFixtures,
                 Agents = options.Agents,
                 Services = options.Services,
+                SecretProviders = options.SecretProviders,
                 InterruptSignal = options.InterruptSignal,
                 ForceSignal = options.ForceSignal,
             }
