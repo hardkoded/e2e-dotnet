@@ -246,7 +246,7 @@ internal static class Keyboard
     /// only <c>absent</c> proves there is no keyboard, so a tree with no keys fails, as incomplete when it was sparse or cut
     /// (<paramref name="truncated"/>), else as unsupported. Upstream's <c>keyboardShownIn</c>.
     /// </summary>
-    internal static KeyboardAnswer KeyboardShownIn(DeviceSession.RawSnapshot capture, bool truncated)
+    internal static KeyboardAnswer KeyboardShownIn(MobileSurface.RawSnapshot capture, bool truncated)
     {
         var kind = capture.KeyboardKind;
         if (kind == "visibility-only")

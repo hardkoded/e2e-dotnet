@@ -38,7 +38,7 @@ public sealed class DeviceFixtureUnstableRawTests
         Assert.Equal(BootedId, raw.DeviceId);
         Assert.Equal("iPhone 17 Pro", raw.DeviceName);
         Assert.Equal(new DeviceSelection(MobilePlatform.Ios, "iPhone 17 Pro"), raw.Selection);
-        Assert.Same(session.Client, raw.Client);
+        Assert.Same(session.Surface.Client, raw.Client);
 
         var before = h.Fake.Calls.Count;
         await device.UnstableRaw.Client.CallAsync(

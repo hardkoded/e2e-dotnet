@@ -40,9 +40,9 @@ public sealed class LifecycleTests
         JsonAssert.Args("""{"platform":"ios","pick":"newest"}""", h.Fake.LastArgs("devices.boot"));
         JsonAssert.Args("""{"app":"Settings","platform":"ios","relaunch":true}""", h.Fake.LastArgs("apps.open"));
 
-        await session.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+        await session.Surface.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
         Assert.Equal("sessions.close", h.Fake.Methods()[^1]);
-        await session.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+        await session.Surface.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
         Assert.Single(Methods(h, "sessions.close"));
 
         // A closed session is gone, and the engine boots another: the engine outlives a worker.
@@ -559,7 +559,7 @@ public sealed class LifecycleTests
     }
 
     [Fact]
-    public async Task Binds_a_configured_name_that_is_a_listed_device_id_as_that_id_on_both_platforms_case_aside_and_keeps_every_other_entry_a_name_without_the_device_flag()
+    public async Task Binds_a_configured_name_that_is_a_listed_device_id_as_that_id_on_both_platforms_case_aside_and_keeps_every_other_entry_a_name()
     {
         var listed = Inventory(
             ("android", "R58M12ABCDE", "Pixel 8", true),
@@ -585,6 +585,19 @@ public sealed class LifecycleTests
         JsonAssert.Args("""{"platform":"android","serial":"R58M12ABCDE"}""", boots[0].Args);
         JsonAssert.Args("""{"platform":"android","serial":"1A2B3C4D"}""", boots[1].Args);
         JsonAssert.Args("""{"platform":"android","device":"Pixel_9"}""", boots[2].Args);
+
+        // E2E_DEVICE takes a serial the same way.
+        var flag = Harness.Create(options => options with { Platform = MobilePlatform.Android });
+        flag.Fake.Respond(DeviceMethods.DevicesList, _ => listed);
+        await flag.Engine.PrepareAsync(
+            flag.PrepareInfo(
+                1,
+                targetName: "android",
+                env: new Dictionary<string, string?> { [DevicePool.DeviceVariable] = "1A2B3C4D" }
+            ),
+            CancellationToken.None
+        );
+        JsonAssert.Args("""{"platform":"android","serial":"1A2B3C4D"}""", flag.Fake.LastArgs("devices.boot"));
 
         // agent-device lists a shut-down AVD under its AVD name, which is no serial: it boots by name.
         var avd = Harness.Create(options => options with { Device = "Pixel_8_Pro", Platform = MobilePlatform.Android });
@@ -650,6 +663,33 @@ public sealed class LifecycleTests
         );
         Assert.Contains("adb is missing", failure.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("devices.boot", offline.Fake.Methods());
+    }
+
+    [Fact]
+    public async Task Binds_the_one_device_E2E_DEVICE_names_over_a_configured_pool_or_the_booted_devices_by_name_without_resolving_its_id()
+    {
+        var env = new Dictionary<string, string?> { [DevicePool.DeviceVariable] = "iPhone 17 Pro" };
+        foreach (string[]? configured in new string[]?[] { ["iPhone 16e", "iPad Pro 11-inch"], null })
+        {
+            var h = Harness.Create(options => configured is null ? options : options with { Devices = configured });
+            h.Fake.Respond(DeviceMethods.DevicesList, _ =>
+                Inventory(("ios", "U-16E", "iPhone 16e", true), ("ios", "U-17P", "iPhone 17 Pro", true))
+            );
+            var result = await h.Engine.PrepareAsync(h.PrepareInfo(2, env: env), CancellationToken.None);
+            // One named device is one worker, whatever the run planned.
+            Assert.Equal(1, result.Workers);
+            // Partial: upstream then reads the id the inventory lists for the name and boots by `udid: U-17P`; the port boots by name.
+            JsonAssert.Args("""{"platform":"ios","device":"iPhone 17 Pro"}""", h.Fake.LastArgs("devices.boot"));
+        }
+
+        // A blank one names nothing.
+        var blank = Harness.Create(options => options with { Device = "iPhone 16e" });
+        blank.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "U-16E", "iPhone 16e", true)));
+        await blank.Engine.PrepareAsync(
+            blank.PrepareInfo(1, env: new Dictionary<string, string?> { [DevicePool.DeviceVariable] = " " }),
+            CancellationToken.None
+        );
+        JsonAssert.Args("""{"platform":"ios","device":"iPhone 16e"}""", blank.Fake.LastArgs("devices.boot"));
     }
 
     [Fact]
@@ -764,7 +804,7 @@ public sealed class LifecycleTests
         var session = await h.Boot();
         Assert.Equal(["devices.boot"], h.Fake.Methods());
 
-        Assert.Equal(new InstalledApp("com.example.app", "com.example.app"), await session.InstallAppAsync());
+        Assert.Equal(new InstalledApp("com.example.app", "com.example.app"), await session.Surface.InstallAppAsync());
         JsonAssert.Args(
             JsonSerializer.Serialize(new { platform = "ios", appPath = build }),
             h.Fake.LastArgs("apps.install")
@@ -781,12 +821,12 @@ public sealed class LifecycleTests
         Assert.Single(Methods(h, "apps.install"));
 
         // A build named by path that is the engine's own counts the same. Another path pins nothing.
-        await session.InstallAppAsync("build/App.app");
+        await session.Surface.InstallAppAsync("build/App.app");
         JsonAssert.Args(
             JsonSerializer.Serialize(new { platform = "ios", appPath = build }),
             h.Fake.LastArgs("apps.install")
         );
-        await session.InstallAppAsync("other/Other.app");
+        await session.Surface.InstallAppAsync("other/Other.app");
         JsonAssert.Args(
             JsonSerializer.Serialize(new { platform = "ios", appPath = other }),
             h.Fake.LastArgs("apps.install")
@@ -812,9 +852,9 @@ public sealed class LifecycleTests
             ["wasInstalled"] = true,
         });
         var session = await h.Boot();
-        await session.InstallAppAsync();
+        await session.Surface.InstallAppAsync();
         Assert.Equal("com.example.app", session.PinnedApp);
-        Assert.True(await session.UninstallAppAsync());
+        Assert.True(await session.Surface.UninstallAppAsync());
         JsonAssert.Args("""{"platform":"ios","app":"com.example.app"}""", h.Fake.LastArgs("apps.uninstall"));
         Assert.Null(session.PinnedApp);
         var refused = await Assert.ThrowsAsync<EngineException>(() => session.RestartAsync(CancellationToken.None));
@@ -842,8 +882,8 @@ public sealed class LifecycleTests
             ["wasInstalled"] = true,
         });
         var session = await h.Boot();
-        await session.InstallAppAsync();
-        Assert.True(await session.UninstallAppAsync("Example"));
+        await session.Surface.InstallAppAsync();
+        Assert.True(await session.Surface.UninstallAppAsync("Example"));
         Assert.Null(session.PinnedApp);
     }
 
@@ -860,7 +900,7 @@ public sealed class LifecycleTests
             ["wasInstalled"] = true,
         });
         var about = await Screens.Observed(session, "About");
-        await session.UninstallAppAsync("Example");
+        await session.Surface.UninstallAppAsync("Example");
         var stale = await Assert.ThrowsAsync<EngineException>(() =>
             session.PerformAsync(about, new LocatorAction.Tap(), OperationContext.Test, CancellationToken.None)
         );
@@ -886,12 +926,12 @@ public sealed class LifecycleTests
             ["wasInstalled"] = true,
         });
         var about = await Screens.Observed(session, "About");
-        await session.UninstallAppAsync("com.example.app");
+        await session.Surface.UninstallAppAsync("com.example.app");
         var stale = await Assert.ThrowsAsync<EngineException>(() =>
             session.PerformAsync(about, new LocatorAction.Tap(), OperationContext.Test, CancellationToken.None)
         );
         Assert.Equal("NODE_STALE", stale.Code);
-        await session.CloseAppAsync();
+        await session.Surface.CloseAppAsync();
         var closed = h.Fake.LastArgs("apps.close");
         Assert.NotEqual("Example", closed?["app"]?.GetValue<string>());
     }
@@ -913,7 +953,7 @@ public sealed class LifecycleTests
             ["package"] = "dev.example.app",
         });
         var session = await h.Boot();
-        Assert.Equal(new InstalledApp("dev.example.app", "dev.example.app"), await session.InstallAppAsync());
+        Assert.Equal(new InstalledApp("dev.example.app", "dev.example.app"), await session.Surface.InstallAppAsync());
         await session.RestartAsync(CancellationToken.None);
         JsonAssert.Args(
             """{"app":"dev.example.app","platform":"android","relaunch":true}""",
@@ -933,7 +973,7 @@ public sealed class LifecycleTests
             ["platform"] = "android",
         });
         var unnamedSession = await unnamed.Boot();
-        var reported = await Assert.ThrowsAsync<EngineException>(() => unnamedSession.InstallAppAsync());
+        var reported = await Assert.ThrowsAsync<EngineException>(() => unnamedSession.Surface.InstallAppAsync());
         Assert.Equal("ENGINE_FAILURE", reported.Code);
         Assert.Contains("reported no bundle id or package", reported.Message, StringComparison.Ordinal);
         Assert.Null(unnamedSession.PinnedApp);
@@ -947,7 +987,7 @@ public sealed class LifecycleTests
         // An `app` passed in is what the build opens by, reported or not.
         Assert.Equal(
             new InstalledApp("dev.example.app"),
-            await unnamedSession.InstallAppAsync(null, new InstallAppOptions { App = "dev.example.app" })
+            await unnamedSession.Surface.InstallAppAsync(null, new InstallAppOptions { App = "dev.example.app" })
         );
         Assert.Equal("dev.example.app", unnamedSession.PinnedApp);
     }
@@ -968,7 +1008,7 @@ public sealed class LifecycleTests
         var session = await h.Boot();
         await session.RestartAsync(CancellationToken.None);
         Assert.Equal(["devices.boot", "apps.open"], h.Fake.Methods());
-        await session.InstallAppAsync();
+        await session.Surface.InstallAppAsync();
         JsonAssert.Args(
             """{"platform":"android","device":"Pixel 8","app":"com.example.app","appPath":"/builds/app.apk"}""",
             h.Fake.LastArgs("apps.install")
@@ -984,7 +1024,7 @@ public sealed class LifecycleTests
     {
         var none = Harness.Create();
         var noneSession = await none.Boot();
-        var missing = await Assert.ThrowsAsync<EngineException>(() => noneSession.InstallAppAsync());
+        var missing = await Assert.ThrowsAsync<EngineException>(() => noneSession.Surface.InstallAppAsync());
         Assert.Equal("INVALID_STATE", missing.Code);
 
         var h = Harness.Create(pinned: false, app: app => app with { AppPath = "./missing.app" });
@@ -992,7 +1032,7 @@ public sealed class LifecycleTests
             throw new InvalidOperationException("no such file: missing.app")
         );
         var session = await h.Boot();
-        var failed = await Assert.ThrowsAsync<EngineException>(() => session.InstallAppAsync());
+        var failed = await Assert.ThrowsAsync<EngineException>(() => session.Surface.InstallAppAsync());
         Assert.Equal("ENGINE_FAILURE", failed.Code);
         Assert.Equal(["devices.boot", "apps.install"], h.Fake.Methods());
     }
@@ -1010,7 +1050,7 @@ public sealed class LifecycleTests
 
         // Another worker slot runs its own attempt, and the slot is free again once the attempt ended.
         await using var other = await h.Boot(workerSlot: 1);
-        await session.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+        await session.Surface.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
         await using var next = await h.Boot();
     }
 
@@ -1022,7 +1062,7 @@ public sealed class LifecycleTests
         var session = await h.Boot();
         using var exhausted = new CancellationTokenSource();
         await exhausted.CancelAsync();
-        await session.CloseAsync(TimeSpan.Zero, exhausted.Token);
+        await session.Surface.CloseAsync(TimeSpan.Zero, exhausted.Token);
         Assert.Contains("sessions.close", h.Fake.Methods());
     }
 }

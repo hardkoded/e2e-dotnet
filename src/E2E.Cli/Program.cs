@@ -546,12 +546,6 @@ public static partial class Program
                         NoValue();
                         headed = true;
                         break;
-                    case "--headless":
-                        NoValue();
-                        // Sessions were headed by default before upstream 0.18 and took --headless; a client config
-                        // that still passes it asks for the default now, and a refused flag would surface as
-                        // nothing but a failed connection.
-                        break;
                     case "--max-sessions":
                         var value = Value("<n>");
                         var (min, max, _) = SessionHost.SessionBounds;

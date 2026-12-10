@@ -187,7 +187,7 @@ public sealed class DeterministicActionsTests
         switch (action)
         {
             case "type":
-                await session.TypeTextAsync("blue", replace: false);
+                await session.Surface.TypeTextAsync("blue", replace: false);
                 break;
             case "focused character":
                 await session.PressAsync("a", CancellationToken.None);
@@ -309,7 +309,7 @@ public sealed class DeterministicActionsTests
             switch (action)
             {
                 case "type":
-                    await session.TypeTextAsync("blue", replace: false);
+                    await session.Surface.TypeTextAsync("blue", replace: false);
                     break;
                 case "fill":
                     await session.PerformAsync(
@@ -935,8 +935,8 @@ public sealed class DeterministicActionsTests
             null
         );
         var sent = h.Fake.LastArgs("interactions.swipe")!;
-        Assert.Equal(DeviceSession.PointNode(from).ToJsonString(), sent["from"]!.ToJsonString());
-        Assert.Equal(DeviceSession.PointNode(to).ToJsonString(), sent["to"]!.ToJsonString());
+        Assert.Equal(MobileSurface.PointNode(from).ToJsonString(), sent["from"]!.ToJsonString());
+        Assert.Equal(MobileSurface.PointNode(to).ToJsonString(), sent["to"]!.ToJsonString());
     }
 
     [Fact]

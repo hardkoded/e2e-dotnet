@@ -101,6 +101,18 @@ public sealed class DeviceProviderTests
     }
 
     [Fact]
+    public async Task Leases_as_usual_when_E2E_DEVICE_names_a_device_since_a_lease_has_no_local_device_to_name()
+    {
+        var cloud = new ToyCloud();
+        var h = Over(cloud);
+        var env = new Dictionary<string, string?> { [DevicePool.DeviceVariable] = "iPhone 17" };
+        var result = await h.Engine.PrepareAsync(h.PrepareInfo(1, env: env), CancellationToken.None);
+        Assert.Equal([0], cloud.Acquired.Select(request => request.Slot));
+        Assert.Equal(1, result.Workers);
+        Assert.Contains("lease-0", result.Env.Values.Single(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Leases_one_device_per_slot_at_prepare_warms_each_through_its_own_daemon_and_hands_the_bindings_to_the_workers()
     {
         var cloud = new ToyCloud();
@@ -200,7 +212,7 @@ public sealed class DeviceProviderTests
         Assert.Equal(["devices.boot"], worker.Fake.Methods());
 
         // The suite's device.installApp() installs the build on the leased device.
-        await session.InstallAppAsync(cancellationToken: CancellationToken.None);
+        await session.Surface.InstallAppAsync(cancellationToken: CancellationToken.None);
         var install = worker.Fake.LastArgs("apps.install");
         Assert.NotNull(install);
         Assert.Equal("sim-0", install["device"]?.GetValue<string>());

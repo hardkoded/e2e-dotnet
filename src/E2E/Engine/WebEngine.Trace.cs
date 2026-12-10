@@ -51,8 +51,9 @@ public sealed partial class WebEngine
         {
             var page = OpenPage() ?? throw new EngineException(EngineErrorCodes.InvalidState, "no app page is open");
             var walk = new FrameWalk { Publish = false, Site = Site };
-            var roots = await CollectAsync(page.MainFrame, walk, budget, framePath: []).ConfigureAwait(false);
-            var url = page.Url;
+            var roots = await CollectAsync(page.MainFrame, walk, budget, framePath: []).ConfigureAwait(false) ?? [];
+            // The location the read decided, as the observation's (upstream's captured.location).
+            var url = walk.Location ?? page.Url;
             return new Observation
             {
                 Route = Routes.LocationOf(url),

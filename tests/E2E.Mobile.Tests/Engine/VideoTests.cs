@@ -148,7 +148,7 @@ public sealed class VideoTests : IDisposable
         var h = Harness.Create(options => options with { Platform = platform, Device = device });
         Recorder(h);
         var first = await OpenAttempt(h, _artifactsDir);
-        await first.CloseAppAsync(CancellationToken.None);
+        await first.Surface.CloseAppAsync(CancellationToken.None);
         await first.DisposeAsync();
         var second = await OpenAttempt(h, _artifactsDir);
         await second.StartVideoAsync(CancellationToken.None);

@@ -363,7 +363,9 @@ public interface IEngine
     /// The engine opens an app whose <c>url</c> is a <c>file:</c> URL, reading the file from the disk of the machine the harness runs on.
     /// The harness checks every file navigation against that disk, so an engine whose surface may read another one must not declare this, or
     /// must refuse such a target in <see cref="ValidateApp"/> (<see cref="EngineAppCheckInfo.FileApp"/>). Without it the harness refuses a
-    /// file <c>app.url</c> at config load. Upstream's <c>Engine.fileApps</c>.
+    /// file <c>app.url</c> at config load. The harness checks only <see cref="Observation.Location"/>, so <c>ObserveAsync</c> must report the
+    /// location of the top-level document it read, and leave out a child document unless both the document read and the browser's URL for it
+    /// after the read are the app's. A URL taken before the read decides nothing. Upstream's <c>Engine.fileApps</c>.
     /// </summary>
     bool FileApps => false;
 

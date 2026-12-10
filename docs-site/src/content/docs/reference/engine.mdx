@@ -128,6 +128,7 @@ public enum OperationOrigin { Test, Agent }
 | `timeoutMs` | The `TimeSpan timeout` of `ObserveAsync`, `LocateAsync`, `ScreenshotAsync`, and `ScreenshotArtifactAsync`, which is the `Timeout` of the context those overloads pass on. A waiting call's last locate or read can get more than its deadline leaves, as long as the slowest read it has seen, within the test timeout. The action timeout of `PerformAsync` and `PerformAtAsync` is the next row. |
 | `timeoutMs` | `OperationContext.Timeout` on `PerformAsync` and `PerformAtAsync`: the time left of the action's deadline, at least 1 ms. The web engine uses it as the Playwright `timeout` of the action, so a call's `timeout` option bounds the engine. Null leaves the engine its own action timeout. |
 | `runId`, `attemptId` | `OperationContext.RunId` and `OperationContext.AttemptId` on every call that takes a context, and `EngineStartOptions.RunId` and `EngineStartOptions.AttemptId` at `StartAsync`. A session sets both, and the id of a call is the id it started with. |
+| `screen` | `OperationContext.Screen`, with `OperationContext.FirstScreen` (upstream's `FIRST_SCREEN`, `"first"`). See [Screens](#screens). |
 | `origin` | `OperationContext.Origin`. A deterministic step verifies its outcome with `Expect`, so an engine may act as soon as the target holds still. An agent reads the screen right after acting, so an engine may wait for the transition to end first. |
 
 ### Capabilities
@@ -145,7 +146,8 @@ public enum OperationOrigin { Test, Agent }
 | `ViewportIntersection` | `MeasuresViewport`, `ViewportIntersectionAsync` | `Expect.That(locator).ToBeInViewportAsync()`. Named `viewport-intersection` in `requires`. |
 | `Actions` | `PerformAsync`, `ActionKinds` | Node actions of the declared kinds. |
 | `Location` | `LocateAsync` | Locator resolution by the engine. Core always resolves queries through it. |
-| `Keyboard` | `TypeTextAsync`; `PressAsync` | Input to whatever holds focus; the agent's `type` and `press` without a target. |
+| `Keyboard` | `TypeTextAsync`; `PressAsync` | Input to whatever holds focus; the agent's `type` and `press` without a target; `Screen.Keyboard`. |
+| `Screens` (`EngineSpec.Screens`) | `ObserveAsync`; `EngineScreensSpec.List`, `Activate`, `Close`, and optionally `Open` | A session's tabs or windows, each addressable: an operation names one in `OperationContext.Screen`, and the test's `Context` lists them. See [Screens](#screens). Named `screens` in the manifest. |
 | `Scroll` | `SwipeAsync` | The viewport swipe, `LocatorAction.Swipe`, `LocatorAction.ScrollIntoView`; the agent's `scroll` and `scroll_to`. |
 | `History` | `BackAsync` | `App.BackAsync()`, the agent's `back`. |
 | `Screenshot` | `ScreenshotAsync` | `ToHaveScreenshotAsync`. |
@@ -165,7 +167,7 @@ public enum OperationOrigin { Test, Agent }
 
 `EngineSpec` also declares `SelectsDevice` (needs `Prepare`; `selectsDevice without prepare` is `INVALID_CONFIG`), `GrantsAllPermissions`, `LaunchArgumentValues`, `FileApps`, `FullPageScreenshots`, and `Isolation` (`EngineIsolation.Attempt`, the default, or `EngineIsolation.Worker`; anything else is `INVALID_CONFIG`). The engine manifest carries them. The port reads `GrantsAllPermissions` (see `IEngine.GrantsAllPermissions`), `LaunchArgumentValues` (see `IEngine.LaunchArgumentValues`), `FileApps`, and `FullPageScreenshots` (below); it does not read the rest yet: it has no `--device` flag and no worker isolation.
 
-`IEngine.FileApps` (upstream's `fileApps`) says the engine opens an app whose `app.url` is a `file:` URL, reading the file from the disk of the machine the harness runs on. Without it the harness refuses a file `app.url` at config load with `INVALID_CONFIG`. An engine that is handed one gets `EngineAppCheckInfo.FileApp = true` in `ValidateApp`, from the harness's own reading of the URL (`file:8443/report` is the host `file` on port 8443, not a file). Refuse there what cannot read the runner's disk. `WebEngine` declares `FileApps`, and refuses a file app with a browser provider (`WebEngineOptions.Browser`), `Connect`, `Headers`, or `BasicAuth` as `INVALID_CONFIG`.
+`IEngine.FileApps` (upstream's `fileApps`) says the engine opens an app whose `app.url` is a `file:` URL, reading the file from the disk of the machine the harness runs on. Without it the harness refuses a file `app.url` at config load with `INVALID_CONFIG`. An engine that is handed one gets `EngineAppCheckInfo.FileApp = true` in `ValidateApp`, from the harness's own reading of the URL (`file:8443/report` is the host `file` on port 8443, not a file). Refuse there what cannot read the runner's disk. `WebEngine` declares `FileApps`, and refuses a file app with a browser provider (`WebEngineOptions.Browser`), `Connect`, `Headers`, or `BasicAuth` as `INVALID_CONFIG`. The harness checks only the snapshot's `Location`, so `ObserveAsync` must report the location of the top-level document it read, and leave out a child document unless both the document read and the browser's URL for it after the read are the app's. A URL taken before the read decides nothing.
 
 `IEngine.FullPageScreenshots` (upstream's `fullPageScreenshots`) says the engine captures the whole scrollable page: `IEngineSession.ScreenshotArtifactAsync(label, EngineScreenshotOptions, context, ct)` honors the options, and `ObserveAsync` honors `ObserveOptions.FullPage` beside `Pixels`, for `App.ScreenshotAsync(new AppScreenshotOptions { FullPage = true })` and `ToHaveScreenshotAsync(new ScreenScreenshotOptions { FullPage = true })`. It needs `EngineCapabilities.Screenshot` (a spec that declares `FullPageScreenshots` without `Artifacts` is `INVALID_CONFIG`: `declares fullPageScreenshots without artifacts`). A full-page capture masks every secure field on the page, not only those in the viewport. Without it the harness fails a full-page capture with `UNSUPPORTED_CAPABILITY` before it reaches the engine. A `Clip` of the viewport needs no flag: the harness cuts it from the engine's screenshot at the screenshot's own density.
 
@@ -696,6 +698,25 @@ The harness does not cut for you: `ObservationLimits` are constants for engines 
 
 A query with `Visible` set must match only nodes whose `States.Hidden` is false. Use the same predicate the engine reports on `SemanticNode`, so `GetByText(..., Visible)` and `ToBeVisibleAsync()` never disagree. Apply it wherever the query sits in the expression, under a scope, filter, or index too.
 
+## Screens
+
+An engine that has more than one tab or window declares `EngineSpec.Screens` (upstream's `screens`, capability `screens`; it needs `Observe`). The harness then hands every call that reads or acts on a screen the screen it is for in `OperationContext.Screen`, and never makes that screen the active one by naming it.
+
+| Member | Meaning |
+| --- | --- |
+| `List(context)` | The open `EngineScreen`s, in the order they opened: `Id`, `Title`, `Location`, `Active`, and `First`. A session that has shown nothing yet has none. |
+| `Activate(id, context)` | Makes a screen the active one, and brings it to the front where the platform has a front. |
+| `Close(id, context)` | Closes a screen. The engine picks the next active one when it was active. |
+| `Open(context)` | Optional. Opens a blank screen, which becomes neither active nor first. Without it only the app opens screens. |
+
+- `OperationContext.Screen` is an id `List` gave, or `OperationContext.FirstScreen`, the first screen the app showed since the last launch, restart, or reset. A call that names none goes to the active screen. A screen that has closed is `ACTION_FAILED`, never a read of another screen in its place. A call with no screen of its own (a restart, a state capture) ignores it. Every `id` parameter takes `FirstScreen` too.
+- No engine may list a screen under the id `first`: the harness refuses the listing with `ENGINE_FAILURE`.
+- A test's `Screen` and `App` name the first screen for the whole test. The agent and an engine's own fixtures name none, so they go to the active one. A `Locator` an engine fixture makes goes with any screen of the session.
+- The session remembers what it read of each screen on its own (a ref never crosses screens) and forgets a screen once it closed or `List` no longer holds it. A listing that fails with a retryable error is asked again while the call's budget lasts.
+- Over the engine protocol, the four hooks are the methods `screens/list`, `screens/activate`, `screens/close`, and `screens/open`, and a call's screen crosses as `screen` in its operation. A manifest that lists any of them lists `screens/list`, `screens/activate`, and `screens/close` together, and `engine/observe`.
+
+`EngineSpec.Members` (upstream's `members`) is what an engine adds to the core `Context` and to each screen instead of a fixture of its own; `EngineSpec.Sibling` (upstream's `sibling`) makes a fresh handle with the same options, for a second isolated host. `context` is a reserved fixture name: an engine that contributes a fixture called `context` is refused with `INVALID_CONFIG`. `DefineEngine` keeps and checks the three; the harness does not read `Members` yet, and `Sibling` serves `context.create()`, which comes with the second-user slice ([#3149](https://github.com/hardkoded/e2e-dotnet/issues/3149)).
+
 ## Not in the port
 
 | Upstream | Why |
@@ -703,6 +724,7 @@ A query with `Visible` set must match only nodes whose `States.Hidden` is false.
 | `workers`, `EngineInitInfo.workerSlot` at a hook | No worker pool or runner. |
 | `EngineDisposeContext.reuseSignal` | `EngineDisposeContext.ReuseSignal`, honored by `IDisposableEngine` on the mobile engine. No scheduler in the port grants it. |
 | `EngineAttemptContext.resolveSecret`, `ResolveSecretOptions` | `EngineAttemptContext.ResolveSecret` and `ResolveSecretOptions` are public and carry the secret over the engine protocol. `EngineStartOptions.ResolveSecret` stays `internal`; the harness resolves only a secret in `IEngine.Secrets` and fails any other with `SECRET_UNAVAILABLE`. [#1246](https://github.com/hardkoded/e2e-dotnet/issues/1246) tracks making it public. |
+| Engine `members` read on `Context` and each screen (`context.fixture('context' | 'screen', ...)`) | A C# object has no members added to it at run time. `EngineSpec.Members` is declared and checked; [#3200](https://github.com/hardkoded/e2e-dotnet/issues/3200) tracks exposing them as typed members. |
 | `Engine.fixtures`, `EngineFixtureContext.fixture`, `FixtureOperation`, `expectable`, `requires` | [#1197](https://github.com/hardkoded/e2e-dotnet/issues/1197) and [#1185](https://github.com/hardkoded/e2e-dotnet/issues/1185). |
 | `timeoutMs` on `SwipeAsync`, `BackAsync`, `ResizeAsync` and the session hooks | `OperationContext.Timeout` on the agent's swipe, back and resize (what is left of the step's budget), and on the app's open, back, restart, clear-state and screenshot (the browser's budget, bounded by the test). The web engine bounds `OpenAsync`, `BackAsync`, `RestartAsync`, `ClearStateAsync`, `ResizeAsync`, `PressAsync`, `TypeTextAsync`, `ScreenshotAsync`, `ScreenshotArtifactAsync`, `CaptureStateAsync`, `RestoreStateAsync`, and the video start and stop by it. The other engines carry it. The agent's perform calls carry the step's budget too, and so does a replayed recorded action. ([#1366](https://github.com/hardkoded/e2e-dotnet/issues/1366)) |
 | `artifacts.startTrace`, `stopTrace` | Removed upstream. |

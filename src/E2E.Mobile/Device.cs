@@ -58,15 +58,15 @@ public enum BiometricResult
 public sealed record ForegroundApp(string Name, string? BundleId = null);
 
 /// <summary>
-/// The raw driver session behind <c>device</c>; see <see cref="Device.UnstableRaw"/>. Upstream's <c>DeviceSession</c> interface
-/// (<c>device.ts</c>). .NET-only name: the port's <see cref="DeviceSession"/> is the surface (upstream's <c>AgentDeviceSurface</c>), so the
+/// The raw driver session behind <c>device</c>; see <see cref="Device.UnstableRaw"/>. Upstream's <c>MobileSurface</c> interface
+/// (<c>device.ts</c>). .NET-only name: the port's <see cref="MobileSurface"/> is the surface (upstream's <c>AgentDeviceSurface</c>), so the
 /// interface cannot take its name.
 /// </summary>
 public sealed class RawDeviceSession
 {
-    private readonly DeviceSession _session;
+    private readonly MobileSurface _session;
 
-    internal RawDeviceSession(DeviceSession session, BoundDevice bound)
+    internal RawDeviceSession(MobileSurface session, BoundDevice bound)
     {
         _session = session;
         Session = bound.Session;
@@ -132,11 +132,11 @@ public sealed class Device
     private const string IosOffline =
         "on iOS agent-device can only repaint a simulator's status bar, since the simulator shares the Mac's network, and cannot switch an iPhone's radios, so the app would stay online";
 
-    private readonly DeviceSession _session;
+    private readonly MobileSurface _session;
 
-    internal DeviceSession Session => _session;
+    internal MobileSurface Session => _session;
 
-    internal Device(DeviceSession session)
+    internal Device(MobileSurface session)
     {
         _session = session;
     }
@@ -150,7 +150,7 @@ public sealed class Device
     public RawDeviceSession UnstableRaw => RawSession(_session);
 
     /// <summary>The raw driver session a surface is bound to: <see cref="UnstableRaw"/>, and what <see cref="MobileTools.UnstableDeviceSession"/> hands a custom tool (upstream's <c>rawSession</c>).</summary>
-    internal static RawDeviceSession RawSession(DeviceSession session) => new(session, session.BoundDevice);
+    internal static RawDeviceSession RawSession(MobileSurface session) => new(session, session.BoundDevice);
 
     /// <summary>
     /// A locator from an agent-device selector (<c>"id=SW_VERSION_SPECIFIER"</c>, <c>"role=text label=\"26.2\""</c>), for nodes the closed
@@ -241,7 +241,7 @@ public sealed class Device
         RunAsync(
             "device.setPermission",
             permission is null ? "undefined"
-                : DeviceSession.PermissionWireNames.Contains(permission) ? permission
+                : MobileSurface.PermissionWireNames.Contains(permission) ? permission
                 : "unknown",
             () => _session.SetPermissionAsync(permission, state, cancellationToken)
         );

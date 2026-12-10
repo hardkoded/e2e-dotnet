@@ -10,6 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="AWSSDK.Core" Version="4.0.102.14" />
+    <PackageReference Include="JsonSchema.Net" Version="8.0.5" PrivateAssets="compile" />
     <PackageReference Include="AWSSDK.SSO" Version="4.0.100.23" />
     <PackageReference Include="AWSSDK.SSOOIDC" Version="4.0.100.22" />
     <PackageReference Include="AWSSDK.SecurityToken" Version="4.0.101.7" />

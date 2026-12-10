@@ -448,6 +448,120 @@ public sealed class DefineEngineTests
     }
 
     /// <summary>
+    /// Partial: upstream also refuses a screens member that is no function by type, an unknown key, and a value that is no object, which the typed
+    /// <see cref="EngineScreensSpec"/> cannot spell; a hook left out is checked.
+    /// </summary>
+    [Fact]
+    public void Partial_Requires_list_activate_and_close_of_screens_and_observe_beside_them()
+    {
+        var screens = new EngineScreensSpec
+        {
+            List = _ => Task.FromResult<IReadOnlyList<EngineScreen>>([]),
+            Activate = (_, _) => Task.CompletedTask,
+            Close = (_, _) => Task.CompletedTask,
+        };
+
+        var handle = EngineManifest.DefineEngine(Toy() with { Screens = screens });
+        Assert.Contains("screens", handle.Capabilities);
+        Assert.NotNull(handle.Screens!.List);
+        Assert.Null(handle.Screens.Open);
+        var opening = EngineManifest.DefineEngine(
+            Toy() with
+            {
+                Screens = screens with { Open = _ => Task.FromResult(new EngineScreen("s2", "", false, false)) },
+            }
+        );
+        Assert.NotNull(opening.Screens!.Open);
+        Assert.DoesNotContain("screens", EngineManifest.DefineEngine(Toy()).Capabilities);
+
+        foreach (
+            var (member, declared) in new (string, EngineScreensSpec)[]
+            {
+                ("list", screens with { List = null }),
+                ("activate", screens with { Activate = null }),
+                ("close", screens with { Close = null }),
+            }
+        )
+        {
+            var refused = Assert.Throws<ConfigurationException>(() =>
+                EngineManifest.DefineEngine(Toy() with { Screens = declared })
+            );
+            Assert.Equal("INVALID_CONFIG", refused.Code);
+            Assert.Contains($"screens.{member} must be a function", refused.Message, StringComparison.Ordinal);
+        }
+
+        Assert.Contains(
+            "declares screens without observe",
+            Assert
+                .Throws<ConfigurationException>(() => EngineManifest.DefineEngine(Bare() with { Screens = screens }))
+                .Message,
+            StringComparison.Ordinal
+        );
+    }
+
+    /// <summary>
+    /// Partial: upstream also refuses a members value that is no function and an unknown key, which the typed <see cref="EngineMembersSpec"/> cannot
+    /// spell.
+    /// </summary>
+    [Fact]
+    public void Partial_Takes_context_members_on_any_engine_and_screen_members_only_beside_screens()
+    {
+        var screens = new EngineScreensSpec
+        {
+            List = _ => Task.FromResult<IReadOnlyList<EngineScreen>>([]),
+            Activate = (_, _) => Task.CompletedTask,
+            Close = (_, _) => Task.CompletedTask,
+        };
+        var member = new Func<object>(() => new object());
+
+        Assert.NotNull(
+            EngineManifest
+                .DefineEngine(Toy() with { Members = new EngineMembersSpec { Context = member } })
+                .Members!.Context
+        );
+        var both = EngineManifest.DefineEngine(
+            Toy() with
+            {
+                Screens = screens,
+                Members = new EngineMembersSpec { Context = member, Screen = member },
+            }
+        );
+        Assert.NotNull(both.Members!.Context);
+        Assert.NotNull(both.Members.Screen);
+        Assert.Null(EngineManifest.DefineEngine(Toy()).Members);
+        var refused = Assert.Throws<ConfigurationException>(() =>
+            EngineManifest.DefineEngine(Toy() with { Members = new EngineMembersSpec { Screen = member } })
+        );
+        Assert.Equal("INVALID_CONFIG", refused.Code);
+        Assert.Contains("declares members.screen without screens", refused.Message, StringComparison.Ordinal);
+        // `context` is a core fixture now: an engine adds to it through `members`, never by contributing a fixture of that name.
+        var shadowing = Assert.Throws<ConfigurationException>(() =>
+            EngineManifest.DefineEngine(
+                Toy() with
+                {
+                    Fixtures = new Dictionary<string, Delegate> { ["context"] = member },
+                }
+            )
+        );
+        Assert.Equal("INVALID_CONFIG", shadowing.Code);
+    }
+
+    /// <summary>
+    /// Partial: upstream binds <c>sibling</c> to the spec as its <c>this</c> and refuses one that is not a function; C# types it as a delegate and a
+    /// closure binds it, so the declared sibling is kept and runs.
+    /// </summary>
+    [Fact]
+    public void Partial_Keeps_a_declared_sibling_bound_to_the_spec()
+    {
+        var spec = Toy() with { Sibling = () => EngineManifest.DefineEngine(Toy() with { Version = "1.0.0-bound" }) };
+
+        var handle = EngineManifest.DefineEngine(spec);
+
+        Assert.Equal("1.0.0-bound", handle.Sibling!().Version);
+        Assert.Null(EngineManifest.DefineEngine(Toy()).Sibling);
+    }
+
+    /// <summary>
     /// Partial: upstream calls each hook with the spec as its <c>this</c> and checks that a class instance's methods are found. C# delegates
     /// close over the spec, so the binding is the closure, and the call is checked to run.
     /// </summary>

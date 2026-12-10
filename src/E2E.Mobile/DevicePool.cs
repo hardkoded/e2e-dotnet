@@ -146,6 +146,7 @@ public sealed partial class DevicePool
 {
     private readonly MobileOptions _options;
     private readonly IDeviceSource _source;
+    private readonly DeviceInventory _inventory;
 
     /// <summary>What this process's prepare bound, per target: a pool may serve several targets and runs.</summary>
     private readonly Dictionary<string, IReadOnlyList<SlotBinding>> _bound = [];
@@ -157,15 +158,17 @@ public sealed partial class DevicePool
     private readonly Dictionary<string, List<WarmedSession>> _warmed = [];
 
     private readonly DeviceClientFactory _createClient;
-    private readonly DeviceInventory _inventory;
 
     internal DevicePool(MobileOptions options, DeviceClientFactory createClient)
     {
         _options = options;
         _createClient = createClient;
         _inventory = DeviceInventoryFor(options.Platform, createClient, Session);
-        _source = SourceFor(options, createClient);
+        _source = SourceFor(options, _inventory);
     }
+
+    /// <summary>The environment variable <c>e2e run --device</c> sets: the one local device a run drives. Upstream's <c>DEVICE_VARIABLE</c>.</summary>
+    public const string DeviceVariable = "E2E_DEVICE";
 
     /// <summary>
     /// Workers the engine serves per target, one per device: known up front for a configured pool, and null for a
@@ -207,7 +210,7 @@ public sealed partial class DevicePool
         }
 
         bindings ??= DeviceBindings.Decode(env.GetValueOrDefault(DeviceBindings.Variable(targetName, hostId)))
-            ?? _source.Fallback;
+            ?? RunSource(env).Fallback;
         if (bindings is null)
         {
             return null;
@@ -247,7 +250,7 @@ public sealed partial class DevicePool
         IReadOnlyList<SlotBinding> bindings;
         try
         {
-            bindings = await PlaceAllAsync(_source, info, cancellationToken).ConfigureAwait(false);
+            bindings = await PlaceAllAsync(RunSource(info.Env), info, cancellationToken).ConfigureAwait(false);
         }
         catch when (Overtaken(info.TargetName, finishes))
         {
@@ -400,9 +403,8 @@ public sealed partial class DevicePool
     }
 
     /// <summary>The source the device option names: a configured pool, the booted devices, or a provider's leases.</summary>
-    private IDeviceSource SourceFor(MobileOptions options, DeviceClientFactory createClient)
+    private IDeviceSource SourceFor(MobileOptions options, DeviceInventory inventory)
     {
-        var inventory = _inventory;
         if (options.Provider is { } provider)
         {
             return new LeasedDevices(provider, options.Platform);
@@ -421,6 +423,19 @@ public sealed partial class DevicePool
         return options.Device is { } device
             ? new ConfiguredDevices([NamedDevice(device)], options.Platform, inventory)
             : new BootedDevices(options.Platform, inventory, Session);
+    }
+
+    /// <summary>
+    /// The source this run binds from: the one device <c>E2E_DEVICE</c> names when it is set in the run's environment and the pool is local (a
+    /// provider's leases have no device to name), else the configured one. Upstream's <c>runSource</c>; read from the run's environment, which
+    /// a host may hand in instead of the process's.
+    /// </summary>
+    private IDeviceSource RunSource(IReadOnlyDictionary<string, string?> env)
+    {
+        var named = env.GetValueOrDefault(DeviceVariable);
+        return string.IsNullOrWhiteSpace(named) || _source is LeasedDevices
+            ? _source
+            : new ConfiguredDevices([named], _options.Platform, _inventory);
     }
 
     /// <summary>A device name from the options (upstream's <c>namedDevice</c>); a blank one would select no device, and the daemon would refuse several booted ones as ambiguous.</summary>

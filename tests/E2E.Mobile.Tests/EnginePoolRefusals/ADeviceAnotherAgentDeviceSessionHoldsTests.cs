@@ -201,11 +201,11 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
             }
         }
 
-        public async Task<string> PrepareAsync(int maxWorkers = 1)
+        public async Task<string> PrepareAsync(int maxWorkers = 1, IReadOnlyDictionary<string, string?>? env = null)
         {
             try
             {
-                var result = await _engine.PrepareAsync(Info(maxWorkers), CancellationToken.None);
+                var result = await _engine.PrepareAsync(Info(maxWorkers, env), CancellationToken.None);
                 _env = result.Env.ToDictionary(pair => pair.Key, pair => (string?)pair.Value);
                 var bound = DeviceBindings.Decode(result.Env.GetValueOrDefault(DeviceBindings.Variable("ios")));
                 Bound.Clear();
@@ -246,14 +246,14 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
             }
         }
 
-        private MobilePrepareInfo Info(int maxWorkers) =>
+        private MobilePrepareInfo Info(int maxWorkers, IReadOnlyDictionary<string, string?>? env = null) =>
             new()
             {
                 RunId = "run-1",
                 TargetName = "ios",
                 ProjectRoot = Harness.ProjectRoot,
                 Slots = maxWorkers,
-                Env = new Dictionary<string, string?>(),
+                Env = env ?? new Dictionary<string, string?>(),
                 App = _app,
                 Log = Lines.Add,
             };
@@ -422,7 +422,7 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
     }
 
     [Fact]
-    public async Task Partial_Fails_with_the_last_refusal_when_no_device_is_left_and_never_reads_a_failed_inventory_as_nothing_free()
+    public async Task Fails_with_the_last_refusal_when_no_device_is_left_and_never_reads_a_failed_inventory_as_nothing_free()
     {
         var inventories = 0;
         var blind = new Pool(
@@ -437,6 +437,19 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
             }
         );
         Assert.Matches("^rejected: .*simctl list failed", await blind.PrepareAsync(2));
+
+        // E2E_DEVICE pins one device: refused, there is nowhere to move, so the refusal is the error.
+        var pinned = new Pool(
+            (fake, _) =>
+            {
+                fake.Respond(DeviceMethods.DevicesList, _ => Free.DeepClone());
+                fake.Respond(DeviceMethods.AppsOpen, Refuse(InSession, ["A"], () => Opened()));
+            }
+        );
+        Assert.Equal(
+            $"rejected: open Settings failed: Device is already in use by session \"e2e-other\"; {NoneFree}",
+            await pinned.PrepareAsync(env: new Dictionary<string, string?> { ["E2E_DEVICE"] = "A" })
+        );
 
         foreach (var after in new[] { Free, [] })
         {

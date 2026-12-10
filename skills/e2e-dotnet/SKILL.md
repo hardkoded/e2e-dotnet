@@ -24,7 +24,7 @@ trip. The installed tool prints the same text with `e2e guide <topic>`
 | --- | --- | --- |
 | Adding e2e, writing `e2e.config.json`, signing in to a model, picking a provider, `e2e init`, `e2e doctor` | `setup` | [references/setup.md](references/setup.md) |
 | Driving the running app live, checking a UI change, taking screenshots, trying locators, writing lines over `e2e mcp` | `mcp` | [references/mcp.md](references/mcp.md) |
-| Writing or fixing a test (fixture members, locators, actions, matchers, `Browser`, downloads, uploads) | `writing-tests` | [references/writing-tests.md](references/writing-tests.md) |
+| Writing or fixing a test (fixture members, locators, actions, matchers, `Browser`, popups and windows, downloads, uploads) | `writing-tests` | [references/writing-tests.md](references/writing-tests.md) |
 | Writing a test with NUnit | `writing-tests-nunit` | [references/writing-tests-nunit.md](references/writing-tests-nunit.md) |
 | Writing a test with TUnit | `writing-tests-tunit` | [references/writing-tests-tunit.md](references/writing-tests-tunit.md) |
 | Writing a test with xUnit v3 | `writing-tests-xunit` | [references/writing-tests-xunit.md](references/writing-tests-xunit.md) |
@@ -99,6 +99,10 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
 - **Locators and waits:** text matches are exact; two matches fail with
   `LOCATOR_AMBIGUOUS` (narrow it, or `Filter(...)`). Actions wait and `Expect`
   retries; `CountAsync` and `IsVisibleAsync` read at once. Never sleep.
+- **Popups and windows:** `Screen` and `App` stay on the first tab or window.
+  A popup or a second window is a screen from `Context.Context`
+  (`WaitForScreenAsync`, `ScreensAsync`); the agent and engine fixtures act on
+  the active one (topic `writing-tests`, "Popups and windows").
 - **Test shape:** one behavior per test, arrange, act, assert with every check
   last. Bad: add, check, mark done, check. Good: two tests, the second adding
   its todo in its arrange block.

@@ -7,7 +7,7 @@ using E2E.Engine;
 
 namespace E2E.Mobile;
 
-public sealed partial class DeviceSession
+internal sealed partial class MobileSurface
 {
     /// <summary>
     /// One pointer action at a screen point in logical pixels, the space every node's bounds are in, with no element

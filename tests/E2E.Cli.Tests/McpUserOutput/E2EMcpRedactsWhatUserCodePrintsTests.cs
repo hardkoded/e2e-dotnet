@@ -56,7 +56,7 @@ public sealed class E2EMcpRedactsWhatUserCodePrintsTests
             }
         );
         string stderr;
-        await using (var served = await ServedCli.StartAsync(project.Directory, "--headless"))
+        await using (var served = await ServedCli.StartAsync(project.Directory))
         {
             var opened = await served.InvokeAsync("open_session");
             Assert.False(opened.IsError, opened.Text);

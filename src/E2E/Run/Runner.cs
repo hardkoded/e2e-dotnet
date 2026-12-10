@@ -237,6 +237,9 @@ internal sealed record RunOptions
     /// <summary>Services given in code, by name, started before the tests (.NET-only: upstream's config file is code and holds <c>services</c>, while <c>e2e.config.json</c> cannot hold a service definition).</summary>
     public IReadOnlyDictionary<string, Service>? Services { get; init; }
 
+    /// <summary>Secrets computed at fill time, by name (.NET-only: upstream's config file is code and holds <c>secrets: { name: () =&gt; string }</c>, while <c>e2e.config.json</c> cannot hold a function). See <see cref="E2EConfig.WithSecretProvider"/>.</summary>
+    public IReadOnlyDictionary<string, SecretProvider>? SecretProviders { get; init; }
+
     /// <summary>Upstream's <c>interruptSignal</c> (the first Ctrl+C): once it fires, no test or service starts, the tests that had not run end <c>interrupted</c>, and the run finishes <see cref="RunStatus.Interrupted"/> with exit code 130.</summary>
     public CancellationToken InterruptSignal { get; init; }
 
@@ -356,6 +359,11 @@ internal static partial class Runner
         );
         // The run's static values are shared with the hosts a test launches for as long as the run lasts (upstream's registerStaticSecrets keeps them for
         // the worker's life; a .NET process runs other tests side by side, so the share is withdrawn when the run ends).
+        foreach (var (name, provider) in options.SecretProviders ?? new Dictionary<string, SecretProvider>())
+        {
+            config = config.WithSecretProvider(name, provider);
+        }
+
         foreach (var (name, service) in options.Services ?? new Dictionary<string, Service>())
         {
             config = config.WithService(name, service);
