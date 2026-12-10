@@ -275,6 +275,58 @@ public static partial class DeviceErrors
     public static bool IsAppNotRunning(Exception? error) =>
         error?.InnerException is { } cause && Details(cause).GetValueOrDefault("runnerErrorCode") is "APP_NOT_RUNNING";
 
+    /// <summary>
+    /// The <c>DEVICE_IN_USE</c> reasons that mean another live session holds the device: a claim agent-device verified, a workspace
+    /// session, or a session of the same daemon, which carries no reason. A dead owner awaiting recovery, a claim it cannot verify,
+    /// and a device under human control or provider release are left out: each comes with its own advice.
+    /// </summary>
+    private static readonly HashSet<string?> LiveHolderReasons = [null, "DEVICE_CLAIM_LIVE_OWNER", "WORKSPACE_SESSION_SCOPE_CONFLICT"];
+
+    /// <summary>How agent-device names the claim one command (boot, prepare, install, push) takes for its own length: <c>transient:&lt;command&gt;</c>. It ends with the command.</summary>
+    private const string TransientHolder = "transient:";
+
+    /// <summary>
+    /// The session holding the device, for a translated command agent-device refused because another live session holds that
+    /// device, as its claim (<c>owner.session</c>) or its daemon (<c>session</c>) names it, a short-lived command's claim included;
+    /// null for any other failure. Upstream's <c>deviceHolder</c>.
+    /// </summary>
+    internal static string? DeviceHolder(Exception? error)
+    {
+        if (error?.InnerException is not AgentDeviceError cause || AgentDeviceErrors.Normalize(cause).Code != "DEVICE_IN_USE")
+        {
+            return null;
+        }
+
+        var details = Details(cause);
+        if (!LiveHolderReasons.Contains(details.GetValueOrDefault("reason") as string))
+        {
+            return null;
+        }
+
+        return details.GetValueOrDefault("owner") is IReadOnlyDictionary<string, object?> or JsonObject
+            ? OwnerSession(details)
+            : details.GetValueOrDefault("session") as string;
+    }
+
+    /// <summary>
+    /// True when <see cref="DeviceHolder"/> reads a short-lived command's claim: agent-device writes <c>transient:&lt;command&gt;</c>
+    /// only as a claim refusal's <c>owner.session</c>, and the claim ends with the command. A session of the same daemon or a
+    /// workspace session is a live holder whatever its name. Upstream's <c>isShortLivedClaim</c>.
+    /// </summary>
+    internal static bool IsShortLivedClaim(Exception? error) =>
+        DeviceHolder(error) is not null
+        && error?.InnerException is AgentDeviceError cause
+        && OwnerSession(Details(cause)) is { } session
+        && session.StartsWith(TransientHolder, StringComparison.Ordinal);
+
+    private static string? OwnerSession(IReadOnlyDictionary<string, object?> details) =>
+        details.GetValueOrDefault("owner") switch
+        {
+            IReadOnlyDictionary<string, object?> owner => owner.GetValueOrDefault("session") as string,
+            JsonObject owner => owner["session"] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null,
+            _ => null,
+        };
+
     /// <summary>True for a translated <c>open</c> agent-device refused because no installed app matches the name.</summary>
     public static bool IsAppNotInstalled(Exception? error) =>
         error?.InnerException is AgentDeviceError cause

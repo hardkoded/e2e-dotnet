@@ -73,6 +73,9 @@ public static class DeviceBindings
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
+    /// <summary>What a binding's device is known by to the pool: its id, else the name it was configured by. Upstream's <c>deviceKey</c>.</summary>
+    internal static string? DeviceKey(SlotBinding? binding) => binding?.DeviceId ?? binding?.Device;
+
     /// <summary>What a binding calls its device in progress and error lines: the name, else the id, else nothing.</summary>
     public static string? DeviceLabel(SlotBinding? binding) => binding?.Device ?? binding?.DeviceId;
 
