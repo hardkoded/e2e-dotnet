@@ -193,7 +193,7 @@ await Desktop.Keyboard.TypeAsync("hello");
 | --- | --- |
 | `UNSUPPORTED_CAPABILITY` | `PressAsync`: the key is not in the press grammar, has no key on macOS (`Insert`, `+`, or a character such as `!` or `é`), or is a shortcut the engine refuses. |
 | `APP_NOT_OPEN` | `PressAsync` or `TypeAsync`: the app is not running. Open it with `App.OpenAsync()`. |
-| `ACTION_FAILED` | `PressAsync`: the app runs but has no window, or, without `PhysicalInput`, the active window is not the app's key window. Nothing was sent. |
+| `ACTION_FAILED` | `PressAsync`: the app runs but has no window, or, without `PhysicalInput`, the active window is not the app's key window or (on macOS) the shortcut's menu item is disabled while the app is in the background. Nothing was sent. |
 | `ACTION_FAILED` | `TypeAsync`: no field has keyboard focus, the focused control takes no text, or the text holds a NUL character. Nothing was sent. |
 
 #### `CloseAppAsync`

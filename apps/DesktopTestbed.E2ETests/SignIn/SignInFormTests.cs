@@ -88,6 +88,24 @@ public sealed class SignInFormTests : TestbedTest
     }
 
     [Test]
+    public async Task Refuses_a_shortcut_whose_menu_item_is_disabled_in_the_background_and_sends_one_that_is_enabled()
+    {
+        // A headed or physical-input run brings the app forward, where Format › Mark is enabled.
+        if (Frontmost.Bundle() == Frontmost.TestbedApp)
+        {
+            Assert.Ignore("the app is in front");
+        }
+
+        // Format › Mark needs a key window, which an app in the background has none of: AppKit would drop its key.
+        var refused = await RefusedAsync(() => Desktop.Keyboard.PressAsync("Meta+b"));
+        Assert.That(refused, Is.InstanceOf<E2EException>().With.Property("Code").EqualTo("ACTION_FAILED"));
+        Assert.That(refused.Message, Does.Contain("\"Format › Mark\" is disabled"));
+        await Expect.That(Screen.GetByTestId("status")).ToHaveTextAsync("Not signed in");
+        await Desktop.Keyboard.PressAsync("Meta+j");
+        await Expect.That(Screen.GetByTestId("status")).ToHaveTextAsync("Stamped");
+    }
+
+    [Test]
     public async Task Puts_the_keyboard_in_the_password_field_when_it_is_tapped()
     {
         // AppKit's password field offers a confirm action too: a tap must focus it, so the keys after it go there.

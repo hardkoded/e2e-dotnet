@@ -45,6 +45,15 @@ internal static partial class Actions
     /// <summary>How long an action that opens a menu or a modal waits for the app to answer before it counts as delivered.</summary>
     private const float BlockingActionSeconds = 0.5f;
 
+    /// <summary>The longest a press reads the app's menu bar for its shortcut's item. TextEdit's takes about 150 ms.</summary>
+    private static readonly TimeSpan s_menuScan = TimeSpan.FromMilliseconds(1000);
+
+    /// <summary>What the scan leaves of a press's budget for the window and focus checks and the key itself.</summary>
+    private static readonly TimeSpan s_sendReserve = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>How long each read that confirms a refusal may take: a few, after the scan, within <see cref="s_sendReserve"/>.</summary>
+    private const float RecheckSeconds = 0.1f;
+
     /// <summary>How long an effect is polled for before the action is reported unconfirmed.</summary>
     private static readonly TimeSpan s_effectWait = TimeSpan.FromMilliseconds(1_000);
 
@@ -890,6 +899,8 @@ internal static partial class Actions
             }
             else
             {
+                // Before the focus checks: the menu scan takes time, in which a sheet can open and take the key.
+                BackgroundShortcut(pid, parsed, deadline);
                 KeyWindow(pid, element);
                 route = Route.Process(pid);
             }
@@ -945,6 +956,73 @@ internal static partial class Actions
 
             return 0;
         });
+    }
+
+    /// <summary>
+    /// Whether a shortcut whose menu <paramref name="item"/> the scan read as disabled is still refused, read again just before the
+    /// refusal: the app may have come to the front, or enabled the item, while the scan read the rest of the menu bar. Only an app that
+    /// reads as in the background, with the item read as disabled, is refused; a read that fails sends the key.
+    /// </summary>
+    private static bool StillRefused(int pid, Element item)
+    {
+        static bool? Read(Element element, string name)
+        {
+            element.SetTimeout(RecheckSeconds);
+            try
+            {
+                return element.Attribute(name) is { IsOk: true, Value: { } read } ? read.Boolean : null;
+            }
+            finally
+            {
+                element.SetTimeout(0f);
+            }
+        }
+
+        return Read(Element.Application(pid), "AXFrontmost") == false && Read(item, "AXEnabled") == false;
+    }
+
+    /// <summary>
+    /// When the menu scan of a press that started at <paramref name="now"/> ends: after <see cref="s_menuScan"/>, and
+    /// <see cref="s_sendReserve"/> before the press's <paramref name="deadline"/>, so a scan that uses all its time still leaves the key
+    /// time to go out. With less than that left, the scan reads nothing and the key is sent.
+    /// </summary>
+    internal static Instant MenuScanEnd(Instant now, Instant deadline) =>
+        Instant.Min(now + s_menuScan, deadline.CheckedSub(s_sendReserve) ?? now);
+
+    /// <summary>
+    /// Refuses a shortcut the app would ignore: one whose menu item is disabled while the app is in the background, as AppKit disables
+    /// the items that act on a window's content (Bold, Close, Save) in an app with no key window. The key would still arrive, and the
+    /// press would succeed with no effect.
+    /// </summary>
+    private static void BackgroundShortcut(int pid, Input.Combo combo, Instant deadline)
+    {
+        if (combo.MenuEquivalent() is not { } equivalent || Frontmost(pid))
+        {
+            return;
+        }
+
+        // The scan only explains a key: it gets a bounded share of the budget, and the key goes out unexplained after it.
+        if (
+            Menus.Find(pid, equivalent.Character, equivalent.Modifiers, MenuScanEnd(Instant.Now, deadline))
+                is not { Enabled: false } item
+            || !StillRefused(pid, item.Element)
+        )
+        {
+            return;
+        }
+
+        throw Failure
+            .Refused(
+                Codes.ActionFailed,
+                $"the shortcut's menu item \"{string.Join(" › ", item.Path)}\" is disabled while the app is in the background, so the key would do nothing; nothing was sent. Bring the app to the front (open it headed, or with physicalInput) and press again"
+            )
+            .WithDetails(
+                new Dictionary<string, object?>
+                {
+                    ["cause"] = "menu_item_disabled_in_background",
+                    ["menuItem"] = item.Path,
+                }
+            );
     }
 
     /// <summary>Whether the app is the frontmost one. A read the app did not answer in time is a stall.</summary>

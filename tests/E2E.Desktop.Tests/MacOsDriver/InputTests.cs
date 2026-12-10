@@ -142,6 +142,32 @@ public sealed class InputTests
     }
 
     [Fact]
+    public void Gives_the_menu_equivalent_of_a_command_shortcut_only()
+    {
+        // Built by hand, not parsed: parsing a Command combo reads this Mac's keyboard layout, and on AZERTY no key types 1
+        // without Shift.
+        static Input.Combo Combo(char? @base, ulong flags)
+        {
+            Rune? rune = @base is { } c ? new Rune(c) : null;
+            return new Input.Combo(new Input.Key(0, rune, rune), flags);
+        }
+
+        Assert.Equal((new Rune('b'), 0L), Combo('b', FlagCommand).MenuEquivalent());
+        Assert.Equal((new Rune('t'), Input.MenuShift), Combo('t', FlagCommand | FlagShift).MenuEquivalent());
+        Assert.Equal((new Rune('1'), Input.MenuShift), Combo('1', FlagCommand | FlagShift).MenuEquivalent());
+        Assert.Equal((new Rune(' '), 0L), Combo(' ', FlagCommand).MenuEquivalent());
+        Assert.Equal((new Rune('w'), Input.MenuOption), Combo('w', FlagCommand | FlagAlternate).MenuEquivalent());
+        Assert.Equal((new Rune('f'), Input.MenuControl), Combo('f', FlagCommand | FlagControl).MenuEquivalent());
+        Assert.Null(Combo('b', FlagControl).MenuEquivalent());
+        Assert.Null(Combo(null, FlagCommand).MenuEquivalent());
+
+        // What parsing gives a key: its unshifted character, and none for a key that types none.
+        Assert.Equal(new Rune('1'), Input.ParseCombo("shift+1").Key.Base);
+        Assert.Equal(new Rune(' '), Input.ParseCombo("space").Key.Base);
+        Assert.Null(Input.ParseCombo("cmd+left").Key.Base);
+    }
+
+    [Fact]
     public void Refuses_command_q_however_it_is_written()
     {
         foreach (var combo in new[] { "cmd+q", "command+Q", "meta+q" })

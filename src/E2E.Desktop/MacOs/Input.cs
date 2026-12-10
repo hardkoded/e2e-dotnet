@@ -147,13 +147,57 @@ internal static unsafe class Input
         }
     }
 
-    /// <summary>One key of a combo, its virtual key code (ANSI layout) and the character it types, if any.</summary>
-    internal readonly record struct Key(ushort Code, Rune? Character);
+    /// <summary>
+    /// The bits accessibility writes for a menu item's modifiers besides Command (<c>kAXMenuItemModifier*</c>). Upstream's
+    /// <c>MENU_SHIFT</c>, <c>MENU_OPTION</c>, and <c>MENU_CONTROL</c>.
+    /// </summary>
+    internal const long MenuShift = 1;
+
+    internal const long MenuOption = 2;
+
+    internal const long MenuControl = 4;
+
+    /// <summary>
+    /// One key of a combo, its virtual key code (ANSI layout) and the character it types, if any. <paramref name="Base"/> is the
+    /// character the key types without Shift: a menu lists Command-Shift-1 as <c>1</c> with the Shift bit, not as <c>!</c>.
+    /// </summary>
+    internal readonly record struct Key(ushort Code, Rune? Character, Rune? Base = null);
 
     /// <summary>A parsed combo: its key and modifier flags.</summary>
     internal readonly record struct Combo(Key Key, ulong Flags)
     {
         public bool HasShift => (Flags & FlagShift) != 0;
+
+        /// <summary>
+        /// The key equivalent a menu item lists for this combo: its character and its other modifiers as accessibility writes them
+        /// (<see cref="MenuShift"/>, <see cref="MenuOption"/>, <see cref="MenuControl"/>). Null without Command, or for a key that types
+        /// no character. Upstream's <c>menu_equivalent</c>.
+        /// </summary>
+        public (Rune Character, long Modifiers)? MenuEquivalent()
+        {
+            if ((Flags & FlagCommand) == 0 || Key.Base is not { } character)
+            {
+                return null;
+            }
+
+            long modifiers = 0;
+            if ((Flags & FlagShift) != 0)
+            {
+                modifiers |= MenuShift;
+            }
+
+            if ((Flags & FlagAlternate) != 0)
+            {
+                modifiers |= MenuOption;
+            }
+
+            if ((Flags & FlagControl) != 0)
+            {
+                modifiers |= MenuControl;
+            }
+
+            return (AsciiLower(character), modifiers);
+        }
     }
 
     private static ushort? NamedKey(string name) =>
@@ -360,13 +404,14 @@ internal static unsafe class Input
 
             // With Shift the key types its shifted character; one with none on the US layout is left to the app to work out.
             var typed = (flags & FlagShift) != 0 ? Shifted(lower) : lower;
-            key = new Key(code, typed);
+            key = new Key(code, typed, lower);
         }
         else
         {
             var name = AsciiLower(last);
             var code = NamedKey(name) ?? throw Failure.Refused(Codes.ActionNotSupported, $"\"{last}\" is not a key");
-            key = new Key(code, name == "space" ? new Rune(' ') : null);
+            Rune? character = name == "space" ? new Rune(' ') : null;
+            key = new Key(code, character, character);
         }
 
         return new Combo(key, flags);
