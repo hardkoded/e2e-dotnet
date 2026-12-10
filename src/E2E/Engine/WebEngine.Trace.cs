@@ -22,10 +22,8 @@ public sealed partial class WebEngine
         private volatile Action<AppLogEntry>? _appLog;
         private volatile Action<string>? _navigation;
 
-        // Navigations the engine itself is making: the app log leaves them to the step that asked for them.
-        private int _ownNavigations;
-
-        // One entry per navigation in flight, set to the URL of a document request a test route aborted during it.
+        // One entry per navigation the engine has in flight: the app log leaves the tab's navigation to the step that asked for it, and
+        // the entry is set to the URL of a document request a test route aborted during it.
         private readonly List<RouteAbortWatch> _navigationAborts = [];
 
         /// <summary>Opens the attempt's trace feed over the sinks the harness handed <paramref name="options"/>.</summary>
@@ -41,7 +39,8 @@ public sealed partial class WebEngine
         /// The attempt's open page, or null, for a reader beside the test (the trace): unlike <see cref="Page"/>, it leaves an error
         /// a handler latched for the test's next operation to throw.
         /// </summary>
-        private IPage? OpenPage() => _page is { IsClosed: false } page ? page : null;
+        private IPage? OpenPage() =>
+            (_scope.Value?.Page ?? _request.Value?.Target?.Page ?? _page) is { IsClosed: false } page ? page : null;
 
         /// <summary>
         /// Captures the page as an observation without publishing it: the refs, frames, and twins the test and the model act on
@@ -71,8 +70,7 @@ public sealed partial class WebEngine
         /// </summary>
         private async Task NavigatingAsync(Func<Task> work)
         {
-            Interlocked.Increment(ref _ownNavigations);
-            var watch = new RouteAbortWatch();
+            var watch = new RouteAbortWatch { Page = _scope.Value?.Page ?? _request.Value?.Target?.Page ?? _page };
             lock (_navigationAborts)
             {
                 _navigationAborts.Add(watch);
@@ -100,8 +98,15 @@ public sealed partial class WebEngine
                 {
                     _navigationAborts.Remove(watch);
                 }
+            }
+        }
 
-                Interlocked.Decrement(ref _ownNavigations);
+        /// <summary>Whether the engine has a navigation in flight on <paramref name="page"/>, shown or not (upstream's <c>navigates</c>).</summary>
+        private bool Navigates(IPage page)
+        {
+            lock (_navigationAborts)
+            {
+                return _navigationAborts.Exists(watch => ReferenceEquals(watch.Page, page));
             }
         }
 
@@ -110,7 +115,7 @@ public sealed partial class WebEngine
         /// </summary>
         private void NoteRouteAbort(IRequest request)
         {
-            if (!request.IsNavigationRequest || OpenPage()?.MainFrame is not { } main || FrameOf(request) != main)
+            if (!request.IsNavigationRequest || FrameOf(request) is not { } frame)
             {
                 return;
             }
@@ -119,7 +124,10 @@ public sealed partial class WebEngine
             {
                 foreach (var watch in _navigationAborts)
                 {
-                    watch.Url ??= request.Url;
+                    if (ReferenceEquals(watch.Page?.MainFrame, frame))
+                    {
+                        watch.Url ??= request.Url;
+                    }
                 }
             }
         }
@@ -140,6 +148,9 @@ public sealed partial class WebEngine
         /// <summary>One navigation in flight, set to the URL of a document request a test route aborted during it.</summary>
         private sealed class RouteAbortWatch
         {
+            /// <summary>The page it navigates, once its tab resolved.</summary>
+            public IPage? Page { get; init; }
+
             public string? Url { get; set; }
         }
 

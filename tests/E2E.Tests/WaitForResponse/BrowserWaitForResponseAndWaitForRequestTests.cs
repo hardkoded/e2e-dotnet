@@ -314,7 +314,8 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
         await RunAsync(TimeSpan.FromSeconds(2), async (session, _) =>
         {
             await session.App.OpenAsync("/");
-            var page = WebEngine.SurfaceOf(session.Engine)!.Page();
+            // The waits listen on the context, for every tab.
+            var page = WebEngine.SurfaceOf(session.Engine)!.Context();
             var before = ListenerCount(page);
             using var step = new CancellationTokenSource();
             var calls = 0;
@@ -406,6 +407,48 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
     }
 
     [Fact]
+    public async Task Sees_the_requests_and_responses_of_a_page_a_service_worker_controls_and_not_the_workers_own_fetches()
+    {
+        await RunAsync(TimeSpan.FromSeconds(2), async (session, site) =>
+        {
+            await session.Browser.GotoAsync("/pwa");
+            await session.Browser.EvaluateAsync<object>("() => window.controlled");
+            var requests = new List<string>();
+            var responses = new List<string>();
+            var last = site.Origin + "/api/empty";
+            var byGlob = session.Browser.WaitForResponseAsync("**/api/full");
+            var byRequest = session.Browser.WaitForRequestAsync(request =>
+            {
+                lock (requests)
+                {
+                    requests.Add(request.Url);
+                }
+
+                return request.Url == last;
+            });
+            var byResponse = session.Browser.WaitForResponseAsync(response =>
+            {
+                lock (responses)
+                {
+                    responses.Add(response.Url);
+                }
+
+                return response.Url == last;
+            });
+            await FireAsync(session, "await fetch('/api/full').then((r) => r.text()); await fetch('/api/empty');");
+            var full = await byGlob.WaitAsync(TimeSpan.FromSeconds(3));
+            await byRequest.WaitAsync(TimeSpan.FromSeconds(3));
+            await byResponse.WaitAsync(TimeSpan.FromSeconds(3));
+
+            // The page's response is the worker's; the one the worker got from the network came first and is not it.
+            Assert.Equal("worker", full.Headers["x-via"]);
+            Assert.Equal("{\"ok\":true}", await full.TextAsync());
+            Assert.Equal([site.Origin + "/api/full", site.Origin + "/api/empty"], requests);
+            Assert.Equal([site.Origin + "/api/full", site.Origin + "/api/empty"], responses);
+        });
+    }
+
+    [Fact]
     public async Task Keeps_the_status_of_a_redirect_and_rejects_reading_its_body()
     {
         await RunAsync(TimeSpan.FromSeconds(2), async (session, site) =>
@@ -438,8 +481,8 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
         }
     }
 
-    /// <summary>Playwright's page is an event source at runtime; its interface leaves the listener counts out.</summary>
-    private static int ListenerCount(Microsoft.Playwright.IPage page)
+    /// <summary>Playwright's browser context is an event source at runtime; its interface leaves the listener counts out.</summary>
+    private static int ListenerCount(object page)
     {
         var count = 0;
         foreach (var name in new[] { "_responseImpl", "_requestImpl" })
@@ -447,7 +490,7 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
             // A renamed field must fail the test, not read as no listener.
             var field = page.GetType()
                 .GetField(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
-                ?? throw new InvalidOperationException("the Playwright page keeps no field " + name);
+                ?? throw new InvalidOperationException("the Playwright object keeps no field " + name);
             count += (field.GetValue(page) as Delegate)?.GetInvocationList().Length ?? 0;
         }
 

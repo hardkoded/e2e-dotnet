@@ -422,6 +422,84 @@ public sealed class CdpSessionRecoveryTests
     }
 
     [Fact]
+    public async Task Keeps_each_screen_its_id_and_the_first_one_across_a_reconnect_and_asks_each_tab_for_new_evidence()
+    {
+        using var app = await FixtureApp.StartAsync();
+        await using var remote = await RemoteChrome.LaunchAsync();
+        await using var session = await StartAsync(app, Fixed(remote));
+        var browser = new Browser(
+            E2E.Engine.EngineSession.Unwrap(session) as IBrowserSession,
+            "web",
+            app.Url,
+            Directory.GetCurrentDirectory(),
+            TimeSpan.FromSeconds(30),
+            TimeSpan.FromSeconds(1),
+            () => None,
+            () => { },
+            new SoftFailures()
+        );
+        static OperationContext On(string screen) => OperationContext.Test with { Screen = screen };
+        var heading = LocatorExpression.ForRole("heading", null, new RoleOptions { Exact = true });
+        await browser.EvaluateAsync<object>(
+            $"void window.open({JsonSerializer.Serialize(app.Url + "login")}, '_blank')"
+        );
+        await PollAsync(
+            async () =>
+                (await session.ScreensAsync(OperationContext.Test, None)).Count.ToString(
+                    System.Globalization.CultureInfo.InvariantCulture
+                ),
+            "2"
+        );
+        var blank = await session.OpenScreenAsync(OperationContext.Test, None);
+        var before = await session.ScreensAsync(OperationContext.Test, None);
+        Assert.Equal(
+            [(true, true), (false, false), (false, false)],
+            before.Select(screen => (screen.Active, screen.First))
+        );
+        var popup = before[1];
+        var onFirst = (
+            await session.LocateAsync(heading, TimeSpan.FromSeconds(10), On(OperationContext.FirstScreen), None)
+        )[0];
+        var onPopup = (await session.LocateAsync(heading, TimeSpan.FromSeconds(10), On(popup.Id), None))[0];
+        await session.ObserveAsync(On(popup.Id), None);
+
+        await WebEngine.SurfaceOf(session)!.Context().Browser!.CloseAsync();
+        Assert.Equal(before, await session.ScreensAsync(OperationContext.Test, None));
+        Assert.Equal(
+            "NODE_STALE",
+            (
+                await Assert.ThrowsAsync<EngineException>(() =>
+                    session.PerformAsync(onFirst, new LocatorAction.Tap(), On(OperationContext.FirstScreen), None)
+                )
+            ).Code
+        );
+        Assert.Equal(
+            "NODE_STALE",
+            (
+                await Assert.ThrowsAsync<EngineException>(() =>
+                    session.PerformAsync(onPopup, new LocatorAction.Tap(), On(popup.Id), None)
+                )
+            ).Code
+        );
+
+        // Evidence is each tab's own: observing the first tab says nothing of the popup.
+        await session.ObserveAsync(On(OperationContext.FirstScreen), None);
+        await session.PressAsync("Tab", On(OperationContext.FirstScreen), None);
+        Assert.Equal(
+            "NODE_STALE",
+            (await Assert.ThrowsAsync<EngineException>(() => session.PressAsync("Tab", On(popup.Id), None))).Code
+        );
+        await session.ObserveAsync(On(popup.Id), None);
+        await session.PressAsync("Tab", On(popup.Id), None);
+        Assert.NotEmpty(await session.LocateAsync(heading, TimeSpan.FromSeconds(10), On(popup.Id), None));
+        Assert.Equal("about:blank", (await session.ObserveAsync(On(blank.Id), None)).Location);
+        Assert.Equal(
+            [true, false, false],
+            (await session.ScreensAsync(OperationContext.Test, None)).Select(screen => screen.Active)
+        );
+    }
+
+    [Fact]
     public async Task Bounds_a_hung_reconnect_resolver_and_propagates_cancellation_to_it()
     {
         using var app = await FixtureApp.StartAsync();

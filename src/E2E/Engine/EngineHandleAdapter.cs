@@ -190,13 +190,14 @@ public static class EngineHandleAdapter
                     Press = (key, op) => holder.Require().PressAsync(key, op, op.Signal),
                 }
                 : null,
-            // .NET-only: an in-tree engine that addresses its screens lists, activates, and closes them through its session; it opens none.
+            // .NET-only: an in-tree engine that addresses its screens lists, activates, and closes them through its session; it opens one only where it says so (`OpensScreens`).
             Screens = engine.AddressesScreens
                 ? new EngineScreensSpec
                 {
                     List = op => holder.Require().ScreensAsync(op, op.Signal),
                     Activate = (id, op) => holder.Require().ActivateScreenAsync(id, op, op.Signal),
                     Close = (id, op) => holder.Require().CloseScreenAsync(id, op, op.Signal),
+                    Open = engine.OpensScreens ? op => holder.Require().OpenScreenAsync(op, op.Signal) : null,
                 }
                 : null,
             Session = new EngineSessionSpec

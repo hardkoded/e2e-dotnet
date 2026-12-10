@@ -213,15 +213,29 @@ Each failure is `INVALID_CONFIG`. Config loading does not run `ValidateApp`: a w
 
 ## Working with tabs
 
-A tab the app opens, from a `target="_blank"` link or `window.open`, opens in the background. The active tab stays where it was, and `Screen`, `Expect`, and the `Browser` page methods keep acting on it. `Browser.WaitForPopupAsync` makes the tab its trigger opens active. When the active tab closes, the tab that opened it is active again, or the open tab that was active most recently when the opener is gone too.
+Each tab is a screen of the test's [context](/reference/context/). `Screen` and `App` are the first tab for the whole test, whichever tab is active, and `Context.WaitForScreenAsync` returns a tab the app opens, from a `target="_blank"` link or `window.open`, as a screen you drive directly. A call on a popup runs in the background and leaves the active tab as it is, and the popup keeps its own node references, so calls on two tabs never supersede each other.
+
+```csharp
+var context = (WindowContext)Context.Context!;
+var popup = await context.WaitForScreenAsync(() =>
+    Screen.GetByRole("button", "Open verification tab").TapAsync());
+var code = await popup.GetByText(new Regex("^TAB-")).TextContentAsync();
+await popup.CloseAsync();
+if (code is null) throw new InvalidOperationException("Verification code not found in the popup");
+await Screen.GetByRole("textbox", "Verification code").FillAsync(code);
+```
+
+`Context.ScreensAsync` lists the open tabs, the first one first, and `Context.NewScreenAsync` opens a blank one in the background. A tab that closes stays closed: a call that names it fails with `ACTION_FAILED` (`the screen has closed; context.screens() lists the open ones`) and never reads another tab. Once the first tab closes, `Screen` stays closed until no tab is open and a navigation opens the next one. A tab the app opens never becomes the first.
+
+A popup's screen has `TitleAsync`, `IsActiveAsync`, `IsClosedAsync`, `ActivateAsync`, `CloseAsync`, and `Keyboard`. Its `url`, `goto`, `evaluate`, and `locator` members wait for the typed engine members ([#3200](https://github.com/hardkoded/e2e-dotnet/issues/3200)).
+
+The `Browser` page methods, `Expect.That(Browser)`, and the agent act on the active tab instead. A tab the app opens stays in the background, and the active tab stays where it was. `Browser.WaitForPopupAsync` makes the tab its trigger opens active, and `Screen` still reads the first tab. When the active tab closes, the tab that opened it is active again, or the open tab that was active most recently when the opener is gone too. A viewport a test asked for (`Browser.SetViewportAsync`) reaches a background tab when a call first names it.
 
 ```csharp
 var popup = await Browser.WaitForPopupAsync(() =>
     Screen.GetByRole("button", "Open verification tab").TapAsync());
-var code = await Screen.GetByText(new Regex("^TAB-")).TextContentAsync();
+await Expect.That(Browser).ToHaveTitleAsync("Verification"); // the popup is active
 await popup.CloseAsync(); // the opener is active again
-if (code is null) throw new InvalidOperationException("Verification code not found in the popup");
-await Screen.GetByRole("textbox", "Verification code").FillAsync(code);
 ```
 
 - `WaitForPopupAsync(trigger, timeout?)` runs the trigger and returns the tab it opens once that tab is active. It takes the first tab the app opens after the wait starts, which can be one an earlier action opened whose page loaded only now. Zero waits for the test timeout.

@@ -21,6 +21,34 @@ namespace E2E.Tests.WaitForResponse;
 /// </summary>
 internal sealed class BodySite : IDisposable
 {
+    /// <summary>A page that resolves <c>controlled</c> once the passthrough worker controls it (upstream's <c>PWA</c>).</summary>
+    private const string Pwa = """
+        <!doctype html><title>PWA</title><h1>PWA</h1><script>
+          window.controlled = navigator.serviceWorker.register('/sw.js')
+            .then(() => navigator.serviceWorker.ready)
+            .then(() => navigator.serviceWorker.controller ?? new Promise((resolve) => {
+              navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true });
+            }))
+            .then(() => true);
+        </script>
+        """;
+
+    /// <summary>
+    /// Answers every request of its page with the network's answer, under a header of its own: the response the page gets has <c>x-via</c>,
+    /// and the one the worker fetched for it has not (upstream's <c>PASSTHROUGH_WORKER</c>).
+    /// </summary>
+    private const string PassthroughWorker = """
+        self.addEventListener('install', () => self.skipWaiting());
+        self.addEventListener('activate', (event) => { event.waitUntil(self.clients.claim()); });
+        self.addEventListener('fetch', (event) => {
+          event.respondWith(fetch(event.request).then((reply) => {
+            const headers = new Headers(reply.headers);
+            headers.set('x-via', 'worker');
+            return new Response(reply.body, { status: reply.status, headers });
+          }));
+        });
+        """;
+
     private readonly TcpListener _listener;
     private readonly ConcurrentBag<TcpClient> _clients = [];
     private readonly ConcurrentQueue<TcpClient> _held = [];
@@ -119,6 +147,12 @@ internal sealed class BodySite : IDisposable
                         "content-type: text/html\r\n",
                         "<!doctype html><title>Bodies</title><h1>Bodies</h1>"
                     );
+                    return;
+                case "/pwa":
+                    await EndAsync(client, "200 OK", "content-type: text/html\r\n", Pwa);
+                    return;
+                case "/sw.js":
+                    await EndAsync(client, "200 OK", "content-type: text/javascript\r\n", PassthroughWorker);
                     return;
                 case "/api/full":
                     await EndAsync(client, "200 OK", "content-type: application/json\r\n", "{\"ok\":true}");

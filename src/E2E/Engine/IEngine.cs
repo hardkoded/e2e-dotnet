@@ -376,6 +376,9 @@ public interface IEngine
     /// </summary>
     bool FileApps => false;
 
+    /// <summary>Whether <see cref="IEngineSession.OpenScreenAsync(OperationContext, CancellationToken)"/> opens a blank screen; false where only the app opens screens. Upstream's <c>screens.open</c> being defined.</summary>
+    bool OpensScreens => false;
+
     /// <summary>
     /// The engine captures the whole scrollable page: <see cref="IEngineSession.ScreenshotArtifactAsync(string?, EngineScreenshotOptions, OperationContext, CancellationToken)"/>
     /// honors <see cref="EngineScreenshotOptions"/>, and <see cref="IEngineSession.ObserveAsync(ObserveOptions?, TimeSpan, OperationContext, CancellationToken)"/> honors
@@ -718,6 +721,12 @@ public interface IEngineSession : IAsyncDisposable
     /// </summary>
     Task CloseTabAsync(int index, OperationContext context, CancellationToken cancellationToken) =>
         Unsupported("tab closing");
+
+    /// <summary>Opens a blank screen, which becomes neither active nor first. Upstream's <c>screens.open</c>.</summary>
+    Task<EngineScreen> OpenScreenAsync(OperationContext context, CancellationToken cancellationToken) =>
+        Task.FromException<EngineScreen>(
+            new EngineException("UNSUPPORTED_CAPABILITY", "screens is not supported by this engine.")
+        );
 
     /// <summary>Closes the current document and opens a blank one, keeping cookies and storage.</summary>
     Task RestartAsync(CancellationToken cancellationToken) => Unsupported("app.restart");
