@@ -29,7 +29,8 @@ public abstract class SessionTestBase : IDisposable
         new ServedTool(
             "observe",
             () => "Read the current screen.",
-            JsonSerializer.SerializeToElement(
+            () =>
+                JsonSerializer.SerializeToElement(
                 new
                 {
                     type = "object",
