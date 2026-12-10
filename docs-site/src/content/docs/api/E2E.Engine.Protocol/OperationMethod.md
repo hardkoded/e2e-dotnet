@@ -48,7 +48,7 @@ A method that carries one engine operation: the member it calls and that member'
 | --- | --- | --- |
 | `Member` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The engine member: a top-level one (`observe`) or a hook of a nested one (`keyboard.type`). |
 | `Args` | [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1) | The member's arguments, named as the params carry them; `operation` is its operation context. |
-| `Result` | [string](https://learn.microsoft.com/dotnet/api/system.string) | A result that is not plain JSON: a snapshot's pixels cross as base64, a screenshot may cross as its bytes. |
+| `Result` | [string](https://learn.microsoft.com/dotnet/api/system.string) | A result that is not plain JSON: a snapshot's pixels cross as base64, a screenshot may cross as its bytes, and a video's file paths are checked against the attempt's directory. |
 
 ## Properties
 
@@ -93,6 +93,6 @@ public string? Result { get; init; }
 ```
 
 
-A result that is not plain JSON: a snapshot's pixels cross as base64, a screenshot may cross as its bytes.
+A result that is not plain JSON: a snapshot's pixels cross as base64, a screenshot may cross as its bytes, and a video's file paths are checked against the attempt's directory.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)

@@ -52,6 +52,25 @@ timeout of a read, such as `ObserveAsync`).
 | --- | --- | --- |
 | `Origin` | [OperationOrigin](/api/E2E.Engine/OperationOrigin/) | Who asked. Upstream's `origin`. |
 
+## Fields
+
+<a id="E2E_Engine_OperationContext_FirstScreen"></a>
+
+### FirstScreen
+
+
+```csharp
+public const string FirstScreen = "first"
+```
+
+
+Names the first screen of a session wherever a screen id goes ([Screen](#E2E_Engine_OperationContext_Screen), [EngineScreensSpec](/api/E2E.Engine/EngineScreensSpec/)): the one the app showed
+first since the last launch, restart, or reset. A test's `screen` is pinned to it. Once it has closed it stays closed, and a call that
+names it fails, until the session has no open screen and opens one again. It shares the namespace of [Id](/api/E2E.Engine/EngineScreen/#E2E_Engine_EngineScreen_Id) and is
+never one: no engine may give a screen this id. Upstream's `FIRST_SCREEN`.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 ## Properties
 
 <a id="E2E_Engine_OperationContext_Agent_"></a>
@@ -113,6 +132,24 @@ public string RunId { get; init; }
 The run id. Upstream's `runId`. The runtime fills it in before the call reaches the engine; [Test](#E2E_Engine_OperationContext_Test) and [Agent](#E2E_Engine_OperationContext_Agent)
 carry none (.NET-only: they are shared values, and the properties are `init` with an empty default so a context built before they existed
 still compiles).
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_Engine_OperationContext_Screen_"></a>
+<a id="E2E_Engine_OperationContext_Screen"></a>
+
+### Screen
+
+
+```csharp
+public string? Screen { get; init; }
+```
+
+
+The screen the call reads or acts on: an id [List](/api/E2E.Engine/EngineScreensSpec/#E2E_Engine_EngineScreensSpec_List) gave, or [FirstScreen](#E2E_Engine_OperationContext_FirstScreen). Null, the call goes to
+the active screen. Only an engine that declares `screens` receives one. Naming a screen never makes it the active one. A screen that has
+closed is `ACTION_FAILED`, never a read of another screen in its place. A call with no screen of its own (a restart, a state capture)
+ignores it. Upstream's `screen`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

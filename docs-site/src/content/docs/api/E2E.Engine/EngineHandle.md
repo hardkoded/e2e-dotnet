@@ -250,6 +250,21 @@ public Func<LocatorExpression, OperationContext, Task<IReadOnlyList<SemanticNode
 
 **Value:** [Func&lt;LocatorExpression, OperationContext, Task&lt;IReadOnlyList&lt;SemanticNode&gt;&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
 
+<a id="E2E_Engine_EngineHandle_Members_"></a>
+<a id="E2E_Engine_EngineHandle_Members"></a>
+
+### Members
+
+
+```csharp
+public EngineMembersSpec? Members { get; }
+```
+
+
+What the engine adds to the core `context` and to each `screen`; null when it adds none.
+
+**Value:** [EngineMembersSpec](/api/E2E.Engine/EngineMembersSpec/)
+
 <a id="E2E_Engine_EngineHandle_Name_"></a>
 <a id="E2E_Engine_EngineHandle_Name"></a>
 
@@ -356,6 +371,21 @@ public Func<NodeRef, IReadOnlyList<string>, OperationContext, Task<IReadOnlyDict
 
 **Value:** [Func&lt;NodeRef, IReadOnlyList&lt;string&gt;, OperationContext, Task&lt;IReadOnlyDictionary&lt;string, string&gt;&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-4)
 
+<a id="E2E_Engine_EngineHandle_Screens_"></a>
+<a id="E2E_Engine_EngineHandle_Screens"></a>
+
+### Screens
+
+
+```csharp
+public EngineScreensSpec? Screens { get; }
+```
+
+
+The session's tabs or windows, each addressable (capability `screens`); null when the engine declares none.
+
+**Value:** [EngineScreensSpec](/api/E2E.Engine/EngineScreensSpec/)
+
 <a id="E2E_Engine_EngineHandle_Secrets_"></a>
 <a id="E2E_Engine_EngineHandle_Secrets"></a>
 
@@ -411,6 +441,21 @@ public Func<EngineCleanupContext, Task>? SettleAttempt { get; }
 
 
 **Value:** [Func&lt;EngineCleanupContext, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
+
+<a id="E2E_Engine_EngineHandle_Sibling_"></a>
+<a id="E2E_Engine_EngineHandle_Sibling"></a>
+
+### Sibling
+
+
+```csharp
+public Func<EngineHandle>? Sibling { get; }
+```
+
+
+A fresh handle with the same options, for a second isolated host; null when the engine cannot host one.
+
+**Value:** [Func&lt;EngineHandle&gt;](https://learn.microsoft.com/dotnet/api/system.func-1)
 
 <a id="E2E_Engine_EngineHandle_SpiVersion_"></a>
 <a id="E2E_Engine_EngineHandle_SpiVersion"></a>

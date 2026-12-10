@@ -4,13 +4,15 @@
 
 using System.Text.Json;
 using E2E.Engine;
+using static E2E.Desktop.DesktopWindows;
+using static E2E.Desktop.NodeChecks;
 
 namespace E2E.Desktop;
 
 /// <summary>One open window of the app under test, as the <c>desktop</c> fixture's window handles read it. Upstream's <c>OpenWindow</c>.</summary>
 /// <param name="Id">The window server's id of the window, valid while the window stays open.</param>
 /// <param name="Title">The window's title.</param>
-/// <param name="Active">Whether it is the active window, the one <c>screen</c> reads.</param>
+/// <param name="Active">Whether it is the active window, the one a call that names no screen reads.</param>
 /// <param name="Readable">Whether it is a window of the app's own that accessibility reads: not a dialog macOS put over the app, nor one only the window server lists.</param>
 public sealed record OpenWindow(string Id, string Title, bool Active, bool Readable);
 
@@ -54,9 +56,6 @@ internal sealed record DesktopAttemptContext
 /// </summary>
 internal sealed partial class DesktopSurface
 {
-    /// <summary>The cause of a read that found the app's windows but could read none of them.</summary>
-    private static readonly Exception Unreadable = new InvalidOperationException("no window of the app could be read");
-
     /// <summary>The cause of a read of an app that quit since it launched.</summary>
     private static readonly Exception Quit = LaunchWait.Quit;
 
@@ -88,11 +87,11 @@ internal sealed partial class DesktopSurface
     /// <summary>The window a test made active with <c>window.activate()</c>, which every read and command then uses until it closes or the app quits.</summary>
     private string? _chosenWindow;
 
-    /// <summary>
-    /// The window of the newest screen handed to the harness, by observe or locate: the one a point is measured in, the agent's as core hit-tests it,
-    /// against the newest observation. <c>Sheet</c> says whether a sheet held its focus then: one that opened since was not where the point was taken.
-    /// </summary>
-    private PointWindow? _pointWindow;
+    /// <summary>Where a point is measured, for calls that name no screen and for each window a call named.</summary>
+    private readonly PointWindows _points = new();
+
+    /// <summary>Which window is the first one, and the order the others opened in.</summary>
+    private readonly OpenWindows _openWindows;
 
     /// <summary>The newest binding of every node id an observation or a locate handed out, newest last.</summary>
     private readonly Dictionary<string, NodeBinding> _bindings = new(StringComparer.Ordinal);
@@ -119,6 +118,7 @@ internal sealed partial class DesktopSurface
         Platform = platform;
         _loadDriver = loadDriver ?? DesktopDriverCalls.LoadNativeDriver;
         _appProcess = new AppProcess(new AppHost(this));
+        _openWindows = new OpenWindows(new ScreenLock(this));
     }
 
     public ResolvedDesktopOptions Options { get; }
@@ -140,9 +140,6 @@ internal sealed partial class DesktopSurface
 
         public Action<Observation>? Screen { get; } = screen;
     }
-
-    /// <summary>The window a screen was read from, and the sheet that held its focus then: where a point taken in it was taken.</summary>
-    private sealed record PointWindow(string Id, string? Sheet);
 
     // --- lifecycle ---
 
@@ -351,7 +348,8 @@ internal sealed partial class DesktopSurface
     public async Task RestartAsync(DesktopOperation context)
     {
         // The budget counts from the call, so time spent waiting for another launch or quit is part of it.
-        var operation = context.WithDeadline();
+        // A launch is the whole app's: it waits for whichever window the app shows, not the one the call names.
+        var operation = context.WithoutScreen().WithDeadline();
         await _appProcess
             .Serially(async () =>
             {
@@ -396,12 +394,12 @@ internal sealed partial class DesktopSurface
             )
             .ConfigureAwait(false);
         Forget();
-        await LaunchWait
-            .WindowReadableAsync(
-                operation,
-                new LaunchedSurface(this, operation, _appProcess.AppName ?? target.Label, launched)
-            )
-            .ConfigureAwait(false);
+        var surface = new LaunchedSurface(this, operation, _appProcess.AppName ?? target.Label, launched);
+        await LaunchWait.WindowReadableAsync(operation, surface).ConfigureAwait(false);
+        if (surface.Shown is { } shown)
+        {
+            _openWindows.Launched(shown);
+        }
     }
 
     /// <summary>What the app process needs of this surface. Upstream passes an object literal to <c>new AppProcess</c>; .NET-only adapter for <see cref="IAppProcessHost"/>.</summary>
@@ -424,19 +422,28 @@ internal sealed partial class DesktopSurface
     {
         public string App { get; } = app;
 
+        /// <summary>The window the newest launch read showed: the first one. Upstream's <c>shown</c>.</summary>
+        public string? Shown { get; private set; }
+
         public bool Foreground => surface._foreground;
 
         // A driver built before it reported them answers without the list.
         public IReadOnlyList<int> RunningBefore { get; } = launched.RunningBefore ?? [];
 
-        public Task<WindowsRead> ReadAsync(TimeSpan timeout) =>
-            surface.ReadWindowsAsync(
-                new DesktopOperation(
-                    operation.Origin,
-                    (int)Math.Min(Math.Ceiling(timeout.TotalMilliseconds), int.MaxValue),
-                    operation.Signal
+        public async Task<WindowsRead> ReadAsync(TimeSpan timeout)
+        {
+            var read = await surface
+                .ReadWindowsAsync(
+                    new DesktopOperation(
+                        operation.Origin,
+                        (int)Math.Min(Math.Ceiling(timeout.TotalMilliseconds), int.MaxValue),
+                        operation.Signal
+                    )
                 )
-            );
+                .ConfigureAwait(false);
+            Shown = read.Screen?.WindowId;
+            return read;
+        }
 
         public ProjectedScreen? Readable(WindowsRead read) => surface.Readable(read);
 
@@ -469,7 +476,7 @@ internal sealed partial class DesktopSurface
                 window.Id,
                 window.Title ?? "",
                 window.Id == active,
-                window.System != true && window.Accessible != false
+                IsReadable(window)
             )),
         ];
     }
@@ -488,7 +495,67 @@ internal sealed partial class DesktopSurface
 
         _chosenWindow = id;
         // A point taken in the window read before is not in this one's coordinates: the next point action measures from the window now in use.
-        _pointWindow = null;
+        _points.ForgetActive();
+    }
+
+    /// <summary>
+    /// <c>screens.list</c>: the windows a test can name, the first one first and the rest in the order they were first listed. A listing that
+    /// failed, or a locked screen's, is never none: it would pass for every window having closed. Upstream's <c>screens</c>.
+    /// </summary>
+    public async Task<IReadOnlyList<EngineScreen>> ScreensAsync(DesktopOperation operation)
+    {
+        var windows = await OwnWindowsAsync(operation, WindowListing.WhileRunning).ConfigureAwait(false);
+        var listed = _openWindows.InOrder(windows);
+        if (
+            listed.Count == 0
+            && _appProcess.Pid is { } pid
+            && await _appProcess.RunningAsync(pid).ConfigureAwait(false)
+        )
+        {
+            UnlessLocked();
+        }
+
+        var active = ActiveWindow(windows)?.Id;
+        return
+        [
+            .. listed.Select(window => new EngineScreen(
+                window.Id,
+                window.Title ?? "",
+                window.Id == active,
+                window.Id == _openWindows.FirstId
+            )
+            {
+                Location = LocationOf(window.Title),
+            }),
+        ];
+    }
+
+    /// <summary><c>screens.activate</c>: <see cref="ActivateWindowAsync"/> on the window a screen id names. Upstream's <c>activateScreen</c>.</summary>
+    public async Task ActivateScreenAsync(string screen, DesktopOperation operation) =>
+        await ActivateWindowAsync(await OpenScreenAsync(screen, operation).ConfigureAwait(false), operation)
+            .ConfigureAwait(false);
+
+    /// <summary><c>screens.close</c>: <see cref="CloseWindowAsync"/> on the window a screen id names. Upstream's <c>closeScreen</c>.</summary>
+    public async Task CloseScreenAsync(string screen, DesktopOperation operation) =>
+        await CloseWindowAsync(await OpenScreenAsync(screen, operation).ConfigureAwait(false), operation)
+            .ConfigureAwait(false);
+
+    /// <summary>The open window a screen id names; <c>ACTION_FAILED</c> for one that closed, and for the first one while the app has no window. Upstream's <c>openScreen</c>.</summary>
+    private async Task<string> OpenScreenAsync(string screen, DesktopOperation operation)
+    {
+        var where = Named(screen, await OwnWindowsAsync(operation, WindowListing.AppMustRun).ConfigureAwait(false));
+        return where is CallWindow.NamedWindow named ? named.Id : throw ClosedWindow(screen);
+    }
+
+    /// <summary>Where a call goes, by its <see cref="OperationContext.Screen"/>, in a listing made for that call. Upstream's <c>named</c>.</summary>
+    private CallWindow Named(string? screen, IReadOnlyList<RawWindow> windows) => _openWindows.Resolve(screen, windows);
+
+    /// <summary>What <see cref="OpenWindows"/> asks of the OS. .NET-only adapter for upstream's object literal.</summary>
+    private sealed class ScreenLock(DesktopSurface surface) : IScreenLock
+    {
+        public bool Locked() => surface.RequireDriver().ScreenLocked() == true;
+
+        public string? AppName() => surface._appProcess.AppName;
     }
 
     /// <summary>
@@ -552,7 +619,7 @@ internal sealed partial class DesktopSurface
 
         UnlessLocked();
         _chosenWindow = null;
-        _pointWindow = null;
+        _points.ForgetActive();
         return null;
     }
 
@@ -576,8 +643,9 @@ internal sealed partial class DesktopSurface
     /// <summary>Every binding of the screen before: after a launch or a quit, none names a control that still exists.</summary>
     private void Forget()
     {
-        _pointWindow = null;
+        _points.Clear();
         _chosenWindow = null;
+        _openWindows.Reset();
         _bindings.Clear();
         _bindingOrder.Clear();
         _ids.Clear();

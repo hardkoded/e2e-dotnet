@@ -81,6 +81,22 @@ public CancellationToken CancellationToken { get; init; }
 
 **Value:** [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken)
 
+<a id="E2E_TestContext_Context_"></a>
+<a id="E2E_TestContext_Context"></a>
+
+### Context
+
+
+```csharp
+public Context? Context { get; init; }
+```
+
+
+The test's own context: its [App](#E2E_TestContext_App), [Screen](#E2E_TestContext_Screen), and [Agent](#E2E_TestContext_Agent), and on an engine with tabs or windows (a
+[WindowContext](/api/E2E/WindowContext/)), its other screens. Upstream's `context` fixture.
+
+**Value:** [Context](/api/E2E/Context/)
+
 <a id="E2E_TestContext_Platform_"></a>
 <a id="E2E_TestContext_Platform"></a>
 

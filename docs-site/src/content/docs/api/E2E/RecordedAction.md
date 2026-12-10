@@ -103,6 +103,22 @@ The start of a `dragAt` or `swipeAt`, placed the way a point action's one point 
 
 **Value:** [RecordedPointEnd](/api/E2E/RecordedPointEnd/)
 
+<a id="E2E_RecordedAction_Input_"></a>
+<a id="E2E_RecordedAction_Input"></a>
+
+### Input
+
+
+```csharp
+public JsonNode? Input { get; set; }
+```
+
+
+Upstream's `input` of a `callTool`: the JSON the replay hands the tool, as the call had it, with a `unique()` value
+as its placeholder. Null on every other action. Never changed once recorded: a copy is mapped, not edited.
+
+**Value:** [JsonNode](https://learn.microsoft.com/dotnet/api/system.text.json.nodes.jsonnode)
+
 <a id="E2E_RecordedAction_InputPurpose_"></a>
 <a id="E2E_RecordedAction_InputPurpose"></a>
 
@@ -169,6 +185,22 @@ Keys a `tap`, `doubleTap`, or `secondaryTap` held for the click, replayed with i
 public string? Name { get; set; }
 ```
 
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_RecordedAction_OutputDigest_"></a>
+<a id="E2E_RecordedAction_OutputDigest"></a>
+
+### OutputDigest
+
+
+```csharp
+public string? OutputDigest { get; set; }
+```
+
+
+Upstream's `outputDigest` of a `callTool`: the SHA-256 of what the tool returned (`ToolOutputDigest`). A
+replay goes on only when the tool returns output that digests to it again. Null on every other action.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
@@ -404,6 +436,21 @@ public RecordedPointEnd? To { get; set; }
 The end of a `dragAt`, or of a `swipeAt` (which keeps its path from the start and holds no node at the end).
 
 **Value:** [RecordedPointEnd](/api/E2E/RecordedPointEnd/)
+
+<a id="E2E_RecordedAction_Tool_"></a>
+<a id="E2E_RecordedAction_Tool"></a>
+
+### Tool
+
+
+```csharp
+public string? Tool { get; set; }
+```
+
+
+Upstream's `tool` of a `callTool`: the name of the read-only project tool the replay runs again. Null on every other action.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 <a id="E2E_RecordedAction_TwinsWithoutTestId_"></a>
 <a id="E2E_RecordedAction_TwinsWithoutTestId"></a>
