@@ -22,9 +22,10 @@ internal sealed partial class DesktopSurface
     /// <summary>
     /// Projects a snapshot of one window, its node identities scoped to that window. An identity of that window a complete snapshot no longer has
     /// is retired: a control that went, or now has a look-alike sibling, never passes its id on to another. A snapshot cut short retires only the
-    /// identities it saw a look-alike take. Another window's identities stay, so its controls keep their ids when it is read again.
+    /// identities it saw a look-alike take. A snapshot that left out items of a long list out of view retires as a complete one does: it cannot tell
+    /// an item that went from one out of view, and an item's id kept for a later read could pass on to a new item named the same. Another window's identities stay, so its controls keep their ids when it is read again.
     /// </summary>
-    private ProjectedScreen ProjectWindow(RawSnapshot raw, bool minimized, bool interactive)
+    private ProjectedScreen ProjectWindow(RawSnapshot raw, bool minimized, bool interactive, bool offscreenItems)
     {
         // An interactive read prunes the tree, a whole one does not: each keeps its own identities, so one never retires the other's ids.
         var scope = $"{raw.Window?.Id ?? ""}|{(interactive ? "i" : "w")}|";
@@ -47,6 +48,7 @@ internal sealed partial class DesktopSurface
             {
                 Minimized = minimized,
                 Interactive = interactive,
+                OffscreenItems = offscreenItems,
                 OnLookAlike = identity => shared.Add($"{scope}{identity}"),
                 PriorIdOf = identity => _ids.GetValueOrDefault($"{scope}{identity}"),
             }
@@ -76,7 +78,9 @@ internal sealed partial class DesktopSurface
     /// <paramref name="forMask"/> is a read that only places secure fields: it reads every node even with <c>snapshot: 'interactive'</c>, which leaves
     /// out a secure node with no action of its own, and hands out no ids, so the ids of the screen the harness holds stay as they are.
     /// <paramref name="whole"/> reads every node too, with ids, for a locator: a label left out of an interactive read would match nothing, and a
-    /// negative assertion on it pass. Null, an empty screen, before <c>app.open()</c> and while the running app has no window; a copy of the app the
+    /// negative assertion on it pass. Only a locator's read lists the items of a long list that are out of view (<paramref name="offscreenItems"/>, which
+    /// defaults to <paramref name="whole"/>), after the rest of the window: an observation leaves them out, so what the window shows (its toolbar,
+    /// column headers, search field, and the rows on screen) fits the node budget however long the list is. Null, an empty screen, before <c>app.open()</c> and while the running app has no window; a copy of the app the
     /// engine did not launch is never read. A read that fails is no empty screen, which would let a negative assertion pass: an app that quit is
     /// <c>INVALID_STATE</c>, and windows none of which could be read, or none listed while the screen is locked,
     /// are a retryable <c>NODE_STALE</c>, so a locator reads again until its deadline.
@@ -85,8 +89,12 @@ internal sealed partial class DesktopSurface
         DesktopOperation operation,
         string? windowId = null,
         bool forMask = false,
-        bool whole = false
-    ) => Readable(await ReadWindowsAsync(operation, windowId, forMask, whole).ConfigureAwait(false));
+        bool whole = false,
+        bool? offscreenItems = null
+    ) =>
+        Readable(
+            await ReadWindowsAsync(operation, windowId, forMask, whole, offscreenItems ?? whole).ConfigureAwait(false)
+        );
 
     /// <summary>The screen of a read, as <c>CaptureAsync</c> answers; throws the retryable <c>NODE_STALE</c> of a read that found windows and could read none. Upstream's <c>readable</c>.</summary>
     private ProjectedScreen? Readable(WindowsRead read)
@@ -128,7 +136,8 @@ internal sealed partial class DesktopSurface
         DesktopOperation operation,
         string? windowId = null,
         bool forMask = false,
-        bool whole = false
+        bool whole = false,
+        bool? offscreenItems = null
     )
     {
         var windows = await OwnWindowsAsync(operation, WindowListing.AppMustRun).ConfigureAwait(false);
@@ -169,12 +178,21 @@ internal sealed partial class DesktopSurface
             }
 
             var interactive = Options.InteractiveOnly && !forMask && !whole;
+            // A mask needs only what is drawn, and an item out of view is not.
+            var offscreen = (offscreenItems ?? whole) && !forMask;
             try
             {
                 var raw = await ReadAsync(
                         (driver, timeoutMs) =>
                             driver.SnapshotAsync(
-                                new SnapshotRequest(pid.Value, window.Id, Options.MaxDepth, interactive, timeoutMs)
+                                new SnapshotRequest(
+                                    pid.Value,
+                                    window.Id,
+                                    Options.MaxDepth,
+                                    interactive,
+                                    offscreen,
+                                    timeoutMs
+                                )
                             ),
                         new DriverCall
                         {
@@ -187,7 +205,7 @@ internal sealed partial class DesktopSurface
                     .ConfigureAwait(false);
                 if (!forMask)
                 {
-                    var projected = ProjectWindow(raw, window.Minimized == true, interactive);
+                    var projected = ProjectWindow(raw, window.Minimized == true, interactive, offscreen);
                     var sheet = SheetKey(window);
                     return read with
                     {
@@ -464,6 +482,17 @@ internal sealed partial class DesktopSurface
         }
 
         var matches = ExpressionResolution.ResolveExpression(expression, [screen.Root]);
+        // A read that left out items of a long list out of view holds everything the window shows, but an item left out is one more hidden node: only
+        // an expression that never matches one is answered from it. Any other reads again.
+        if (screen.Elided && !NodeChecks.WholeInReadWithItemsOutOfView(expression, screen.Root))
+        {
+            throw new EngineException(
+                "NODE_STALE",
+                $"the window holds a list too long to read whole (more than the {MaxSnapshotNodes} elements a snapshot reads), and the locator can match items of it out of view, so its matches cannot be counted; find the item with getByRole, narrow the list with the app's search field, a filter, or a sort, or scroll it into view",
+                retryable: true
+            );
+        }
+
         _points.Taken(read.Where!, PointIn(screen));
         Remember(matches.Select(match => screen.Bindings.GetValueOrDefault(match.Ref.Id)).OfType<NodeBinding>());
         return [.. matches];

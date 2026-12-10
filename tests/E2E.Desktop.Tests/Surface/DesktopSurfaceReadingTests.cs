@@ -531,6 +531,123 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
     }
 
     [Fact]
+    public async Task Lists_the_items_of_a_long_list_out_of_view_only_for_a_locator_and_answers_from_a_read_that_left_some_out_only_what_never_matches_one()
+    {
+        var window = new Dictionary<string, object?>
+        {
+            ["name"] = "Processes",
+            ["bounds"] = new
+            {
+                x = 0,
+                y = 0,
+                width = 300,
+                height = 300,
+            },
+        };
+        static Dictionary<string, object?> Row(string name, string reference, int y)
+        {
+            var row = new Dictionary<string, object?>
+            {
+                ["role"] = "row",
+                ["name"] = name,
+                ["ref_id"] = reference,
+                ["bounds"] = new
+                {
+                    x = 0,
+                    y,
+                    width = 300,
+                    height = 20,
+                },
+            };
+            if (y > 300)
+            {
+                row["states"] = new[] { "offscreen" };
+            }
+
+            return row;
+        }
+
+        var sort = new
+        {
+            role = "button",
+            name = "% CPU",
+            ref_id = "@s:e3",
+            bounds = new
+            {
+                x = 0,
+                y = 0,
+                width = 60,
+                height = 10,
+            },
+        };
+        window["children"] = new object[]
+        {
+            new
+            {
+                role = "table",
+                ref_id = "@s:e1",
+                elided = 1_000,
+                children = new[] { Row("Finder", "@s:e2", 10), Row("Dock", "@s:e4", 900) },
+            },
+            sort,
+        };
+        var (surface, fake, _) = await Launched(
+            new Scenario { ["snapshot"] = [Screen("w-mine", window)] },
+            new LaunchOptions { Observe = false }
+        );
+        var observed = await surface.ObserveAsync(Operation(), null);
+        Assert.False(observed.Truncated);
+        Assert.Equal("table", observed.Roots[0].Children![0].Role);
+        Assert.Equal(1_000, observed.Roots[0].Children![0].ChildrenOutOfView);
+        static LocatorExpression Role(string value, string? name = null) =>
+            LocatorExpression.ForRole(value, name, new RoleOptions());
+        static LocatorExpression Text(string value) =>
+            LocatorExpression.For("text", value, new TextMatchOptions { Exact = true }, "value");
+        // A role query never matches a node out of view, as on the web, so the items left out change none of its answers: none for a row out of view too.
+        Assert.Single(await surface.LocateAsync(Role("button", "% CPU"), Operation()));
+        Assert.Single(await surface.LocateAsync(Role("row"), Operation()));
+        Assert.Empty(await surface.LocateAsync(Role("row", "Safari"), Operation()));
+        Assert.Single(
+            await surface.LocateAsync(
+                new LocatorExpression
+                {
+                    Kind = "filter",
+                    Source = Role("row"),
+                    HasText = "Finder",
+                },
+                Operation()
+            )
+        );
+        Assert.Single(await surface.LocateAsync(Role("row") with { Parent = Role("table") }, Operation()));
+        // A text query matches hidden nodes, so an item left out could be one more match, even beside one on screen; so could a filter on what the table holds,
+        // and the first match of a text scope could be an item left out, whose rows a role query would then not reach.
+        var table = new LocatorExpression
+        {
+            Kind = "filter",
+            Source = Role("table"),
+            HasText = "Safari",
+        };
+        var scoped = Role("row") with
+        {
+            Parent = new LocatorExpression
+            {
+                Kind = "index",
+                Source = Text("Finder"),
+                Index = 0,
+            },
+        };
+        foreach (var expression in new[] { Text("Finder"), Text("Dock"), table, scoped })
+        {
+            await Rejects(surface.LocateAsync(expression, Operation()), "NODE_STALE", "too long to read whole", true);
+        }
+
+        var offscreen = fake.Of("snapshot").Select(call => ((SnapshotRequest)call.Args[0]!).OffscreenItems).ToList();
+        // Opening the app and observing read as the agent sees the window; each of the nine locates lists the items out of view.
+        Assert.All(offscreen.Take(offscreen.Count - 9), listed => Assert.False(listed));
+        Assert.Equal(Enumerable.Repeat(true, 9), offscreen.Skip(offscreen.Count - 9));
+    }
+
+    [Fact]
     public async Task Answers_a_window_read_the_deadline_stopped_as_the_timeout_it_is_so_a_wait_ends_on_its_last_whole_read()
     {
         var stopped = Merged(SnapshotAnswer("macos/appkit-form"), new { complete = false, timed_out = true });
@@ -1058,6 +1175,89 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
         await surface.ObserveAsync(Operation(), null);
         var final = await surface.ObserveAsync(Operation(), null);
         Assert.Equal(IdOf(first.Roots[0], "To"), IdOf(final.Roots[0], "To"));
+        Assert.NotEqual(IdOf(first.Roots[0], "Send"), IdOf(final.Roots[0], "Send"));
+    }
+
+    [Fact]
+    public async Task Retires_the_ids_a_read_that_left_items_of_a_long_list_out_did_not_see_inside_the_list_and_out()
+    {
+        static Dictionary<string, object?> Row(string name, string reference) =>
+            new()
+            {
+                ["role"] = "row",
+                ["name"] = name,
+                ["ref_id"] = reference,
+                ["bounds"] = new
+                {
+                    x = 0,
+                    y = 10,
+                    width = 300,
+                    height = 20,
+                },
+            };
+        var send = new
+        {
+            role = "button",
+            name = "Send",
+            ref_id = "@s:e9",
+            bounds = new
+            {
+                x = 10,
+                y = 250,
+                width = 60,
+                height = 20,
+            },
+        };
+        static Dictionary<string, object?> Table(int elided, params object[] rows)
+        {
+            var table = new Dictionary<string, object?>
+            {
+                ["role"] = "table",
+                ["ref_id"] = "@s:e1",
+                ["children"] = rows,
+            };
+            if (elided > 0)
+            {
+                table["elided"] = elided;
+            }
+
+            return table;
+        }
+
+        static Answer Read(params object[] nodes) =>
+            Screen(
+                "w-mine",
+                new
+                {
+                    name = "Processes",
+                    bounds = new
+                    {
+                        x = 0,
+                        y = 0,
+                        width = 300,
+                        height = 300,
+                    },
+                    children = nodes,
+                }
+            );
+        var whole = Read(Table(0, Row("Finder", "@s:e2"), Row("Dock", "@s:e3")), send);
+        var (surface, _, _) = await Launched(
+            new Scenario { ["snapshot"] = [whole, whole, Read(Table(1, Row("Finder", "@s:e2"))), whole] },
+            new LaunchOptions { Observe = false }
+        );
+        static string? RowId(SemanticNode root, string name) =>
+            root.Children![0].Children!.FirstOrDefault(node => node.Name == name)?.Ref.Id;
+        static string? IdOf(SemanticNode root, string name) =>
+            root.Children!.FirstOrDefault(node => node.Name == name)?.Ref.Id;
+        var first = await surface.ObserveAsync(Operation(), null);
+        // The rows of a list that left items out may have a twin it did not list, so none takes an id; nor do they keep their earlier ones, which a row that went
+        // could otherwise pass on to a new row named the same.
+        var middle = await surface.ObserveAsync(Operation(), null);
+        Assert.Equal(1, middle.Roots[0].Children![0].ChildrenOutOfView);
+        var final = await surface.ObserveAsync(Operation(), null);
+        Assert.NotEqual(RowId(first.Roots[0], "Finder"), RowId(final.Roots[0], "Finder"));
+        Assert.NotEqual(RowId(first.Roots[0], "Dock"), RowId(final.Roots[0], "Dock"));
+        // The button went while the list left items out, a read whole for everything else: it never passes its id on.
         Assert.NotEqual(IdOf(first.Roots[0], "Send"), IdOf(final.Roots[0], "Send"));
     }
 }

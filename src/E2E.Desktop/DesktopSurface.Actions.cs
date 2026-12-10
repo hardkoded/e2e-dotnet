@@ -485,7 +485,13 @@ internal sealed partial class DesktopSurface
 
         // With no ref, the driver cannot check the node is still there: the pointer goes where a fresh read of its window finds it now, or nowhere.
         // The box it was read with could hold what replaced it, and a node with a stable id may have moved.
-        var now = await CaptureAsync(operation, binding.WindowId, forMask: false, whole: !binding.Interactive)
+        var now = await CaptureAsync(
+                operation,
+                binding.WindowId,
+                forMask: false,
+                whole: !binding.Interactive,
+                offscreenItems: binding.OffscreenItems
+            )
             .ConfigureAwait(false);
         if (now?.CutShort == true)
         {
