@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using E2E.Engine;
+using Json.Schema;
 
 namespace E2E.Acp;
 
@@ -67,7 +68,15 @@ internal static class StepTools
                             await active.Gate.WaitAsync(token).ConfigureAwait(false);
                             try
                             {
-                                return ResultOf(await RunAsync(active, name, arguments, token).ConfigureAwait(false));
+                                return ResultOf(
+                                    await RunAsync(
+                                            active,
+                                            name,
+                                            ValidatedFor(active, name, listed.Definition.Parameters, arguments),
+                                            token
+                                        )
+                                        .ConfigureAwait(false)
+                                );
                             }
                             finally
                             {
@@ -130,7 +139,13 @@ internal static class StepTools
                             await active.Gate.WaitAsync(token).ConfigureAwait(false);
                             try
                             {
-                                var result = await RunAsync(active, name, arguments, token).ConfigureAwait(false);
+                                var result = await RunAsync(
+                                        active,
+                                        name,
+                                        ValidatedFor(active, name, project.Definition.Parameters, arguments),
+                                        token
+                                    )
+                                    .ConfigureAwait(false);
                                 // An extension's tool is the project's code, and what it throws or returns may quote a secret.
                                 return new ToolResult(Redact(active.Context, result.Content), null, result.Failed);
                             }
@@ -153,7 +168,9 @@ internal static class StepTools
                 false,
                 (arguments, token) => GuardedAsync(slot, verdict.Name, active =>
                     {
-                        var answer = active.Conclusion.Execute(CallOf(verdict.Name, arguments));
+                        var answer = active.Conclusion.Execute(
+                            CallOf(verdict.Name, Validated(verdict.Parameters, arguments))
+                        );
                         return Task.FromResult(
                             new ToolResult(
                                 active.Conclusion.Concluded
@@ -394,6 +411,74 @@ internal static class StepTools
     /// </summary>
     internal static string Redact(StepExecutorContext context, string text) =>
         ProviderKeys.RedactStepText(context, text);
+
+    /// <summary>
+    /// <see cref="Validated"/> for a tool of the step. A session lists the tools of earlier steps of its attempt too: one this step does not
+    /// offer runs none of its code, its schema's included, so the availability check comes first (upstream's <c>serve</c>).
+    /// </summary>
+    private static JsonElement ValidatedFor(
+        ActiveStep active,
+        string name,
+        JsonElement schema,
+        JsonElement arguments
+    ) =>
+        ToolsOf(active).ContainsKey(name)
+            ? Validated(schema, arguments)
+            : throw new InvalidOperationException(Unavailable(name));
+
+    /// <summary>
+    /// The arguments as the tool's schema accepts them. Validated here, not by the MCP server, so the call's error is masked like any other.
+    /// Upstream's <c>validated</c>: a call that fails its schema never runs, and the agent reads <c>invalid input: path: message</c>.
+    /// </summary>
+    internal static JsonElement Validated(JsonElement schema, JsonElement arguments)
+    {
+        EvaluationResults results;
+        try
+        {
+            results = JsonSchema
+                .FromText(schema.GetRawText())
+                .Evaluate(arguments, new EvaluationOptions { OutputFormat = OutputFormat.List });
+        }
+        catch (Exception error) when (error is JsonSchemaException or InvalidOperationException or ArgumentException)
+        {
+            throw new InvalidOperationException("invalid input: " + error.Message);
+        }
+
+        if (results.IsValid)
+        {
+            return arguments;
+        }
+
+        var issues = new List<string>();
+        foreach (var detail in (results.Details ?? []).Where(detail => !detail.IsValid && detail.Errors is not null))
+        {
+            // A JSON Pointer escapes "~" and "/" in a name as "~0" and "~1"; an empty segment is a property named "".
+            var location = detail.InstanceLocation.ToString();
+            var path = string.Join(
+                ".",
+                location
+                    .Split('/')
+                    .Skip(1)
+                    .Select(segment =>
+                        segment
+                            .Replace("~1", "/", StringComparison.Ordinal)
+                            .Replace("~0", "~", StringComparison.Ordinal)
+                    )
+            );
+            foreach (var message in detail.Errors!.Values)
+            {
+                // The root pointer is "", and a property named "" is "/": only the first is no path.
+                issues.Add(location.Length == 0 ? message : $"{path}: {message}");
+            }
+        }
+
+        if (issues.Count == 0)
+        {
+            issues.Add("the input does not match the tool's schema");
+        }
+
+        throw new InvalidOperationException("invalid input: " + string.Join("; ", issues));
+    }
 
     private static ActiveStep Current(StepSlot slot, string name)
     {
