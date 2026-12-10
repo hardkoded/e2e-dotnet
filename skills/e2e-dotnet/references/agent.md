@@ -350,7 +350,7 @@ attempt's artifact directory and returns the artifact id; a reused label gets a
 numbered file (`evidence-2.png`) and never overwrites the earlier image. A tool
 can answer a `JsonNode?`: the model reads its JSON (cut at 16 KB) unless the
 tool's `toModelOutput` (`AgentToolModelOutput`) renders it from the call's input
-and the result. Values in the result are never replayed from the cache.
+and the result. The first inline image of a `Content` output goes to the model beside its text (any other media shows as a placeholder). Values in the result are never replayed from the cache.
 
 Full reference: docs/features/project-tools.md.
 

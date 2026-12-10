@@ -20,7 +20,7 @@ public abstract record AgentToolModelOutput : IEquatable<AgentToolModelOutput>
 
 
 What a project tool's `toModelOutput` hands the model (upstream's `ModelOutput`): text, JSON, or a list of text and media parts.
-Each of text and JSON can be marked an error. A project tool reaches the model as text, so media is shown as a placeholder.
+Each of text and JSON can be marked an error. The first inline image of a content output goes to the model beside the text; any other media is shown as a placeholder.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
