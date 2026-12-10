@@ -892,7 +892,6 @@ public enum CacheDerived
     Pixels,
     WholeNode,
     MintedToken,
-    ToolOutput,
     Date,
 }
 

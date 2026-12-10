@@ -133,8 +133,10 @@ reads `agent.act failed: <summary>` or `agent.act blocked: <summary>` and whose
   beside the agent's own; one here replaces a configured tool of the same
   name, and a `null` entry offers nothing. A custom executor takes them only
   when it sets `IStepExecutor.Tools` (they arrive as `ExecutorStep.Tools`),
-  else `UNSUPPORTED_CAPABILITY`. A value typed after a tool returned it is not
-  replayed (`Cache.Derived` `tool-output`).
+  else `UNSUPPORTED_CAPABILITY`. A cached run runs a read-only tool
+  (`mutates: false`, no `toModelOutput`) again and goes on only when it returns
+  what it did before; a mutating tool, or a tool an executor brings itself,
+  ends the recording as a gap.
 - `OnAction` and `OnBeforeAction`: observe each action, replayed ones
   included; never drive the app (docs/reference/agent.mdx, "ActAsync hooks").
 - No `Schema` (use `ExtractAsync`) and no `Vision`: the model decides when it
@@ -289,7 +291,12 @@ continues from the current screen when the app no longer matches.
   `.e2e/cache/` to share replays with CI. Under `cache.strict`, `ActAsync`
   never calls a model: `REPLAY_STALE` for a recording that no longer replays,
   `REPLAY_MISSING` for a step with none, or with a `gap` or `truncated` one
-  (rewrite that step; recording it again changes nothing).
+  (rewrite that step; recording it again changes nothing). A `REPLAY_MISSING`
+  at a recorded read-only project tool is different: replay ran the tool again
+  and it threw, returned other data, or returned output that can't be cached.
+  If it threw because its service was briefly down, rerun once the service is
+  back; if its output changed for good, run once in `read-write` mode without
+  `cache.strict` and commit the updated entry.
   `AssertAsync`, `WaitForAsync`, and `ExtractAsync` still call theirs.
   Details: docs/reference/agent.mdx, "Replay keys and misses".
 - A cached tap, hover, or drag at a point recorded inside a control waits

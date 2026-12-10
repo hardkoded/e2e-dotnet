@@ -245,6 +245,9 @@ internal sealed class StepHost : IStepCacheHost
     /// <summary>Runs for each navigate the replay performs; a throw is the action's failure.</summary>
     public Action<string>? OnNavigate { get; set; }
 
+    /// <summary>Runs for each tap the replay performs; a throw is the action's failure.</summary>
+    public Action? OnTap { get; set; }
+
     /// <summary>How far each look asked to settle, in order.</summary>
     public List<SettleMode> Looks { get; } = [];
 
@@ -302,6 +305,18 @@ internal sealed class StepHost : IStepCacheHost
 
     public bool TryReserve() => true;
 
+    /// <summary>Upstream's host <c>callTool</c>: runs a recorded project tool again. A test swaps its tools in; none is the default.</summary>
+    public Func<ReplayToolCall, Task<ReplayToolResult>> CallTool { get; set; } =
+        _ => Task.FromResult(new ReplayToolResult(ReplayToolStatus.Failed, Why: "no project tools"));
+
+    /// <summary>Upstream's host <c>settle</c>: waits for the screen to settle before a tool runs.</summary>
+    public Task SettleAsync(SettleMode mode) => ObserveAsync(mode);
+
+    public Task<ReplayToolResult> CallToolAsync(ReplayToolCall call) => CallTool(call);
+
+    /// <summary>Upstream's host <c>commitReplayedTool</c>: the calls the replay ran, whether or not they matched the recording.</summary>
+    public void CommitReplayedTool(E2E.Cache.CompletedToolCall call) => Recorder.RecordToolCall(call.Tool, call);
+
     public void MarkActing() => FirstActedOn ??= Latest;
 
     public Task CommitAsync(RecordedAction action)
@@ -316,7 +331,11 @@ internal sealed class StepHost : IStepCacheHost
             ExecutorTarget target,
             ClickOptions? options,
             CancellationToken cancellationToken = default
-        ) => Task.CompletedTask;
+        )
+        {
+            host.OnTap?.Invoke();
+            return Task.CompletedTask;
+        }
 
         public Task DoubleTapAsync(
             ExecutorTarget target,

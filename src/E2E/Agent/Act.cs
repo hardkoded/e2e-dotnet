@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json.Nodes;
 using E2E.Cache;
 using E2E.Engine;
 using E2E.Internal;
@@ -141,6 +142,33 @@ public sealed partial class Agent
             .ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Upstream's <c>stepTools</c>: the project tools a trace replay can run again: the agent's configured tools, and the ones this
+    /// <c>agent.act</c> call passed, which replace a configured one of the same name as they do in the built-in agent's loop. A custom
+    /// executor has no configured tools, so only the call's are here.
+    /// </summary>
+    private static IReadOnlyDictionary<string, AgentTool> StepTools(StepSpec spec, ResolvedAgent agent, bool custom)
+    {
+        var tools = new Dictionary<string, AgentTool>(StringComparer.Ordinal);
+        if (!custom && agent.Tools is { } configured)
+        {
+            foreach (var (name, tool) in configured)
+            {
+                tools[name] = tool;
+            }
+        }
+
+        if (spec.Tools is { } passed)
+        {
+            foreach (var (name, tool) in passed)
+            {
+                tools[name] = tool;
+            }
+        }
+
+        return tools;
+    }
+
     /// <summary>Upstream's <c>assertionLimits</c>: resolves exploration defaults without changing ordinary assertion limits.</summary>
     private static (TimeSpan? Timeout, int? MaxSteps, int? MaxModelCalls) AssertionLimits(
         AssertOptions? options,
@@ -232,8 +260,8 @@ public sealed partial class Agent
                     spec.OnAction,
                     spec.OnBeforeAction,
                     ReadOnly: spec.Kind == ExecutorStepKind.Assert,
-                    // A tool passed to this call replaces a configured one of its name, factory or not.
-                    ServiceTool: name => spec.Tools?.ContainsKey(name) != true && agent.ServiceTools.Contains(name)
+                    // A trace replay finds the tools of the agent and of this call; a tool an executor brought itself is a gap.
+                    ReplaysTool: name => StepTools(spec, agent, custom).ContainsKey(name)
                 )
             )
         );
@@ -248,18 +276,71 @@ public sealed partial class Agent
         using var expiry = clock.Token.Register(() => budget.Fatalize(budget.TimedOut()));
         var token = stop.Token;
 
-        budget.Attach(
-            _scope,
-            timeout,
-            outer.Token,
-            stop,
-            feed.ArmAfter,
-            dispatcher.NotifyToolAsync,
-            dispatcher.BeforeToolAsync,
-            dispatcher.AssertAllowed
-        );
+        budget.Attach(_scope, timeout, outer.Token, stop);
+        budget.Templates = spec.Params is null ? [] : CacheKeys.TemplatesOf(spec.Params);
         ActContext? context = null;
         StepTraceSession? session = null;
+        // What a tool a replay runs again reads of the step: the same looks the executor will have, over a context of its own.
+        var replayContext = new Lazy<ActContext>(() =>
+            new ActContext(_scope, feed, budget, dispatcher, spec, agent, stepIndex, declared, ledger, null, null)
+        );
+        async Task<ReplayToolResult> ReplayToolAsync(ReplayToolCall call)
+        {
+            var tools = StepTools(spec, agent, custom);
+            if (
+                !tools.TryGetValue(call.Name, out var defined)
+                || !defined.AppliesTo(_scope.EnginePlatform)
+                || defined.ReplayCheck() is not { } check
+                || call.Input is not JsonObject recorded
+            )
+            {
+                return new ReplayToolResult(
+                    ReplayToolStatus.Failed,
+                    Why: $"tool \"{call.Name}\" is unavailable or changed"
+                );
+            }
+
+            if (!await check(recorded).ConfigureAwait(false))
+            {
+                return new ReplayToolResult(
+                    ReplayToolStatus.Failed,
+                    Why: "recorded tool input no longer matches schema"
+                );
+            }
+
+            // The tool gets a copy: it may change the input it was handed, and the recording keeps what it was.
+            var input = (JsonObject)recorded.DeepClone();
+            var toolContext = new AgentToolContext(replayContext.Value, mutates: false);
+            var running = budget.RunToolAsync(call.Name, false, () =>
+                Phases.InstrumentPhaseAsync(
+                    new PhaseHost(_scope.Steps, _scope.Debug, _scope.Redactor.Redact),
+                    new PhaseSpec(StepEventKind.Engine, Phases.Action, ActionNames.ProjectToolEventPrefix + call.Name),
+                    () => defined.RunResultAsync(input, toolContext, token)
+                )
+            );
+            JsonNode? output;
+            try
+            {
+                // A tool that ignores cancellation cannot hold the step past its deadline: the stop token ends the wait.
+                output = await running.WaitAsync(token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // The abandoned call may still fault later: observe it so it surfaces nowhere.
+                _ = running.ContinueWith(
+                    static task => task.Exception,
+                    CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default
+                );
+                throw;
+            }
+
+            var plain = ToolCall.PlainToolOutput(output, _scope.Redactor.Redact, out var storable);
+            return storable
+                ? new ReplayToolResult(ReplayToolStatus.Ok, plain)
+                : new ReplayToolResult(ReplayToolStatus.Gap, Why: "tool output cannot be cached");
+        }
         try
         {
             // An act is cacheable unless its executor opted out. An assert must not change the app, so its recording would be empty.
@@ -268,7 +349,7 @@ public sealed partial class Agent
             {
                 var claimed = cache.ClaimKey(instruction, spec.Params, _scope.IdentityOf(agent));
                 session = new StepTraceSession(
-                    new ActReplayHost(_scope, feed, budget, dispatcher, token),
+                    new ActReplayHost(_scope, feed, budget, dispatcher, ReplayToolAsync, token),
                     new StepCacheOptions
                     {
                         Cache = cache.Store,
@@ -296,6 +377,8 @@ public sealed partial class Agent
                         AppOrigin = _scope.AppOrigin,
                     }
                 );
+                budget.TraceRecording = cache.Mode == CacheMode.ReadWrite;
+                budget.ToolCalled = session.NoteToolCall;
                 _scope.Acts.Add(session.Pending);
                 if (cache.Staged is { } staged)
                 {
@@ -372,8 +455,6 @@ public sealed partial class Agent
                 prefix is not null && recorder.RecordedCount > 0 ? null : start,
                 prefix
             );
-            ToolOutput.SetSink(context, feed.NoteToolOutput);
-            budget.ToolOutputSink = feed.NoteToolOutput;
             StepVerdict verdict;
             try
             {
@@ -415,6 +496,8 @@ public sealed partial class Agent
 
             if (session is not null)
             {
+                // A read the verdict did not wait for still ran before it: the recording ends at its gap.
+                dispatcher.CutToolCalls();
                 await session.ConcludeAsync(StepOutcome.Passed, summary, agent.Model?.Name).ConfigureAwait(false);
             }
 

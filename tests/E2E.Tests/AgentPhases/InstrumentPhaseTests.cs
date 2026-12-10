@@ -23,17 +23,23 @@ public sealed class InstrumentPhaseTests
                 try
                 {
                     await Phases.InstrumentPhaseAsync(
-                        new PhaseHost(steps, DebugTrace.Off),
+                        new PhaseHost(steps, DebugTrace.Off, text => text),
                         new PhaseSpec(StepEventKind.Engine, Phases.Action, "tap"),
                         () => Task.FromException<int>(new EngineException("NOT_ACTIONABLE", "observe: NOT_ACTIONABLE"))
                     );
                 }
-                catch (EngineException) { }
+                catch (EngineException ex)
+                {
+                    Assert.NotNull(ex);
+                }
 
                 throw new InvalidOperationException("end the step");
             });
         }
-        catch (InvalidOperationException) { }
+        catch (InvalidOperationException ex)
+        {
+            Assert.Equal("end the step", ex.Message);
+        }
 
         var step = steps.All()[0];
         var failed = Assert.Single(step.Events, candidate => candidate.Kind == StepEventKind.Engine);

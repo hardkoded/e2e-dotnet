@@ -129,24 +129,6 @@ internal static class ToolOutput
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    /// <summary>
-    /// What the model reads of a tool's <see cref="AgentToolModelOutput"/> (upstream's <c>modelOutputEvidence</c>): its text or JSON, and the
-    /// text parts of a content list, a media part as <see langword="null"/>. Media is left out, since no typed value is matched against it and
-    /// its size would cut the evidence.
-    /// </summary>
-    internal static JsonNode? ModelOutputEvidence(AgentToolModelOutput output) =>
-        output switch
-        {
-            AgentToolModelOutput.Text text => JsonValue.Create(text.Value),
-            AgentToolModelOutput.Json json => json.Value?.DeepClone(),
-            AgentToolModelOutput.Content content => new JsonArray(
-                content
-                    .Parts.Select(part => part is AgentToolOutputPart.Text text ? JsonValue.Create(text.Value) : null)
-                    .ToArray()
-            ),
-            _ => null,
-        };
-
     /// <summary>A result as the text the model reads when nothing renders it: a string as it is, anything else as its compact JSON.</summary>
     internal static string CompactText(JsonNode? result) =>
         result is JsonValue value && value.TryGetValue<string>(out var text) ? text
@@ -154,26 +136,38 @@ internal static class ToolOutput
         : result.ToJsonString(CompactJson);
 
     /// <summary>
-    /// Redacts every text field and key of a tool result before it enters model history (upstream's <c>redactToolResult</c>).
+    /// Redacts every text field and key of a tool result before it enters model history (upstream's <c>redactToolResult</c>), and every
+    /// number unless <paramref name="numbers"/> is false: a project tool's <c>toModelOutput</c> reads the result as the tool returned it, and the
+    /// model request redacts its numbers after the conversion. A number that spells a secret becomes the redacted text.
     /// </summary>
-    internal static JsonNode? RedactToolResult(JsonNode? result, Func<string, string> redact) =>
+    internal static JsonNode? RedactToolResult(JsonNode? result, Func<string, string> redact, bool numbers = true) =>
         result switch
         {
-            JsonObject map => RedactEntries(map, redact),
-            JsonArray list => new JsonArray(list.Select(entry => RedactToolResult(entry, redact)).ToArray()),
+            JsonObject map => RedactEntries(map, redact, numbers),
+            JsonArray list => new JsonArray(list.Select(entry => RedactToolResult(entry, redact, numbers)).ToArray()),
             JsonValue leaf when leaf.GetValueKind() == JsonValueKind.String => JsonValue.Create(
                 redact(leaf.GetValue<string>())
             ),
+            JsonValue leaf when numbers && leaf.GetValueKind() == JsonValueKind.Number => RedactNumber(leaf, redact),
             _ => result?.DeepClone(),
         };
 
+    private static JsonNode RedactNumber(JsonValue number, Func<string, string> redact)
+    {
+        var text = number.ToJsonString();
+        var redacted = redact(text);
+        return string.Equals(redacted, text, StringComparison.Ordinal)
+            ? number.DeepClone()
+            : JsonValue.Create(redacted)!;
+    }
+
     // Two keys that redact to the same text keep the later value, as an object built from entries does upstream.
-    private static JsonObject RedactEntries(JsonObject map, Func<string, string> redact)
+    private static JsonObject RedactEntries(JsonObject map, Func<string, string> redact, bool numbers)
     {
         var redacted = new JsonObject();
         foreach (var (key, entry) in map)
         {
-            redacted[redact(key)] = RedactToolResult(entry, redact);
+            redacted[redact(key)] = RedactToolResult(entry, redact, numbers);
         }
 
         return redacted;
@@ -183,98 +177,4 @@ internal static class ToolOutput
         bytes < 1024
             ? bytes.ToString(CultureInfo.InvariantCulture) + " B"
             : (bytes / 1024.0).ToString("F1", CultureInfo.InvariantCulture) + " KB";
-
-    /// <summary>Characters of one string of a tool result kept as evidence (upstream's <c>MAX_TOOL_TEXT_CHARS</c>).</summary>
-    private const int MaxToolTextChars = MaxToolOutputBytes;
-
-    // Where a step keeps what its tools returned (upstream's `toolOutputSinks`): by executor context, so the tool loop can report the
-    // results of tools that never pass through `budgets.runTool`.
-    private static readonly ConditionalWeakTable<StepExecutorContext, Action<JsonNode?>> Sinks = [];
-
-    /// <summary>Registers where a step keeps what its tools returned (upstream's <c>toolOutputSinks.set</c>).</summary>
-    internal static void SetSink(StepExecutorContext context, Action<JsonNode?> sink) =>
-        Sinks.AddOrUpdate(context, sink);
-
-    /// <summary>The step's sink for what its tools returned, or null for a context the runtime did not open (upstream's <c>toolOutputSinks.get</c>).</summary>
-    internal static Action<JsonNode?>? GetSink(StepExecutorContext context) =>
-        Sinks.TryGetValue(context, out var sink) ? sink : null;
-
-    /// <summary>
-    /// The strings and numbers a tool result holds as the model reads them, as text (upstream's <c>toolOutputTexts</c>). An object key with
-    /// a digit in it is listed too: a result keyed by id shows the id as a key, while a key like <c>name</c> is the tool's wording and would
-    /// only make the word unreplayable. <c>Truncated</c> says the list is not the whole result: it held more than <paramref name="limit"/>
-    /// texts, or a string longer than the kept length.
-    /// </summary>
-    internal static (IReadOnlyList<string> Texts, bool Truncated) ToolOutputTexts(JsonNode? value, int limit)
-    {
-        var texts = new List<string>();
-        var truncated = false;
-
-        // False once the limit is reached, which stops the walk.
-        bool Keep(string text)
-        {
-            if (texts.Count >= limit)
-            {
-                truncated = true;
-                return false;
-            }
-
-            if (text.Length > MaxToolTextChars)
-            {
-                truncated = true;
-            }
-
-            texts.Add(text.Length > MaxToolTextChars ? text[..MaxToolTextChars] : text);
-            return true;
-        }
-
-        bool Walk(JsonNode? node)
-        {
-            switch (node)
-            {
-                case JsonObject map:
-                    foreach (var (key, entry) in map)
-                    {
-                        if (HasDigit(key) && !Keep(key))
-                        {
-                            return false;
-                        }
-
-                        if (!Walk(entry))
-                        {
-                            return false;
-                        }
-                    }
-
-                    return true;
-                case JsonArray list:
-                    return list.All(Walk);
-                case JsonValue leaf when leaf.GetValueKind() == JsonValueKind.String:
-                    var text = leaf.GetValue<string>();
-                    return text.Length == 0 || Keep(text);
-                case JsonValue leaf when leaf.GetValueKind() == JsonValueKind.Number:
-                    // JSON drops a number it cannot spell (NaN, an infinity), so the model never reads it.
-                    return leaf.TryGetValue<double>(out var number) && !double.IsFinite(number)
-                        || Keep(leaf.ToJsonString());
-                default:
-                    return true;
-            }
-        }
-
-        Walk(value);
-        return (texts, truncated);
-    }
-
-    private static bool HasDigit(string text)
-    {
-        foreach (var rune in text.EnumerateRunes())
-        {
-            if (Rune.IsNumber(rune))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
 }

@@ -108,14 +108,14 @@ public sealed class TraceCacheAReplayedTypedValueIsTheFlowsDataOnAnAppThatKeepsS
 
         Assert.Equal(1, runs);
         var actions = TwoTapCounter.OnlyEntry(directory).Actions;
-        Assert.Equal(["tool", "tap"], actions.Select(action => action.Kind));
+        Assert.Equal(["tool"], actions.Select(action => action.Kind));
         Assert.Equal(("type (run-time value)", DerivedReason.WholeNode), (actions[0].Text, actions[0].Derived));
 
         runs = 0;
         var (second, _) = await RunAsync(directory, pages.Url, () => runs++);
 
         Assert.Equal(1, runs);
-        Assert.Equal(("missed", "gap", 2), (second.Cache?.Mode, second.Cache?.Reason, second.Cache?.TotalActions));
+        Assert.Equal(("missed", "gap", 1), (second.Cache?.Mode, second.Cache?.Reason, second.Cache?.TotalActions));
     }
 
     private static string Serialized(List<RecordedAction> actions) => JsonSerializer.Serialize(actions);

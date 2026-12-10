@@ -347,6 +347,7 @@ internal static class AgentActions
                 + PointText(action.To?.Point)
                 + (destination is null ? "" : " on " + DescribeForSummary(destination)),
             "tool" => "tool " + redactor.Redact(action.Text ?? ""),
+            "callTool" => "tool " + redactor.Redact(action.Tool ?? ""),
             _ => action.Kind,
         };
         return TextRules.Bound(prose, Trace.MaxTraceSummaryChars);

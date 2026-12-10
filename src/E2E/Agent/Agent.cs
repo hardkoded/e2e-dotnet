@@ -845,7 +845,7 @@ public sealed partial class Agent
         );
         _ = await Phases
             .InstrumentPhaseAsync(
-                new PhaseHost(_scope.Steps, _scope.Debug),
+                new PhaseHost(_scope.Steps, _scope.Debug, _scope.Redactor.Redact),
                 new PhaseSpec(StepEventKind.Observation, Phases.Observe),
                 look,
                 detail

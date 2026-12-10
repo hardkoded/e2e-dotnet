@@ -103,6 +103,10 @@ internal static class SettlePolicy
         ["scroll"] = Scrolls,
         ["scrollTo"] = Scrolls,
         ["scrollUntil"] = Scrolls,
+
+        // A project tool changes nothing on screen the tree could show beyond what an action before it set off.
+        ["tool"] = Scrolls,
+        ["callTool"] = Scrolls,
     };
 
     /// <summary>The settle policy of one recorded action. A secret fill is recorded as a fill of its placeholder.</summary>

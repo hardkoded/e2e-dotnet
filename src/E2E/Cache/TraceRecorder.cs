@@ -4,6 +4,7 @@
 
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using E2E.Engine;
 using E2E.Internal;
 using static E2E.Agent;
@@ -23,7 +24,13 @@ namespace E2E.Cache;
 /// <param name="redactor">The step's redactor, read at each record: a secret the step resolves late masks what it recorded after.</param>
 /// <param name="time">The clock <see cref="LastActionAtMs"/> reads. No upstream counterpart: upstream reads <c>Date.now()</c>.</param>
 /// <param name="maxActions">Upstream's <c>maxActions</c> option: the action cap, at most <see cref="Trace.MaxTraceActions"/>.</param>
-internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time = null, int? maxActions = null)
+/// <param name="templates">Upstream's <c>templates</c> option: the step's <c>unique()</c> values, which a tool's output digest holds as placeholders (<see cref="CacheKeys.ToolOutputDigest"/>).</param>
+internal sealed class TraceRecorder(
+    Func<Redactor> redactor,
+    TimeProvider? time = null,
+    int? maxActions = null,
+    IReadOnlyList<ParamTemplate>? templates = null
+)
 {
     private static readonly JsonSerializerOptions IdentityJson = new()
     {
@@ -193,11 +200,11 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
     {
         ArgumentNullException.ThrowIfNull(action);
 
-        // Past the cap after a gap, Push drops the action anyway. Returning before Stored keeps it from marking the trace truncated
-        // for an action replay never reaches.
-        var merges = action.Kind == "scroll" && _actions.Count > 0 && _actions[^1].Kind == "scroll";
-        if (_actions.Count >= _maxActions && HasGap && !merges)
+        // Replay always stops at a gap, so nothing after it is recorded: it would never replay, and a value it could not keep would only
+        // mark the trace truncated. Returning before Stored keeps it from doing that for an action replay never reaches.
+        if (EndsAtGap)
         {
+            PushedCount++;
             _lastActionAtMs = _time.GetUtcNow().ToUnixTimeMilliseconds();
             return action;
         }
@@ -327,24 +334,25 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
         return TextRules.Bound(redacted, Trace.MaxTraceInputChars);
     }
 
-    // Whether a project-tool gap is already recorded: replay ends there.
-    private bool HasGap => _actions.Any(entry => entry.Kind == "tool");
+    // Upstream's endsAtGap: whether the recording ends at a gap. Replay always stops at one.
+    private bool EndsAtGap => _actions.Count > 0 && _actions[^1].Kind == "tool";
 
     /// <summary>
     /// Upstream's <c>push</c>, past the fold of a scroll: an action past the cap is not kept, and the trace is marked truncated so it never replays,
-    /// instead of the flag being dropped with the action.
+    /// instead of the flag being dropped with the action. A read-only call takes no action from the step's budget, so only the trace's own cap bounds it.
     /// </summary>
     private void Push(RecordedAction action)
     {
         PushedCount++;
-        if (_actions.Count >= _maxActions)
+        if (EndsAtGap)
         {
-            // An earlier gap already ends replay, so extra actions past the cap do not invalidate the replayable prefix.
-            if (!HasGap)
-            {
-                _truncated = true;
-            }
+            return;
+        }
 
+        var steps = _actions.Count(recorded => recorded.Kind != "callTool");
+        if (_actions.Count >= Trace.MaxTraceActions || (action.Kind != "callTool" && steps >= _maxActions))
+        {
+            _truncated = true;
             return;
         }
 
@@ -399,11 +407,49 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
         && a.CountedOnEarlierLook == b.CountedOnEarlierLook;
 
     /// <summary>
-    /// Records one project-tool call as a gap: a mutating one, or one that reads <c>services</c>. Replay ends here rather than skipping it:
-    /// the grammar cannot reproduce the call, and a replay that silently dropped it would prove nothing.
+    /// Records one project-tool call as a gap: a mutating one, one an executor ran through <c>runTool</c>, or one whose input or output cannot
+    /// be stored, with the rule that made its input this run's data when one did. Replay ends here rather than skipping it: it cannot run
+    /// the call again, and a replay that silently dropped it would prove nothing.
     /// </summary>
-    public RecordedAction RecordGap(string toolName) =>
-        Record(new RecordedAction { Kind = "tool", Text = redactor().Redact(toolName) });
+    public RecordedAction RecordGap(string toolName, DerivedReason? derived = null) =>
+        Record(
+            new RecordedAction
+            {
+                Kind = "tool",
+                Text = redactor().Redact(toolName),
+                Derived = derived,
+            }
+        );
+
+    /// <summary>
+    /// Upstream's <c>recordToolCall</c>: records a read-only project-tool call that has ended: a replayable <c>callTool</c> when
+    /// <paramref name="completed"/> is given and its output has a digest (<see cref="CacheKeys.ToolOutputDigest"/>), else a gap.
+    /// </summary>
+    public RecordedAction RecordToolCall(
+        string toolName,
+        CompletedToolCall? completed = null,
+        DerivedReason? derived = null
+    )
+    {
+        // A read-only call changes nothing, so it is no repair after an end-mismatch, even as a gap: it does not count (upstream's session counts
+        // only the actions and gaps it is handed, not a tool call).
+        var pushed = PushedCount;
+        var outputDigest = completed is null ? null : CacheKeys.ToolOutputDigest(completed.Output, templates ?? []);
+        var recorded =
+            completed is null || outputDigest is null
+                ? RecordGap(toolName, derived)
+                : Record(
+                    new RecordedAction
+                    {
+                        Kind = "callTool",
+                        Tool = completed.Tool,
+                        Input = completed.Input,
+                        OutputDigest = outputDigest,
+                    }
+                );
+        PushedCount = pushed;
+        return recorded;
+    }
 
     /// <summary>The summary a run-time value gap records (upstream's <c>DERIVED_GAP_SUMMARY</c>, <c>tool type (run-time value)</c>), as the text after <c>tool</c>.</summary>
     private const string DerivedGapSummary = "type (run-time value)";
@@ -426,10 +472,8 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
     /// Upstream's <c>gapFrom</c>: turns the recording from <paramref name="index"/> on into a gap for this run's data, as
     /// <see cref="RecordDerivedGap"/> records one: the actions there were the pieces of a value the step derived (values typed in a row
     /// that join into a code the screen showed), and none of them may replay, so they are dropped. A recording that never replays
-    /// (truncated) is left as it is. When an earlier gap already ends replay before <paramref name="index"/>, the pieces are dropped
-    /// without a new gap, since replay hands off at that gap and never reaches them. When the piece at <paramref name="index"/> is
-    /// already a gap, from a one-time-code field that records each fill as its own gap, the run is left as it is. Later actions are
-    /// recorded after the gap.
+    /// (truncated) is left as it is. When the piece at <paramref name="index"/> is already a gap, from a one-time-code field that records
+    /// each fill as its own gap, the run is left as it is.
     /// </summary>
     public void GapFrom(int index, DerivedReason reason)
     {
@@ -444,13 +488,8 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
             return;
         }
 
-        // An earlier gap already ends replay before these pieces, so they never replay: drop them without a new gap.
-        var handedOff = _actions.Take(index).Any(action => action.Kind == "tool");
         _actions.RemoveRange(index, _actions.Count - index);
-        if (!handedOff)
-        {
-            RecordDerivedGap(reason);
-        }
+        RecordDerivedGap(reason);
     }
 
     /// <summary>
@@ -518,8 +557,11 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
         var entry = new CacheEntry { Schema = step.Schema };
         entry.SetStep(step);
         entry.RecordedBy = CacheEntry.ReadRecordedBy(recordedBy is null ? null : redactor().Redact(recordedBy));
-        // Upstream's conclusion.summary: the recorded run's verdict, redacted and bounded, "step passed" when blank.
-        var verdict = TextRules.Bound(redactor().Redact(summary ?? ""), Trace.MaxTraceSummaryChars);
+        // Upstream's conclusion.summary: the recorded run's verdict, redacted and bounded, "step passed" when blank. A verdict can quote
+        // what a project tool returned, which may differ on the run that replays it, so a trace that called one stores the generic summary.
+        // A gap needs no check: a trace with one never replays whole.
+        var calledTool = _actions.Any(action => action.Kind == "callTool");
+        var verdict = TextRules.Bound(redactor().Redact(calledTool ? "" : summary ?? ""), Trace.MaxTraceSummaryChars);
         entry.Summary = string.IsNullOrWhiteSpace(verdict) ? "step passed" : verdict;
         entry.Route = AnchorPath(route);
         entry.EndRoute = AnchorPath(endRoute);
@@ -580,3 +622,9 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
 
     private static string? NonEmpty(string? text) => string.IsNullOrEmpty(text) ? null : text;
 }
+
+/// <summary>Upstream's <c>CompletedToolCall</c>: a read-only project-tool call that returned, its input and output already checked to be plain, secret-free JSON.</summary>
+/// <param name="Tool">The tool's name.</param>
+/// <param name="Input">The input as stored.</param>
+/// <param name="Output">What the tool returned, as JSON; a JSON <c>null</c> for a tool that returned nothing.</param>
+internal sealed record CompletedToolCall(string Tool, JsonNode Input, JsonNode? Output);

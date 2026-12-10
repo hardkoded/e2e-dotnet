@@ -20,8 +20,16 @@ internal sealed record ActionDispatcherOptions(
     ActionHook? OnAction = null,
     BeforeActionHook? OnBeforeAction = null,
     bool ReadOnly = false,
-    Func<string, bool>? ServiceTool = null
+    Func<string, bool>? ReplaysTool = null
 );
+
+/// <summary>
+/// What a read-only call a replay may run again hands <c>runTool</c> (upstream's <c>ToolReplay</c>): its input and the check that the replay can
+/// feed that input back through the tool.
+/// </summary>
+/// <param name="Input">The input as the call had it, before anything is stored.</param>
+/// <param name="Replayable">Whether the tool takes the stored input (<see cref="AgentTool.ReplayCheck"/>).</param>
+internal sealed record ToolReplay(JsonNode? Input, Func<JsonNode, Task<bool>> Replayable);
 
 /// <summary>What <see cref="StepExecution.CreateStepExecution"/> builds a step from (upstream's <c>StepExecutionOptions</c>).</summary>
 /// <param name="Accounting">The clock, the budgets, and the hard stop.</param>
@@ -68,7 +76,7 @@ internal sealed record StepExecution(StepAccounting Accounting, ObservationFeed 
             },
         };
         var actions = options.Actions;
-        accounting.ServiceTool = actions.ServiceTool;
+        accounting.ReplaysTool = actions.ReplaysTool;
         var dispatcher = new ActionDispatcher(
             scope,
             feed,
@@ -80,6 +88,7 @@ internal sealed record StepExecution(StepAccounting Accounting, ObservationFeed 
             actions.OnBeforeAction,
             actions.ReadOnly
         );
+        accounting.ToolRunner = dispatcher;
         return new StepExecution(accounting, feed, new StepExecutionBindings(accounting, dispatcher));
     }
 }

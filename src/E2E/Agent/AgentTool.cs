@@ -59,16 +59,17 @@ public sealed class AgentTool
 
     /// <summary>
     /// A tool that answers a structured value: upstream's <c>execute</c> returning an object, with an optional <c>toModelOutput</c>. A result
-    /// is read by the model as its JSON, cut at 16 KiB, unless <paramref name="toModelOutput"/> renders it; it is redacted first. Every string
-    /// and number in it, and an object key with a digit in it, is evidence a typed value is checked against, so a new recording never replays
-    /// a value typed from it.
+    /// is read by the model as its JSON, cut at 16 KiB, unless <paramref name="toModelOutput"/> renders it; it is redacted first, a number
+    /// that spells a configured secret included. A read-only tool without a <c>toModelOutput</c> replays in a cached run: its result is
+    /// compared with the recorded one, and the step hands over to the agent when it differs (under <c>cache.strict</c> it fails with
+    /// <c>REPLAY_MISSING</c> instead). With a <c>toModelOutput</c>, the converter gets numbers unredacted and its rendered text is redacted before the model reads it.
     /// </summary>
     /// <param name="description">What the model is told the tool does.</param>
     /// <param name="inputSchema">The JSON schema of the tool's input.</param>
     /// <param name="mutates">Whether running the tool can change the application. A mutating tool takes an action slot and ends replay of the step.</param>
     /// <param name="executeAsync">Runs the tool with its input as the model wrote it and the context of the step, and answers its result.</param>
     /// <param name="platforms">The engine platforms the tool is offered on. Null means every platform.</param>
-    /// <param name="toModelOutput">Renders the redacted result for the model from the call's input and the result, upstream's <c>toModelOutput({ input, output })</c>. Null sends the result's JSON.</param>
+    /// <param name="toModelOutput">Renders the result for the model (text is redacted, numbers are not until the rendered text is) from the call's input and the result, upstream's <c>toModelOutput({ input, output })</c>. Null sends the result's JSON.</param>
     public AgentTool(
         string description,
         JsonObject inputSchema,
@@ -118,6 +119,14 @@ public sealed class AgentTool
 
     /// <summary>True when the tool is offered on <paramref name="platform"/>.</summary>
     public bool AppliesTo(string platform) => Platforms is null || Platforms.Contains(platform, StringComparer.Ordinal);
+
+    /// <summary>
+    /// Upstream's <c>replayCheck</c>: the check of a recorded input when a trace replay may run the tool again, else null: a read-only tool whose
+    /// result reaches the model as it returned it (no <c>toModelOutput</c>). The port runs no schema validation on a live call either, so the
+    /// stored input reaches the tool as the model's input did and the check accepts it. A tool that renders its result for the model ends replay as a
+    /// gap, as a mutating one does.
+    /// </summary>
+    internal Func<JsonNode, Task<bool>>? ReplayCheck() => Mutates || HasModelOutput ? null : _ => Task.FromResult(true);
 
     /// <summary>The tool's result as it returned it, before anything is redacted or rendered.</summary>
     internal Task<JsonNode?> RunResultAsync(

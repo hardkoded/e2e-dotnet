@@ -81,21 +81,16 @@ public sealed class TraceCacheAOneTimeCodeTypedIntoEachFocusedBoxTests
     }
 
     [Fact]
-    public async Task Records_every_focused_digit_as_a_gap_on_a_screen_that_listed_a_one_time_code_field()
+    public async Task Records_the_first_focused_digit_as_a_gap_on_a_screen_that_listed_a_one_time_code_field()
     {
         var directory = TwoTapCounter.NewDirectory();
         using var site = await OneTimeCodePage.StartAsync();
         await RunAsync(directory, site.Url, "/one-time-code", new CodeRecord());
 
         var actions = TwoTapCounter.OnlyEntry(directory).Actions;
-        // Each tap names its box and replays; each digit typed after it is this run's data.
-        Assert.DoesNotContain(actions, action => action.Kind == "typeText");
-        var gaps = actions.Where(action => action.Kind == "tool").ToList();
-        Assert.Equal(6, gaps.Count);
-        foreach (var gap in gaps)
-        {
-            Assert.Equal(("type (run-time value)", DerivedReason.MintedToken), (gap.Text, gap.Derived));
-        }
+        // The first tap names its box and replays; the digit typed after it is this run's data, and the recording ends there.
+        Assert.Equal(["tap", "tool"], actions.Select(action => action.Kind));
+        Assert.Equal(("type (run-time value)", DerivedReason.MintedToken), (actions[1].Text, actions[1].Derived));
 
         var second = new CodeRecord();
         var result = await RunAsync(directory, site.Url, "/one-time-code", second);

@@ -50,22 +50,42 @@ public sealed class DecideTraceReplayTests
         Assert.Equal("replay", Decide.DecideTraceReplay(entry, null).Action);
     }
 
-    [Fact]
-    public void Skips_leading_gaps_when_checking_for_the_navigate_opener()
-    {
-        var gap = new RecordedAction { Kind = "tool", Text = "seed_cart" };
+    public static TheoryData<string, RecordedAction> Openers =>
+        new()
+        {
+            {
+                "a gap",
+                new RecordedAction { Kind = "tool", Text = "seed_cart" }
+            },
+            {
+                "a resize",
+                new RecordedAction { Kind = "resize", Size = new TraceViewport(390, 844) }
+            },
+            {
+                "a read-only tool call",
+                new RecordedAction
+                {
+                    Kind = "callTool",
+                    Summary = "tool lookup_item",
+                    Tool = "lookup_item",
+                    Input = new System.Text.Json.Nodes.JsonObject { ["item"] = "book" },
+                    OutputDigest = new string('a', 64),
+                }
+            },
+        };
 
-        Assert.Equal("replay", Decide.DecideTraceReplay(Entry("/settings", gap, Navigate()), "/elsewhere").Action);
-    }
-
-    [Fact]
-    public void Skips_a_leading_resize_when_checking_for_the_navigate_opener()
+    [Theory]
+    [MemberData(nameof(Openers))]
+    public void Replays_a_trace_that_opens_with_an_opener_and_then_navigates_from_anywhere_and_holds_one_that_opens_with_it_and_then_taps_to_its_start_path(
+        string opener,
+        RecordedAction first
+    )
     {
-        var resize = new RecordedAction { Kind = "resize", Size = new TraceViewport(390, 844) };
-        Assert.Equal("replay", Decide.DecideTraceReplay(Entry("/settings", resize, Navigate()), "/elsewhere").Action);
+        Assert.True(opener.Length > 0);
+        Assert.Equal("replay", Decide.DecideTraceReplay(Entry("/settings", first, Navigate()), "/elsewhere").Action);
         Assert.Equal(
             TraceReplayDecision.Miss("wrong-context"),
-            Decide.DecideTraceReplay(Entry("/settings", resize, Tap()), "/elsewhere")
+            Decide.DecideTraceReplay(Entry("/settings", first, Tap()), "/elsewhere")
         );
     }
 

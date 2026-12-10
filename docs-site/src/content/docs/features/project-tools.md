@@ -59,10 +59,8 @@ offers nothing (a configured tool of that name stays). A custom executor takes t
 fails with `UNSUPPORTED_CAPABILITY`. A reserved name, or `__proto__`, is
 `INVALID_ARGUMENT`.
 
-A value the agent types after a tool returned it, or failed with it, is
-not [replayed](/features/caching/): that part of the step runs live on every
-run (`Cache.Derived` `tool-output`). Pass a value that stays the same between
-runs in `Params` instead.
+Read-only tools passed here replay like configured tools in
+[cached runs](#cached-runs).
 
 Outside a fixture, `AgentOptions.Tools` and `E2ESession.AgentTools` take the
 same dictionary. A config file cannot declare one as code.
@@ -72,7 +70,7 @@ same dictionary. A config file cannot declare one as code.
   recording stops at the tool (`Cache.Reason` `gap`; under `cache.strict` that
   is `REPLAY_MISSING`, not `REPLAY_STALE`), and the recording keeps the tool's name, never its
   arguments. `mutates: false` is the only kind an exploring `AssertAsync`
-  offers.
+  offers, and a [cached run](#cached-runs) runs it again.
 - `platforms: ["ios", "android"]` offers the tool only on those platforms;
   leave it out to offer it everywhere.
 - The output is redacted, then bounded to 400 lines and 16 KB; the notice at
@@ -108,9 +106,10 @@ same dictionary. A config file cannot declare one as code.
   it the model reads the result's compact JSON, and a result over 16 KB is
   that JSON cut at 16 KB. `AgentToolModelOutput.Text`, `.Json` and `.Content`
   are the renderings; `IsError` on a text or JSON output counts as a failed
-  call, and over MCP it is an error result (`isError`). The strings and numbers
-  of the result, and an object key with a digit in it, are never replayed
-  (`Cache.Derived` `tool-output`), and so is the text the tool renders.
+  call, and over MCP it is an error result (`isError`). A [cached run](#cached-runs)
+  does not replay a tool with a `toModelOutput`: the recording stops at its call.
+  e2e redacts a number in the result that matches a configured secret before the
+  model reads it, but hands a `toModelOutput` the original numbers and redacts what it renders.
   Building a tool from an AI SDK tool (`defineTool`) has no counterpart.
 - A tool can call a service. Give `AgentOptions.ToolFactories`
   (or `config.WithToolFactories(factories, agent)`, upstream's `({ services }) => defineTool(...)`
@@ -124,10 +123,73 @@ same dictionary. A config file cannot declare one as code.
   it started (they stop only when no other holder remains);
   a run with no test to run, and test discovery, call none. A tool passed to one `ActAsync` call replaces a configured one of
   its name, a factory tool included, and `CreateAgent` takes no factories, since a program starts
-  no services. A step that calls a tool built by a factory replays from the cache only up to that
-  call, even with `mutates: false`, so the tool runs live and reads fresh data; under strict cache
-  that call fails the step with `REPLAY_MISSING`, as any gap does. Return only what the step
+  no services. A [cached run](#cached-runs) runs a tool built by a factory again, so it reads fresh
+  data from the service. Return only what the step
   needs, since service data reaches the model as plain text.
+
+## Cached runs
+
+A step that calls a read-only tool (`mutates: false`) can replay from the
+[cache](/features/caching/) without calling the model.
+
+On replay, e2e runs the tool again with the recorded input and compares the new
+output with the recorded one. If the output matches, replay continues,
+including recorded text the agent typed from that output. If the output
+changes, the tool throws, or the output can't be cached, replay hands the rest
+of the step to the agent, or fails with `REPLAY_MISSING` under
+`cache.strict`. If a recorded tool was renamed, removed, or changed to
+`mutates: true`, or is now offered only on other platforms, replay stops as
+stale (`action-failed`). A `read-write` run replaces the recording once the run
+passes and the step is confirmed.
+
+On a hand-off, the agent gets the output of each read-only tool that already
+ran, including a changed output (as the trimmed JSON of the replayed action,
+and in `StepExecutorContext.ReplayedPrefix.ReplayedActions` for a custom
+executor). The agent never gets a tool output that holds a secret, even if that
+value becomes a secret later in the replay. If a tool's output holds a
+configured secret when it returns, replay stops at that call. If a recorded tool
+throws during replay, e2e keeps the existing entry when the step fails, or when
+it passes without the agent calling that tool again. If the agent calls that
+tool itself after the hand-off, the new recording replaces the entry in
+`read-write` mode once the run passes and the step is confirmed. If a tool
+throws while recording, or returns output that can't be cached, e2e records up
+to that call.
+
+Keep read-only tools side-effect free (no cursor, "mark as read", or state that
+moves forward) and dependent only on their input. Replay calls the tool right
+after the previous action finishes, so a tool that reads another system must
+wait for the data that action triggered. A tool that returns a new value on
+every run (such as a one-time code) hands off to the agent on every run and
+replaces the recording in `read-write` mode once the run passes and the step is
+confirmed.
+
+To keep a read-only tool replayable:
+
+- **Use stable inputs.** Pass values that stay the same across runs, such as
+  text from the instruction or a `Values.Unique(...)` param. A `Unique` value
+  passed as a number makes the call a gap, so pass it as text to keep the step
+  replaying. The input must be JSON of at most 16 KB, with each string at most
+  4,096 characters, and hold no value read from the screen, a screenshot, or the
+  current date. Otherwise e2e records the call as a gap and stops recording
+  there.
+- **Return stable outputs.** Leave out fields that change on every run and
+  don't matter to the step, such as timestamps or generated IDs. A `Unique`
+  value in tool output matches across runs only when it is the entire string,
+  not part of a longer string like `order-<id>`. Output that holds a configured
+  secret, or a value JSON can't hold, makes the call a gap.
+- **Avoid options and patterns that force a gap.** e2e records a call as a gap
+  and stops recording there for a tool with a `toModelOutput`, a call that ran
+  at the same time as an action or a mutating tool, or a tool a
+  [custom executor](/features/custom-executors/) brings itself. A tool that
+  keeps the recording moving must be one of the agent's configured tools or one
+  the `ActAsync` call passed.
+- **Know what a replay checks.** The port runs no schema validation of a
+  tool's input on a live call, so replay hands the tool the stored input as it
+  handed it the model's, with no check beforehand. It has no `needsApproval`.
+- **Return a stable id from `AttachScreenshotAsync`.** The artifact id a tool
+  gets back changes on every run, so a replay stops at a tool that returns it.
+  Return a stable value, such as `{ "saved": true }`, to keep the step
+  replaying.
 
 On a device, `MobileTools.Create(engine)` from `E2E.Mobile` builds the tool
 pack upstream calls `mobileTools` (`open_app`, `alert`; a swipe between two points is the agent's built-in `swipe_at`), offered only
