@@ -1065,6 +1065,11 @@ public sealed partial class E2eInitTests : CliInitTestBase
             reference => Assert.Equal(range, (string)reference.Attribute("Version")!)
         );
         Assert.Equal(ai, Json("e2e.config.json")["agents"] is not null);
+        if (ai)
+        {
+            Assert.Equal("openai/gpt-6-luna", (string?)Json("e2e.config.json")["agents"]!["default"]!["model"]);
+        }
+
         Assert.Equal(
             ai,
             Read("ExampleTests.cs")
