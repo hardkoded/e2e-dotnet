@@ -647,6 +647,66 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
         Assert.Equal(Enumerable.Repeat(true, 9), offscreen.Skip(offscreen.Count - 9));
     }
 
+    // .NET-only (no upstream `it`): upstream has no switch that makes a role query match hidden nodes, which `ToBeAttachedAsync` and `WaitForAsync` set here.
+    [Fact]
+    public async Task Reads_again_for_a_role_query_asked_to_match_hidden_nodes_when_a_long_list_left_items_out()
+    {
+        var table = new
+        {
+            role = "table",
+            ref_id = "@s:e1",
+            elided = 1_000,
+            children = new[]
+            {
+                new
+                {
+                    role = "row",
+                    name = "Finder",
+                    ref_id = "@s:e2",
+                    bounds = new
+                    {
+                        x = 0,
+                        y = 10,
+                        width = 300,
+                        height = 20,
+                    },
+                },
+            },
+        };
+        var (surface, _, _) = await Launched(
+            new Scenario
+            {
+                ["snapshot"] =
+                [
+                    Screen(
+                        "w-mine",
+                        new
+                        {
+                            name = "Processes",
+                            bounds = new
+                            {
+                                x = 0,
+                                y = 0,
+                                width = 300,
+                                height = 300,
+                            },
+                            children = new[] { table },
+                        }
+                    ),
+                ],
+            },
+            new LaunchOptions { Observe = false }
+        );
+        var row = LocatorExpression.ForRole("row", "Safari", new RoleOptions());
+        Assert.Empty(await surface.LocateAsync(row, Operation()));
+        await Rejects(
+            surface.LocateAsync(row with { IncludeHidden = true }, Operation()),
+            "NODE_STALE",
+            "too long to read whole",
+            true
+        );
+    }
+
     [Fact]
     public async Task Answers_a_window_read_the_deadline_stopped_as_the_timeout_it_is_so_a_wait_ends_on_its_last_whole_read()
     {

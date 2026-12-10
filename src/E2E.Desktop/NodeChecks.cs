@@ -87,17 +87,28 @@ internal static class NodeChecks
     /// node holds is whole only when none of its candidates holds a list with items left out. Any other expression (a text or test id query, which
     /// match hidden nodes, or a selector) could miss one. Upstream's <c>wholeInReadWithItemsOutOfView</c>.
     /// </summary>
-    internal static bool WholeInReadWithItemsOutOfView(LocatorExpression expression, SemanticNode root)
+    internal static bool WholeInReadWithItemsOutOfView(LocatorExpression expression, SemanticNode root) =>
+        WholeInReadWithItemsOutOfView(expression, root, expression.IncludeHidden);
+
+    /// <summary>
+    /// <paramref name="includeHidden"/> is <see cref="LocatorExpression.IncludeHidden"/> of the whole expression (.NET-only: <c>ToBeAttachedAsync</c> and
+    /// <c>WaitForAsync</c> set it), which makes a role query match a hidden node too, so it can match an item left out; a <c>Visible</c> query never does.
+    /// </summary>
+    private static bool WholeInReadWithItemsOutOfView(
+        LocatorExpression expression,
+        SemanticNode root,
+        bool includeHidden
+    )
     {
         switch (expression.Kind)
         {
             case "index":
-                return WholeInReadWithItemsOutOfView(expression.Source!, root);
+                return WholeInReadWithItemsOutOfView(expression.Source!, root, includeHidden);
             case "union":
-                return WholeInReadWithItemsOutOfView(expression.Left!, root)
-                    && WholeInReadWithItemsOutOfView(expression.Right!, root);
+                return WholeInReadWithItemsOutOfView(expression.Left!, root, includeHidden)
+                    && WholeInReadWithItemsOutOfView(expression.Right!, root, includeHidden);
             case "filter":
-                if (!WholeInReadWithItemsOutOfView(expression.Source!, root))
+                if (!WholeInReadWithItemsOutOfView(expression.Source!, root, includeHidden))
                 {
                     return false;
                 }
@@ -112,8 +123,11 @@ internal static class NodeChecks
             case "selector" or "frame":
                 return false;
             default:
-                return (expression.Kind == "role" || expression.Visible)
-                    && (expression.Parent is null || WholeInReadWithItemsOutOfView(expression.Parent, root));
+                return ((expression.Kind == "role" && !includeHidden) || expression.Visible)
+                    && (
+                        expression.Parent is null
+                        || WholeInReadWithItemsOutOfView(expression.Parent, root, includeHidden)
+                    );
         }
     }
 

@@ -383,7 +383,13 @@ internal sealed partial class DesktopSurface
     private async Task<bool> HoldsFocusAsync(NodeBinding binding, string window, DesktopOperation operation)
     {
         // Read as the binding was: a locator's binding comes from a whole read, an observation's from an interactive one.
-        var now = await CaptureAsync(operation, window, forMask: false, whole: !binding.Interactive)
+        var now = await CaptureAsync(
+                operation,
+                window,
+                forMask: false,
+                whole: !binding.Interactive,
+                offscreenItems: binding.OffscreenItems
+            )
             .ConfigureAwait(false);
         // A read that ran out of time gives every control a fresh id, so it cannot tell which one holds focus: that is no lost focus.
         if (now?.CutShort == true)
