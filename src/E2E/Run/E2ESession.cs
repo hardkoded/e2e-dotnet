@@ -724,6 +724,26 @@ public sealed class E2ESession : IAsyncDisposable
                     Signal = budget.Token,
                 }
             );
+            // What the engine adds to the context and to each screen (`Engine.members`), built over a context whose operations name the screen.
+            EngineFixtureContext MembersContext(Screen root, string? screenId) =>
+                new(root, () =>
+                    OperationContext.Test with
+                    {
+                        Timeout = options.ActionTimeout,
+                        Signal = budget.Token,
+                        Screen = screenId,
+                    }
+                );
+            var memberSpec = launched.Starter.Members;
+            EngineMembers? ScreenMembersOf(WindowScreen windowScreen, string id) =>
+                memberSpec?.Screen is { } declared
+                    ? new EngineMembers("each screen", declared, () => MembersContext(windowScreen, id))
+                    : null;
+            if (addressable && ScreenMembersOf((WindowScreen)screen, OperationContext.FirstScreen) is { } firstMembers)
+            {
+                ((WindowScreen)screen).EngineMembers = firstMembers;
+            }
+
             // The target's fixtures, served from its handle: the browser surface the Browser fixture runs over, and the fixture an engine builds from the
             // attempt's context (upstream's engine `fixtures` factories, run/fixtures.ts).
             IBrowserSession? browserSurface = null;
@@ -828,14 +848,25 @@ public sealed class E2ESession : IAsyncDisposable
                         app,
                         (WindowScreen)screen,
                         locatorEngine,
-                        () => agent
+                        () => agent,
+                        memberSpec?.Context is { } declaredContext
+                            ? new EngineMembers("the context", declaredContext, () =>
+                                MembersContext(unpinnedScreen, null)
+                            )
+                            : null,
+                        ScreenMembersOf
                     )
                     : new Context(
                         E2E.Context.DefaultName,
                         string.IsNullOrWhiteSpace(options.TargetName) ? options.EnginePlatform : options.TargetName,
                         app,
                         screen,
-                        () => agent
+                        () => agent,
+                        memberSpec?.Context is { } declaredPlain
+                            ? new EngineMembers("the context", declaredPlain, () =>
+                                MembersContext(unpinnedScreen, null)
+                            )
+                            : null
                     ),
                 Services = options.Services,
                 CancellationToken = timeout.Token,

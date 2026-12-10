@@ -16,9 +16,18 @@ namespace E2E;
 public class Context
 {
     private readonly Func<Agent> _agent;
+    private readonly EngineMembers? _members;
 
-    internal Context(string name, string target, App app, Screen screen, Func<Agent> agent)
+    internal Context(
+        string name,
+        string target,
+        App app,
+        Screen screen,
+        Func<Agent> agent,
+        EngineMembers? members = null
+    )
     {
+        _members = members;
         Name = name;
         Target = target;
         App = app;
@@ -40,6 +49,17 @@ public class Context
 
     /// <summary>The first screen of this context, for the whole test.</summary>
     public Screen Screen { get; }
+
+    /// <summary>
+    /// What the engine adds to the <c>context</c> (<see cref="EngineMembersSpec.Context"/>), as <typeparamref name="T"/>, the type it declares: the web
+    /// engine's <c>goto</c> and <c>url</c> of the tab shown, an app's own <c>newPage</c>. Built on first read and kept. Throws <c>UNSUPPORTED_CAPABILITY</c>
+    /// when the engine adds none. Upstream's <c>addMembers</c> copies them onto the context; a C# object takes no members at run time.
+    /// </summary>
+    public T Members<T>()
+        where T : class =>
+        (_members ?? new EngineMembers("the context", null, () => throw new InvalidOperationException())).Get<T>(
+            "context.Members"
+        );
 
     /// <summary>The name of a test's own context, which no context <c>context.create()</c> makes may take. Upstream's <c>DEFAULT_CONTEXT</c>.</summary>
     internal const string DefaultName = "default";
@@ -103,6 +123,7 @@ public class WindowContext : Context
     };
 
     private readonly LocatorEngine _engine;
+    private readonly Func<WindowScreen, string, EngineMembers?>? _screenMembers;
     private readonly WindowScreen _first;
     private readonly Dictionary<string, WindowScreen> _held = new(StringComparer.Ordinal);
 
@@ -112,10 +133,13 @@ public class WindowContext : Context
         App app,
         WindowScreen screen,
         LocatorEngine engine,
-        Func<Agent> agent
+        Func<Agent> agent,
+        EngineMembers? members = null,
+        Func<WindowScreen, string, EngineMembers?>? screenMembers = null
     )
-        : base(name, target, app, screen, agent)
+        : base(name, target, app, screen, agent, members)
     {
+        _screenMembers = screenMembers;
         _engine = engine;
         _first = screen;
     }
@@ -138,6 +162,7 @@ public class WindowContext : Context
             if (!_held.TryGetValue(listed.Id, out var screen))
             {
                 screen = new WindowScreen(_first, _engine.OnScreen(listed.Id), listed.Id);
+                screen.EngineMembers = _screenMembers?.Invoke(screen, listed.Id);
                 _held[listed.Id] = screen;
             }
 

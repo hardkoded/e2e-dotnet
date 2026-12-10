@@ -1,0 +1,61 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Reflection;
+using System.Runtime.ExceptionServices;
+using E2E.Engine;
+
+namespace E2E;
+
+/// <summary>
+/// What an engine adds to one core object (<see cref="EngineMembersSpec.Context"/> to the <c>context</c>, <see cref="EngineMembersSpec.Screen"/> to a
+/// screen): built from the declared factory on first read, over the attempt, and kept. Upstream's <c>addMembers</c> (<c>run/context.ts</c>) copies the
+/// members onto the core object; a C# object takes none at run time, so <see cref="Context.Members{T}"/> and <see cref="WindowScreen.Members{T}"/> read them as the
+/// type the engine declares.
+/// </summary>
+internal sealed class EngineMembers(string what, Delegate? factory, Func<EngineFixtureContext> context)
+{
+    private readonly object _gate = new();
+    private object? _built;
+
+    /// <summary>The members as <typeparamref name="T"/>, built on first read. <paramref name="api"/> names the call for the error.</summary>
+    public T Get<T>(string api)
+        where T : class
+    {
+        if (factory is null)
+        {
+            throw new TestException("UNSUPPORTED_CAPABILITY", $"{api}: this target's engine adds no members to {what}");
+        }
+
+        object built;
+        lock (_gate)
+        {
+            _built ??= Build();
+            built = _built;
+        }
+
+        return built as T
+            ?? throw new TestException(
+                "INVALID_ARGUMENT",
+                $"{api}: the engine's {what} members are {built.GetType().Name}, not {typeof(T).Name}"
+            );
+    }
+
+    private object Build()
+    {
+        object? made;
+        try
+        {
+            made = factory!.DynamicInvoke(context());
+        }
+        catch (TargetInvocationException invocation) when (invocation.InnerException is not null)
+        {
+            ExceptionDispatchInfo.Capture(invocation.InnerException).Throw();
+            throw;
+        }
+
+        return made
+            ?? throw new ConfigurationException("INVALID_CONFIG", $"the engine's {what} members must be an object");
+    }
+}
