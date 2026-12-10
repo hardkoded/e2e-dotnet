@@ -822,17 +822,8 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
 
                 if (!forced || isVerdict)
                 {
-                    try
-                    {
-                        await after.ConfigureAwait(false);
-                    }
-                    catch (Exception ex)
-                        when (ex is not OperationCanceledException
-                            && !(ex is E2EException stop && StepExecutors.IsRuntimeHardStop(stop))
-                        )
-                    {
-                        // The call before it failed for its own caller; this call goes on.
-                    }
+                    // The call before it may have failed for its own caller; this call goes on. Its failure reaches the turn through WhenAll.
+                    await Task.WhenAny(after).ConfigureAwait(false);
 
                     // A hard stop during an earlier call ends the turn: the old loop threw after each call, so nothing after it ran.
                     token.ThrowIfCancellationRequested();
