@@ -33,7 +33,10 @@ public sealed class RunnerEngineContractTests
         );
         var info = InitFactsFixture.Inits.Single();
         Assert.That(info.App?.Site, Is.EqualTo(new Uri(E2E.Playground.Testbed.Url).Host));
-        Assert.That(info.App?.Origin, Is.EqualTo(new Uri(E2E.Playground.Testbed.Url).GetLeftPart(UriPartial.Authority)));
+        Assert.That(
+            info.App?.Origin,
+            Is.EqualTo(new Uri(E2E.Playground.Testbed.Url).GetLeftPart(UriPartial.Authority))
+        );
         Assert.That(info.Headed, Is.False);
         // A test run is never a live session: an engine keeps what only e2e mcp may do from it.
         Assert.That(info.LiveSession, Is.False);

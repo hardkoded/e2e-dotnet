@@ -138,7 +138,8 @@ public sealed class InitFactsFixture : SessionFixtureBase
 {
     public static List<EngineInitInfo> Inits { get; } = [];
 
-    protected override IEngine CreateEngine() => throw new InvalidOperationException("this fixture hands the runner an engine handle");
+    protected override IEngine CreateEngine() =>
+        throw new InvalidOperationException("this fixture hands the runner an engine handle");
 
     protected override EngineHandle? CreateEngineHandle()
     {
