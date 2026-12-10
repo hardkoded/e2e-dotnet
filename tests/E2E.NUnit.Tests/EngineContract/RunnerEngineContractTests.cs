@@ -10,12 +10,36 @@ namespace E2E.NUnit.Tests.EngineContract;
 /// <summary>
 /// The saved-session <c>it</c>s of <c>describe('runner &lt;-&gt; engine contract')</c> in upstream's <c>engine-contract.test.ts</c>, run through
 /// NUnit with <c>[E2ESetup]</c> and <c>[E2ESession]</c>. The port has no collector, so a setup test runs whether or not a selected test needs its
-/// session, and the state capability is checked when a session is consumed, not before the run: both <c>it</c>s about that are partial.
+/// session, and the state capability is checked when a session is consumed, not before the run: both <c>it</c>s about that are partial. "hands init the harness-resolved facts and every attempt its own context" is partial too.
 /// </summary>
 public sealed class RunnerEngineContractTests
 {
     [OneTimeTearDown]
     public void RemoveSessions() => SessionRun.Cleanup();
+
+    [Test]
+    public void Partial_Hands_init_the_harness_resolved_facts_and_every_attempt_its_own_context()
+    {
+        // Partial: the fixture is NUnit's, so the check of the run report (the target's engine record and capabilities, the report's
+        // schema, the attempt's artifacts directory and signal) is not made; what init is handed is checked as upstream checks it.
+        InitFactsFixture.Inits.Clear();
+
+        var results = NestedSessionRun.Run(nameof(InitFactsFixture.Taps_a_node));
+
+        Assert.That(
+            results[nameof(InitFactsFixture.Taps_a_node)].ResultState.Status,
+            Is.EqualTo(TestStatus.Passed),
+            results[nameof(InitFactsFixture.Taps_a_node)].Message
+        );
+        var info = InitFactsFixture.Inits.Single();
+        Assert.That(info.App?.Site, Is.EqualTo(new Uri(E2E.Playground.Testbed.Url).Host));
+        Assert.That(info.App?.Origin, Is.EqualTo(new Uri(E2E.Playground.Testbed.Url).GetLeftPart(UriPartial.Authority)));
+        Assert.That(info.Headed, Is.False);
+        // A test run is never a live session: an engine keeps what only e2e mcp may do from it.
+        Assert.That(info.LiveSession, Is.False);
+        Assert.That(info.RunId, Is.Not.Empty);
+        Assert.That(info.TargetName, Is.Not.Empty);
+    }
 
     [Test]
     public void Partial_A_session_consumed_on_a_target_without_a_state_capability_fails_before_its_setup_test_saves()

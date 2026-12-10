@@ -30,6 +30,12 @@ internal sealed record LaunchOptions
 
     /// <summary>Whether the worker serves an <c>e2e mcp</c> session, as <c>init</c> receives it.</summary>
     public bool LiveSession { get; init; }
+
+    /// <summary>The OS the surface drives; macOS unless a test says otherwise.</summary>
+    public string Platform { get; init; } = "macos";
+
+    /// <summary>The run's environment; a Mac's, with a secret in it, unless a test says otherwise.</summary>
+    public IReadOnlyDictionary<string, string?>? Env { get; init; }
 }
 
 /// <summary>
@@ -241,7 +247,7 @@ public abstract class SurfaceTestBase : IAsyncLifetime
                     Settle = launch.Options?.SettleMilliseconds is not null,
                 }
             ),
-            "macos",
+            launch.Platform,
             () => fake
         );
         _surfaces.Add(surface);
@@ -256,14 +262,15 @@ public abstract class SurfaceTestBase : IAsyncLifetime
                         LaunchArgumentValues = launch.LaunchArgumentValues,
                     },
                 // A secret in the run's environment, which the app the engine launches may not see.
-                Env = new Dictionary<string, string?>
-                {
-                    ["HOME"] = "/Users/ada",
-                    ["PATH"] = "/usr/bin:/bin",
-                    ["LANG"] = "en_US.UTF-8",
-                    ["LC_ALL"] = "C",
-                    ["E2E_PROBE_SECRET"] = "hunter2",
-                },
+                Env = launch.Env
+                    ?? new Dictionary<string, string?>
+                    {
+                        ["HOME"] = "/Users/ada",
+                        ["PATH"] = "/usr/bin:/bin",
+                        ["LANG"] = "en_US.UTF-8",
+                        ["LC_ALL"] = "C",
+                        ["E2E_PROBE_SECRET"] = "hunter2",
+                    },
                 Headed = launch.RunHeaded,
                 LiveSession = launch.LiveSession,
                 TargetName = "macos",

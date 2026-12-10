@@ -131,3 +131,41 @@ public sealed class SessionContractBreaksFixture : SessionFixtureBase
     [E2ESession("never-saved")]
     public Task Restores_a_session_nobody_saved() => Task.CompletedTask;
 }
+
+/// <summary>The test of upstream's "hands init the harness-resolved facts" <c>it</c>: its engine keeps what its <c>Init</c> is given.</summary>
+[Explicit("Run by RunnerEngineContractTests")]
+public sealed class InitFactsFixture : SessionFixtureBase
+{
+    public static List<EngineInitInfo> Inits { get; } = [];
+
+    protected override IEngine CreateEngine() => throw new InvalidOperationException("this fixture hands the runner an engine handle");
+
+    protected override EngineHandle? CreateEngineHandle()
+    {
+        var engine = new WebEngine(new WebEngineOptions());
+        return EngineHandleAdapter.ToHandle(
+            engine,
+            context =>
+                engine.StartAsync(
+                    new EngineStartOptions { BaseUrl = E2E.Playground.Testbed.Url, TargetName = "fake" },
+                    context.Signal
+                ),
+            spec =>
+                spec with
+                {
+                    Init = info =>
+                    {
+                        lock (Inits)
+                        {
+                            Inits.Add(info);
+                        }
+
+                        return Task.CompletedTask;
+                    },
+                }
+        );
+    }
+
+    [Test]
+    public async Task Taps_a_node() => await App.OpenAsync("/browser");
+}
