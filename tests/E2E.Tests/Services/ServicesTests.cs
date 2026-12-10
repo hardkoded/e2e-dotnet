@@ -823,9 +823,10 @@ public sealed class ServicesTests
     }
 
     [Fact]
-    public async Task Replays_a_step_whole_when_a_tool_passed_to_the_call_replaces_a_configured_factory_tool_of_its_name()
+    public async Task Replays_a_step_whole_calling_again_the_tool_passed_to_the_call_in_place_of_a_configured_factory_tool_of_its_name()
     {
         var project = RunProject.CreateProject();
+        var serviceReads = 0;
         var summaries = new List<string>();
         var model = new FakeLoopModel(call =>
         {
@@ -868,7 +869,15 @@ public sealed class ServicesTests
                 Config = """{ "cache": { "mode": "read-write" } }""",
                 Services = new Dictionary<string, Service>
                 {
-                    ["inbox"] = Define.DefineService(_ => Once(new InboxService(() => "from the service"))),
+                    ["inbox"] = Define.DefineService(_ =>
+                        Once(
+                            new InboxService(() =>
+                            {
+                                Interlocked.Increment(ref serviceReads);
+                                return "from the service";
+                            })
+                        )
+                    ),
                 },
                 Agents = new Dictionary<string, AgentOptions>
                 {
@@ -888,10 +897,11 @@ public sealed class ServicesTests
             var replayed = await RunProject.RunExistingAsync(project, Options());
             var step = ActStep(replayed, "reads the inbox the call passes");
             Assert.Equal(E2E.Reports.CacheMode.SelfFinalized, step.Cache!.Mode);
-            Assert.Equal(2, step.Cache.ReplayedActions);
-            Assert.Equal(2, step.Cache.TotalActions);
+            Assert.Equal(3, step.Cache.ReplayedActions);
+            Assert.Equal(3, step.Cache.TotalActions);
             Assert.Equal(0, step.Metrics!.ModelCalls);
             Assert.Equal(callsAfterRecord, model.Calls.Count);
+            Assert.Equal(0, serviceReads);
         }
         finally
         {
@@ -900,15 +910,26 @@ public sealed class ServicesTests
     }
 
     [Fact]
-    public async Task Replays_a_step_up_to_its_read_only_service_tool_which_runs_live_and_reads_fresh_data_and_replays_a_step_with_a_static_read_only_tool_whole()
+    public async Task Replays_each_step_up_to_the_first_service_tool_whose_data_changed_since_the_recording()
     {
         var project = RunProject.CreateProject();
-        var inboxReads = 0;
-        var noteReads = 0;
+        var round = 0;
+        int inboxReads = 0,
+            profileReads = 0,
+            noteReads = 0;
+        var tools = new Dictionary<string, string>
+        {
+            ["inbox"] = "read_inbox",
+            ["profile"] = "read_profile",
+            ["note"] = "read_note",
+        };
         var model = new FakeLoopModel(call =>
         {
             var replayed = call.PromptText.Contains("Cached replay already performed", StringComparison.Ordinal);
             var turn = (call.ToolResults?.Count ?? 0) + (replayed ? 1 : 0);
+            var source = tools.Keys.FirstOrDefault(key =>
+                call.PromptText.Contains("from the " + key, StringComparison.Ordinal)
+            ) ?? "note";
             if (turn == 0)
             {
                 return ModelResponses.Tap("button", "Start");
@@ -916,10 +937,7 @@ public sealed class ServicesTests
 
             if (turn == 1)
             {
-                return ModelResponses.Call(
-                    call.PromptText.Contains("inbox", StringComparison.Ordinal) ? "read_inbox" : "read_note",
-                    new { }
-                );
+                return ModelResponses.Call(tools[source], new { });
             }
 
             if (turn == 2)
@@ -930,36 +948,59 @@ public sealed class ServicesTests
             return ModelResponses.Done(
                 "passed",
                 call.ToolResults?.FirstOrDefault(result =>
-                    result.StartsWith("code ", StringComparison.Ordinal)
-                    || result.StartsWith("note ", StringComparison.Ordinal)
+                    result.StartsWith("code", StringComparison.Ordinal)
+                    || result.StartsWith("ada", StringComparison.Ordinal)
+                    || result.StartsWith("note", StringComparison.Ordinal)
                 )
                     ?? "nothing read"
             );
         });
         AgentToolFactory readInbox = services =>
         {
-            var inbox = services.Get<InboxService>("inbox");
-            return new AgentTool("reads the inbox", ToolSchema(), false, (_, _) => Task.FromResult(inbox.Read()));
+            var backend = services.Get<BackendService>("backend");
+            return new AgentTool("reads the inbox", ToolSchema(), false, (_, _) => Task.FromResult(backend.Inbox()));
+        };
+        AgentToolFactory readProfile = services =>
+        {
+            var backend = services.Get<BackendService>("backend");
+            return new AgentTool("reads the profile", ToolSchema(), false, (_, _) =>
+                Task.FromResult(backend.Profile())
+            );
         };
         var readNote = new AgentTool("reads a note", ToolSchema(), false, (_, _) =>
-            Task.FromResult($"note {Interlocked.Increment(ref noteReads)}")
-        );
-        InMemoryTest Enters(string source) => new($"enters the code from the {source}", async session =>
+        {
+            Interlocked.Increment(ref noteReads);
+            return Task.FromResult("note");
+        });
+        InMemoryTest Uses(string source) => new($"uses what it reads from the {source}", async session =>
             {
                 await session.App.OpenAsync("/");
-                await session.Agent.ActAsync($"enter the code from the {source}");
+                await session.Agent.ActAsync($"use what you read from the {source}");
                 await Expect.That(session.Screen.GetByRole("status", "Progress")).ToHaveTextAsync("Done");
             });
         RunProjectOptions Options() =>
             new()
             {
                 EngineHandle = CounterPage.Handle(StartFinishWorld()),
-                Tests = [Enters("inbox"), Enters("note")],
+                Tests = [Uses("inbox"), Uses("profile"), Uses("note")],
                 Config = """{ "cache": { "mode": "read-write" } }""",
                 Services = new Dictionary<string, Service>
                 {
-                    ["inbox"] = Define.DefineService(_ =>
-                        Once(new InboxService(() => $"code {Interlocked.Increment(ref inboxReads)}"))
+                    ["backend"] = Define.DefineService(_ =>
+                        Once(
+                            new BackendService(
+                                () =>
+                                {
+                                    Interlocked.Increment(ref inboxReads);
+                                    return $"code {round}";
+                                },
+                                () =>
+                                {
+                                    Interlocked.Increment(ref profileReads);
+                                    return "ada@test";
+                                }
+                            )
+                        )
                     ),
                 },
                 Agents = new Dictionary<string, AgentOptions>
@@ -967,36 +1008,176 @@ public sealed class ServicesTests
                     ["default"] = new AgentOptions
                     {
                         Model = model.Model,
-                        ToolFactories = new Dictionary<string, AgentToolFactory> { ["read_inbox"] = readInbox },
+                        ToolFactories = new Dictionary<string, AgentToolFactory>
+                        {
+                            ["read_inbox"] = readInbox,
+                            ["read_profile"] = readProfile,
+                        },
                         Tools = new Dictionary<string, AgentTool> { ["read_note"] = readNote },
                     },
                 },
             };
         try
         {
+            round = 1;
             var recorded = await RunProject.RunExistingAsync(project, Options());
             Assert.Equal(
-                [E2E.Reports.ResultStatus.Passed, E2E.Reports.ResultStatus.Passed],
+                [E2E.Reports.ResultStatus.Passed, E2E.Reports.ResultStatus.Passed, E2E.Reports.ResultStatus.Passed],
                 recorded.Report.Run.Results.Select(result => result.Status)
             );
-            Assert.Equal([1, 1], [inboxReads, noteReads]);
 
+            round = 2;
             var replayed = await RunProject.RunExistingAsync(project, Options());
             Assert.Equal(
-                [E2E.Reports.ResultStatus.Passed, E2E.Reports.ResultStatus.Passed],
+                [E2E.Reports.ResultStatus.Passed, E2E.Reports.ResultStatus.Passed, E2E.Reports.ResultStatus.Passed],
                 replayed.Report.Run.Results.Select(result => result.Status)
             );
-            var inboxStep = ActStep(replayed, "enters the code from the inbox");
+            var inboxStep = ActStep(replayed, "uses what it reads from the inbox");
             Assert.Equal(E2E.Reports.CacheMissReason.Gap, inboxStep.Cache!.Reason);
-            Assert.Equal(1, inboxStep.Cache.ReplayedActions);
+            Assert.Equal(2, inboxStep.Cache.ReplayedActions);
             Assert.Equal(3, inboxStep.Cache.TotalActions);
             Assert.Equal("code 2", inboxStep.Explanation);
-            var noteStep = ActStep(replayed, "enters the code from the note");
-            Assert.Equal(E2E.Reports.CacheMode.SelfFinalized, noteStep.Cache!.Mode);
-            Assert.Equal(2, noteStep.Cache.ReplayedActions);
-            Assert.Equal(2, noteStep.Cache.TotalActions);
-            Assert.Equal(0, noteStep.Metrics!.ModelCalls);
-            Assert.Equal([2, 1], [inboxReads, noteReads]);
+            foreach (var source in new[] { "profile", "note" })
+            {
+                var step = ActStep(replayed, $"uses what it reads from the {source}");
+                Assert.Equal(E2E.Reports.CacheMode.SelfFinalized, step.Cache!.Mode);
+                Assert.Equal(3, step.Cache.ReplayedActions);
+                Assert.Equal(3, step.Cache.TotalActions);
+                Assert.Equal(0, step.Metrics!.ModelCalls);
+                // The recorded verdict quoted what the tool returned, which a later run can differ from.
+                Assert.Matches("recorded verdict: step passed\\z", step.Explanation);
+            }
+
+            // The replay runs every tool again; the model runs the inbox once more after the hand-off.
+            Assert.Equal([3, 2, 2], [inboxReads, profileReads, noteReads]);
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
+    [Fact]
+    public async Task Records_a_sign_in_entry_again_each_run_the_emailed_code_changes()
+    {
+        var project = RunProject.CreateProject();
+        var code = "481920";
+        var submitted = new List<string>();
+        var model = new FakeLoopModel(call =>
+        {
+            var screen = call.PromptText + "\n" + string.Join('\n', call.ToolResults ?? []);
+            // After the hand-off the replay has tapped "Send code" and run read_code already.
+            var turn =
+                (call.ToolResults?.Count ?? 0)
+                + (call.PromptText.Contains("Cached replay already performed", StringComparison.Ordinal) ? 2 : 0);
+            // The code comes from the tool's result, or from the hand-off notice when the replay ran the tool.
+            var read = System.Text.RegularExpressions.Regex.Match(screen, "\"code\":\\s*\"(\\d+)\"").Groups[1].Value;
+            return turn switch
+            {
+                0 => ModelResponses.Tap("button", "Send code"),
+                1 => ModelResponses.Call("read_code", new { address = "ada@test" }),
+                2 => ModelResponses.Fill("textbox", "Code", read.Length == 0 ? "no code" : read),
+                3 => ModelResponses.Tap("button", "Verify"),
+                _ => ModelResponses.Done("passed", $"signed in with {code}"),
+            };
+        });
+        AgentToolFactory readCode = services =>
+        {
+            var mail = services.Get<MailService>("mail");
+            return new AgentTool(
+                "reads the latest sign-in mail",
+                new JsonObject
+                {
+                    ["type"] = "object",
+                    ["properties"] = new JsonObject { ["address"] = new JsonObject { ["type"] = "string" } },
+                    ["required"] = new JsonArray("address"),
+                    ["additionalProperties"] = false,
+                },
+                false,
+                (input, _, _) => Task.FromResult<JsonNode?>(mail.Latest((string)input["address"]!))
+            );
+        };
+        DocumentWorld World() => new DocumentWorld().Map("/", page =>
+            {
+                var status = page.Status("Status");
+                status.Text = "Waiting";
+                page.Button("Send code", () => status.Text = "Sent");
+                var field = page.Textbox("Code", "");
+                page.Button("Verify", () =>
+                {
+                    submitted.Add(field.Value ?? "");
+                    status.Text = field.Value == code ? "Verified" : "Rejected";
+                });
+            });
+        RunProjectOptions Options() =>
+            new()
+            {
+                EngineHandle = CounterPage.Handle(World()),
+                Tests = [new InMemoryTest("signs in with the emailed code", async session =>
+                    {
+                        await session.App.OpenAsync("/");
+                        await session.Agent.ActAsync("sign in as ada@test with the code from the inbox");
+                        await Expect.That(session.Screen.GetByRole("status", "Status")).ToHaveTextAsync("Verified");
+                    })],
+                Config = """{ "cache": { "mode": "read-write" } }""",
+                Services = new Dictionary<string, Service>
+                {
+                    ["mail"] = Define.DefineService(_ =>
+                        Once(
+                            new MailService(address => new JsonObject
+                            {
+                                ["to"] = address,
+                                ["code"] = code,
+                                ["subject"] = "Your sign-in code",
+                            })
+                        )
+                    ),
+                },
+                Agents = new Dictionary<string, AgentOptions>
+                {
+                    ["default"] = new AgentOptions
+                    {
+                        Model = model.Model,
+                        ToolFactories = new Dictionary<string, AgentToolFactory> { ["read_code"] = readCode },
+                    },
+                },
+            };
+        string Cached() =>
+            string.Join(
+                '\n',
+                Directory
+                    .EnumerateFiles(Path.Combine(project.Dir, ".e2e", "cache"), "*.json", SearchOption.AllDirectories)
+                    .Order(StringComparer.Ordinal)
+                    .Select(File.ReadAllText)
+            );
+        try
+        {
+            var recorded = await RunProject.RunExistingAsync(project, Options());
+            Assert.Equal(E2E.Reports.CacheMode.Missed, ActStep(recorded, "signs in with the emailed code").Cache!.Mode);
+
+            var previous = Cached();
+            foreach (var next in new[] { "773311", "550142" })
+            {
+                code = next;
+                var replayed = await RunProject.RunExistingAsync(project, Options());
+
+                Assert.Equal(
+                    E2E.Reports.ResultStatus.Passed,
+                    RunProject.ResultByTitle(replayed, "signs in with the emailed code").Status
+                );
+                var step = ActStep(replayed, "signs in with the emailed code");
+                Assert.Equal(E2E.Reports.CacheMode.AgentConcluded, step.Cache!.Mode);
+                Assert.Equal(E2E.Reports.CacheMissReason.Gap, step.Cache.Reason);
+                Assert.Equal(2, step.Cache.ReplayedActions);
+                Assert.Equal(4, step.Cache.TotalActions);
+
+                var stored = Cached();
+                Assert.NotEqual(previous, stored);
+                Assert.Contains(next, stored, StringComparison.Ordinal);
+                previous = stored;
+            }
+
+            Assert.Equal(["481920", "773311", "550142"], submitted);
         }
         finally
         {
@@ -1390,4 +1571,8 @@ public sealed class ServicesTests
     private sealed record AlphaService(string Url, Func<string, int> Record);
 
     private sealed record InboxService(Func<string> Read);
+
+    private sealed record BackendService(Func<string> Inbox, Func<string> Profile);
+
+    private sealed record MailService(Func<string, JsonNode> Latest);
 }

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace E2E;
@@ -124,6 +125,68 @@ internal static class Trace
         return output;
     }
 
+    /// <summary>
+    /// Upstream's <c>mapJsonText</c>: maps every string inside a JSON value, object keys included, keeping its shape; a null from
+    /// <paramref name="map"/>, or two keys it maps to one, aborts the whole value (null). Returns a copy; <paramref name="value"/> is not
+    /// changed. A JSON <c>null</c> maps to itself, which this method also reports as null: a stored input is never a bare null.
+    /// </summary>
+    internal static JsonNode? MapJsonText(JsonNode? value, Func<string, string?> map)
+    {
+        switch (value)
+        {
+            case null:
+                return null;
+            case JsonValue leaf when leaf.GetValueKind() == JsonValueKind.String:
+                return map(leaf.GetValue<string>()) is { } text ? JsonValue.Create(text) : null;
+            case JsonArray list:
+                var items = new JsonArray();
+                foreach (var item in list)
+                {
+                    // A null item is JSON null, which holds no text to map.
+                    if (item is null)
+                    {
+                        items.Add(null);
+                        continue;
+                    }
+
+                    if (MapJsonText(item, map) is not { } mappedItem)
+                    {
+                        return null;
+                    }
+
+                    items.Add(mappedItem);
+                }
+
+                return items;
+            case JsonObject entries:
+                var mappedEntries = new JsonObject();
+                foreach (var (key, item) in entries)
+                {
+                    if (map(key) is not { } mappedKey || mappedEntries.ContainsKey(mappedKey))
+                    {
+                        return null;
+                    }
+
+                    if (item is null)
+                    {
+                        mappedEntries[mappedKey] = null;
+                        continue;
+                    }
+
+                    if (MapJsonText(item, map) is not { } mappedItem)
+                    {
+                        return null;
+                    }
+
+                    mappedEntries[mappedKey] = mappedItem;
+                }
+
+                return mappedEntries;
+            default:
+                return value.DeepClone();
+        }
+    }
+
     /// <summary>Maps one optional text: false when the text exists and maps to nothing, true for an absent one.</summary>
     private static bool TryMap(string? text, Func<string, string?> map, out string? mapped)
     {
@@ -225,6 +288,17 @@ internal static class Trace
                 }
 
                 mapped.Url = url;
+                break;
+            case "callTool":
+                // A tool input is a replay input too: an address made with unique() must be this run's, or the tool reads the
+                // recording run's inbox.
+                var mappedInput = MapJsonText(action.Input, map);
+                if (mappedInput is null)
+                {
+                    return null;
+                }
+
+                mapped.Input = mappedInput;
                 break;
             case "fill" when IsSecretMarker(action):
                 break;
@@ -388,8 +462,8 @@ internal sealed class KeyContextConverter : JsonConverter<TraceKeyContext>
 /// <summary>
 /// Upstream's <c>DerivedReason</c> (<c>cache/trace.ts</c>): why a typed value was this run's data rather than the flow's, by the rule
 /// that flagged it (<c>agent/derived.ts</c>): read off a screenshot, the whole name or text of a node, a token with a digit shown as a
-/// word of its own, a value a tool of the step returned, or a date or time reckoned from today. An entry stores it as <c>pixels</c>,
-/// <c>whole-node</c>, <c>minted-token</c>, <c>tool-output</c>, or <c>date</c> on a <c>tool</c> action.
+/// word of its own, or a date or time reckoned from today. An entry stores it as <c>pixels</c>,
+/// <c>whole-node</c>, <c>minted-token</c>, or <c>date</c> on a <c>tool</c> action.
 /// </summary>
 [JsonConverter(typeof(DerivedReasonConverter))]
 public enum DerivedReason
@@ -402,9 +476,6 @@ public enum DerivedReason
 
     /// <summary>The value is data-shaped and some node showed it as a word of its own.</summary>
     MintedToken,
-
-    /// <summary>A tool of the step returned the value, or its results were too large to keep whole.</summary>
-    ToolOutput,
 
     /// <summary>A date or a clock time, which the model reckons from today.</summary>
     Date,

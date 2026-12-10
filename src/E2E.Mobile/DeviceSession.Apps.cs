@@ -557,6 +557,134 @@ public sealed partial class DeviceSession
         );
 
     /// <summary>
+    /// Sets the whole device's language and region through agent-device's <c>settings locale</c>. The locale it replaced is kept for
+    /// <see cref="RestoreLocaleAsync(CancellationToken)"/> the first time, inside the tracked request, so a change that lands after its caller gave up is still
+    /// put back. It counts as an action: Android redraws a running app in the new language at once. Upstream's surface <c>setLocale</c>.
+    /// </summary>
+    public async Task SetLocaleAsync(string? locale, CancellationToken cancellationToken = default)
+    {
+        var tag = E2E.Mobile.Locale.RequireLocale(locale);
+        await ScreenCommandAsync(
+                "device.setLocale",
+                (client, token) =>
+                {
+                    var change = ChangeLocaleAsync(client, tag, token);
+                    lock (_worker.LocaleChanges)
+                    {
+                        _worker.LocaleChanges.Add(change);
+                    }
+
+                    _ = change.ContinueWith(
+                        settled =>
+                        {
+                            lock (_worker.LocaleChanges)
+                            {
+                                _worker.LocaleChanges.Remove(settled);
+                            }
+                        },
+                        CancellationToken.None,
+                        TaskContinuationOptions.ExecuteSynchronously,
+                        TaskScheduler.Default
+                    );
+                    return change;
+                },
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+    }
+
+    private async Task<JsonNode?> ChangeLocaleAsync(
+        IDeviceClient client,
+        string tag,
+        CancellationToken cancellationToken
+    )
+    {
+        var result = await client
+            .CallAsync(
+                DeviceMethods.SettingsUpdate,
+                Selection.ToArgs(("setting", JsonValue.Create("locale")), ("state", JsonValue.Create(tag))),
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+        _worker.LocaleToRestore ??= new LocaleRestore(E2E.Mobile.Locale.PreviousLocale(result));
+        return result;
+    }
+
+    /// <summary>
+    /// Puts back the locale the device held before the first <c>device.setLocale</c> since the last restore; <c>reset</c> when agent-device
+    /// reported none. A change still pending settles first, so it cannot land after the restore, and its locale is the one kept. Upstream's
+    /// surface <c>restoreLocale</c>.
+    /// </summary>
+    internal Task RestoreLocaleAsync(CancellationToken cancellationToken) =>
+        RestoreLocaleAsync(_engine, _worker, _where, cancellationToken);
+
+    internal static async Task RestoreLocaleAsync(
+        MobileEngineAdapter engine,
+        DeviceWorker worker,
+        string? where,
+        CancellationToken cancellationToken
+    )
+    {
+        Task[] pending;
+        lock (worker.LocaleChanges)
+        {
+            pending = [.. worker.LocaleChanges];
+        }
+
+        if (pending.Length > 0)
+        {
+            try
+            {
+                await Task.WhenAll(
+                        pending.Select(task =>
+                            task.ContinueWith(
+                                static _ => { },
+                                CancellationToken.None,
+                                TaskContinuationOptions.ExecuteSynchronously,
+                                TaskScheduler.Default
+                            )
+                        )
+                    )
+                    .WaitAsync(cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw DeviceSupport.Cancelled("settling a device locale change cancelled");
+            }
+        }
+
+        var restore = worker.LocaleToRestore;
+        if (restore is null || (worker.Tracked ?? worker.Client) is not { } client)
+        {
+            return;
+        }
+
+        await DeviceErrors
+            .RunCommandAsync(
+                "restore the device locale",
+                token =>
+                    client.CallAsync(
+                        DeviceMethods.SettingsUpdate,
+                        DevicePool
+                            .DeviceSelectionFor(engine.Options.Platform, worker.Binding)
+                            .ToArgs(
+                                ("setting", JsonValue.Create("locale")),
+                                ("state", JsonValue.Create(restore.Locale ?? "reset"))
+                            ),
+                        token
+                    ),
+                cancellationToken,
+                where
+            )
+            .ConfigureAwait(false);
+        if (ReferenceEquals(worker.LocaleToRestore, restore))
+        {
+            worker.LocaleToRestore = null;
+        }
+    }
+
+    /// <summary>
     /// Resets the simulator's keychain through agent-device. simctl resets the whole simulator's, not one app's, and only
     /// a simulator has one to reset: Android is refused before any device command.
     /// </summary>

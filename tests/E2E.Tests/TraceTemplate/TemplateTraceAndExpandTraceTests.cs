@@ -475,4 +475,27 @@ public sealed class TemplateTraceAndExpandTraceTests
         Assert.Equal("/companies/delta-updated", expanded?.EndRoute);
         Assert.Equal("Gamma Updated", expanded?.Appeared![0].Name);
     }
+
+    [Fact]
+    public void Never_replays_a_tool_input_whose_keys_would_collide_once_a_unique_value_fills_them()
+    {
+        var recorded = new CacheEntry
+        {
+            Actions =
+            [
+                new RecordedAction
+                {
+                    Kind = "callTool",
+                    Summary = "tool lookup",
+                    Tool = "lookup",
+                    Input = new JsonObject { ["acct-111"] = true, ["{{param:/account}}"] = false },
+                    OutputDigest = new string('a', 64),
+                },
+            ],
+            Summary = "looked up",
+            Route = "/",
+        };
+
+        Assert.Null(CacheKeys.ExpandTrace(recorded, [new ParamTemplate("/account", "acct-111")]));
+    }
 }

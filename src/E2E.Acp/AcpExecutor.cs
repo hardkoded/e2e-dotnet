@@ -410,7 +410,9 @@ public static class AcpExecutor
             if (context.ReplayedPrefix is { } prefix)
             {
                 parts.Add(
-                    $"A cached replay already performed these actions for this step: {string.Join("; ", prefix.ReplayedActions)}. It stopped ({ReplayHandOffReasons.Name(prefix.StopReason)}). Continue from the current screen; do not redo them."
+                    prefix.ReplayedActions.Count == 0
+                        ? $"A cached replay started this step and stopped ({ReplayHandOffReasons.Name(prefix.StopReason)}) before any recorded action completed. Continue from the current screen."
+                        : $"A cached replay already performed these actions for this step: {string.Join("; ", prefix.ReplayedActions)}. It stopped ({ReplayHandOffReasons.Name(prefix.StopReason)}). Continue from the current screen; do not redo them."
                 );
                 if (prefix.UncertainAction is not null)
                 {

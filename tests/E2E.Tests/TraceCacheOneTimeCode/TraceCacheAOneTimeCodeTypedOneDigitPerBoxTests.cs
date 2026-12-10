@@ -80,7 +80,7 @@ public sealed class TraceCacheAOneTimeCodeTypedOneDigitPerBoxTests
     }
 
     [Fact]
-    public async Task Records_every_box_as_a_gap_and_never_types_the_last_runs_code()
+    public async Task Records_the_first_box_as_a_gap_and_never_types_the_last_runs_code()
     {
         var directory = TwoTapCounter.NewDirectory();
         using var site = await OneTimeCodePage.StartAsync();
@@ -88,21 +88,15 @@ public sealed class TraceCacheAOneTimeCodeTypedOneDigitPerBoxTests
         await RunAsync(directory, site.Url, first);
 
         var actions = TwoTapCounter.OnlyEntry(directory).Actions;
-        // A lone digit is no word of the sentence that shows the code; only the field's purpose makes each fill this run's data.
-        Assert.Equal(6, actions.Count);
-        foreach (var action in actions)
-        {
-            Assert.Equal(
-                ("tool", "type (run-time value)", DerivedReason.MintedToken),
-                (action.Kind, action.Text, action.Derived)
-            );
-        }
+        // A lone digit is no word of the sentence that shows the code; only the field's purpose makes the fill this run's data. The recording ends at that gap.
+        var gap = Assert.Single(actions);
+        Assert.Equal(("tool", "type (run-time value)", DerivedReason.MintedToken), (gap.Kind, gap.Text, gap.Derived));
 
         var second = new CodeRecord();
         var result = await RunAsync(directory, site.Url, second);
 
         Assert.Equal(1, second.Calls);
         Assert.False(second.SawIncorrect);
-        Assert.Equal(("missed", "gap", 6), (result.Cache?.Mode, result.Cache?.Reason, result.Cache?.TotalActions));
+        Assert.Equal(("missed", "gap", 1), (result.Cache?.Mode, result.Cache?.Reason, result.Cache?.TotalActions));
     }
 }

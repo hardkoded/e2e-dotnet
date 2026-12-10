@@ -182,7 +182,8 @@ internal static class Phases
         {
             var (_, classified, message, _) = ErrorSerializer.Classify(cause);
             var code = cause is E2EException { Code: var runnerCode } ? runnerCode : classified;
-            var first = message.Split('\n')[0].Trim();
+            // Redacted whole before the cut: a secret split over lines keeps no line of itself.
+            var first = (host.Redact is { } redact ? redact(message) : message).Split('\n')[0].Trim();
             host.Steps?.RecordEvent(
                 new StepEvent
                 {
@@ -210,8 +211,8 @@ internal static class Phases
     }
 }
 
-/// <summary>The step recorder and debug trace a phase reports into (upstream's <c>PhaseHost</c>); no recorder when the work belongs to no attempt.</summary>
-internal sealed record PhaseHost(StepRecorder? Steps, DebugTrace Debug);
+/// <summary>The step recorder and debug trace a phase reports into (upstream's <c>PhaseHost</c>); no recorder when the work belongs to no attempt. <paramref name="Redact"/> is the run's secret redactor: a failure's message passes it whole, before any part of it is kept.</summary>
+internal sealed record PhaseHost(StepRecorder? Steps, DebugTrace Debug, Func<string, string>? Redact = null);
 
 /// <summary>One instrumented phase: the event kind it records, the debug bucket it feeds, and its name (upstream's <c>PhaseSpec</c>, without the <c>api</c> it never reads).</summary>
 internal sealed record PhaseSpec(StepEventKind Kind, string Phase, string? Name = null);

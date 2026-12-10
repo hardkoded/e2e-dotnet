@@ -47,6 +47,7 @@ internal static class TraceRead
             "pressKey",
             "dismissKeyboard",
             "tool",
+            "callTool",
         ],
         StringComparer.Ordinal
     );
@@ -117,7 +118,8 @@ internal static class TraceRead
         && action.HasValidKeyboard()
         && action.HasValidDestination()
         && action.HasValidSize()
-        && action.HasValidTab();
+        && action.HasValidTab()
+        && action.HasValidCallTool();
 
     private static bool HasNull<T>(List<T> items)
         where T : class => items.Any(item => item is null);

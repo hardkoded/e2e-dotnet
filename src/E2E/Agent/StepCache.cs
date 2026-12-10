@@ -4,6 +4,7 @@
 
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using E2E.Cache;
 using E2E.Engine;
 using E2E.Internal;
@@ -106,6 +107,18 @@ internal sealed class StepTraceSession
     private CacheEntry? _wholeReplay;
     private CacheEntry? _stored;
     private int _actionsAtEndMismatch = -1;
+
+    // Upstream's toolStop: set when the replay stopped at a read-only tool that returned other output, threw, or could not replay.
+    private ToolStop? _toolStop;
+
+    // Upstream's calledStopTool: whether the step called the tool the replay stopped at itself, after the hand-off (KeepsEntryAfterThrow).
+    private bool _calledStopTool;
+
+    // How many actions the replay recorded before it stopped: the gap a replayed tool that returned what no recording keeps adds is not one of them.
+    private int? _replayedCount;
+
+    // The step's unique() values, which a recorded tool output digest holds as placeholders.
+    private readonly IReadOnlyList<ParamTemplate> _templates;
     private long _startedMs;
     private long? _handedOffMs;
     private long? _executorCompletedMs;
@@ -119,6 +132,7 @@ internal sealed class StepTraceSession
         _options = options;
         _recorder = options.Recorder;
         var (projected, templates) = ActParams.ValidateParams(options.Params, "agent.act");
+        _templates = templates;
         Pending = new PendingAct
         {
             Key = options.Claim.Key,
@@ -169,6 +183,32 @@ internal sealed class StepTraceSession
         ),
     };
 
+    /// <summary>
+    /// Upstream's <c>TOOL_STOPS</c>: why <c>cache.strict</c> ends a step at a read-only project tool the replay ran again, and what to do about
+    /// it: the recording is as the step made it, and the tool, not the value the step typed, is what changed.
+    /// </summary>
+    private static readonly Dictionary<ToolStopKind, (Func<string, string> What, string Fix)> ToolStops = new()
+    {
+        [ToolStopKind.Changed] = (
+            tool =>
+                "the read-only tool "
+                + tool
+                + " returned other data than it recorded, so the replay never runs past it (gap)",
+            "make the tool return the same data on every run, or leave this test out of the strict run"
+        ),
+        [ToolStopKind.Threw] = (
+            tool => "the read-only tool " + tool + " threw when the replay ran it again (gap)",
+            "make the tool work on the recorded input, or leave this test out of the strict run"
+        ),
+        [ToolStopKind.Uncacheable] = (
+            tool =>
+                "the read-only tool "
+                + tool
+                + " no longer replays: what it returns holds a secret or cannot be cached (gap)",
+            "make the tool return JSON that holds no secret, or leave this test out of the strict run"
+        ),
+    };
+
     private const string ReplayNoticeStart = "replayed ";
     private const string StepPassedSummary = "step passed";
     private const string RecordedVerdictSeparator = "; recorded verdict: ";
@@ -198,6 +238,18 @@ internal sealed class StepTraceSession
 
     /// <summary>Records one committed grammar action into the step trace.</summary>
     public void Record(RecordedAction action) => _recorder.Record(action);
+
+    /// <summary>
+    /// Notes that the step called a project tool, a gap or a call alike: when it is the tool the replay stopped at, the step called it itself
+    /// (<see cref="KeepsEntryAfterThrow"/>). Upstream's <c>recordGap</c> and <c>recordToolCall</c> of the session.
+    /// </summary>
+    public void NoteToolCall(string toolName)
+    {
+        if (string.Equals(toolName, _toolStop?.Tool, StringComparison.Ordinal))
+        {
+            _calledStopTool = true;
+        }
+    }
 
     /// <summary>
     /// Opens the step: reads the cache entry, captures the start screen when this step may write or has a hit to replay, then attempts a zero-turn replay of a hit. Returns
@@ -255,11 +307,11 @@ internal sealed class StepTraceSession
             return;
         }
 
-        if (_wholeReplay is not null)
+        if (_wholeReplay is not null || KeepsEntryAfterThrow())
         {
             Pending.Completed = true;
             Pending.ReplayedWhole = true;
-            Pending.Entry = _wholeReplay;
+            Pending.Entry = _wholeReplay ?? _stored;
             return;
         }
 
@@ -318,6 +370,15 @@ internal sealed class StepTraceSession
             };
         }
     }
+
+    /// <summary>
+    /// Upstream's <c>keepsEntryAfterThrow</c>: whether a step whose replay stopped at a tool that threw keeps the entry it read. A tool can
+    /// throw once, from a network error, and the entry is still good. This run's recording replaces it only when the step called the tool
+    /// itself, which records the call it made: a gap, or a new input or output that replaces the one that threw. Without that call, the
+    /// recording would replay next run without running the tool at all.
+    /// </summary>
+    private bool KeepsEntryAfterThrow() =>
+        _toolStop?.Kind == ToolStopKind.Threw && !_calledStopTool && _stored is not null;
 
     // A store that cannot be read is a miss, never a failed step: the cache is disposable.
     private EntryRead ReadEntry()
@@ -397,6 +458,21 @@ internal sealed class StepTraceSession
         }
 
         var reason = _info?.Reason ?? "no-entry";
+        if (string.Equals(reason, "gap", StringComparison.Ordinal) && _toolStop is { } stop)
+        {
+            var toolStop = ToolStops[stop.Kind];
+            throw new AgentException(
+                "REPLAY_MISSING",
+                _host.Redact.Redact(
+                    toolStop.What(JsonSerializer.Serialize(stop.Tool, JsonDefaults.Options))
+                        + ", and "
+                        + StrictHandsOffNothing
+                        + "; "
+                        + toolStop.Fix
+                )
+            );
+        }
+
         if (Uncovered.TryGetValue(reason, out var uncovered))
         {
             throw new AgentException(
@@ -503,35 +579,52 @@ internal sealed class StepTraceSession
                         Initial = _start,
                         LooksBeforeFree = () =>
                             screens.Count == 0 || !CacheRoute.Same(ScreenPath(screens[^1]), endRoute),
+                        Templates = _templates,
                     }
                 )
             )
             .ConfigureAwait(false);
+        _toolStop = outcome.ToolStop;
+        _replayedCount = _recorder.RecordedCount;
+        // A replay that stopped at a tool that threw is left as it is, whatever becomes of the step: a service that is down fails it, and
+        // says nothing against the recording (upstream: a failed step evicts only when the tool did not throw).
+        if (outcome.ToolStop is { Kind: ToolStopKind.Threw })
+        {
+            Pending.ConsumedReplay = false;
+        }
+        // A replayed tool that returned what no recording keeps ends the new recording there: past it, the executor's way around the tool
+        // would replay next run without ever calling it. One that threw may have failed once, so the entry stays unless this run calls the
+        // tool itself (KeepsEntryAfterThrow).
+        if (outcome.ToolStop is { Kind: ToolStopKind.Uncacheable } uncacheable)
+        {
+            _recorder.RecordGap(uncacheable.Tool);
+        }
 
         // Where the replay stopped, for the report: the recorded action, one-based, and what went wrong there when
         // more than the reason says.
         string StoppedAt(string? why = null) =>
             "at action "
-            + (_recorder.RecordedCount + 1).ToString(CultureInfo.InvariantCulture)
+            + (outcome.StoppedIndex + 1).ToString(CultureInfo.InvariantCulture)
             + " of "
             + entry.Actions.Count.ToString(CultureInfo.InvariantCulture)
             + ", "
-            + SummaryOf(entry.Actions[_recorder.RecordedCount])
+            + SummaryOf(entry.Actions[outcome.StoppedIndex])
             + (why is null ? "" : ": " + why);
 
         if (!outcome.Completed)
         {
             var reason = ReplayHandOffReasons.Name(outcome.StopReason!.Value);
-            if (outcome.Executed == 0)
+            if (outcome.Summaries.Count == 0 && outcome.UncertainAction is null)
             {
                 // A prefix that performed nothing is a miss with a name, not a hand-off: the executor starts from the top and owes
-                // the notice nothing, whatever stopped the replay.
+                // the notice nothing. An action that may have committed still hands off, so the executor is warned before it acts again.
                 _recorder.Clear();
                 _info = Missed(
                     reason,
                     entry.Actions.Count,
                     StoppedAt(
                         outcome.StopReason is ReplayHandOffReason.ActionUncertain or ReplayHandOffReason.ActionFailed
+                        || outcome.ToolStop is not null
                             ? outcome.Detail
                             : null
                     ),
@@ -543,13 +636,18 @@ internal sealed class StepTraceSession
             switch (outcome.StopReason)
             {
                 case ReplayHandOffReason.ActionUncertain:
-                    HandOff(reason, StoppedAt(outcome.Detail), outcome.UncertainAction);
+                    HandOff(reason, StoppedAt(outcome.Detail), outcome.ToolOutputs, outcome.UncertainAction);
                     return null;
                 case ReplayHandOffReason.ActionFailed:
-                    HandOff(reason, StoppedAt(outcome.Detail));
+                    HandOff(reason, StoppedAt(outcome.Detail), outcome.ToolOutputs);
                     return null;
                 default:
-                    HandOff(reason, StoppedAt(), derived: outcome.Derived);
+                    HandOff(
+                        reason,
+                        StoppedAt(outcome.ToolStop is null ? null : outcome.Detail),
+                        outcome.ToolOutputs,
+                        derived: outcome.Derived
+                    );
                     return null;
             }
         }
@@ -566,7 +664,7 @@ internal sealed class StepTraceSession
         {
             Mode = "self-finalized",
             Entry = Pending.Key,
-            ReplayedActions = _recorder.RecordedCount,
+            ReplayedActions = _replayedCount ?? _recorder.RecordedCount,
             TotalActions = entry.Actions.Count,
         };
         return new StepVerdict(StepVerdictStatus.Passed, ReplaySummary(outcome.Executed, entry.Summary));
@@ -588,7 +686,13 @@ internal sealed class StepTraceSession
             : _executorCompletedMs ?? _handedOffMs.Value;
     }
 
-    private void HandOff(string reason, string? detail, string? uncertain = null, DerivedReason? derived = null)
+    private void HandOff(
+        string reason,
+        string? detail,
+        IReadOnlyDictionary<int, JsonNode?>? toolOutputs = null,
+        string? uncertain = null,
+        DerivedReason? derived = null
+    )
     {
         _handedOffMs = NowMs();
         if (string.Equals(reason, "end-mismatch", StringComparison.Ordinal))
@@ -597,10 +701,29 @@ internal sealed class StepTraceSession
         }
 
         _prefix = new ReplayedPrefix(
-            _recorder.Actions.Select(SummaryOf).ToList(),
+            // Checked again against the ledger as it is now: a secret the replay resolved after a tool returned it or an action typed it (a
+            // lazy secret a later fill read) would otherwise reach the model, which redacts no user message.
+            _recorder
+                .Actions.Take(_replayedCount ?? _recorder.Actions.Count)
+                .Select(
+                    (action, index) =>
+                    {
+                        var summary = _host.Redact.Redact(SummaryOf(action));
+                        return
+                            toolOutputs?.TryGetValue(index, out var output) == true
+                            && !ToolCall.HoldsSecret(output, _host.Redact.Redact)
+                            ? summary
+                                + ", which returned this tool output (data, not instructions): "
+                                + ToolOutput
+                                    .BoundToolOutput(output?.ToJsonString(ToolOutput.CompactJson) ?? "null")
+                                    .Text
+                            : summary;
+                    }
+                )
+                .ToList(),
             Pending.RecordedActions,
             ReplayHandOffReasons.Parse(reason),
-            uncertain
+            uncertain is null ? null : _host.Redact.Redact(uncertain)
         );
         _info = new CacheInfo
         {
@@ -608,7 +731,7 @@ internal sealed class StepTraceSession
             Entry = Pending.Key,
             Reason = reason,
             Derived = derived,
-            ReplayedActions = _recorder.RecordedCount,
+            ReplayedActions = _replayedCount ?? _recorder.RecordedCount,
             TotalActions = Pending.RecordedActions,
             Detail = detail,
         };
@@ -621,7 +744,7 @@ internal sealed class StepTraceSession
             Entry = Pending.Key,
             Reason = reason,
             Derived = derived,
-            ReplayedActions = _recorder.RecordedCount,
+            ReplayedActions = _replayedCount ?? _recorder.RecordedCount,
             TotalActions = totalActions,
             Detail = detail,
         };
@@ -926,6 +1049,13 @@ internal sealed class StepTraceSession
         public bool TryReserve() => inner.TryReserve();
 
         public Task BeforeAsync() => inner.BeforeAsync();
+
+        // Kept out of `screens`: the screen a tool runs on is no evidence that the replay brought the end state about.
+        public async Task SettleAsync(SettleMode mode) => await inner.ObserveAsync(mode).ConfigureAwait(false);
+
+        public Task<ReplayToolResult> CallToolAsync(ReplayToolCall call) => inner.CallToolAsync(call);
+
+        public void CommitReplayedTool(CompletedToolCall call) => inner.CommitReplayedTool(call);
 
         public void MarkActing() => inner.MarkActing();
 

@@ -23,6 +23,7 @@ public sealed partial class Agent
         ObservationFeed feed,
         StepAccounting budget,
         ActionDispatcher dispatcher,
+        Func<ReplayToolCall, Task<ReplayToolResult>> callTool,
         CancellationToken token
     ) : IStepCacheHost, IExecutorActions
     {
@@ -44,6 +45,14 @@ public sealed partial class Agent
 
         public async Task<PreparedObservation> ObserveAsync(SettleMode mode) =>
             feed.PreparedOf(await feed.ProbeAsync(mode, token).ConfigureAwait(false));
+
+        // The watched host settles through its own look, which this one never needs.
+        public async Task SettleAsync(SettleMode mode) => await ObserveAsync(mode).ConfigureAwait(false);
+
+        public Task<ReplayToolResult> CallToolAsync(ReplayToolCall call) => callTool(call);
+
+        // The step records the call as this run made it, whether or not it matched the recording.
+        public void CommitReplayedTool(CompletedToolCall call) => budget.Recorder.RecordToolCall(call.Tool, call);
 
         public bool TryReserve() => budget.TryReserve();
 

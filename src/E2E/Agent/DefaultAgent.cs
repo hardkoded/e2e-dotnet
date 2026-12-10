@@ -196,7 +196,12 @@ public static class DefaultAgent
     // action would double-commit a mutation.
     private static string FormatReplayedPrefix(ReplayedPrefix prefix)
     {
-        var lines = new List<string> { "Cached replay already performed these recorded actions for this step:" };
+        var lines = new List<string>();
+        if (prefix.ReplayedActions.Count > 0)
+        {
+            lines.Add("Cached replay already performed these recorded actions for this step:");
+        }
+
         for (var index = 0; index < prefix.ReplayedActions.Count; index++)
         {
             lines.Add($"{index + 1}. {prefix.ReplayedActions[index]}");
@@ -219,7 +224,11 @@ public static class DefaultAgent
             );
         }
 
-        lines.Add("Continue the step from the CURRENT screen state shown below — do NOT redo the actions above.");
+        lines.Add(
+            prefix.ReplayedActions.Count == 0
+                ? "Continue the step from the CURRENT screen state shown below."
+                : "Continue the step from the CURRENT screen state shown below — do NOT redo the actions above."
+        );
         return string.Join('\n', lines);
     }
 

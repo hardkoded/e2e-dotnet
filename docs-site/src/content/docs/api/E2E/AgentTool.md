@@ -64,9 +64,10 @@ public AgentTool(string description, JsonObject inputSchema, bool mutates, Func<
 
 
 A tool that answers a structured value: upstream's `execute` returning an object, with an optional `toModelOutput`. A result
-is read by the model as its JSON, cut at 16 KiB, unless `toModelOutput` renders it; it is redacted first. Every string
-and number in it, and an object key with a digit in it, is evidence a typed value is checked against, so a new recording never replays
-a value typed from it.
+is read by the model as its JSON, cut at 16 KiB, unless `toModelOutput` renders it; it is redacted first, a number
+that spells a configured secret included. A read-only tool without a `toModelOutput` replays in a cached run: its result is
+compared with the recorded one, and the step hands over to the agent when it differs (under `cache.strict` it fails with
+`REPLAY_MISSING` instead). With a `toModelOutput`, the converter gets numbers unredacted and its rendered text is redacted before the model reads it.
 
 **Parameters**
 
@@ -77,7 +78,7 @@ a value typed from it.
 | `mutates` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) | Whether running the tool can change the application. A mutating tool takes an action slot and ends replay of the step. |
 | `executeAsync` | [Func&lt;JsonObject, AgentToolContext, CancellationToken, Task&lt;JsonNode&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-4) | Runs the tool with its input as the model wrote it and the context of the step, and answers its result. |
 | `platforms` | [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1) | The engine platforms the tool is offered on. Null means every platform. |
-| `toModelOutput` | [Func&lt;JsonObject, JsonNode, AgentToolModelOutput&gt;](https://learn.microsoft.com/dotnet/api/system.func-3) | Renders the redacted result for the model from the call's input and the result, upstream's `toModelOutput({ input, output })`. Null sends the result's JSON. |
+| `toModelOutput` | [Func&lt;JsonObject, JsonNode, AgentToolModelOutput&gt;](https://learn.microsoft.com/dotnet/api/system.func-3) | Renders the result for the model (text is redacted, numbers are not until the rendered text is) from the call's input and the result, upstream's `toModelOutput({ input, output })`. Null sends the result's JSON. |
 
 <a id="E2E_AgentTool__ctor_System_String_System_Text_Json_Nodes_JsonObject_System_Boolean_System_Func_System_Text_Json_Nodes_JsonObject_System_Threading_CancellationToken_System_Threading_Tasks_Task_System_String___System_Collections_Generic_IReadOnlyList_System_String__"></a>
 

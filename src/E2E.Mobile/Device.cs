@@ -327,6 +327,18 @@ public sealed class Device
             )
         );
 
+    /// <summary>
+    /// Sets the device's language and region from a BCP 47 tag of a language, an optional script, and an optional region
+    /// (<c>"fr-FR"</c>, <c>"ja"</c>, <c>"zh-Hans-CN"</c>); any other value is <c>INVALID_ARGUMENT</c> before any device command. It changes
+    /// the whole device, every app on it: an iOS simulator's <c>AppleLanguages</c> and <c>AppleLocale</c>, an Android 8.0 or newer
+    /// device's system locale list. An iOS app reads its locale at launch, so call it before <c>App.OpenAsync()</c>, or relaunch; Android
+    /// applies it to running apps at once. When the attempt ends (a serial group's whole attempt), the engine puts back the locale the
+    /// device had before its first <c>SetLocaleAsync</c>. A physical iPhone, and any device agent-device cannot change the locale of, is
+    /// <c>UNSUPPORTED_CAPABILITY</c>.
+    /// </summary>
+    public Task SetLocaleAsync(string locale, CancellationToken cancellationToken = default) =>
+        RunAsync("device.setLocale", locale ?? "undefined", () => _session.SetLocaleAsync(locale, cancellationToken));
+
     /// <summary>Rotates the device.</summary>
     public Task SetOrientationAsync(DeviceOrientation orientation, CancellationToken cancellationToken = default) =>
         RunAsync("device.setOrientation", orientation.WireName(), () =>

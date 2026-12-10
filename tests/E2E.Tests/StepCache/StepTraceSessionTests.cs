@@ -405,6 +405,39 @@ public sealed class StepTraceSessionTests
         Assert.Equal(["navigate"], session.Pending.Entry!.Actions.Select(action => action.Kind));
     }
 
+    public static TheoryData<string, bool, string> ReadTools =>
+        new() { { "a gap", false, "tool" }, { "a replayable call", true, "callTool" } };
+
+    [Theory]
+    [MemberData(nameof(ReadTools))]
+    public async Task Keeps_the_replayed_flow_and_adds_the_tool_call_recorded_as_a_gap_or_a_call_when_the_agent_only_read_a_tool_after_the_end_screen_differed(
+        string label,
+        bool completes,
+        string recorded
+    )
+    {
+        Assert.True(label.Length > 0);
+        var context = EntryContext(endPath: "/customers", endAnchors: [SavedAnchor]);
+        var host = MakeHost(["/pricing", "/customers", "/customers"]);
+        var session = MakeSession(context, host);
+        await session.BeginAsync();
+        Assert.Equal(ReplayHandOffReason.EndMismatch, session.ReplayedPrefix?.StopReason);
+
+        host.Recorder.RecordToolCall(
+            "read_status",
+            completes
+                ? new E2E.Cache.CompletedToolCall(
+                    "read_status",
+                    new System.Text.Json.Nodes.JsonObject(),
+                    new System.Text.Json.Nodes.JsonObject { ["saved"] = true }
+                )
+                : null
+        );
+        await session.ConcludeAsync(StepOutcome.Passed, "the customers page is open");
+
+        Assert.Equal(["navigate", recorded], session.Pending.Entry!.Actions.Select(action => action.Kind));
+    }
+
     [Fact]
     public async Task Evicts_instead_of_re_staging_when_the_executor_had_to_repair_after_an_end_mismatch()
     {

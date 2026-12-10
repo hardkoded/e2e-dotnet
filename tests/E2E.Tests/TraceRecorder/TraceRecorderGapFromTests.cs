@@ -58,17 +58,6 @@ public sealed class TraceRecorderGapFromTests
     }
 
     [Fact]
-    public void Keeps_recording_after_the_gap()
-    {
-        var recorder = TraceRecorderTests.MakeRecorder();
-        TypeDigits(recorder);
-        recorder.GapFrom(0, DerivedReason.MintedToken);
-        recorder.Record("tap", UpgradeButton);
-
-        Assert.Equal(["tool", "tap"], TraceRecorderTests.Finalize(recorder)!.Actions.Select(action => action.Kind));
-    }
-
-    [Fact]
     public void Drops_the_pieces_without_a_new_gap_when_an_earlier_gap_already_hands_replay_off()
     {
         var recorder = TraceRecorderTests.MakeRecorder();

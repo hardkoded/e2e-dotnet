@@ -116,11 +116,16 @@ public sealed partial class AgentActToolsTests
     }
 
     // Structured results, read as the model reads them: a value, and an id that is a key. A value spelled by toJSON is a value here: a JSON tree holds no toJSON.
+    // A throw makes the call a gap; a stored result is checked again, and has changed.
     [Theory]
-    [InlineData("a value")]
-    [InlineData("a key")]
-    [InlineData("an error")]
-    public async Task Never_replays_a_value_or_error_a_tool_returned_the_next_run_types_its_own(string shape)
+    [InlineData("a value", "agent-concluded", "at action 1 of 2, tool next_ticket: tool output changed")]
+    [InlineData("a key", "agent-concluded", "at action 1 of 2, tool next_ticket: tool output changed")]
+    [InlineData("an error", "missed", "at action 1 of 1, tool next_ticket")]
+    public async Task Never_replays_a_value_or_error_a_tool_returned_the_next_run_types_its_own(
+        string shape,
+        string mode,
+        string detail
+    )
     {
         using var site = await TinySite.StartAsync(Page);
         var directory = TwoTapCounter.NewDirectory();
@@ -165,10 +170,7 @@ public sealed partial class AgentActToolsTests
 
         await RunAsync();
         var second = await RunAsync();
-        Assert.Equal(
-            ("missed", "gap", DerivedReason.ToolOutput),
-            (second.Cache?.Mode, second.Cache?.Reason, second.Cache?.Derived)
-        );
+        Assert.Equal((mode, "gap", detail), (second.Cache?.Mode, second.Cache?.Reason, second.Cache?.Detail));
     }
 
     [Theory]
@@ -177,6 +179,7 @@ public sealed partial class AgentActToolsTests
     [InlineData("a rejection")]
     [InlineData("a streamed value")]
     [InlineData("a converted value")]
+    [InlineData("a value from a copy of a built-in tool with a handler of its own")]
     public async Task Never_replays_a_value_from_a_tool_an_executor_added_to_its_own_loop(string shape)
     {
         using var site = await TinySite.StartAsync(Page);
@@ -188,7 +191,7 @@ public sealed partial class AgentActToolsTests
             Description = "Issues a ticket.",
             Parameters = JsonDocument.Parse("""{"type":"object"}""").RootElement.Clone(),
         };
-        ToolLoopTool Issuer() =>
+        ToolLoopTool Issuer(StepExecutorContext? context) =>
             shape switch
             {
                 "an error" => new(definition, (_, _) =>
@@ -205,6 +208,14 @@ public sealed partial class AgentActToolsTests
                     (_, _) => Task.FromResult<JsonNode?>(new JsonObject { ["held"] = Issue().Replace("TICKET-", "") }),
                     (_, output) => new AgentToolModelOutput.Text("TICKET-" + output!["held"]!.GetValue<string>())
                 ),
+                // The copy keeps the built-in tool's marker, which names the handler the built-in tool records through: this handler is another.
+                "a value from a copy of a built-in tool with a handler of its own" => AgentTools
+                    .CreateGrammarTools(context!)
+                    .First(tool => tool.Definition.Name == "observe") with
+                {
+                    Definition = definition,
+                    ExecuteAsync = (_, _) => Task.FromResult(new ToolLoopResult(Issue())),
+                },
                 _ => new(definition, (_, _) => Task.FromResult(new ToolLoopResult(Issue()))),
             };
         string Issue()
@@ -219,7 +230,7 @@ public sealed partial class AgentActToolsTests
                 Name = "with-tickets",
                 System = _ => "Type the next ticket.",
                 BuildPrompt = context => Task.FromResult(context.Step.Instruction),
-                Tools = (context, _) => [.. AgentTools.CreateGrammarTools(context), Issuer()],
+                Tools = (context, _) => [.. AgentTools.CreateGrammarTools(context), Issuer(context)],
             }
         );
         var loop = new FakeLoopModel(call =>
@@ -253,8 +264,8 @@ public sealed partial class AgentActToolsTests
         var second = await RunAsync();
         Assert.Equal(2, issued);
         Assert.Equal(
-            ("missed", "gap", DerivedReason.ToolOutput),
-            (second.Cache?.Mode, second.Cache?.Reason, second.Cache?.Derived)
+            ("missed", "gap", "at action 1 of 1, tool next_ticket"),
+            (second.Cache?.Mode, second.Cache?.Reason, second.Cache?.Detail)
         );
     }
 
