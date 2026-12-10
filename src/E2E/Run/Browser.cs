@@ -198,7 +198,6 @@ public sealed class Browser
         }
     }
 
-
     /// <summary>
     /// Navigates to <paramref name="url"/>, resolved against the base URL like <c>App.OpenAsync</c>,
     /// and waits for <see cref="GotoOptions.WaitUntil"/> within <see cref="GotoOptions.Timeout"/>.

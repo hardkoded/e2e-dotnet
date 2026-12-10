@@ -19,10 +19,59 @@ internal static class Downloads
     /// </summary>
     private static readonly HashSet<string> KeptExtensions = new(StringComparer.Ordinal)
     {
-        ".7z", ".avif", ".bin", ".bmp", ".bz2", ".css", ".csv", ".doc", ".docx", ".epub", ".gif", ".gz", ".htm", ".html", ".ics",
-        ".jpeg", ".jpg", ".js", ".json", ".jsonl", ".log", ".md", ".mov", ".mp3", ".mp4", ".ndjson", ".odp", ".ods", ".odt", ".ogg",
-        ".pdf", ".png", ".ppt", ".pptx", ".rtf", ".svg", ".tar", ".tgz", ".tif", ".tiff", ".tsv", ".txt", ".vcf", ".wav", ".webm",
-        ".webp", ".xls", ".xlsx", ".xml", ".xz", ".yaml", ".yml", ".zip",
+        ".7z",
+        ".avif",
+        ".bin",
+        ".bmp",
+        ".bz2",
+        ".css",
+        ".csv",
+        ".doc",
+        ".docx",
+        ".epub",
+        ".gif",
+        ".gz",
+        ".htm",
+        ".html",
+        ".ics",
+        ".jpeg",
+        ".jpg",
+        ".js",
+        ".json",
+        ".jsonl",
+        ".log",
+        ".md",
+        ".mov",
+        ".mp3",
+        ".mp4",
+        ".ndjson",
+        ".odp",
+        ".ods",
+        ".odt",
+        ".ogg",
+        ".pdf",
+        ".png",
+        ".ppt",
+        ".pptx",
+        ".rtf",
+        ".svg",
+        ".tar",
+        ".tgz",
+        ".tif",
+        ".tiff",
+        ".tsv",
+        ".txt",
+        ".vcf",
+        ".wav",
+        ".webm",
+        ".webp",
+        ".xls",
+        ".xlsx",
+        ".xml",
+        ".xz",
+        ".yaml",
+        ".yml",
+        ".zip",
     };
 
     /// <summary>
@@ -132,7 +181,14 @@ internal static class Downloads
             length++;
         }
 
-        return length > 0 && long.TryParse(name[..length], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var number)
+        return
+            length > 0
+            && long.TryParse(
+                name[..length],
+                System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out var number
+            )
             ? number
             : null;
     }

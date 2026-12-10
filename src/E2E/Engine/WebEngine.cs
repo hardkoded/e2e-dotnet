@@ -4120,7 +4120,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 _downloadScratch ??= Directory.CreateTempSubdirectory("e2e-downloads-").FullName;
                 directory = Path.Combine(
                     _downloadScratch,
-                    Interlocked.Increment(ref _artifactCounter).ToString("D3", System.Globalization.CultureInfo.InvariantCulture)
+                    Interlocked
+                        .Increment(ref _artifactCounter)
+                        .ToString("D3", System.Globalization.CultureInfo.InvariantCulture)
                 );
             }
 

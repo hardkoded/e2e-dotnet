@@ -33,7 +33,9 @@ public sealed class DownloadArtifactsTests : IDisposable
         registered.Add(await KeepAsync(shared, "second", "b.csv"));
 
         // The next member of the group keeps into the same directory afresh, and two write at once.
-        registered.AddRange(await Task.WhenAll(KeepAsync(shared, "third", "c.csv"), KeepAsync(shared, "fourth", "d.csv")));
+        registered.AddRange(
+            await Task.WhenAll(KeepAsync(shared, "third", "c.csv"), KeepAsync(shared, "fourth", "d.csv"))
+        );
 
         Assert.Equal(
             new[] { "001.csv", "002.csv", "003.csv", "004.csv" }.Select(name => "downloads/" + name),
@@ -42,7 +44,10 @@ public sealed class DownloadArtifactsTests : IDisposable
         Assert.Equal("first", File.ReadAllText(Path.Combine(shared, "downloads", "001.csv")));
         Assert.Equal(
             new[] { "first", "fourth", "second", "third" },
-            System.IO.Directory.GetFiles(Path.Combine(shared, "downloads")).Select(File.ReadAllText).Order(StringComparer.Ordinal)
+            System
+                .IO.Directory.GetFiles(Path.Combine(shared, "downloads"))
+                .Select(File.ReadAllText)
+                .Order(StringComparer.Ordinal)
         );
     }
 
@@ -51,8 +56,16 @@ public sealed class DownloadArtifactsTests : IDisposable
     {
         string?[] suggested =
         [
-            "report.CSV", "invoice.pdf", "token.sk_live_51Habc", "dump.ghp1234567890abcd", "..", "noextension", ".txt", "/tmp/dl/.json",
-            ".sk_live_51Habc", null,
+            "report.CSV",
+            "invoice.pdf",
+            "token.sk_live_51Habc",
+            "dump.ghp1234567890abcd",
+            "..",
+            "noextension",
+            ".txt",
+            "/tmp/dl/.json",
+            ".sk_live_51Habc",
+            null,
         ];
         var directory = NewDirectory();
         var registered = new List<string>();
@@ -73,7 +86,12 @@ public sealed class DownloadArtifactsTests : IDisposable
         await File.WriteAllTextAsync(source, text);
         return await Downloads.KeepAsync(
             artifactsDir,
-            new BrowserDownload { Path = source, AbsolutePath = source, SuggestedFilename = suggestedFilename },
+            new BrowserDownload
+            {
+                Path = source,
+                AbsolutePath = source,
+                SuggestedFilename = suggestedFilename,
+            },
             CancellationToken.None
         );
     }
