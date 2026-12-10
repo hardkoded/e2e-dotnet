@@ -68,7 +68,7 @@ public sealed class PageTarget : IInputTarget
         Opener = opener;
         _address = url;
         Held = held ?? opener?.Held ?? new HeldInput();
-        Keyboard = new Keyboard(this, Held);
+        Keyboard = new Cdp.Keyboard(this, Held);
         Mouse = new Mouse(this, Keyboard, Held);
     }
 
@@ -82,7 +82,7 @@ public sealed class PageTarget : IInputTarget
     public PageTarget? Opener { get; }
 
     /// <summary>The page's keyboard.</summary>
-    public Keyboard Keyboard { get; }
+    public Cdp.Keyboard Keyboard { get; }
 
     /// <summary>The page's mouse.</summary>
     public Mouse Mouse { get; }
