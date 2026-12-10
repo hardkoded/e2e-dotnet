@@ -568,7 +568,7 @@ public sealed partial class DevicePool
         catch (TakenDevice)
         {
             // Any other failure ends the run, and finish closes the session with the rest.
-            await AbandonAsync(info.TargetName, session, CancellationToken.None).ConfigureAwait(false);
+            await AbandonAsync(info.TargetName, session, cancellationToken).ConfigureAwait(false);
             throw;
         }
     }
@@ -603,12 +603,9 @@ public sealed partial class DevicePool
             held?.RemoveAll(warmed => warmed.Session == session);
         }
 
-        await CleanupBudget
-            .WithinAsync(
-                token => Task.WhenAll(gone.Select(warmed => CloseQuietlyAsync(warmed.Client, token))),
-                E2EDefaults.CleanupTimeout,
-                cancellationToken
-            )
+        // As upstream's `untilAborted(closing, signal)`: wait for the closes, or for the caller to cancel.
+        await Task.WhenAll(gone.Select(warmed => CloseQuietlyAsync(warmed.Client, cancellationToken)))
+            .WaitAsync(cancellationToken)
             .ConfigureAwait(false);
     }
 
