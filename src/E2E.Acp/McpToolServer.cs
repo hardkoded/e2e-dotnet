@@ -57,6 +57,13 @@ internal sealed class McpToolServer : IDisposable
 
     private static readonly string[] ProtocolVersions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
+    /// <summary>The stateless revision a client opts into per request, through <c>_meta</c>, instead of <c>initialize</c>.</summary>
+    private const string StatelessRevision = "2026-07-28";
+
+    private const string ProtocolVersionMeta = "io.modelcontextprotocol/protocolVersion";
+
+    private const int UnsupportedProtocolVersion = -32022;
+
     private readonly HttpListener _listener;
     private readonly string _route;
     private readonly string _name;
@@ -266,6 +273,12 @@ internal sealed class McpToolServer : IDisposable
         }
 
         var parameters = message.TryGetProperty("params", out var found) ? found : default;
+        if (method.GetString() == "subscriptions/listen")
+        {
+            await ListenAsync(response, parameters).ConfigureAwait(false);
+            return;
+        }
+
         JsonObject answer;
         try
         {
@@ -301,6 +314,8 @@ internal sealed class McpToolServer : IDisposable
                     ["capabilities"] = new JsonObject { ["tools"] = new JsonObject() },
                     ["serverInfo"] = new JsonObject { ["name"] = _name, ["version"] = "1" },
                 };
+            case "server/discover":
+                return Discover(parameters);
             case "ping":
                 return new JsonObject();
             case "tools/list":
@@ -333,6 +348,80 @@ internal sealed class McpToolServer : IDisposable
                 return await CallAsync(parameters, cancellationToken).ConfigureAwait(false);
             default:
                 throw new McpException(-32601, "Method not found");
+        }
+    }
+
+    private JsonObject Discover(JsonElement parameters)
+    {
+        var asked = RequestedRevision(parameters);
+        if (asked is not null && asked != StatelessRevision)
+        {
+            throw new McpException(
+                UnsupportedProtocolVersion,
+                $"Unsupported protocol version {asked}; this server speaks {StatelessRevision}"
+            );
+        }
+
+        return new JsonObject
+        {
+            ["supportedVersions"] = new JsonArray(StatelessRevision),
+            ["capabilities"] = new JsonObject { ["tools"] = new JsonObject { ["listChanged"] = true } },
+            ["serverInfo"] = new JsonObject { ["name"] = _name, ["version"] = "1" },
+        };
+    }
+
+    private static string? RequestedRevision(JsonElement parameters) =>
+        parameters.ValueKind == JsonValueKind.Object
+        && parameters.TryGetProperty("_meta", out var meta)
+        && meta.ValueKind == JsonValueKind.Object
+        && meta.TryGetProperty(ProtocolVersionMeta, out var version)
+        && version.ValueKind == JsonValueKind.String
+            ? version.GetString()
+            : null;
+
+    /// <summary>
+    /// Answers <c>subscriptions/listen</c> with an event stream: the acknowledgement first, then nothing, since the served tools never
+    /// change. The stream stays open until the server closes.
+    /// </summary>
+    private async Task ListenAsync(HttpListenerResponse response, JsonElement parameters)
+    {
+        var asked = RequestedRevision(parameters);
+        if (asked is not null && asked != StatelessRevision)
+        {
+            await WriteAsync(
+                    response,
+                    200,
+                    Failure((JsonElement?)null, UnsupportedProtocolVersion, $"Unsupported protocol version {asked}")
+                )
+                .ConfigureAwait(false);
+            return;
+        }
+
+        var acknowledged = new JsonObject
+        {
+            ["jsonrpc"] = "2.0",
+            ["method"] = "notifications/subscriptions/acknowledged",
+            ["params"] = new JsonObject
+            {
+                ["notifications"] = parameters.ValueKind == JsonValueKind.Object
+                && parameters.TryGetProperty("notifications", out var notifications)
+                    ? JsonNode.Parse(notifications.GetRawText())
+                    : new JsonObject(),
+            },
+        };
+        response.StatusCode = 200;
+        response.ContentType = "text/event-stream";
+        response.SendChunked = true;
+        var bytes = Encoding.UTF8.GetBytes($"data: {acknowledged.ToJsonString()}\n\n");
+        await response.OutputStream.WriteAsync(bytes, _stopToken).ConfigureAwait(false);
+        await response.OutputStream.FlushAsync(_stopToken).ConfigureAwait(false);
+        try
+        {
+            await Task.Delay(Timeout.Infinite, _stopToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // The server closed: end the stream.
         }
     }
 

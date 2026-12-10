@@ -29,6 +29,32 @@ void Fail()
     }
 }
 
+// A subscription answers with an event stream: pass each event on as one line, and exit when the server ends the stream.
+async Task Stream(HttpResponseMessage response)
+{
+    try
+    {
+        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync().ConfigureAwait(false));
+        string? sse;
+        while ((sse = await reader.ReadLineAsync().ConfigureAwait(false)) is not null)
+        {
+            if (sse.StartsWith("data:", StringComparison.Ordinal))
+            {
+                lock (writeGate)
+                {
+                    output.Write(sse[5..].Trim() + "\n");
+                }
+            }
+        }
+    }
+    catch (Exception error) when (error is HttpRequestException or IOException)
+    {
+        // The server hung up.
+    }
+
+    Environment.Exit(0);
+}
+
 async Task Forward(string line)
 {
     try
@@ -38,7 +64,15 @@ async Task Forward(string line)
             Content = new StringContent(line, Encoding.UTF8, "application/json"),
         };
         request.Headers.Accept.ParseAdd("application/json, text/event-stream");
-        using var response = await http.SendAsync(request).ConfigureAwait(false);
+        using var response = await http
+            .SendAsync(request, HttpCompletionOption.ResponseHeadersRead)
+            .ConfigureAwait(false);
+        if (response.Content.Headers.ContentType?.MediaType == "text/event-stream")
+        {
+            await Stream(response).ConfigureAwait(false);
+            return;
+        }
+
         var body = (await response.Content.ReadAsStringAsync().ConfigureAwait(false)).Trim();
         if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
         {
