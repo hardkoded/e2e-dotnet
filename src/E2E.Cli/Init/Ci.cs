@@ -791,11 +791,15 @@ internal static partial class Ci
     /// <summary>The gateways an existing config uses, by its <c>agents.default.provider</c> (upstream's <c>gatewaysInConfig</c>, which reads the import lines).</summary>
     internal static IReadOnlyList<GatewayPreset> GatewaysInConfig(JsonObject config)
     {
-        var provider =
-            config["agents"]?["default"]?["provider"] is JsonValue value && value.TryGetValue<string>(out var text)
-                ? text
-                : null;
-        return [.. Gateways.All.Where(gateway => gateway.Provider == provider)];
+        var agent = config["agents"]?["default"];
+        var executor = agent?["executor"] is JsonValue named && named.TryGetValue<string>(out var name) ? name : null;
+        if (executor is not null)
+        {
+            return [.. Gateways.All.Where(gateway => gateway.Executor == executor)];
+        }
+
+        var provider = agent?["provider"] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+        return [.. Gateways.All.Where(gateway => gateway.Executor is null && gateway.Provider == provider)];
     }
 
     /// <summary>Whether a config points an OpenAI-compatible model at a loopback <c>baseUrl</c>, which a CI runner cannot reach (upstream's <c>configUsesLocalModel</c>).</summary>

@@ -21,6 +21,7 @@ public sealed class WithContinueWithTests : CliInitTestBase, IAsyncLifetime
         "AI_GATEWAY_API_KEY",
         "VERCEL_OIDC_TOKEN",
         "OPENROUTER_API_KEY",
+        "ANTHROPIC_API_KEY",
         "APP_URL",
     ];
 
@@ -72,6 +73,28 @@ public sealed class WithContinueWithTests : CliInitTestBase, IAsyncLifetime
             StringComparison.Ordinal
         );
         Assert.DoesNotContain("Next:", Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    // Partial: the adapter is an npm package a .NET project does not restore, so the step to install it stands where the install runs upstream; installed, nothing holds the command back.
+    public async Task Hands_over_to_a_coding_agent_without_its_key_since_its_own_sign_in_is_not_inits_to_see()
+    {
+        Directory.CreateDirectory(Path.Combine(Dir, "node_modules", "@agentclientprotocol", "claude-agent-acp"));
+        Prompts.Engines = ["web"];
+        Prompts.NextSelect("claude-code");
+        Prompts.NextConfirm(true, true);
+        var outcome = await RunInitAsync(
+            new InitOptions
+            {
+                ContinueWith = Explore,
+                Windows = false,
+                RunInstall = (_, _) => Task.FromResult(0),
+            }
+        );
+        Assert.Equal(0, outcome.ExitCode);
+        Assert.Equal(InitResult.Scaffolded, outcome.Result);
+        Assert.True(outcome.Ready);
+        Assert.Contains($"Starting {Quoted}", Output, StringComparison.Ordinal);
     }
 
     [Theory]

@@ -18,6 +18,9 @@ namespace E2E.Cli;
 /// <param name="Keys">The environment variables the provider authenticates with, any one of them enough; the first is the one to set.</param>
 /// <param name="SendsEmptyKey">True when the provider sends an empty variable as the key, where the others read an empty one as unset.</param>
 /// <param name="Models">The provider's public model listing, which the wizard reads to offer a model picker; null for a provider with none.</param>
+/// <param name="Executor">For a coding agent: the <c>executor</c> the config names (upstream writes <c>claudeCode()</c> or <c>codex()</c>, its <c>field: 'executor'</c>), which stands in for <c>provider</c> and <c>model</c>.</param>
+/// <param name="SignIn">For a coding agent: the command that signs it in on this machine, which stands in for <paramref name="Keys"/>; only CI needs the key then.</param>
+/// <param name="Adapter">For a coding agent: the npm package of the adapter the executor starts, which the project installs (upstream lists it in <c>dependencies</c>).</param>
 internal sealed record GatewayPreset(
     string Id,
     string Label,
@@ -28,7 +31,10 @@ internal sealed record GatewayPreset(
     string? Login = null,
     IReadOnlyList<string>? Keys = null,
     bool SendsEmptyKey = false,
-    string? Models = null
+    string? Models = null,
+    string? Executor = null,
+    string? SignIn = null,
+    string? Adapter = null
 );
 
 /// <summary>Upstream's <c>cli/init/gateways.ts</c>: the model gateways `e2e init` offers.</summary>
@@ -70,6 +76,30 @@ internal static partial class Gateways
             "openai-compatible",
             "gpt-6-luna",
             "The endpoint serves the model id over the OpenAI chat API."
+        ),
+        new(
+            "claude-code",
+            "Claude Code",
+            "your Claude plan or ANTHROPIC_API_KEY, through the claude sign-in",
+            "",
+            "",
+            "Claude Code runs the agent steps with its own sign-in: run `claude` once, or set ANTHROPIC_API_KEY.",
+            Keys: ["ANTHROPIC_API_KEY"],
+            Executor: "claude-code",
+            SignIn: "claude",
+            Adapter: "@agentclientprotocol/claude-agent-acp"
+        ),
+        new(
+            "codex",
+            "Codex",
+            "your ChatGPT plan or OPENAI_API_KEY, through the codex sign-in",
+            "",
+            "",
+            "Codex runs the agent steps with its own sign-in: run `codex login` once, or set OPENAI_API_KEY.",
+            Keys: ["OPENAI_API_KEY", "CODEX_API_KEY"],
+            Executor: "codex",
+            SignIn: "codex login",
+            Adapter: "@agentclientprotocol/codex-acp"
         ),
         new(
             "chatgpt",

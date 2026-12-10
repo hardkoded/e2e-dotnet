@@ -10,7 +10,11 @@ namespace E2E.Cli.Tests.InitGateways;
 /// </summary>
 public sealed class InitGatewayScaffoldsTests
 {
-    public static TheoryData<string> GatewayIds() => [.. Gateways.All.Select(gateway => gateway.Id)];
+    public static TheoryData<string> GatewayIds() =>
+        [.. Gateways.All.Where(gateway => gateway.Executor is null).Select(gateway => gateway.Id)];
+
+    public static TheoryData<string> ExecutorGatewayIds() =>
+        [.. Gateways.All.Where(gateway => gateway.Executor is not null).Select(gateway => gateway.Id)];
 
     [Theory]
     [MemberData(nameof(GatewayIds))]
@@ -23,5 +27,34 @@ public sealed class InitGatewayScaffoldsTests
         Assert.Contains(agent.Provider, AgentConfig.Providers);
         Assert.False(string.IsNullOrEmpty(agent.Model));
         Assert.Equal(Gateways.GetGatewayPreset(id).Provider, agent.Provider);
+    }
+
+    [Theory]
+    [MemberData(nameof(ExecutorGatewayIds))]
+    // Partial: the config names the preset, and E2E.Acp builds it; the adapter is checked against the package it names in the AcpExecutor documentation.
+    public void Partial_Imports_an_executor_preset_E2E_Acp_exports_with_the_adapter_it_starts(string id)
+    {
+        var gateway = Gateways.GetGatewayPreset(id);
+        var parsed = E2EConfig.Parse(
+            Scaffold.CreateScaffold(["web"], new ScaffoldModel(id)).Config,
+            Path.GetTempPath()
+        );
+        Assert.Equal(gateway.Executor, parsed.Agents["default"].ExecutorPreset);
+        Assert.Contains(gateway.Executor!, new List<string> { "claude-code", "codex" });
+        var launch = Path.Combine(
+            AppContext.BaseDirectory,
+            "..",
+            "..",
+            "..",
+            "..",
+            "..",
+            "src",
+            "E2E.Acp",
+            "Presets.cs"
+        );
+        if (File.Exists(launch))
+        {
+            Assert.Contains("\"" + gateway.Adapter + "\"", File.ReadAllText(launch), StringComparison.Ordinal);
+        }
     }
 }

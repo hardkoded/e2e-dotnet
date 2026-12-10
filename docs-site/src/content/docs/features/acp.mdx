@@ -88,6 +88,8 @@ Nothing goes through a shell. On Windows the command must be an executable, not 
   </TabItem>
 </Tabs>
 
+`e2e init --gateway claude-code` or `--gateway codex` writes the Claude Code or Codex executor into `e2e.config.json` as `"agents": { "default": { "executor": "claude-code" } }` (or `"codex"`), which needs the `E2E.Acp` package and the npm adapter. The config file names only these two presets, with default options; for any other executor, or for options, set it in code.
+
 Set one executor as `E2ESessionOptions.AgentExecutor`, `AgentOptions.Executor`, or the fixture's `AgentExecutor`. See [custom executors](https://github.com/hardkoded/e2e-dotnet/blob/main/skills/e2e-dotnet/references/agent.md).
 
 `ClaudeCode` and `Codex` take `AcpAgentOptions`. `Devin` and `Antigravity` take `NativeAcpOptions`, which adds `Args`, CLI arguments placed before the `acp` subcommand. For Devin, `Model` is a CLI model name or alias passed as `--model`; for Antigravity, it is an ACP model ID.
@@ -150,4 +152,4 @@ An assertion cannot change the screen. `observe`, `screenshot`, and scrolling st
 - `WaitForAsync` and `ExtractAsync` run on the agent entry's `Judge` or `Model` when it has one. Otherwise the agent answers them (`IStepExecutor.AnswerAsync`) in a second session per test attempt that has no tools. There, `Vision` needs an agent that takes images in a prompt.
 - `Explore` runs on the executor too: `Extend` gives it the exploration rules and `report_finding`, so it needs no model.
 - The ACP executors take the tools of `ActOptions.Tools`, with an object `InputSchema` each, and the tools of an `Extend` extension. An agents entry with an `Executor` takes no `Tools` of its own, so pass them to `ActAsync`.
-- Upstream's `tests/cli.test.ts` is not ported: a config file cannot hold an executor, so the `e2e` CLI cannot run one.
+- Upstream's `tests/cli.test.ts` is not ported: a config file names only the `claude-code` and `codex` presets, so the `e2e` CLI cannot run another executor.

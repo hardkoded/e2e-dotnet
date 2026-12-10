@@ -18,8 +18,32 @@ namespace E2E.Cli.Tests.CliInit;
 /// adds no engine-less example beside theirs". "Writes a $gateway subscription model and names the sign-in as the next
 /// step" is <see cref="Partial_Writes_a_subscription_model_and_names_the_sign_in_as_the_next_step"/>.
 /// </summary>
+[Collection("init continueWith environment")]
 public sealed partial class E2eInitTests : CliInitTestBase
 {
+    /// <summary>Sets environment variables for a test and puts them back.</summary>
+    private sealed class EnvironmentVariables : IDisposable
+    {
+        private readonly Dictionary<string, string?> _saved = [];
+
+        public EnvironmentVariables(params (string Name, string? Value)[] variables)
+        {
+            foreach (var (name, value) in variables)
+            {
+                _saved[name] = Environment.GetEnvironmentVariable(name);
+                Environment.SetEnvironmentVariable(name, value);
+            }
+        }
+
+        public void Dispose()
+        {
+            foreach (var (name, value) in _saved)
+            {
+                Environment.SetEnvironmentVariable(name, value);
+            }
+        }
+    }
+
     private static readonly string[] BothMcpFiles = [".mcp.json", ".cursor/mcp.json"];
 
     [GeneratedRegex(@"\A---\r?\nname: e2e-dotnet\r?\n")]
@@ -161,6 +185,57 @@ public sealed partial class E2eInitTests : CliInitTestBase
         Assert.Equal(provider, (string?)agent["provider"]);
         Assert.Equal(model, (string?)agent["model"]);
         Assert.Contains("e2e login " + login + ", then", Output, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("claude-code", "claude-agent-acp", "ANTHROPIC_API_KEY", "claude")]
+    [InlineData("codex", "codex-acp", "OPENAI_API_KEY", "codex login")]
+    // Partial: the config names the executor as a string, and the project references E2E.Acp where upstream lists @e2e-dev/acp; the adapter is an npm package to install.
+    public async Task Partial_Writes_a_coding_agent_as_the_executor_without_the_AI_SDK_or_a_key_to_set_first(
+        string gateway,
+        string adapter,
+        string key,
+        string signIn
+    )
+    {
+        // An empty key signs nobody in.
+        using var env = new EnvironmentVariables(
+            ("ANTHROPIC_API_KEY", ""),
+            ("OPENAI_API_KEY", ""),
+            ("CODEX_API_KEY", "")
+        );
+        Assert.Equal(
+            0,
+            (
+                await RunInitAsync(
+                    new InitOptions
+                    {
+                        Yes = true,
+                        Engines = ["web"],
+                        Gateway = gateway,
+                        Model = "sonnet",
+                        ContinueWith = ["e2e", "explore"],
+                    }
+                )
+            ).ExitCode
+        );
+        var agent = Json("e2e.config.json")["agents"]!["default"]!.AsObject();
+        Assert.Equal(gateway, (string?)agent["executor"]);
+        // The config refuses the built-in agent's `system` beside an executor.
+        Assert.Equal(["executor"], agent.Select(property => property.Key));
+        Assert.Contains("E2E.Acp", Read(ProjectFile()), StringComparison.Ordinal);
+        Assert.Contains("Ignoring --model", Output, StringComparison.Ordinal);
+        Assert.DoesNotContain("set " + key + ",", Output, StringComparison.Ordinal);
+        Assert.Contains(
+            "npm install -D @agentclientprotocol/" + adapter + ", then " + signIn + " to sign in, then ",
+            Output,
+            StringComparison.Ordinal
+        );
+        // The agent's config parses, and its executor is the preset the name stands for.
+        Assert.Equal(
+            gateway,
+            E2EConfig.Parse(Read("e2e.config.json"), Path.GetTempPath()).Agents["default"].ExecutorPreset
+        );
     }
 
     [Fact]
@@ -455,7 +530,18 @@ public sealed partial class E2eInitTests : CliInitTestBase
         Assert.Contains("Which model gateway", gateway.Message, StringComparison.Ordinal);
         Assert.Equal("vercel", gateway.InitialValue);
         Assert.Equal(
-            ["vercel", "openrouter", "openai-compatible", "chatgpt", "copilot", "opencode-console", "grok", "none"],
+            [
+                "vercel",
+                "openrouter",
+                "openai-compatible",
+                "claude-code",
+                "codex",
+                "chatgpt",
+                "copilot",
+                "opencode-console",
+                "grok",
+                "none",
+            ],
             gateway.Options.Select(option => option.Value)
         );
         Assert.Equal("Vercel AI Gateway", gateway.Options[0].Label);
