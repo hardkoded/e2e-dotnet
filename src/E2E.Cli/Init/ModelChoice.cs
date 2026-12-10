@@ -82,6 +82,17 @@ internal static class ModelChoice
             return new ModelChoiceResult(null);
         }
 
+        if (gateway.Executor is not null)
+        {
+            // A coding agent picks its own model.
+            if (given.Model is not null)
+            {
+                warn("Ignoring --model: " + gateway.Label + " picks its own model");
+            }
+
+            return new ModelChoiceResult(new ScaffoldModel(gateway));
+        }
+
         string? endpoint = null;
         if (Gateways.TakesEndpoint(gateway))
         {

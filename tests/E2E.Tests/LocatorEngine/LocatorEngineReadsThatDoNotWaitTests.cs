@@ -86,8 +86,9 @@ public sealed class LocatorEngineReadsThatDoNotWaitTests
     public async Task ReadNow_gives_a_resolve_that_stays_stale_the_action_timeout_then_LOCATOR_NOT_FOUND()
     {
         var scripted = ScriptedLocatorEngine.Make(
-            Enumerable.Repeat(ScriptedLocatorEngine.Stale, 5_000),
-            actionTimeout: TimeSpan.FromMilliseconds(350)
+            [],
+            actionTimeout: TimeSpan.FromMilliseconds(350),
+            afterScript: ScriptedLocatorEngine.Stale
         );
         var watch = Stopwatch.StartNew();
 

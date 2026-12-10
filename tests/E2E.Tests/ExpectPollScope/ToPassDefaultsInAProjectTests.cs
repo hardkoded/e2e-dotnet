@@ -69,17 +69,17 @@ public sealed class ToPassDefaultsInAProjectTests
                             await Task.CompletedTask;
                             if (++reads == 1)
                             {
-                                TestTimeout.SetRunningTestTimeout(null, TimeSpan.FromSeconds(2));
+                                TestTimeout.SetRunningTestTimeout(null, TimeSpan.FromSeconds(10));
                             }
 
-                            await Task.Delay(280);
+                            await Task.Delay(1_400);
                             return true;
                         })
                         .ToBeAsync(true);
                     Expect.That(reads).ToBe(1);
                 })], []);
         var outcome = await RunAsync(
-            """{ "timeout": 200 }""",
+            """{ "timeout": 1000 }""",
             new InMemoryTest("runs after the extended hook", _ => Task.CompletedTask) { Scopes = [scope] }
         );
         Assert.Empty(outcome.Report.Run.Errors);

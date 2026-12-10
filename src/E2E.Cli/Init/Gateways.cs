@@ -20,6 +20,9 @@ namespace E2E.Cli;
 /// <param name="Keys">The environment variables the provider authenticates with, any one of them enough; the first is the one to set.</param>
 /// <param name="SendsEmptyKey">True when the provider sends an empty variable as the key, where the others read an empty one as unset.</param>
 /// <param name="Models">The provider's public model listing, which the wizard reads to offer a model picker; null for a provider with none.</param>
+/// <param name="Executor">For a coding agent: the <c>executor</c> the config names (upstream writes <c>claudeCode()</c> or <c>codex()</c>, its <c>field: 'executor'</c>), which stands in for <c>provider</c> and <c>model</c>.</param>
+/// <param name="SignIn">For a coding agent: the command that signs it in on this machine, which stands in for <paramref name="Keys"/>; only CI needs the key then.</param>
+/// <param name="Adapter">For a coding agent: the npm package of the adapter the executor starts, which the project installs (upstream lists it in <c>dependencies</c>).</param>
 internal sealed record GatewayPreset(
     string Id,
     string Label,
@@ -30,7 +33,10 @@ internal sealed record GatewayPreset(
     string? Login = null,
     IReadOnlyList<string>? Keys = null,
     bool SendsEmptyKey = false,
-    string? Models = null
+    string? Models = null,
+    string? Executor = null,
+    string? SignIn = null,
+    string? Adapter = null
 );
 
 /// <summary>
@@ -92,8 +98,8 @@ internal static partial class Gateways
     /// <summary>
     /// One <c>providers.json</c> entry, or null for one this CLI cannot write: a field it does not know how to fill, a shape
     /// it does not read, a <c>since</c> newer than this runner, or a fetched entry that is not plain (see
-    /// <see cref="IsPlainEntry"/>). Upstream's <c>parsePreset</c>; an <c>executor</c> entry is one this CLI cannot write, since
-    /// a JSON config cannot hold an executor (the Claude Code and Codex gateways, #3165).
+    /// <see cref="IsPlainEntry"/>). Upstream's <c>parsePreset</c>; an <c>executor</c> entry names a built-in executor preset
+    /// (<c>ExecutorPresets</c>) where a <c>model</c> entry names a <c>provider</c> and a <c>defaultModel</c>.
     /// </summary>
     private static GatewayPreset? ParsePreset(JsonElement entry, bool fetched)
     {
@@ -119,7 +125,23 @@ internal static partial class Gateways
         var models = Text("models");
         var since = Text("since");
         var signIn = Text("signIn");
-        if (id is null || label is null || hint is null || comment is null || provider is null || defaultModel is null)
+        var executor = Text("executor");
+        var adapter = Text("adapter");
+        if (id is null || label is null || hint is null || comment is null)
+        {
+            return null;
+        }
+
+        var field = Text("field") ?? (executor is not null ? "executor" : "model");
+        if (field != "model" && field != "executor")
+        {
+            return null;
+        }
+
+        if (
+            (field == "executor" && executor is null)
+            || (field == "model" && (provider is null || defaultModel is null || executor is not null))
+        )
         {
             return null;
         }
@@ -134,14 +156,8 @@ internal static partial class Gateways
             LineBreak.IsMatch(label)
             || LineBreak.IsMatch(hint)
             || LineBreak.IsMatch(comment)
-            || LineBreak.IsMatch(defaultModel)
+            || (defaultModel is not null && LineBreak.IsMatch(defaultModel))
         )
-        {
-            return null;
-        }
-
-        var field = Text("field") ?? "model";
-        if (field != "model")
         {
             return null;
         }
@@ -171,6 +187,8 @@ internal static partial class Gateways
             keys?.Any(key => !KeyVariable().IsMatch(key)) == true
             || (login is not null && !Login().IsMatch(login))
             || (signIn is not null && !SignIn().IsMatch(signIn))
+            || (executor is not null && !Login().IsMatch(executor))
+            || (adapter is not null && !PackageName().IsMatch(adapter))
         )
         {
             return null;
@@ -186,7 +204,7 @@ internal static partial class Gateways
             return null;
         }
 
-        if (fetched && !IsPlainEntry(entry, provider, keys ?? [], login, signIn))
+        if (fetched && !IsPlainEntry(entry, provider ?? "", executor, keys ?? [], login, signIn))
         {
             return null;
         }
@@ -197,13 +215,16 @@ internal static partial class Gateways
             id,
             label,
             hint,
-            provider,
-            defaultModel,
+            provider ?? "",
+            defaultModel ?? "",
             comment,
             Login: login,
             Keys: keys,
             SendsEmptyKey: sendsEmptyKey,
-            Models: models
+            Models: models,
+            Executor: executor,
+            SignIn: signIn,
+            Adapter: adapter
         );
     }
 
@@ -217,6 +238,7 @@ internal static partial class Gateways
     private static bool IsPlainEntry(
         JsonElement entry,
         string provider,
+        string? executor,
         IReadOnlyList<string> keys,
         string? login,
         string? signIn
@@ -236,7 +258,15 @@ internal static partial class Gateways
             return false;
         }
 
-        if (!AgentConfig.Providers.Contains(provider, StringComparer.Ordinal))
+        // A model entry names a provider this runner builds; an executor entry names a built-in preset it builds.
+        if (executor is not null)
+        {
+            if (!ExecutorPresets.Names.Contains(executor, StringComparer.Ordinal))
+            {
+                return false;
+            }
+        }
+        else if (!AgentConfig.Providers.Contains(provider, StringComparer.Ordinal))
         {
             return false;
         }
@@ -382,6 +412,9 @@ internal static partial class Gateways
 
     [GeneratedRegex(@"\A[a-z0-9-]+(?: [a-z0-9-]+)*\z", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex SignIn();
+
+    [GeneratedRegex(@"\A(?:@[a-z0-9][\w.-]*/)?[a-z0-9][\w.-]*\z", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex PackageName();
 
     [GeneratedRegex(
         @"\Av?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?\z",

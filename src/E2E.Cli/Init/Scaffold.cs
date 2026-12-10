@@ -59,6 +59,12 @@ internal static class Scaffold
     private static JsonObject AgentConfig(ScaffoldModel model)
     {
         var preset = model.Gateway;
+        if (preset.Executor is not null)
+        {
+            // A coding agent brings its own prompt, which the config refuses `system` beside.
+            return new JsonObject { ["default"] = new JsonObject { ["executor"] = preset.Executor } };
+        }
+
         var agent = new JsonObject { ["provider"] = preset.Provider, ["model"] = model.Model ?? preset.Model };
         if (Gateways.TakesEndpoint(preset))
         {
@@ -178,7 +184,10 @@ internal static class Scaffold
 
         // The test framework's own packages first, as `dotnet new` lays them out, then the E2E packages at the version of this tool.
         var range = Versions.DependencyRange(Versions.RunnerVersion);
-        var packages = engines[0].Dependencies(framework);
+        var packages = engines[0]
+            .Dependencies(framework)
+            .Concat(model?.Gateway.Executor is not null ? ["E2E.Acp"] : [])
+            .Distinct();
         List<KeyValuePair<string, string>> dependencies =
         [
             .. framework.Dependencies,

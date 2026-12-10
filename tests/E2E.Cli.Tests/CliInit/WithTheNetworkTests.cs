@@ -14,7 +14,7 @@ namespace E2E.Cli.Tests.CliInit;
 /// <c>providers.json</c> differs from upstream's: an added provider names a <c>provider</c> this runner already builds
 /// (upstream's one call of one imported npm function, which a JSON config cannot hold), an entry carrying an
 /// <c>import</c>, an <c>expression</c>, or <c>dependencies</c> is one this CLI cannot write, and the released-module cases
-/// carry only the <c>since</c> that is their point. The two shipped coding-agent gateways are not offered (#3165).
+/// carry only the <c>since</c> that is their point.
 /// </summary>
 public sealed class WithTheNetworkTests : CliInitTestBase
 {
@@ -152,6 +152,8 @@ public sealed class WithTheNetworkTests : CliInitTestBase
                 "vercel",
                 "openrouter",
                 "openai-compatible",
+                "claude-code",
+                "codex",
                 "chatgpt",
                 "copilot",
                 "opencode-console",
@@ -199,7 +201,18 @@ public sealed class WithTheNetworkTests : CliInitTestBase
 
         Assert.Contains(Catalog, handler.Urls);
         Assert.Equal(
-            ["vercel", "openrouter", "openai-compatible", "chatgpt", "copilot", "opencode-console", "grok", "none"],
+            [
+                "vercel",
+                "openrouter",
+                "openai-compatible",
+                "claude-code",
+                "codex",
+                "chatgpt",
+                "copilot",
+                "opencode-console",
+                "grok",
+                "none",
+            ],
             Assert.Single(Prompts.SelectCalls).Options.Select(option => option.Value)
         );
     }
