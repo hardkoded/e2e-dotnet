@@ -21,8 +21,9 @@ public sealed class RunnerEngineContractTests
     public void Partial_Hands_init_the_harness_resolved_facts_and_every_attempt_its_own_context()
     {
         // Partial: the fixture is NUnit's, so the check of the run report (the target's engine record and capabilities, the report's
-        // schema, the attempt's artifacts directory and signal) is not made; what init is handed is checked as upstream checks it.
+        // schema) is not made; what init is handed is checked as upstream checks it.
         InitFactsFixture.Inits.Clear();
+        InitFactsFixture.Attempts.Clear();
 
         var results = NestedSessionRun.Run(nameof(InitFactsFixture.Taps_a_node));
 
@@ -41,7 +42,11 @@ public sealed class RunnerEngineContractTests
         // A test run is never a live session: an engine keeps what only e2e mcp may do from it.
         Assert.That(info.LiveSession, Is.False);
         Assert.That(info.RunId, Is.Not.Empty);
-        Assert.That(info.TargetName, Is.Not.Empty);
+        Assert.That(info.TargetName, Is.EqualTo("web"));
+        var attempt = InitFactsFixture.Attempts.Single();
+        Assert.That(attempt.ArtifactsDir, Is.Not.Empty);
+        Assert.That(attempt.AttemptId, Is.Not.Empty);
+        Assert.That(attempt.Cancelled, Is.False);
     }
 
     [Test]

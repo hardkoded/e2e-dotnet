@@ -138,6 +138,9 @@ public sealed class InitFactsFixture : SessionFixtureBase
 {
     public static List<EngineInitInfo> Inits { get; } = [];
 
+    /// <summary>What each attempt's context carried when the engine started it: its id, artifacts directory, and whether its signal was already cancelled.</summary>
+    public static List<(string AttemptId, string ArtifactsDir, bool Cancelled)> Attempts { get; } = [];
+
     protected override IEngine CreateEngine() =>
         throw new InvalidOperationException("this fixture hands the runner an engine handle");
 
@@ -147,10 +150,17 @@ public sealed class InitFactsFixture : SessionFixtureBase
         return EngineHandleAdapter.ToHandle(
             engine,
             context =>
-                engine.StartAsync(
+            {
+                lock (Attempts)
+                {
+                    Attempts.Add((context.AttemptId, context.ArtifactsDir, context.Signal.IsCancellationRequested));
+                }
+
+                return engine.StartAsync(
                     new EngineStartOptions { BaseUrl = E2E.Playground.Testbed.Url, TargetName = "fake" },
                     context.Signal
-                ),
+                );
+            },
             spec =>
                 spec with
                 {
