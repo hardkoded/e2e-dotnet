@@ -170,12 +170,46 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
 
         public List<string> Lines { get; } = [];
 
+        private IReadOnlyDictionary<string, string?> _env = new Dictionary<string, string?>();
+
+        /// <summary>The ids of the devices the last prepare bound.</summary>
+        public List<string> Bound { get; } = [];
+
+        /// <summary>Starts the worker of slot 0 on what prepare left, as upstream's <c>h.start({ worker })</c> does, and gives the <c>devices.boot</c> request it sent.</summary>
+        public async Task<JsonObject?> StartWorkerAsync()
+        {
+            var before = _clients.Count;
+            await using var session = await _engine.StartAsync(
+                new MobileStartInfo
+                {
+                    RunId = "run-1",
+                    AttemptId = Guid.NewGuid().ToString("n"),
+                    TargetName = "ios",
+                    WorkerSlot = 0,
+                    ProjectRoot = Harness.ProjectRoot,
+                    Env = _env,
+                    ActionTimeout = E2EDefaults.ActionTimeout,
+                },
+                CancellationToken.None
+            );
+            lock (_clients)
+            {
+                return _clients
+                    .Skip(before)
+                    .Select(client => client.Fake.LastArgs(DeviceMethods.DevicesBoot))
+                    .LastOrDefault(args => args is not null);
+            }
+        }
+
         public async Task<string> PrepareAsync(int maxWorkers = 1)
         {
             try
             {
                 var result = await _engine.PrepareAsync(Info(maxWorkers), CancellationToken.None);
+                _env = result.Env.ToDictionary(pair => pair.Key, pair => (string?)pair.Value);
                 var bound = DeviceBindings.Decode(result.Env.GetValueOrDefault(DeviceBindings.Variable("ios")));
+                Bound.Clear();
+                Bound.AddRange((bound ?? []).Select(binding => binding.DeviceId ?? binding.Device ?? ""));
                 return Ids([.. (bound ?? []).Select(binding => binding.DeviceId ?? binding.Device ?? "")]);
             }
             catch (Exception error) when (error is not OperationCanceledException)
@@ -307,6 +341,13 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
             var label =
                 $"{method} on {string.Join(",", devices.Select(device => device!["id"]))} with {maxWorkers} slot(s)";
             Assert.True(expected == (actual = await pool.PrepareAsync(maxWorkers)), $"{label}: {actual}");
+
+            // The worker starts on the device its slot kept or moved to.
+            if (pool.Bound.Count == 1)
+            {
+                var boot = await pool.StartWorkerAsync();
+                Assert.True(boot?["udid"]?.GetValue<string>() == pool.Bound[0], label);
+            }
         }
     }
 
