@@ -1226,11 +1226,8 @@ public sealed class AcpTests : IDisposable
             {
                 "returns inside an object that serializes itself",
                 () =>
-                    new AgentTool(
-                        "Reads the PIN",
-                        EmptySchema(),
-                        mutates: false,
-                        (_, _, _) => Task.FromResult<JsonNode?>(new JsonObject { ["pin"] = 482910 })
+                    new AgentTool("Reads the PIN", EmptySchema(), mutates: false, (_, _, _) =>
+                        Task.FromResult<JsonNode?>(new JsonObject { ["pin"] = 482910 })
                     )
             },
         };
