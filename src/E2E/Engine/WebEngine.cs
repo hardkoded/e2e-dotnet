@@ -4083,6 +4083,19 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             return (relative, absolute);
         }
 
+        private static bool TryDeleteDirectory(string directory)
+        {
+            try
+            {
+                Directory.Delete(directory, recursive: true);
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+
         /// <summary>Deletes the files the test's downloads were saved to; the report keeps its own copies.</summary>
         private void DeleteDownloads()
         {
@@ -4098,14 +4111,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 return;
             }
 
-            try
-            {
-                Directory.Delete(scratch, recursive: true);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // A file the test still holds open; the system's temp cleanup takes it.
-            }
+            // A file the test still holds open stays for the system's temp cleanup.
+            _ = TryDeleteDirectory(scratch);
         }
 
         /// <summary>
