@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using E2E.Engine;
@@ -41,7 +42,7 @@ internal sealed partial class ElectronSurface
     private static readonly JsonSerializerOptions s_json = new(JsonSerializerDefaults.Web);
 
     private readonly ResolvedElectronOptions _options;
-    private readonly DevTools _devtools = new();
+    private readonly DevTools _devtools;
     private readonly Windows _windows;
     private readonly DialogRouter _dialogs;
     private readonly AppProcess _app;
@@ -65,6 +66,7 @@ internal sealed partial class ElectronSurface
     public ElectronSurface(ResolvedElectronOptions options)
     {
         _options = options;
+        _devtools = new DevTools();
         _windows = new Windows();
         _dialogs = new DialogRouter();
         _app = new AppProcess(options, _windows, _dialogs);
@@ -75,9 +77,16 @@ internal sealed partial class ElectronSurface
     /// Creates a surface over an app, its windows and its dialogs that a test launched itself. .NET-only: upstream's integration tests
     /// <c>Object.assign</c> their own <c>app</c>, <c>windowList</c> and <c>dialogs</c> over the surface's private fields.
     /// </summary>
-    internal ElectronSurface(ResolvedElectronOptions options, AppProcess app, Windows windows, DialogRouter dialogs)
+    internal ElectronSurface(
+        ResolvedElectronOptions options,
+        AppProcess app,
+        Windows windows,
+        DialogRouter dialogs,
+        DevTools? devtools = null
+    )
     {
         _options = options;
+        _devtools = devtools ?? new DevTools();
         _app = app;
         _windows = windows;
         _dialogs = dialogs;
@@ -325,18 +334,38 @@ internal sealed partial class ElectronSurface
     // --- reading ---
 
     /// <summary>
-    /// Reads the shown window. A window can close between being picked and being read, before its close event arrives: it is discarded and
-    /// the window shown in its place is read. A window whose renderer crashed answers nothing: the read waits, until
-    /// <paramref name="deadline"/>, for the app to load it again, then says it crashed. Null when no window is open. Upstream's <c>readShown</c>.
+    /// Reads the window an operation goes to: the one <paramref name="screen"/> names, else the shown one. A window can close between being picked and
+    /// being read, before its close event arrives: it is discarded and, for the shown window, the one shown in its place is read; a named window
+    /// is never swapped for another, so its closing fails the read. A window whose renderer crashed answers nothing: the read waits, until
+    /// <paramref name="deadline"/>, for the app to load it again, then says it crashed. Null when no window is open. Upstream's <c>readTarget</c>
+    /// (<c>inTarget</c> runs its read).
     /// </summary>
-    private async Task<RawRead?> ReadShownAsync(Deadline deadline)
+    private async Task<RawRead?> ReadTargetAsync(string? screen, Deadline deadline, StrongBox<AppWindow?>? named = null)
     {
+        named ??= new StrongBox<AppWindow?>();
         while (true)
         {
-            var window = _windows.Current();
-            if (window is null)
+            var where = _windows.Resolve(screen);
+            if (where is CallWindow.None)
             {
                 return null;
+            }
+
+            if (where is CallWindow.Closed closed)
+            {
+                throw Windows.ClosedScreen(closed.Screen);
+            }
+
+            var window = ((CallWindow.Found)where).Window;
+            // The first window closed and another became first while this read ran: not the window the read began on.
+            if (named.Value is not null && window != named.Value)
+            {
+                throw new TestException("ACTION_FAILED", "the window closed while it was read");
+            }
+
+            if (screen is not null)
+            {
+                named.Value = window;
             }
 
             if (_windows.IsCrashed(window))
@@ -393,7 +422,7 @@ internal sealed partial class ElectronSurface
         return true;
     }
 
-    /// <summary>Reads the shown window as the agent's observation. Upstream's <c>observe</c>.</summary>
+    /// <summary>Reads the window the operation goes to as the agent's observation. Upstream's <c>observe</c>.</summary>
     public async Task<EngineSnapshot> ObserveAsync(OperationContext operation, ObserveOptions? options)
     {
         ArgumentNullException.ThrowIfNull(operation);
@@ -401,7 +430,7 @@ internal sealed partial class ElectronSurface
             .WithBudgetAsync(operation, "observe", async _ =>
             {
                 // An observation (the agent's, failure evidence) never waits on a crashed window.
-                var raw = await ReadShownAsync(Never()).ConfigureAwait(false);
+                var raw = await ReadTargetAsync(operation.Screen, Never()).ConfigureAwait(false);
                 if (raw is null)
                 {
                     return new EngineSnapshot(
@@ -425,7 +454,7 @@ internal sealed partial class ElectronSurface
             .ConfigureAwait(false);
     }
 
-    /// <summary>Finds the nodes a locator expression matches in the shown window. Upstream's <c>locate</c>.</summary>
+    /// <summary>Finds the nodes a locator expression matches in the window the operation goes to. Upstream's <c>locate</c>.</summary>
     public async Task<IReadOnlyList<SemanticNode>> LocateAsync(LocatorExpression expression, OperationContext operation)
     {
         ArgumentNullException.ThrowIfNull(expression);
@@ -441,11 +470,13 @@ internal sealed partial class ElectronSurface
             .WithBudgetAsync<IReadOnlyList<SemanticNode>>(operation, "locate", async budget =>
             {
                 // A crashed window is waited on briefly, for a reload already under way; every read waiting the whole timeout
-                // would make each step of a test whose app crashed take it.
+                // would make each step of a test whose app crashed take it. The window a named call began on stays the one it reads across the
+                // retries: another window that became the one the name names meanwhile is not it.
+                var named = new StrongBox<AppWindow?>();
                 while (true)
                 {
                     var wait = Min(s_crashReloadWait, budget.Waits.Remaining(DateTimeOffset.UtcNow));
-                    var raw = await ReadShownAsync(In(wait)).ConfigureAwait(false);
+                    var raw = await ReadTargetAsync(operation.Screen, In(wait), named).ConfigureAwait(false);
                     if (raw is null)
                     {
                         return [];
@@ -495,7 +526,7 @@ internal sealed partial class ElectronSurface
         ArgumentNullException.ThrowIfNull(action);
         if (nodeRef.Id == Windows.RootId)
         {
-            var shown = RequireWindow();
+            var shown = RequireWindow(operation);
             if (action is LocatorAction.ScrollIntoView)
             {
                 return;
@@ -509,19 +540,19 @@ internal sealed partial class ElectronSurface
             }
 
             await ActAsync(operation, "swipe", shown, budget =>
-                    Actions.SwipeWindowAsync(BuildActionContext(), shown, swipe, budget)
+                    Actions.SwipeWindowAsync(BuildActionContext(operation), shown, swipe, budget)
                 )
                 .ConfigureAwait(false);
             return;
         }
 
         FailOnDialog();
-        var (window, backendNodeId) = _windows.Bind(nodeRef);
+        var (window, backendNodeId) = _windows.Bind(nodeRef, operation.Screen);
         await ActAsync(operation, EngineActionKinds.Of(action), window, budget =>
             {
                 // Bound again once its turn has come: the gesture before it may have loaded another document.
-                _windows.Bind(nodeRef);
-                return Actions.PerformOnNodeAsync(BuildActionContext(), window, backendNodeId, action, budget);
+                _windows.Bind(nodeRef, operation.Screen);
+                return Actions.PerformOnNodeAsync(BuildActionContext(operation), window, backendNodeId, action, budget);
             })
             .ConfigureAwait(false);
     }
@@ -530,9 +561,9 @@ internal sealed partial class ElectronSurface
     public async Task PerformAtAsync(Point point, PointerAction action, OperationContext operation)
     {
         ArgumentNullException.ThrowIfNull(action);
-        var window = RequireWindow();
+        var window = RequireWindow(operation);
         await ActAsync(operation, EngineActionKinds.Of(action), window, budget =>
-                Actions.PerformAtPointAsync(BuildActionContext(), window, point, action, budget)
+                Actions.PerformAtPointAsync(BuildActionContext(operation), window, point, action, budget)
             )
             .ConfigureAwait(false);
     }
@@ -540,9 +571,9 @@ internal sealed partial class ElectronSurface
     /// <summary>Types text into the focused field. Upstream's <c>typeText</c>.</summary>
     public async Task TypeTextAsync(string text, bool replace, OperationContext operation)
     {
-        var window = RequireWindow();
+        var window = RequireWindow(operation);
         await ActAsync(operation, "keyboard.type", window, budget =>
-                Actions.TypeTextAsync(BuildActionContext(), window, text, replace, budget)
+                Actions.TypeTextAsync(BuildActionContext(operation), window, text, replace, budget)
             )
             .ConfigureAwait(false);
     }
@@ -550,7 +581,7 @@ internal sealed partial class ElectronSurface
     /// <summary>Presses a key. Upstream's <c>pressKey</c>.</summary>
     public async Task PressKeyAsync(string key, OperationContext operation)
     {
-        var window = RequireWindow();
+        var window = RequireWindow(operation);
         await ActAsync(operation, "keyboard.press", window, budget => Actions.PressKeyAsync(window, key, budget))
             .ConfigureAwait(false);
     }
@@ -558,13 +589,13 @@ internal sealed partial class ElectronSurface
     // --- the fixture's keyboard and mouse ---
 
     /// <summary>
-    /// <c>electron.keyboard.*</c> and <c>electron.mouse.*</c>: input to the shown window, wherever its focus and pointer are, taking its turn
-    /// after the gestures before it as every action does. Upstream's <c>input</c>.
+    /// <c>electron.keyboard.*</c> and <c>electron.mouse.*</c>: input to the window the operation goes to, the shown one for the fixture, wherever its
+    /// focus and pointer are, taking its turn after the gestures before it as every action does. Upstream's <c>input</c>.
     /// </summary>
     public async Task InputAsync(string label, Func<AppWindow, Budget, Task> send, OperationContext operation)
     {
         ArgumentNullException.ThrowIfNull(send);
-        var window = RequireWindow();
+        var window = RequireWindow(operation);
         await ActAsync(operation, label, window, budget => send(window, budget)).ConfigureAwait(false);
     }
 
@@ -590,12 +621,42 @@ internal sealed partial class ElectronSurface
             .ConfigureAwait(false);
     }
 
+    // --- windows as screens ---
+
+    /// <summary><c>screens.list</c>: the open windows in the order they opened, each with the id that names it in an operation. Upstream's <c>screens</c>.</summary>
+    public Task<IReadOnlyList<EngineScreen>> ScreensAsync(OperationContext operation)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        // No title of a window that left the app's directory: nothing of it is read, and a listed title reaches errors and reports.
+        return _windows.ScreensAsync(window =>
+            LeftApp(window) is null ? WindowTitleAsync(window, operation) : Task.FromResult("")
+        );
+    }
+
+    /// <summary>
+    /// The open window of a screen's own member (<c>url</c>, <c>evaluate</c>, <c>activate</c>, <c>close</c>), by the screen its operation names. No
+    /// window is <c>ACTION_FAILED</c> whatever the reason, as the screen's <c>title()</c> is: it has closed, the app has none open, or the app
+    /// is not running. Upstream's <c>screenWindow</c>.
+    /// </summary>
+    public AppWindow ScreenWindow(string? screen) =>
+        _windows.Resolve(screen) switch
+        {
+            CallWindow.Found found => found.Window,
+            CallWindow.Closed closed => throw Windows.ClosedScreen(closed.Screen),
+            _ => throw new TestException(
+                "ACTION_FAILED",
+                _app.Running
+                    ? "the app has no open window; context.screens() lists the open ones"
+                    : _app.NotRunning().Message
+            ),
+        };
+
     // --- what the fixture asks ---
 
     /// <summary>The app's open windows, in the order they were registered (see <see cref="Windows.Open"/>). Upstream's <c>openWindows</c>.</summary>
     public IReadOnlyList<AppWindow> OpenWindows() => _windows.Open();
 
-    /// <summary><c>electron.activeWindow()</c>: the window <c>screen</c> reads. Upstream's <c>shownWindow</c>.</summary>
+    /// <summary><c>electron.activeWindow()</c>: the window a call that names none goes to. Upstream's <c>shownWindow</c>.</summary>
     public AppWindow ShownWindow()
     {
         if (!_app.Running)
@@ -622,7 +683,7 @@ internal sealed partial class ElectronSurface
             .WithBudgetAsync(operation, "activate window", async budget =>
             {
                 // A call cancelled meanwhile (a waitForWindow whose trigger outlasted the step) shows no other window, one cancelled
-                // while the window is raised included: the window `screen` reads changes last.
+                // while the window is raised included: the shown window changes last.
                 budget.Check();
                 try
                 {
@@ -658,14 +719,16 @@ internal sealed partial class ElectronSurface
     }
 
     /// <summary>
-    /// <c>window.evaluate()</c>: runs test code in the window's page, with the app's own globals. <paramref name="function"/> is the source of
-    /// a function expression; .NET has no functions that can be sent to a page as source (upstream's <c>functionSource</c>).
+    /// <c>window.evaluate()</c>, and a screen's <c>evaluate()</c> as <paramref name="api"/>: runs test code in the window's page, with the app's own
+    /// globals. <paramref name="function"/> is the source of a function expression; .NET has no functions that can be sent to a page as source
+    /// (upstream's <c>functionSource</c>).
     /// </summary>
     public async Task<object?> EvaluateInWindowAsync(
         AppWindow window,
         string function,
         object? arg,
-        OperationContext operation
+        OperationContext operation,
+        string api = "window.evaluate"
     )
     {
         ArgumentNullException.ThrowIfNull(window);
@@ -673,33 +736,33 @@ internal sealed partial class ElectronSurface
         FailOnDialog();
         if (window.Page.IsClosed())
         {
-            throw new TestException("ACTION_FAILED", "window.evaluate: the window has closed");
+            throw new TestException("ACTION_FAILED", $"{api}: the window has closed");
         }
 
-        Evaluate.CheckJsonArgument(arg, "window.evaluate");
+        Evaluate.CheckJsonArgument(arg, api);
         // Its message is the test's, never read for a pattern.
         var run = RunTranslatingAsync(
             () => window.Page.EvaluateInPageAsync(function, arg),
-            static cause => new TestException("EVALUATE_FAILED", $"window.evaluate: {cause.Message}", cause)
+            cause => new TestException("EVALUATE_FAILED", $"{api}: {cause.Message}", cause)
         );
         // A cancelled step never awaits it.
         Absorb(run);
         // Not input: a timeout is the function's, and nothing the engine sent may have committed.
-        return await Budgets.WithBudgetAsync(operation, "window.evaluate", _ => run).ConfigureAwait(false);
+        return await Budgets.WithBudgetAsync(operation, api, _ => run).ConfigureAwait(false);
     }
 
-    /// <summary><c>window.reload()</c>: the window's document loaded again. Upstream's <c>reloadWindow</c>.</summary>
-    public async Task ReloadWindowAsync(AppWindow window, OperationContext operation)
+    /// <summary><c>window.reload()</c> and <c>screen.reload()</c> as <paramref name="api"/>: the window's document loaded again. Upstream's <c>reloadWindow</c>.</summary>
+    public async Task ReloadWindowAsync(AppWindow window, OperationContext operation, string api = "window.reload")
     {
         ArgumentNullException.ThrowIfNull(window);
         FailOnDialog();
         if (window.Page.IsClosed())
         {
-            throw new TestException("ACTION_FAILED", "window.reload: the window has closed");
+            throw new TestException("ACTION_FAILED", $"{api}: the window has closed");
         }
 
         await Budgets
-            .WithBudgetAsync(operation, "window.reload", budget => budget.SendAsync(() => window.Page.ReloadAsync()))
+            .WithBudgetAsync(operation, api, budget => budget.SendAsync(() => window.Page.ReloadAsync()))
             .ConfigureAwait(false);
     }
 
@@ -779,6 +842,7 @@ internal sealed partial class ElectronSurface
     public async Task<string> WindowTitleAsync(AppWindow window, OperationContext operation)
     {
         ArgumentNullException.ThrowIfNull(window);
+        var started = DateTimeOffset.UtcNow;
         var document = await Budgets
             .AnswerWithinAsync(window.Page.TitleAsync(), Min(s_title, operation.Timeout ?? Time.Unbounded))
             .ConfigureAwait(false);
@@ -787,13 +851,20 @@ internal sealed partial class ElectronSurface
             return document;
         }
 
-        return await _app.WindowTitleAsync(window.Page).ConfigureAwait(false) ?? "";
+        // Within what the operation has left: the OS title has a bound of its own, which a short operation ends before.
+        return await Budgets
+            .AnswerWithinAsync(
+                _app.WindowTitleAsync(window.Page),
+                (operation.Timeout ?? Time.Unbounded) - (DateTimeOffset.UtcNow - started)
+            )
+            .ConfigureAwait(false)
+            ?? "";
     }
 
     /// <summary>
     /// The title <c>expect(electron).toHaveTitle</c> polls: the document's, read within the operation so a read the deadline cuts off is a
     /// timeout and never another title, else the OS window's for a document with none. A window whose renderer crashed is waited on as
-    /// <see cref="ReadShownAsync"/> waits on it: briefly, for the app to load it again, and then said to have crashed. Upstream's <c>currentTitle</c>.
+    /// <see cref="ReadTargetAsync"/> waits on it: briefly, for the app to load it again, and then said to have crashed. Upstream's <c>currentTitle</c>.
     /// </summary>
     public async Task<string> CurrentTitleAsync(AppWindow window, OperationContext operation)
     {
@@ -872,7 +943,7 @@ internal sealed partial class ElectronSurface
     )
     {
         var requested = ComputedStyles.ValidateComputedStyleProperties(properties);
-        var (window, backendNodeId) = _windows.Bind(nodeRef);
+        var (window, backendNodeId) = _windows.Bind(nodeRef, operation.Screen);
         var value = await Budgets
             .WithBudgetAsync(operation, "read computed style", _ =>
                 _devtools.CallOnAsync(window.Page, backendNodeId, "readStyle", (object)requested)
@@ -884,7 +955,7 @@ internal sealed partial class ElectronSurface
     /// <summary>Measures how much of a node is in the viewport. Upstream's <c>viewportIntersection</c>.</summary>
     public async Task<ViewportIntersection> ViewportIntersectionAsync(NodeRef nodeRef, OperationContext operation)
     {
-        var (window, backendNodeId) = _windows.Bind(nodeRef);
+        var (window, backendNodeId) = _windows.Bind(nodeRef, operation.Screen);
         var value = await Budgets
             .WithBudgetAsync(operation, "measure viewport intersection", _ =>
                 _devtools.CallOnAsync(window.Page, backendNodeId, "viewportIntersection")
@@ -899,7 +970,7 @@ internal sealed partial class ElectronSurface
     /// <summary><c>app.back()</c>: the shown window's previous history entry, when it has one. Upstream's <c>back</c>.</summary>
     public async Task BackAsync(OperationContext operation)
     {
-        var window = RequireWindow();
+        var window = RequireWindow(operation);
         await ActAsync(operation, "back", window, async budget =>
             {
                 var page = window.Page;
@@ -1113,7 +1184,7 @@ internal sealed partial class ElectronSurface
         EngineScreenshotOptions? options = null
     )
     {
-        var window = RequireWindow();
+        var window = RequireWindow(operation);
         var attempt = _attempt ?? throw ElectronErrors.InvalidState("a screenshot is taken inside a test");
         return await Budgets
             .WithBudgetAsync(operation, "screenshot", _ =>
@@ -1339,14 +1410,19 @@ internal sealed partial class ElectronSurface
 
     private ProjectionContext Projection() => new(_options.TestIdAttribute, _windows.Open());
 
-    private ActionContext BuildActionContext() => new(_devtools, _windows, _projectRoot);
+    private ActionContext BuildActionContext(OperationContext operation) =>
+        new(_devtools, _windows, _projectRoot, operation.Screen);
 
     /// <summary>Why the window is not one to observe, trace, or capture: it shows a local file outside the app's directory. Upstream's <c>leftApp</c>.</summary>
     private string? LeftApp(RawRead raw) => FileBound.OutsideApp(raw.Url, _app.AppDirectory);
 
     private string? LeftApp(AppWindow window) => FileBound.OutsideApp(window.Page.Url(), _app.AppDirectory);
 
-    private AppWindow RequireWindow()
+    /// <summary>
+    /// The window an operation's input goes to: the one it names, else the shown one. <c>INVALID_STATE</c> while the app is not running or has no
+    /// open window, and <c>ACTION_FAILED</c> for a window the operation names that has closed. Upstream's <c>requireWindow</c>.
+    /// </summary>
+    private AppWindow RequireWindow(OperationContext operation)
     {
         FailOnDialog();
         if (!_app.Running)
@@ -1354,7 +1430,12 @@ internal sealed partial class ElectronSurface
             throw _app.NotRunning();
         }
 
-        return _windows.Require();
+        return _windows.Resolve(operation.Screen) switch
+        {
+            CallWindow.Found found => found.Window,
+            CallWindow.Closed closed => throw Windows.ClosedScreen(closed.Screen),
+            _ => throw ElectronErrors.InvalidState("the app has no open window"),
+        };
     }
 
     /// <summary>
@@ -1378,11 +1459,11 @@ internal sealed partial class ElectronSurface
                 .ConfigureAwait(false);
         }
 
-        await TraceScreenAsync().ConfigureAwait(false);
+        await TraceScreenAsync(operation.Screen).ConfigureAwait(false);
     }
 
     /// <summary>Hands the trace the screen an action left, as <c>locate</c> hands it the one it matched against: bounded to a second, and never failing the action. Upstream's <c>traceScreen</c>.</summary>
-    private async Task TraceScreenAsync()
+    private async Task TraceScreenAsync(string? screen)
     {
         var sink = _attempt?.Screen;
         if (sink is null)
@@ -1392,7 +1473,9 @@ internal sealed partial class ElectronSurface
 
         try
         {
-            var raw = await Budgets.AnswerWithinAsync(ReadShownAsync(Never()), s_traceRead).ConfigureAwait(false);
+            var raw = await Budgets
+                .AnswerWithinAsync(ReadTargetAsync(screen, Never()), s_traceRead)
+                .ConfigureAwait(false);
             if (raw is not null && LeftApp(raw) is null)
             {
                 sink(Locate.ProjectRead(raw, ProjectionMode.Tree, Projection()));

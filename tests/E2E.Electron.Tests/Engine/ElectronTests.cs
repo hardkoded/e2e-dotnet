@@ -42,6 +42,14 @@ public sealed class ElectronTests
         Assert.NotNull(engine.Session?.Back);
         Assert.NotNull(engine.Session?.Restart);
         Assert.Null(engine.Session?.Open);
+        // Its windows are screens a call can name; only the app opens one.
+        Assert.Contains("screens", engine.Capabilities);
+        Assert.NotNull(engine.Screens?.List);
+        Assert.NotNull(engine.Screens?.Activate);
+        Assert.NotNull(engine.Screens?.Close);
+        Assert.Null(engine.Screens?.Open);
+        Assert.NotNull(engine.Members?.Screen);
+        Assert.Null(engine.Members?.Context);
     }
 
     [Fact]

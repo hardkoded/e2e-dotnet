@@ -16,7 +16,8 @@ public sealed class AShownWindowThatClosesTests : TestbedTest
     {
         await App.OpenAsync();
         await Electron.WaitForWindowAsync(() => Screen.GetByRole("button", "Open settings").TapAsync());
-        await Expect.That(Screen.GetByRole("switch", "Dark mode")).ToBeVisibleAsync();
+        // `Electron.Locator` reads the active window, which is what falls back; `Screen` stays on the first window throughout.
+        await Expect.That(Electron.Locator("#dark")).ToBeVisibleAsync();
         await Electron.EvaluateAsync(
             """
             ({ BrowserWindow }) => {
@@ -25,7 +26,7 @@ public sealed class AShownWindowThatClosesTests : TestbedTest
             """
         );
         await Expect
-            .That(Screen.GetByTestId("status"))
+            .That(Electron.Locator("[data-testid=\"status\"]"))
             .ToHaveTextAsync("Not signed in", timeout: TimeSpan.FromSeconds(2));
     }
 }
