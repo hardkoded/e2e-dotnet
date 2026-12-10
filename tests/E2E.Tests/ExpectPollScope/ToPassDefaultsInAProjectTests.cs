@@ -66,7 +66,7 @@ public sealed class ToPassDefaultsInAProjectTests
                     await Expect
                         .Poll(async () =>
                         {
-                            await Task.Yield();
+                            await Task.CompletedTask;
                             if (++reads == 1)
                             {
                                 TestTimeout.SetRunningTestTimeout(null, TimeSpan.FromSeconds(2));
