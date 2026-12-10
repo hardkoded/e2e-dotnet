@@ -7,6 +7,7 @@ Windows desktop apps run on `WinAppEngine` (project `E2E.WinApp`). The engine dr
 - The fixture
 - A test
 - Window controls
+- Screens
 - The agent's tools
 - `e2e explore` and `e2e mcp`
 - Requirements
