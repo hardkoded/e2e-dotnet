@@ -13,7 +13,7 @@ namespace E2E.Mobile;
 /// app) for each device the target names, and the build <c>appPath</c> points at. Upstream's <c>mobile/doctor.ts</c>
 /// (<c>mobileDoctor</c>), reached through the engine's <c>doctor</c> hook.
 /// </summary>
-public sealed partial class MobileEngineAdapter
+internal sealed partial class MobileRuntime
 {
     /// <summary>Checks that apply to the whole machine, reported once however many devices the target names.</summary>
     private static readonly HashSet<string> MachineChecks = new(
@@ -53,7 +53,7 @@ public sealed partial class MobileEngineAdapter
         IReadOnlyList<string?> devices = Options.Devices is { } pool ? [.. pool] : [Options.Device];
         var targetApp = info.App.AppPath is null ? info.App.BundleId : null;
         var session = Pool.Session(new SessionOwner(info.TargetName), 0);
-        var client = _createClient(session, null);
+        var client = CreateClient(session, null);
         var build = await BuildCheckAsync(devices, client, session, info, cancellationToken).ConfigureAwait(false);
         var checks = new List<EngineDoctorCheck>(build);
         var reported = new HashSet<string>(StringComparer.Ordinal);
