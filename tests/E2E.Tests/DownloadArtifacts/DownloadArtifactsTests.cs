@@ -84,7 +84,7 @@ public sealed class DownloadArtifactsTests : IDisposable
     {
         var source = Path.Combine(NewDirectory(), "saved");
         await File.WriteAllTextAsync(source, text);
-        return await Downloads.KeepAsync(
+        return await AttemptDownloads.KeepAsync(
             artifactsDir,
             new BrowserDownload
             {

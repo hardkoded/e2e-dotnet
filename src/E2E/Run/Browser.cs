@@ -194,7 +194,10 @@ public sealed class Browser
     {
         if (ArtifactsDir is { } directory)
         {
-            Attach("download", await Downloads.KeepAsync(directory, download, cancellationToken).ConfigureAwait(false));
+            Attach(
+                "download",
+                await AttemptDownloads.KeepAsync(directory, download, cancellationToken).ConfigureAwait(false)
+            );
         }
     }
 

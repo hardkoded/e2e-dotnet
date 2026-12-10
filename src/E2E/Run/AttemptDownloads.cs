@@ -7,10 +7,10 @@ using E2E.Engine;
 namespace E2E;
 
 /// <summary>
-/// The files an app downloads, as an attempt keeps them (upstream's <c>run/downloads.ts</c>): each one is copied under the attempt's
+/// The files an app downloads, as an attempt keeps them (upstream's <c>run/downloads.ts</c>; named apart from <c>E2E.Decision</c>'s <c>Downloads</c>): each one is copied under the attempt's
 /// <c>downloads</c> folder and registered there. The sink redacts a text download against the session's secret ledger.
 /// </summary>
-internal static class Downloads
+internal static class AttemptDownloads
 {
     /// <summary>
     /// The extensions a download keeps, so its media type (and whether it is text to scan) reads off its name. Only these: the page chose
