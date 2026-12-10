@@ -224,7 +224,7 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
     }
 
     [Fact]
-    public async Task Reads_again_never_an_empty_screen_or_a_closed_window_once_the_screen_locks_after_the_open()
+    public async Task Fails_never_with_an_empty_screen_or_a_closed_window_once_the_screen_locks_after_the_open()
     {
         var both = Windows(_ => [new { id = "w-mine", is_focused = true }, new { id = "w-panel" }]);
         var fake = NewFake(new Scenario { ["listWindows"] = [both, both, Ok(Array.Empty<object>())] });
@@ -266,7 +266,7 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
     }
 
     [Fact]
-    public async Task Reads_again_never_a_closed_window_when_the_screen_locks_between_the_window_list_and_the_read()
+    public async Task Fails_never_with_a_closed_window_when_the_screen_locks_between_the_window_list_and_the_read()
     {
         var fake = NewFake(
             new Scenario
