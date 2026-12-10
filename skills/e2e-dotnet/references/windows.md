@@ -171,3 +171,5 @@ On another host a `windows` target is `INVALID_CONFIG` before any session opens.
 - `Selected` is read for radio buttons, tabs, list items, data items, and tree items (their selection item pattern) and for nothing else; a radio button that is selected is also checked.
 - The agent's `open_app` opens apps, not URLs. There is no deep-link tool.
 - The app's console output reaches the attempt's app log; a WinUI app writes little there.
+
+A control in a window that a modal dialog has disabled reads as disabled, and a node action on it waits for the dialog to close within the action's timeout, then fails with `NOT_ACTIONABLE`.
