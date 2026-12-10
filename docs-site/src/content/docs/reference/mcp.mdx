@@ -181,9 +181,12 @@ In a project with no `e2e.config.json`, plain `open_session` fails with `CONFIG_
 ```txt
 open_session {engine: "@e2e-dev/web", app: {url: "http://localhost:3000"}}
 open_session {engine: {package: "@e2e-dev/mobile", options: {platform: "ios"}}, app: {bundleId: "<app>"}}
+open_session {engine: {package: "@e2e-dev/desktop", options: {platform: "macos"}}, app: {bundleId: "com.apple.calculator"}}
 ```
 
-The port has no package loader, so `engine` names a built-in engine: `@e2e-dev/web`, `@e2e-dev/mobile` (`options.platform` `ios` or `android`), or `@e2e-dev/desktop` (`options.platform` `windows` or `macos`). A mobile engine's `options.device` is `{package: "@e2e-dev/limrun"}` or `{package: "@e2e-dev/devflow"}`. A web engine's `options.browser` is `{package: "@e2e-dev/kernel"}` (`KERNEL_API_KEY`) or `{package: "@e2e-dev/testmu"}` (`LT_USERNAME`, `LT_ACCESS_KEY`). They take no options. Any other package, export, or option is `INVALID_ARGUMENT`. `app` takes any key of a config target's `app`.
+The server's instructions tell the agent it can open a desktop app this way, so a request such as "open the calculator" reaches `e2e mcp` even without the [`desktop-computer-use` skill](/coding-agents/#use-a-desktop-app).
+
+The port has no package loader, so `engine` names a built-in engine: `@e2e-dev/web`, `@e2e-dev/mobile` (`options.platform` `ios` or `android`), or `@e2e-dev/desktop` (`options.platform` `windows` or `macos`; a macOS desktop engine also takes `options.attach` and `options.physicalInput`, each a boolean). A mobile engine's `options.device` is `{package: "@e2e-dev/limrun"}` or `{package: "@e2e-dev/devflow"}`. A web engine's `options.browser` is `{package: "@e2e-dev/kernel"}` (`KERNEL_API_KEY`) or `{package: "@e2e-dev/testmu"}` (`LT_USERNAME`, `LT_ACCESS_KEY`). They take no options. Any other package, export, or option is `INVALID_ARGUMENT`. `app` takes any key of a config target's `app`.
 
 That session has no credentials, secrets, or project tools. `engine` excludes `target`, `config`, and `test`, and is refused where a config file exists. `dotnet test` and `open_session {test}` still need a config, so set the project up before writing tests.
 

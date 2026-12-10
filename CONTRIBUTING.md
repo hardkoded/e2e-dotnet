@@ -48,6 +48,7 @@ This repo is a community .NET port of [tester-army/e2e](https://github.com/teste
 | `samples/AcpSample` | Tests that run the TodoMVC demo on Claude Code or Codex through `E2E.Acp`, the live check for its presets. All are in the `AcpAgent` category, not `RealModel`, and need Node, `npm install` in the folder, and your Claude or Codex login. CI skips them. Run them by hand with `--filter "TestCategory=AcpAgent"`. The project builds in `E2E.slnx` |
 | `skills/create-verification-skill` | A generator skill for consumers that writes a project-local `verify-<app>` skill. Not bundled. Its example, `references/example/verify-todomvc`, names `samples/TodoMvc` tests and locators: update it when they change |
 | `skills/migrate-to-e2e` | A skill for consumers that moves an existing suite to e2e one slice at a time. Not bundled. It reads the `e2e-dotnet` skill's topics: update it when a topic it names is renamed |
+| `skills/desktop-computer-use` | A consumer skill that operates a desktop app on the user's computer over `e2e mcp` with no project, one reference file per OS. Not bundled and not read by `e2e guide`; update it when the desktop engines' naming, options, or limits change |
 | `samples/E2E.Sample` | NUnit tests of the local Ledger demo (`site/server.cs`). The agent test needs a GitHub Copilot login (`dotnet run --project src/E2E.Cli -- login github-copilot`) |
 | `samples/E2E.XUnit.V3.Sample` | The `samples/E2E.Sample` tests, written for xUnit v3 |
 | `samples/E2E.TUnit.Sample` | The `samples/E2E.Sample` tests, written for TUnit |

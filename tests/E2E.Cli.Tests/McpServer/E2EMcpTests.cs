@@ -60,6 +60,34 @@ public sealed class E2EMcpTests : IClassFixture<E2EMcpTests.Served>
             StringComparison.Ordinal
         );
         Assert.Contains("Several sessions can be open at once", client.ServerInstructions, StringComparison.Ordinal);
+        // tester-army/e2e#2797: the instructions name the project-less desktop session, and ask for a test only when the agent writes one.
+        Assert.Contains(
+            "To use a desktop app on this computer for the user (open it, click, type, read a result), no project is needed: open_session {engine: {package: \"@e2e-dev/desktop\", options: {platform: \"macos\"}}, app: {bundleId: \"<app>\"}} (platform \"windows\" on Windows).",
+            client.ServerInstructions,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "or, with no project, the app open_session names by engine.",
+            client.ServerInstructions,
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain(" Write the test (an E2ETest class", client.ServerInstructions, StringComparison.Ordinal);
+        Assert.Contains(
+            "When you write one, write it (an E2ETest class, or MobileAppTest or WinAppTest for a mobile or Windows target) while you walk the flow",
+            client.ServerInstructions,
+            StringComparison.Ordinal
+        );
+        var openTool = tools.Single(tool => tool.Name == "open_session").ProtocolTool;
+        Assert.Contains(
+            "Open a live session on one target of an e2e project, or on an app with no project.",
+            openTool.Description,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "for a desktop app on this computer, {engine: {package: \"@e2e-dev/desktop\", options: {platform: \"macos\"}}, app: {bundleId: \"<app>\"}} (platform \"windows\" on Windows)",
+            openTool.Description,
+            StringComparison.Ordinal
+        );
         Assert.Contains(
             "Before you write or edit a test, read the writing-tests guide: the resource e2e://guide/writing-tests, or e2e guide writing-tests in a shell.",
             client.ServerInstructions,

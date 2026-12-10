@@ -157,7 +157,7 @@ internal sealed class SessionHost : IDisposable
             "path": { "type": "string", "minLength": 1, "description": "The page of the app URL to open instead of its root: \"/settings/members\"" },
             "test": { "type": "string", "minLength": 1, "description": "The full name of one test (Namespace.Class.Method) of the config's testAssembly to run first; the session stops on the screen where it passed or failed" },
             "engine": {
-              "description": "Only where the project has no config file: the engine to open on. A package name calls its default export with no options: \"@e2e-dev/web\". An object passes options: {package: \"@e2e-dev/mobile\", options: {platform: \"ios\"}}. The port runs @e2e-dev/web, @e2e-dev/mobile (options.platform ios or android), and @e2e-dev/desktop (options.platform windows or macos). Excludes target, config, and test",
+              "description": "Only where the project has no config file: the engine to open on. A package name calls its default export with no options: \"@e2e-dev/web\". An object passes options: {package: \"@e2e-dev/mobile\", options: {platform: \"ios\"}}. The port runs @e2e-dev/web, @e2e-dev/mobile (options.platform ios or android), and @e2e-dev/desktop (options.platform windows or macos; a macOS desktop engine also takes options.attach and options.physicalInput). Excludes target, config, and test",
               "oneOf": [
                 { "type": "string", "minLength": 1 },
                 {
@@ -174,7 +174,7 @@ internal sealed class SessionHost : IDisposable
             },
             "app": {
               "type": "object",
-              "description": "With engine: the app under test, with any key of a config target's app, such as url, bundleId, appPath, launchArguments, permissions, or command. @e2e-dev/web needs url; @e2e-dev/mobile and @e2e-dev/desktop need bundleId or appPath"
+              "description": "With engine: the app under test, with any key of a config target's app, such as url, bundleId, appPath, launchArguments, permissions, or command. @e2e-dev/web needs url; @e2e-dev/mobile and @e2e-dev/desktop need bundleId or appPath. bundleId: an installed app to launch, as the engine names one: a bundle id, a package, an app's name, or an executable's name. appPath: a build, relative to the server's working directory: a desktop .app or .exe the engine launches, or a mobile .app, .ipa, or .apk it installs and launches"
             }
           },
           "additionalProperties": false
@@ -615,8 +615,8 @@ internal sealed class SessionHost : IDisposable
                         ? _options.CreateDeviceEngine(target, device)
                     : source.Engine is { } hosted && Config.BrowserProviderOf(hosted.Engine) is { } browser
                         ? _options.CreateBrowserEngine(target, browser, !headed)
-                    : source.Engine is { } attaching && Config.DesktopAttachOf(attaching.Engine)
-                        ? MacosTargets.Create(target, new E2E.Desktop.DesktopOptions { Attach = true })
+                    : source.Engine is { } desktop && Config.DesktopOptionsOf(desktop.Engine) is { } desktopOptions
+                        ? MacosTargets.Create(target, desktopOptions)
                     : _options.CreateEngine(target, headed);
                 if (CapabilitiesOf(engine, handle).HasFlag(EngineCapabilities.PinnedApp))
                 {
@@ -1252,7 +1252,7 @@ internal sealed class SessionHost : IDisposable
         {
             Name = "open_session",
             Description =
-                "Open a live session on one target of an e2e project. The reply has the session ID and its tools. The target's config decides the engine, the app URL or pinned app, and any app command. In a project without an e2e config file, pass engine and app: {engine: \"@e2e-dev/web\", app: {url: \"http://localhost:3000\"}}. Pass path to open on one page of the app URL. Pass test to run one test first; the session opens on the screen where it passed or failed, and a failure and its line lead the reply.",
+                "Open a live session on one target of an e2e project, or on an app with no project. The reply has the session ID and its tools. The target's config decides the engine, the app URL or pinned app, and any app command. In a project without an e2e config file, pass engine and app: {engine: \"@e2e-dev/web\", app: {url: \"http://localhost:3000\"}}, or, for a desktop app on this computer, {engine: {package: \"@e2e-dev/desktop\", options: {platform: \"macos\"}}, app: {bundleId: \"<app>\"}} (platform \"windows\" on Windows). Pass path to open on one page of the app URL. Pass test to run one test first; the session opens on the screen where it passed or failed, and a failure and its line lead the reply.",
             InputSchema = OpenSchema,
             ReadOnly = false,
             OpenWorld = true,
