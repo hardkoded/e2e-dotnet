@@ -193,6 +193,18 @@ internal sealed class RefRegistry
     internal void OnceAfterObservedLookup(Func<ActionTarget, Task> work) => _afterObservedLookup = work;
 
     /// <summary>Starts a capture, preventing older in-flight observations from publishing afterward.</summary>
+    /// <summary>How many observed nodes the latest observation published (upstream's <c>generation.size</c>). .NET-only: tests read it where upstream's read the capture's generation.</summary>
+    internal int PublishedCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _observation.Count;
+            }
+        }
+    }
+
     public int BeginCapture()
     {
         lock (_gate)

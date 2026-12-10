@@ -133,7 +133,7 @@ internal sealed class FileAppFramesFixture : IDisposable
                     })
             ),
             observation.Truncated,
-            WebSemanticsTests.Flatten(observation.Roots).Count(),
+            WebEngine.RefsOf(session).PublishedCount,
             observation.Location
         );
     }
@@ -152,5 +152,5 @@ internal sealed class FileAppFramesFixture : IDisposable
     }
 }
 
-/// <summary>What upstream's <c>observe</c> returns: the tree as text, whether it was truncated, how many nodes it holds, and its location.</summary>
+/// <summary>What upstream's <c>observe</c> returns: the tree as text, whether it was truncated, how many refs it published, and its location.</summary>
 internal sealed record Seen(string Tree, bool Truncated, int Refs, string? Location);
