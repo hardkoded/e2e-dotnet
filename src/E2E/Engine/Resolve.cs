@@ -29,6 +29,14 @@ public sealed record ResolveExpressionOptions
     /// order. Without it a selector is <c>UNSUPPORTED_CAPABILITY</c>, since a semantic tree has no selector language of its own.
     /// </summary>
     public Func<string, IReadOnlyList<SemanticNode>, IReadOnlyList<SemanticNode>>? Selector { get; init; }
+
+    /// <summary>
+    /// Whether a node is out of the accessibility tree though it may render, as one under <c>aria-hidden</c> is on the web. A
+    /// <c>role</c> query leaves such a node out, as it leaves out a hidden one; every other kind still answers with it, and a
+    /// <c>visible</c> query keeps it. Without it a role query reads <see cref="SemanticNodeStates.Hidden"/> alone. Upstream's
+    /// <c>ResolveExpressionOptions.offTree</c>.
+    /// </summary>
+    public Func<SemanticNode, bool>? OffTree { get; init; }
 }
 
 /// <summary>
@@ -56,7 +64,8 @@ public static class ExpressionResolution
             expression,
             nodes,
             options?.Selector,
-            options?.TextQuery == TextQuery.Text
+            options?.TextQuery == TextQuery.Text,
+            options?.OffTree
         );
     }
 
