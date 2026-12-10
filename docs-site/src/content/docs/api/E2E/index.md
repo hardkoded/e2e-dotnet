@@ -62,6 +62,7 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [ClickOptions](/api/E2E/ClickOptions/) | Options for TapAsync, DoubleTapAsync, and SecondaryTapAsync. Upstream's ClickOptions. |
 | [CommandConfig](/api/E2E/CommandConfig/) | The command a target's app.command starts the app with (upstream's CommandConfig). It is a program and its arguments, never a shell line: the executable is started directly and each argument is passed as it is. |
 | [ConfigurationException](/api/E2E/ConfigurationException/) | e2e.config.json is invalid. The code is INVALID_CONFIG. |
+| [Context](/api/E2E/Context/) | One isolated client of the app: a browser context, an app process, a device. Its App, Screen, and Agent are the built-in ones, which a test's own App, Screen, and Agent are too. Upstream's Context (types.ts), the context fixture (run/context.ts). |
 | [CoreAgent](/api/E2E/CoreAgent/) | An agent over one session, configured in code: ActAsync, AssertAsync, WaitForAsync, and ExtractAsync behave as they do in a test. With a cache, ActAsync replays recorded flows, each keyed by the CacheKey the call names. Upstream's CachingAgent, CoreAgent, and UncheckedAgent (core/agent.ts), which TypeScript tells apart by the options createAgent was called with: C# has one type, and refuses at runtime the ActAsync call that does not fit the agent. |
 | [CoreAgents](/api/E2E/CoreAgents/) | createAgent from @e2e-dev/core/agent: the agent over one session, configured in code. Upstream's core/agent.ts. |
 | [CreateAgentOptions](/api/E2E/CreateAgentOptions/) | The agent's model, budgets, and context, as an agents entry of a config takes them (AgentOptions), plus what only a program sets. Upstream's CreateAgentOptions (core/agent.ts). |
@@ -125,6 +126,7 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [Host&lt;TFixtures&gt;](/api/E2E/Host-1/) | A host on an engine that contributes fixtures: its sessions are Session&lt;T&gt;. Upstream's Host<Fixtures> (core/launch.ts). |
 | [HoverAtActionEvent](/api/E2E/HoverAtActionEvent/) | A hoverAt the step dispatched. Mobile engines have no hoverAt. |
 | [InfrastructureException](/api/E2E/InfrastructureException/) | A failure of the machine or the environment rather than of the test or the engine's contract: a download that failed, an app nothing answers at. Upstream's InfrastructureError. Reported in the infrastructure category. |
+| [Keyboard](/api/E2E/Keyboard/) | Keyboard input to one screen: keys go to whatever holds focus on it, not to a locator's element (a locator has no keyboard; PressAsync and FillAsync send keys to that element). Upstream's Keyboard (screen.keyboard). |
 | [Launch](/api/E2E/Launch/) | launch from @e2e-dev/core: drive a browser or a device from plain code, with no test runner, config file, or report. A host is one worker on one engine instance: it prepares the engine, initializes it, and opens sessions on it one at a time. Parallel work is more hosts. Upstream's core/launch.ts. |
 | [LaunchApp](/api/E2E/LaunchApp/) | The app a host drives: what app.open() opens on a browser, or launches on a device. Upstream's LaunchApp (core/launch.ts), a pick of the target's app. |
 | [LaunchOptions](/api/E2E/LaunchOptions/) | What LaunchAsync is given. Upstream's LaunchOptions (core/launch.ts). |
@@ -184,6 +186,7 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [RouteMatcher](/api/E2E/RouteMatcher/) | A URL pattern narrowed to one HTTP method, for RouteAsync, UnrouteAsync and WaitForResponseAsync and WaitForRequestAsync. Set Method and exactly one of Url and UrlRegex; a missing or invalid part fails with INVALID_ARGUMENT. |
 | [Screen](/api/E2E/Screen/) | Semantic queries against the current screen. An action or a single-node assertion fails when the query matches more than one node. Narrow it with Filter(TextMatch), First(), Last(), or Nth(int). |
 | [ScreenExpect](/api/E2E/ScreenExpect/) | Matchers on the whole screen: ToHaveScreenshotAsync. |
+| [ScreenMatcher](/api/E2E/ScreenMatcher/) | Picks screens by what a user sees of them. Upstream's ScreenMatcher. |
 | [ScreenPoint](/api/E2E/ScreenPoint/) | Upstream's ScreenPoint: a viewport point in pixels, percentages, or both, new ScreenPoint("50%", 120). A Point converts to one. |
 | [ScreenScreenshotOptions](/api/E2E/ScreenScreenshotOptions/) | Options of Expect.That(screen).ToHaveScreenshotAsync: those of a locator's (ScreenshotOptions, which converts to this type), and the part of the screen App.ScreenshotAsync takes. Upstream's ScreenScreenshotOptions. |
 | [ScreenshotClip](/api/E2E/ScreenshotClip/) | A rectangle of a screenshot to keep, in CSS pixels from its top-left corner. Upstream's ScreenshotClip. |
@@ -243,6 +246,8 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [WaitForOptions](/api/E2E/WaitForOptions/) | agent.waitFor: a judgment on each screen change, at most once per Interval while it keeps changing, until Timeout. |
 | [WebResponse](/api/E2E/WebResponse/) | An HTTP response: what WaitForResponseAsync and a route's FetchAsync return. A body reader fails with ACTION_FAILED if the body cannot be read. WaitForResponseAsync can return before the body finishes, so its readers may wait for it. |
 | [WebRoute](/api/E2E/WebRoute/) | One request a RouteAsync handler intercepted. Take exactly one decision. Each validates its options before it decides, so a rejected option leaves the request undecided, and the request is aborted. |
+| [WindowContext](/api/E2E/WindowContext/) | The context of an engine with more than one screen: the web, Electron, and the desktop. Upstream's WindowContext. |
+| [WindowScreen](/api/E2E/WindowScreen/) | A screen of an engine that has more than one: a tab on the web, a window on Electron and the desktop. Every call goes to this screen, whichever one is active. Upstream's WindowScreen (types.ts), the asWindowScreen of run/context.ts. |
 
 ## Structs
 

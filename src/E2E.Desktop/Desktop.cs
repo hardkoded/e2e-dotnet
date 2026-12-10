@@ -34,7 +34,7 @@ public sealed class DesktopWindow
                 );
         });
 
-    /// <summary>Whether this is the active window, the one <c>screen</c>, <c>expect</c>, and the agent act on. Upstream's <c>isActive()</c>.</summary>
+    /// <summary>Whether this is the active window, the one the <c>desktop</c> fixture and the agent act on. A test's <c>screen</c> stays on the app's first window. Upstream's <c>isActive()</c>.</summary>
     public Task<bool> IsActiveAsync(CancellationToken cancellationToken = default) =>
         _desktop.RunAsync("window.isActive", "", null, cancellationToken, async operation =>
             (await _desktop.ReadAsync(_id, operation).ConfigureAwait(false))?.Active == true

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using DesktopTestbed.E2ETests.Fixtures;
+using E2E;
 using E2E.Engine;
 
 namespace DesktopTestbed.SwiftUI.E2ETests.Taskboard;
@@ -196,17 +197,18 @@ public sealed class TaskBoardSwiftUITests : TestbedTest
     public async Task Drives_a_second_window_with_tabs_and_sees_its_effect_in_the_first()
     {
         await Screen.GetByRole("checkbox", "Buy milk").CheckAsync();
-        var preferences = await Desktop.WaitForWindowAsync(() => Screen.GetByRole("button", "Preferences").TapAsync());
+        var preferences = await ScreenContext.WaitForScreenAsync(() =>
+            Screen.GetByRole("button", "Preferences").TapAsync()
+        );
         Assert.That(await preferences.TitleAsync(), Is.EqualTo("Preferences"));
-        await Screen.GetByRole("checkbox", "Show completed").UncheckAsync();
-        await Screen.GetByRole("combobox", "Theme").SelectOptionAsync("Dark");
-        await Expect.That(Screen.GetByRole("combobox", "Theme")).ToHaveValueAsync("Dark");
-        await Screen.GetByRole("slider", "Font size").FillAsync("18");
-        await Expect.That(Screen.GetByTestId("font-size")).ToHaveTextAsync("Font size 18");
-        await Screen.GetByRole("tab", "Advanced").TapAsync();
-        await Screen.GetByTestId("server").FillAsync("https://staging.test");
-        await Expect.That(Screen.GetByTestId("server-echo")).ToHaveTextAsync("Server is https://staging.test");
-        await (await Desktop.WindowAsync(new WindowMatcher { Title = "Inbox" })).ActivateAsync();
+        await preferences.GetByRole("checkbox", "Show completed").UncheckAsync();
+        await preferences.GetByRole("combobox", "Theme").SelectOptionAsync("Dark");
+        await Expect.That(preferences.GetByRole("combobox", "Theme")).ToHaveValueAsync("Dark");
+        await preferences.GetByRole("slider", "Font size").FillAsync("18");
+        await Expect.That(preferences.GetByTestId("font-size")).ToHaveTextAsync("Font size 18");
+        await preferences.GetByRole("tab", "Advanced").TapAsync();
+        await preferences.GetByTestId("server").FillAsync("https://staging.test");
+        await Expect.That(preferences.GetByTestId("server-echo")).ToHaveTextAsync("Server is https://staging.test");
         await Expect.That(Screen.GetByTestId("count")).ToHaveTextAsync("1 shown");
         await Expect.That(Screen.GetByRole("checkbox", "Buy milk")).ToBeHiddenAsync();
     }
@@ -216,7 +218,8 @@ public sealed class TaskBoardSwiftUITests : TestbedTest
     {
         var keypad = await Desktop.WaitForWindowAsync(() => Screen.GetByRole("button", "Keypad").TapAsync());
         Assert.That(await keypad.TitleAsync(), Is.EqualTo("Keypad"));
-        var display = Screen.GetByTestId("keypad-display");
+        var keypadScreen = (await ScreenContext.ScreensAsync(new ScreenMatcher { Title = "Keypad" }))[0];
+        var display = keypadScreen.GetByTestId("keypad-display");
         await Expect.That(display).ToHaveTextAsync("Empty");
         await Desktop.Keyboard.PressAsync("4");
         await Desktop.Keyboard.PressAsync("2");

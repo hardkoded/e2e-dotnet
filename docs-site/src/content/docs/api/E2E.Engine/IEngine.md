@@ -46,6 +46,23 @@ The locator action kinds every session of this engine declares ([ActionKinds](/a
 
 **Value:** [IReadOnlyCollection&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlycollection-1)
 
+<a id="E2E_Engine_IEngine_AddressesScreens_"></a>
+<a id="E2E_Engine_IEngine_AddressesScreens"></a>
+
+### AddressesScreens
+
+
+```csharp
+bool AddressesScreens { get; }
+```
+
+
+Whether every session of this engine lists, activates, and closes its screens (`ScreensAsync`), known before a
+session starts, so a handle can declare [Screens](/api/E2E.Engine/EngineSpec/#E2E_Engine_EngineSpec_Screens) up front. .NET-only and transitional, removed with
+[IEngine](./) (#2341). The default is false. A desktop engine opens no screen of its own: only the app opens a window.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_Engine_IEngine_CanDismissKeyboard_"></a>
 <a id="E2E_Engine_IEngine_CanDismissKeyboard"></a>
 

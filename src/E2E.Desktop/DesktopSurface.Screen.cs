@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
+using static E2E.Desktop.DesktopWindows;
+using static E2E.Desktop.NodeChecks;
 
 namespace E2E.Desktop;
 
@@ -16,9 +18,6 @@ internal sealed partial class DesktopSurface
 
     /// <summary>How much sooner than the call's cut-off the driver stops a read, so a read cut short still answers with what it read.</summary>
     private const int ReadAnswerMarginMs = 200;
-
-    /// <summary>Stands for a sheet the driver gave no key: it is never known to be the same sheet as any.</summary>
-    private const string UnknownSheet = "?";
 
     /// <summary>
     /// Projects a snapshot of one window, its node identities scoped to that window. An identity of that window a complete snapshot no longer has
@@ -132,8 +131,15 @@ internal sealed partial class DesktopSurface
         bool whole = false
     )
     {
-        var windows = await OwnWindowsAsync(operation, strict: true).ConfigureAwait(false);
-        var target = windowId ?? ActiveChoice(windows);
+        var windows = await OwnWindowsAsync(operation, WindowListing.AppMustRun).ConfigureAwait(false);
+        var where = windowId is null ? Named(operation.Screen, windows) : CallWindow.Window(windowId);
+        // The first window while the app has none is whichever opens next: no window the test made active stands in for it.
+        var target = where switch
+        {
+            CallWindow.ActiveWindow => ActiveChoice(windows),
+            CallWindow.NamedWindow named => named.Id,
+            _ => null,
+        };
 
         if (windows.Count == 0 && _appProcess.Pid is not null)
         {
@@ -150,8 +156,9 @@ internal sealed partial class DesktopSurface
             }
         }
 
+        _points.Keep(open);
         var candidates = target is null ? ByPreference(windows) : [.. windows.Where(window => window.Id == target)];
-        var read = new WindowsRead(windows, candidates.Count, []);
+        var read = new WindowsRead(windows, candidates.Count, []) { Where = where };
         var failures = new List<DriverFailure>();
         var pid = _appProcess.Pid;
         foreach (var window in candidates)
@@ -215,23 +222,13 @@ internal sealed partial class DesktopSurface
         };
     }
 
-    /// <summary>
-    /// Throws a retryable <c>NODE_STALE</c> while the Mac's screen is locked: macOS then lists the app's windows as unreadable, or none of them,
-    /// which must not read as a window that closed or an app with none open.
-    /// </summary>
+    /// <summary>Throws the retryable <see cref="LockedScreen"/> while the screen is locked. Upstream's <c>unlessLocked</c>.</summary>
     private void UnlessLocked()
     {
-        if (RequireDriver().ScreenLocked() != true)
+        if (RequireDriver().ScreenLocked() == true)
         {
-            return;
+            throw LockedScreen(_appProcess.AppName);
         }
-
-        throw new EngineException(
-            "NODE_STALE",
-            $"the Mac's screen is locked, so no window of {_appProcess.AppName ?? "the app"} can be read through accessibility; reading again",
-            retryable: true,
-            Unreadable
-        );
     }
 
     /// <summary>Throws <c>INVALID_STATE</c> unless the process the engine launched still runs.</summary>
@@ -251,10 +248,13 @@ internal sealed partial class DesktopSurface
     }
 
     /// <summary>
-    /// The windows of the process the engine launched; none before <c>app.open()</c> or after the app quit. <paramref name="strict"/> is for a read of
-    /// the screen, where an app that quit must not pass for an empty screen: it is <c>INVALID_STATE</c>.
+    /// The windows of the process the engine launched; none before <c>app.open()</c>. What an app that quit, and a listing that failed, come to is
+    /// <paramref name="listing"/>'s to say (<see cref="WindowListing"/>). Upstream's <c>ownWindows</c>.
     /// </summary>
-    private async Task<IReadOnlyList<RawWindow>> OwnWindowsAsync(DesktopOperation operation, bool strict = false)
+    private async Task<IReadOnlyList<RawWindow>> OwnWindowsAsync(
+        DesktopOperation operation,
+        WindowListing listing = WindowListing.Lenient
+    )
     {
         if (_appProcess.Pid is not { } pid)
         {
@@ -264,7 +264,7 @@ internal sealed partial class DesktopSurface
         // An id another process took over since the app quit names none of its windows.
         if (!await _appProcess.RunningAsync(pid).ConfigureAwait(false))
         {
-            if (strict)
+            if (listing == WindowListing.AppMustRun)
             {
                 await RequireRunningAsync().ConfigureAwait(false);
             }
@@ -285,27 +285,40 @@ internal sealed partial class DesktopSurface
                     }
                 )
                 .ConfigureAwait(false);
-            return [.. windows.Where(window => window.Pid is null || window.Pid == pid)];
-        }
-        catch (DriverFailure cause) when (NoWindowCodes.Contains(cause.Code))
-        {
-            if (strict)
-            {
-                await RequireRunningAsync().ConfigureAwait(false);
-                // The process still runs, so the list failed, not the app: no empty screen, which would let a negative assertion pass.
-                throw new EngineException(
-                    "NODE_STALE",
-                    $"the windows of {_appProcess.AppName ?? "the app"} could not be listed while it runs; reading again",
-                    retryable: true,
-                    cause
-                );
-            }
-
-            return [];
+            IReadOnlyList<RawWindow> own = [.. windows.Where(window => window.Pid is null || window.Pid == pid)];
+            _openWindows.See(own);
+            return own;
         }
         catch (Exception cause) when (cause is not OperationCanceledException)
         {
-            throw DesktopDriverCalls.Translate(cause, "list windows", false);
+            if (cause is not DriverFailure failure || !NoWindowCodes.Contains(failure.Code))
+            {
+                throw DesktopDriverCalls.Translate(cause, "list windows", false);
+            }
+
+            switch (listing)
+            {
+                case WindowListing.Lenient:
+                    return [];
+                case WindowListing.AppMustRun:
+                    await RequireRunningAsync().ConfigureAwait(false);
+                    break;
+                case WindowListing.WhileRunning:
+                    if (!await _appProcess.RunningAsync(pid).ConfigureAwait(false))
+                    {
+                        return [];
+                    }
+
+                    break;
+            }
+
+            // The process still runs, so the list failed, not the app: no empty screen, which would let a negative assertion pass.
+            throw new EngineException(
+                "NODE_STALE",
+                $"the windows of {_appProcess.AppName ?? "the app"} could not be listed while it runs; reading again",
+                retryable: true,
+                cause
+            );
         }
     }
 
@@ -317,7 +330,8 @@ internal sealed partial class DesktopSurface
     public async Task<Observation> ObserveAsync(DesktopOperation context, ObserveOptions? options)
     {
         var operation = context.WithDeadline();
-        var screen = await CaptureAsync(operation).ConfigureAwait(false);
+        var read = await ReadWindowsAsync(operation).ConfigureAwait(false);
+        var screen = Readable(read);
         if (screen is null)
         {
             return new Observation
@@ -349,7 +363,7 @@ internal sealed partial class DesktopSurface
             }
         }
 
-        _pointWindow = PointIn(screen);
+        _points.Taken(read.Where!, PointIn(screen));
         // Pixels withheld for their secure fields still report the regions masked, none, so the harness reads masking it could not prove
         // (MASKING_UNPROVEN), not a missing screenshot.
         var snapshot = SnapshotOf(screen);
@@ -367,11 +381,7 @@ internal sealed partial class DesktopSurface
 
     private Observation SnapshotOf(ProjectedScreen screen)
     {
-        var app = _appProcess.AppName;
-        var location =
-            app is null ? screen.Title
-            : screen.Title is null ? app
-            : $"{app} › {screen.Title}";
+        var location = LocationOf(screen.Title);
         return new Observation
         {
             Route = location ?? "",
@@ -380,6 +390,15 @@ internal sealed partial class DesktopSurface
             Viewport = new TraceViewport((int)Math.Round(screen.ViewportWidth), (int)Math.Round(screen.ViewportHeight)),
             Truncated = screen.Truncated,
         };
+    }
+
+    /// <summary>Where a window is, as <see cref="EngineSnapshot.Location"/> says it: the app and the window's title. Upstream's <c>locationOf</c>.</summary>
+    private string? LocationOf(string? title)
+    {
+        var app = _appProcess.AppName;
+        return app is null ? title
+            : title is null ? app
+            : $"{app} › {title}";
     }
 
     /// <summary>Upstream's <c>locate</c>.</summary>
@@ -403,7 +422,8 @@ internal sealed partial class DesktopSurface
 
         var operation = context.WithDeadline();
         // A locator reads the whole window whatever `snapshot` says, as on the mobile engine: the interactive read leaves out static text.
-        var screen = await CaptureAsync(operation, null, forMask: false, whole: true).ConfigureAwait(false);
+        var read = await ReadWindowsAsync(operation, null, forMask: false, whole: true).ConfigureAwait(false);
+        var screen = Readable(read);
         if (screen is null)
         {
             return [];
@@ -444,7 +464,7 @@ internal sealed partial class DesktopSurface
         }
 
         var matches = ExpressionResolution.ResolveExpression(expression, [screen.Root]);
-        _pointWindow = PointIn(screen);
+        _points.Taken(read.Where!, PointIn(screen));
         Remember(matches.Select(match => screen.Bindings.GetValueOrDefault(match.Ref.Id)).OfType<NodeBinding>());
         return [.. matches];
     }
@@ -498,15 +518,28 @@ internal sealed partial class DesktopSurface
 
     // --- helpers ---
 
-    private NodeBinding Binding(string id)
+    /// <summary>The binding of a node, which must be in the window the call names, else in the one a test made active. Upstream's <c>binding</c>.</summary>
+    private NodeBinding Binding(string id, CallWindow where)
     {
         if (!_bindings.TryGetValue(id, out var binding))
         {
             throw new EngineException("NODE_STALE", $"node {id} is not on the screen", retryable: true);
         }
 
+        if (
+            where is CallWindow.PendingFirstWindow
+            || (where is CallWindow.NamedWindow named && binding.WindowId != named.Id)
+        )
+        {
+            throw new EngineException(
+                "NODE_STALE",
+                $"node {id} is in another window than the one the call names",
+                retryable: true
+            );
+        }
+
         // A node read before a test made another window active is not on the screen in use: the harness locates it again there.
-        if (_chosenWindow is not null && binding.WindowId != _chosenWindow)
+        if (where is CallWindow.ActiveWindow && _chosenWindow is not null && binding.WindowId != _chosenWindow)
         {
             throw new EngineException(
                 "NODE_STALE",
@@ -554,71 +587,4 @@ internal sealed partial class DesktopSurface
             }
         }
     }
-
-    /// <summary>
-    /// The app's windows in the order a command reads them when the test chose none: the focused one, the main one (an app in the background may
-    /// have no focused window), the visible ones, the rest. A dialog macOS adds (Siri's, which macOS 27 shows over an app after a press in a
-    /// SwiftUI sheet, and lists first) is left out, though it may take focus: read in place of an unreadable window of the app, it would let a
-    /// negative assertion pass. <c>ActivateAsync()</c> on its window still picks it.
-    /// </summary>
-    private static List<RawWindow> ByPreference(IReadOnlyList<RawWindow> windows)
-    {
-        static int Rank(RawWindow window) =>
-            window.IsFocused == true ? 0
-            : window.IsMain == true ? 1
-            : window.Visible != false ? 2
-            : 3;
-        return [.. windows.Where(window => window.System != true).OrderBy(Rank)];
-    }
-
-    /// <summary>The window a screen was read from, and the sheet that held its focus then: where a point taken in it was taken.</summary>
-    private static PointWindow? PointIn(ProjectedScreen screen) =>
-        screen.WindowId is null ? null : new PointWindow(screen.WindowId, screen.Sheet);
-
-    /// <summary>The sheet that holds a window's focus: its key, <see cref="UnknownSheet"/> when the driver gave none, null for no sheet.</summary>
-    private static string? SheetKey(RawWindow window) =>
-        window.SheetFocused == true ? window.SheetId ?? UnknownSheet : null;
-
-    /// <summary>Whether two sheet keys name the same sheet: both none, or both sheets with the same key. A sheet with no key matches none.</summary>
-    private static bool SameSheet(string? a, string? b)
-    {
-        if (a is null || b is null)
-        {
-            return a == b;
-        }
-
-        return a != UnknownSheet && a == b;
-    }
-
-    /// <summary>
-    /// An observation tree with each field cut at the contract's limit, the end dropped: a name at <see cref="ObservationLimits.Name"/>, text, a
-    /// value, and a selection at <see cref="ObservationLimits.Text"/>. The harness reads a field exactly at its limit as one that may have been
-    /// cut (and redacts a secret it may end with), and one long label can no longer crowd the controls after it out of what the agent reads.
-    /// <c>locate</c> matches on the whole tree, and single-node reads carry the whole value.
-    /// </summary>
-    private static SemanticNode Bounded(SemanticNode node)
-    {
-        static string? Cut(string? text, int limit) => text is not null && text.Length > limit ? text[..limit] : text;
-        return node with
-        {
-            Name = Cut(node.Name, ObservationLimits.Name),
-            Text = Cut(node.Text, ObservationLimits.Text),
-            Value = Cut(node.Value, ObservationLimits.Text),
-            Selection = Cut(node.Selection, ObservationLimits.Text),
-            Children = node.Children is null ? null : [.. node.Children.Select(Bounded)],
-        };
-    }
-
-    /// <summary>Whether two rects are the same; two missing rects are not.</summary>
-    private static bool SameRect(Rect? a, Rect? b) =>
-        a is { } left
-        && b is { } right
-        && left.X == right.X
-        && left.Y == right.Y
-        && left.Width == right.Width
-        && left.Height == right.Height;
-
-    /// <summary>Whether two lists of secure-field rects are the same, in order.</summary>
-    private static bool SameRects(IReadOnlyList<Rect>? a, IReadOnlyList<Rect> b) =>
-        a is not null && a.Count == b.Count && a.Zip(b).All(pair => SameRect(pair.First, pair.Second));
 }
