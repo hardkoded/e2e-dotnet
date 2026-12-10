@@ -104,9 +104,11 @@ public sealed class TheProviderKeyVariablesTheRunRedactsTests : IDisposable
         {
             "ANTHROPIC_AUTH_TOKEN",
             "CODEX_API_KEY",
+            "GEMINI_API_KEY",
             "LLM_API_KEY",
             "OPENCODE_API_KEY",
             "VERCEL_OIDC_TOKEN",
+            "WINDSURF_API_KEY",
         }.Select(name => new object[] { name });
 
     public static IEnumerable<object[]> NotKeyVariables() => NotKeys.Select(name => new object[] { name });

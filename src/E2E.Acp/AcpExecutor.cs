@@ -11,7 +11,7 @@ namespace E2E.Acp;
 /// <summary>
 /// Runs <c>agent.act</c> and <c>agent.assert</c> on any agent that speaks the Agent Client Protocol on stdio: one agent session per test
 /// attempt, started by its first agent step and closed when the attempt ends. Upstream's <c>acp</c> (<c>@e2e-dev/acp</c>,
-/// <c>executor.ts</c>); <see cref="ClaudeCode"/> and <see cref="Codex"/> start Claude Code and Codex with the step tools as their only tools (Codex can still start a subagent, which fails the step like any tool of its own).
+/// <c>executor.ts</c>); <see cref="ClaudeCode"/> and <see cref="Codex"/> start Claude Code and Codex with the step tools as their only tools (Codex can still start a subagent, which fails the step like any tool of its own); <see cref="Devin"/> and <see cref="Antigravity"/> start the native ACP commands of Devin CLI and Antigravity CLI.
 /// </summary>
 public static class AcpExecutor
 {
@@ -85,6 +85,32 @@ public static class AcpExecutor
         );
     }
 
+    /// <summary>Creates an executor that runs agent steps on Devin CLI through its native ACP command. Model aliases are resolved by the CLI. Upstream's <c>devin()</c>.</summary>
+    /// <param name="options">The agent's environment, model, CLI arguments, and rules.</param>
+    public static IStepExecutor Devin(NativeAcpOptions? options = null)
+    {
+        options ??= new NativeAcpOptions();
+        return Build(
+            options.Name ?? "devin",
+            options,
+            _ => Task.FromResult(NativePresets.DevinLaunch(options)),
+            NoLogin
+        );
+    }
+
+    /// <summary>Creates an executor that runs agent steps on Google Antigravity CLI through its native ACP command. Upstream's <c>antigravity()</c>.</summary>
+    /// <param name="options">The agent's environment, model, CLI arguments, and rules.</param>
+    public static IStepExecutor Antigravity(NativeAcpOptions? options = null)
+    {
+        options ??= new NativeAcpOptions();
+        return Build(
+            options.Name ?? "antigravity",
+            options,
+            _ => Task.FromResult(NativePresets.AntigravityLaunch(options)),
+            NoLogin
+        );
+    }
+
     /// <summary>Upstream's <c>NO_LOGIN</c>: the agents that keep no login on disk the run could redact.</summary>
     private static void NoLogin() { }
 
@@ -100,14 +126,8 @@ public static class AcpExecutor
         Action registerLogin
     )
     {
-        // A key only the agent's own Env holds, known before the first step's text is built.
-        ProviderKeys.RegisterProviderKeys(
-            (options.Env ?? new Dictionary<string, string>()).ToDictionary(
-                pair => pair.Key,
-                pair => (string?)pair.Value,
-                StringComparer.Ordinal
-            )
-        );
+        // Know the agent's keys before the first step's text is built.
+        AcpSession.RegisterAgentProviderKeys(AcpSession.AgentEnvironment(AcpSession.ProcessEnvironment(), options.Env));
         // A login the agent saved before this run, known before its first start: that start's stderr or the first step's text may quote it.
         registerLogin();
         return new Runner(
@@ -201,7 +221,15 @@ public static class AcpExecutor
                 await StepMessageAsync(
                         active,
                         held.Tools,
-                        held.Agent.Introduced ? null : [Rules, options.System, context.AgentContext],
+                        held.Agent.Introduced
+                            ? null
+                            :
+                            [
+                                Rules,
+                                $"Use the tools on the {session.ServerName} MCP server. If they are not listed directly, use your MCP discovery and call tools with that server name.",
+                                options.System,
+                                context.AgentContext,
+                            ],
                         cancellationToken
                     )
                     .WaitAsync(cancellationToken)

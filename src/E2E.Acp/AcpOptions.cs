@@ -35,3 +35,10 @@ public sealed record AcpOptions : AcpAgentOptions
     /// <summary><c>_meta</c> for <c>session/new</c>: options only one agent reads (its adapter documents them). Values serialize as JSON.</summary>
     public IReadOnlyDictionary<string, object?>? SessionMeta { get; init; }
 }
+
+/// <summary>Options for native CLI presets. Upstream's <c>NativeAcpOptions</c> (<c>types.ts</c>).</summary>
+public sealed record NativeAcpOptions : AcpAgentOptions
+{
+    /// <summary>Global CLI arguments placed before the ACP subcommand.</summary>
+    public IReadOnlyList<string>? Args { get; init; }
+}

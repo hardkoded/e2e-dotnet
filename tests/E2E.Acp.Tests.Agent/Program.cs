@@ -14,7 +14,9 @@ using System.Text.Json.Nodes;
 // tool result is appended to ACP_LOG as JSON lines, with the tool list the session saw, and the E2E_ variables and CODEX_CONFIG it
 // started with. ACP_USAGE is the usage each turn reports. With ACP_HANG_INIT set, the agent never answers initialize; with ACP_IMAGES=1 it
 // takes images in a prompt and logs their types; with ACP_AUTH_REQUIRED=1 it refuses session/new as not signed in, and with
-// ACP_PROMPT_AUTH_REQUIRED=1 every prompt. It also logs which Codex sign-in variables it got, never their values. The agent speaks
+// ACP_PROMPT_AUTH_REQUIRED=1 every prompt. With ACP_SESSION_ERROR set it refuses session/new with that message and Devin's shared error code
+// for authentication and application errors, and with ACP_PROMPT_ERROR every prompt; ACP_CURRENT_MODEL sets the session's model (empty offers
+// none); ACP_STDIO_ONLY=1 takes MCP servers over stdio only, which starts the relay. `{server}` in ACP_SCRIPT is the injected server's name. It also logs which Codex sign-in variables it got, never their values. The agent speaks
 // raw newline-delimited JSON-RPC and, as a client of the MCP server it is given, raw streamable HTTP, as the real agents do.
 
 // A child of the agent that only holds its stdout open for a while, so a start that fails shows the client the exit, with its stderr, before
@@ -25,7 +27,7 @@ if (args is ["--hold"])
     return 0;
 }
 
-var script = JsonNode.Parse(Environment.GetEnvironmentVariable("ACP_SCRIPT") ?? "[]")!;
+var script = JsonNode.Parse("[]")!;
 var logFile = Environment.GetEnvironmentVariable("ACP_LOG");
 var logGate = new object();
 void Log(JsonNode entry)
@@ -173,7 +175,49 @@ void Notify(JsonNode update) =>
 
 using var http = new HttpClient();
 string? mcpUrl = null;
-var mcpCalls = 0;
+System.Diagnostics.Process? relay = null;
+var relayPending = new ConcurrentDictionary<long, TaskCompletionSource<JsonNode?>>();
+var relayGate = new object();
+var mcpCalls = 0L;
+
+// The relay the injected stdio server names, started the way an agent starts an MCP stdio server.
+void StartRelay(JsonNode server)
+{
+    var start = new System.Diagnostics.ProcessStartInfo(server["command"]!.GetValue<string>())
+    {
+        UseShellExecute = false,
+        RedirectStandardInput = true,
+        RedirectStandardOutput = true,
+        RedirectStandardError = true,
+        CreateNoWindow = true,
+    };
+    foreach (var argument in server["args"]!.AsArray())
+    {
+        start.ArgumentList.Add(argument!.GetValue<string>());
+    }
+
+    foreach (var variable in server["env"]!.AsArray())
+    {
+        start.Environment[variable!["name"]!.GetValue<string>()] = variable["value"]!.GetValue<string>();
+    }
+
+    relay = System.Diagnostics.Process.Start(start)!;
+    Log(new JsonObject { ["relayPid"] = relay.Id });
+    _ = Task.Run(async () =>
+    {
+        string? reply;
+        while ((reply = await relay.StandardOutput.ReadLineAsync()) is not null)
+        {
+            var answer = JsonNode.Parse(reply)!;
+            if (relayPending.TryRemove(answer["id"]!.GetValue<long>(), out var waiting))
+            {
+                waiting.TrySetResult(answer);
+            }
+        }
+    });
+    _ = relay.StandardError.ReadToEndAsync();
+}
+
 async Task<JsonNode?> Mcp(string method, JsonNode? parameters, bool notification = false)
 {
     var body = new JsonObject { ["jsonrpc"] = "2.0", ["method"] = method };
@@ -185,6 +229,24 @@ async Task<JsonNode?> Mcp(string method, JsonNode? parameters, bool notification
     if (!notification)
     {
         body["id"] = Interlocked.Increment(ref mcpCalls);
+    }
+
+    if (relay is not null)
+    {
+        TaskCompletionSource<JsonNode?>? answered = null;
+        if (!notification)
+        {
+            answered = new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            relayPending[body["id"]!.GetValue<long>()] = answered;
+        }
+
+        lock (relayGate)
+        {
+            relay.StandardInput.Write(body.ToJsonString() + "\n");
+            relay.StandardInput.Flush();
+        }
+
+        return answered is null ? null : (await answered.Task)!["result"];
     }
 
     using var request = new HttpRequestMessage(HttpMethod.Post, mcpUrl)
@@ -245,6 +307,11 @@ async Task<JsonNode> Prompt(JsonNode parameters)
         Log(new JsonObject { ["images"] = new JsonArray(images) });
     }
 
+    if (Environment.GetEnvironmentVariable("ACP_PROMPT_ERROR") is { } promptError)
+    {
+        throw new RpcFailure(-32000, promptError, null);
+    }
+
     cancelRequested = false;
     var number = ++turn;
     foreach (var move in MovesFor(text, number - 1))
@@ -268,7 +335,15 @@ async Task<JsonNode> Prompt(JsonNode parameters)
         {
             var title = node["own"]!.GetValue<string>();
             var toolCall = new JsonObject { ["toolCallId"] = $"own-{number}-{title}", ["title"] = title };
-            foreach (var (field, name) in new[] { ("kind", "kind"), ("rawInput", "rawInput"), ("meta", "_meta") })
+            foreach (
+                var (field, name) in new[]
+                {
+                    ("name", "name"),
+                    ("kind", "kind"),
+                    ("rawInput", "rawInput"),
+                    ("meta", "_meta"),
+                }
+            )
             {
                 if (node[field] is { } value)
                 {
@@ -276,13 +351,25 @@ async Task<JsonNode> Prompt(JsonNode parameters)
                 }
             }
 
+            var startsBeforePermission = node["startsBeforePermission"]?.GetValue<bool>() == true;
             var start = (JsonObject)toolCall.DeepClone();
             start["sessionUpdate"] = "tool_call";
+            if (startsBeforePermission)
+            {
+                start["status"] = "in_progress";
+            }
+
             Notify(start);
+            var requested = (JsonObject)toolCall.DeepClone();
+            if (startsBeforePermission)
+            {
+                requested["status"] = "pending";
+            }
+
             var request = new JsonObject
             {
                 ["sessionId"] = "s1",
-                ["toolCall"] = toolCall,
+                ["toolCall"] = requested,
                 ["options"] = new JsonArray(
                     new JsonObject
                     {
@@ -323,26 +410,40 @@ async Task<JsonNode> Prompt(JsonNode parameters)
             var title = node["ran"]!.GetValue<string>();
             var id = $"ran-{number}-{title}";
             var status = node["status"]?.GetValue<string>();
-            Notify(
-                new JsonObject
-                {
-                    ["sessionUpdate"] = "tool_call",
-                    ["toolCallId"] = id,
-                    ["title"] = title,
-                    ["kind"] = node["kind"]?.GetValue<string>() ?? "read",
-                    ["status"] = "in_progress",
-                }
-            );
-            if (status != "in_progress")
+            // It can report a failure in its first update.
+            var update = new JsonObject
             {
-                Notify(
-                    new JsonObject
-                    {
-                        ["sessionUpdate"] = "tool_call_update",
-                        ["toolCallId"] = id,
-                        ["status"] = status ?? "completed",
-                    }
-                );
+                ["sessionUpdate"] = "tool_call",
+                ["toolCallId"] = id,
+                ["title"] = title,
+                ["kind"] = node["kind"]?.GetValue<string>() ?? "read",
+                ["status"] = status == "failed" ? "failed" : "in_progress",
+            };
+            if (node["rawInput"] is { } rawInput)
+            {
+                update["rawInput"] = rawInput.DeepClone();
+            }
+
+            if (node["meta"] is { } meta)
+            {
+                update["_meta"] = meta.DeepClone();
+            }
+
+            Notify(update);
+            if (status is null or "completed")
+            {
+                var finished = new JsonObject
+                {
+                    ["sessionUpdate"] = "tool_call_update",
+                    ["toolCallId"] = id,
+                    ["status"] = "completed",
+                };
+                if (node["updateMeta"] is { } updateMeta)
+                {
+                    finished["_meta"] = updateMeta.DeepClone();
+                }
+
+                Notify(finished);
             }
 
             Log(new JsonObject { ["ran"] = title });
@@ -428,7 +529,23 @@ async Task<JsonNode> CallTool(string name, JsonNode? arguments)
 async Task<JsonNode?> NewSession(JsonNode parameters)
 {
     var server = parameters["mcpServers"]![0]!;
-    mcpUrl = server["url"]!.GetValue<string>();
+    // Tests can refer to the injected server by name in a call, its inputs, or metadata.
+    script = JsonNode.Parse(
+        (Environment.GetEnvironmentVariable("ACP_SCRIPT") ?? "[]").Replace(
+            "{server}",
+            server["name"]!.GetValue<string>(),
+            StringComparison.Ordinal
+        )
+    )!;
+    if (server["command"] is not null)
+    {
+        StartRelay(server);
+    }
+    else
+    {
+        mcpUrl = server["url"]!.GetValue<string>();
+    }
+
     await Mcp(
         "initialize",
         new JsonObject
@@ -487,11 +604,14 @@ async Task<JsonNode?> NewSession(JsonNode parameters)
                 ["name"] = "Model",
                 ["category"] = "model",
                 ["type"] = "select",
-                ["currentValue"] = "fast",
-                ["options"] = new JsonArray(
-                    new JsonObject { ["value"] = "fast", ["name"] = "Fast" },
-                    new JsonObject { ["value"] = "slow", ["name"] = "Slow" }
-                ),
+                ["currentValue"] = Environment.GetEnvironmentVariable("ACP_CURRENT_MODEL") ?? "fast",
+                ["options"] =
+                    Environment.GetEnvironmentVariable("ACP_CURRENT_MODEL") == ""
+                        ? new JsonArray()
+                        : new JsonArray(
+                            new JsonObject { ["value"] = "fast", ["name"] = "Fast" },
+                            new JsonObject { ["value"] = "slow", ["name"] = "Slow" }
+                        ),
             }
         ),
         ["modes"] = new JsonObject
@@ -519,7 +639,10 @@ async Task Handle(JsonObject message)
                     ["protocolVersion"] = 1,
                     ["agentCapabilities"] = new JsonObject
                     {
-                        ["mcpCapabilities"] = new JsonObject { ["http"] = true },
+                        ["mcpCapabilities"] = new JsonObject
+                        {
+                            ["http"] = Environment.GetEnvironmentVariable("ACP_STDIO_ONLY") != "1",
+                        },
                         ["sessionCapabilities"] = new JsonObject { ["close"] = new JsonObject() },
                         ["promptCapabilities"] = new JsonObject
                         {
@@ -532,7 +655,9 @@ async Task Handle(JsonObject message)
                 : await new TaskCompletionSource<JsonNode?>().Task,
             "session/new" => Environment.GetEnvironmentVariable("ACP_AUTH_REQUIRED") == "1"
                 ? throw new RpcFailure(-32000, "Authentication required", null)
-                : await NewSession(parameters),
+            : Environment.GetEnvironmentVariable("ACP_SESSION_ERROR") is { } sessionError
+                ? throw new RpcFailure(-32000, sessionError, null)
+            : await NewSession(parameters),
             "session/set_mode" => LogAndAnswer(new JsonObject { ["mode"] = parameters["modeId"]!.DeepClone() }),
             "session/set_config_option" => LogAndAnswer(
                 new JsonObject

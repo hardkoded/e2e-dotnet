@@ -14,12 +14,16 @@ using E2E.Acp;
 
 IStepExecutor claude = AcpExecutor.ClaudeCode(new AcpAgentOptions { Model = "sonnet" });
 IStepExecutor codex = AcpExecutor.Codex();
+IStepExecutor devin = AcpExecutor.Devin(new NativeAcpOptions { Model = "swe" });
+IStepExecutor antigravity = AcpExecutor.Antigravity();
 IStepExecutor other = AcpExecutor.Create("agent", ["acp"]);
 ```
 
 `ClaudeCode` and `Codex` start the agent through its npm adapter, found in `node_modules` from the working directory up and run with `node`, so Node must be on the `PATH`: `npm install -D @agentclientprotocol/claude-agent-acp` or `@agentclientprotocol/codex-acp`. They turn off the agent's own tools, settings, and MCP servers, so the step tools are all it has. Sign in with `claude` or `codex login`. The agent's environment has no `E2E_SECRET_*` or `E2E_USER_*` variable. On Windows, a command for `Create` must be an executable, not a `.cmd` shim.
 
 The agent signs in the way it does on its own. The client advertises no file system or terminal, and it denies every permission request that is not for one of the step tools. A step where the agent runs a tool of its own without asking fails with `POLICY_DENIED`.
+
+`Devin` and `Antigravity` start the agent's own CLI (`devin acp`, `agy acp`), so `devin` or `agy` must be on the `PATH`. Sign in with `devin auth login` (or `WINDSURF_API_KEY`) or `agy acp --login`. They take `NativeAcpOptions`: `AcpAgentOptions` plus `Args`, CLI arguments placed before `acp`. An agent that takes no MCP servers over HTTP gets the step tools through the `E2E.Acp.McpStdioRelay` helper.
 
 `AcpAgentOptions` takes `Env`, `Model` (a value of the session's `model` option), `System` (appended to the built-in rules), and `Name`. `AcpOptions`, for `Create`, adds `Mode` and `SessionMeta` (`_meta` of `session/new`).
 

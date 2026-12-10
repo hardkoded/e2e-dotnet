@@ -1,21 +1,47 @@
 ---
 title: Run steps on your coding agent
-description: "Run e2e agent steps and exploration on Claude Code, Codex, or any agent that speaks the Agent Client Protocol, signed in with the agent's own login."
+description: "Run e2e agent steps and exploration on Devin, Antigravity, Claude Code, Codex, or any agent that speaks the Agent Client Protocol, signed in with the agent's own login."
 sidebar:
   label: "Your coding agent"
 ---
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-`E2E.Acp` runs `ActAsync` and `AssertAsync` on Claude Code or Codex over the [Agent Client Protocol](https://agentclientprotocol.com). The agent signs in with its own login or API key, so e2e needs no model provider. This is upstream's `@e2e-dev/acp` (see [COMPATIBILITY.md](/compatibility/#acp)).
+`E2E.Acp` runs `ActAsync` and `AssertAsync` on a coding agent over the [Agent Client Protocol](https://agentclientprotocol.com). The agent signs in with its own login or API key, so e2e needs no model provider. This is upstream's `@e2e-dev/acp` (see [COMPATIBILITY.md](/compatibility/#acp)).
 
 The agent gets `complete_step` and the built-in agent's action tools for the verbs the target's engine supports. The runner records every action, so steps replay from the [cache](/features/caching/) without the agent. Your tests do not change.
 
 ## Set up
 
-`E2E.Acp` starts the agent's adapter, an npm package, with `node`. **Node must be on the `PATH`.** Install the adapter in your project, or in a folder above it. The preset finds it from the working directory up and never fetches it by name at run time.
+`ClaudeCode` and `Codex` start the agent's adapter, an npm package, with `node`. **Node must be on the `PATH`.** Install the adapter in your project, or in a folder above it. The preset finds it from the working directory up and never fetches it by name at run time. `Devin` and `Antigravity` start their own CLI, `devin` and `agy`, which must be on the `PATH`.
 
 <Tabs>
+  <TabItem label="Devin">
+Install the package and Devin CLI. Sign in with `devin auth login`, or set `WINDSURF_API_KEY`. Devin needs no npm adapter: the preset runs `devin acp`.
+
+```bash
+dotnet add package E2E.Acp
+```
+
+```csharp
+private static readonly IStepExecutor Devin = AcpExecutor.Devin(new NativeAcpOptions { Model = "swe" });
+
+protected override IStepExecutor? AgentExecutor => Devin;
+```
+  </TabItem>
+  <TabItem label="Antigravity">
+Install the package and Google Antigravity CLI. Sign in with `agy acp --login`. The preset runs `agy acp`.
+
+```bash
+dotnet add package E2E.Acp
+```
+
+```csharp
+private static readonly IStepExecutor Antigravity = AcpExecutor.Antigravity();
+
+protected override IStepExecutor? AgentExecutor => Antigravity;
+```
+  </TabItem>
   <TabItem label="Claude Code">
 Install the package and Zed's Claude Code adapter. Sign in with `claude`, or set `ANTHROPIC_API_KEY`.
 
@@ -52,7 +78,7 @@ protected override IStepExecutor? AgentExecutor => Codex;
 ```
   </TabItem>
   <TabItem label="Another agent">
-`AcpExecutor.Create(command, args, options)` starts any agent that speaks ACP on stdio. There is no preset, so the agent's own tools stay on unless you turn them off through `AcpOptions.SessionMeta` or `Mode`. Cursor, for example:
+`AcpExecutor.Create(command, args, options)` starts any agent that speaks ACP on stdio. The agent must be installed and its executable on the `PATH` (or `command` its absolute path); when it is missing the step fails with `ACP executable <command> was not found`. There is no preset, so the agent's own tools stay on unless you turn them off through `AcpOptions.SessionMeta` or `Mode`. Cursor, for example:
 
 ```csharp
 var cursor = AcpExecutor.Create("agent", ["acp"]);
@@ -64,7 +90,7 @@ Nothing goes through a shell. On Windows the command must be an executable, not 
 
 Set one executor as `E2ESessionOptions.AgentExecutor`, `AgentOptions.Executor`, or the fixture's `AgentExecutor`. See [custom executors](https://github.com/hardkoded/e2e-dotnet/blob/main/skills/e2e-dotnet/references/agent.md).
 
-`ClaudeCode` and `Codex` take `AcpAgentOptions`:
+`ClaudeCode` and `Codex` take `AcpAgentOptions`. `Devin` and `Antigravity` take `NativeAcpOptions`, which adds `Args`, CLI arguments placed before the `acp` subcommand. For Devin, `Model` is a CLI model name or alias passed as `--model`; for Antigravity, it is an ACP model ID.
 
 | Option | What it does |
 | --- | --- |
@@ -86,6 +112,12 @@ Each preset also turns off the agent's own tools that run without asking:
 - **Claude Code**: no built-in tools, no user, project, or local settings, no MCP servers but the step tools, no saved session, and no bypass of permission prompts.
 - **Codex**: read-only mode, no shell, web search, apps, plugins, browser, or computer use. Every MCP server from your Codex config is off for these sessions only (the preset reads the list with `codex mcp list --json`, which must finish in 30 seconds). Codex can still start a subagent, which fails the step like any tool of its own.
 
+- **Devin** and **Antigravity**: their native `acp` command offers no way to turn the agent's own tools off. e2e still approves only the step tools and fails the step with `POLICY_DENIED` when a tool of the agent's own runs without asking. Devin reports the MCP tool identity in `cognition.ai/*` metadata and Antigravity in the tool name; a call with an unknown, foreign, or conflicting identity is denied.
+
+### Tool identity and the MCP server
+
+e2e serves the step tools as one MCP server, named `e2e` followed by 16 random hex digits for each session, so a permission request for the step tools is never confused with an MCP server the agent configures itself. An agent that accepts MCP servers over HTTP connects to the server's private loopback URL. An agent that does not (Antigravity, for example) starts `E2E.Acp.McpStdioRelay`, a small helper beside the `E2E.Acp` assembly that pipes its MCP stdio to the same URL. The tool handlers always run in the test process.
+
 ### Codex sign-in
 
 Codex signs in with its own login. When Codex has none, a key in `CODEX_API_KEY` or `OPENAI_API_KEY` (in `AcpAgentOptions.Env`, else the process environment) signs it in; the preset asks the adapter for the `api-key` method and never puts the key in the request. A `DEFAULT_AUTH_REQUEST` you set is passed to the adapter unchanged and wins over a key. The adapter's log (`APP_SERVER_LOGS`) records sign-in credentials in plain text, so while it is on the preset passes no request at all. A saved login that Codex refuses at a prompt fails the step with a hint to run `codex logout` first.
@@ -102,7 +134,7 @@ The agent's process gets your environment without the `E2E_SECRET_*` and `E2E_US
 A secret in any other variable reaches the agent. An example is a password you read from `API_KEY` and pass as a secret, or the variable an `E2E_SECRET_*` value was copied from. Keep secrets in `E2E_SECRET_*` and `E2E_USER_*` only.
 :::
 
-The agent's own `Env` and the environment it starts with are read for [provider keys](/reference/security/#provider-keys), which show as `<secret:NAME>` in what the run reports and sends the agent.
+The agent's own `Env` and the environment it starts with are read for [provider keys](/reference/security/#provider-keys), including `WINDSURF_API_KEY` and `GEMINI_API_KEY`, which show as `<secret:NAME>` in what the run reports and sends the agent.
 
 ## How a test runs
 

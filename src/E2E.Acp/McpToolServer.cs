@@ -42,9 +42,6 @@ internal sealed record ServedTool(
 /// </summary>
 internal sealed class McpToolServer : IDisposable
 {
-    /// <summary>The MCP server name the agent sees. Distinct from <c>e2e mcp</c>'s <c>e2e</c>, so a permission request naming it is about these tools. Upstream's <c>MCP_SERVER_NAME</c>.</summary>
-    internal const string ServerName = "e2e_step";
-
     /// <summary>Largest request body the server reads: a tool call carries a few arguments.</summary>
     private const int MaxBodyBytes = 1 << 20;
 
@@ -54,12 +51,14 @@ internal sealed class McpToolServer : IDisposable
 
     private readonly HttpListener _listener;
     private readonly string _route;
+    private readonly string _name;
     private readonly IReadOnlyList<ServedTool> _tools;
     private readonly CancellationTokenSource _stopped = new();
     private readonly CancellationToken _stopToken;
 
-    private McpToolServer(HttpListener listener, string route, string url, IReadOnlyList<ServedTool> tools)
+    private McpToolServer(HttpListener listener, string route, string url, IReadOnlyList<ServedTool> tools, string name)
     {
+        _name = name;
         _listener = listener;
         _route = route;
         Url = url;
@@ -70,8 +69,40 @@ internal sealed class McpToolServer : IDisposable
     /// <summary>The address the agent connects to.</summary>
     public string Url { get; }
 
+    /// <summary>
+    /// The ACP stdio server configuration of the relay that pipes an agent's MCP stdio to this server over its private loopback URL. Upstream's
+    /// <c>stdioConfig</c> upgrades the same URL to a byte stream; <see cref="HttpListener"/> cannot take a connection over, so the relay
+    /// (<c>E2E.Acp.McpStdioRelay</c>, upstream's <c>mcp-stdio-relay.ts</c>) posts each message to the URL instead. The tool handlers
+    /// still run here, in the test worker.
+    /// </summary>
+    public JsonObject StdioConfig()
+    {
+        if (!File.Exists(RelayCommand))
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                $"the agent does not accept MCP servers over HTTP, and the stdio relay {RelayCommand} that the step tools need instead was not found"
+            );
+        }
+
+        return new JsonObject
+        {
+            ["name"] = _name,
+            ["command"] = RelayCommand,
+            ["args"] = new JsonArray(),
+            ["env"] = new JsonArray(new JsonObject { ["name"] = RelayUrlVariable, ["value"] = Url }),
+        };
+    }
+
+    /// <summary>The variable that tells the relay where the worker's tool server is. Upstream's <c>E2E_ACP_MCP_URL</c>.</summary>
+    internal const string RelayUrlVariable = "E2E_ACP_MCP_URL";
+
+    /// <summary>The relay's executable, beside this assembly.</summary>
+    private static string RelayCommand =>
+        Path.Combine(AppContext.BaseDirectory, "E2E.Acp.McpStdioRelay" + (OperatingSystem.IsWindows() ? ".exe" : ""));
+
     /// <summary>Starts the tool server on an ephemeral 127.0.0.1 port. Upstream's <c>serveTools</c>.</summary>
-    public static McpToolServer Start(IReadOnlyList<ServedTool> tools)
+    public static McpToolServer Start(IReadOnlyList<ServedTool> tools, string name = "e2e_step")
     {
         var path = "/" + Guid.NewGuid().ToString("N");
         // HttpListener cannot bind port 0: take a free one, and try again when another process takes it first.
@@ -91,7 +122,7 @@ internal sealed class McpToolServer : IDisposable
                 continue;
             }
 
-            var server = new McpToolServer(listener, path + "/mcp", prefix + "mcp", tools);
+            var server = new McpToolServer(listener, path + "/mcp", prefix + "mcp", tools, name);
             _ = Task.Run(server.AcceptAsync);
             return server;
         }
@@ -260,7 +291,7 @@ internal sealed class McpToolServer : IDisposable
                 {
                     ["protocolVersion"] = ProtocolVersions.Contains(asked) ? asked : ProtocolVersions[0],
                     ["capabilities"] = new JsonObject { ["tools"] = new JsonObject() },
-                    ["serverInfo"] = new JsonObject { ["name"] = ServerName, ["version"] = "1" },
+                    ["serverInfo"] = new JsonObject { ["name"] = _name, ["version"] = "1" },
                 };
             case "ping":
                 return new JsonObject();

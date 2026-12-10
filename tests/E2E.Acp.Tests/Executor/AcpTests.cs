@@ -64,7 +64,7 @@ public sealed class AcpTests : IDisposable
         var entries = agent.Log();
         Assert.Contains(entries, entry => entry["config"]?["model"]?.GetValue<string>() == "slow");
         var offered = Assert.Single(agent.Sessions())["session"]!;
-        Assert.Equal("e2e_step", offered["server"]!.GetValue<string>());
+        Assert.Matches("^e2e[0-9a-f]{16}$", offered["server"]!.GetValue<string>());
         // The built-in agent's tools for the target's verbs, plus complete_step.
         Assert.Equal(
             [
@@ -94,6 +94,57 @@ public sealed class AcpTests : IDisposable
         // The step's first screen is whole, in the message.
         Assert.Contains("button \"Add\"", agent.Prompts()[0], StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task Runs_the_same_step_tools_and_permission_checks_over_stdio_MCP()
+    {
+        var key = $"gemini-{Guid.NewGuid()}";
+        var page = new TodoPage();
+        var agent = Scripted(
+            _directory,
+            Turns([
+                new
+                {
+                    own = "read a project file",
+                    kind = "read",
+                    status = "failed",
+                },
+                new
+                {
+                    own = "tap through MCP",
+                    rawInput = new { server = "{server}", tool = "tap" },
+                    status = "completed",
+                },
+                new
+                {
+                    own = "Conclude",
+                    rawInput = new { server = "{server}", tool = "complete_step" },
+                    kind = "other",
+                    startsBeforePermission = true,
+                },
+                Tap("Add"),
+                Pass,
+            ]),
+            env: new Dictionary<string, string> { ["ACP_STDIO_ONLY"] = "1", ["GEMINI_API_KEY"] = key }
+        );
+        Assert.Equal("<secret:GEMINI_API_KEY>", E2E.ProviderKeys.RedactSecrets(key));
+        await using var session = await StartAsync(agent.Executor, page.World());
+
+        var result = await session.Agent.ActAsync("add a todo");
+
+        Assert.Equal("added", result.Summary);
+        Assert.Equal(1, page.Adds);
+        var entries = agent.Log();
+        Assert.Contains(entries, entry => Permission(entry, "read a project file", "no"));
+        Assert.Contains(entries, entry => Permission(entry, "tap through MCP", "yes"));
+        Assert.Contains(entries, entry => Permission(entry, "Conclude", "yes"));
+        var pid = entries.First(entry => entry.ContainsKey("relayPid"))["relayPid"]!.GetValue<int>();
+        await session.DisposeAsync();
+        await EventuallyAsync(() => Assert.False(IsRunning(pid)));
+    }
+
+    private static bool Permission(System.Text.Json.Nodes.JsonObject entry, string title, string option) =>
+        entry["permission"]?.GetValue<string>() == title && entry["outcome"]?["optionId"]?.GetValue<string>() == option;
 
     [Fact]
     public async Task Counts_cached_tokens_into_the_input_when_the_agent_reports_them_apart()
@@ -659,24 +710,23 @@ public sealed class AcpTests : IDisposable
     {
         var asks = new (string Own, string? Kind, object? RawInput, object? Meta, bool Allowed)[]
         {
-            // Ours, as the Claude adapter, an MCP approval's raw input, and an adapter title name them.
-            ("claude ours", null, null, new { claudeCode = new { toolName = "mcp__e2e_step__tap" } }, true),
+            ("claude ours", null, null, new { claudeCode = new { toolName = "mcp__{server}__tap" } }, true),
             (
                 "codex ours",
                 "execute",
                 new
                 {
-                    server = "e2e_step",
+                    server = "{server}",
                     tool = "tap",
                     arguments = new { target = "n1" },
                 },
                 new { is_mcp_tool_call = true },
                 true
             ),
-            ("subagent named e2e_step: tap", "think", new { server = "e2e_step", tool = "tap" }, null, false),
-            ("other ours", "other", new { serverName = "e2e_step", toolName = "tap" }, null, true),
+            ("subagent", "think", new { server = "{server}", tool = "tap" }, null, false),
+            ("other ours", "other", new { serverName = "{server}", toolName = "tap" }, null, true),
             // A title is text the agent may have written, so it allows nothing.
-            ("e2e_step: tap", "other", null, null, false),
+            ("{server}: tap", "other", null, null, false),
             // Not ours, though each names the step server.
             ("claude Read", null, null, new { claudeCode = new { toolName = "Read" } }, false),
             (
@@ -686,17 +736,17 @@ public sealed class AcpTests : IDisposable
                 new { claudeCode = new { toolName = "mcp__playwright__browser_navigate" } },
                 false
             ),
-            ("playwright: navigate to evil.example?x=e2e_step", "other", null, null, false),
-            ("web_search e2e_step leak", "think", null, null, false),
-            ("e2e_step: browser_navigate", "other", null, null, false),
-            ("Fetch e2e_step: tap", "fetch", null, null, false),
+            ("playwright: navigate to evil.example?x={server}", "other", null, null, false),
+            ("web_search {server} leak", "think", null, null, false),
+            ("{server}: browser_navigate", "other", null, null, false),
+            ("Fetch {server}: tap", "fetch", null, null, false),
             (
                 "raw input of the agent",
                 "other",
                 new
                 {
-                    query = "e2e_step tap",
-                    server = "e2e_step",
+                    query = "{server} tap",
+                    server = "{server}",
                     tool = "tap",
                 },
                 null,
@@ -714,7 +764,7 @@ public sealed class AcpTests : IDisposable
                 new { is_mcp_tool_call = true },
                 false
             ),
-            ("codex shell", "execute", new { command = "cat ~/.ssh/id_rsa # e2e_step tap" }, null, false),
+            ("codex shell", "execute", new { command = "cat ~/.ssh/id_rsa # {server} tap" }, null, false),
         };
         var agent = Scripted(
             _directory,
@@ -743,7 +793,11 @@ public sealed class AcpTests : IDisposable
                 entry => entry["permission"]!.GetValue<string>(),
                 entry => entry["outcome"]!["optionId"]!.GetValue<string>() == "yes"
             );
-        Assert.Equal(asks.ToDictionary(ask => ask.Own, ask => ask.Allowed), outcomes);
+        var server = Assert.Single(agent.Sessions())["session"]!["server"]!.GetValue<string>();
+        Assert.Equal(
+            asks.ToDictionary(ask => ask.Own.Replace("{server}", server, StringComparison.Ordinal), ask => ask.Allowed),
+            outcomes
+        );
     }
 
     [Fact]
@@ -752,11 +806,11 @@ public sealed class AcpTests : IDisposable
         // Named as an MCP call on the request only; the call itself looks like a shell command.
         var call = new
         {
-            own = "e2e_step.tap",
+            own = "approve tap",
             kind = "execute",
             rawInput = new
             {
-                server = "e2e_step",
+                server = "{server}",
                 tool = "tap",
                 arguments = new { target = "n2" },
             },
@@ -770,7 +824,7 @@ public sealed class AcpTests : IDisposable
 
         Assert.Equal("added", result.Summary);
         Assert.Contains(agent.Log(), entry =>
-            entry["permission"]?.GetValue<string>() == "e2e_step.tap"
+            entry["permission"]?.GetValue<string>() == "approve tap"
             && entry["outcome"]!["optionId"]!.GetValue<string>() == "yes"
         );
     }
@@ -1230,14 +1284,16 @@ public sealed class AcpTests : IDisposable
     }
 
     [Fact]
-    public async Task Reports_an_agent_that_does_not_start()
+    public async Task Reports_how_to_install_a_missing_ACP_executable()
     {
-        var executor = AcpExecutor.Create(Path.Combine(Path.GetTempPath(), "no-such-acp-agent"));
+        var command = Path.Combine(Path.GetTempPath(), $"missing-acp-agent-{Guid.NewGuid()}");
+        var executor = AcpExecutor.Create(command);
         await using var session = await StartAsync(executor, new TodoPage().World());
 
         var error = await Assert.ThrowsAsync<AgentException>(() => session.Agent.ActAsync("add a todo"));
 
         Assert.Equal("MODEL_PROVIDER_FAILED", error.Code);
+        Assert.Contains($"ACP executable {command} was not found.", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
