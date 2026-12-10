@@ -398,6 +398,9 @@ public sealed class ExecutorNode
     /// <summary>The enclosing nested-document chain as selectors of each boundary node, outermost first. Null for a node in the main document.</summary>
     public IReadOnlyList<string>? FramePath { get; init; }
 
+    /// <summary>How many children the engine left out because they lie out of view (<c>SemanticNode.ChildrenOutOfView</c>).</summary>
+    public int? ChildrenOutOfView { get; init; }
+
     public IReadOnlyList<ExecutorNode> Children { get; init; } = [];
 }
 
