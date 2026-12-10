@@ -186,6 +186,19 @@ public sealed class Browser
     /// <summary>Keeps a file the fixture wrote as an artifact of the running step (upstream's <c>attachArtifact</c>). Nothing outside a session keeps it.</summary>
     internal Action<string, string> Attach { get; set; } = static (_, _) => { };
 
+    /// <summary>The attempt's artifact directory, where a download's copy for the report is kept; null outside a session.</summary>
+    internal string? ArtifactsDir { get; set; }
+
+    /// <summary>Keeps a copy of a saved download in the report: under <c>downloads/NNN.ext</c> of the attempt, as an artifact of this step.</summary>
+    private async Task KeepDownloadAsync(BrowserDownload download, CancellationToken cancellationToken)
+    {
+        if (ArtifactsDir is { } directory)
+        {
+            Attach("download", await Downloads.KeepAsync(directory, download, cancellationToken).ConfigureAwait(false));
+        }
+    }
+
+
     /// <summary>
     /// Navigates to <paramref name="url"/>, resolved against the base URL like <c>App.OpenAsync</c>,
     /// and waits for <see cref="GotoOptions.WaitUntil"/> within <see cref="GotoOptions.Timeout"/>.
@@ -762,7 +775,7 @@ public sealed class Browser
                 download = await AppNotOpen
                     .GuardAsync(() => session.WaitForDownloadAsync(trigger, budget, Token(cancellationToken)))
                     .ConfigureAwait(false);
-                Attach("download", download.Path);
+                await KeepDownloadAsync(download, Token(cancellationToken)).ConfigureAwait(false);
             })
             .ConfigureAwait(false);
         return download!;
@@ -803,7 +816,7 @@ public sealed class Browser
                     .ConfigureAwait(false);
                 foreach (var download in downloads)
                 {
-                    Attach("download", download.Path);
+                    await KeepDownloadAsync(download, Token(cancellationToken)).ConfigureAwait(false);
                 }
             })
             .ConfigureAwait(false);
