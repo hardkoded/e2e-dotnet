@@ -100,6 +100,18 @@ internal static partial class Tools
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
+    // .NET-only: System.Text.Json reads and writes 64 levels by default, where a catalog tool's schema (upstream's JSON has no
+    // such limit) is read and written down to the depth the agent's schema walk reads (ToolDefinitions.MaxDepth).
+    private static readonly JsonDocumentOptions SchemaDocumentOptions = new()
+    {
+        MaxDepth = E2E.ToolDefinitions.MaxDepth,
+    };
+
+    private static readonly JsonSerializerOptions SchemaWriterOptions = new(Json)
+    {
+        MaxDepth = E2E.ToolDefinitions.MaxDepth,
+    };
+
     public static CallToolResult TextResult(string text)
     {
         return new CallToolResult { Content = [new TextContentBlock { Text = text }] };
@@ -131,7 +143,7 @@ internal static partial class Tools
             return new JsonObject { ["type"] = "object" };
         }
 
-        var schema = JsonNode.Parse(tool.InputSchema.GetRawText())!.AsObject();
+        var schema = JsonNode.Parse(tool.InputSchema.GetRawText(), null, SchemaDocumentOptions)!.AsObject();
         schema.Remove("$schema");
         return schema;
     }
@@ -186,7 +198,7 @@ internal static partial class Tools
             ToolDescription(name, tool),
             "",
             "Arguments (JSON Schema):",
-            ToolJsonSchema(tool).ToJsonString(Json)
+            ToolJsonSchema(tool).ToJsonString(SchemaWriterOptions)
         );
     }
 

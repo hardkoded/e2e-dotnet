@@ -45,6 +45,14 @@ internal sealed class McpToolServer : IDisposable
     /// <summary>Largest request body the server reads: a tool call carries a few arguments.</summary>
     private const int MaxBodyBytes = 1 << 20;
 
+    // .NET-only: System.Text.Json reads and writes 64 levels by default. A served tool's schema is listed down to the depth
+    // the agent's schema walk reads (512, ToolDefinitions.MaxDepth), so a schema the walk accepts lists too.
+    private const int SchemaMaxDepth = 512;
+
+    private static readonly JsonDocumentOptions SchemaDocumentOptions = new() { MaxDepth = SchemaMaxDepth };
+
+    private static readonly JsonSerializerOptions SchemaWriterOptions = new() { MaxDepth = SchemaMaxDepth };
+
     private static readonly JsonElement EmptyArguments = JsonSerializer.SerializeToElement(new { });
 
     private static readonly string[] ProtocolVersions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -306,7 +314,11 @@ internal sealed class McpToolServer : IDisposable
                                     {
                                         ["name"] = tool.Name,
                                         ["description"] = tool.Description,
-                                        ["inputSchema"] = JsonNode.Parse(tool.InputSchema.GetRawText()),
+                                        ["inputSchema"] = JsonNode.Parse(
+                                            tool.InputSchema.GetRawText(),
+                                            null,
+                                            SchemaDocumentOptions
+                                        ),
                                         ["annotations"] = new JsonObject
                                         {
                                             ["readOnlyHint"] = tool.ReadOnly,
@@ -383,7 +395,7 @@ internal sealed class McpToolServer : IDisposable
 
     private static async Task WriteAsync(HttpListenerResponse response, int status, JsonObject body)
     {
-        var bytes = Encoding.UTF8.GetBytes(body.ToJsonString());
+        var bytes = Encoding.UTF8.GetBytes(body.ToJsonString(SchemaWriterOptions));
         response.StatusCode = status;
         response.ContentType = "application/json";
         response.ContentLength64 = bytes.Length;
