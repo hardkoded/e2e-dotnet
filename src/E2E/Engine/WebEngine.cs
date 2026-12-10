@@ -5926,8 +5926,10 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// </summary>
         private async Task ConfigureAsync(IBrowserContext context)
         {
-            await context.AddInitScriptAsync(PageScript.RecordClosedShadowRoots).ConfigureAwait(false);
-            await context.AddInitScriptAsync(PageScript.ModalOrderInitScript).ConfigureAwait(false);
+            foreach (var script in DocumentScripts.ReaderInitScripts)
+            {
+                await context.AddInitScriptAsync(script).ConfigureAwait(false);
+            }
             // A fresh context has no document yet, so a clock call only registers the clock's script and its log.
             foreach (var setup in _documentSetup.ToArray())
             {

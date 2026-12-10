@@ -83,7 +83,7 @@ public int? Level { get; init; }
 ```
 
 
-Requires a heading level, 1 through 6.
+Requires a level, 1 through 6: a heading level, or the `aria-level` of a list item, row, or tree item.
 
 **Value:** [int?](https://learn.microsoft.com/dotnet/api/system.int32)
 

@@ -2,15 +2,137 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json.Serialization;
+
 namespace E2E.Engine;
 
-/// <summary>What the in-page reader's callers share (upstream's <c>web/src/read-node.ts</c>; its wire types have no port: the page script returns its own DTOs).</summary>
+/// <summary>
+/// What the in-page reader's callers share (upstream's <c>dom/src/read-node.ts</c>): the one secure-field selector, the registry
+/// key an engine passes to a read that holds no element handles, and the flat node a read answers (its wire types were port-only
+/// DTOs of the web walk until the shared reader, <see cref="ReadSemantics.Function"/>).
+/// </summary>
 internal static class ReadNode
 {
+    /// <summary>The <c>Symbol.for</c> key an engine passes as a read's <c>registry</c>, and resolves node ids under. Upstream's <c>REGISTRY_KEY</c>.</summary>
+    public const string RegistryKey = "e2e.dom.refs";
+
     /// <summary>
     /// The one definition of a secure field (upstream's <c>SECURE_FIELD_SELECTOR</c>): the fields the page script marks secure. It is a
     /// selector because it is applied from two sides that cannot share code, the in-page reader and the screenshot masker. Upstream's
     /// value is <c>input[type="password" i]</c>; the port's reader also treats <c>autocomplete=current-password</c> as secure.
     /// </summary>
     public const string SecureFieldSelector = "input[type=password i], input[autocomplete=current-password]";
+}
+
+/// <summary>
+/// One observed node as the shared reader (<see cref="ReadSemantics.Function"/>) answers it: what one element reports on its own
+/// (upstream's <c>RawNodeData</c>, flattened as the port's reader reports it: states as fields, not a nested record), plus its
+/// position in the flat list. <see cref="ProjectTree.AssembleTree"/> builds the contract tree from a list of these.
+/// </summary>
+internal sealed class RawObservedNode
+{
+    public string? Role { get; set; }
+
+    public string? Name { get; set; }
+
+    public List<string>? Labels { get; set; }
+
+    public string? Text { get; set; }
+
+    /// <summary>An <c>all</c> read's text in the node's own words; the tree the agent reads carries <see cref="Text"/>.</summary>
+    public string? DomText { get; set; }
+
+    public string? Value { get; set; }
+
+    public string? Selection { get; set; }
+
+    public string? TestId { get; set; }
+
+    public string? Placeholder { get; set; }
+
+    public string? InputPurpose { get; set; }
+
+    /// <summary>The level <see cref="SemanticNode.Level"/> carries: a heading tag's digit, else the stated <c>aria-level</c>.</summary>
+    public int? Level { get; set; }
+
+    public bool Disabled { get; set; }
+
+    public bool Checked { get; set; }
+
+    public bool CheckedReported { get; set; }
+
+    public bool Mixed { get; set; }
+
+    /// <summary>Whether the element holds nothing; null in a tree read, which has no empty state.</summary>
+    public bool? Empty { get; set; }
+
+    public bool ExpandedAbsent { get; set; }
+
+    public bool Expanded { get; set; }
+
+    public bool Selected { get; set; }
+
+    public bool Pressed { get; set; }
+
+    public bool Focused { get; set; }
+
+    public bool Hidden { get; set; }
+
+    public bool Secure { get; set; }
+
+    public bool? Readonly { get; set; }
+
+    /// <summary>Whether the element is an iframe; the reader answers it apart from the registry read's <see cref="FrameIndex"/>.</summary>
+    [JsonPropertyName("isFrame")]
+    public bool IsFrame { get; set; }
+
+    public Dictionary<string, string>? Attributes { get; set; }
+
+    public string? WholeHref { get; set; }
+
+    public RawRect? Rect { get; set; }
+
+    public RawPoint? Origin { get; set; }
+
+    /// <summary>Index of the nearest included ancestor in the flat list, or -1 for the root.</summary>
+    public int Parent { get; set; } = -1;
+
+    /// <summary>Under <c>aria-hidden</c>, so out of the accessibility tree though it may paint; set only in an <c>all</c> read.</summary>
+    public bool AriaHidden { get; set; }
+
+    /// <summary>Unique CSS selector of this iframe element; set only for iframes.</summary>
+    public string? FrameSelector { get; set; }
+
+    /// <summary>This iframe's index into a registry read's frames; set only for iframes of a registry read.</summary>
+    [JsonPropertyName("frame")]
+    public int? FrameIndex { get; set; }
+
+    /// <summary>Where this iframe's content box sits inside its border box; set only for iframes.</summary>
+    public RawRect? FrameInset { get; set; }
+}
+
+/// <summary>A box as the reader answers it, in its document's viewport (upstream's rect shape).</summary>
+internal sealed class RawRect
+{
+    public double X { get; set; }
+
+    public double Y { get; set; }
+
+    public double Width { get; set; }
+
+    public double Height { get; set; }
+
+    /// <summary>The box as the contract carries it.</summary>
+    public BoundingBox Box => new(X, Y, Width, Height);
+}
+
+/// <summary>A point as the reader answers it, in its document's viewport.</summary>
+internal sealed class RawPoint
+{
+    public double X { get; set; }
+
+    public double Y { get; set; }
+
+    /// <summary>The point as the contract carries it.</summary>
+    public Point Point => new(X, Y);
 }

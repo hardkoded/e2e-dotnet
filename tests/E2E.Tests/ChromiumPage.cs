@@ -4,6 +4,7 @@
 
 using System.Text.Json;
 using E2E.Engine;
+using E2E.Internal;
 using Microsoft.Playwright;
 
 namespace E2E.Tests;
@@ -100,6 +101,77 @@ public sealed class ChromiumPage : IAsyncLifetime
         var nodes = new List<ReadNode>();
         Flatten(observed.GetProperty("roots"), nodes);
         return nodes;
+    }
+
+    /// <summary>
+    /// The shared reader (<see cref="ReadSemantics.Function"/>) in <c>all</c> mode over the page: every element, hidden ones too,
+    /// as a flat node list with ids aligned, as an engine without element handles reads a document (#3171). The next free ref
+    /// carries over by the reserved budget, so a ref never names two elements.
+    /// </summary>
+    internal async Task<(IReadOnlyList<RawObservedNode> Nodes, IReadOnlyList<string> Ids)> CaptureAllAsync(
+        int budget = 1000,
+        IPage? on = null
+    )
+    {
+        var read = await (on ?? Page)
+            .Locator("html")
+            .EvaluateAsync<JsonElement>(
+                ReadSemantics.Function,
+                new
+                {
+                    mode = new
+                    {
+                        kind = "all",
+                        maxNodes = budget,
+                        idSeed = _nextRef,
+                    },
+                    testIdAttribute = "data-testid",
+                }
+            );
+        _nextRef += budget;
+        return (
+            JsonSerializer.Deserialize<List<RawObservedNode>>(
+                read.GetProperty("nodes").GetRawText(),
+                JsonDefaults.Options
+            )!,
+            read.GetProperty("ids").EnumerateArray().Select(id => id.GetString()!).ToList()
+        );
+    }
+
+    /// <summary>
+    /// The shared reader (<see cref="ReadSemantics.Function"/>) in <c>tree</c> mode over the page, flattened as it answers: the
+    /// same walk <see cref="CaptureAsync"/> reads, as a flat node list with ids aligned.
+    /// </summary>
+    internal async Task<(IReadOnlyList<RawObservedNode> Nodes, IReadOnlyList<string> Ids)> CaptureFunctionTreeAsync(
+        int budget = 1000,
+        IPage? on = null
+    )
+    {
+        var read = await (on ?? Page)
+            .Locator("html")
+            .EvaluateAsync<JsonElement>(
+                ReadSemantics.Function,
+                new
+                {
+                    mode = new
+                    {
+                        kind = "tree",
+                        maxNodes = budget,
+                        idSeed = _nextRef,
+                        nameLimit = 256,
+                        textLimit = 512,
+                    },
+                    testIdAttribute = "data-testid",
+                }
+            );
+        _nextRef += budget;
+        return (
+            JsonSerializer.Deserialize<List<RawObservedNode>>(
+                read.GetProperty("nodes").GetRawText(),
+                JsonDefaults.Options
+            )!,
+            read.GetProperty("ids").EnumerateArray().Select(id => id.GetString()!).ToList()
+        );
     }
 
     /// <summary>

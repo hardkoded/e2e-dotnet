@@ -29,6 +29,24 @@ Options for `ResolveExpression`: upstream's `ResolveExpressionOptions` (`engine/
 
 ## Properties
 
+<a id="E2E_Engine_ResolveExpressionOptions_OffTree_"></a>
+<a id="E2E_Engine_ResolveExpressionOptions_OffTree"></a>
+
+### OffTree
+
+
+```csharp
+public Func<SemanticNode, bool>? OffTree { get; init; }
+```
+
+
+Whether a node is out of the accessibility tree though it may render, as one under `aria-hidden` is on the web. A
+`role` query leaves such a node out, as it leaves out a hidden one; every other kind still answers with it, and a
+`visible` query keeps it. Without it a role query reads `Hidden` alone. Upstream's
+`ResolveExpressionOptions.offTree`.
+
+**Value:** [Func&lt;SemanticNode, Boolean&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
+
 <a id="E2E_Engine_ResolveExpressionOptions_Selector_"></a>
 <a id="E2E_Engine_ResolveExpressionOptions_Selector"></a>
 

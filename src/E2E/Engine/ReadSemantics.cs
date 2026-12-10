@@ -10,7 +10,8 @@ namespace E2E.Engine;
 // readSemanticsFunction and call it in mode node and hidden: here LabelSelector calls labelsOf and ShownSelector calls
 // HiddenMode); each embedding has its own memo caches. A helper here reads the element it is given
 // and no walk state: it closes over nothing the walk owns, and takes what the walk keeps as arguments (domTextOf its
-// text limit, attributesOf the test id attribute).
+// text limit, attributesOf the test id attribute). Function below assembles the fragments into upstream's one shared
+// reader, with its tree and all modes, for an engine that holds no element handles to call as a whole.
 internal static class ReadSemantics
 {
     public const string Prelude = """
@@ -179,6 +180,22 @@ internal static class ReadSemantics
           // accessibility tree drops. A closed details body is in it too: no
           // descendant can undo the fold.
           const hidesSubtree = (el, style) => style.display === "none" || skipsContents(el, style) || isInClosedDetails(el);
+          // A form answers `children` with its control of that name, so the walks ask the prototype's own getter.
+          const elementChildren = Object.getOwnPropertyDescriptor(Element.prototype, "children")?.get;
+          const childrenOf = (parent) =>
+            Array.from(parent instanceof Element && elementChildren !== undefined ? elementChildren.call(parent) : parent.children);
+          // What a slotted element takes from the shadow tree that draws it: the elements between its slot and the host are above
+          // it in the flat tree and are no ancestors of it in the document.
+          const slotPathOf = (el) => {
+            let dropped = false;
+            let ariaHidden = false;
+            const host = el.parentElement;
+            for (let at = slotOf(el); at !== null && at !== host; at = flatParentOf(at)) {
+              dropped ||= hidesSubtree(at, styleOf(at));
+              ariaHidden ||= (at.getAttribute("aria-hidden") || "").toLowerCase() === "true";
+            }
+            return { dropped, ariaHidden };
+          };
           // Port only: upstream has no paragraph role, so it needs no test for content inside a host.
           const inEditingHost = (el) => {
             if (el.parentElement?.closest("[contenteditable]") == null) return false;
@@ -817,12 +834,15 @@ internal static class ReadSemantics
           const mixedOf = (el) => el instanceof HTMLInputElement && el.type === "checkbox"
             ? el.indeterminate
             : el.getAttribute("aria-checked") === "mixed" || el.getAttribute("aria-pressed") === "mixed";
-          // aria-level wins; an h1 to h6 reads its tag; any other heading is level 2 (HTML-AAM).
+          // The roles `aria-level` applies to, read as Playwright's role selector reads a level, which the web engine's role queries
+          // run on: a heading tag's own level wins over `aria-level`, and a role="heading" with no aria-level has no level a query
+          // can ask for. A null level is absent in the node the host builds.
           const levelOf = (el, role) => {
+            if (role !== "heading" && role !== "listitem" && role !== "row" && role !== "treeitem") return null;
             const tagLevel = /^H[1-6]$/.test(el.tagName) ? Number(el.tagName.slice(1)) : null;
-            if (role !== "heading") return tagLevel;
+            if (role === "heading" && tagLevel !== null) return tagLevel;
             const ariaLevel = Number.parseInt(el.getAttribute("aria-level") || "", 10);
-            return Number.isInteger(ariaLevel) && ariaLevel > 0 ? ariaLevel : tagLevel ?? 2;
+            return Number.isInteger(ariaLevel) && ariaLevel > 0 ? ariaLevel : null;
           };
           // A link target as the model reads it: origin and path, without
           // userinfo, query, or fragment, which routinely carry tokens. A
@@ -1067,5 +1087,241 @@ internal static class ReadSemantics
               textLimit: null,
             });
           };
+        """;
+
+    /// <summary>
+    /// Upstream's <c>readSemanticsFunction</c> (<c>dom/in-page/read-semantics.ts</c>, assembled in <c>read-node.ts</c>): the shared
+    /// in-page reader as one self-contained function an engine serializes into a page. <c>options.mode.kind</c> selects the read:
+    /// <c>node</c> reads exactly one element (what <see cref="NodeMode"/>'s <c>nodeOf</c> reads), <c>hidden</c> answers that
+    /// element's hidden verdict alone, <c>tree</c> walks the subtree for one observation and answers the flat node list with ids
+    /// aligned (the web walk, <see cref="PageScript.Collect"/>, flattened: its nested roots under the root element, its inline
+    /// companions left out, as upstream's tree read carries no inline nodes), and <c>all</c> walks every element under the root,
+    /// hidden ones too, each read as <c>node</c> reads it, for locator resolution. <c>tree</c> and <c>all</c> take
+    /// <c>maxNodes</c> and <c>idSeed</c>; <c>tree</c> also takes <c>nameLimit</c> and <c>textLimit</c>, which cut further what the
+    /// walk already bounded (the reader's own bounds are <see cref="ObservationLimits.Name"/> and <see cref="ObservationLimits.Text"/>).
+    /// An <c>all</c> read takes <c>keep</c>, the elements it lists though its walk does not read them (a caller already in the page
+    /// sets it: the ones a selector matched), and marks each listed node under <c>aria-hidden</c> with <c>ariaHidden</c>. With
+    /// <c>options.registry</c> naming a <c>Symbol.for</c> key (<see cref="ReadNode.RegistryKey"/>), the read returns no elements: it
+    /// keeps each one in that registry, where the engine's node operations resolve ids, and returns each iframe's window by index.
+    /// An engine without element handles (the Electron engine, #3171) runs this in the page's own world and builds the tree with
+    /// <see cref="ProjectTree.AssembleTree"/>; the web engine embeds the fragments above in its own selector engines and walk.
+    /// Port-only shape: the flat nodes carry the port reader's fields (states as fields, <c>domText</c>, <c>wholeHref</c>), not
+    /// upstream's nested <c>RawNodeData</c>, and ids are the walk's <c>e</c>-stamps. Tree mode walks the element's document (the
+    /// web walk's document), so an engine calls it on the document element, as upstream's document read does; and a secure field
+    /// is marked by the reader's own rule (<see cref="ReadNode.SecureFieldSelector"/>), so <c>options.secureFieldSelector</c> is
+    /// accepted for upstream's shape and not consulted.
+    /// </summary>
+    public const string Function = $$"""
+        (element, options) => {
+        {{Prelude}}
+        {{NodeMode}}
+        {{HiddenMode}}
+          const mode = options.mode;
+          const testIdAttribute = options.testIdAttribute;
+          // One element's hidden verdict, as nodeOf reads it: itself, or an ancestor in the flat tree that hides its subtree.
+          const hiddenOf = (el) => {
+            if (hidden(el)) return true;
+            for (let parent = flatParentOf(el); parent !== null; parent = flatParentOf(parent)) {
+              if (hidesSubtree(parent, getComputedStyle(parent))) return true;
+            }
+            return false;
+          };
+          if (mode.kind === "node") return nodeOf(element, testIdAttribute);
+          if (mode.kind === "hidden") return hiddenOf(element);
+          const maxNodes = mode.maxNodes;
+          const nodes = [];
+          const ids = [];
+          const elements = [];
+          const frames = [];
+          let truncated = false;
+          let nextId = mode.idSeed;
+          // The engine's node operations find an element again by its id, for as long as it lives in this document. An entry goes
+          // when the browser collects its element, so a page that re-renders for hours keeps none for the dead.
+          const registry = (() => {
+            if (options.registry === undefined) return undefined;
+            const key = Symbol.for(options.registry);
+            const kept = Reflect.get(globalThis, key);
+            if (kept !== undefined) return kept;
+            const refs = new Map();
+            const collected = new FinalizationRegistry((id) => {
+              if (refs.get(id)?.deref() === undefined) refs.delete(id);
+            });
+            const made = Object.assign(refs, { collected });
+            Object.defineProperty(globalThis, key, { value: made, enumerable: false, configurable: false, writable: false });
+            return made;
+          })();
+          const register = (id, el) => {
+            if (registry === undefined || el === undefined || el === null) return;
+            if (registry.get(id)?.deref() !== el) {
+              registry.collected.register(el, id);
+              registry.set(id, new WeakRef(el));
+            }
+          };
+          const observation = () => registry === undefined ? { nodes, ids, truncated, elements } : { nodes, ids, truncated, frames };
+          // The id lives on the element itself under a registry symbol: invisible to application code (no attribute, no enumerable
+          // property), gone with the element, and readable by every later read of the same document. The tree walk stamps under the
+          // same symbol, so an element keeps one id in both modes.
+          const refKey = Symbol.for("e2e.observation.ref");
+          const stamp = (el) => {
+            let id = el[refKey];
+            if (id === undefined) {
+              id = "e" + nextId;
+              nextId += 1;
+              el[refKey] = id;
+            }
+            register(id, el);
+            return id;
+          };
+          // The flat list's `frame` is an iframe's registry index, as upstream's; the fields' own `frame` (whether the element is
+          // an iframe) answers apart from it.
+          const flat = (fields) => {
+            fields.isFrame = fields.frame;
+            delete fields.frame;
+            return fields;
+          };
+          const include = (el, parent, fields) => {
+            nodes.push({ ...flat(fields), parent });
+            ids.push(stamp(el));
+            if (registry === undefined) elements.push(el);
+            return nodes.length - 1;
+          };
+          // Where an iframe element's content box, the box its document's viewport fills, sits inside its border box: past the
+          // border and the padding.
+          const frameInsetOf = (el, style) => {
+            const left = Number.parseFloat(style.paddingLeft) || 0;
+            const top = Number.parseFloat(style.paddingTop) || 0;
+            const right = Number.parseFloat(style.paddingRight) || 0;
+            const bottom = Number.parseFloat(style.paddingBottom) || 0;
+            return {
+              x: el.clientLeft + left,
+              y: el.clientTop + top,
+              width: Math.max(0, el.clientWidth - left - right),
+              height: Math.max(0, el.clientHeight - top - bottom),
+            };
+          };
+          const frameSelectorOf = {{PageScript.FrameSelector}};
+          const markFrame = (node, el, style) => {
+            node.frameSelector = frameSelectorOf(el, testIdAttribute);
+            node.frameInset = frameInsetOf(el, style);
+            if (registry === undefined) return;
+            node.frame = frames.length;
+            frames.push(el.contentWindow);
+          };
+          if (mode.kind === "all") {
+            const keep = options.keep;
+            // Tags the walk does not read, as upstream's SKIP_TAGS: an element under one is still one a CSS selector or a test id
+            // names, and is listed when a locator asks for it (keep, or testIdAttribute).
+            const unreadTags = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "HEAD", "META", "LINK", "TITLE", "BASE", "PARAM",
+              "SOURCE", "TRACK", "COL", "COLGROUP", "FRAME", "FRAMESET", "OBJECT", "EMBED", "NEXT-ROUTE-ANNOUNCER"]);
+            const focused = focusedElementOf();
+            // Each element read as node mode reads it, with the whole href kept in its attributes, as a locator read does.
+            const fieldsFor = (el) => {
+              const fields = fieldsOf(el, roleOf(el), { isHidden: hiddenOf(el), focused, testIdAttribute, textLimit: null });
+              const href = el.getAttribute("href");
+              if (href !== null) fields.attributes.href = href;
+              return fields;
+            };
+            // Every element, hidden ones too: a locator finds a hidden element (and `toBeHidden` asks about it); a role query
+            // leaves hidden ones out by their state, and off-tree ones by `ariaHidden`, as the harness's resolver does.
+            const walkAll = (el, parent, above) => {
+              if (truncated) return;
+              const tag = el.tagName.toLowerCase();
+              const unread = above.unread || unreadTags.has(el.tagName.toUpperCase());
+              const style = styleOf(el);
+              const slotPath = slotPathOf(el);
+              const dropped = above.dropped || slotPath.dropped || hidesSubtree(el, style) || ariaHidden(el)
+                || el.hasAttribute("inert") || style.getPropertyValue("interactivity") === "inert";
+              const ariaHiddenNow = above.ariaHidden || slotPath.ariaHidden || ariaHidden(el);
+              let index = parent;
+              if (!unread || keep?.has(el) === true || el.hasAttribute(testIdAttribute)) {
+                if (nodes.length >= maxNodes) {
+                  truncated = true;
+                  return;
+                }
+                index = include(el, parent, fieldsFor(el));
+                const node = nodes[index];
+                if (ariaHiddenNow) node.ariaHidden = true;
+                // The observation lists such an input as shown, and a role query has to find what the model was shown. It lists
+                // none the tree walk drops whole (display: none, aria-hidden, inert), so those stay hidden here.
+                if (node.hidden && !dropped && isDrawnByLabel(el, style)) node.hidden = false;
+                if (tag === "iframe") {
+                  markFrame(node, el, style);
+                  return;
+                }
+              }
+              // A locator reaches into SVG and MathML (a focusable <mi>), whose parts the model's read leaves out.
+              const inner = { unread: unread || (OPAQUE_TAGS.indexOf(tag) !== -1 && tag !== "svg" && tag !== "math"), dropped, ariaHidden: ariaHiddenNow };
+              for (const child of childrenOf(el)) walkAll(child, index, inner);
+              const shadow = shadowOf(el);
+              if (shadow !== null) {
+                for (const child of childrenOf(shadow)) walkAll(child, index, inner);
+              }
+            };
+            const rootStyle = styleOf(element);
+            const rootIndex = include(element, -1, fieldsFor(element));
+            const root = {
+              unread: false,
+              dropped: hidesSubtree(element, rootStyle) || ariaHidden(element) || element.hasAttribute("inert"),
+              ariaHidden: ariaHidden(element),
+            };
+            if (root.ariaHidden) nodes[rootIndex].ariaHidden = true;
+            for (const child of childrenOf(element)) walkAll(child, rootIndex, root);
+            return observation();
+          }
+          if (mode.kind === "tree") {
+            // The web walk, flattened: its roots under the root element, each node followed by its children, the inline companions
+            // (nodes of text under their owner, for a text query) left out. The root takes the first id, so the walk starts after it.
+            const rootIsDocument = element.tagName === "HTML";
+            const rootFields = fieldsOf(element, rootIsDocument ? "document" : roleOf(element), {
+              isHidden: hiddenOf(element),
+              focused: focusedElementOf(),
+              testIdAttribute,
+              textLimit: mode.textLimit ?? treeTextLimit,
+            });
+            if (rootIsDocument) rootFields.name = element.ownerDocument.title || null;
+            if (mode.nameLimit != null && rootFields.name != null) rootFields.name = cut(rootFields.name, mode.nameLimit);
+            if (mode.textLimit != null && rootFields.text != null) rootFields.text = cut(rootFields.text, mode.textLimit);
+            rootFields.empty = null;
+            const rootIndex = include(element, -1, rootFields);
+            const collect = {{PageScript.Collect}};
+            const collected = collect({ seed: nextId, max: maxNodes, testIdAttribute, publish: true });
+            truncated = collected.truncated;
+            nextId = collected.next;
+            const byId = new Map();
+            (collected.ids ?? []).forEach((id, position) => byId.set(id, collected.elements?.[position]));
+            const visit = (list, parent) => {
+              for (const raw of list) {
+                const fields = { ...raw };
+                delete fields.children;
+                delete fields.inline;
+                delete fields.ref;
+                flat(fields);
+                fields.text = raw.ownText ?? raw.text ?? null;
+                fields.empty = null;
+                if (mode.nameLimit != null && fields.name != null) fields.name = cut(fields.name, mode.nameLimit);
+                if (mode.textLimit != null && fields.text != null) fields.text = cut(fields.text, mode.textLimit);
+                const index = nodes.length;
+                nodes.push({ ...fields, parent });
+                ids.push(raw.ref);
+                const el = byId.get(raw.ref);
+                if (registry === undefined) elements.push(el);
+                else register(raw.ref, el);
+                if (raw.frame) {
+                  const node = nodes[index];
+                  node.frameSelector = frameSelectorOf(el, testIdAttribute);
+                  node.frameInset = frameInsetOf(el, styleOf(el));
+                  if (registry !== undefined) {
+                    node.frame = frames.length;
+                    frames.push(el.contentWindow);
+                  }
+                }
+                visit(raw.children ?? [], index);
+              }
+            };
+            visit(collected.roots ?? [], rootIndex);
+            return observation();
+          }
+          throw new Error("readSemanticsFunction mode " + mode.kind);
+        }
         """;
 }
