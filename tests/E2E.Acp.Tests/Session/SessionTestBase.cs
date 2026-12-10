@@ -29,14 +29,15 @@ public abstract class SessionTestBase : IDisposable
         new ServedTool(
             "observe",
             () => "Read the current screen.",
-            JsonSerializer.SerializeToElement(
-                new
-                {
-                    type = "object",
-                    properties = new { },
-                    additionalProperties = false,
-                }
-            ),
+            () =>
+                JsonSerializer.SerializeToElement(
+                    new
+                    {
+                        type = "object",
+                        properties = new { },
+                        additionalProperties = false,
+                    }
+                ),
             ReadOnly: true,
             OpenWorld: false,
             (_, _) => Task.FromResult(new ToolResult("Current screen"))
