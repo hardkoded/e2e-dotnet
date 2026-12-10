@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using E2E.Engine;
@@ -339,9 +340,9 @@ internal sealed partial class ElectronSurface
     /// <paramref name="deadline"/>, for the app to load it again, then says it crashed. Null when no window is open. Upstream's <c>readTarget</c>
     /// (<c>inTarget</c> runs its read).
     /// </summary>
-    private async Task<RawRead?> ReadTargetAsync(string? screen, Deadline deadline)
+    private async Task<RawRead?> ReadTargetAsync(string? screen, Deadline deadline, StrongBox<AppWindow?>? named = null)
     {
-        AppWindow? named = null;
+        named ??= new StrongBox<AppWindow?>();
         while (true)
         {
             var where = _windows.Resolve(screen);
@@ -357,14 +358,14 @@ internal sealed partial class ElectronSurface
 
             var window = ((CallWindow.Found)where).Window;
             // The first window closed and another became first while this read ran: not the window the read began on.
-            if (named is not null && window != named)
+            if (named.Value is not null && window != named.Value)
             {
                 throw new TestException("ACTION_FAILED", "the window closed while it was read");
             }
 
             if (screen is not null)
             {
-                named = window;
+                named.Value = window;
             }
 
             if (_windows.IsCrashed(window))
@@ -469,11 +470,13 @@ internal sealed partial class ElectronSurface
             .WithBudgetAsync<IReadOnlyList<SemanticNode>>(operation, "locate", async budget =>
             {
                 // A crashed window is waited on briefly, for a reload already under way; every read waiting the whole timeout
-                // would make each step of a test whose app crashed take it.
+                // would make each step of a test whose app crashed take it. The window a named call began on stays the one it reads across the
+                // retries: another window that became the one the name names meanwhile is not it.
+                var named = new StrongBox<AppWindow?>();
                 while (true)
                 {
                     var wait = Min(s_crashReloadWait, budget.Waits.Remaining(DateTimeOffset.UtcNow));
-                    var raw = await ReadTargetAsync(operation.Screen, In(wait)).ConfigureAwait(false);
+                    var raw = await ReadTargetAsync(operation.Screen, In(wait), named).ConfigureAwait(false);
                     if (raw is null)
                     {
                         return [];

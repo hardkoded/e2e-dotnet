@@ -53,7 +53,11 @@ public sealed class ElectronScreenMembers
 
     /// <summary>The window's page's current URL. Rejects with <c>ACTION_FAILED</c> once the window has closed, and on <c>screen</c> while the app has no open window or is not running, as <c>title()</c> does. Upstream's <c>url()</c>.</summary>
     public Task<string> UrlAsync(CancellationToken cancellationToken = default) =>
-        RunAsync("url", cancellationToken, operation => Task.FromResult(Window(operation).Page.Url()));
+        RunAsync("url", cancellationToken, operation =>
+        {
+            operation.Signal.ThrowIfCancellationRequested();
+            return Task.FromResult(Window(operation).Page.Url());
+        });
 
     /// <summary>A locator for a CSS selector in this window, for an element no role, label, text, or test id names. It matches as <c>electron.locator</c> does. Upstream's <c>locator()</c>.</summary>
     public Locator Locator(string selector) => FixtureArguments.SelectorLocator(_context, selector, "screen.locator()");
