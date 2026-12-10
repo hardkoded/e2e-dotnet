@@ -133,4 +133,7 @@ public interface IWindowDriver : IAsyncDisposable
     Task ResizeAsync(long windowHandle, int width, int height, CancellationToken cancellationToken);
 
     Task ShowAsync(long windowHandle, WindowState state, CancellationToken cancellationToken);
+
+    /// <summary>Asks a window to close as its close button does (<c>WM_CLOSE</c>), without taking the foreground. A window that already closed is left alone.</summary>
+    Task CloseWindowAsync(long windowHandle, CancellationToken cancellationToken);
 }

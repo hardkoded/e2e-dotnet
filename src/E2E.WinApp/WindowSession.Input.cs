@@ -31,10 +31,14 @@ public sealed partial class WindowSession
         WindowActions.SecondaryTapAsync(this, node, cancellationToken);
 
     /// <summary>Types into whatever holds focus, as literal text. <paramref name="replace"/> selects the field's content first.</summary>
-    public async Task TypeTextAsync(string text, bool replace = false, CancellationToken cancellationToken = default)
+    public Task TypeTextAsync(string text, bool replace = false, CancellationToken cancellationToken = default) =>
+        TypeTextAsync(text, replace, null, cancellationToken);
+
+    /// <summary><see cref="TypeTextAsync(string, bool, CancellationToken)"/> into the window <paramref name="screen"/> names, or the active one when it names none.</summary>
+    internal async Task TypeTextAsync(string text, bool replace, string? screen, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(text);
-        var window = MainWindow;
+        var window = await KeyWindowAsync(screen, cancellationToken).ConfigureAwait(false);
         await CommandAsync(
                 "keyboard.type",
                 async (driver, token) =>

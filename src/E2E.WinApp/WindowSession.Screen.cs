@@ -35,7 +35,7 @@ public sealed partial class WindowSession
     )
     {
         ArgumentNullException.ThrowIfNull(expression);
-        var observation = await ObserveAsync(null, timeout, cancellationToken).ConfigureAwait(false);
+        var observation = await ObserveAsync(null, context.Screen, cancellationToken).ConfigureAwait(false);
         return [.. ExpressionResolution.ResolveExpression(expression, [.. observation.Roots])];
     }
 
@@ -50,7 +50,18 @@ public sealed partial class WindowSession
         CancellationToken cancellationToken
     ) => ObserveAsync(options, cancellationToken);
 
-    private async Task<Observation> ObserveAsync(ObserveOptions? options, CancellationToken cancellationToken)
+    /// <summary><see cref="ObserveAsync(ObserveOptions?, TimeSpan, CancellationToken)"/> of the window <paramref name="screen"/> names, or of the app's windows when it names none.</summary>
+    internal Task<Observation> ObserveAsync(
+        ObserveOptions? options,
+        string? screen,
+        CancellationToken cancellationToken
+    ) => ObserveAsync(options, cancellationToken, screen);
+
+    private async Task<Observation> ObserveAsync(
+        ObserveOptions? options,
+        CancellationToken cancellationToken,
+        string? screen = null
+    )
     {
         var app = _app ?? throw WinAppSupport.InvalidState("no app window is open; call app.open()");
         var windows = await CommandAsync(
@@ -59,12 +70,22 @@ public sealed partial class WindowSession
                 cancellationToken
             )
             .ConfigureAwait(false);
-        var main = windows.FirstOrDefault(window => window.Handle == app.MainWindow)
-            ?? Largest(windows)
-            ?? throw WinAppSupport.InvalidState(
-                $"{app.Name} has no window open; the app may have exited, call app.open()"
-            );
-        _mainWindow = main.Handle;
+        if (windows.Count == 0)
+        {
+            throw WinAppSupport.InvalidState($"{app.Name} has no window open; the app may have exited, call app.open()");
+        }
+
+        SeeWindows(windows);
+        // A call that names a screen reads that window alone, with no popup merged in, and does not move the active window.
+        var named = screen is null ? null : ScreenWindow(screen, windows);
+        var main = named
+            ?? windows.FirstOrDefault(window => window.Handle == _activeWindow)
+            ?? windows.FirstOrDefault(window => window.Handle == app.MainWindow)
+            ?? Largest(windows)!;
+        if (named is null)
+        {
+            _mainWindow = main.Handle;
+        }
         _scale = main.Scale > 0 ? main.Scale : 1;
         var origin = new Point(main.Bounds.X, main.Bounds.Y);
         var viewport = new ViewportSize(main.Bounds.Width / _scale, main.Bounds.Height / _scale);
@@ -80,7 +101,11 @@ public sealed partial class WindowSession
         var roots = new List<SemanticNode>();
         var bindings = new List<NodeBinding>();
         var truncated = false;
-        foreach (var window in windows.OrderBy(window => window.Handle == main.Handle ? 0 : 1))
+        foreach (
+            var window in windows
+                .Where(window => named is null || window.Handle == named.Handle)
+                .OrderBy(window => window.Handle == main.Handle ? 0 : 1)
+        )
         {
             var raw = await CommandAsync(
                     "observe",

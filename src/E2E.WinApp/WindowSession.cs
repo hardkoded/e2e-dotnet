@@ -53,6 +53,7 @@ public sealed partial class WindowSession : IEngineSession
     private int _idCounter;
     private LaunchedApp? _app;
     private long? _mainWindow;
+    private long? _activeWindow;
     private ViewportSize? _viewport;
     private double _scale = 1;
 
@@ -182,8 +183,32 @@ public sealed partial class WindowSession : IEngineSession
     /// <summary>Waits through the engine's clock, so a test steps it.</summary>
     internal Task Delay(TimeSpan span, CancellationToken cancellationToken) => _engine.Delay(span, cancellationToken);
 
-    public Task PressAsync(string key, CancellationToken cancellationToken) =>
-        _engine.Actions.PressAsync(this, key, cancellationToken);
+    public Task PressAsync(string key, CancellationToken cancellationToken) => PressAsync(key, null, cancellationToken);
+
+    /// <summary><see cref="PressAsync(string, CancellationToken)"/> into the window <paramref name="screen"/> names, or the active one when it names none.</summary>
+    internal async Task PressAsync(string key, string? screen, CancellationToken cancellationToken)
+    {
+        if (screen is null)
+        {
+            await _engine.Actions.PressAsync(this, key, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        var keys = WindowKeys.ToWinApp(key);
+        var window = await KeyWindowAsync(screen, cancellationToken).ConfigureAwait(false);
+        await CommandAsync(
+                $"press {key}",
+                async (driver, token) =>
+                {
+                    // Keys go through SendInput, which reaches the foreground window only.
+                    await driver.ForegroundAsync(window, token).ConfigureAwait(false);
+                    await driver.SendKeysAsync(window, keys.Text, keys.Verbatim, token).ConfigureAwait(false);
+                },
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+        await SettleAsync(cancellationToken).ConfigureAwait(false);
+    }
 
     public Task SwipeAsync(ScrollDirection direction, CancellationToken cancellationToken) =>
         _engine.Actions.SwipeAsync(this, direction, cancellationToken);
@@ -232,6 +257,7 @@ public sealed partial class WindowSession : IEngineSession
         _driver = null;
         _app = null;
         _mainWindow = null;
+        ForgetScreens();
         _viewport = null;
         _engine.Unregister(this);
         ClearBindings();
