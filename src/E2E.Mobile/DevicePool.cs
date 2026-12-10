@@ -444,7 +444,10 @@ public sealed partial class DevicePool
         // Only a local pool has another device to move to; a provider's lease is the provider's to place.
         var local = source as ILocalSource;
         var owner = new SessionOwner(info.TargetName, info.HostId);
-        var own = Enumerable.Range(0, info.Slots).Select(slot => Session(owner, slot)).ToHashSet(StringComparer.Ordinal);
+        var own = Enumerable
+            .Range(0, info.Slots)
+            .Select(slot => Session(owner, slot))
+            .ToHashSet(StringComparer.Ordinal);
         var taken = new HashSet<string>(StringComparer.Ordinal);
         var slot = 0;
 
@@ -472,8 +475,10 @@ public sealed partial class DevicePool
                     .Select(binding => DeviceBindings.DeviceKey(binding) ?? "")
                     .ToHashSet(StringComparer.Ordinal);
                 var held = await HeldDevicesAsync(owner, own, cancellationToken).ConfigureAwait(false);
-                var next = (await local.CandidatesAsync(owner, taken, cancellationToken).ConfigureAwait(false)).FirstOrDefault(
-                    binding => !driven.Contains(DeviceBindings.DeviceKey(binding) ?? "") && !IsHeld(binding, held)
+                var next = (
+                    await local.CandidatesAsync(owner, taken, cancellationToken).ConfigureAwait(false)
+                ).FirstOrDefault(binding =>
+                    !driven.Contains(DeviceBindings.DeviceKey(binding) ?? "") && !IsHeld(binding, held)
                 );
                 if (next is not null)
                 {
@@ -577,7 +582,9 @@ public sealed partial class DevicePool
         List<WarmedSession> gone;
         lock (_warmed)
         {
-            gone = _warmed.TryGetValue(targetName, out var held) ? [.. held.Where(warmed => warmed.Session == session)] : [];
+            gone = _warmed.TryGetValue(targetName, out var held)
+                ? [.. held.Where(warmed => warmed.Session == session)]
+                : [];
             held?.RemoveAll(warmed => warmed.Session == session);
         }
 
@@ -683,10 +690,7 @@ public sealed partial class DevicePool
             }
         }
         catch (Exception cause)
-            when (movable
-                && binding.DeviceId is { } deviceId
-                && DeviceErrors.DeviceHolder(cause) is { } holder
-            )
+            when (movable && binding.DeviceId is { } deviceId && DeviceErrors.DeviceHolder(cause) is { } holder)
         {
             // A short-lived command's claim after the boot ends with that command, so the worker's start may try the device again.
             throw new TakenDevice(
@@ -1038,7 +1042,12 @@ internal sealed class BootedDevices(
             return taken.Count == 0 ? [new SlotBinding()] : [];
         }
 
-        return [.. booted.Where(device => !taken.Contains(device.Id)).Select(device => new SlotBinding { DeviceId = device.Id })];
+        return
+        [
+            .. booted
+                .Where(device => !taken.Contains(device.Id))
+                .Select(device => new SlotBinding { DeviceId = device.Id }),
+        ];
     }
 
     /// <summary>Every booted device of the platform, in agent-device's inventory order.</summary>

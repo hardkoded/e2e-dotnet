@@ -280,7 +280,12 @@ public static partial class DeviceErrors
     /// session, or a session of the same daemon, which carries no reason. A dead owner awaiting recovery, a claim it cannot verify,
     /// and a device under human control or provider release are left out: each comes with its own advice.
     /// </summary>
-    private static readonly HashSet<string?> LiveHolderReasons = [null, "DEVICE_CLAIM_LIVE_OWNER", "WORKSPACE_SESSION_SCOPE_CONFLICT"];
+    private static readonly HashSet<string?> LiveHolderReasons =
+    [
+        null,
+        "DEVICE_CLAIM_LIVE_OWNER",
+        "WORKSPACE_SESSION_SCOPE_CONFLICT",
+    ];
 
     /// <summary>How agent-device names the claim one command (boot, prepare, install, push) takes for its own length: <c>transient:&lt;command&gt;</c>. It ends with the command.</summary>
     private const string TransientHolder = "transient:";
@@ -292,7 +297,10 @@ public static partial class DeviceErrors
     /// </summary>
     internal static string? DeviceHolder(Exception? error)
     {
-        if (error?.InnerException is not AgentDeviceError cause || AgentDeviceErrors.Normalize(cause).Code != "DEVICE_IN_USE")
+        if (
+            error?.InnerException is not AgentDeviceError cause
+            || AgentDeviceErrors.Normalize(cause).Code != "DEVICE_IN_USE"
+        )
         {
             return null;
         }
@@ -323,7 +331,9 @@ public static partial class DeviceErrors
         details.GetValueOrDefault("owner") switch
         {
             IReadOnlyDictionary<string, object?> owner => owner.GetValueOrDefault("session") as string,
-            JsonObject owner => owner["session"] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null,
+            JsonObject owner => owner["session"] is JsonValue value && value.TryGetValue<string>(out var text)
+                ? text
+                : null,
             _ => null,
         };
 

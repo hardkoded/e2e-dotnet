@@ -131,8 +131,11 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
                 }
             );
 
-        public Task ReleaseAsync(DeviceLease lease, DeviceReleaseContext context, CancellationToken cancellationToken) =>
-            Task.CompletedTask;
+        public Task ReleaseAsync(
+            DeviceLease lease,
+            DeviceReleaseContext context,
+            CancellationToken cancellationToken
+        ) => Task.CompletedTask;
     }
 
     /// <summary>One scripted client per session, as agent-device gives each its own, so a finish is read by the sessions it closed.</summary>
@@ -151,21 +154,18 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
                 App = _app,
             };
             options = configure?.Invoke(options) ?? options;
-            _engine = new MobileEngineAdapter(
-                options,
-                (session, _) =>
+            _engine = new MobileEngineAdapter(options, (session, _) =>
+            {
+                var fake = new FakeDeviceClient();
+                fake.Respond(DeviceMethods.AppsOpen, _ => Opened(session));
+                script(fake, session);
+                lock (_clients)
                 {
-                    var fake = new FakeDeviceClient();
-                    fake.Respond(DeviceMethods.AppsOpen, _ => Opened(session));
-                    script(fake, session);
-                    lock (_clients)
-                    {
-                        _clients.Add((session, fake));
-                    }
-
-                    return fake;
+                    _clients.Add((session, fake));
                 }
-            );
+
+                return fake;
+            });
         }
 
         public List<string> Lines { get; } = [];
@@ -194,7 +194,10 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
                 [
                     .. _clients
                         .SelectMany(client =>
-                            client.Fake.Methods().Where(method => method == DeviceMethods.SessionsClose).Select(_ => client.Session)
+                            client
+                                .Fake.Methods()
+                                .Where(method => method == DeviceMethods.SessionsClose)
+                                .Select(_ => client.Session)
                         )
                         .Order(StringComparer.Ordinal),
                 ];
@@ -225,22 +228,25 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
     [Fact]
     public async Task Moves_a_local_slot_refused_at_the_boot_the_runner_start_or_the_open_to_a_free_device_and_closes_every_session_it_warmed()
     {
-        foreach (var (method, refusal) in new (string, Func<string, AgentDeviceError>)[]
-        {
-            (DeviceMethods.DevicesBoot, id => Claimed(id)),
-            (DeviceMethods.CommandPrepare, InSession),
-            (DeviceMethods.AppsOpen, InSession),
-            (DeviceMethods.AppsOpen, InWorkspace),
-        })
+        foreach (
+            var (method, refusal) in new (string, Func<string, AgentDeviceError>)[]
+            {
+                (DeviceMethods.DevicesBoot, id => Claimed(id)),
+                (DeviceMethods.CommandPrepare, InSession),
+                (DeviceMethods.AppsOpen, InSession),
+                (DeviceMethods.AppsOpen, InWorkspace),
+            }
+        )
         {
             var pool = new Pool(
                 (fake, session) =>
                 {
                     // B is claimed by another session, so the slot passes over it to C without trying it.
-                    fake.Respond(
-                        DeviceMethods.DevicesList,
-                        _ => new JsonArray(Device("A"), Device("B", claimedBy: "e2e-elsewhere-0"), Device("C"))
-                    );
+                    fake.Respond(DeviceMethods.DevicesList, _ => new JsonArray(
+                        Device("A"),
+                        Device("B", claimedBy: "e2e-elsewhere-0"),
+                        Device("C")
+                    ));
                     fake.Respond(
                         method,
                         Refuse(refusal, ["A"], method == DeviceMethods.AppsOpen ? () => Opened(session) : null)
@@ -298,7 +304,8 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
                     );
                 }
             );
-            var label = $"{method} on {string.Join(",", devices.Select(device => device!["id"]))} with {maxWorkers} slot(s)";
+            var label =
+                $"{method} on {string.Join(",", devices.Select(device => device!["id"]))} with {maxWorkers} slot(s)";
             Assert.True(expected == (actual = await pool.PrepareAsync(maxWorkers)), $"{label}: {actual}");
         }
     }
@@ -314,11 +321,13 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
         Assert.Matches("^boot failed: ios device A is owned by session", failure.Message);
 
         // No inventory to learn an id from: a refused open or runner start is left to the first test.
-        foreach (var (method, left) in new[]
-        {
-            (DeviceMethods.AppsOpen, "did not open (open Settings failed: Device is already in use"),
-            (DeviceMethods.CommandPrepare, "automation runner not prepared ("),
-        })
+        foreach (
+            var (method, left) in new[]
+            {
+                (DeviceMethods.AppsOpen, "did not open (open Settings failed: Device is already in use"),
+                (DeviceMethods.CommandPrepare, "automation runner not prepared ("),
+            }
+        )
         {
             var h = Harness.Create(options => options with { Device = "A" });
             h.Fake.Respond(DeviceMethods.DevicesList, _ => new JsonArray());
@@ -327,7 +336,10 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
             var result = await h.Engine.PrepareAsync(h.PrepareInfo(log: lines.Add), CancellationToken.None);
             var bound = DeviceBindings.Decode(result.Env[DeviceBindings.Variable("ios")]);
             Assert.Equal(["A"], bound!.Select(binding => binding.DeviceId ?? binding.Device));
-            Assert.True(lines.Any(line => line.Contains(left, StringComparison.Ordinal)), $"{method}: {string.Join(" | ", lines)}");
+            Assert.True(
+                lines.Any(line => line.Contains(left, StringComparison.Ordinal)),
+                $"{method}: {string.Join(" | ", lines)}"
+            );
         }
 
         // A claim awaiting recovery or one agent-device cannot verify, and any other boot failure, keep their own error.
@@ -375,12 +387,10 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
         var blind = new Pool(
             (fake, session) =>
             {
-                fake.Respond(
-                    DeviceMethods.DevicesList,
-                    _ =>
-                        Interlocked.Increment(ref inventories) > 1
-                            ? throw new AgentDeviceError("COMMAND_FAILED", "simctl list failed")
-                            : new JsonArray(Device("A"), Device("B"))
+                fake.Respond(DeviceMethods.DevicesList, _ =>
+                    Interlocked.Increment(ref inventories) > 1
+                        ? throw new AgentDeviceError("COMMAND_FAILED", "simctl list failed")
+                        : new JsonArray(Device("A"), Device("B"))
                 );
                 fake.Respond(DeviceMethods.AppsOpen, Refuse(InSession, ["A"], () => Opened(session)));
             }
