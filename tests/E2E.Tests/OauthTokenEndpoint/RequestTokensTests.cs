@@ -3,9 +3,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Net;
+using System.Text;
 using System.Text.Json.Nodes;
 using E2E.OAuth;
 using E2E.Tests.Fetch;
+using E2E.Tests.ManagedProcess;
 
 namespace E2E.Tests.OauthTokenEndpoint;
 
@@ -14,47 +16,115 @@ public sealed class RequestTokensTests
     [Fact]
     public async Task Refuses_a_redirect_instead_of_sending_the_grant_on_to_the_host_it_names()
     {
-        var elsewhere = new FakeApi(_ => (HttpStatusCode.OK, """{ "access_token": "theirs" }"""));
-        foreach (
-            var status in new[]
+        // Real loopback listeners through the shared login client, whose handler does not follow redirects: if it ever
+        // did, the grant would reach `elsewhere` and this test would fail instead of passing on the error alone.
+        var elsewherePort = AppProgram.FreePort();
+        var endpointPort = AppProgram.FreePort();
+        var elsewhereUrl = "http://127.0.0.1:" + elsewherePort + "/token";
+        var endpointUrl = "http://127.0.0.1:" + endpointPort + "/token";
+        var elsewhereHits = 0;
+        var endpointHits = 0;
+        var nextStatus = HttpStatusCode.MovedPermanently;
+        using var elsewhere = new HttpListener();
+        elsewhere.Prefixes.Add("http://127.0.0.1:" + elsewherePort + "/");
+        elsewhere.Start();
+        using var endpoint = new HttpListener();
+        endpoint.Prefixes.Add("http://127.0.0.1:" + endpointPort + "/");
+        endpoint.Start();
+        var elsewhereServing = Task.Run(async () =>
+        {
+            while (elsewhere.IsListening)
+            {
+                HttpListenerContext context;
+                try
+                {
+                    context = await elsewhere.GetContextAsync().ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                    when (ex is HttpListenerException or ObjectDisposedException or InvalidOperationException)
+                {
+                    return;
+                }
+
+                Interlocked.Increment(ref elsewhereHits);
+                var bytes = Encoding.UTF8.GetBytes("""{ "access_token": "theirs" }""");
+                context.Response.StatusCode = (int)HttpStatusCode.OK;
+                context.Response.ContentLength64 = bytes.Length;
+                await context.Response.OutputStream.WriteAsync(bytes).ConfigureAwait(false);
+                context.Response.Close();
+            }
+        });
+        var endpointServing = Task.Run(async () =>
+        {
+            while (endpoint.IsListening)
+            {
+                HttpListenerContext context;
+                try
+                {
+                    context = await endpoint.GetContextAsync().ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                    when (ex is HttpListenerException or ObjectDisposedException or InvalidOperationException)
+                {
+                    return;
+                }
+
+                Interlocked.Increment(ref endpointHits);
+                context.Response.StatusCode = (int)nextStatus;
+                context.Response.RedirectLocation = elsewhereUrl;
+                context.Response.ContentLength64 = 0;
+                context.Response.Close();
+            }
+        });
+        try
+        {
+            var statuses = new[]
             {
                 HttpStatusCode.MovedPermanently,
                 HttpStatusCode.Found,
                 HttpStatusCode.TemporaryRedirect,
                 HttpStatusCode.PermanentRedirect,
+            };
+            for (var index = 0; index < statuses.Length; index++)
+            {
+                nextStatus = statuses[index];
+                var error = await Assert.ThrowsAsync<OAuthException>(() =>
+                    TokenEndpoint.RequestAsync(
+                        OAuthHttp.Shared,
+                        "Acme",
+                        endpointUrl,
+                        new Dictionary<string, string>
+                        {
+                            ["grant_type"] = "refresh_token",
+                            ["refresh_token"] = "rt-secret",
+                        },
+                        OAuthException.FlowFailed,
+                        CancellationToken.None
+                    )
+                );
+
+                Assert.Equal(
+                    (
+                        OAuthException.FlowFailed,
+                        "http://127.0.0.1:"
+                            + endpointPort
+                            + " answered a token request with a redirect ("
+                            + (int)statuses[index]
+                            + "), which was not followed"
+                    ),
+                    (error.Code, error.Message)
+                );
+                Assert.Equal(index + 1, endpointHits);
+                Assert.Equal(0, elsewhereHits);
             }
-        )
-        {
-            var endpoint = new FakeApi(_ => (status, "{}"));
-            using var http = new HttpClient(endpoint);
-            var error = await Assert.ThrowsAsync<OAuthException>(() =>
-                TokenEndpoint.RequestAsync(
-                    http,
-                    "Acme",
-                    "https://auth.test/token",
-                    new Dictionary<string, string>
-                    {
-                        ["grant_type"] = "refresh_token",
-                        ["refresh_token"] = "rt-secret",
-                    },
-                    OAuthException.FlowFailed,
-                    CancellationToken.None
-                )
-            );
-
-            Assert.Equal(
-                (
-                    OAuthException.FlowFailed,
-                    "https://auth.test answered a token request with a redirect ("
-                        + (int)status
-                        + "), which was not followed"
-                ),
-                (error.Code, error.Message)
-            );
-            Assert.Single(endpoint.Requests);
         }
-
-        Assert.Empty(elsewhere.Requests);
+        finally
+        {
+            elsewhere.Stop();
+            endpoint.Stop();
+            await elsewhereServing;
+            await endpointServing;
+        }
     }
 
     [Fact]

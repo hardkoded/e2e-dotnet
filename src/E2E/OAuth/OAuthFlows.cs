@@ -28,7 +28,9 @@ internal static class TokenEndpoint
     /// POSTs a body that carries a credential: a refresh token, a code and its verifier, a device code. A redirect is refused, not followed: a
     /// 307 or 308 would send the body again to whatever host the answer names, and token endpoints have no redirect semantics (RFC 6749). Upstream's
     /// <c>postCredential</c> sets fetch's <c>redirect: 'manual'</c>; .NET follows redirects in the handler, not per request, so the shared login client
-    /// (<see cref="OAuthHttp.Shared"/>) does not follow them and this refusal names a redirect that still arrives.
+    /// (<see cref="OAuthHttp.Shared"/>) does not follow them and this refusal names a redirect that still arrives. A caller-supplied
+    /// <see cref="HttpClient"/> that follows redirects can resend the body to the redirect target before this refusal ever runs, so one passed to a
+    /// login provider must have redirect following disabled.
     /// </summary>
     public static async Task<HttpResponseMessage> PostCredentialAsync(
         HttpClient http,
@@ -51,7 +53,10 @@ internal static class TokenEndpoint
             response.Dispose();
             throw new OAuthException(
                 OAuthException.FlowFailed,
-                new Uri(url).GetLeftPart(UriPartial.Authority)
+                // The origin, without any userinfo the URL carries.
+                new Uri(url).Scheme
+                    + "://"
+                    + new Uri(url).Authority
                     + " answered a token request with a redirect ("
                     + status.ToString(CultureInfo.InvariantCulture)
                     + "), which was not followed"

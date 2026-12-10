@@ -324,10 +324,11 @@ public sealed class OpenCodeConsoleProvider : IOAuthProvider
     private static OAuthException OffOpencode(string url)
     {
         // A scheme with no host has no authority.
+        // The origin, without any userinfo the URL carries.
         var where =
             !Uri.TryCreate(url, UriKind.Absolute, out var parsed) ? "an unreadable URL"
             : parsed.Host.Length == 0 ? parsed.Scheme + ":"
-            : parsed.GetLeftPart(UriPartial.Authority);
+            : parsed.Scheme + "://" + parsed.Authority;
         return new OAuthException(
             OAuthException.Misconfigured,
             "the OpenCode Console workspace config routes a model to "

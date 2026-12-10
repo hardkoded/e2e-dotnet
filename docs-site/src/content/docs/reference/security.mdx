@@ -23,7 +23,7 @@ Error messages and skip reasons in a report only lose their ANSI escapes, and ea
 
 ## Provider keys
 
-The keys your model provider or coding agent signs in with are redacted from the terminal, reports, and what the run sends the model: the screen, tool results, the model's own prose, and an executor's `System` text. Each shows as `<secret:NAME>`. A subscription token request answered with a redirect fails instead of following it, and `Subscriptions.OpenCodeConsole` sends its login only over `https:` to `opencode.ai` and hosts under it.
+The keys your model provider or coding agent signs in with are redacted from the terminal, reports, and what the run sends the model: the screen, tool results, the model's own prose, and an executor's `System` text. Each shows as `<secret:NAME>`. A subscription token request made with the shared login client fails on a redirect instead of following it (a custom `HttpClient` passed to a login provider must have redirect following disabled, or a redirect can be followed with the credential body), and `Subscriptions.OpenCodeConsole` sends its login only over `https:` to `opencode.ai` and hosts under it.
 
 | Source | Name in the marker |
 | --- | --- |

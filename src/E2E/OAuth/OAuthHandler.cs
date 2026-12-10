@@ -150,7 +150,10 @@ public sealed class OAuthHandler : DelegatingHandler
                 return Known(kept.Credentials);
             }
 
-            _shared.Renewed.TryRemove(_provider.Id, out _);
+            // Only the renewal this read validated: a newer one installed meanwhile stands.
+            ((System.Collections.Generic.ICollection<KeyValuePair<string, Renewed>>)_shared.Renewed).Remove(
+                new KeyValuePair<string, Renewed>(_provider.Id, kept)
+            );
         }
 
         if (stored is null)
@@ -288,7 +291,13 @@ public sealed class OAuthHandler : DelegatingHandler
         try
         {
             await _store.ReplaceAsync(_provider.Id, stored, renewed, cancellationToken).ConfigureAwait(false);
-            _shared.Renewed.TryRemove(_provider.Id, out _);
+            if (kept is not null)
+            {
+                // Only the kept login this renewal stood in for: a newer one installed meanwhile stands.
+                ((System.Collections.Generic.ICollection<KeyValuePair<string, Renewed>>)_shared.Renewed).Remove(
+                    new KeyValuePair<string, Renewed>(_provider.Id, kept)
+                );
+            }
         }
         catch (Exception cause)
         {
