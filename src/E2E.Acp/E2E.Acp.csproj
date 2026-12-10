@@ -11,8 +11,29 @@
   <ItemGroup>
     <ProjectReference Include="../E2E/E2E.csproj" />
     <!-- The relay an agent without HTTP MCP starts. Its apphost lands beside this assembly. -->
-    <ProjectReference Include="../E2E.Acp.McpStdioRelay/E2E.Acp.McpStdioRelay.csproj" />
+    <ProjectReference Include="../E2E.Acp.McpStdioRelay/E2E.Acp.McpStdioRelay.csproj" PrivateAssets="all" />
     <None Include="README.md" Pack="true" PackagePath="\" />
     <InternalsVisibleTo Include="E2E.Acp.Tests" />
+    <!-- Consumers get the relay copied to their output by this file. -->
+    <None Include="build/E2E.Acp.targets" Pack="true" PackagePath="build/" />
   </ItemGroup>
+  <!--
+    Packs the relay (assembly, runtimeconfig.json, deps.json) under build/relay/. The package has no apphost, because an apphost
+    belongs to one OS: McpToolServer starts `dotnet E2E.Acp.McpStdioRelay.dll` when no apphost sits beside E2E.Acp.dll.
+  -->
+  <Target Name="PackStdioRelay" BeforeTargets="_GetPackageFiles">
+    <MSBuild
+      Projects="../E2E.Acp.McpStdioRelay/E2E.Acp.McpStdioRelay.csproj"
+      Targets="GetTargetPath"
+      Properties="Configuration=$(Configuration)"
+    >
+      <Output TaskParameter="TargetOutputs" PropertyName="RelayDll" />
+    </MSBuild>
+    <ItemGroup>
+      <RelayFile Include="$([System.IO.Path]::GetDirectoryName('$(RelayDll)'))/E2E.Acp.McpStdioRelay.dll" />
+      <RelayFile Include="$([System.IO.Path]::GetDirectoryName('$(RelayDll)'))/E2E.Acp.McpStdioRelay.runtimeconfig.json" />
+      <RelayFile Include="$([System.IO.Path]::GetDirectoryName('$(RelayDll)'))/E2E.Acp.McpStdioRelay.deps.json" />
+      <None Include="@(RelayFile)" Pack="true" PackagePath="build/relay/" />
+    </ItemGroup>
+  </Target>
 </Project>

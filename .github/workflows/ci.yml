@@ -94,6 +94,7 @@ jobs:
           dotnet pack src/E2E.Revyl/E2E.Revyl.csproj -c Release --no-build -o artifacts --nologo
           dotnet pack src/E2E.Revyl.Mobile/E2E.Revyl.Mobile.csproj -c Release --no-build -o artifacts --nologo
           dotnet pack src/E2E.Acp/E2E.Acp.csproj -c Release --no-build -o artifacts --nologo
+          unzip -l artifacts/E2E.Acp.*[0-9].nupkg | grep -q "build/relay/E2E.Acp.McpStdioRelay.dll"
           dotnet pack src/E2E.Decision/E2E.Decision.csproj -c Release --no-build -o artifacts --nologo
           dotnet pack src/E2E.Limrun/E2E.Limrun.csproj -c Release --no-build -o artifacts --nologo
           dotnet pack src/E2E.BrowserStack/E2E.BrowserStack.csproj -c Release --no-build -o artifacts --nologo

@@ -118,7 +118,7 @@ Each preset also turns off the agent's own tools that run without asking:
 
 ### Tool identity and the MCP server
 
-e2e serves the step tools as one MCP server, named `e2e` followed by 16 random hex digits for each session, so a permission request for the step tools is never confused with an MCP server the agent configures itself. An agent that accepts MCP servers over HTTP connects to the server's private loopback URL. An agent that does not (Antigravity, for example) starts `E2E.Acp.McpStdioRelay`, a small helper beside the `E2E.Acp` assembly that pipes its MCP stdio to the same URL. The tool handlers always run in the test process.
+e2e serves the step tools as one MCP server, named `e2e` followed by 16 random hex digits for each session, so a permission request for the step tools is never confused with an MCP server the agent configures itself. An agent that accepts MCP servers over HTTP connects to the server's private loopback URL. An agent that does not (Antigravity, for example) starts `E2E.Acp.McpStdioRelay`, a small helper that the `E2E.Acp` package copies to your output and that `E2E.Acp` starts with `dotnet`, and that pipes its MCP stdio to the same URL. The tool handlers always run in the test process.
 
 ### Codex sign-in
 
