@@ -238,17 +238,15 @@ internal sealed class SessionStore
                         .Select(each => (JsonNode)each),
                 ]),
             },
-            ["state"] = new JsonObject
-            {
-                ["format"] = saved.State.Format,
-                ["version"] = saved.State.Version,
-                ["algorithm"] = "A256GCM",
-                ["iv"] = Convert.ToBase64String(nonce),
-            },
+            ["state"] = new JsonObject { ["algorithm"] = "A256GCM", ["iv"] = Convert.ToBase64String(nonce) },
         };
 
+        // The state's format and version ride inside the ciphertext, not in the envelope: session-1 names neither (tester-army/e2e#2830),
+        // while this port's engine contract still does (EngineState).
         var payload = new JsonObject
         {
+            ["format"] = saved.State.Format,
+            ["version"] = saved.State.Version,
             ["data"] = saved.State.Data?.DeepClone(),
             ["secrets"] = new JsonArray([
                 .. saved.Secrets.Select(secret => (JsonNode)new JsonArray(secret.Name, secret.Value)),
@@ -480,8 +478,8 @@ internal sealed class SessionStore
         var payload = ParsePayload(Encoding.UTF8.GetString(plaintext), name);
         return new SavedSession(
             new EngineState(
-                Text(state, "format"),
-                state["version"]?.GetValue<int>() ?? throw new InvalidOperationException("version is not a number"),
+                Text(payload, "format"),
+                payload["version"]?.GetValue<int>() ?? throw new InvalidOperationException("version is not a number"),
                 payload["data"]?.DeepClone(),
                 expiresAt
             ),

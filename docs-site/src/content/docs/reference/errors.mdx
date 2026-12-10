@@ -92,7 +92,7 @@ These come from the saved sessions of `SaveSessionAsync` and `[E2ESession]` (see
 | --- | --- | --- | ---: |
 | `SESSION_MISMATCH` | A stored session, or a `SessionState` given to `Host.NewSessionAsync`, does not match the current run, target, engine, platform, or app identity | configuration | 2 |
 | `SESSION_EXPIRED` | A stored session, or an imported or restored `SessionState`, is past its expiry at restore time (configuration, exit 2), or a setup test saved state whose expiry is not after its creation (test, exit 1) | configuration or test | 2 or 1 |
-| `SESSION_INVALID` | A stored session failed authentication, or its file is corrupt; or a `SessionState.ImportAsync` document is not `session-state-1` or failed authentication under the key | configuration | 2 |
+| `SESSION_INVALID` | A stored session failed authentication, or its file is corrupt; or a `SessionState.ImportAsync` document is not `session-state-2` or failed authentication under the key | configuration | 2 |
 | `SESSION_UNAVAILABLE` | A test requires a session no selected setup test produced | configuration | 2 |
 | `SESSION_CONTRACT` | A setup test saved a session twice, saved an undeclared name, or finished without saving a declared one | test | 1 |
 

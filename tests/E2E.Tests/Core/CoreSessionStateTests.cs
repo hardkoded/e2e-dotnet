@@ -29,6 +29,13 @@ public sealed class CoreSessionStateTests
             [("token", "provider-token-value")]
         );
 
+    private static SessionState CapturedText(string text) =>
+        SessionState.Captured(
+            Identity,
+            new EngineState("storage", 1, System.Text.Json.Nodes.JsonValue.Create(text)),
+            []
+        );
+
     private static string Text(byte[] bytes) => Encoding.UTF8.GetString(bytes);
 
     private static async Task<ConfigurationException> Invalid(byte[] bytes, byte[] key) =>
@@ -37,12 +44,12 @@ public sealed class CoreSessionStateTests
         );
 
     [Fact]
-    public async Task Exports_a_session_state_1_document_that_names_the_host_in_the_clear_and_holds_nothing_else_readable()
+    public async Task Exports_a_session_state_2_document_that_names_the_host_in_the_clear_and_holds_nothing_else_readable()
     {
         var bytes = await Captured("2099-01-01T00:00:00Z").ExportAsync(new SessionStateKeyOptions { Key = Key });
 
         var document = JsonNode.Parse(Text(bytes))!.AsObject();
-        Assert.True(JsonSchemaCheck.FromFile("session-state-v1.schema.json").IsValid(document));
+        Assert.True(JsonSchemaCheck.FromFile("session-state-v2.schema.json").IsValid(document));
         Assert.Equal("web", (string?)document["engine"]);
         Assert.Equal("web", (string?)document["platform"]);
         Assert.Equal("2099-01-01T00:00:00.000Z", (string?)document["expiresAt"]);
@@ -138,5 +145,131 @@ public sealed class CoreSessionStateTests
                 )
                 .Code
         );
+    }
+
+    [Fact]
+    public async Task Round_trips_a_4_MiB_state()
+    {
+        var large = Convert.ToBase64String(
+            System.Security.Cryptography.RandomNumberGenerator.GetBytes(4 * 1024 * 1024)
+        );
+        var state = CapturedText(large);
+
+        var restored = await SessionState.ImportAsync(
+            await state.ExportAsync(new SessionStateKeyOptions { Key = Key }),
+            new SessionStateKeyOptions { Key = Key }
+        );
+
+        Assert.Equal(large, (string?)SessionState.RestoredStateFor(restored, Identity).State.Data);
+    }
+
+    // The port's state is JSON, not a Blob, so the payload holds the state as written: the cap is on the ciphertext, 64 MiB of base64.
+    [Fact]
+    public async Task Refuses_to_export_a_state_larger_than_import_reads_back_and_exports_one_just_under_it()
+    {
+        const int limit = 64 * 1024 * 1024;
+        var over = CapturedText(new string('a', limit + 1024));
+        var refused = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            over.ExportAsync(new SessionStateKeyOptions { Key = Key })
+        );
+        Assert.Equal("SESSION_INVALID", refused.Code);
+        Assert.Matches("past the 64 MiB a session-state-2 document holds", refused.Message);
+
+        var under = CapturedText(new string('a', limit - 1024));
+        var imported = await SessionState.ImportAsync(
+            await under.ExportAsync(new SessionStateKeyOptions { Key = Key }),
+            new SessionStateKeyOptions { Key = Key }
+        );
+        Assert.IsType<SessionState>(imported);
+    }
+
+    [Fact]
+    public async Task Refuses_a_session_state_1_document_an_earlier_release_exported_saying_to_save_the_state_again()
+    {
+        var fixture = new JsonObject
+        {
+            ["schemaVersion"] = "session-state-1",
+            ["engine"] = "web",
+            ["platform"] = "web",
+            ["appIdentity"] = new string('0', 64),
+            ["createdAt"] = "2026-11-13T12:00:00.000Z",
+            ["expiresAt"] = "2026-12-13T12:00:00.000Z",
+            ["secrecy"] = new JsonObject { ["names"] = new JsonArray() },
+            ["state"] = new JsonObject
+            {
+                ["format"] = "playwright-storage-state",
+                ["version"] = 1,
+                ["algorithm"] = "A256GCM",
+                ["iv"] = "AAAAAAAAAAAAAAAA",
+                ["tag"] = "AAAAAAAAAAAAAAAAAAAAAA==",
+                ["ciphertext"] = "AQIDBA==",
+            },
+        };
+
+        var refused = await Invalid(Encoding.UTF8.GetBytes(fixture.ToJsonString()), Key);
+
+        Assert.Equal("SESSION_INVALID", refused.Code);
+        Assert.Contains("is a session-state-1 document", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("this release reads only session-state-2", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Authenticates_before_it_reads_expiresAt_so_an_edited_expiry_is_SESSION_INVALID_not_SESSION_EXPIRED()
+    {
+        foreach (
+            var (expiresAt, edit) in new[]
+            {
+                ("2099-01-01T00:00:00Z", "2001-01-01T00:00:00.000Z"),
+                ("2001-01-01T00:00:00Z", "2099-01-01T00:00:00.000Z"),
+            }
+        )
+        {
+            var document = JsonNode
+                .Parse(Text(await Captured(expiresAt).ExportAsync(new SessionStateKeyOptions { Key = Key })))!
+                .AsObject();
+            document["expiresAt"] = edit;
+
+            var refused = await Invalid(Encoding.UTF8.GetBytes(document.ToJsonString()), Key);
+
+            Assert.Equal("SESSION_INVALID", refused.Code);
+            Assert.Contains("failed authentication", refused.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task Refuses_an_envelope_the_schema_does_not_allow_before_it_decrypts_anything()
+    {
+        var bytes = await Captured("2099-01-01T00:00:00Z").ExportAsync(new SessionStateKeyOptions { Key = Key });
+        var edits = new (string Label, Action<JsonObject> Edit)[]
+        {
+            ("ciphertext not base64", d => d["state"]!["ciphertext"] = "!!!!"),
+            ("ciphertext with misplaced padding", d => d["state"]!["ciphertext"] = "ab=c"),
+            ("ciphertext with three padding characters", d => d["state"]!["ciphertext"] = "a==="),
+            ("ciphertext not a multiple of four", d => d["state"]!["ciphertext"] = "abcde"),
+            ("ciphertext too short", d => d["state"]!["ciphertext"] = ""),
+            ("an empty engine", d => d["engine"] = ""),
+            ("an engine past 256 characters", d => d["engine"] = new string('w', 257)),
+            ("a platform past 128 characters", d => d["platform"] = new string('w', 129)),
+            ("an app identity that is no digest", d => d["appIdentity"] = "example.com"),
+            ("a createdAt that is no timestamp", d => d["createdAt"] = "yesterday"),
+            ("an expiresAt that is no timestamp", d => d["expiresAt"] = "2099-01-01"),
+            ("a secret named twice", d => d["secrecy"]!["names"] = new JsonArray("token", "token")),
+            ("an empty secret name", d => d["secrecy"]!["names"] = new JsonArray("")),
+            ("an unknown field", d => d["note"] = "x"),
+            ("an unknown state field", d => d["state"]!["format"] = "web-storage"),
+        };
+
+        foreach (var (label, edit) in edits)
+        {
+            var document = JsonNode.Parse(Text(bytes))!.AsObject();
+            edit(document);
+
+            var refused = await Invalid(Encoding.UTF8.GetBytes(document.ToJsonString()), Key);
+
+            Assert.True(
+                refused is { Code: "SESSION_INVALID", Message: "the session state is not a session-state-2 document" },
+                label + ": " + refused.Message
+            );
+        }
     }
 }

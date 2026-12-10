@@ -33,6 +33,13 @@ public sealed class ReportV1SchemaTests
     }
 
     [Fact]
+    public void Names_itself_by_its_file() =>
+        Assert.Equal(
+            "https://e2e.dev/schema/report-v1.schema.json",
+            (string?)ReportSchema.ReadJson("report-v1.schema.json")["$id"]
+        );
+
+    [Fact]
     public void Accepts_the_valid_fixture()
     {
         ReportSchema.AssertValidReport(ReportSchema.ReadJson("fixtures", "report-v1.valid.json"));
