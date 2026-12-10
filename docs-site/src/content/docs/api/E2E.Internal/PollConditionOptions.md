@@ -104,13 +104,28 @@ public required bool Negated { get; init; }
 
 
 ```csharp
-public required Func<Exception?, Exception> OnTimeout { get; init; }
+public Func<Exception?, Exception>? OnTimeout { get; init; }
 ```
 
 
 Builds the poll's failure; the argument is the read the deadline cut off, when one did.
 
 **Value:** [Func&lt;Exception, Exception&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
+
+<a id="E2E_Internal_PollConditionOptions_OnTimeoutAsync_"></a>
+<a id="E2E_Internal_PollConditionOptions_OnTimeoutAsync"></a>
+
+### OnTimeoutAsync
+
+
+```csharp
+public Func<Exception?, Task<Exception>>? OnTimeoutAsync { get; init; }
+```
+
+
+`OnTimeoutAsync`.
+
+**Value:** [Func&lt;Exception, Task&lt;Exception&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
 <a id="E2E_Internal_PollConditionOptions_Token_"></a>
 <a id="E2E_Internal_PollConditionOptions_Token"></a>

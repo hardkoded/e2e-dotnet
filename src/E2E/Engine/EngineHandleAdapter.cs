@@ -190,6 +190,15 @@ public static class EngineHandleAdapter
                     Press = (key, op) => holder.Require().PressAsync(key, op, op.Signal),
                 }
                 : null,
+            // .NET-only: an in-tree engine that addresses its screens lists, activates, and closes them through its session; it opens none.
+            Screens = engine.AddressesScreens
+                ? new EngineScreensSpec
+                {
+                    List = op => holder.Require().ScreensAsync(op, op.Signal),
+                    Activate = (id, op) => holder.Require().ActivateScreenAsync(id, op, op.Signal),
+                    Close = (id, op) => holder.Require().CloseScreenAsync(id, op, op.Signal),
+                }
+                : null,
             Session = new EngineSessionSpec
             {
                 // A pinned-app engine opens no URL: its restart launches the app (upstream's launchesPinnedApp reads restart-without-open).

@@ -653,39 +653,43 @@ public static class AgentTools
                     definition,
                     project,
                     options?.SaveScreenshot is null,
-                    MarkRecorded(definition, async (call, token) =>
-                    {
-                        // Upstream's schemaTool closes the schema of every grammar tool; a project tool's schema is the author's own.
-                        if (!project.ContainsKey(definition.Name) && SchemaTool(definition, call) is { } refusal)
+                    MarkRecorded(
+                        definition,
+                        project.TryGetValue(definition.Name, out var own) && !own.Mutates,
+                        async (call, token) =>
                         {
-                            return new ToolLoopResult(refusal, Failed: true, ErrorText: true);
+                            // Upstream's schemaTool closes the schema of every grammar tool; a project tool's schema is the author's own.
+                            if (!project.ContainsKey(definition.Name) && SchemaTool(definition, call) is { } refusal)
+                            {
+                                return new ToolLoopResult(refusal, Failed: true, ErrorText: true);
+                            }
+
+                            ToolOutcome? outcome = null;
+                            async Task<string> Body()
+                            {
+                                outcome = await act.ExecuteAsync(
+                                        call,
+                                        context.Actions,
+                                        host.Accounting,
+                                        project,
+                                        token,
+                                        context
+                                    )
+                                    .ConfigureAwait(false);
+                                return outcome.Content;
+                            }
+
+                            var content = guard is null
+                                ? await Body().ConfigureAwait(false)
+                                : await guard(Body).ConfigureAwait(false);
+
+                            // A guard that answered in the body's place (the step is concluding) leaves no outcome: a failed call. Text the guard
+                            // changed on a body that ran keeps the body's result and its screenshot.
+                            return outcome is null
+                                ? new ToolLoopResult(content, Failed: true, ErrorText: true)
+                                : new ToolLoopResult(content, !outcome.Succeeded, outcome.Pixels, outcome.ErrorText);
                         }
-
-                        ToolOutcome? outcome = null;
-                        async Task<string> Body()
-                        {
-                            outcome = await act.ExecuteAsync(
-                                    call,
-                                    context.Actions,
-                                    host.Accounting,
-                                    project,
-                                    token,
-                                    context
-                                )
-                                .ConfigureAwait(false);
-                            return outcome.Content;
-                        }
-
-                        var content = guard is null
-                            ? await Body().ConfigureAwait(false)
-                            : await guard(Body).ConfigureAwait(false);
-
-                        // A guard that answered in the body's place (the step is concluding) leaves no outcome: a failed call. Text the guard
-                        // changed on a body that ran keeps the body's result and its screenshot.
-                        return outcome is null
-                            ? new ToolLoopResult(content, Failed: true, ErrorText: true)
-                            : new ToolLoopResult(content, !outcome.Succeeded, outcome.Pixels, outcome.ErrorText);
-                    })
+                    )
                 )
             )
             .ToList();
@@ -694,8 +698,9 @@ public static class AgentTools
     // Grammar tools run as actions and project tools through the budgets: both record their own calls, so the tool is marked with the handler that does.
     private static ToolLoopTool MarkRecorded(
         ModelTool definition,
+        bool readOnly,
         Func<ModelToolCall, CancellationToken, Task<ToolLoopResult>> execute
-    ) => new(definition, execute) { RecordedByHarness = execute };
+    ) => new(definition, execute) { RecordedByHarness = execute, RunsBeside = readOnly };
 
     // Only the built-in observe and the plain screenshot just look, so waiting on a save by either is a wait. The screenshot variant that saves
     // a file is not marked, and neither is a project tool under either name.

@@ -38,6 +38,8 @@ internal static class Presets
     ];
 
     /// <summary>How long <c>codex mcp list</c> may take.</summary>
+    private const int PnpTimeout = 30_000;
+
     private static readonly TimeSpan CodexListTimeout = TimeSpan.FromSeconds(30);
 
     /// <summary>Claude Code with no built-in tools, no user or project settings or MCP servers, and no saved session. Upstream's <c>claudeCodeLaunch</c>.</summary>
@@ -510,10 +512,78 @@ internal static class Presets
             }
         }
 
+        var pnp = PnpPackage(name, Directory.GetCurrentDirectory());
+        if (pnp is not null)
+        {
+            return pnp;
+        }
+
         throw new ConfigurationException(
             "INVALID_CONFIG",
             $"{name} is not installed in {Directory.GetCurrentDirectory()} or a directory above it: npm install -D {name}, and run e2e from that project"
         );
+    }
+
+    /// <summary>
+    /// Where Yarn Plug'n'Play keeps a dependency of the project in <paramref name="directory"/>; null without it, or when the project does not
+    /// list the package. Upstream's <c>pnpPackage</c> asks <c>findPnpApi</c> of its own Node process; the port is not one, so it loads the
+    /// nearest <c>.pnp.cjs</c> in a short Node process, which adds <c>findPnpApi</c> to <c>node:module</c>, and asks it.
+    /// </summary>
+    private static string? PnpPackage(string name, string directory)
+    {
+        string? loader = null;
+        for (var current = directory; current is not null; current = Path.GetDirectoryName(current))
+        {
+            var candidate = Path.Combine(current, ".pnp.cjs");
+            if (File.Exists(candidate))
+            {
+                loader = candidate;
+                break;
+            }
+        }
+
+        if (loader is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var start = new ProcessStartInfo("node")
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true,
+                StandardOutputEncoding = Encoding.UTF8,
+            };
+            start.ArgumentList.Add("-r");
+            start.ArgumentList.Add(loader);
+            start.ArgumentList.Add("-e");
+            start.ArgumentList.Add(
+                "const found = require('node:module').findPnpApi?.(process.argv[2])?.resolveToUnqualified(process.argv[1], process.argv[2]); if (found) process.stdout.write(found);"
+            );
+            start.ArgumentList.Add(name);
+            start.ArgumentList.Add(directory + Path.DirectorySeparatorChar);
+            using var process = new Process { StartInfo = start };
+            process.Start();
+            var stdout = process.StandardOutput.ReadToEndAsync();
+            var stderr = process.StandardError.ReadToEndAsync();
+            if (!process.WaitForExit(PnpTimeout))
+            {
+                process.Kill(entireProcessTree: true);
+                return null;
+            }
+
+            var found = stdout.GetAwaiter().GetResult().Trim();
+            _ = stderr.GetAwaiter().GetResult();
+            return process.ExitCode == 0 && found.Length > 0 && Directory.Exists(found) ? found : null;
+        }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            // No Node to ask, or it stopped: the adapter counts as not installed, as upstream's catch does.
+            return null;
+        }
     }
 
     private static string AdapterBin(string name, string bin) => BinOf(AdapterPackage(name), bin);

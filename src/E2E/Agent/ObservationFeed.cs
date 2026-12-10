@@ -83,10 +83,22 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
     private readonly Queue<string> _shownOrder = new();
 
     /// <summary>What the step's screens have shown so far, one string per node; what a typed value is checked against (upstream's <c>shownText</c>).</summary>
-    public IReadOnlyCollection<string> ShownText() => _shown;
+    public IReadOnlyCollection<string> ShownText()
+    {
+        lock (_shown)
+        {
+            return [.. _shown];
+        }
+    }
 
     /// <summary>What a typed value is judged against (upstream's <c>evidence</c>, <c>derived.ts</c>): the step's screens, and whether pixels were shown.</summary>
-    public StepEvidence Evidence() => new([.. _shown], _pixelsSent);
+    public StepEvidence Evidence()
+    {
+        lock (_shown)
+        {
+            return new([.. _shown], _pixelsSent);
+        }
+    }
 
     // Upstream's noteShown on a look read as the feed prepares it.
     internal void NoteShown(SessionObservation observation, bool pixels = false)
@@ -102,6 +114,15 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
     // which some platforms name after the field they hold.
     // The text is the prepared (redacted) capture's, as upstream keeps it.
     private void NoteShown(PreparedObservation observation)
+    {
+        // A read-only tool call reads the set beside an action that publishes a screen, so the set changes under one lock.
+        lock (_shown)
+        {
+            NoteShownLocked(observation);
+        }
+    }
+
+    private void NoteShownLocked(PreparedObservation observation)
     {
         foreach (var node in observation.Nodes.Values)
         {

@@ -1,0 +1,135 @@
+---
+title: "WindowScreen"
+description: "A screen of an engine that has more than one: a tab on the web, a window on Electron and the desktop. Every call goes to this screen, whichever one is active..."
+editUrl: false
+prev: false
+next: false
+sidebar:
+  label: "WindowScreen"
+  hidden: true
+---
+
+<a id="E2E_WindowScreen"></a>
+
+Namespace: [E2E](/api/E2E/)
+
+
+```csharp
+public class WindowScreen : Screen
+```
+
+
+A screen of an engine that has more than one: a tab on the web, a window on Electron and the desktop. Every call goes to this screen, whichever one is
+active. Upstream's `WindowScreen` (`types.ts`), the `asWindowScreen` of `run/context.ts`.
+
+**Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [Screen](/api/E2E/Screen/)
+
+[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Locator/WindowScreen.cs)
+
+## Methods
+
+<a id="E2E_WindowScreen_ActivateAsync_"></a>
+<a id="E2E_WindowScreen_ActivateAsync_System_Threading_CancellationToken_"></a>
+
+### ActivateAsync(CancellationToken)
+
+
+```csharp
+public Task ActivateAsync(CancellationToken cancellationToken = default)
+```
+
+
+Makes this the active screen, the one an engine fixture and the agent act on. Whether it also comes to the front is the engine's: bidi and Electron bring
+it there.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_WindowScreen_CloseAsync_"></a>
+<a id="E2E_WindowScreen_CloseAsync_System_Threading_CancellationToken_"></a>
+
+### CloseAsync(CancellationToken)
+
+
+```csharp
+public Task CloseAsync(CancellationToken cancellationToken = default)
+```
+
+
+Closes the screen. Idempotent: a screen that has closed stays as it is.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_WindowScreen_IsActiveAsync_"></a>
+<a id="E2E_WindowScreen_IsActiveAsync_System_Threading_CancellationToken_"></a>
+
+### IsActiveAsync(CancellationToken)
+
+
+```csharp
+public Task<bool> IsActiveAsync(CancellationToken cancellationToken = default)
+```
+
+
+Whether this is the active screen, the one an engine fixture and the agent act on. &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool"&gt;false&lt;/a&gt; once it has closed.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task&lt;bool&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_WindowScreen_IsClosedAsync_"></a>
+<a id="E2E_WindowScreen_IsClosedAsync_System_Threading_CancellationToken_"></a>
+
+### IsClosedAsync(CancellationToken)
+
+
+```csharp
+public Task<bool> IsClosedAsync(CancellationToken cancellationToken = default)
+```
+
+
+Whether the screen has closed.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task&lt;bool&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_WindowScreen_TitleAsync_"></a>
+<a id="E2E_WindowScreen_TitleAsync_System_Threading_CancellationToken_"></a>
+
+### TitleAsync(CancellationToken)
+
+
+```csharp
+public Task<string> TitleAsync(CancellationToken cancellationToken = default)
+```
+
+
+The title as a user reads it: the document's, or the window's title bar. Throws `ACTION_FAILED` once the screen has closed.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)

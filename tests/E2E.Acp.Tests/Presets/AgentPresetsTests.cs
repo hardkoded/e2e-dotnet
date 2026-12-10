@@ -35,6 +35,36 @@ public sealed class AgentPresetsTests : PresetsTestBase
     }
 
     [Fact]
+    public async Task Finds_the_adapter_where_Yarn_Plug_n_Play_keeps_it_with_no_node_modules_to_walk()
+    {
+        const string name = "@agentclientprotocol/claude-agent-acp";
+        var store = Path.Combine(Project(name), "node_modules", name);
+        var directory = Project();
+        File.WriteAllText(
+            Path.Combine(directory, ".pnp.cjs"),
+            $$"""
+            require('node:module').findPnpApi = (from) => ({
+              resolveToUnqualified: (request, issuer) => {
+                if (request === {{JsonSerializer.Serialize(
+                name
+            )}} && issuer === from && from.startsWith({{JsonSerializer.Serialize(
+                directory
+            )}})) return {{JsonSerializer.Serialize(store)}};
+                throw new Error(`${request} is not a dependency of ${issuer}`);
+              },
+            });
+            """
+        );
+        var log = Path.Combine(directory, "agent.jsonl");
+
+        var executor = InProject(directory, () => AcpExecutor.ClaudeCode(new AcpAgentOptions { Env = Script(log) }));
+        await RunStepAsync(executor, new ScriptedAgent(executor, log));
+
+        var codex = Assert.Throws<ConfigurationException>(() => InProject(directory, () => AcpExecutor.Codex()));
+        Assert.Contains("npm install -D @agentclientprotocol/codex-acp", codex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Starts_Claude_Codes_installed_adapter_with_its_own_tools_settings_and_saved_sessions_off()
     {
         var directory = Project("@agentclientprotocol/claude-agent-acp");

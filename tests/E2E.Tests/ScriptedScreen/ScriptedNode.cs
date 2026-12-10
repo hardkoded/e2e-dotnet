@@ -60,6 +60,9 @@ internal sealed class ScriptedNode
     /// <summary>Options a select picks from, in order.</summary>
     public IReadOnlyList<ScriptedOption> Options { get; init; } = [];
 
+    /// <summary>Viewport swipes needed before the node enters the tree at all; default 0.</summary>
+    public int AppearsAfterSwipes { get; init; }
+
     /// <summary>Reacts to an action the scene performed on the node, after the built-in semantics ran.</summary>
     public Action<LocatorAction, ScriptedNode>? On { get; init; }
 }
