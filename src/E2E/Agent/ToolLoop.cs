@@ -125,6 +125,12 @@ public sealed record ToolLoopTool(
     /// </summary>
     internal Func<ModelToolCall, CancellationToken, Task<ToolLoopResult>>? RecordedByHarness { get; init; }
 
+    /// <summary>
+    /// .NET-only: the tool only reads (a read-only project tool), so its call starts at once beside the other calls of the turn. Every other call
+    /// of a turn starts when the action before it has ended, which is what upstream's operation queue gives its concurrent calls.
+    /// </summary>
+    internal bool RunsBeside { get; init; }
+
     /// <summary>Whether the harness records this tool's calls itself: the marker is the handler the tool still runs.</summary>
     internal bool IsRecordedByHarness => ReferenceEquals(RecordedByHarness, ExecuteAsync);
 
@@ -746,47 +752,102 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
             previous = response.ToolCalls.Select(toolCall => toolCall.Name).ToList();
             var screenshots = new List<(string Tool, ExecutorPixels Pixels)>();
 
-            // Upstream's ranCalls: the calls of this turn sent before the current one, in the model's order, each with why a verdict sent
-            // after it is refused (null when nothing is wrong).
-            var sent = new List<(string Name, string? Problem)>();
-            var verdictSent = false;
-            foreach (var toolCall in response.ToolCalls)
+            // The calls of a turn run together, as the AI SDK runs them: each starts in the model's order and none waits for another, except
+            // a complete_step, which waits for every call sent before it (upstream's sameTurnConclusion), and a call sent after one, which
+            // does not run (upstream's inTurnOrder). Upstream's ranCalls: each call's problem, why a verdict sent after it is refused.
+            var calls = response.ToolCalls;
+            var verdictAt = -1;
+            for (var at = 0; at < calls.Count && verdictAt < 0; at++)
             {
+                if (string.Equals(calls[at].Name, VerdictTool.Name, StringComparison.Ordinal))
+                {
+                    verdictAt = at;
+                }
+            }
+
+            var ran = new Task<(ToolOutcome Outcome, string? Problem)>[calls.Count];
+            Task lastAction = Task.CompletedTask;
+            for (var at = 0; at < calls.Count; at++)
+            {
+                var name = calls[at].Name;
+                var beside = tools.Any(tool =>
+                    tool.RunsBeside && string.Equals(tool.Definition.Name, name, StringComparison.Ordinal)
+                );
+                ran[at] = RunCallAsync(at, beside ? Task.CompletedTask : lastAction);
+                if (!beside)
+                {
+                    lastAction = ran[at];
+                }
+            }
+
+            async Task<(ToolOutcome Outcome, string? Problem)> RunCallAsync(int at, Task after)
+            {
+                var toolCall = calls[at];
                 var isVerdict = string.Equals(toolCall.Name, VerdictTool.Name, StringComparison.Ordinal);
                 var outcome = ToolOutcome.Fail(
                     toolCall.Name
                         + " did not run: only complete_step is available now. Call complete_step with your verdict."
                 );
                 string? problem = DidNotRun;
-                if (verdictSent)
+                if (verdictAt >= 0 && at > verdictAt)
                 {
                     // Upstream's inTurnOrder: a call the model sent after a complete_step in the same turn does not run at all.
-                    outcome = ToolOutcome.Ok(
-                        toolCall.Name
-                            + " did not run: complete_step came before it in this turn, and nothing after a verdict runs."
+                    return (
+                        ToolOutcome.Ok(
+                            toolCall.Name
+                                + " did not run: complete_step came before it in this turn, and nothing after a verdict runs."
+                        ),
+                        problem
                     );
                 }
-                else if (isVerdict && SameTurnConclusion(sent) is { } refusal)
+
+                if (isVerdict)
                 {
-                    outcome = new ToolOutcome { Content = refusal, Succeeded = false };
-                    verdictSent = true;
+                    var sent = new List<(string Name, string? Problem)>();
+                    for (var earlier = 0; earlier < at; earlier++)
+                    {
+                        sent.Add((calls[earlier].Name, (await ran[earlier].ConfigureAwait(false)).Problem));
+                    }
+
+                    if (hardStop is not null)
+                    {
+                        return (ToolOutcome.Fail("The step is already concluding; no further actions run."), null);
+                    }
+
+                    if (SameTurnConclusion(sent) is { } refusal)
+                    {
+                        return (new ToolOutcome { Content = refusal, Succeeded = false }, null);
+                    }
                 }
-                else if (!forced || isVerdict)
+
+                if (!forced || isVerdict)
                 {
+                    try
+                    {
+                        await after.ConfigureAwait(false);
+                    }
+                    catch (Exception)
+                    {
+                        // The call before it failed for its own caller; this call goes on.
+                    }
+
                     await traced
                         .ExecuteToolAsync(async () =>
                             outcome = await RunToolAsync(toolCall, tools, verdictTool, context, token)
                                 .ConfigureAwait(false)
                         )
                         .ConfigureAwait(false);
-                    verdictSent |= isVerdict;
                     problem = isVerdict ? null : CallProblem(toolCall.Name, outcome);
                 }
 
-                if (!isVerdict)
-                {
-                    sent.Add((toolCall.Name, problem));
-                }
+                return (outcome, problem);
+            }
+
+            await Task.WhenAll(ran).ConfigureAwait(false);
+            for (var at = 0; at < calls.Count; at++)
+            {
+                var toolCall = calls[at];
+                var outcome = ran[at].Result.Outcome;
 
                 turns.AddResult(turn, toolCall.Name, outcome.Content);
                 if (hardStop is not null)
@@ -874,7 +935,7 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
     private const string DidNotRun = "did not run";
 
     // Upstream's sameTurnConclusion: the conclusion tool made to come last in its turn. An action batched with the verdict runs before it
-    // (the loop runs a turn's calls in the model's order), and the step ends without a turn spent reading that action's result. The
+    // (the loop runs a turn's calls together, and the verdict waits for the ones sent before it), and the step ends without a turn spent reading that action's result. The
     // verdict is refused when one of those calls did not run or failed, or when the last of them had no visible effect; the model reads
     // their results and concludes again.
     private static string? SameTurnConclusion(IReadOnlyList<(string Name, string? Problem)> earlier)
