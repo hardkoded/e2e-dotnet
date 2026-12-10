@@ -3,10 +3,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
-using Json.Schema;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using E2E.Engine;
+using Json.Schema;
 
 namespace E2E.Acp;
 
@@ -69,7 +69,12 @@ internal static class StepTools
                             try
                             {
                                 return ResultOf(
-                                    await RunAsync(active, name, Validated(listed.Definition.Parameters, arguments), token)
+                                    await RunAsync(
+                                            active,
+                                            name,
+                                            Validated(listed.Definition.Parameters, arguments),
+                                            token
+                                        )
                                         .ConfigureAwait(false)
                                 );
                             }
