@@ -417,6 +417,7 @@ public static class EngineHandleAdapter
                     LaunchArgumentValues = template.LaunchArgumentValues,
                     Permissions = template.Permissions,
                     AllPermissions = template.AllPermissions,
+                    BasicAuth = template.BasicAuth,
                     ActionTimeout = template.ActionTimeout,
                     ProjectRoot = template.ProjectRoot,
                     Env = template.Env,

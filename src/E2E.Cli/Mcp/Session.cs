@@ -643,6 +643,7 @@ internal sealed class SessionHost : IDisposable
                             Registry = config.Secrets,
                             Config = HostTestFilters.Resolve(config, [], target: target),
                             BaseUrl = target.App.Url,
+                            BasicAuth = target.App.BasicAuth,
                             Permissions = target.App.Permissions,
                             AllPermissions = target.App.AllPermissions,
                             ProjectRoot = config.ProjectRoot,

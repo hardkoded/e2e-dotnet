@@ -40,6 +40,7 @@ internal sealed record PortRequest(string Host, int? Port);
 /// <param name="AllPermissions"><c>app.permissions: 'all'</c>.</param>
 /// <param name="Command"><c>app.command</c> with <c>{port}</c> expanded to the port the app is served on.</param>
 /// <param name="ReadyUrl">Readiness probe for <paramref name="Command"/>; set whenever the command is.</param>
+/// <param name="BasicAuth">The target's <c>app.basicAuth</c>, as declared: a plain password the config registers as a secret, or a <c>Secrets.Get</c> handle.</param>
 internal sealed record ResolvedApp(
     NormalizedBaseUrl? Base,
     PortRequest? PortRequest,
@@ -53,7 +54,8 @@ internal sealed record ResolvedApp(
     IReadOnlyDictionary<string, AppPermissionState>? Permissions,
     bool AllPermissions,
     CommandConfig? Command,
-    string? ReadyUrl
+    string? ReadyUrl,
+    EngineBasicAuth? BasicAuth
 );
 
 /// <summary>Per-target app resolution (upstream's <c>config/app.ts</c>): the declared <c>app</c> checked, then resolved on the port the run assigned when <c>app.url</c> asked for a free one.</summary>
@@ -95,6 +97,7 @@ internal static partial class TargetApps
         CheckLaunchArgumentsFor(target.App, engine, where);
         CheckAllPermissions(target.App.AllPermissions, engine, where);
         var file = target.App.Url is { } url && Urls.NamesFile(url);
+        CheckBasicAuth(target.App.BasicAuth, target.App.Url, file, where);
         if (file && !engine.FileApps)
         {
             throw new ConfigurationException(
@@ -122,6 +125,7 @@ internal static partial class TargetApps
         CheckLaunchArgumentsFor(target.App, engine, where);
         CheckAllPermissions(target.App.AllPermissions, engine, where);
         var file = target.App.Url is { } url && Urls.NamesFile(url);
+        CheckBasicAuth(target.App.BasicAuth, target.App.Url, file, where);
         if (file && engine.FileApps != true)
         {
             throw new ConfigurationException(
@@ -328,6 +332,74 @@ internal static partial class TargetApps
         }
     }
 
+    /// <summary>
+    /// Checks <c>app.basicAuth</c>: a username without <c>:</c> (RFC 7617) and a password that is a non-empty string or a
+    /// <c>Secrets.Get</c> handle, for an app whose <c>url</c> has an origin to send them to. Messages never echo either value.
+    /// Upstream's <c>checkBasicAuth</c> in <c>config/app.ts</c>, which the port runs where it runs <see cref="CheckLinkBase(string?, IEngine?, string)"/>.
+    /// </summary>
+    public static EngineBasicAuth? CheckBasicAuth(EngineBasicAuth? basicAuth, string? url, bool fileApp, string where)
+    {
+        ArgumentNullException.ThrowIfNull(where);
+        if (basicAuth is null)
+        {
+            return null;
+        }
+
+        var label = where + ".basicAuth";
+        if (basicAuth.Username.Length == 0)
+        {
+            throw new ConfigurationException("INVALID_CONFIG", label + ".username must be a non-empty string");
+        }
+
+        if (basicAuth.Username.Contains(':', StringComparison.Ordinal))
+        {
+            throw new ConfigurationException("INVALID_CONFIG", label + ".username must not contain \":\"");
+        }
+
+        if (basicAuth.Password is not string { Length: > 0 } && basicAuth.Password is not Secret)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                label + ".password must be a non-empty string or secrets.get(name)"
+            );
+        }
+
+        // Redacted wherever it shows, so a short one would rewrite ordinary text across the process.
+        if (basicAuth.Password is string plain && !ConfigSecrets.IsSecretValue(plain))
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                label + ".password " + ConfigSecrets.SecretValueProblem(plain) + "; or use secrets.get(name)"
+            );
+        }
+
+        if (url is null || fileApp)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                label
+                    + " goes to the origin of app.url, and "
+                    + (url is null ? "the target declares no url" : "a file url has none")
+            );
+        }
+
+        return basicAuth;
+    }
+
+    /// <summary>What <c>validate</c> reads in place of <c>basicAuth.password</c> (upstream's <c>WITHHELD_PASSWORD</c>).</summary>
+    private const string Withheld = "<withheld>";
+
+    /// <summary>
+    /// The declaration as <c>validate</c> sees it: <c>basicAuth.password</c> is a placeholder, so an engine's config error can never
+    /// echo the credential. An engine checks there whether the app sends Basic credentials at all; the password itself reaches the
+    /// engine's start. Upstream's <c>withheldPassword</c>.
+    /// </summary>
+    internal static EngineBasicAuth? WithheldPassword(EngineBasicAuth? basicAuth) =>
+        basicAuth is null ? null : new EngineBasicAuth(basicAuth.Username, Withheld);
+
+    /// <summary>The secret a plain-string <c>app.basicAuth.password</c> registers as: <c>web.basicAuth.password</c> on target <c>web</c> (upstream's <c>basicAuthSecretName</c>).</summary>
+    internal static string BasicAuthSecretName(string target) => target + ".basicAuth.password";
+
     /// <summary>Whether a link names a refused scheme (see <see cref="Urls.IsRefusedLinkScheme"/>); one that does not parse is refused too. Upstream's <c>refusesLink</c>.</summary>
     public static bool RefusesLink(string link)
     {
@@ -360,6 +432,7 @@ internal static partial class TargetApps
         int? appPort = baseUrl is null ? null : Urls.PortOf(baseUrl);
         // A file has no host: no site to read frames on, no origin, and nothing to poll.
         var file = baseUrl is not null && Urls.IsFileBase(baseUrl);
+        var basicAuth = CheckBasicAuth(app.BasicAuth, app.Url, file, where + " app");
 
         if (app.Command is null && portRequest is not null)
         {
@@ -425,7 +498,8 @@ internal static partial class TargetApps
             app.Permissions,
             app.AllPermissions,
             command,
-            command is null ? null : readyUrl
+            command is null ? null : readyUrl,
+            basicAuth
         );
     }
 
@@ -452,6 +526,7 @@ internal static partial class TargetApps
         return new EngineAppDeclaration
         {
             Url = app.Url,
+            BasicAuth = WithheldPassword(app.BasicAuth),
             Site = site,
             BundleId = app.BundleId,
             AppPath = app.AppPath,
@@ -550,6 +625,20 @@ internal static partial class TargetApps
         );
         Add("command", app.Command is null ? null : Command.DigestCommand(app.Command));
         Add("readyUrl", app.ReadyUrl);
+        // A basic-auth password as its secret's name: a plain one digests as 'plain', a handle by the name it holds.
+        Add(
+            "basicAuth",
+            app.BasicAuth is null
+                ? null
+                : new JsonObject
+                {
+                    ["username"] = app.BasicAuth.Username,
+                    ["password"] = new JsonObject
+                    {
+                        ["secretName"] = app.BasicAuth.Password is Secret secret ? secret.Name : "plain",
+                    },
+                }
+        );
         return digest;
     }
 

@@ -110,17 +110,31 @@ public sealed class WebBrowserProviderTests
             Refused(new WebEngineOptions { Browser = cloud, Headers = headers }),
             StringComparison.Ordinal
         );
-        Assert.Contains(
-            "persistent context",
-            Refused(new WebEngineOptions { Browser = cloud, BasicAuth = new WebBasicAuth("user", "synthetic") }),
-            StringComparison.Ordinal
+        var credentials = Assert.Throws<ConfigurationException>(() =>
+            ((IEngine)new WebEngine(new WebEngineOptions { Browser = cloud })).ValidateApp(
+                new EngineAppDeclaration
+                {
+                    Url = "https://app.example",
+                    BasicAuth = new EngineBasicAuth("user", "synthetic"),
+                },
+                new EngineAppCheckInfo { TargetName = "web" }
+            )
         );
+        Assert.Contains("persistent context; app.basicAuth requires", credentials.Message, StringComparison.Ordinal);
         Assert.Contains(
             "persistent context",
             Refused(new WebEngineOptions { Browser = cloud, UserAgent = "synthetic playwright" }),
             StringComparison.Ordinal
         );
         _ = new WebEngine(new WebEngineOptions { Browser = new ToyCloud(), Headers = headers });
+        ((IEngine)new WebEngine(new WebEngineOptions { Browser = new ToyCloud() })).ValidateApp(
+            new EngineAppDeclaration
+            {
+                Url = "https://app.example",
+                BasicAuth = new EngineBasicAuth("user", "synthetic"),
+            },
+            new EngineAppCheckInfo { TargetName = "web" }
+        );
     }
 
     [Fact]

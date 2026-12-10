@@ -35,32 +35,6 @@ public sealed record WebScreencastOptions
     public int? Quality { get; init; }
 }
 
-/// <summary>HTTP basic authentication the browser answers a <c>401</c> challenge with.</summary>
-public sealed class WebBasicAuth
-{
-    public WebBasicAuth(string username, string password)
-    {
-        ArgumentNullException.ThrowIfNull(username);
-        ArgumentNullException.ThrowIfNull(password);
-        Username = username;
-        Password = password;
-    }
-
-    public WebBasicAuth(string username, Secret password)
-    {
-        ArgumentNullException.ThrowIfNull(username);
-        ArgumentNullException.ThrowIfNull(password);
-        Username = username;
-        Password = password;
-    }
-
-    /// <summary>The user name. RFC 7617 does not allow <c>:</c> in one.</summary>
-    public string Username { get; }
-
-    /// <summary>The password: a <see cref="string"/>, or a <see cref="Secret"/> the attempt resolves.</summary>
-    internal object Password { get; }
-}
-
 /// <summary>
 /// A script every document runs before the page's own, in every tab and
 /// frame: JavaScript source, a file of it, or a function source the page
@@ -179,7 +153,7 @@ public sealed class WebConnectOptions
     /// same browser after a transport drop. Called once before the next
     /// operation, within its budget. The original browser and page must survive.
     /// Dispatched operations are never retried. The host owns browser cleanup.
-    /// Context replacement, headers, basicAuth, userAgent, locale, and timezoneId are unavailable in this mode.
+    /// Context replacement, headers, the app's basicAuth, userAgent, locale, and timezoneId are unavailable in this mode.
     /// </summary>
     public Func<CancellationToken, Task<CdpTarget>>? ReconnectEndpoint { get; init; }
 }
@@ -219,15 +193,9 @@ public sealed class WebEngineOptions
     public IReadOnlyDictionary<string, string>? Headers { get; init; }
 
     /// <summary>
-    /// Basic-auth credentials the browser answers a challenge from the app's origin, or one in <see cref="CredentialOrigins"/>,
-    /// with, and no other. WebKit cannot scope a credential to an origin on its scheme's default port or with an IPv6 host, so
-    /// when one of those origins is such an origin, WebKit answers every origin's challenge.
-    /// </summary>
-    public WebBasicAuth? BasicAuth { get; init; }
-
-    /// <summary>
-    /// More origins that receive <see cref="Headers"/> and <see cref="BasicAuth"/>, beyond the app's own: an API host or a redirect
-    /// target behind the same gate. Exact origins, such as <c>https://api.example.com</c>; requires headers or basic auth.
+    /// More origins that receive <see cref="Headers"/> and the app's <c>basicAuth</c> (see <see cref="EngineStartOptions.BasicAuth"/>),
+    /// beyond the app's own: an API host or a redirect target behind the same gate. Exact origins, such as
+    /// <c>https://api.example.com</c>; requires <see cref="Headers"/>, or <c>basicAuth</c> on the target's <c>app</c>.
     /// </summary>
     public IReadOnlyList<string>? CredentialOrigins { get; init; }
 
@@ -384,8 +352,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     /// <inheritdoc/>
     public string? FixtureName => "browser";
 
-    /// <summary>The secret the options hold: the <see cref="WebBasicAuth"/> password when it is a <see cref="Secret"/>. Upstream's <c>web()</c> declares it as <c>secrets</c>.</summary>
-    public IReadOnlyList<Secret> Secrets => _options.BasicAuth?.Password is Secret password ? [password] : [];
+    /// <summary>No secret: the app's <c>basicAuth</c> password is the target's to declare and the harness's to resolve, not an engine option's.</summary>
+    public IReadOnlyList<Secret> Secrets => [];
 
     /// <summary>Attaches to a CDP endpoint; tests replace it to stand in for the remote browser.</summary>
     internal Func<IPlaywright, CdpTarget, TimeSpan, CancellationToken, Task<IBrowser>> ConnectCdp { get; init; } =
@@ -469,7 +437,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     /// <summary>
     /// A file app is read by the browser, off the disk of the machine it runs on, and the harness checks every file navigation against its
     /// own disk. So the browser has to be one this engine launches here: a provider's runs elsewhere, and <c>Connect</c> attaches to one that
-    /// may. A file has no origin either, and <c>Headers</c> and <c>BasicAuth</c> always go to the app's. Upstream's <c>validateFileApp</c>.
+    /// may. A file has no origin either, and <c>Headers</c> always go to the app's. Upstream's <c>validateFileApp</c>.
     /// </summary>
     private void ValidateFileApp(string targetName)
     {
@@ -490,15 +458,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             );
         }
 
-        var credential =
-            _options.Headers is not null ? "headers"
-            : _options.BasicAuth is not null ? "basicAuth"
-            : null;
-        if (credential is not null)
+        if (_options.Headers is not null)
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
-                $"{where}, and web({{ {credential} }}) always goes to the app's origin, which a file does not have; remove the option, or serve the app over http(s)"
+                $"{where}, and web({{ headers }}) always goes to the app's origin, which a file does not have; remove the option, or serve the app over http(s)"
             );
         }
     }
@@ -543,6 +507,26 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         if (info.FileApp == true)
         {
             ValidateFileApp(targetName);
+        }
+
+        if (_options.CredentialOrigins is not null && _options.Headers is null && app.BasicAuth is null)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                "web({ credentialOrigins }) requires web({ headers }) or the app's basicAuth: it lists more origins that receive them"
+            );
+        }
+
+        var persistent =
+            _options.Connect?.ReconnectEndpoint is not null ? "connect.reconnectEndpoint"
+            : _options.Browser?.Scope == BrowserProviderScope.Attempt ? PersistentMode(_options.Browser)
+            : null;
+        if (persistent is not null && app.BasicAuth is not null)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                $"{persistent} uses a persistent context; app.basicAuth requires a newly created context"
+            );
         }
 
         if (app.Permissions is { } permissions)
@@ -661,22 +645,22 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 );
             }
 
-            if (connect is null)
-            {
-                await EnsureBrowser(_options.BrowserName, options.Headed || !_headless, cancellationToken)
-                    .ConfigureAwait(false);
-            }
-
             var app = Uri.TryCreate(options.BaseUrl, UriKind.Absolute, out var parsed) ? parsed : null;
             var origins = ProtectedApp.CredentialOrigins(ProtectedApp.OriginOf(app), _options.CredentialOrigins);
 
             // Without the app's origin the credentials would go nowhere; fail rather than send them nowhere (upstream's `init` check).
-            if (origins.Count == 0 && (_options.Headers is not null || _options.BasicAuth is not null))
+            if (origins.Count == 0 && (_options.Headers is not null || options.BasicAuth is not null))
             {
                 throw new EngineException(
                     "INVALID_CONFIG",
-                    "web({ headers, basicAuth }) needs the app's origin: declare the target's app.url"
+                    "web({ headers }) or app.basicAuth needs the app's origin: declare the target's app.url"
                 );
+            }
+
+            if (connect is null)
+            {
+                await EnsureBrowser(_options.BrowserName, options.Headed || !_headless, cancellationToken)
+                    .ConfigureAwait(false);
             }
 
             // Upstream's surface owns one connection for the whole worker. A leased or persistent attempt's browser belongs to its lease, so only those keep a driver of their own.
@@ -733,18 +717,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     await BrowserConnection.RegisterSelectorEnginesAsync(playwright).ConfigureAwait(false);
                 }
 
-                var credentials = _options.BasicAuth is { } basicAuth
-                    ? await HttpCredentialsAsync(
-                            basicAuth,
-                            origins,
-                            _options.BrowserName,
-                            options.ResolveSecret
-                                ?? (
-                                    async (secret, _) =>
-                                        (await secret.ResolveAsync(cancellationToken).ConfigureAwait(false)).Value
-                                )
-                        )
-                        .ConfigureAwait(false)
+                var credentials = options.BasicAuth is { } basicAuth
+                    ? HttpCredentials(basicAuth, origins, _options.BrowserName)
                     : null;
                 if (shared)
                 {
@@ -1146,29 +1120,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
         }
 
-        if (options.BasicAuth is { } auth)
-        {
-            if (auth.Username.Length == 0)
-            {
-                throw new EngineException("INVALID_CONFIG", "basicAuth requires a non-empty username string.");
-            }
-
-            if (auth.Username.Contains(':', StringComparison.Ordinal))
-            {
-                throw new EngineException("INVALID_CONFIG", "basicAuth username must not contain \":\".");
-            }
-        }
-
         if (options.CredentialOrigins is { } credentialOrigins)
         {
-            if (options.Headers is null && options.BasicAuth is null)
-            {
-                throw new EngineException(
-                    "INVALID_CONFIG",
-                    "web({ CredentialOrigins }) requires headers or basicAuth: it lists more origins that receive them"
-                );
-            }
-
             for (var index = 0; index < credentialOrigins.Count; index++)
             {
                 if (ProtectedApp.OriginProblem(credentialOrigins[index]) is { } problem)
@@ -1241,7 +1194,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             var creationOptions = new (string Name, bool Set)[]
             {
                 ("headers", options.Headers is not null),
-                ("basicAuth", options.BasicAuth is not null),
                 ("userAgent", options.UserAgent is not null),
                 ("locale", options.Locale is not null),
                 ("timezoneId", options.TimezoneId is not null),
@@ -1712,25 +1664,22 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     /// in <paramref name="origins"/>, so a <c>401</c> from any other origin goes unanswered. WebKit is the exception: it never
     /// matches a scoped credential to an origin on its scheme's default port or with an IPv6 host, so when one of
     /// <paramref name="origins"/> is such an origin, WebKit gets one unscoped credential that answers every origin, as
-    /// Playwright's own default does. A <see cref="Secret"/> password resolves through the attempt, which registers the value
-    /// for redaction, and the <c>Authorization</c> credential Playwright sends with it too: a page that echoes its request
-    /// headers shows that, not the password.
+    /// Playwright's own default does. The credential is resolved, as the harness hands it to the start: a password that is
+    /// still a <see cref="Secret"/> handle was never resolved, and reaching the engine with one is <c>INVALID_CONFIG</c>.
     /// </summary>
-    internal static async Task<IReadOnlyList<HttpCredentials>> HttpCredentialsAsync(
-        WebBasicAuth basicAuth,
+    internal static IReadOnlyList<HttpCredentials> HttpCredentials(
+        EngineBasicAuth basicAuth,
         IReadOnlySet<string> origins,
-        BrowserName browser,
-        Func<Secret, ResolveSecretOptions?, Task<string>> resolveSecret
+        BrowserName browser
     )
     {
         var username = basicAuth.Username;
         var plaintext = basicAuth.Password is string password
             ? password
-            : await resolveSecret(
-                    (Secret)basicAuth.Password,
-                    new ResolveSecretOptions { Derived = value => BasicCredentials(username, value) }
-                )
-                .ConfigureAwait(false);
+            : throw new EngineException(
+                "INVALID_CONFIG",
+                "app.basicAuth.password reached the web engine unresolved: the harness resolves a secrets.get() handle before the start"
+            );
         if (browser == BrowserName.Webkit && origins.Any(ProtectedApp.WebkitCannotScope))
         {
             return [new HttpCredentials { Username = username, Password = plaintext }];

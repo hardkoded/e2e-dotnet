@@ -96,6 +96,7 @@ public sealed class E2EConfig
     private static readonly string[] AppKeys =
     [
         "url",
+        "basicAuth",
         "bundleId",
         "appPath",
         "linkBase",
@@ -109,6 +110,7 @@ public sealed class E2EConfig
 
     private static readonly string[] MobileAppKeys =
     [
+        "basicAuth",
         "bundleId",
         "appPath",
         "linkBase",
@@ -122,6 +124,7 @@ public sealed class E2EConfig
 
     private static readonly string[] WindowsAppKeys =
     [
+        "basicAuth",
         "bundleId",
         "appPath",
         "linkBase",
@@ -338,9 +341,72 @@ public sealed class E2EConfig
     /// <summary>A <c>credentials</c> entry the code declares: the username (null reads <c>E2E_USER_&lt;NAME&gt;_USERNAME</c> alone) and the provider of its password.</summary>
     private sealed record CredentialProvider(string? Username, SecretProvider Password);
 
-    /// <summary>Every secret the run holds: each credential's password, then the <c>secrets</c> entries (upstream's <c>allSecrets</c>). Redaction reads it.</summary>
-    internal IReadOnlyList<Secret> AllSecrets =>
-        [.. Credentials.Values.Select(credential => credential.Password), .. Secrets.Names.Select(Secrets.Get)];
+    /// <summary>
+    /// Every secret the run holds: each credential's password, then the <c>secrets</c> entries, then each target's plain-string
+    /// <c>app.basicAuth</c> password as the secret <c>&lt;target&gt;.basicAuth.password</c> (upstream's <c>allSecrets</c>). Redaction reads it.
+    /// A plain password too short to redact, or a name another secret holds, is <c>INVALID_CONFIG</c>; the message names the target,
+    /// never the value (upstream's <c>registerBasicAuthPasswords</c>).
+    /// </summary>
+    internal IReadOnlyList<Secret> AllSecrets
+    {
+        get
+        {
+            List<Secret> all =
+            [
+                .. Credentials.Values.Select(credential => credential.Password),
+                .. Secrets.Names.Select(Secrets.Get),
+            ];
+            RegisterBasicAuthPasswords(all);
+            return all;
+        }
+    }
+
+    /// <summary>The plain-string basic-auth passwords of the config's targets, with the target naming each one's secret (upstream's <c>basicAuthPasswords</c>).</summary>
+    private List<(string Target, string Password)> BasicAuthPasswords() =>
+        [
+            .. Targets
+                .Where(target => target.App.BasicAuth?.Password is string)
+                .Select(target => (target.Name, (string)target.App.BasicAuth!.Password)),
+        ];
+
+    /// <summary>
+    /// Adds each plain-string password to <paramref name="all"/> as a static <c>password</c> secret named
+    /// <c>&lt;target&gt;.basicAuth.password</c>. One too short to redact, or a name another secret holds, is
+    /// <c>INVALID_CONFIG</c>; the message names the target, never the value (upstream's <c>registerBasicAuthPasswords</c>).
+    /// </summary>
+    private void RegisterBasicAuthPasswords(List<Secret> all)
+    {
+        var taken = new HashSet<string>(all.Select(secret => secret.Name), StringComparer.Ordinal);
+        foreach (var (target, password) in BasicAuthPasswords())
+        {
+            var name = TargetApps.BasicAuthSecretName(target);
+            if (!ConfigSecrets.IsSecretValue(password))
+            {
+                throw new ConfigurationException(
+                    "INVALID_CONFIG",
+                    "target \""
+                        + target
+                        + "\" app.basicAuth.password "
+                        + ConfigSecrets.SecretValueProblem(password)
+                        + "; or use secrets.get(name)"
+                );
+            }
+
+            if (!taken.Add(name))
+            {
+                throw new ConfigurationException(
+                    "INVALID_CONFIG",
+                    "target \""
+                        + target
+                        + "\" app.basicAuth.password is redacted as \""
+                        + name
+                        + "\", which another secret is named; rename that secret"
+                );
+            }
+
+            all.Add(Secret.Create(name, password, "password"));
+        }
+    }
 
     /// <summary>
     /// A copy of the config whose replay cache is <paramref name="store"/> (upstream's <c>cache.store</c>), over the file store at
@@ -1093,6 +1159,7 @@ public sealed class E2EConfig
                 Url = OptionalString(rawApp, "url", at + ".app.url") is { } url
                     ? Urls.NormalizeBaseUrl(url).Href
                     : null,
+                BasicAuth = ReadBasicAuth(rawApp, at, name),
                 BundleId = OptionalString(rawApp, "bundleId", at + ".app.bundleId"),
                 AppPath = OptionalString(rawApp, "appPath", at + ".app.appPath"),
                 LinkBase = OptionalString(rawApp, "linkBase", at + ".app.linkBase"),
@@ -2142,6 +2209,37 @@ public sealed class E2EConfig
             );
     }
 
+    // Checks app.basicAuth: an object of { username, password } strings. The password's length and the app's origin are
+    // TargetApps.CheckBasicAuth's, run by ResolveTargetApp below as the config resolves. The refusal names only the JSON
+    // type of a non-object, never its value: it may be the credential itself.
+    private static EngineBasicAuth? ReadBasicAuth(JsonElement rawApp, string at, string name)
+    {
+        if (Property(rawApp, "basicAuth") is not { } raw)
+        {
+            return null;
+        }
+
+        var label = "target \"" + name + "\" app.basicAuth";
+        if (raw.ValueKind != JsonValueKind.Object)
+        {
+            var type = raw.ValueKind switch
+            {
+                JsonValueKind.String => "string",
+                JsonValueKind.Number => "number",
+                JsonValueKind.Null => "null",
+                JsonValueKind.Array => "an array",
+                JsonValueKind.True or JsonValueKind.False => "boolean",
+                _ => "an object",
+            };
+            throw Invalid(label + " must be an object of { username, password }, got " + type);
+        }
+
+        CheckKeys(raw, at + ".app.basicAuth", ["username", "password"], [], null, namedAs: label);
+        var username = OptionalString(raw, "username", at + ".app.basicAuth.username") ?? "";
+        var password = OptionalString(raw, "password", at + ".app.basicAuth.password") ?? "";
+        return new EngineBasicAuth(username, password);
+    }
+
     // Checks app.permissions: 'all', or an object of permission name to grant, deny, or reset.
     private static ReadOnlyDictionary<string, AppPermissionState>? ReadPermissions(JsonElement? raw, string label)
     {
@@ -2400,6 +2498,14 @@ public sealed class AppConfig
     /// </summary>
     public string? Url { get; init; }
 
+    /// <summary>
+    /// HTTP Basic credentials for <see cref="Url"/>'s origin (upstream's <c>app.basicAuth</c>): the browser answers a
+    /// challenge from that origin with them, and no other. A plain-string password is registered as the secret
+    /// <c>&lt;target&gt;.basicAuth.password</c> and redacted (at least 6 characters); a <c>Secrets.Get</c> handle is the only
+    /// place one is accepted besides <c>secrets</c> itself. Needs a <see cref="Url"/> with an origin.
+    /// </summary>
+    public EngineBasicAuth? BasicAuth { get; init; }
+
     /// <summary>The bundle id (iOS) or package (Android) of an installed app a device target launches.</summary>
     public string? BundleId { get; init; }
 
@@ -2470,6 +2576,7 @@ public sealed class AppConfig
         new()
         {
             Url = url,
+            BasicAuth = BasicAuth,
             BundleId = BundleId,
             AppPath = AppPath,
             LinkBase = LinkBase,
