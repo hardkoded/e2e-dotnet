@@ -57,9 +57,12 @@ public abstract class SessionTestBase : IDisposable
         catch (IOException)
         {
             // The scripted agent may still hold its log open.
+            return;
         }
-
-        GC.SuppressFinalize(this);
+        finally
+        {
+            GC.SuppressFinalize(this);
+        }
     }
 
     /// <summary>Devin's identifiers for a call and its input. Upstream's <c>meta</c>.</summary>
