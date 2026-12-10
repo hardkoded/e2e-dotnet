@@ -41,6 +41,79 @@ public sealed class AttemptSessionTests
         Assert.Same(current.Context, WebEngine.SurfaceOf(next)!.Context());
     }
 
+    /// <summary>A page target that closes when told, as a tab the app or a test closes; <paramref name="openerId"/> makes it one the app opened (upstream's <c>closable</c>).</summary>
+    private static (FakeTarget Target, Action Close) Closable(string id, string? openerId = null)
+    {
+        var target = FakeTarget.Create(
+            id,
+            openerId is null
+                ? null
+                : Task.FromResult<JsonElement?>(
+                    FakeRemote.Json($$$"""{"targetInfo":{"targetId":"{{{id}}}","openerId":"{{{openerId}}}"}}""")
+                )
+        );
+        var closing = new List<EventHandler<IPage>>();
+        target.PageFake.Members["get_Url"] = _ => "http://app/" + id;
+        target.PageFake.Members["add_Close"] = args =>
+        {
+            closing.Add((EventHandler<IPage>)args[0]!);
+            return null;
+        };
+        return (
+            target,
+            () =>
+            {
+                target.Closed = true;
+                foreach (var listener in closing.ToArray())
+                {
+                    listener(null, target.Page);
+                }
+            }
+        );
+    }
+
+    [Fact]
+    public async Task Never_makes_a_tab_the_app_opened_the_first_one_whichever_of_its_joining_and_the_last_tab_closing_came_first()
+    {
+        foreach (var order in new[] { "joined, then closed", "closed, then joined" })
+        {
+            // A context id is refused once any attempt rode it, so each order has its own.
+            var current = Remote("current " + order);
+            var (first, closeFirst) = Closable("first");
+            current.Pages.Add(first.Page);
+            _connections.Add(current.Browser);
+            await using var owner = await Engine().StartAsync(Start(), None);
+            await owner.OpenAsync(Url, None);
+            var tabs = WebEngine.TabsOf(owner);
+            Assert.Same(first.Page, tabs.Named(OperationContext.FirstScreen).Page);
+            var (popup, _) = Closable("popup", "first");
+            if (order == "joined, then closed")
+            {
+                current.Popup(popup.Page);
+                await PollAsync(() => tabs.Open.Count == 2);
+            }
+
+            closeFirst();
+            await WebEngine.TabsSettledAsync(owner);
+            if (order == "closed, then joined")
+            {
+                Assert.Empty(tabs.Open);
+                current.Popup(popup.Page);
+                await PollAsync(() => tabs.Open.Count == 1);
+            }
+
+            var joined = Assert.Single(tabs.Open);
+            Assert.Same(popup.Page, joined.Page);
+            Assert.False(tabs.IsFirst(joined), order);
+            var closed = Assert.Throws<TestException>(() => tabs.Named(OperationContext.FirstScreen));
+            Assert.Equal("ACTION_FAILED", closed.Code);
+            Assert.Equal(
+                "the first screen, the one `screen` stays on, has closed; context.screens() lists the open ones",
+                closed.Message
+            );
+        }
+    }
+
     [Fact]
     public async Task Leaves_the_persistent_page_at_the_window_size_under_viewport_null()
     {

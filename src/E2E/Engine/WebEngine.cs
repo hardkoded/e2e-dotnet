@@ -1423,6 +1423,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     /// <summary>The page members of a web session (<c>goto</c>, <c>url</c>, <c>evaluate</c> on the tab a call names); null for any other session.</summary>
     internal static IPageMembers? PageMembersOf(IEngineSession session) => EngineSession.Unwrap(session) as IPageMembers;
 
+    /// <summary>The tabs of a web session (upstream's <c>AttemptSession.tabs</c>), for tests.</summary>
+    internal static TabSet TabsOf(IEngineSession session) => ((WebSession)EngineSession.Unwrap(session)).TabSet;
+
+    /// <summary>Settles once every tab change queued on a web session has finished (upstream's <c>AttemptSession.tabsSettled</c>); for tests.</summary>
+    internal static Task TabsSettledAsync(IEngineSession session) =>
+        ((WebSession)EngineSession.Unwrap(session)).TabsSettledAsync();
+
     /// <summary>The ref registry of a web session, for tests that wrap its lookup (upstream's <c>RefRegistry.prototype.lookup</c> spy).</summary>
     internal static RefRegistry RefsOf(IEngineSession session) => ((WebSession)EngineSession.Unwrap(session)).Refs;
 
@@ -2045,6 +2052,15 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         public Task<Observation> ObserveAsync(TimeSpan timeout, CancellationToken cancellationToken) =>
             ObserveAsync(null, timeout, cancellationToken);
+
+        public Task<Observation> ObserveAsync(OperationContext context, CancellationToken cancellationToken) =>
+            ObserveAsync(null, context.Timeout ?? _actionTimeout, context, cancellationToken);
+
+        public Task<Observation> ObserveAsync(
+            TimeSpan timeout,
+            OperationContext context,
+            CancellationToken cancellationToken
+        ) => ObserveAsync(null, timeout, context, cancellationToken);
 
         // The least a locate's read is given, so the last poll of a wait at its deadline still reads the page and the wait fails on what it saw.
         private static readonly TimeSpan MinLocateRead = TimeSpan.FromMilliseconds(500);

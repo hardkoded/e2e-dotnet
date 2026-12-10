@@ -15,6 +15,9 @@ public sealed partial class WebEngine
     /// <summary>How long a tab gets to say its document's title, as a window of <c>@e2e-dev/electron</c> does (upstream's <c>TITLE_MS</c>).</summary>
     private static readonly TimeSpan TitleBudget = TimeSpan.FromSeconds(1);
 
+    /// <summary>The least a tab gets to say its title when its call has next to no time left.</summary>
+    private static readonly TimeSpan TitleFloor = TimeSpan.FromMilliseconds(50);
+
     private sealed partial class WebSession
     {
         /// <summary>The open tabs as the engine's screens, in the order they opened (upstream's <c>screens.list</c>).</summary>
@@ -95,7 +98,9 @@ public sealed partial class WebEngine
             CancellationToken cancellationToken
         )
         {
+            // .NET-only floor: a read is an IPC round trip, which a deadline of upstream's `Math.max(1, ...)` milliseconds would cut off before it answers.
             var limit = context.Timeout is { } timeout && timeout < TitleBudget ? timeout : TitleBudget;
+            limit = limit < TitleFloor ? TitleFloor : limit;
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             deadline.CancelAfter(limit);
             async Task<string> Read()

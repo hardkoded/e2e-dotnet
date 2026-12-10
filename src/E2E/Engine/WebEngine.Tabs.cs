@@ -55,6 +55,9 @@ public sealed partial class WebEngine
         /// <summary>The attempt's open tabs, in the order they opened; the session's page is the one shown.</summary>
         private readonly TabSet _tabs = new();
 
+        /// <summary>The attempt's tabs, their ids, and the first one.</summary>
+        internal TabSet TabSet => _tabs;
+
         /// <summary>How many times a tab was shown, for <see cref="AttemptTab.ShownAt"/>.</summary>
         private long _shownCount;
 
