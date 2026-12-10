@@ -279,6 +279,41 @@ public sealed class CreateAttemptArtifactsWithAnArtifactStoreTests : ArtifactSto
         Assert.Empty(store.Puts);
     }
 
+    /// <summary>.NET-only (no upstream <c>it</c>): a link whose name holds a search-pattern character still counts as the link it is.</summary>
+    [Fact]
+    public async Task Refuses_a_symbolic_link_whose_name_holds_a_wildcard()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var artifactsRoot = Root();
+        var artifacts = ArtifactPaths.CreateAttemptArtifacts(
+            new AttemptArtifactsOptions
+            {
+                ArtifactsRoot = artifactsRoot,
+                Segments = ["web", "test-1", "attempt-0"],
+                AttemptId = "att-1",
+                Store = Capturing(),
+            }
+        );
+        var outside = Path.Combine(artifactsRoot, "outside.webm");
+        File.WriteAllText(outside, "not the attempt's");
+        File.CreateSymbolicLink(Path.Combine(artifacts.Dir, "capture?.webm"), outside);
+        Directory.CreateDirectory(Path.Combine(artifacts.Dir, "*"));
+        Directory.CreateSymbolicLink(Path.Combine(artifacts.Dir, "*", "out"), artifactsRoot);
+
+        foreach (var escaping in new[] { "capture?.webm", "*/out/outside.webm" })
+        {
+            var refused = Assert.Throws<EngineException>(() => artifacts.Sink.Register(ArtifactKind.Video, escaping));
+            Assert.Equal("ENGINE_FAILURE", refused.Code);
+        }
+
+        await artifacts.SettleAsync();
+        Assert.Empty(artifacts.Records);
+    }
+
     [Fact]
     public async Task Reports_an_artifact_under_its_normalized_path()
     {

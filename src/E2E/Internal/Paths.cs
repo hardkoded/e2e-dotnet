@@ -29,7 +29,7 @@ internal static class Paths
 
     /// <summary>
     /// <paramref name="relative"/> joined onto <paramref name="directory"/> when it names a path strictly below it, judged as
-    /// <see cref="RelativeToProjectRoot"/> judges (symlinks of existing ancestors resolved); null for a path with a root or drive, one with
+    /// <see cref="RelativeToProjectRoot"/> judges, and again with each name read literally (symlinks of existing ancestors resolved); null for a path with a root or drive, one with
     /// a <c>..</c> that climbs above <paramref name="directory"/> even if it comes back down, one that leads out, or one with a NUL byte,
     /// which no file can be named. For a path someone else reported, such as an engine's artifact path (upstream's <c>joinInside</c>).
     /// </summary>
@@ -41,7 +41,14 @@ internal static class Paths
         }
 
         var joined = Path.Combine(directory, relative);
-        return RelativeToProjectRoot(directory, Path.GetFullPath(joined)) is null ? null : joined;
+        // .NET-only: OnDiskPath looks a name up as a search pattern and keeps one with `?` or `*` as typed, so a symlink named
+        // `capture?.webm` would pass the check above. RealPathOfExisting reads each name literally and follows the link.
+        return
+            RelativeToProjectRoot(directory, Path.GetFullPath(joined)) is not null
+            && StrictlyRelative(Path.GetRelativePath(RealPathOfExisting(directory), RealPathOfExisting(joined)))
+                is not null
+            ? joined
+            : null;
     }
 
     /// <summary>
