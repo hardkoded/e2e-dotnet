@@ -885,9 +885,10 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
                                     ["type"] = "object",
                                     ["properties"] = new JsonObject
                                     {
-                                        ["item"] = round == 2
-                                            ? new JsonObject { ["const"] = "pen" }
-                                            : new JsonObject { ["type"] = "string" },
+                                        ["item"] =
+                                            round == 2
+                                                ? new JsonObject { ["const"] = "pen" }
+                                                : new JsonObject { ["type"] = "string" },
                                     },
                                     ["required"] = new JsonArray("item"),
                                 },

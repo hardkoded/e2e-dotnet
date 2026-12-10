@@ -136,9 +136,12 @@ public sealed class AgentTool
         {
             var schema = JsonSchema.FromText(InputSchema.ToJsonString());
             using var copy = JsonDocument.Parse(input.ToJsonString());
-            return schema.Evaluate(copy.RootElement, new EvaluationOptions { OutputFormat = OutputFormat.Flag }).IsValid;
+            return schema
+                .Evaluate(copy.RootElement, new EvaluationOptions { OutputFormat = OutputFormat.Flag })
+                .IsValid;
         }
-        catch (Exception ex) when (ex is JsonException or JsonSchemaException or InvalidOperationException or ArgumentException)
+        catch (Exception ex)
+            when (ex is JsonException or JsonSchemaException or InvalidOperationException or ArgumentException)
         {
             return false;
         }
