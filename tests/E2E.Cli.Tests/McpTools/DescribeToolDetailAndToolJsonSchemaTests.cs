@@ -28,4 +28,23 @@ public sealed class DescribeToolDetailAndToolJsonSchemaTests
         Assert.Equal("Node id", schema["properties"]!["target"]!["description"]!.GetValue<string>());
         Assert.Equal("integer", schema["properties"]!["times"]!["type"]!.GetValue<string>());
     }
+
+    [Fact]
+    public void Reads_and_writes_a_schema_nested_deeper_than_64_levels()
+    {
+        var text = new System.Text.StringBuilder("{\"type\":\"object\"");
+        for (var i = 0; i < 200; i++)
+        {
+            text.Append(",\"next\":{\"type\":\"object\"");
+        }
+
+        text.Append('}', 201);
+        using var document = System.Text.Json.JsonDocument.Parse(
+            text.ToString(),
+            new System.Text.Json.JsonDocumentOptions { MaxDepth = 600 }
+        );
+        var tool = new CatalogTool { InputSchema = document.RootElement.Clone() };
+        Assert.Contains("\"next\"", Tools.DescribeToolDetail("deep", tool, false), StringComparison.Ordinal);
+        Assert.NotEmpty(Tools.CatalogLine("deep", tool, false));
+    }
 }

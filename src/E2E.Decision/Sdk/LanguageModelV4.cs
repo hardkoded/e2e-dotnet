@@ -142,7 +142,7 @@ public sealed record LanguageModelV4ResponseFormat
         var json = new JsonObject { ["type"] = Type };
         if (Schema is { } schema)
         {
-            json["schema"] = JsonNode.Parse(schema.GetRawText());
+            json["schema"] = LanguageModelV4Json.Node(schema);
         }
 
         if (Name is not null)
@@ -192,12 +192,12 @@ public sealed record LanguageModelV4FunctionTool(string Name, JsonElement InputS
             json["description"] = Description;
         }
 
-        json["inputSchema"] = JsonNode.Parse(InputSchema.GetRawText());
+        json["inputSchema"] = LanguageModelV4Json.Node(InputSchema);
         if (InputExamples is not null)
         {
             json["inputExamples"] = new JsonArray([
                 .. InputExamples.Select(example =>
-                    (JsonNode?)new JsonObject { ["input"] = JsonNode.Parse(example.GetRawText()) }
+                    (JsonNode?)new JsonObject { ["input"] = LanguageModelV4Json.Node(example) }
                 ),
             ]);
         }
@@ -224,7 +224,7 @@ public sealed record LanguageModelV4ProviderTool(string Id, string Name, JsonEle
             ["type"] = "provider",
             ["id"] = Id,
             ["name"] = Name,
-            ["args"] = JsonNode.Parse(Args.GetRawText()),
+            ["args"] = LanguageModelV4Json.Node(Args),
         };
 }
 
@@ -385,6 +385,20 @@ public sealed class LanguageModelV4StreamPart
 /// </summary>
 internal static class LanguageModelV4Json
 {
+    // .NET-only: System.Text.Json reads and writes 64 levels by default, where the AI SDK's JSON has no such limit.
+    // A tool or response schema is read and written down to this depth, and one deeper still fails with a JsonException.
+    public const int MaxDepth = 512;
+
+    private static readonly JsonDocumentOptions NodeDocumentOptions = new() { MaxDepth = MaxDepth };
+
+    private static readonly JsonSerializerOptions NodeWriterOptions = new() { MaxDepth = MaxDepth };
+
+    /// <summary>A JSON value as a node, at <see cref="MaxDepth"/>.</summary>
+    public static JsonNode? Node(JsonElement value) => JsonNode.Parse(value.GetRawText(), null, NodeDocumentOptions);
+
+    /// <summary>A request body as JSON, at <see cref="MaxDepth"/>.</summary>
+    public static string Text(JsonNode payload) => payload.ToJsonString(NodeWriterOptions);
+
     public static void AddProviderOptions(JsonObject json, IReadOnlyDictionary<string, JsonElement>? providerOptions)
     {
         if (providerOptions is not null)
