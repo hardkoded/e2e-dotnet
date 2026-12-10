@@ -30,13 +30,13 @@ The options of [SnapshotAsync(SnapshotRequest)](/api/E2E.Desktop/IDesktopDriver/
 ## Constructors
 
 <a id="E2E_Desktop_SnapshotRequest__ctor_"></a>
-<a id="E2E_Desktop_SnapshotRequest__ctor_System_Int32_System_String_System_Int32_System_Boolean_System_Int32_"></a>
+<a id="E2E_Desktop_SnapshotRequest__ctor_System_Int32_System_String_System_Int32_System_Boolean_System_Boolean_System_Int32_"></a>
 
-### SnapshotRequest(int, string, int, bool, int)
+### SnapshotRequest(int, string, int, bool, bool, int)
 
 
 ```csharp
-public SnapshotRequest(int Pid, string WindowId, int MaxDepth, bool Interactive, int TimeoutMs)
+public SnapshotRequest(int Pid, string WindowId, int MaxDepth, bool Interactive, bool OffscreenItems, int TimeoutMs)
 ```
 
 
@@ -50,6 +50,7 @@ The options of [SnapshotAsync(SnapshotRequest)](/api/E2E.Desktop/IDesktopDriver/
 | `WindowId` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 | `MaxDepth` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
 | `Interactive` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) |  |
+| `OffscreenItems` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) |  |
 | `TimeoutMs` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
 
 ## Properties
@@ -79,6 +80,21 @@ public int MaxDepth { get; init; }
 
 
 **Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)
+
+<a id="E2E_Desktop_SnapshotRequest_OffscreenItems_"></a>
+<a id="E2E_Desktop_SnapshotRequest_OffscreenItems"></a>
+
+### OffscreenItems
+
+
+```csharp
+public bool OffscreenItems { get; init; }
+```
+
+
+
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
 <a id="E2E_Desktop_SnapshotRequest_Pid_"></a>
 <a id="E2E_Desktop_SnapshotRequest_Pid"></a>

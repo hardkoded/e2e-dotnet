@@ -5072,10 +5072,10 @@
       "baselinedAt": "2026-12-03T23:53:42.4763799+00:00"
     },
     {
-      "hash": "1c26000a9451853e",
+      "hash": "5c8ef39be2bed304",
       "ruleId": "SW003",
       "filePath": "src/E2E.Desktop/DesktopSurface.Screen.cs",
-      "lineNumber": 418,
+      "lineNumber": 456,
       "codeSnippet": "catch (Exception)\n            {\n                // The trace is evidence; a sink that throws never fails the step.\n            }",
       "message": "Empty catch block swallows exceptions without handling",
       "baselinedAt": "2026-12-03T23:53:42.4763841+00:00"

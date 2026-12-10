@@ -129,6 +129,21 @@ Rects of the secure fields, in the viewport's points, for masking. Null when a s
 
 **Value:** [IReadOnlyList&lt;Rect&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 
+<a id="E2E_Desktop_ProjectedScreen_Elided_"></a>
+<a id="E2E_Desktop_ProjectedScreen_Elided"></a>
+
+### Elided
+
+
+```csharp
+public bool Elided { get; init; }
+```
+
+
+A long list in the window lists only some of its items: the rest lie out of view, so the read still holds everything the window shows.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_Desktop_ProjectedScreen_Sheet_"></a>
 <a id="E2E_Desktop_ProjectedScreen_Sheet"></a>
 

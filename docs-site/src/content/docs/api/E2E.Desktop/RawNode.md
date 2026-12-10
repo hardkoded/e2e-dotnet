@@ -96,6 +96,21 @@ public string? Description { get; init; }
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_Desktop_RawNode_Elided_"></a>
+<a id="E2E_Desktop_RawNode_Elided"></a>
+
+### Elided
+
+
+```csharp
+public int? Elided { get; }
+```
+
+
+How many children of a long list the read left out because each lies wholly out of view, so none is drawn.
+
+**Value:** [int?](https://learn.microsoft.com/dotnet/api/system.int32)
+
 <a id="E2E_Desktop_RawNode_Hint_"></a>
 <a id="E2E_Desktop_RawNode_Hint"></a>
 

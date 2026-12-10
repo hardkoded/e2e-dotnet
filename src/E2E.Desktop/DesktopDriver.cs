@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json.Serialization;
+
 namespace E2E.Desktop;
 
 /// <summary>A rectangle in screen points, as the driver reports bounds. Port of upstream's <c>Rect</c> in <c>nodes.ts</c>.</summary>
@@ -45,6 +47,10 @@ public sealed record RawNode
 
     /// <summary>How many children the element has, when the read stopped at the depth limit and listed none of them.</summary>
     public int? ChildrenCount { get; init; }
+
+    /// <summary>How many children of a long list the read left out because each lies wholly out of view, so none is drawn.</summary>
+    [JsonInclude]
+    public int? Elided { get; internal set; }
 
     public IReadOnlyList<RawNode>? Children { get; init; }
 }
@@ -181,8 +187,18 @@ public sealed record LaunchRequest
     public uint? InputId { get; init; }
 }
 
-/// <summary>The options of <see cref="IDesktopDriver.SnapshotAsync"/>.</summary>
-public sealed record SnapshotRequest(int Pid, string WindowId, int MaxDepth, bool Interactive, int TimeoutMs);
+/// <summary>
+/// The options of <see cref="IDesktopDriver.SnapshotAsync"/>. <c>OffscreenItems</c> reads the items of a long list that are out of view too, after the
+/// rest of the window, as far as the node budget and the deadline go; without it they are left out and counted (<c>Elided</c>).
+/// </summary>
+public sealed record SnapshotRequest(
+    int Pid,
+    string WindowId,
+    int MaxDepth,
+    bool Interactive,
+    bool OffscreenItems,
+    int TimeoutMs
+);
 
 /// <summary>The options of <see cref="IDesktopDriver.ActAsync"/>.</summary>
 public sealed record ActRequest
