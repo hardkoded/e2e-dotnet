@@ -10,7 +10,7 @@ namespace E2E.Mobile.Tests.EnginePool;
 public sealed class PrepareTests
 {
     [Fact]
-    public async Task Boots_a_configured_name_the_inventory_lists_no_booted_device_for_once_to_learn_its_id()
+    public async Task Partial_Boots_a_configured_name_the_inventory_lists_no_booted_device_for_once_to_learn_its_id()
     {
         var h = Harness.Create(options => options with { Device = "iPhone 16e" });
         h.Fake.Respond(DeviceMethods.DevicesBoot, args =>
