@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Collections;
+using System.Numerics;
 using System.Text.RegularExpressions;
 using E2E.Engine;
 
@@ -16,6 +17,10 @@ namespace E2E.Tests.ExpectValues;
 /// <c>toMatchSchema</c> its are in <see cref="ToMatchSchemaTests"/>. <c>undefined</c> is <see cref="Expect.Undefined"/>, so the its that tell it from <c>null</c> are full
 /// ports (hardkoded/e2e-dotnet#1368). Ported in part (<c>Partial_</c>): the two its that read JavaScript-only values (#1369): sparse arrays
 /// and wrapper methods have no .NET meaning and are not read. The <c>new String</c> line ports as a string held in an <c>object</c>, which is the same string.
+/// <c>refuses an expected value that is not a number, negated too</c> is ported in part: the ordering and <c>ToBeCloseTo</c> bounds are
+/// <c>double</c> and the length is an <c>int</c>, so an <c>undefined</c>, string, <c>null</c> or fractional bound cannot be passed and only a
+/// negative length is refused. <c>keeps comparing a number with a bigint bound</c> is ported in part: a bigint bound arrives as its
+/// <c>double</c> conversion, the only form the <c>double</c> parameter takes.
 /// </summary>
 public sealed class ValueMatchersTests
 {
@@ -165,6 +170,33 @@ public sealed class ValueMatchersTests
         FailsWith(() => Expect.That(60).Not.ToBeCloseTo(60), "not to be close");
         FailsWith(() => Expect.That(60).ToBeCloseTo(60, -1), "non-negative integer");
         FailsWith(() => Expect.That("60").ToBeCloseTo(60), "requires a number");
+    }
+
+    [Fact]
+    public void Partial_Refuses_an_expected_value_that_is_not_a_number_negated_too()
+    {
+        // Only a negative length can be passed as the wrong type: the ordering and close-to bounds are double and the length is an int.
+        Refuses(
+            () => Expect.That("ab").ToHaveLength(-1),
+            "toHaveLength expected must be a non-negative integer, got -1"
+        );
+        Refuses(
+            () => Expect.That("ab").Not.ToHaveLength(-1),
+            "toHaveLength expected must be a non-negative integer, got -1"
+        );
+        Refuses(
+            () => Expect.That(new[] { 1, 2, 3 }).Not.ToHaveLength(-1),
+            "toHaveLength expected must be a non-negative integer, got -1"
+        );
+        Refuses(() => Expect.That(42).ToHaveLength(-1), "toHaveLength expected must be a non-negative integer, got -1");
+    }
+
+    [Fact]
+    public void Partial_Keeps_comparing_a_number_with_a_bigint_bound()
+    {
+        // A bigint bound arrives as its double conversion, the only form the double parameter takes.
+        Expect.That(5).ToBeGreaterThan((double)new BigInteger(3));
+        FailsWith(() => Expect.That(5).Not.ToBeGreaterThan((double)new BigInteger(3)), "not to be greater than 3");
     }
 
     /// <summary>A response as <c>request</c> returns it; only <c>Url</c> and <c>Status</c> matter to <c>ToBeOK</c>.</summary>
@@ -531,5 +563,12 @@ public sealed class ValueMatchersTests
         var error = Assert.Throws<TestException>(action);
         Assert.Equal("ASSERTION_FAILED", error.Code);
         Assert.Matches(pattern, error.Message);
+    }
+
+    private static void Refuses(Action action, string message)
+    {
+        var error = Assert.Throws<TestException>(action);
+        Assert.Equal("INVALID_ARGUMENT", error.Code);
+        Assert.Equal(message, error.Message);
     }
 }

@@ -85,7 +85,7 @@ Expect.That(payload).ToEqual(new { Id = Expect.StringMatching("^usr_"), CreatedA
 | `ToMatchObject` | Recursive subset match; an array matches element-wise with equal length |
 | `ToBeTruthy`, `ToBeFalsy` | Truthy or falsy value |
 | `ToBeNull`, `ToBeUndefined`, `ToBeDefined` | `null`, `Expect.Undefined`, or anything but `Expect.Undefined` (`null` is defined) |
-| `ToHaveLength` | `Length` or `Count` equals the expected number |
+| `ToHaveLength` | `Length` or `Count` equals the expected number; a negative expected is `INVALID_ARGUMENT`, negated too |
 | `ToHaveProperty` | Property at a dotted path or a list of keys, optionally equal to a value |
 | `ToContain` | String or collection containment |
 | `ToContainEqual` | Collection holds an item equal by `ToEqual` rules; a string fails as `ASSERTION_FAILED` |
@@ -100,7 +100,7 @@ Expect.That(payload).ToEqual(new { Id = Expect.StringMatching("^usr_"), CreatedA
 
 `Expect.That(task).Resolves` and `.Rejects` run every value matcher on what a `Task` settles with, each as a method with the `Async` suffix that returns a `Task` to await: `await Expect.That(LoadOrderAsync(7)).Resolves.ToMatchObjectAsync(new { Status = "paid" });` and `await Expect.That(LoadOrderAsync(-1)).Rejects.ToThrowAsync("no such order");`. `Not` inverts the matcher only, before or after `Resolves` and `Rejects`: a task that settles the other way always fails. After `Rejects`, `ToThrow` checks the exception as it is, without a call. After `Resolves`, an `Exception` result counts as thrown, a function is called, and any other value is nothing thrown. A non-generic `Task` resolves with `Expect.Undefined`. A value that is not a `Task` is `INVALID_ARGUMENT`. Inside a test the call is tracked like a poll: a phase that returns before it finished fails with `STEP_NOT_AWAITED`, at the line of the call. `Expect.Soft(screen, value).Resolves` and `.Rejects` keep a failure and complete. A skip of the running test (the test framework's own skip exception) thrown by the function, or a task that rejects with it, skips the test instead of counting as a thrown value, with `Not` too. Not ported: `.resolves` of a thenable (.NET has only `Task`).
 
-A matcher that cannot evaluate its value fails as `ASSERTION_FAILED`, like a mismatch, as `ToContain` on a number does. `Not` inverts a matcher.
+A matcher that cannot evaluate its value fails as `ASSERTION_FAILED`, like a mismatch, as `ToContain` on a number does. `Not` inverts a matcher. A negative expected of `ToHaveLength` or of locator `ToHaveCountAsync` is `INVALID_ARGUMENT`, negated too, and under `Expect.Poll` it ends the poll on the first read instead of retrying to the timeout; the ordering matchers and `ToBeCloseTo` take a `double` bound, so a non-number bound cannot be passed.
 
 `Expect.CloseTo(number, digits)` stands in for a number within `10 ** -digits / 2` of `number` (the rule of `ToBeCloseTo`; `digits` defaults to 2, a negative one is `INVALID_ARGUMENT`) and reads as `CloseTo 59.99 (2 digits)` in a failure. `Expect.Any(type)`, `Expect.Anything()`, `Expect.ObjectContaining(sample)`, `Expect.ArrayContaining(sample)`, `Expect.StringContaining(sample)`, and `Expect.StringMatching(sample)` stand in for a value inside `ToEqual`, `ToStrictEqual`, `ToMatchObject`, `ToContain`, `ToContainEqual`, `ToThrow`, and `ToHaveProperty`. `Expect.Soft(screen, value, message)` keeps a failure for the end of the test instead of throwing it.
 

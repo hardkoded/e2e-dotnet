@@ -467,7 +467,9 @@ Full reference: docs/api/E2E/Locator.md, docs/api/E2E/Screen.md, docs/api/E2E/Te
 `ToContainTextAsync`, `ToHaveTextAsync`, `ToHaveValueAsync`,
 `ToHaveCountAsync`, `ToHaveAttributeAsync`, and more. `.Not` inverts a
 matcher. A negated matcher passes on the first read that satisfies the
-negation, and fails when none does before the timeout. `ToHaveTextAsync` compares the whole normalized text,
+negation, and fails when none does before the timeout. A negative
+`ToHaveCountAsync` count (and a negative `ToHaveLength`) is
+`INVALID_ARGUMENT`, negated too. `ToHaveTextAsync` compares the whole normalized text,
 `ToContainTextAsync` a substring or `Regex`. List forms:
 `ToHaveTextAsync(["Alpha", "Beta"])` needs exactly those matches in order;
 `ToContainTextAsync(["Alpha", "Beta"])` needs each entry in a distinct match,

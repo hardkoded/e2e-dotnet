@@ -620,9 +620,16 @@ public sealed class LocatorExpect
     }
 
     /// <summary>Waits for an exact match count.</summary>
+    /// <exception cref="TestException"><c>INVALID_ARGUMENT</c> when <paramref name="count"/> is negative, negated too.</exception>
     public Task ToHaveCountAsync(int count, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        if (count < 0)
+        {
+            throw new TestException(
+                "INVALID_ARGUMENT",
+                "expect." + (_negated ? "not." : "") + "toHaveCount count must be a non-negative integer"
+            );
+        }
         return PollAsync(
             "toHaveCount",
             "count " + Number(count),

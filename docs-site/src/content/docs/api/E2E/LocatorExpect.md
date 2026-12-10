@@ -466,6 +466,12 @@ Waits for an exact match count.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
+**Exceptions**
+
+| Type | Condition |
+| --- | --- |
+| [TestException](/api/E2E/TestException/) | `INVALID_ARGUMENT` when `count` is negative, negated too. |
+
 <a id="E2E_LocatorExpect_ToHaveRoleAsync_"></a>
 <a id="E2E_LocatorExpect_ToHaveRoleAsync_System_String_System_Nullable_System_TimeSpan__System_Threading_CancellationToken_"></a>
 

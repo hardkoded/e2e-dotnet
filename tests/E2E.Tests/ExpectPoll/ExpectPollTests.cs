@@ -9,7 +9,9 @@ namespace E2E.Tests.ExpectPoll;
 
 /// <summary>
 /// Upstream's <c>describe('expect.poll')</c>. "A negated global regexp never passes on an unchanged matching value" is not
-/// ported: a .NET regular expression has no global flag. The nested "inside an attempt" describe is in
+/// ported: a .NET regular expression has no global flag. "Refuses a bound that is not a number on the first read instead of
+/// retrying it" is ported in part (<c>Partial_</c>): the ordering bounds are <c>double</c>, so an <c>undefined</c> bound cannot be
+/// passed and the refusal runs on a negative length. The nested "inside an attempt" describe is in
 /// <see cref="InsideAnAttemptTests"/>. The tests run on a stepping clock, so no test waits for a real pause.
 /// </summary>
 public sealed class ExpectPollTests
@@ -45,6 +47,48 @@ public sealed class ExpectPollTests
         Assert.StartsWith("expect.poll(...).toBe(...) timed out after 100 ms\n", message, StringComparison.Ordinal);
         Assert.EndsWith("last: received \"running\", expected \"done\"", message, StringComparison.Ordinal);
         Assert.Equal(2, message.Split('\n').Length);
+    }
+
+    [Fact]
+    public async Task Partial_Refuses_a_bound_that_is_not_a_number_on_the_first_read_instead_of_retrying_it()
+    {
+        // Only a negative length can be passed as the wrong type: the ordering bounds are double, so an undefined bound cannot be passed.
+        var reads = 0;
+        var refused = await Assert.ThrowsAsync<TestException>(() =>
+            _time.RunAsync(
+                Expect
+                    .Poll(
+                        () =>
+                        {
+                            reads++;
+                            return new[] { 1, 2, 3 };
+                        },
+                        Options(100, 10)
+                    )
+                    .Not.ToHaveLengthAsync(-1)
+            )
+        );
+        Assert.Equal("INVALID_ARGUMENT", refused.Code);
+        Assert.Equal("toHaveLength expected must be a non-negative integer, got -1", refused.Message);
+        Assert.Equal(1, reads);
+
+        reads = 0;
+        var positive = await Assert.ThrowsAsync<TestException>(() =>
+            _time.RunAsync(
+                Expect
+                    .Poll(
+                        () =>
+                        {
+                            reads++;
+                            return new[] { 1, 2, 3 };
+                        },
+                        Options(100, 10)
+                    )
+                    .ToHaveLengthAsync(-1)
+            )
+        );
+        Assert.Equal("INVALID_ARGUMENT", positive.Code);
+        Assert.Equal(1, reads);
     }
 
     [Fact]
