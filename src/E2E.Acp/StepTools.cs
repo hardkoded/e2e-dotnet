@@ -132,7 +132,11 @@ internal static class StepTools
                             {
                                 var result = await RunAsync(active, name, arguments, token).ConfigureAwait(false);
                                 // An extension's tool is the project's code, and what it throws or returns may quote a secret.
-                                return new ToolResult(Redact(active.Context, result.Content), null, result.Failed);
+                                return new ToolResult(
+                                    Redact(active.Context, result.Content),
+                                    result.Pixels is { } pixels ? (Convert.ToBase64String(pixels.Data), pixels.MediaType) : null,
+                                    result.Failed
+                                );
                             }
                             finally
                             {
@@ -333,8 +337,17 @@ internal static class StepTools
                     tool.InputSchema,
                     tool.Mutates,
                     (input, context, token) =>
-                        Stopped(active) ? Task.FromResult(StepEnded) : tool.RunAsync(input, context, token),
-                    tool.Platforms
+                        Stopped(active)
+                            ? Task.FromResult<JsonNode?>(JsonValue.Create(StepEnded))
+                            : tool.RunResultAsync(input, context, token),
+                    tool.Platforms,
+                    // The tool's own rendering stays with it, so the runner redacts and shows what it makes of the result (an image included).
+                    tool.HasModelOutput
+                        ? (input, result) =>
+                            result is JsonValue value && value.TryGetValue<string>(out var text) && text == StepEnded
+                                ? new AgentToolModelOutput.Text(text)
+                                : tool.ToModelOutput(input, result)
+                        : null
                 )
                 {
                     IsHarness = tool.IsHarness,
