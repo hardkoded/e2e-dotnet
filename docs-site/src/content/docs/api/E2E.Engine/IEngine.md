@@ -89,7 +89,9 @@ bool FileApps { get; }
 The engine opens an app whose `url` is a `file:` URL, reading the file from the disk of the machine the harness runs on.
 The harness checks every file navigation against that disk, so an engine whose surface may read another one must not declare this, or
 must refuse such a target in `ValidateApp` ([FileApp](/api/E2E.Engine/EngineAppCheckInfo/#E2E_Engine_EngineAppCheckInfo_FileApp)). Without it the harness refuses a
-file `app.url` at config load. Upstream's `Engine.fileApps`.
+file `app.url` at config load. The harness checks only [Location](/api/E2E.Engine/Observation/#E2E_Engine_Observation_Location), so `ObserveAsync` must report the
+location of the top-level document it read, and leave out a child document unless both the document read and the browser's URL for it
+after the read are the app's. A URL taken before the read decides nothing. Upstream's `Engine.fileApps`.
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 

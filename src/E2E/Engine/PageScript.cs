@@ -396,7 +396,8 @@ internal static class PageScript
           // A read for the trace leaves the elements the test and the model act on as the last real observation set them.
           if (publish) window[Symbol.for("e2e.observation.elements")] = elements;
           // The object itself, not JSON.stringify of it: the application may have replaced that, or added a toJSON.
-          const result = { next, count, truncated: truncated || full || textCut, viewport: { width: innerWidth, height: innerHeight }, roots };
+          // href is the document this read walked (upstream's readDocumentSemanticsFunction): the host judges a child frame by it, not by the URL the frame showed before the read.
+          const result = { next, count, truncated: truncated || full || textCut, viewport: { width: innerWidth, height: innerHeight }, roots, href: location.href };
           // The elements the walk read, in one array beside their ids (upstream's `elements` and `ids`): the host keeps the array behind
           // one handle and makes an element handle only when an action reaches for a node.
           if (publish) {
