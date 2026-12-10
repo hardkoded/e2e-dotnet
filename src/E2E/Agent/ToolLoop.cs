@@ -826,9 +826,19 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
                     {
                         await after.ConfigureAwait(false);
                     }
-                    catch (Exception)
+                    catch (Exception ex)
+                        when (ex is not OperationCanceledException
+                            && !(ex is E2EException stop && StepExecutors.IsRuntimeHardStop(stop))
+                        )
                     {
                         // The call before it failed for its own caller; this call goes on.
+                    }
+
+                    // A hard stop during an earlier call ends the turn: the old loop threw after each call, so nothing after it ran.
+                    token.ThrowIfCancellationRequested();
+                    if (hardStop is not null && !isVerdict)
+                    {
+                        return (ToolOutcome.Fail(toolCall.Name + " did not run: the step is stopping."), DidNotRun);
                     }
 
                     await traced

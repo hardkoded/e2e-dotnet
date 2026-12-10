@@ -120,14 +120,14 @@ internal sealed class ScriptedScene : IDisposable
     private int _swipes;
 
     /// <summary>Whether the node is in the tree right now: revealed by enough viewport swipes.</summary>
-    private bool Present(ScriptedNode node) => node.AppearsAfterSwipes <= _swipes;
+    private bool Present(ScriptedNode node) => node.AppearsAfterSwipes <= Volatile.Read(ref _swipes);
 
     /// <summary>The viewport swipe: reveals what <see cref="ScriptedNode.AppearsAfterSwipes"/> hides. Upstream's <c>perform(root, swipe)</c>.</summary>
     public void Swipe()
     {
         lock (_gate)
         {
-            _swipes++;
+            Interlocked.Increment(ref _swipes);
             Log.Add("swipe:root");
         }
     }
@@ -160,7 +160,7 @@ internal sealed class ScriptedScene : IDisposable
             throw new EngineException(EngineErrorCodes.InvalidState, "no app is open; call app.open() first");
         }
 
-        return new Observation { Route = "/", Roots = [.. (_nodes.Where(Present).Select(ToSemantic).ToList()).Select(n => n)] };
+        return new Observation { Route = "/", Roots = [.. _nodes.Where(Present).Select(ToSemantic)] };
     }
 
     public void Perform(string id, LocatorAction action)
