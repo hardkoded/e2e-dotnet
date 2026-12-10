@@ -292,7 +292,7 @@ public sealed class SemanticCaptureFallbackTests
             var roots = string.Join(",", ids.Select(id => $$"""{"ref":"{{id}}","role":"button"}"""));
             var metadata = JsonDocument
                 .Parse(
-                    $$"""{"next":{{ids.Length + 1}},"ids":[{{string.Join(",", ids.Select(id => $"\"{id}\""))}}],"count":{{ids.Length}},"roots":[{{roots}}]}"""
+                    $$"""{"next":{{ids.Length + 1}},"ids":[{{string.Join(",", ids.Select(id => $"\"{id}\""))}}],"count":{{ids.Length}},"roots":[{{roots}}],"href":"https://app.test/"}"""
                 )
                 .RootElement.Clone();
             resultFake.Members["EvaluateAsync"] = _ => Task.FromResult(metadata);

@@ -428,6 +428,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     internal Func<IFrame, object, Task<IJSHandle>> ReadFrame { get; init; } =
         static (frame, arguments) => frame.EvaluateHandleAsync(PageScript.Collect, arguments);
 
+    /// <summary>What names the URL the browser shows for a frame (upstream's <c>frame.url()</c>); .NET-only seam, so tests make a frame show another URL as upstream's tests replace <c>frame.url</c>.</summary>
+    internal Func<IFrame, string> FrameUrl { get; init; } = static frame => frame.Url;
+
     public string Version => EngineVersion;
 
     // Upstream's STATE_FORMAT (web/src/surface.ts): the format of the state a web session captures.
@@ -684,7 +687,15 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 playwright = await CreatePlaywright().ConfigureAwait(false);
             }
 
-            var seams = new SessionSeams(Clock, ConnectCdp, RegisterCdpSelectors, FetchRoute, CapturePage, ReadFrame);
+            var seams = new SessionSeams(
+                Clock,
+                ConnectCdp,
+                RegisterCdpSelectors,
+                FetchRoute,
+                CapturePage,
+                ReadFrame,
+                FrameUrl
+            );
             if (connect is { ReconnectEndpoint: { } reconnect } persistent)
             {
                 var persistentSession = await WebSession
@@ -911,8 +922,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             : target;
     }
 
-    /// <summary>The app's site: the registrable domain of its URL's host, as upstream's <c>app.site</c>. Null without an app URL.</summary>
-    internal static string? SiteOf(Uri? app) => app is null ? null : Urls.SiteOf(app.Host);
+    /// <summary>The app's site: the registrable domain of its URL's host, as upstream's <c>app.site</c>. Null without an app URL, and for a file, which has no site.</summary>
+    internal static string? SiteOf(Uri? app) => app is null || app.Host.Length == 0 ? null : Urls.SiteOf(app.Host);
 
     /// <summary>
     /// True when a child frame's document is on the app's site (upstream's <c>isOnSiteFrame</c>). <c>about:blank</c> and <c>srcdoc</c>
@@ -929,6 +940,49 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             && target.Scheme != Uri.UriSchemeFile
             && target.Scheme != "data"
             && Urls.SiteOf(target.Host) == site;
+    }
+
+    /// <summary>
+    /// Where the main document was when it was read (upstream's <c>observedLocation</c>): the browser's URL <paramref name="shown"/>, unless a file
+    /// app's read walked a local file the browser no longer shows. Then it names that file, so the app's directory bound judges what was read; a
+    /// page on a site never reads a file. When the browser shows another file, the read cannot say which one it walked.
+    /// </summary>
+    internal static string ObservedLocation(string href, string shown, string? site)
+    {
+        if (
+            site is not null
+            || !href.StartsWith("file:", StringComparison.Ordinal)
+            || DocumentOf(href) == DocumentOf(shown)
+        )
+        {
+            return shown;
+        }
+
+        return shown.StartsWith("file:", StringComparison.Ordinal)
+            ? throw new EngineException(
+                EngineErrorCodes.NodeStale,
+                "the page moved to another file while it was read",
+                retryable: true
+            )
+            : href;
+    }
+
+    /// <summary>
+    /// True when the document a frame's read walked is the app's own (upstream's <c>admitsFrame</c>): on its site, or the main document again, as a
+    /// blank frame the page wrote into is. The browser's URL for the frame is held to <see cref="IsOnSiteFrame"/> alone, so a frame showing a file
+    /// is never admitted by it.
+    /// </summary>
+    internal static bool AdmitsFrame(string url, string? site, string mainDocument) =>
+        IsOnSiteFrame(url, site) || DocumentOf(url) == mainDocument;
+
+    /// <summary>
+    /// The part of a URL that names its document (upstream's <c>documentOf</c>): without the fragment, and for a local file without the query too,
+    /// since a file app's bound judges the file's path alone and the page can change its query without a navigation.
+    /// </summary>
+    internal static string DocumentOf(string url)
+    {
+        var end = url.StartsWith("file:", StringComparison.Ordinal) ? url.IndexOfAny(['?', '#']) : url.IndexOf('#');
+        return end == -1 ? url : url[..end];
     }
 
     /// <summary>The <c>playwright install</c> arguments for Chromium: <c>--only-shell</c> on a headless run, which launches the headless shell.</summary>
@@ -2042,9 +2096,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 Observation observation;
                 try
                 {
-                    var roots = await CollectAsync(page.MainFrame, walk, semantic, framePath: []).ConfigureAwait(false);
+                    var roots = await CollectAsync(page.MainFrame, walk, semantic, framePath: []).ConfigureAwait(false)
+                        ?? [];
                     var pixels = await pixelCapture.ConfigureAwait(false);
-                    var url = page.Url;
+                    // The location the read decided (upstream's captured.location), not the page's URL after it.
+                    var url = walk.Location ?? page.Url;
                     observation = new Observation
                     {
                         Route = Routes.LocationOf(url),
@@ -4908,12 +4964,17 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         ///
         /// <paramref name="framePath"/> is the selector of each iframe that encloses <paramref name="frame"/>, outermost first (upstream's
         /// <c>framePath</c>): empty for the page's main frame. Every node the frame's document reads carries it as its <c>FramePath</c>.
+        ///
+        /// <paramref name="mainDocument"/> is the document the main document's location names (upstream's <c>CaptureOptions.mainDocument</c>): unset when
+        /// reading the main document itself. A frame the page filled with <c>document.open()</c> has this URL, and its content is the page's own.
+        /// Returns null for a child whose read found a document off the app's site (upstream's <c>OffSiteDocument</c>): a boundary node, with nothing published.
         /// </summary>
-        private async Task<List<WebNode>> CollectAsync(
+        private async Task<List<WebNode>?> CollectAsync(
             IFrame frame,
             FrameWalk walk,
             OperationBudget budget,
-            List<string> framePath
+            List<string> framePath,
+            string? mainDocument = null
         )
         {
             if (walk.Remaining <= 0)
@@ -4948,6 +5009,46 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             if (overrun > 0)
             {
                 _refs.ReserveIds(overrun);
+            }
+
+            if (dto.Href is not { } href)
+            {
+                list?.Dispose();
+                throw new EngineException(
+                    EngineErrorCodes.EngineFailure,
+                    "observation names no document",
+                    retryable: false
+                );
+            }
+
+            // Decided before anything else is read, while the browser still shows the document read.
+            string location;
+            try
+            {
+                location = framePath.Count == 0 ? ObservedLocation(href, _seams.FrameUrl(frame), walk.Site) : href;
+            }
+            catch
+            {
+                list?.Dispose();
+                throw;
+            }
+
+            var main = mainDocument ?? DocumentOf(location);
+
+            // A frame can navigate between the check on its URL and its read: it stays in only if the document read is the app's and the
+            // browser still shows it on the site, blank, or srcdoc.
+            if (
+                framePath.Count > 0
+                && !(AdmitsFrame(href, walk.Site, main) && IsOnSiteFrame(_seams.FrameUrl(frame), walk.Site))
+            )
+            {
+                list?.Dispose();
+                return null;
+            }
+
+            if (framePath.Count == 0)
+            {
+                walk.Location = location;
             }
 
             if (list is not null)
@@ -4986,7 +5087,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 // Only frames on the app's site enter the observation. A third-party frame (an ad, a tracker, an embed) stays a boundary
                 // node and is left out by design: leaving it out is not truncation, and it costs no budget (upstream's isOnSiteFrame).
                 // Checked before the owner lookup, so a skipped frame costs no round trip.
-                if (!IsOnSiteFrame(child.Url, walk.Site))
+                // The read checks the document it found again.
+                if (!IsOnSiteFrame(_seams.FrameUrl(child), walk.Site))
                 {
                     continue;
                 }
@@ -5017,11 +5119,15 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         continue;
                     }
 
-                    node.Children = PlaceInFrame(
-                        await CollectAsync(child, walk, budget, [.. framePath, selector]).ConfigureAwait(false),
-                        node.Rect,
-                        inset
-                    );
+                    var read = await CollectAsync(child, walk, budget, [.. framePath, selector], main)
+                        .ConfigureAwait(false);
+                    if (read is null)
+                    {
+                        // Off the site by the time it was read: a boundary like any off-site frame.
+                        continue;
+                    }
+
+                    node.Children = PlaceInFrame(read, node.Rect, inset);
                     if (node.Hidden)
                     {
                         // The frame element's own hidden state, read in the document around it, counts for every node in its document.
@@ -6832,7 +6938,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         Func<IBrowserContext, TimeSpan, CancellationToken, Task> RegisterCdpSelectors,
         Func<IRoute, RouteFetchOptions, Task<IAPIResponse>> FetchRoute,
         Func<IPage, PageScreenshotOptions, Task<byte[]>> CapturePage,
-        Func<IFrame, object, Task<IJSHandle>> ReadFrame
+        Func<IFrame, object, Task<IJSHandle>> ReadFrame,
+        Func<IFrame, string> FrameUrl
     );
 
     /// <summary>The <c>connect</c> resolvers of a persistent context, and the default contexts earlier attempts rode.</summary>
@@ -6873,6 +6980,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         public int Remaining { get; set; } = ObservationLimits.Nodes;
 
+        /// <summary>Where the main document was when it was read (upstream's <c>CapturedDocument.location</c>); null until it was.</summary>
+        public string? Location { get; set; }
+
         public bool Truncated { get; set; }
 
         public TraceViewport? Viewport { get; set; }
@@ -6904,6 +7014,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
     private sealed class WebObservation
     {
+        /// <summary>The <c>location.href</c> of the document this read walked, taken in the same call.</summary>
+        public string? Href { get; set; }
+
         public int Next { get; set; }
 
         /// <summary>The ref of each element in the in-page array, in order (upstream's <c>ids</c>).</summary>
