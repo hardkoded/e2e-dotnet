@@ -5295,6 +5295,15 @@
       "codeSnippet": "catch (Exception cause)\n                        when (!page.IsClosed\n                            && cause is not System.TimeoutException\n                            && WebErrors.IsNavigationRace(cause)\n                            && !cancellationToken.IsCancellationRequested\n    // ...",
       "message": "Empty catch block swallows exceptions without handling",
       "baselinedAt": "2026-12-10T16:13:48.1241671+00:00"
+    },
+    {
+      "hash": "5cf5775041c38ab4",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.WinApp/WindowSession.cs",
+      "lineNumber": 280,
+      "codeSnippet": "catch (Exception)\n                    {\n                        // The app is going away either way.\n                    }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-10T19:56:11.2751071+00:00"
     }
   ]
 }

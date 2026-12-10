@@ -290,6 +290,18 @@ public sealed class FakeWindowDriver : IWindowDriver
         return Task.CompletedTask;
     }
 
+    public Task CloseWindowAsync(long windowHandle, CancellationToken cancellationToken)
+    {
+        Record($"closeWindow {windowHandle}");
+        Fault("closeWindow");
+        foreach (var windows in Windows.Values)
+        {
+            windows.RemoveAll(window => window.Handle == windowHandle);
+        }
+
+        return Task.CompletedTask;
+    }
+
     public ValueTask DisposeAsync()
     {
         Record("dispose");

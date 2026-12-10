@@ -7,6 +7,7 @@ Windows desktop apps run on `WinAppEngine` (project `E2E.WinApp`). The engine dr
 - The fixture
 - A test
 - Window controls
+- Screens
 - The agent's tools
 - `e2e explore` and `e2e mcp`
 - Requirements
@@ -120,6 +121,10 @@ The session also offers `HoverAsync`, `LongPressAsync`, `DragToAsync`, `Secondar
 | `ResizeAsync(width, height)` | Resizes the main window to a logical size. The next observation reads the new layout. |
 | `MaximizeAsync()`, `RestoreAsync()`, `MinimizeAsync()` | The window state. Keys and clicks need the window restored. |
 | `AlertAsync(AlertAction.Accept \| Dismiss)` | Answers the open dialog, as the last observation saw it: accept presses its primary button (a `ContentDialog`'s `PrimaryButton`, else a button named OK, Yes, Confirm, Accept, Save, or Continue), dismiss presses its close or secondary button, else sends Escape. A dialog's listed buttons can be tapped by id too, and that tap replays from the trace cache. |
+
+## Screens
+
+Every visible top-level window of the app is a screen of the test context: `context.Screens()` lists them (the first window first, the rest in the order they opened; the id is the window handle), and a screen can be activated or closed. A call that names a screen reads and acts in that window alone, with no popup window merged in, and does not make it active; keys go to that window. A call that names none keeps the merged view: the active window, then the popups of the app. Activating a screen reads and acts in it from then on, until it closes. A screen that closed fails the call with `NOT_ACTIONABLE`, never another window in its place. The app opens its own windows, so there is no `Open`.
 
 A test closes the app and opens it again, and the app starts from its home list. This is an excerpt of `DeviceFixtureTests.cs`.
 

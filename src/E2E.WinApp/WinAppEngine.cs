@@ -176,14 +176,22 @@ public static class WinAppEngine
                 Actions = [.. WindowActions.NodeActionKinds],
                 Keyboard = new EngineKeyboardSpec
                 {
-                    Type = (text, replace, context) => Require().TypeTextAsync(text, replace, context.Signal),
-                    Press = (key, context) => Require().PressAsync(key, context.Signal),
+                    Type = (text, replace, context) =>
+                        Require().TypeTextAsync(text, replace, context.Screen, context.Signal),
+                    Press = (key, context) => Require().PressAsync(key, context.Screen, context.Signal),
                 },
                 // No `Open`: a Windows app has no URL, so the runner serves `app.open()` with `Restart`, the fresh launch of the pinned app.
                 Session = new EngineSessionSpec
                 {
                     Restart = context => Require().RestartAsync(context.Signal),
                     Reset = context => Require().ClearStateAsync(context.Signal),
+                },
+                // No `Open`: only the app opens a window.
+                Screens = new EngineScreensSpec
+                {
+                    List = context => Require().ScreensAsync(context, context.Signal),
+                    Activate = (id, context) => Require().ActivateScreenAsync(id, context, context.Signal),
+                    Close = (id, context) => Require().CloseScreenAsync(id, context, context.Signal),
                 },
                 Artifacts = new EngineArtifactsSpec
                 {
