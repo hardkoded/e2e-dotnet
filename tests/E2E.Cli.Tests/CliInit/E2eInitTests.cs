@@ -16,7 +16,11 @@ namespace E2E.Cli.Tests.CliInit;
 /// %s", the <c>it.each</c> over four config file names (the port has one, <c>e2e.config.json</c>, which
 /// <see cref="Partial_Never_overwrites_an_existing_e2e_config_json"/> covers), and "is idempotent with both engines and
 /// adds no engine-less example beside theirs". "Writes a $gateway subscription model and names the sign-in as the next
-/// step" is <see cref="Partial_Writes_a_subscription_model_and_names_the_sign_in_as_the_next_step"/>.
+/// step" is <see cref="Partial_Writes_a_subscription_model_and_names_the_sign_in_as_the_next_step"/>. Not ported: "adds
+/// only the packages of the executor an existing config imports, without the AI SDK (%s)" and "adds the provider
+/// packages of a gateway module an existing config loads through %s", which read a TypeScript config's imports to add
+/// npm packages; a JSON config names a provider this runner builds, and a re-run adds only the runner's and the
+/// framework's packages.
 /// </summary>
 public sealed partial class E2eInitTests : CliInitTestBase
 {

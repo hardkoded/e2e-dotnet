@@ -476,7 +476,7 @@ internal static partial class Init
 
             model = chosen.Model;
             engineFact = string.Join(",", engines);
-            gatewayFact = model?.Gateway ?? "none";
+            gatewayFact = model?.Gateway.Id ?? "none";
         }
 
         var skillDirs = givenSkills
@@ -923,7 +923,7 @@ internal static partial class Init
         }
 
         // A subscription gateway has no key to set; the sign-in is the step before the first run.
-        var subscription = model is null ? null : Gateways.GetGatewayPreset(model.Gateway).Login;
+        var subscription = model?.Gateway.Login;
         var before = new List<string>();
         if (options.Directory is not null)
         {
@@ -977,7 +977,7 @@ internal static partial class Init
     /// </summary>
     private static List<string> ContinueSteps(IReadOnlyList<string> engines, ScaffoldModel? model)
     {
-        var keys = model is null ? [] : Gateways.GetGatewayPreset(model.Gateway).Keys ?? [];
+        var keys = model?.Gateway.Keys ?? [];
         List<string> steps = [];
         if (model is null)
         {
@@ -1126,7 +1126,7 @@ internal static partial class Init
         var gateways = existingConfigText is null
             ? model is null
                 ? []
-                : [Gateways.GetGatewayPreset(model.Gateway)]
+                : [model.Gateway]
             : config is null
                 ? []
                 : Ci.GatewaysInConfig(config);
@@ -1226,7 +1226,8 @@ internal static partial class Init
         }
 
         var localModel = existingConfigText is null
-            ? model?.Gateway == "openai-compatible"
+            ? model is not null
+                && Gateways.TakesEndpoint(model.Gateway)
                 && Uri.TryCreate(model.Endpoint ?? Gateways.DefaultEndpoint, UriKind.Absolute, out var endpoint)
                 && Urls.IsLoopbackHost(endpoint.Host)
             : config is not null && Ci.ConfigUsesLocalModel(config);
