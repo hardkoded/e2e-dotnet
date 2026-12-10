@@ -14,14 +14,26 @@ namespace ElectronTestbed.E2ETests.SignIn;
 public sealed class WindowsTests : TestbedTest
 {
     [Fact]
-    public async Task Partial_Drives_a_second_window_the_app_opens()
+    public async Task Drives_a_second_window_the_app_opens()
     {
         await App.OpenAsync();
         var settings = await Electron.WaitForWindowAsync(() => Screen.GetByRole("button", "Open settings").TapAsync());
         Assert.Equal("Settings", await settings.TitleAsync());
         Assert.True(settings.IsActive);
-        await Screen.GetByRole("switch", "Dark mode").CheckAsync();
-        await Expect.That(Screen.GetByTestId("theme")).ToHaveTextAsync("Theme: dark");
+        var settingsScreen = await ScreenContext.WaitForScreenAsync(new ScreenMatcher { Title = "Settings" });
+        Assert.Same(
+            settingsScreen,
+            (await ScreenContext.ScreensAsync(new ScreenMatcher { Url = new Regex("settings") }))[0]
+        );
+        var active = new[] { await ScreenContext.Screen.IsActiveAsync(), await settingsScreen.IsActiveAsync() };
+        Assert.Equal(new[] { false, true }, active);
+        await settingsScreen.GetByRole("switch", "Dark mode").CheckAsync();
+        await Expect.That(settingsScreen.GetByTestId("theme")).ToHaveTextAsync("Theme: dark");
+        // A reload of the screen starts its document over, and leaves the first window as it was.
+        await settingsScreen.Members<ElectronScreenMembers>().ReloadAsync();
+        await Expect.That(settingsScreen.GetByTestId("theme")).ToHaveTextAsync("Theme: light");
+        await settingsScreen.GetByRole("switch", "Dark mode").CheckAsync();
+        await Expect.That(settingsScreen.GetByTestId("theme")).ToHaveTextAsync("Theme: dark");
         var windows = Electron.Windows();
         var main = windows[0];
         // The same window is the same object, however a test came by it.
@@ -113,8 +125,10 @@ public sealed class WindowsTests : TestbedTest
     public async Task Types_into_a_field_inside_a_closed_shadow_root()
     {
         await App.OpenAsync();
-        await Electron.WaitForWindowAsync(() => Screen.GetByRole("button", "Open settings").TapAsync());
-        var note = Screen.GetByRole("textbox", "Vault note");
+        var settings = await ScreenContext.WaitForScreenAsync(() =>
+            Screen.GetByRole("button", "Open settings").TapAsync()
+        );
+        var note = settings.GetByRole("textbox", "Vault note");
         await note.PressSequentiallyAsync("kept");
         await Expect.That(note).ToHaveValueAsync("kept");
     }

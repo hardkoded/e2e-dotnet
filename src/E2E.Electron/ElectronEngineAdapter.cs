@@ -92,6 +92,23 @@ public sealed class ElectronEngineAdapter : IEngine<ElectronFixtures>, IDoctorEn
     /// <summary>Chromium paints the whole page past the viewport, and the masks with it. Upstream's <c>fullPageScreenshots</c>.</summary>
     bool IEngine.FullPageScreenshots => true;
 
+    /// <summary>Each window is a screen: <c>screens.list</c>, <c>activate</c>, and <c>close</c> (no <c>open</c>: only the app opens a window). Upstream's <c>screens</c>.</summary>
+    bool IEngine.AddressesScreens => true;
+
+    /// <summary>What each screen adds: the window's URL, a CSS locator, code run in its page, and its reload. Upstream's <c>members.screen</c>.</summary>
+    Func<IEngineSession, EngineFixtureContext, object>? IEngine.ScreenMembers =>
+        (session, context) =>
+            ElectronScreenMembers.Create(
+                (
+                    session as ElectronSession
+                    ?? throw new EngineException(
+                        "WORKER_PROTOCOL",
+                        "an electron engine builds its screen members from the electron session it started"
+                    )
+                ).Surface,
+                context
+            );
+
     /// <summary>The locator action kinds this engine declares. Upstream's <c>actions</c>.</summary>
     public IReadOnlyCollection<string> ActionKinds => s_actions;
 

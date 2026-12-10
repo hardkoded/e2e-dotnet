@@ -390,12 +390,11 @@ empties it. The `Electron` fixture holds `UserDataDir`, `LaunchAsync`,
 `WaitForWindowAsync`, `WindowAsync`, `WaitForDownloadAsync`, `OnDialogAsync`,
 `Locator`, `Keyboard`, `Mouse`, and `WaitForUrlAsync`;
 `Electron.Expect` has `ToHaveUrlAsync`, `ToHaveTitleAsync`, and
-`ToHaveClassAsync`. With `ElectronTest`, `Screen`, `Expect`, and the agent act on the active window,
-and the agent sees windows as tabs. The engine also names each window as a screen
+`ToHaveClassAsync`. With `ElectronTest`, `Screen` and `App` stay on the first window, and the agent sees windows as tabs. The engine also names each window as a screen
 (`first` for the one that loaded) in a call that reads or acts on it without
-making it active; on a session started from `ElectronEngine.Create()`, `Screen`
+making it active; `Screen`
 stays on the first window while the `Electron` fixture and the agent follow the
-active one; a screen per window in a test is `Context.ScreensAsync()`, and `screen.Members<ElectronScreenMembers>()` reads its `UrlAsync`, `Locator`, and `EvaluateAsync`. `FullPage` screenshots work, as on the web.
+active one; a screen per window in a test is `((WindowContext)Context.Context!).ScreensAsync()`, and `screen.Members<ElectronScreenMembers>()` reads its `UrlAsync`, `Locator`, and `EvaluateAsync`. `FullPage` screenshots work, as on the web.
 
 Full reference: docs/get-started/electron.mdx and docs/reference/electron.mdx.
 

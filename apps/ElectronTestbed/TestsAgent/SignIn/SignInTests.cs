@@ -37,7 +37,7 @@ public sealed class SignInTests : TestbedTest
     {
         await App.OpenAsync();
         await Agent.ActAsync("open the settings window and turn dark mode on");
-        await (await Electron.WindowAsync(new WindowMatcher { Title = "Settings" })).ActivateAsync();
-        await Expect.That(Screen.GetByTestId("theme")).ToHaveTextAsync("Theme: dark");
+        var settings = (await ScreenContext.ScreensAsync(new ScreenMatcher { Title = "Settings" }))[0];
+        await Expect.That(settings.GetByTestId("theme")).ToHaveTextAsync("Theme: dark");
     }
 }
