@@ -264,8 +264,8 @@ public sealed partial class DevicePool
     /// leased pool, or when none is free. A worker started without prepare acquires its own device
     /// (<see cref="AcquireOptions.Primary"/>), and only it follows <c>E2E_DEVICE</c>. <see cref="AcquireOptions.Reserve"/> claims a
     /// device for the caller, by its configured name before it resolves and by its id after, and refuses one an acquire beside it holds:
-    /// two at once never boot the same device. What it reserved is the caller's to release. Upstream's <c>acquire</c>. Not ported: its
-    /// <c>identify</c> boot, so a candidate whose id the inventory does not list is skipped.
+    /// two at once never boot the same device. What it reserved is the caller's to release. Upstream's <c>acquire</c>, which
+    /// resolves a candidate named but not listed by <see cref="IdentifyAsync"/>.
     /// </summary>
     internal async Task<SlotBinding?> AcquireAsync(
         SessionOwner owner,
@@ -273,6 +273,7 @@ public sealed partial class DevicePool
         string session,
         IReadOnlySet<string> skip,
         AcquireOptions? options,
+        Action<string> log,
         CancellationToken cancellationToken
     )
     {
@@ -302,17 +303,9 @@ public sealed partial class DevicePool
                 continue;
             }
 
-            var binding = candidate;
-            if (binding.DeviceId is null)
-            {
-                // A configured id already is the device's id; any other name needs `identify`'s boot, which the port does not have.
-                if (binding.Device is not { } device || !ReadsAsDeviceId(device))
-                {
-                    continue;
-                }
-
-                binding = binding with { Device = null, DeviceId = device };
-            }
+            var binding = candidate.DeviceId is null
+                ? await IdentifyAsync(candidate, owner, log, cancellationToken).ConfigureAwait(false)
+                : candidate;
 
             // A name resolves to its id only here, and may be a device the worker drives already or another session holds.
             var id = DeviceBindings.DeviceKey(binding);
@@ -655,7 +648,13 @@ public sealed partial class DevicePool
         var binding = bindings[slot];
         if (local && IsLocal(binding) && binding.DeviceId is null)
         {
-            bindings[slot] = await IdentifyAsync(binding, info, cancellationToken).ConfigureAwait(false);
+            bindings[slot] = await IdentifyAsync(
+                    binding,
+                    new SessionOwner(info.TargetName, info.HostId),
+                    info.Log,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
         }
 
         var session = Session(new SessionOwner(info.TargetName, info.HostId), slot);
@@ -689,11 +688,11 @@ public sealed partial class DevicePool
     /// </summary>
     private async Task<SlotBinding> IdentifyAsync(
         SlotBinding binding,
-        MobilePrepareInfo info,
+        SessionOwner owner,
+        Action<string> log,
         CancellationToken cancellationToken
     )
     {
-        var owner = new SessionOwner(info.TargetName, info.HostId);
         if (binding.Device is { } named)
         {
             if (ReadsAsDeviceId(named))
@@ -716,14 +715,15 @@ public sealed partial class DevicePool
             $"{_options.Session ?? $"e2e-{owner.TargetName}{host}"}-boot-{Guid.NewGuid().ToString("N").Substring(0, 8)}";
         var client = _createClient(session, binding);
         var label = DeviceBindings.DeviceLabel(binding) ?? $"a {_options.Platform.WireName()} device";
-        info.Log($"booting {label} to learn its id");
+        log($"booting {label} to learn its id");
+        Task<JsonNode?>? boot = null;
         try
         {
             var result = await DeviceErrors
                 .RunCommandAsync(
                     "boot",
                     token =>
-                        client.CallAsync(
+                        boot = client.CallAsync(
                             DeviceMethods.DevicesBoot,
                             BootRequest(DeviceSelectionFor(_options.Platform, binding)),
                             token
@@ -743,6 +743,12 @@ public sealed partial class DevicePool
         finally
         {
             await CloseQuietlyAsync(client, CancellationToken.None).ConfigureAwait(false);
+
+            // A boot cancelled before it landed opens its session when it does; that session is closed then.
+            if (cancellationToken.IsCancellationRequested && boot is not null)
+            {
+                _ = boot.ContinueWith(_ => CloseQuietlyAsync(client, CancellationToken.None), TaskScheduler.Default);
+            }
         }
     }
 
