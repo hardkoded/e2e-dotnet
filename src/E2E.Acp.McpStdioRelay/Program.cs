@@ -49,7 +49,8 @@ async Task Stream(HttpResponseMessage response)
     }
     catch (Exception error) when (error is HttpRequestException or IOException)
     {
-        // The server hung up.
+        // The server hung up: end like a closed stream.
+        Environment.Exit(0);
     }
 
     Environment.Exit(0);

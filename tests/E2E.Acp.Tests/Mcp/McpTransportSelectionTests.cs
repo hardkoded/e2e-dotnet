@@ -153,16 +153,9 @@ public sealed class McpTransportSelectionTests
 
         public void Dispose()
         {
-            try
+            if (!Process.HasExited)
             {
-                if (!Process.HasExited)
-                {
-                    Process.Kill(true);
-                }
-            }
-            catch (InvalidOperationException)
-            {
-                // Already gone.
+                Process.Kill(true);
             }
 
             Process.Dispose();

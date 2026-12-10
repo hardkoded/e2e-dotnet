@@ -416,14 +416,10 @@ internal sealed class McpToolServer : IDisposable
         var bytes = Encoding.UTF8.GetBytes($"data: {acknowledged.ToJsonString()}\n\n");
         await response.OutputStream.WriteAsync(bytes, _stopToken).ConfigureAwait(false);
         await response.OutputStream.FlushAsync(_stopToken).ConfigureAwait(false);
-        try
-        {
-            await Task.Delay(Timeout.Infinite, _stopToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            // The server closed: end the stream.
-        }
+        // The server closed: end the stream.
+        await Task.Delay(Timeout.Infinite, _stopToken)
+            .ContinueWith(_ => { }, TaskScheduler.Default)
+            .ConfigureAwait(false);
     }
 
     private async Task<JsonNode> CallAsync(JsonElement parameters, CancellationToken cancellationToken)
