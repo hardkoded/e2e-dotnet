@@ -25,6 +25,24 @@ Where credentials live between runs, keyed by provider id.
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/OAuth/CredentialStore.cs)
 
+## Properties
+
+<a id="E2E_OAuth_ICredentialStore_SharedKey_"></a>
+<a id="E2E_OAuth_ICredentialStore_SharedKey"></a>
+
+### SharedKey
+
+
+```csharp
+string? SharedKey { get; }
+```
+
+
+Names the credentials source, so every store over it in the process shares one refresh and what it renewed;
+null (the default) makes the store object its own source. Upstream's `sharedKey`.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 ## Methods
 
 <a id="E2E_OAuth_ICredentialStore_ExclusiveAsync_"></a>

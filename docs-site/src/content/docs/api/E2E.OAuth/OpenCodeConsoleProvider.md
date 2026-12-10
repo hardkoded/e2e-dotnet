@@ -191,7 +191,8 @@ public Task PrepareAsync(HttpRequestMessage request, OAuthCredentials credential
 ```
 
 
-Names the workspace as each API expects it.
+Names the workspace as each API expects it. A request off opencode.ai is refused before it carries the token anywhere: the token is a bearer
+for the whole workspace, and where inference goes is read from the workspace config, so it is sent nowhere else.
 
 **Parameters**
 

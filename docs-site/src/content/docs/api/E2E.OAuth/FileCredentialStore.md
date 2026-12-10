@@ -63,6 +63,21 @@ public string FilePath { get; }
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_OAuth_FileCredentialStore_SharedKey_"></a>
+<a id="E2E_OAuth_FileCredentialStore_SharedKey"></a>
+
+### SharedKey
+
+
+```csharp
+public string? SharedKey { get; }
+```
+
+
+Every store over this file shares one refresh state.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 ## Methods
 
 <a id="E2E_OAuth_FileCredentialStore_ExclusiveAsync_"></a>

@@ -46,6 +46,23 @@ public EnvironmentCredentialStore(string json)
 | --- | --- | --- |
 | `json` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 
+## Properties
+
+<a id="E2E_OAuth_EnvironmentCredentialStore_SharedKey_"></a>
+<a id="E2E_OAuth_EnvironmentCredentialStore_SharedKey"></a>
+
+### SharedKey
+
+
+```csharp
+public string? SharedKey { get; }
+```
+
+
+Every store over the same [EnvironmentVariable](/api/E2E.OAuth/CredentialStores/#E2E_OAuth_CredentialStores_EnvironmentVariable) value shares one refresh state.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 ## Methods
 
 <a id="E2E_OAuth_EnvironmentCredentialStore_ExclusiveAsync_"></a>

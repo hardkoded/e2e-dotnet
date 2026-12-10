@@ -38,6 +38,23 @@ public sealed class DescribeResponseTests
         Assert.Equal("400 Bad Request", await DescribeAsync(""));
     }
 
+    [Fact]
+    public async Task Strips_terminal_controls_and_cuts_the_failure_a_body_names_to_200_characters()
+    {
+        var hostile = "\u001b]52;c;cGF5bG9hZA==\u0007denied\u001b[2K\u0000" + new string('z', 300);
+        foreach (var body in new[] { "{\"error_description\": \"" + HostileJson(hostile) + "\"}", hostile })
+        {
+            var described = await DescribeAsync(body);
+            Assert.DoesNotMatch("[\u0000-\u0008\u000b-\u001f\u007f-\u009f]", described);
+            Assert.True(described.Length <= "400: ".Length + 200, described.Length.ToString());
+        }
+
+        var named = await DescribeAsync("{\"error_description\": \"" + HostileJson(hostile) + "\"}");
+        Assert.Matches(@"^400: denied�z+$", named);
+    }
+
+    private static string HostileJson(string hostile) => System.Text.Json.JsonSerializer.Serialize(hostile)[1..^1];
+
     private static async Task<string> DescribeAsync(string body)
     {
         using var response = new HttpResponseMessage(HttpStatusCode.BadRequest)

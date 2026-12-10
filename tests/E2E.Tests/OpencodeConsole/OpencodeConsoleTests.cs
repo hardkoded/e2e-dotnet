@@ -249,6 +249,102 @@ public sealed class OpencodeConsoleTests
         Assert.Equal(8192, JsonNode.Parse(call.Body)!["max_tokens"]!.GetValue<int>());
     }
 
+    [Theory]
+    [InlineData("https://inference.example.test/v1")]
+    [InlineData("https://evilopencode.ai/v1")]
+    [InlineData("http://opencode.ai/inference/openai/v1")]
+    public async Task Refuses_a_workspace_config_that_routes_a_model_off_opencode_sending_the_login_nowhere(
+        string apiUrl
+    )
+    {
+        var api = OpencodeConsoleWorkspace.Serve(ConfigForApi(apiUrl));
+        var provider = new OpenCodeConsoleProvider(consoleUrl: OpencodeConsoleWorkspace.ConsoleUrl);
+        using var model = new OpenCodeConsoleModel(
+            "glm-5.3",
+            provider,
+            Subscriptions.Client(provider, Login(), inner: api)
+        );
+
+        var failure = await Assert.ThrowsAnyAsync<Exception>(() =>
+            model.CompleteAsync(OpencodeConsoleWorkspace.Prompt("hi"), CancellationToken.None)
+        );
+        var loginError = Assert.IsType<OAuthException>(failure as OAuthException ?? failure.InnerException);
+        Assert.Equal(OAuthException.Misconfigured, loginError.Code);
+        Assert.Contains(
+            "routes a model to " + new Uri(apiUrl).GetLeftPart(UriPartial.Authority) + ";",
+            loginError.Message,
+            StringComparison.Ordinal
+        );
+        Assert.Equal(["/console/api/config"], api.Requests.Select(request => request.Uri.AbsolutePath));
+    }
+
+    [Fact]
+    public async Task Names_the_scheme_of_a_route_with_no_host()
+    {
+        var api = OpencodeConsoleWorkspace.Serve(ConfigForApi("file:///etc/inference"));
+        var provider = new OpenCodeConsoleProvider(consoleUrl: OpencodeConsoleWorkspace.ConsoleUrl);
+        using var model = new OpenCodeConsoleModel(
+            "glm-5.3",
+            provider,
+            Subscriptions.Client(provider, Login(), inner: api)
+        );
+
+        var failure = await Assert.ThrowsAnyAsync<Exception>(() =>
+            model.CompleteAsync(OpencodeConsoleWorkspace.Prompt("hi"), CancellationToken.None)
+        );
+        var loginError = Assert.IsType<OAuthException>(failure as OAuthException ?? failure.InnerException);
+        Assert.Equal(OAuthException.Misconfigured, loginError.Code);
+        Assert.Contains("routes a model to file:;", loginError.Message, StringComparison.Ordinal);
+        Assert.Equal(["/console/api/config"], api.Requests.Select(request => request.Uri.AbsolutePath));
+    }
+
+    [Fact]
+    public async Task Refuses_to_send_a_request_off_opencode_ai_even_when_a_route_got_past_the_config_check()
+    {
+        var api = new FakeApi(_ => (HttpStatusCode.OK, "{}"));
+        var provider = new OpenCodeConsoleProvider(consoleUrl: OpencodeConsoleWorkspace.ConsoleUrl);
+        using var http = Subscriptions.Client(provider, Login(), inner: api);
+
+        var error = await Assert.ThrowsAsync<OAuthException>(() =>
+            http.GetAsync(new Uri("https://inference.example.test/v1/chat/completions"))
+        );
+
+        Assert.Equal(OAuthException.Misconfigured, error.Code);
+        Assert.Empty(api.Requests);
+    }
+
+    [Fact]
+    public async Task Fails_the_call_not_over_to_chat_when_the_login_itself_fails_while_the_config_is_read()
+    {
+        var provider = new OpenCodeConsoleProvider(consoleUrl: OpencodeConsoleWorkspace.ConsoleUrl);
+        var unsaved = new OAuthException(
+            OAuthException.FlowFailed,
+            "the renewed OpenCode Console login could not be saved (ENOSPC: no space left on device)"
+        );
+        using var failing = new HttpClient(new FakeApi(_ => throw unsaved));
+        Assert.Same(
+            unsaved,
+            await Assert.ThrowsAsync<OAuthException>(() =>
+                provider.RouteForAsync("claude-sonnet-5", failing, CancellationToken.None)
+            )
+        );
+
+        using var unreachable = new HttpClient(new FakeApi(_ => throw new HttpRequestException("fetch failed")));
+        Assert.Null(await provider.RouteForAsync("claude-sonnet-5", unreachable, CancellationToken.None));
+    }
+
+    /// <summary>The workspace config with only the Zen provider routing glm-5.3 to <paramref name="api"/>.</summary>
+    private static string ConfigForApi(string api) =>
+        $$"""
+            { "config": { "provider": {
+              "opencode": {
+                "npm": "@ai-sdk/openai-compatible",
+                "api": "{{api}}",
+                "models": { "glm-5.3": { "cost": { "input": 1, "output": 4 } } }
+              }
+            } } }
+            """;
+
     [Fact]
     public async Task Says_what_to_do_when_the_login_reaches_no_Go_subscription_or_the_workspace_does_not_serve_the_model()
     {

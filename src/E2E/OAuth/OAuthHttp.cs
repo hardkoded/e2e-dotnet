@@ -10,8 +10,14 @@ namespace E2E.OAuth;
 /// <summary>HTTP the logins share.</summary>
 internal static class OAuthHttp
 {
-    /// <summary>The client login flows use when the caller gives none.</summary>
-    public static readonly HttpClient Shared = new() { Timeout = TimeSpan.FromSeconds(60) };
+    /// <summary>
+    /// The client login flows use when the caller gives none. It does not follow redirects: every request it sends carries a credential, and
+    /// <see cref="TokenEndpoint.PostCredentialAsync"/> refuses a redirect instead. Redirect following is the handler's in .NET, never one request's.
+    /// </summary>
+    public static readonly HttpClient Shared = new(new HttpClientHandler { AllowAutoRedirect = false })
+    {
+        Timeout = TimeSpan.FromSeconds(60),
+    };
 
     /// <summary>Sends <paramref name="request"/>; an unreachable host is <see cref="OAuthException.FlowFailed"/> naming the vendor.</summary>
     public static async Task<HttpResponseMessage> SendAsync(

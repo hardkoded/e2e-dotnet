@@ -206,9 +206,17 @@ internal sealed class CallbackServer : IDisposable
 
     private async Task HandleAsync(NetworkStream stream, string target, CancellationToken cancellationToken)
     {
-        if (!Uri.TryCreate("http://localhost" + target, UriKind.Absolute, out var url))
+        // Anything on the machine can reach the port, so no request may throw out of the listener: resolving the target
+        // against this login's own address refuses a target such as `//[`, which reads as an authority with an invalid
+        // host, without ending the login. Upstream's callback server answers the same with 400 from `URL.parse`.
+        Uri url;
+        try
         {
-            await ReplyAsync(stream, 400, "Login failed", "The request is not valid.", cancellationToken)
+            url = new Uri(new Uri(RedirectUri), target);
+        }
+        catch (UriFormatException)
+        {
+            await ReplyAsync(stream, 400, "Bad request", "This address is not part of the login.", cancellationToken)
                 .ConfigureAwait(false);
             return;
         }

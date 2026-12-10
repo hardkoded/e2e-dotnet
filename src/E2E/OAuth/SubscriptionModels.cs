@@ -32,6 +32,8 @@ public abstract class DelegatingModel : IAgentModel, IDisposable
 
     public async Task<ModelResponse> CompleteAsync(ModelRequest request, CancellationToken cancellationToken)
     {
+        // A call aborted before it starts starts no lookup.
+        cancellationToken.ThrowIfCancellationRequested();
         var model = _resolved;
         if (model is null)
         {

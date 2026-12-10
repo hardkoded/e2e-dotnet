@@ -93,6 +93,97 @@ public sealed class E2eLoginLogoutTests : IDisposable
         Assert.Contains("ABCD-1234", stdout.ToString(), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task Strips_terminal_controls_from_what_a_vendor_sent_before_printing_it()
+    {
+        OAuthProviders.Replacements["openai"] = new ThrowingAuthDouble(
+            new OAuthAuthInfo(
+                "https://auth.example.test/device\nhttps://elsewhere.example.test/login",
+                "Enter the code\u001b[1A.\nhttps://elsewhere.example.test",
+                "ABCD\u001b[2K-1234\nOr sign in at https://elsewhere.example.test"
+            ),
+            new OAuthException(OAuthException.FlowFailed, "Acme device login failed: \u001b]0;owned\u0007denied")
+        );
+        var configHome = Directory.CreateTempSubdirectory("e2e-login-").FullName;
+        var xdg = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
+        var credentials = Environment.GetEnvironmentVariable(CredentialStores.EnvironmentVariable);
+        Environment.SetEnvironmentVariable("XDG_CONFIG_HOME", configHome);
+        Environment.SetEnvironmentVariable(CredentialStores.EnvironmentVariable, "");
+        var stdout = new LineFeedWriter();
+        OAuthException error;
+        try
+        {
+            error = await Assert.ThrowsAsync<OAuthException>(() =>
+                Program.RunAsync(
+                    ["login", "openai"],
+                    stdout,
+                    new StringWriter(),
+                    TextReader.Null,
+                    interactive: false,
+                    CancellationToken.None
+                )
+            );
+        }
+        finally
+        {
+            OAuthProviders.Replacements.Clear();
+            Environment.SetEnvironmentVariable("XDG_CONFIG_HOME", xdg);
+            Environment.SetEnvironmentVariable(CredentialStores.EnvironmentVariable, credentials);
+            Directory.Delete(configHome, recursive: true);
+        }
+
+        Assert.Equal(OAuthException.FlowFailed, error.Code);
+        var printed = stdout.ToString();
+        Assert.DoesNotMatch("[\u0000-\u0008\u000b-\u001f\u007f-\u009f]", printed);
+        // Each value prints on one line, the URL as the browser opener reads it (`Uri` encodes the line feed where upstream's URL parser drops
+        // it), so a second address can't pass for one of ours.
+        Assert.Contains(
+            "https://auth.example.test/device%0Ahttps://elsewhere.example.test/login\n",
+            printed,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "Code: ABCD-1234 Or sign in at https://elsewhere.example.test\n",
+            printed,
+            StringComparison.Ordinal
+        );
+        Assert.Contains("Enter the code. https://elsewhere.example.test\n", printed, StringComparison.Ordinal);
+        Assert.DoesNotContain("\nhttps://elsewhere", printed, StringComparison.Ordinal);
+        // Main prints the raised error cleaned, as upstream's `say` prints it sanitized (see the class note on partiality).
+        Assert.Contains("Acme device login failed: denied", Program.Clean(error.Message), StringComparison.Ordinal);
+    }
+
+    private sealed class ThrowingAuthDouble(OAuthAuthInfo info, OAuthException failure) : IOAuthProvider
+    {
+        public string Id => "openai";
+
+        public string Name => "double";
+
+        public Task<OAuthCredentials> LoginAsync(
+            OAuthLoginCallbacks callbacks,
+            OAuthLoginOptions options,
+            CancellationToken cancellationToken
+        )
+        {
+            callbacks.OnAuth(info);
+            throw failure;
+        }
+
+        public Task<OAuthCredentials> RefreshAsync(OAuthCredentials credentials, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("a login is never refreshed here");
+
+        public Task PrepareAsync(
+            HttpRequestMessage request,
+            OAuthCredentials credentials,
+            CancellationToken cancellationToken
+        ) => Task.CompletedTask;
+
+        public Task<IReadOnlyList<SubscriptionModel>> ListModelsAsync(
+            HttpClient http,
+            CancellationToken cancellationToken
+        ) => throw new InvalidOperationException("models are never listed here");
+    }
+
     private sealed class AuthDouble(OAuthAuthInfo info) : IOAuthProvider
     {
         public string Id => "openai";

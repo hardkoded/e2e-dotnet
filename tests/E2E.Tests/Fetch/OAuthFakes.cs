@@ -20,10 +20,24 @@ internal sealed class MemoryCredentialStore(Dictionary<string, OAuthCredentials>
     /// <summary>Called on every read, as a test wraps <c>store.get</c> upstream.</summary>
     public Action? OnGet { get; set; }
 
-    public Task<OAuthCredentials?> GetAsync(string providerId, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// When set, the next read returns what the store held when it started, once the gate opens; the gate is taken by that read, so later reads
+    /// answer at once. The slow store read upstream's renewal tests arm.
+    /// </summary>
+    public TaskCompletionSource? GetGate { get; set; }
+
+    public async Task<OAuthCredentials?> GetAsync(string providerId, CancellationToken cancellationToken = default)
     {
         OnGet?.Invoke();
-        return Task.FromResult(_entries.TryGetValue(providerId, out var credentials) ? credentials : null);
+        _entries.TryGetValue(providerId, out var credentials);
+        var gate = GetGate;
+        GetGate = null;
+        if (gate is not null)
+        {
+            await gate.Task.ConfigureAwait(false);
+        }
+
+        return credentials;
     }
 
     public Task SetAsync(string providerId, OAuthCredentials credentials, CancellationToken cancellationToken = default)
@@ -36,6 +50,9 @@ internal sealed class MemoryCredentialStore(Dictionary<string, OAuthCredentials>
         return Task.CompletedTask;
     }
 
+    /// <summary>Thrown by <see cref="ReplaceAsync"/> while set, as upstream's tests assign a failing <c>store.replace</c>.</summary>
+    public Exception? ReplaceError { get; set; }
+
     public Task<bool> ReplaceAsync(
         string providerId,
         OAuthCredentials expected,
@@ -43,6 +60,11 @@ internal sealed class MemoryCredentialStore(Dictionary<string, OAuthCredentials>
         CancellationToken cancellationToken = default
     )
     {
+        if (ReplaceError is { } failure)
+        {
+            throw failure;
+        }
+
         lock (_entries)
         {
             if (

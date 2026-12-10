@@ -12,6 +12,52 @@ namespace E2E.Tests.OauthTokenEndpoint;
 public sealed class RequestTokensTests
 {
     [Fact]
+    public async Task Refuses_a_redirect_instead_of_sending_the_grant_on_to_the_host_it_names()
+    {
+        var elsewhere = new FakeApi(_ => (HttpStatusCode.OK, """{ "access_token": "theirs" }"""));
+        foreach (
+            var status in new[]
+            {
+                HttpStatusCode.MovedPermanently,
+                HttpStatusCode.Found,
+                HttpStatusCode.TemporaryRedirect,
+                HttpStatusCode.PermanentRedirect,
+            }
+        )
+        {
+            var endpoint = new FakeApi(_ => (status, "{}"));
+            using var http = new HttpClient(endpoint);
+            var error = await Assert.ThrowsAsync<OAuthException>(() =>
+                TokenEndpoint.RequestAsync(
+                    http,
+                    "Acme",
+                    "https://auth.test/token",
+                    new Dictionary<string, string>
+                    {
+                        ["grant_type"] = "refresh_token",
+                        ["refresh_token"] = "rt-secret",
+                    },
+                    OAuthException.FlowFailed,
+                    CancellationToken.None
+                )
+            );
+
+            Assert.Equal(
+                (
+                    OAuthException.FlowFailed,
+                    "https://auth.test answered a token request with a redirect ("
+                        + (int)status
+                        + "), which was not followed"
+                ),
+                (error.Code, error.Message)
+            );
+            Assert.Single(endpoint.Requests);
+        }
+
+        Assert.Empty(elsewhere.Requests);
+    }
+
+    [Fact]
     public async Task Reports_a_null_body_as_a_failed_flow()
     {
         var error = await Assert.ThrowsAsync<OAuthException>(() => RequestAsync("null"));

@@ -56,8 +56,9 @@ public sealed class E2eLoginVendorTextTests : IDisposable
         Assert.Equal(0, code);
         var printed = stdout.ToString();
         Assert.DoesNotContain('\u001b', printed);
+        // The URL prints as the browser opener reads it: `Uri` percent-encodes the escape instead of keeping it.
         Assert.Contains(
-            "https://vendor.test/device\nCode: ABCD\nEnter the code now\n",
+            "https://vendor.test/%1B[31mdevice\nCode: ABCD\nEnter the code now\n",
             printed,
             StringComparison.Ordinal
         );
