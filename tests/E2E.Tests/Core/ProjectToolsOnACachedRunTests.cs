@@ -177,7 +177,11 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
         for (var round = 1; round <= options.Rounds; round++)
         {
             options.Before?.Invoke(round);
-            var opened = await HostOf(options.World?.Invoke(), options.Secrets?.Invoke(round), options.Engine?.Invoke());
+            var opened = await HostOf(
+                options.World?.Invoke(),
+                options.Secrets?.Invoke(round),
+                options.Engine?.Invoke()
+            );
             var session = await opened.NewSessionAsync();
             await session.App.OpenAsync("/");
             var strict = options.StrictFrom is { } from && round >= from;
@@ -1018,7 +1022,15 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
             {
                 0 => ModelResponses.Call("read_order", new { }),
                 1 => verb == "select"
-                    ? ModelResponses.Call("select", new { role = "combobox", name = "Plan", value = "Pro" })
+                    ? ModelResponses.Call(
+                        "select",
+                        new
+                        {
+                            role = "combobox",
+                            name = "Plan",
+                            value = "Pro",
+                        }
+                    )
                     : ModelResponses.Call("scroll_to", new { text = "Order 12" }),
                 _ => ModelResponses.Done("passed", "done"),
             }
@@ -1026,7 +1038,13 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
         ScriptedScene Scene() =>
             new(_ =>
             {
-                var status = new ScriptedNode { Id = "status", Role = "status", Name = "Status", Text = "Waiting" };
+                var status = new ScriptedNode
+                {
+                    Id = "status",
+                    Role = "status",
+                    Name = "Status",
+                    Text = "Waiting",
+                };
                 return
                 [
                     new ScriptedNode
@@ -1095,25 +1113,21 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
             var count = call.ToolResults?.Count ?? 0;
             if (count == 0)
             {
-                return Batch(
-                    [
-                        .. names.Select(name =>
-                            name == "tap"
-                                ? ModelResponses.Tap("button", "Add to cart")
-                                : ModelResponses.Call(name, new { item = "book" })
-                        ),
-                    ]
-                );
+                return Batch([
+                    .. names.Select(name =>
+                        name == "tap"
+                            ? ModelResponses.Tap("button", "Add to cart")
+                            : ModelResponses.Call(name, new { item = "book" })
+                    ),
+                ]);
             }
 
             return count == names.Length
-                ? Batch(
-                    [
-                        .. names.Contains("tap") ? [] : new[] { ModelResponses.Tap("button", "Add to cart") },
-                        Check(),
-                        ModelResponses.Tap("button", "Pay now"),
-                    ]
-                )
+                ? Batch([
+                    .. names.Contains("tap") ? [] : new[] { ModelResponses.Tap("button", "Add to cart") },
+                    Check(),
+                    ModelResponses.Tap("button", "Pay now"),
+                ])
                 : ModelResponses.Done("passed", "paid");
         });
 
@@ -1165,7 +1179,11 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
                     ModelResponses.Call("lookup_item", new { item = "book" }),
                     ModelResponses.Call("check_stock", new { item = "book" })
                 ),
-                2 => Batch(ModelResponses.Tap("button", "Add to cart"), Check(), ModelResponses.Tap("button", "Pay now")),
+                2 => Batch(
+                    ModelResponses.Tap("button", "Add to cart"),
+                    Check(),
+                    ModelResponses.Tap("button", "Pay now")
+                ),
                 _ => ModelResponses.Done("passed", "paid"),
             }
         );

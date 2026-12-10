@@ -38,8 +38,7 @@ internal sealed class ScriptedSceneEngine(ScriptedScene scene) : IEngine
             return Task.CompletedTask;
         }
 
-        public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
-            Task.FromResult(scene.Observe());
+        public Task<Observation> ObserveAsync(CancellationToken cancellationToken) => Task.FromResult(scene.Observe());
 
         public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken)
         {
