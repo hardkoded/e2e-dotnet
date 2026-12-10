@@ -145,11 +145,10 @@ internal sealed class FileAppFramesFixture : IDisposable
             session.DisposeAsync().AsTask().GetAwaiter().GetResult();
         }
 
-        try
+        if (Directory.Exists(Root))
         {
             Directory.Delete(Root, recursive: true);
         }
-        catch (IOException) { }
     }
 }
 
