@@ -79,6 +79,62 @@ internal static class NodeChecks
         };
     }
 
+    /// <summary>
+    /// Whether a locator's matches in a read that left out items of a long list out of view (<c>ChildrenOutOfView</c>) are all it would match in the
+    /// whole window. Every item left out is hidden, so an expression whose matches are never hidden (a role query, or one asked to be
+    /// <c>Visible</c>) misses none of them, when its scope, if any, is whole too: a scope's missed match could change which nodes the query searches
+    /// (the first match of a text scope could be an item left out). Nor does an index or a union of such expressions miss one. A filter on what a
+    /// node holds is whole only when none of its candidates holds a list with items left out. Any other expression (a text or test id query, which
+    /// match hidden nodes, or a selector) could miss one. Upstream's <c>wholeInReadWithItemsOutOfView</c>.
+    /// </summary>
+    internal static bool WholeInReadWithItemsOutOfView(LocatorExpression expression, SemanticNode root) =>
+        WholeInReadWithItemsOutOfView(expression, root, expression.IncludeHidden);
+
+    /// <summary>
+    /// <paramref name="includeHidden"/> is <see cref="LocatorExpression.IncludeHidden"/> of the whole expression (.NET-only: <c>ToBeAttachedAsync</c> and
+    /// <c>WaitForAsync</c> set it), which makes a role query match a hidden node too, so it can match an item left out; a <c>Visible</c> query never does.
+    /// </summary>
+    private static bool WholeInReadWithItemsOutOfView(
+        LocatorExpression expression,
+        SemanticNode root,
+        bool includeHidden
+    )
+    {
+        switch (expression.Kind)
+        {
+            case "index":
+                return WholeInReadWithItemsOutOfView(expression.Source!, root, includeHidden);
+            case "union":
+                return WholeInReadWithItemsOutOfView(expression.Left!, root, includeHidden)
+                    && WholeInReadWithItemsOutOfView(expression.Right!, root, includeHidden);
+            case "filter":
+                if (!WholeInReadWithItemsOutOfView(expression.Source!, root, includeHidden))
+                {
+                    return false;
+                }
+
+                var conditions =
+                    expression.Has is not null
+                    || expression.HasNot is not null
+                    || expression.HasText is not null
+                    || expression.HasNotText is not null;
+                return !conditions
+                    || !ExpressionResolution.ResolveExpression(expression.Source!, [root]).Any(HoldsItemsOutOfView);
+            case "selector" or "frame":
+                return false;
+            default:
+                return ((expression.Kind == "role" && !includeHidden) || expression.Visible)
+                    && (
+                        expression.Parent is null
+                        || WholeInReadWithItemsOutOfView(expression.Parent, root, includeHidden)
+                    );
+        }
+    }
+
+    /// <summary>Whether a node, or a node under it, left out children out of view.</summary>
+    private static bool HoldsItemsOutOfView(SemanticNode node) =>
+        (node.ChildrenOutOfView ?? 0) > 0 || (node.Children ?? []).Any(HoldsItemsOutOfView);
+
     /// <summary>Whether two rects are the same; two missing rects are not.</summary>
     internal static bool SameRect(Rect? a, Rect? b) =>
         a is { } left

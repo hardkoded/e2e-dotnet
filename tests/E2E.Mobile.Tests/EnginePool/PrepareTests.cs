@@ -23,7 +23,7 @@ public sealed class PrepareTests
         Assert.Equal("""[{"deviceId":"U-16E"}]""", result.Env[Harness.PoolVariableIn(result.Env, "IOS")]);
         Assert.Equal(4, h.Sessions.Count);
         Assert.Equal(["e2e-ios-0", "e2e-ios-0"], h.Sessions.Take(2));
-        Assert.Matches(@"^e2e-boot-[0-9a-f]{8}$", h.Sessions[2]);
+        Assert.Matches(@"^e2e-ios-boot-[0-9a-f]{8}$", h.Sessions[2]);
         Assert.Equal("e2e-ios-0", h.Sessions[3]);
         Assert.Equal(
             [

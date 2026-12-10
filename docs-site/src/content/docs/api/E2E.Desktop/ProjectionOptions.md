@@ -59,6 +59,21 @@ Every node of a minimized window is hidden: accessibility still reads its contro
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
+<a id="E2E_Desktop_ProjectionOptions_OffscreenItems_"></a>
+<a id="E2E_Desktop_ProjectionOptions_OffscreenItems"></a>
+
+### OffscreenItems
+
+
+```csharp
+public bool OffscreenItems { get; init; }
+```
+
+
+Marks the bindings of a read that listed the items of long lists out of view, which an observation leaves out.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_Desktop_ProjectionOptions_OnLookAlike_"></a>
 <a id="E2E_Desktop_ProjectionOptions_OnLookAlike"></a>
 

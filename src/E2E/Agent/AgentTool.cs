@@ -329,7 +329,7 @@ public sealed class AgentToolContext
 
 /// <summary>
 /// What a project tool's <c>toModelOutput</c> hands the model (upstream's <c>ModelOutput</c>): text, JSON, or a list of text and media parts.
-/// Each of text and JSON can be marked an error. A project tool reaches the model as text, so media is shown as a placeholder.
+/// Each of text and JSON can be marked an error. The first inline image of a content output goes to the model beside the text; any other media is shown as a placeholder.
 /// </summary>
 public abstract record AgentToolModelOutput
 {
@@ -346,6 +346,29 @@ public abstract record AgentToolModelOutput
 
     /// <summary>Whether the output is an error's: the step's failure streak counts it whatever its text says.</summary>
     public bool Failed => this is Text { IsError: true } or Json { IsError: true };
+
+    /// <summary>The first inline image of a content output, which goes to the model beside its text (upstream's <c>imageOf</c> in the ACP tools).</summary>
+    internal ExecutorPixels? FirstImage() =>
+        this is Content content
+        && content
+            .Parts.OfType<AgentToolOutputPart.Media>()
+            .FirstOrDefault(media => media.MediaType.StartsWith("image/", StringComparison.Ordinal))
+            is { } image
+        && TryDecode(image.Data) is { } bytes
+            ? new ExecutorPixels(bytes, image.MediaType, 0, 0, 1, 0)
+            : null;
+
+    private static byte[]? TryDecode(string data)
+    {
+        try
+        {
+            return Convert.FromBase64String(data);
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>The text the model reads.</summary>
     internal string ToText() =>

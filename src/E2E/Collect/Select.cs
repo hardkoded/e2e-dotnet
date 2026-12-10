@@ -32,7 +32,18 @@ internal sealed record ResolvedTestOptions(
     int Retries = 0,
     RecordingMode? Trace = null,
     RecordingMode? Video = null
-);
+)
+{
+    /// <summary>The saved sessions the test starts more contexts from, beside <see cref="Session"/> (upstream's <c>sessions</c>).</summary>
+    public IReadOnlyList<string> Sessions { get; init; } = [];
+
+    /// <summary>
+    /// Every saved session a test starts a context from: its own (<see cref="Session"/>), then the ones it makes more contexts from
+    /// (<see cref="Sessions"/>), each once (upstream's <c>consumedSessions</c>).
+    /// </summary>
+    public IReadOnlyList<string> ConsumedSessions() =>
+        [.. (Session is null ? Sessions : [Session, .. Sessions]).Distinct(StringComparer.Ordinal)];
+}
 
 /// <summary>What a pair does (upstream's <c>disposition</c>): run it, report it skipped, or report it as unselected.</summary>
 internal enum Disposition
@@ -529,15 +540,14 @@ internal static class Selector
             foreach (var test in tests)
             {
                 var options = optionsByTest[test.Id];
-                if (options.Session is null || !sessionProducers.TryGetValue(options.Session, out var producer))
-                {
-                    continue;
-                }
-
-                if (
-                    optionsByTest[producer.Id]
-                        .Agents.Any(agent => lastFailed.Contains(Ids.ResultId(producer.Id, target.Name, agent)))
-                )
+                var rerun = options
+                    .ConsumedSessions()
+                    .Any(session =>
+                        sessionProducers.TryGetValue(session, out var producer)
+                        && optionsByTest[producer.Id]
+                            .Agents.Any(agent => lastFailed.Contains(Ids.ResultId(producer.Id, target.Name, agent)))
+                    );
+                if (rerun)
                 {
                     foreach (var agent in options.Agents)
                     {
@@ -738,11 +748,19 @@ internal static class Selector
         var neededSetups = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         foreach (var pair in pairs)
         {
-            if (pair.Disposition != Disposition.Run || pair.Options.Session is not { } session)
+            if (pair.Disposition != Disposition.Run)
             {
                 continue;
             }
 
+            foreach (var session in pair.Options.ConsumedSessions())
+            {
+                Needs(pair, session);
+            }
+        }
+
+        void Needs(TestTargetPair pair, string session)
+        {
             if (!sessionProducers.TryGetValue(session, out var producer))
             {
                 // The setup may be in a file a narrowed run could not collect; its error is then the cause.
@@ -762,12 +780,12 @@ internal static class Selector
             }
 
             var key = $"{pair.Target.Name}::{producer.Id}";
-            if (!neededSetups.TryGetValue(key, out var sessions))
+            if (!neededSetups.TryGetValue(key, out var consumed))
             {
-                neededSetups[key] = sessions = new HashSet<string>(StringComparer.Ordinal);
+                neededSetups[key] = consumed = new HashSet<string>(StringComparer.Ordinal);
             }
 
-            sessions.Add(session);
+            consumed.Add(session);
         }
 
         var result = new List<TestTargetPair>(pairs.Count);

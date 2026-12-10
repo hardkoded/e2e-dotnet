@@ -113,6 +113,14 @@ internal sealed class TakenDevice(string deviceId, string holder, Exception refu
     public bool Kept { get; set; }
 }
 
+/// <summary>How <see cref="DevicePool.AcquireAsync"/> picks: for the worker's own device (<see cref="Primary"/>), and through <see cref="Reserve"/> beside other acquires. Upstream's <c>AcquireOptions</c>.</summary>
+internal sealed record AcquireOptions
+{
+    public bool Primary { get; init; }
+
+    public Func<string, bool>? Reserve { get; init; }
+}
+
 /// <summary>What names a slot's session: the target, and the <c>launch()</c> host holding it, if one does. Upstream's <c>SessionOwner</c> (<c>pool.ts</c>).</summary>
 public readonly record struct SessionOwner(string TargetName, string? HostId = null);
 
@@ -202,15 +210,7 @@ public sealed partial class DevicePool
     /// </summary>
     public SlotBinding? Binding(SessionOwner owner, int slot, IReadOnlyDictionary<string, string?> env)
     {
-        var (targetName, hostId) = owner;
-        IReadOnlyList<SlotBinding>? bindings;
-        lock (_bound)
-        {
-            bindings = _bound.GetValueOrDefault(targetName);
-        }
-
-        bindings ??= DeviceBindings.Decode(env.GetValueOrDefault(DeviceBindings.Variable(targetName, hostId)))
-            ?? RunSource(env).Fallback;
+        var bindings = BindingsOf(owner, env);
         if (bindings is null)
         {
             return null;
@@ -226,6 +226,110 @@ public sealed partial class DevicePool
         }
 
         return bindings[slot];
+    }
+
+    /// <summary>
+    /// The local device ids bound to this run's slots, so a context opened beside a worker's never takes a recycling slot's device.
+    /// Upstream's <c>MobileWorkerData.reservedDevices</c>, which <c>placeAll</c> hands every worker; the port's workers read the run's
+    /// bindings from its environment, so the list is read from the same place. Empty for a run that bound no local device.
+    /// </summary>
+    internal IReadOnlyList<string> ReservedDevices(SessionOwner owner, IReadOnlyDictionary<string, string?> env) =>
+        [.. (BindingsOf(owner, env) ?? []).Select(DeviceBindings.DeviceKey).OfType<string>()];
+
+    /// <summary>What this process's prepare bound for the target, else what prepare left in the environment, else the source's fallback.</summary>
+    private IReadOnlyList<SlotBinding>? BindingsOf(SessionOwner owner, IReadOnlyDictionary<string, string?> env)
+    {
+        var (targetName, hostId) = owner;
+        IReadOnlyList<SlotBinding>? bindings;
+        lock (_bound)
+        {
+            bindings = _bound.GetValueOrDefault(targetName);
+        }
+
+        return bindings
+            ?? DeviceBindings.Decode(env.GetValueOrDefault(DeviceBindings.Variable(targetName, hostId)))
+            ?? RunSource(env).Fallback;
+    }
+
+    /// <summary>
+    /// The session a context opened beside worker session <paramref name="session"/> drives: the worker's name with a
+    /// <c>-ctx-&lt;id&gt;</c> suffix. Upstream's <c>contextSessionFor</c>; the port names sessions after the target and the slot, not
+    /// after the owning process, so the name carries no owner.
+    /// </summary>
+    internal static string ContextSessionFor(string session) => $"{session}-ctx-{Guid.NewGuid().ToString("N")[..8]}";
+
+    /// <summary>
+    /// Another free local device to drive under <paramref name="session"/>: the first the pool may drive that is not in
+    /// <paramref name="skip"/> (the devices the worker drives already, and those that refused it) and no other session holds. Null for a
+    /// leased pool, or when none is free. A worker started without prepare acquires its own device
+    /// (<see cref="AcquireOptions.Primary"/>), and only it follows <c>E2E_DEVICE</c>. <see cref="AcquireOptions.Reserve"/> claims a
+    /// device for the caller, by its configured name before it resolves and by its id after, and refuses one an acquire beside it holds:
+    /// two at once never boot the same device. What it reserved is the caller's to release. Upstream's <c>acquire</c>. Not ported: its
+    /// <c>identify</c> boot, so a candidate whose id the inventory does not list is skipped.
+    /// </summary>
+    internal async Task<SlotBinding?> AcquireAsync(
+        SessionOwner owner,
+        IReadOnlyDictionary<string, string?> env,
+        string session,
+        IReadOnlySet<string> skip,
+        AcquireOptions? options,
+        CancellationToken cancellationToken
+    )
+    {
+        var source = options?.Primary == true ? RunSource(env) : _source;
+        if (source is not ILocalSource local)
+        {
+            return null;
+        }
+
+        var held = await HeldDevicesAsync(
+                owner,
+                new HashSet<string>([session], StringComparer.Ordinal),
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+        bool Reserved(string? device) => device is null || options?.Reserve is null || options.Reserve(device);
+        foreach (var candidate in await local.CandidatesAsync(owner, skip, cancellationToken).ConfigureAwait(false))
+        {
+            if (IsHeld(candidate, held))
+            {
+                continue;
+            }
+
+            var named = DeviceBindings.DeviceKey(candidate);
+            if (!Reserved(named))
+            {
+                continue;
+            }
+
+            var binding = candidate;
+            if (binding.DeviceId is null)
+            {
+                // A configured id already is the device's id; any other name needs `identify`'s boot, which the port does not have.
+                if (binding.Device is not { } device || !ReadsAsDeviceId(device))
+                {
+                    continue;
+                }
+
+                binding = binding with { Device = null, DeviceId = device };
+            }
+
+            // A name resolves to its id only here, and may be a device the worker drives already or another session holds.
+            var id = DeviceBindings.DeviceKey(binding);
+            if (skip.Contains(id ?? "") || IsHeld(binding, held))
+            {
+                continue;
+            }
+
+            if (id != named && !Reserved(id))
+            {
+                continue;
+            }
+
+            return binding;
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -548,9 +652,10 @@ public sealed partial class DevicePool
         CancellationToken cancellationToken
     )
     {
-        if (local && bindings[slot].DeviceId is null)
+        var binding = bindings[slot];
+        if (local && IsLocal(binding) && binding.DeviceId is null)
         {
-            bindings[slot] = await IdentifyAsync(bindings[slot], info, cancellationToken).ConfigureAwait(false);
+            bindings[slot] = await IdentifyAsync(binding, info, cancellationToken).ConfigureAwait(false);
         }
 
         var session = Session(new SessionOwner(info.TargetName, info.HostId), slot);
@@ -572,11 +677,15 @@ public sealed partial class DevicePool
         }
     }
 
+    /// <summary>Whether a binding drives a device on this machine's own daemon, rather than a provider's lease. Upstream's <c>isLocal</c>.</summary>
+    private static bool IsLocal(SlotBinding binding) =>
+        binding.Daemon is null && binding.Client is null && binding.LeaseId is null;
+
     /// <summary>
-    /// The device a local binding without an id drives, by id: a configured id as it is, else the one booted device of that name
-    /// when the inventory lists exactly one, else the one agent-device boots for the selection (a shut-down simulator, an AVD by
-    /// name, or the newest when nothing is named) under a session of its own, closed right after, so the device's own session can
-    /// be named after it. Upstream's <c>identify</c>.
+    /// The device a local binding without an id drives, by id: the one booted device of that name when the inventory lists
+    /// exactly one, else the one agent-device boots for the selection (a shut-down simulator, an AVD by name, or the newest
+    /// when nothing is named) under a session of its own, closed right after, so the device's own session can be named after
+    /// it. Upstream's <c>identify</c>.
     /// </summary>
     private async Task<SlotBinding> IdentifyAsync(
         SlotBinding binding,
@@ -584,28 +693,30 @@ public sealed partial class DevicePool
         CancellationToken cancellationToken
     )
     {
+        var owner = new SessionOwner(info.TargetName, info.HostId);
         if (binding.Device is { } named)
         {
             if (ReadsAsDeviceId(named))
             {
-                return ById(binding, named);
+                return binding with { Device = null, DeviceId = named };
             }
 
-            var listed = await _inventory(new SessionOwner(info.TargetName, info.HostId), cancellationToken)
-                .ConfigureAwait(false);
-            var booted = listed
+            var booted = (await _inventory(owner, cancellationToken).ConfigureAwait(false))
                 .Where(device => device.Booted && string.Equals(device.Name, named, StringComparison.OrdinalIgnoreCase))
                 .ToList();
             if (booted.Count == 1)
             {
-                return ById(binding, booted[0].Id);
+                return binding with { Device = null, DeviceId = booted[0].Id };
             }
         }
 
-        var client = _createClient($"{_options.Session ?? "e2e"}-boot-{Guid.NewGuid().ToString("n")[..8]}", binding);
-        info.Log(
-            $"booting {DeviceBindings.DeviceLabel(binding) ?? $"a {_options.Platform.WireName()} device"} to learn its id"
-        );
+        // Owned by this process, so a run after one killed mid-boot reclaims the device it claimed.
+        var host = owner.HostId is null ? "" : $"-{owner.HostId}";
+        var session =
+            $"{_options.Session ?? $"e2e-{owner.TargetName}{host}"}-boot-{Guid.NewGuid().ToString("N").Substring(0, 8)}";
+        var client = _createClient(session, binding);
+        var label = DeviceBindings.DeviceLabel(binding) ?? $"a {_options.Platform.WireName()} device";
+        info.Log($"booting {label} to learn its id");
         Task<JsonNode?>? boot = null;
         try
         {
@@ -621,31 +732,26 @@ public sealed partial class DevicePool
                     cancellationToken
                 )
                 .ConfigureAwait(false);
-
             // A daemon that names no id leaves the device as configured.
-            return Text(result?["id"]) is { Length: > 0 } id ? ById(binding, id) : binding;
+            return result?["id"] is JsonValue { } id && id.TryGetValue<string>(out var bootedId) && bootedId != ""
+                ? binding with
+                {
+                    Device = null,
+                    DeviceId = bootedId,
+                }
+                : binding;
         }
         finally
         {
-            await CloseBootAsync(client).ConfigureAwait(false);
+            await CloseQuietlyAsync(client, CancellationToken.None).ConfigureAwait(false);
 
             // A boot cancelled before it landed opens its session when it does; that session is closed then.
             if (cancellationToken.IsCancellationRequested && boot is not null)
             {
-                _ = boot.ContinueWith(_ => CloseBootAsync(client), TaskScheduler.Default);
+                _ = boot.ContinueWith(_ => CloseQuietlyAsync(client, CancellationToken.None), TaskScheduler.Default);
             }
         }
     }
-
-    private static Task CloseBootAsync(IDeviceClient client) =>
-        CleanupBudget.WithinAsync(
-            token => CloseQuietlyAsync(client, token),
-            E2EDefaults.CleanupTimeout,
-            CancellationToken.None
-        );
-
-    /// <summary>A binding that drives the device by its id instead of its name. Upstream's <c>byId</c>.</summary>
-    private static SlotBinding ById(SlotBinding binding, string id) => binding with { Device = null, DeviceId = id };
 
     /// <summary>Whether a binding selects, by id, a device another session holds. Upstream's <c>isHeld</c>.</summary>
     private static bool IsHeld(SlotBinding binding, IReadOnlySet<string> held) =>

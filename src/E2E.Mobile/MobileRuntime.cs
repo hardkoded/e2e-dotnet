@@ -1,0 +1,334 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using E2E.Engine;
+
+namespace E2E.Mobile;
+
+/// <summary>
+/// What every worker of one mobile engine shares: its options, client factory, pool, and the surfaces with an attempt
+/// open. Upstream's <c>MobileRuntime</c> (<c>mobile/src/worker.ts</c>), built by <c>mobileRuntime()</c>
+/// (<c>mobile/src/engine.ts</c>). The port's surface settings live in <see cref="Options"/>, as they did on the
+/// options before this runtime split them out; the registries below (worker per slot, claimed slots, surfaces with an
+/// attempt open, in-flight commands per device) are .NET-only: upstream's worker holds one surface per worker process,
+/// while this runtime serves every slot of a handle in one process, as <see cref="MobileEngineAdapter"/> did.
+/// </summary>
+internal sealed partial class MobileRuntime
+{
+    private readonly List<MobileSurface> _sessions = [];
+
+    // .NET-only: upstream's surface holds one `client`, `bound`, and `recording` for its worker. The port's attempt is a MobileSurface, so
+    // the runtime keeps the device of each worker slot here, across the attempts that run on it, until the worker is disposed.
+    private readonly Lock _workersGate = new();
+    private readonly Dictionary<(string Target, int Slot), DeviceWorker> _workers = [];
+
+    // .NET-only: upstream's worker holds one `attempt`; this runtime serves several slots, so the claims are per slot, under their own lock.
+    private readonly Lock _slotsGate = new();
+    private readonly HashSet<(string Target, int Slot)> _claimedSlots = [];
+
+    private readonly Dictionary<(string Target, int Slot, string? Device), InflightCommands> _inflight = [];
+
+    /// <summary>Creates the runtime over the local agent-device daemon, or the daemon a lease names. Needs Node 22.12 or newer at run time. A provider that implements <see cref="IDeviceClientSource"/> makes the clients itself instead.</summary>
+    internal MobileRuntime(MobileOptions options)
+        : this(options, ClientsOf(options)) { }
+
+    /// <summary>Creates the runtime over a client of the caller's making: the seam unit tests script.</summary>
+    internal MobileRuntime(MobileOptions options, DeviceClientFactory createClient)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(createClient);
+        Validate(options);
+        Options = options;
+        CreateClient = createClient;
+        Pool = new DevicePool(options, createClient);
+    }
+
+    public MobileOptions Options { get; }
+
+    /// <summary>The target's devices, one per worker slot.</summary>
+    public DevicePool Pool { get; }
+
+    /// <summary>How a surface's client is made, for its session and connection.</summary>
+    internal DeviceClientFactory CreateClient { get; }
+
+    /// <summary>The code that performs node actions, keys, scrolls, and screenshots.</summary>
+    internal IDeviceActions Actions { get; set; } = new DeviceActions();
+
+    /// <summary>The clock the transition budget counts on. Tests replace it with one the delays advance.</summary>
+    internal TimeProvider Clock { get; set; } = TimeProvider.System;
+
+    /// <summary>The wait between two attempts at a sparse snapshot. Tests replace it to spend no time.</summary>
+    internal Func<TimeSpan, CancellationToken, Task> Delay { get; set; } =
+        static (span, token) => Task.Delay(span, token);
+
+    /// <summary>The surfaces behind the attempts this runtime started that have not closed: the attempts running right now.</summary>
+    internal IReadOnlyList<MobileSurface> ActiveSurfaces
+    {
+        get
+        {
+            lock (_sessions)
+            {
+                return [.. _sessions];
+            }
+        }
+    }
+
+    internal void Register(MobileSurface session)
+    {
+        lock (_sessions)
+        {
+            _sessions.Add(session);
+        }
+    }
+
+    /// <summary>Takes a session off <see cref="ActiveSurfaces"/>. True when it was one of them, so only the call that removed it frees the slot it held.</summary>
+    internal bool Unregister(MobileSurface session)
+    {
+        lock (_sessions)
+        {
+            return _sessions.Remove(session);
+        }
+    }
+
+    /// <summary>The worker of a slot the runtime keeps, or a new one for the binding when it has none (upstream's surface, one per worker).</summary>
+    internal DeviceWorker WorkerOf(string targetName, int slot, SlotBinding? binding)
+    {
+        lock (_workersGate)
+        {
+            if (!_workers.TryGetValue((targetName, slot), out var worker))
+            {
+                _workers[(targetName, slot)] = worker = new DeviceWorker { Binding = binding };
+            }
+
+            return worker;
+        }
+    }
+
+    /// <summary>Forgets a worker the runtime disposed, if it still holds that one for the slot.</summary>
+    internal void DropWorker((string Target, int Slot) slot, DeviceWorker worker)
+    {
+        lock (_workersGate)
+        {
+            if (_workers.TryGetValue(slot, out var held) && ReferenceEquals(held, worker))
+            {
+                _workers.Remove(slot);
+            }
+        }
+    }
+
+    /// <summary>Takes every worker the runtime keeps, so each is disposed once.</summary>
+    private List<(string Target, int Slot, DeviceWorker Worker)> TakeWorkers()
+    {
+        lock (_workersGate)
+        {
+            var taken = _workers.Select(pair => (pair.Key.Target, pair.Key.Slot, pair.Value)).ToList();
+            _workers.Clear();
+            return taken;
+        }
+    }
+
+    /// <summary>Claims one worker slot for an attempt. Upstream's <c>startAttempt</c> refuses one while <c>this.attempt</c> is set.</summary>
+    internal void ClaimSlot(string targetName, int workerSlot)
+    {
+        lock (_slotsGate)
+        {
+            if (!_claimedSlots.Add((targetName, workerSlot)))
+            {
+                throw DeviceSupport.InvalidState("an attempt is already running on this agent-device engine");
+            }
+        }
+    }
+
+    /// <summary>Frees the worker slot an attempt held. A slot nobody holds stays free.</summary>
+    internal void ReleaseSlot(string targetName, int workerSlot)
+    {
+        lock (_slotsGate)
+        {
+            _claimedSlots.Remove((targetName, workerSlot));
+        }
+    }
+
+    /// <summary>
+    /// The device commands still running on one worker slot's device (the lease or device its binding names), kept across the attempts that drive it. Upstream's surface is
+    /// the worker and holds them itself; the port's session is one attempt, so the runtime holds them for the slot.
+    /// </summary>
+    internal InflightCommands InflightOf(string targetName, int slot, SlotBinding? binding)
+    {
+        lock (_inflight)
+        {
+            var key = (targetName, slot, binding?.LeaseId ?? DeviceBindings.DeviceLabel(binding));
+            if (!_inflight.TryGetValue(key, out var commands))
+            {
+                _inflight[key] = commands = new InflightCommands();
+            }
+
+            return commands;
+        }
+    }
+
+    /// <summary>Starts one attempt's surface: boots its slot's device under its session and resumes the app prepare opened there.</summary>
+    internal Task<MobileSurface> StartSurfaceAsync(MobileStartInfo info, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        return MobileSurface.StartAsync(this, info, cancellationToken);
+    }
+
+    /// <summary>
+    /// Ends the attempts running on this runtime, within the cleanup budget: each one's dangling recording is stopped and its slot freed. The
+    /// workers stay booted for the next attempt on their slot. Upstream's worker-level <c>endAttempt</c>. Cold, with no attempt running, it is a
+    /// no-op.
+    /// </summary>
+    internal async Task EndAllAttemptsAsync(TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        // Together, so one budget bounds the lot and one failing close does not leave the others running.
+        await Task.WhenAll(ActiveSurfaces.Select(session => session.EndAttemptAsync(timeout, cancellationToken)))
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Disposes every worker this runtime keeps and ends the attempts still running. Upstream's worker-level <c>dispose</c>: with a <paramref name="reuse"/>
+    /// signal that is not revoked, a leased device keeps its session for a replacement worker, and the lease is left to the run's finish.
+    /// </summary>
+    internal async Task DisposeWorkersAsync(
+        TimeSpan timeout,
+        CancellationToken? reuse,
+        CancellationToken cancellationToken
+    )
+    {
+        foreach (var session in ActiveSurfaces)
+        {
+            if (Unregister(session))
+            {
+                ReleaseSlot(session.Slot.Target, session.Slot.Slot);
+            }
+        }
+
+        await Task.WhenAll(
+                TakeWorkers()
+                    .Select(entry =>
+                        MobileSurface.DisposeWorkerAsync(
+                            this,
+                            (entry.Target, entry.Slot),
+                            entry.Worker,
+                            timeout,
+                            reuse,
+                            cancellationToken
+                        )
+                    )
+            )
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Closes the sessions the run kept open across its attempts, then the sessions prepare opened, and releases the leases, once per run and
+    /// target. The kept workers close first, each within the finish's cleanup budget; a close that outlives it is abandoned, as a hung hook is, and the release follows.
+    /// </summary>
+    internal async Task FinishAsync(MobileFinishInfo info, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+
+        // Together, as upstream's pool finish runs its session closes beside the source release under the one budget: a hung close does
+        // not delay the release.
+        await Task.WhenAll(
+                DisposeWorkersAsync(info.CleanupTimeout, null, cancellationToken),
+                Pool.FinishAsync(info, cancellationToken)
+            )
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>The core hook of upstream's <c>prepare</c>: <see cref="DevicePool.PrepareAsync"/> for this runtime's app.</summary>
+    internal async Task<EnginePrepareResult> PrepareEngineAsync(
+        EnginePrepareInfo info,
+        CancellationToken cancellationToken
+    )
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        var prepared = await Pool.PrepareAsync(
+                new MobilePrepareInfo
+                {
+                    RunId = info.RunId,
+                    TargetName = info.TargetName,
+                    HostId = info.HostId,
+                    ProjectRoot = info.ProjectRoot ?? Directory.GetCurrentDirectory(),
+                    Slots = info.Slots,
+                    Env = info.Env,
+                    App = Options.App,
+                    Log = info.Log,
+                },
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+        return new EnginePrepareResult { Workers = prepared.Workers, Env = prepared.Env };
+    }
+
+    /// <summary>The core hook of upstream's <c>finish</c>: <see cref="FinishAsync(MobileFinishInfo, CancellationToken)"/>.</summary>
+    internal Task FinishEngineAsync(EngineFinishInfo info, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        return FinishAsync(
+            new MobileFinishInfo
+            {
+                RunId = info.RunId,
+                TargetName = info.TargetName,
+                HostId = info.HostId,
+                Env = info.Env,
+                Log = info.Log,
+                CleanupTimeout = info.CleanupTimeout,
+            },
+            cancellationToken
+        );
+    }
+
+    /// <summary>
+    /// The core hook of upstream's <c>dispose</c>: <see cref="DisposeWorkersAsync(TimeSpan, CancellationToken?, CancellationToken)"/> with the reuse permission
+    /// of <see cref="EngineDisposeContext.ReuseSignal"/>. A live signal keeps each worker's run-owned lease for a replacement, which the run's finish
+    /// releases; a null or canceled signal closes the worker's session, as the run's own finish does.
+    /// </summary>
+    internal Task DisposeEngineAsync(EngineDisposeContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        CancellationToken? reuse = context.ReuseSignal is { IsCancellationRequested: false } live ? live : null;
+        return DisposeWorkersAsync(context.CleanupTimeout, reuse, cancellationToken);
+    }
+
+    internal static DeviceClientFactory ClientsOf(MobileOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return options.Provider is IDeviceClientSource source
+            ? source.CreateClient
+            : static (session, connection) => DeviceClientConfig.For(session, connection).Connect();
+    }
+
+    private static void Validate(MobileOptions options)
+    {
+        if (new object?[] { options.Device, options.Devices, options.Provider }.Count(choice => choice is not null) > 1)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                "mobile: set at most one of `Device`, `Devices`, and `Provider`"
+            );
+        }
+
+        if (options.Provider is { } provider && string.IsNullOrWhiteSpace(provider.Name))
+        {
+            throw new ConfigurationException("INVALID_CONFIG", "mobile: a `device` provider needs a non-empty `name`");
+        }
+
+        if (options.SettleMilliseconds < 0)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                "mobile: `settle` must be a non-negative integer of milliseconds, or false"
+            );
+        }
+
+        if (options.TransitionMilliseconds < 0)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                "mobile: `transition` must be a non-negative integer of milliseconds"
+            );
+        }
+    }
+}

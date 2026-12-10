@@ -101,6 +101,21 @@ public string? Name { get; init; }
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_Desktop_NodeBinding_OffscreenItems_"></a>
+<a id="E2E_Desktop_NodeBinding_OffscreenItems"></a>
+
+### OffscreenItems
+
+
+```csharp
+public bool OffscreenItems { get; init; }
+```
+
+
+Read with the out-of-view items of long lists listed (a locator's read), which a check of the same control must read the same way to compare.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_Desktop_NodeBinding_Rect_"></a>
 <a id="E2E_Desktop_NodeBinding_Rect"></a>
 

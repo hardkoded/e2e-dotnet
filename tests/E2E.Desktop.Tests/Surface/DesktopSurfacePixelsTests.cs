@@ -72,6 +72,25 @@ public sealed class DesktopSurfacePixelsTests : SurfaceTestBase
     }
 
     [Fact]
+    public async Task Captures_a_window_whose_long_list_left_out_items_out_of_view_which_draw_nothing_and_reads_none_of_them_for_the_mask()
+    {
+        var shot = Form();
+        var elided = WithTree(shot, tree => tree["elided"] = 1_000);
+        var (surface, fake, _) = await Launched(
+            new Scenario { ["snapshot"] = [elided], ["screenshot"] = [CaptureOf(shot)] },
+            new LaunchOptions
+            {
+                Observe = false,
+                Options = new DesktopOptions { Snapshot = DesktopSnapshotMode.Interactive },
+            }
+        );
+        var observed = await surface.ObserveAsync(Operation(), WithPixels);
+        Assert.NotNull(observed.Pixels);
+        Assert.Equal(1, observed.Pixels!.MaskedRegionCount);
+        Assert.All(fake.Of("snapshot"), call => Assert.False(((SnapshotRequest)call.Args[0]!).OffscreenItems));
+    }
+
+    [Fact]
     public async Task Tries_a_window_with_no_secure_field_again_when_its_read_ran_out_of_time_and_refuses_one_deeper_than_maxDepth()
     {
         var window = Plain();

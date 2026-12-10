@@ -10,7 +10,7 @@ namespace E2E.Electron;
 /// What this engine adds to each <c>screen</c> of a <c>context</c>: the window's own URL, a CSS locator in it, code run in its page, and its reload.
 /// The harness makes one per screen, over a context whose operations name that window. Upstream's <c>ElectronScreenMembers</c>
 /// (<c>screen-members.ts</c>), whose <c>createScreenMembers</c> is <see cref="Create"/>. Upstream's harness copies these onto the core screen; C#
-/// objects take no members at run time, so the typed accessors that expose them on a screen are #3200's.
+/// objects take no members at run time, so a test reads them as <c>screen.Members&lt;ElectronScreenMembers&gt;()</c> (<see cref="WindowScreen.Members{T}"/>).
 /// </summary>
 public sealed class ElectronScreenMembers
 {

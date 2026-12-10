@@ -38,6 +38,9 @@ internal sealed record Decl(string Title)
     /// <summary>The sessions a setup test saves; non-null makes the declaration a setup test.</summary>
     public string[]? Sessions { get; init; }
 
+    /// <summary>The saved sessions the test starts more contexts from (upstream's <c>sessions</c> test option).</summary>
+    public string[] ContextSessions { get; init; } = [];
+
     public string[] Agents { get; init; } = ["default"];
 }
 
@@ -91,7 +94,10 @@ internal static class SelectKit
                 decl.Agents,
                 decl.Skip ? "skipped" : null,
                 decl.Serial is not null
-            ),
+            )
+            {
+                Sessions = decl.ContextSessions,
+            },
         };
     }
 

@@ -10,17 +10,6 @@ namespace E2E.Mobile.Tests.Engine;
 
 public sealed class LifecycleTests
 {
-    /// <summary>A name the inventory lists no booted device for boots once to learn its id, then warms.</summary>
-    private static readonly string[] WarmOnly =
-    [
-        "devices.list",
-        "devices.list",
-        "devices.boot",
-        "sessions.close",
-        "devices.boot",
-        "command.prepare",
-    ];
-
     private static readonly string[] BootRunnerOpen = ["devices.boot", "command.prepare", "apps.open"];
 
     private static JsonArray Inventory(params (string Platform, string Id, string Name, bool Booted)[] devices) =>
@@ -102,6 +91,7 @@ public sealed class LifecycleTests
     {
         string[] pool = ["iPhone 17", "iPhone 17 Pro", "iPhone Air"];
         var h = Harness.Create(options => options with { Devices = pool });
+        Assert.Equal(3, h.Engine.Pool.Size);
         h.Fake.Respond(DeviceMethods.DevicesList, _ =>
             Inventory(
                 ("ios", "U-17", "iPhone 17", true),
@@ -109,10 +99,9 @@ public sealed class LifecycleTests
                 ("ios", "U-AIR", "iPhone Air", true)
             )
         );
-        Assert.Equal(3, h.Engine.Pool.Size);
         var lines = new List<string>();
         await h.Engine.PrepareAsync(h.PrepareInfo(2, log: lines.Add), CancellationToken.None);
-        // The inventory is read under slot 0's session, to bind the pool and to match each name to its id.
+        // The inventory is read through slot 0's session, to bind the pool and to match each name to its id.
         Assert.Equal(["e2e-ios-0", "e2e-ios-0", "e2e-ios-0", "e2e-ios-0", "e2e-ios-1"], h.Sessions);
         Assert.Equal(
             [
@@ -144,30 +133,34 @@ public sealed class LifecycleTests
         // suite's `device.installApp()` comes later. A pinned app whose build is not on yet is not opened either,
         // and the log says why.
         var bare = Harness.Create(options => options with { Device = "iPhone 16e" }, pinned: false);
+        bare.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "U-16E", "iPhone 16e", true)));
         await bare.Engine.PrepareAsync(bare.PrepareInfo(1), CancellationToken.None);
-        Assert.Equal(WarmOnly, bare.Fake.Methods());
+        Assert.Equal(["devices.list", "devices.list", "devices.boot", "command.prepare"], bare.Fake.Methods());
         var build = Harness.Create(
             options => options with { Device = "iPhone 16e" },
             pinned: false,
             app: app => app with { AppPath = "build/App.app" }
         );
+        build.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "U-16E", "iPhone 16e", true)));
         await build.Engine.PrepareAsync(build.PrepareInfo(1), CancellationToken.None);
-        Assert.Equal(WarmOnly, build.Fake.Methods());
+        Assert.Equal(["devices.list", "devices.list", "devices.boot", "command.prepare"], build.Fake.Methods());
         var pinnedBuild = Harness.Create(
             options => options with { Device = "iPhone 16e" },
             app: app => app with { AppPath = "build/App.app" }
         );
         var pinnedLines = new List<string>();
+        pinnedBuild.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "U-16E", "iPhone 16e", true)));
         await pinnedBuild.Engine.PrepareAsync(pinnedBuild.PrepareInfo(1, log: pinnedLines.Add), CancellationToken.None);
-        Assert.Equal(WarmOnly, pinnedBuild.Fake.Methods());
-        Assert.Matches(@"Settings awaits the suite's device.installApp\(\)", pinnedLines[2]);
-        Assert.Matches(@"^iPhone 16e: boot \d+\.\ds, iOS runner \d+\.\ds$", pinnedLines[3]);
+        Assert.Equal(["devices.list", "devices.list", "devices.boot", "command.prepare"], pinnedBuild.Fake.Methods());
+        Assert.Matches(@"Settings awaits the suite's device.installApp\(\)", pinnedLines[1]);
+        Assert.Matches(@"^U-16E: boot \d+\.\ds, iOS runner \d+\.\ds$", pinnedLines[2]);
 
         var single = Harness.Create(options => options with { Device = "iPhone 16e", Session = "qa" });
         Assert.Equal(1, single.Engine.Pool.Size);
+        single.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "U-16E", "iPhone 16e", true)));
         await single.Engine.PrepareAsync(single.PrepareInfo(1), CancellationToken.None);
-        Assert.Matches(@"^qa-0,qa-0,qa-boot-[0-9a-f]{8},qa-0$", string.Join(",", single.Sessions));
-        JsonAssert.Args("""{"platform":"ios","device":"iPhone 16e"}""", single.Fake.LastArgs("devices.boot"));
+        Assert.Equal(["qa-0", "qa-0", "qa-0"], single.Sessions);
+        JsonAssert.Args("""{"platform":"ios","udid":"U-16E"}""", single.Fake.LastArgs("devices.boot"));
     }
 
     [Fact]
@@ -185,13 +178,11 @@ public sealed class LifecycleTests
                     },
                 }
         );
+        h.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "U-16E", "iPhone 16e", true)));
         var result = await h.Engine.PrepareAsync(h.PrepareInfo(1), CancellationToken.None);
-        Assert.Equal(
-            ["devices.list", "devices.list", "devices.boot", "sessions.close", .. BootRunnerOpen],
-            h.Fake.Methods()
-        );
-        JsonAssert.Args("""{"app":"Settings","platform":"ios","device":"iPhone 16e"}""", h.Fake.LastArgs("apps.open"));
-        Assert.Equal("""[{"device":"iPhone 16e"}]""", result.Env[Harness.PoolVariableIn(result.Env, "IOS")]);
+        Assert.Equal(["devices.list", "devices.list", .. BootRunnerOpen], h.Fake.Methods());
+        JsonAssert.Args("""{"app":"Settings","platform":"ios","udid":"U-16E"}""", h.Fake.LastArgs("apps.open"));
+        Assert.Equal("""[{"deviceId":"U-16E"}]""", result.Env[Harness.PoolVariableIn(result.Env, "IOS")]);
 
         // The worker's first fresh launch presets the permissions on the app by name, with no open first.
         var session = await h.Boot("ios", 0, Harness.WorkerEnv(result));
@@ -200,11 +191,11 @@ public sealed class LifecycleTests
         var after = h.Fake.Calls.Skip(before).ToList();
         Assert.Equal(["settings.update", "apps.open"], after.Select(call => call.Method));
         JsonAssert.Args(
-            """{"setting":"permission","permission":"camera","state":"grant","platform":"ios","device":"iPhone 16e","app":"Settings"}""",
+            """{"setting":"permission","permission":"camera","state":"grant","platform":"ios","udid":"U-16E","app":"Settings"}""",
             after[0].Args
         );
         JsonAssert.Args(
-            """{"app":"Settings","platform":"ios","device":"iPhone 16e","relaunch":true,"launchArgs":["-e2e","YES"]}""",
+            """{"app":"Settings","platform":"ios","udid":"U-16E","relaunch":true,"launchArgs":["-e2e","YES"]}""",
             after[1].Args
         );
     }
@@ -214,12 +205,13 @@ public sealed class LifecycleTests
     {
         var h = Harness.Create(options => options with { Device = "iPhone 16e" });
         h.Fake.Respond(DeviceMethods.AppsOpen, _ => throw new InvalidOperationException("runner still installing"));
+        h.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "U-16E", "iPhone 16e", true)));
         var lines = new List<string>();
         var result = await h.Engine.PrepareAsync(h.PrepareInfo(1, log: lines.Add), CancellationToken.None);
-        Assert.Matches(@"Settings did not open.*runner still installing", lines[2]);
+        Assert.Matches(@"Settings did not open.*runner still installing", lines[1]);
 
         // Nothing put the session on the app, and the binding says so: the worker's first launch binds it itself.
-        Assert.Equal("""[{"device":"iPhone 16e"}]""", result.Env[Harness.PoolVariableIn(result.Env, "IOS")]);
+        Assert.Equal("""[{"deviceId":"U-16E"}]""", result.Env[Harness.PoolVariableIn(result.Env, "IOS")]);
     }
 
     [Fact]
@@ -227,12 +219,13 @@ public sealed class LifecycleTests
     {
         var h = Harness.Create(options => options with { Device = "iPhone 16e" });
         h.Fake.Respond(DeviceMethods.CommandPrepare, _ => throw new InvalidOperationException("runner still building"));
+        h.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "U-16E", "iPhone 16e", true)));
         var lines = new List<string>();
         await h.Engine.PrepareAsync(h.PrepareInfo(1, log: lines.Add), CancellationToken.None);
-        Assert.Matches(@"runner not prepared.*runner still building", lines[2]);
+        Assert.Matches(@"runner not prepared.*runner still building", lines[1]);
 
         // The warm-up open would start the runner again under open's shorter budget, so the slot is left unopened.
-        Assert.Equal(WarmOnly, h.Fake.Methods());
+        Assert.Equal(["devices.list", "devices.list", "devices.boot", "command.prepare"], h.Fake.Methods());
 
         h.Fake.Respond(DeviceMethods.CommandPrepare, _ =>
             throw new AgentDeviceError("RUNNER_BUSY", "the runner is still finishing a command")
@@ -276,10 +269,11 @@ public sealed class LifecycleTests
                 }
             )
         );
+        h.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "U-16E", "iPhone 16e", true)));
         var lines = new List<string>();
         await h.Engine.PrepareAsync(h.PrepareInfo(1, log: lines.Add), CancellationToken.None);
-        Assert.Matches(@"runner not prepared.*prepare is not supported on this device", lines[2]);
-        Assert.Equal(WarmOnly, h.Fake.Methods());
+        Assert.Matches(@"runner not prepared.*prepare is not supported on this device", lines[1]);
+        Assert.Equal(["devices.list", "devices.list", "devices.boot", "command.prepare"], h.Fake.Methods());
     }
 
     [Fact]
@@ -654,7 +648,7 @@ public sealed class LifecycleTests
         );
         await physical.Engine.PrepareAsync(physical.PrepareInfo(3), CancellationToken.None);
         var physicalBoots = physical.Fake.Calls.Where(call => call.Method == "devices.boot").ToList();
-        // "iPhone" names two booted devices, so it boots by name once to learn its id and once to warm.
+        // Two booted devices are named "iPhone", so that name boots once to learn its id, then again to warm.
         Assert.Equal(4, physicalBoots.Count);
         JsonAssert.Args("""{"platform":"ios","udid":"00008030-001A2B3C0E12802E"}""", physicalBoots[0].Args);
         JsonAssert.Args(
@@ -693,7 +687,7 @@ public sealed class LifecycleTests
     }
 
     [Fact]
-    public async Task Binds_the_one_device_E2E_DEVICE_names_over_a_configured_pool_or_the_booted_devices_by_name_without_resolving_its_id()
+    public async Task Binds_the_one_device_E2E_DEVICE_names_over_a_configured_pool_or_the_booted_devices()
     {
         var env = new Dictionary<string, string?> { [DevicePool.DeviceVariable] = "iPhone 17 Pro" };
         foreach (string[]? configured in new string[]?[] { ["iPhone 16e", "iPad Pro 11-inch"], null })
