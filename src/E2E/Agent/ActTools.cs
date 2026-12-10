@@ -963,7 +963,11 @@ internal sealed partial class ActTools(
         }
         finally
         {
-            budget.ClearPrepaid();
+            // Only a mutating tool prepaid a slot: a read-only one runs beside an action and must not clear that action's.
+            if (tool.Mutates)
+            {
+                budget.ClearPrepaid();
+            }
         }
 
         // A result is bounded like every other thing the model reads (upstream's default-agent wrapper). Redacted first, so a cut
