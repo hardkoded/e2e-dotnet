@@ -453,10 +453,10 @@ internal static class StepTools
         foreach (var detail in (results.Details ?? []).Where(detail => !detail.IsValid && detail.Errors is not null))
         {
             // A JSON Pointer escapes "~" and "/" in a name as "~0" and "~1"; an empty segment is a property named "".
+            var location = detail.InstanceLocation.ToString();
             var path = string.Join(
                 ".",
-                detail
-                    .InstanceLocation.ToString()
+                location
                     .Split('/')
                     .Skip(1)
                     .Select(segment =>
@@ -467,7 +467,8 @@ internal static class StepTools
             );
             foreach (var message in detail.Errors!.Values)
             {
-                issues.Add(path.Length == 0 ? message : $"{path}: {message}");
+                // The root pointer is "", and a property named "" is "/": only the first is no path.
+                issues.Add(location.Length == 0 ? message : $"{path}: {message}");
             }
         }
 

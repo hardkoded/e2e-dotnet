@@ -1590,6 +1590,37 @@ public sealed class AcpTests : IDisposable
     }
 
     [Fact]
+    public async Task Names_a_property_with_a_slash_or_an_empty_name_in_the_validation_error_of_a_call()
+    {
+        // .NET-only: upstream's zod issues carry the key itself, while a JSON Pointer escapes it.
+        var seed = new AgentTool(
+            "Seeds",
+            new JsonObject
+            {
+                ["type"] = "object",
+                ["properties"] = new JsonObject
+                {
+                    ["a/b"] = new JsonObject { ["type"] = "string" },
+                    [""] = new JsonObject { ["type"] = "string" },
+                },
+            },
+            mutates: false,
+            (_, _) => Task.FromResult("seeded")
+        );
+        var agent = Scripted(
+            _directory,
+            Turns([Call("seed", new Dictionary<string, int> { ["a/b"] = 1, [""] = 2 }), Pass])
+        );
+        await using var session = await StartAsync(agent.Executor, new TodoPage().World());
+
+        await session.Agent.ActAsync("add a todo", WithTools(("seed", seed)));
+
+        var refused = agent.TextOf("seed")!;
+        Assert.Contains("a/b: ", refused, StringComparison.Ordinal);
+        Assert.Contains("; : ", refused, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Partial_Runs_none_of_a_listed_tools_code_its_schemas_included_in_a_step_that_does_not_offer_it()
     {
         // Partial: the schema's own code has no .NET form (a zod refine), so only the tool's body not running is checked.
