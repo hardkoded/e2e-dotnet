@@ -572,7 +572,7 @@ public sealed class E2EMcpTests : IClassFixture<E2EMcpTests.Served>
     }
 
     [Fact]
-    public async Task Opens_sessions_headed_with_headed()
+    public async Task Partial_Opens_sessions_headed_with_headed()
     {
         // A headed browser needs a display; the host tests cover the headed flag where there is none.
         if (OperatingSystem.IsLinux() && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY")))
