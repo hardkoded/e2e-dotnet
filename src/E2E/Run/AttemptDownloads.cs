@@ -187,12 +187,44 @@ internal static class AttemptDownloads
                 TryDelete(staged);
                 if (!kept)
                 {
-                    // Only the empty reservation of this call is left there.
-                    TryDelete(target);
+                    // The reservation is empty unless the move fell back to a copy across file systems and failed part way.
+                    RemovePartial(target);
                 }
             }
 
             return name;
+        }
+    }
+
+    /// <summary>
+    /// Removes what a failed call left at <paramref name="file"/>, which the sink never redacts. When it cannot be deleted its bytes are
+    /// emptied by reopening it; when neither works the call fails, since an unredacted file would stay in the report.
+    /// </summary>
+    private static void RemovePartial(string file)
+    {
+        try
+        {
+            File.Delete(file);
+            return;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Emptied below.
+            _ = ex;
+        }
+
+        try
+        {
+            using var emptied = new FileStream(
+                file,
+                FileMode.Truncate,
+                FileAccess.Write,
+                FileShare.ReadWrite | FileShare.Delete
+            );
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new IOException($"the partial copy of a download could not be removed or emptied: {file}", ex);
         }
     }
 
