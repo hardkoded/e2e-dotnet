@@ -14,6 +14,15 @@ internal sealed record MultiSelectCall(
     IReadOnlyList<string> InitialValues
 );
 
+/// <summary>An <see cref="IInitPrompts.Autocomplete"/> question as it was asked.</summary>
+internal sealed record AutocompleteCall(
+    string Message,
+    IReadOnlyList<PromptOption> Options,
+    string? InitialValue,
+    Func<string, PromptOption, bool> Filter,
+    int MaxItems
+);
+
 /// <summary>A <see cref="IInitPrompts.Text"/> question as it was asked.</summary>
 internal sealed record TextCall(string Message, string Placeholder, Func<string?, string?> Validate);
 
@@ -29,6 +38,7 @@ internal sealed record ConfirmCall(string Message, bool InitialValue);
 internal sealed class FakePrompts : IInitPrompts
 {
     private readonly Queue<string?> _selects = new();
+    private readonly Queue<string?> _autocompletes = new();
     private readonly Queue<string?> _texts = new();
     private readonly Queue<bool?> _confirms = new();
 
@@ -48,12 +58,17 @@ internal sealed class FakePrompts : IInitPrompts
 
     public List<SelectCall> SelectCalls { get; } = [];
 
+    public List<AutocompleteCall> AutocompleteCalls { get; } = [];
+
     public List<TextCall> TextCalls { get; } = [];
 
     public List<ConfirmCall> ConfirmCalls { get; } = [];
 
     /// <summary>Queues the answer of the next select question; null cancels.</summary>
     public void NextSelect(string? answer) => _selects.Enqueue(answer);
+
+    /// <summary>Queues the answer of the next autocomplete question; null cancels.</summary>
+    public void NextAutocomplete(string? answer) => _autocompletes.Enqueue(answer);
 
     /// <summary>Queues the answer of the next text question; null cancels.</summary>
     public void NextText(string? answer) => _texts.Enqueue(answer);
@@ -84,6 +99,18 @@ internal sealed class FakePrompts : IInitPrompts
     {
         SelectCalls.Add(new SelectCall(message, options, initialValue));
         return _selects.Count > 0 ? _selects.Dequeue() : "none";
+    }
+
+    public string? Autocomplete(
+        string message,
+        IReadOnlyList<PromptOption> options,
+        string? initialValue,
+        Func<string, PromptOption, bool> filter,
+        int maxItems
+    )
+    {
+        AutocompleteCalls.Add(new AutocompleteCall(message, options, initialValue, filter, maxItems));
+        return _autocompletes.Count > 0 ? _autocompletes.Dequeue() : initialValue;
     }
 
     public string? Text(string message, string placeholder, Func<string?, string?> validate)

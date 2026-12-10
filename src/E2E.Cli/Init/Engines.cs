@@ -53,7 +53,7 @@ internal static class Engines
             new EnginePreset(
                 "web",
                 "Web",
-                "Playwright",
+                "Chrome, Firefox, WebKit",
                 () =>
                     new JsonObject
                     {
@@ -92,8 +92,8 @@ internal static class Engines
             ),
             new EnginePreset(
                 "mobile",
-                "Mobile (iOS/Android)",
-                "agent-device",
+                "Mobile",
+                "iOS, Android",
                 () =>
                     new JsonObject
                     {
@@ -145,7 +145,7 @@ internal static class Engines
             new EnginePreset(
                 "electron",
                 "Electron",
-                "desktop app",
+                "macOS, Windows, Linux",
                 () =>
                     new JsonObject
                     {
@@ -185,8 +185,8 @@ internal static class Engines
             ),
             new EnginePreset(
                 "desktop",
-                "Desktop (macOS)",
-                "native app",
+                "Desktop",
+                "macOS",
                 () =>
                     new JsonObject
                     {

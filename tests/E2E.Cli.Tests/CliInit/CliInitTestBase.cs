@@ -53,7 +53,12 @@ public abstract class CliInitTestBase : IDisposable
     ) =>
         Init.RunAsync(
             root ?? Dir,
-            options.Prompts is null ? options with { Prompts = Prompts } : options,
+            options with
+            {
+                Prompts = options.Prompts ?? Prompts,
+                // Offline unless a test serves a model listing.
+                ModelsHandler = options.ModelsHandler ?? new ServedHandler(),
+            },
             _output,
             cancellationToken
         );
@@ -122,5 +127,38 @@ public abstract class CliInitTestBase : IDisposable
         {
             Directory.Delete(probe, recursive: true);
         }
+    }
+}
+
+/// <summary>
+/// .NET-only test double standing for upstream's <c>vi.stubGlobal('fetch', ...)</c> and its <c>serve</c> helper in <c>cli-init.test.ts</c>:
+/// answers a URL by prefix with a JSON body, and any other URL as unreachable. It counts the requests it saw.
+/// </summary>
+internal sealed class ServedHandler(IReadOnlyDictionary<string, string>? routes = null) : HttpMessageHandler
+{
+    private int _requests;
+
+    /// <summary>How many requests came in, which a test reads to say the wizard read nothing over the network.</summary>
+    public int Requests => Volatile.Read(ref _requests);
+
+    protected override Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request,
+        CancellationToken cancellationToken
+    )
+    {
+        Interlocked.Increment(ref _requests);
+        var url = request.RequestUri!.ToString();
+        var route = routes?.Keys.FirstOrDefault(prefix => url.StartsWith(prefix, StringComparison.Ordinal));
+        if (route is null)
+        {
+            throw new HttpRequestException("offline");
+        }
+
+        return Task.FromResult(
+            new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent(routes![route], System.Text.Encoding.UTF8, "application/json"),
+            }
+        );
     }
 }

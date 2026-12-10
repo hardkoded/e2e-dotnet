@@ -39,6 +39,20 @@ public sealed class InitFlagsTests : CliInitTestBase
     }
 
     [Fact]
+    public void Reads_model_trimmed_and_refuses_an_empty_one_or_one_beside_example()
+    {
+        var (options, error) = InitFlags.Parse(["--gateway", "openrouter", "--model", " vendor/model "]);
+        Assert.Null(error);
+        Assert.Equal("vendor/model", options!.Model);
+        Assert.NotNull(InitFlags.Parse(["--model", " "]).Error);
+        Assert.Contains(
+            "--model",
+            InitFlags.Parse(["--example", "todomvc", "--model", "x"]).Error,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
     public void Reads_the_example_in_any_case_and_the_install_and_framework_flags()
     {
         var (options, error) = InitFlags.Parse(["--example", "todomvc", "--install"]);

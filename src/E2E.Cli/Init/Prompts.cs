@@ -29,6 +29,18 @@ internal interface IInitPrompts
     /// <summary>Asks for one of the options; <paramref name="initialValue"/> is the one chosen to start with.</summary>
     string? Select(string message, IReadOnlyList<PromptOption> options, string initialValue);
 
+    /// <summary>
+    /// Asks for one of the options, narrowed by what the user types: <paramref name="filter"/> says whether a search matches an option, and
+    /// at most <paramref name="maxItems"/> show at once (the <c>autocomplete</c> of <c>@clack/prompts</c>).
+    /// </summary>
+    string? Autocomplete(
+        string message,
+        IReadOnlyList<PromptOption> options,
+        string? initialValue,
+        Func<string, PromptOption, bool> filter,
+        int maxItems
+    );
+
     /// <summary>Asks for a line of text, asking again while <paramref name="validate"/> returns a reason.</summary>
     string? Text(string message, string placeholder, Func<string?, string?> validate);
 
@@ -139,6 +151,69 @@ internal sealed class ConsolePrompts(TextReader input, TextWriter output) : IIni
             }
 
             output.WriteLine("Not one of the options: " + Program.Clean(line));
+        }
+    }
+
+    public string? Autocomplete(
+        string message,
+        IReadOnlyList<PromptOption> options,
+        string? initialValue,
+        Func<string, PromptOption, bool> filter,
+        int maxItems
+    )
+    {
+        var search = "";
+        while (true)
+        {
+            var matches = options.Where(option => filter(search, option)).ToList();
+            output.WriteLine(Program.Clean(message));
+            for (var i = 0; i < Math.Min(matches.Count, maxItems); i++)
+            {
+                output.WriteLine(
+                    "  "
+                        + (i + 1).ToString(CultureInfo.InvariantCulture)
+                        + ") "
+                        + Describe(matches[i])
+                        + (matches[i].Value == initialValue ? " (default)" : "")
+                );
+            }
+
+            if (matches.Count > maxItems)
+            {
+                output.WriteLine(
+                    "  ... "
+                        + (matches.Count - maxItems).ToString(CultureInfo.InvariantCulture)
+                        + " more; type to narrow"
+                );
+            }
+
+            output.Write("Number to choose, words to search, Enter for the default, q to cancel: ");
+            var line = input.ReadLine()?.Trim();
+            if (line is null || line.Equals("q", StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            if (line == "" && initialValue is not null)
+            {
+                return initialValue;
+            }
+
+            if (
+                int.TryParse(line, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number)
+                && number >= 1
+                && number <= Math.Min(matches.Count, maxItems)
+            )
+            {
+                return matches[number - 1].Value;
+            }
+
+            search = line;
+            if (!options.Any(option => filter(search, option)))
+            {
+                output.WriteLine("No model matches: " + Program.Clean(line));
+                search = "";
+            }
         }
     }
 
