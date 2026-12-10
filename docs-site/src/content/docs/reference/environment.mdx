@@ -182,6 +182,7 @@ See [Pull request comments](/integrations/github/).
 
 | Variable | Example | Reading | Effect |
 | --- | --- | --- | --- |
+| `E2E_DEVICE` | `E2E_DEVICE=emulator-5554` | value | The one local simulator, emulator, or phone a `MobileEngine` target runs on, by name or id, in place of its `Device` option. Read from the run's environment (`EnginePrepareInfo.Env`). A target whose devices a provider leases ignores it. The CI templates `e2e init` writes set it |
 | `E2E_MOBILE_PROVIDER` | `E2E_MOBILE_PROVIDER=limrun` | value | `local` (default), `limrun`, or `devflow`. A hosted provider leases one device for the whole run. .NET-only |
 | `E2E_MOBILE_PLATFORM` | `E2E_MOBILE_PLATFORM=android` | value | `ios` or `android`; replaces the target's `platform`. .NET-only |
 | `E2E_MOBILE_APP_PATH` | `E2E_MOBILE_APP_PATH=./App.app` | value | Replaces the target's `app.appPath`. .NET-only |
