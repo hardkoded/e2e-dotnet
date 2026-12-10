@@ -124,6 +124,7 @@ public sealed record SemanticNodeStates(
 /// <param name="Origin">The point an offset into the node is measured from, in <c>Rect</c>'s space, when it is not its top-left corner.</param>
 /// <param name="Selector">Platform selector that addresses this node within its own document, when the platform has one.</param>
 /// <param name="FramePath">Enclosing nested-document chain as selectors of each boundary node, outermost first.</param>
+/// <param name="ChildrenOutOfView">How many children the engine left out of <c>Children</c> because they lie wholly out of view, such as the rows of a long list scrolled away: a scroll brings them into a later observation. Null when the engine listed every child it read. The harness shows the count on the node's line, so a reader knows the list goes on.</param>
 public sealed record SemanticNode(
     NodeRef Ref,
     string? Role = null,
@@ -140,7 +141,8 @@ public sealed record SemanticNode(
     BoundingBox? Rect = null,
     Point? Origin = null,
     string? Selector = null,
-    IReadOnlyList<string>? FramePath = null
+    IReadOnlyList<string>? FramePath = null,
+    int? ChildrenOutOfView = null
 );
 
 /// <summary>

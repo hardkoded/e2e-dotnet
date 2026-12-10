@@ -54,6 +54,21 @@ public IReadOnlyList<ExecutorNode> Children { get; init; }
 
 **Value:** [IReadOnlyList&lt;ExecutorNode&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 
+<a id="E2E_ExecutorNode_ChildrenOutOfView_"></a>
+<a id="E2E_ExecutorNode_ChildrenOutOfView"></a>
+
+### ChildrenOutOfView
+
+
+```csharp
+public int? ChildrenOutOfView { get; init; }
+```
+
+
+How many children the engine left out because they lie out of view (`SemanticNode.ChildrenOutOfView`).
+
+**Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)
+
 <a id="E2E_ExecutorNode_FramePath_"></a>
 <a id="E2E_ExecutorNode_FramePath"></a>
 

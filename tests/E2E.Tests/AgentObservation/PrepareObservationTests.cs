@@ -267,6 +267,34 @@ public sealed class PrepareObservationTests
     }
 
     [Fact]
+    public void Counts_the_children_a_node_left_out_of_view_on_its_line_and_hands_the_count_to_an_executor()
+    {
+        var rows = new[]
+        {
+            new SemanticNode(new NodeRef("n3", ""), Role: "row", Name: "Finder"),
+            new SemanticNode(new NodeRef("n4", ""), Role: "row", Name: "Dock"),
+        };
+        var tree = new SemanticNode(
+            new NodeRef("n1", ""),
+            Children:
+            [
+                new SemanticNode(
+                    new NodeRef("n2", ""),
+                    Role: "table",
+                    ChildrenOutOfView: 1_125,
+                    States: new SemanticNodeStates(Focused: true),
+                    Children: rows
+                ),
+            ]
+        );
+        var prepared = Prepare(new Observation { Route = "/", Roots = [tree] });
+        Assert.Contains("#n2 table (1125 more out of view) [focused]", prepared.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("#n3 row \"Finder\" (", prepared.Text, StringComparison.Ordinal);
+        var projected = global::E2E.AgentObservation.ProjectTree([tree], Redactor.None, null).Single();
+        Assert.Equal(1_125, projected.Children[0].ChildrenOutOfView);
+    }
+
+    [Fact]
     public void Masks_secure_fields_and_never_renders_their_value()
     {
         var tree = new SemanticNode(
