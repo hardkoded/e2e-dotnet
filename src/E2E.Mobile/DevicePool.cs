@@ -548,10 +548,10 @@ public sealed partial class DevicePool
         CancellationToken cancellationToken
     )
     {
-        // A configured id already is the device's id: upstream's `identify` takes it as it is.
-        if (local && bindings[slot] is { DeviceId: null, Device: { } named } && ReadsAsDeviceId(named))
+        var binding = bindings[slot];
+        if (local && IsLocal(binding) && binding.DeviceId is null)
         {
-            bindings[slot] = bindings[slot] with { Device = null, DeviceId = named };
+            bindings[slot] = await IdentifyAsync(binding, info, cancellationToken).ConfigureAwait(false);
         }
 
         var session = Session(new SessionOwner(info.TargetName, info.HostId), slot);
@@ -570,6 +570,75 @@ public sealed partial class DevicePool
             // Any other failure ends the run, and finish closes the session with the rest.
             await AbandonAsync(info.TargetName, session, cancellationToken).ConfigureAwait(false);
             throw;
+        }
+    }
+
+    /// <summary>Whether a binding drives a device on this machine's own daemon, rather than a provider's lease. Upstream's <c>isLocal</c>.</summary>
+    private static bool IsLocal(SlotBinding binding) =>
+        binding.Daemon is null && binding.Client is null && binding.LeaseId is null;
+
+    /// <summary>
+    /// The device a local binding without an id drives, by id: the one booted device of that name when the inventory lists
+    /// exactly one, else the one agent-device boots for the selection (a shut-down simulator, an AVD by name, or the newest
+    /// when nothing is named) under a session of its own, closed right after, so the device's own session can be named after
+    /// it. Upstream's <c>identify</c>.
+    /// </summary>
+    private async Task<SlotBinding> IdentifyAsync(
+        SlotBinding binding,
+        MobilePrepareInfo info,
+        CancellationToken cancellationToken
+    )
+    {
+        var owner = new SessionOwner(info.TargetName, info.HostId);
+        if (binding.Device is { } named)
+        {
+            if (ReadsAsDeviceId(named))
+            {
+                return binding with { Device = null, DeviceId = named };
+            }
+
+            var booted = (await _inventory(owner, cancellationToken).ConfigureAwait(false))
+                .Where(device => device.Booted && string.Equals(device.Name, named, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (booted.Count == 1)
+            {
+                return binding with { Device = null, DeviceId = booted[0].Id };
+            }
+        }
+
+        // Owned by this process, so a run after one killed mid-boot reclaims the device it claimed.
+        var host = owner.HostId is null ? "" : $"-{owner.HostId}";
+        var session =
+            $"{_options.Session ?? $"e2e-{owner.TargetName}{host}"}-boot-{Guid.NewGuid().ToString("N").Substring(0, 8)}";
+        var client = _createClient(session, binding);
+        var label = DeviceBindings.DeviceLabel(binding) ?? $"a {_options.Platform.WireName()} device";
+        info.Log($"booting {label} to learn its id");
+        try
+        {
+            var result = await DeviceErrors
+                .RunCommandAsync(
+                    "boot",
+                    token =>
+                        client.CallAsync(
+                            DeviceMethods.DevicesBoot,
+                            BootRequest(DeviceSelectionFor(_options.Platform, binding)),
+                            token
+                        ),
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+            // A daemon that names no id leaves the device as configured.
+            return result?["id"] is JsonValue { } id && id.TryGetValue<string>(out var bootedId) && bootedId != ""
+                ? binding with
+                {
+                    Device = null,
+                    DeviceId = bootedId,
+                }
+                : binding;
+        }
+        finally
+        {
+            await CloseQuietlyAsync(client, CancellationToken.None).ConfigureAwait(false);
         }
     }
 
