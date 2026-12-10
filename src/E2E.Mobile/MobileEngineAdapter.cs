@@ -12,53 +12,53 @@ namespace E2E.Mobile;
 /// Upstream's <c>AgentDeviceSurface</c> owns these members next to observe and the session hooks. <see cref="DeviceActions"/> is
 /// the implementation the engine uses unless a caller sets another through <see cref="MobileEngineAdapter.Actions"/>.
 /// </remarks>
-public interface IDeviceActions
+internal interface IDeviceActions
 {
     Task PerformAsync(
-        DeviceSession session,
+        MobileSurface session,
         SemanticNode node,
         LocatorAction action,
         CancellationToken cancellationToken
     );
 
     /// <summary>
-    /// <see cref="PerformAsync(DeviceSession, SemanticNode, LocatorAction, CancellationToken)"/> with <paramref name="context"/>, who acts
+    /// <see cref="PerformAsync(MobileSurface, SemanticNode, LocatorAction, CancellationToken)"/> with <paramref name="context"/>, who acts
     /// (upstream's <c>operation.origin</c>). The default drops the context (.NET-only), so an implementation that defines only the member
     /// without one keeps compiling.
     /// </summary>
     Task PerformAsync(
-        DeviceSession session,
+        MobileSurface session,
         SemanticNode node,
         LocatorAction action,
         OperationContext context,
         CancellationToken cancellationToken
     ) => PerformAsync(session, node, action, cancellationToken);
 
-    Task PressAsync(DeviceSession session, string key, CancellationToken cancellationToken);
+    Task PressAsync(MobileSurface session, string key, CancellationToken cancellationToken);
 
-    /// <summary><see cref="PressAsync(DeviceSession, string, CancellationToken)"/> with its input budget named <paramref name="budgetLabel"/>. The default drops the name (.NET-only).</summary>
-    Task PressAsync(DeviceSession session, string key, string budgetLabel, CancellationToken cancellationToken) =>
+    /// <summary><see cref="PressAsync(MobileSurface, string, CancellationToken)"/> with its input budget named <paramref name="budgetLabel"/>. The default drops the name (.NET-only).</summary>
+    Task PressAsync(MobileSurface session, string key, string budgetLabel, CancellationToken cancellationToken) =>
         PressAsync(session, key, cancellationToken);
 
-    Task SwipeAsync(DeviceSession session, ScrollDirection direction, CancellationToken cancellationToken);
+    Task SwipeAsync(MobileSurface session, ScrollDirection direction, CancellationToken cancellationToken);
 
-    /// <summary><see cref="SwipeAsync(DeviceSession, ScrollDirection, CancellationToken)"/> with <paramref name="context"/>. The default drops it, as <see cref="PerformAsync(DeviceSession, SemanticNode, LocatorAction, OperationContext, CancellationToken)"/> does.</summary>
+    /// <summary><see cref="SwipeAsync(MobileSurface, ScrollDirection, CancellationToken)"/> with <paramref name="context"/>. The default drops it, as <see cref="PerformAsync(MobileSurface, SemanticNode, LocatorAction, OperationContext, CancellationToken)"/> does.</summary>
     Task SwipeAsync(
-        DeviceSession session,
+        MobileSurface session,
         ScrollDirection direction,
         OperationContext context,
         CancellationToken cancellationToken
     ) => SwipeAsync(session, direction, cancellationToken);
 
-    Task<EngineScreenshot> ScreenshotAsync(DeviceSession session, CancellationToken cancellationToken);
+    Task<EngineScreenshot> ScreenshotAsync(MobileSurface session, CancellationToken cancellationToken);
 
     /// <summary>
-    /// <see cref="ScreenshotAsync(DeviceSession, CancellationToken)"/> within <paramref name="timeout"/>, the operation budget its snapshot
+    /// <see cref="ScreenshotAsync(MobileSurface, CancellationToken)"/> within <paramref name="timeout"/>, the operation budget its snapshot
     /// and capture share (upstream's <c>operation.timeoutMs</c>). The default drops the budget (.NET-only), so an implementation that
     /// defines only the member without a timeout keeps compiling.
     /// </summary>
     Task<EngineScreenshot> ScreenshotAsync(
-        DeviceSession session,
+        MobileSurface session,
         TimeSpan timeout,
         CancellationToken cancellationToken
     ) => ScreenshotAsync(session, cancellationToken);
@@ -95,7 +95,7 @@ public sealed record MobileStartInfo
     /// <summary>Takes the facts about what the attempt runs on. Upstream's <c>EngineAttemptContext.environment</c>.</summary>
     public Action<IReadOnlyDictionary<string, string>>? Environment { get; init; }
 
-    /// <summary>The budget of one input. Upstream reads it per call, from <c>operation.timeoutMs</c>; see <see cref="DeviceSession.ActionTimeout"/>.</summary>
+    /// <summary>The budget of one input. Upstream reads it per call, from <c>operation.timeoutMs</c>; see <see cref="MobileSurface.ActionTimeout"/>.</summary>
     public TimeSpan ActionTimeout { get; init; } = E2EDefaults.ActionTimeout;
 }
 
@@ -165,15 +165,18 @@ public sealed partial class MobileEngineAdapter
     public DevicePool Pool { get; }
 
     /// <summary>The code that performs node actions, keys, scrolls, and screenshots.</summary>
-    public IDeviceActions Actions { get; init; } = new DeviceActions();
+    internal IDeviceActions Actions { get; init; } = new DeviceActions();
 
     /// <summary>The clock the transition budget counts on. Tests replace it with one the delays advance.</summary>
     internal TimeProvider Clock { get; init; } = TimeProvider.System;
 
-    private readonly List<DeviceSession> _sessions = [];
+    private readonly List<MobileSurface> _sessions = [];
 
     /// <summary>The sessions this engine started that have not closed: the attempts running on it right now.</summary>
-    public IReadOnlyList<DeviceSession> ActiveSessions
+    public IReadOnlyList<DeviceSession> ActiveSessions => [.. ActiveSurfaces.Select(surface => surface.View)];
+
+    /// <summary>The surfaces behind <see cref="ActiveSessions"/>.</summary>
+    internal IReadOnlyList<MobileSurface> ActiveSurfaces
     {
         get
         {
@@ -184,7 +187,7 @@ public sealed partial class MobileEngineAdapter
         }
     }
 
-    internal void Register(DeviceSession session)
+    internal void Register(MobileSurface session)
     {
         lock (_sessions)
         {
@@ -193,7 +196,7 @@ public sealed partial class MobileEngineAdapter
     }
 
     /// <summary>Takes a session off <see cref="ActiveSessions"/>. True when it was one of them, so only the call that removed it frees the slot it held.</summary>
-    internal bool Unregister(DeviceSession session)
+    internal bool Unregister(MobileSurface session)
     {
         lock (_sessions)
         {
@@ -201,7 +204,7 @@ public sealed partial class MobileEngineAdapter
         }
     }
 
-    // .NET-only: upstream's surface holds one `client`, `bound`, and `recording` for its worker. The port's attempt is a DeviceSession, so the
+    // .NET-only: upstream's surface holds one `client`, `bound`, and `recording` for its worker. The port's attempt is a MobileSurface, so the
     // engine keeps the device of each worker slot here, across the attempts that run on it, until the worker is disposed.
     private readonly Lock _workersGate = new();
     private readonly Dictionary<(string Target, int Slot), DeviceWorker> _workers = [];
@@ -498,7 +501,10 @@ public sealed partial class MobileEngineAdapter
     public async Task<DeviceSession> StartAsync(MobileStartInfo info, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(info);
-        return await DeviceSession.StartAsync(this, info, _createClient, cancellationToken).ConfigureAwait(false);
+        var surface = await MobileSurface
+            .StartAsync(this, info, _createClient, cancellationToken)
+            .ConfigureAwait(false);
+        return surface.View;
     }
 
     /// <summary>
@@ -509,7 +515,7 @@ public sealed partial class MobileEngineAdapter
     public async Task EndAttemptAsync(TimeSpan timeout, CancellationToken cancellationToken)
     {
         // Together, so one budget bounds the lot and one failing close does not leave the others running.
-        await Task.WhenAll(ActiveSessions.Select(session => session.EndAttemptAsync(timeout, cancellationToken)))
+        await Task.WhenAll(ActiveSurfaces.Select(session => session.EndAttemptAsync(timeout, cancellationToken)))
             .ConfigureAwait(false);
     }
 
@@ -526,7 +532,7 @@ public sealed partial class MobileEngineAdapter
     /// </summary>
     internal async Task DisposeAsync(TimeSpan timeout, CancellationToken? reuse, CancellationToken cancellationToken)
     {
-        foreach (var session in ActiveSessions)
+        foreach (var session in ActiveSurfaces)
         {
             if (Unregister(session))
             {
@@ -537,7 +543,7 @@ public sealed partial class MobileEngineAdapter
         await Task.WhenAll(
                 TakeWorkers()
                     .Select(entry =>
-                        DeviceSession.DisposeWorkerAsync(
+                        MobileSurface.DisposeWorkerAsync(
                             this,
                             (entry.Target, entry.Slot),
                             entry.Worker,

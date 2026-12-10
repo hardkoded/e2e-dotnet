@@ -1085,87 +1085,6 @@
       "baselinedAt": "2026-11-18T15:41:48.2142304+00:00"
     },
     {
-      "hash": "112ad5444231963f",
-      "ruleId": "SW003",
-      "filePath": "src/E2E.Mobile/DeviceSession.cs",
-      "lineNumber": 305,
-      "codeSnippet": "catch (Exception)\n        {\n            // The trace is a reader of the attempt, never a reason it fails.\n        }",
-      "message": "Empty catch block swallows exceptions without handling",
-      "baselinedAt": "2026-11-18T15:41:48.2142332+00:00"
-    },
-    {
-      "hash": "748a83f8009225da",
-      "ruleId": "SW003",
-      "filePath": "src/E2E.Mobile/DeviceSession.cs",
-      "lineNumber": 696,
-      "codeSnippet": "catch (Exception) when (!cancellationToken.IsCancellationRequested)\n                {\n                    // A command that never settles is abandoned here, as upstream's settle is; the stop goes on. A caller's cancel is not\n                    // absorbed: it surfaces as cancellation.\n                }",
-      "message": "Empty catch block swallows exceptions without handling",
-      "baselinedAt": "2026-11-18T15:41:48.2142361+00:00"
-    },
-    {
-      "hash": "ca3926063527dd01",
-      "ruleId": "SW003",
-      "filePath": "src/E2E.Mobile/DeviceSession.cs",
-      "lineNumber": 787,
-      "codeSnippet": "catch (Exception)\n        {\n            // The session is going away either way.\n        }",
-      "message": "Empty catch block swallows exceptions without handling",
-      "baselinedAt": "2026-11-18T15:41:48.2142414+00:00"
-    },
-    {
-      "hash": "6066ffff51ac963c",
-      "ruleId": "SW003",
-      "filePath": "src/E2E.Mobile/DeviceSession.cs",
-      "lineNumber": 1211,
-      "codeSnippet": "catch (AggregateException)\n                        {\n                            // A callback of the client's own registration threw; the caller is leaving either way.\n                        }",
-      "message": "Empty catch block swallows exceptions without handling",
-      "baselinedAt": "2026-11-18T15:41:48.2142459+00:00"
-    },
-    {
-      "hash": "7442f7a39aa267fe",
-      "ruleId": "SW003",
-      "filePath": "src/E2E.Mobile/DeviceSession.Screen.cs",
-      "lineNumber": 236,
-      "codeSnippet": "catch (Exception)\n        {\n            // The trace is a reader of the attempt, never a reason it fails.\n        }",
-      "message": "Empty catch block swallows exceptions without handling",
-      "baselinedAt": "2026-11-18T15:41:48.2142497+00:00"
-    },
-    {
-      "hash": "043df83097bca08a",
-      "ruleId": "SW003",
-      "filePath": "src/E2E.Mobile/DeviceSession.Screen.cs",
-      "lineNumber": 911,
-      "codeSnippet": "catch (IOException)\n                            {\n                                // The capture is best effort and so is its cleanup.\n                            }",
-      "message": "Empty catch block swallows exceptions without handling",
-      "baselinedAt": "2026-11-18T15:41:48.2142529+00:00"
-    },
-    {
-      "hash": "893dcaaca3dccaed",
-      "ruleId": "SW003",
-      "filePath": "src/E2E.Mobile/DeviceSession.Video.cs",
-      "lineNumber": 342,
-      "codeSnippet": "catch (Exception)\n        {\n            // The session is going away either way.\n        }",
-      "message": "Empty catch block swallows exceptions without handling",
-      "baselinedAt": "2026-11-18T15:41:48.2142554+00:00"
-    },
-    {
-      "hash": "01cc7cd06755fb80",
-      "ruleId": "SW003",
-      "filePath": "src/E2E.Mobile/DeviceSession.Video.cs",
-      "lineNumber": 368,
-      "codeSnippet": "catch (Exception) when (!cancellationToken.IsCancellationRequested)\n                {\n                    // The shared stop failed: it is sent again below.\n                }",
-      "message": "Empty catch block swallows exceptions without handling",
-      "baselinedAt": "2026-11-18T15:41:48.2142592+00:00"
-    },
-    {
-      "hash": "002b5476d68a5733",
-      "ruleId": "SW003",
-      "filePath": "src/E2E.Mobile/DeviceSession.Video.cs",
-      "lineNumber": 376,
-      "codeSnippet": "catch (Exception)\n        {\n            // The session is going away either way.\n        }",
-      "message": "Empty catch block swallows exceptions without handling",
-      "baselinedAt": "2026-11-18T15:41:48.2142617+00:00"
-    },
-    {
       "hash": "447aba3b5bbed404",
       "ruleId": "SW003",
       "filePath": "src/E2E.Mobile/Lease/LeaseHeartbeat.cs",
@@ -5187,6 +5106,87 @@
       "codeSnippet": "catch (OperationCanceledException)\n            {\n                // The run was cancelled: the test's own result stands.\n            }",
       "message": "Empty catch block swallows exceptions without handling",
       "baselinedAt": "2026-12-04T19:29:46.1853527+00:00"
+    },
+    {
+      "hash": "3980ae25644e725b",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.Mobile/MobileSurface.Screen.cs",
+      "lineNumber": 247,
+      "codeSnippet": "catch (Exception)\n        {\n            // The trace is a reader of the attempt, never a reason it fails.\n        }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-10T12:01:31.1147519+00:00"
+    },
+    {
+      "hash": "a265f2ab72040bfd",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.Mobile/MobileSurface.Screen.cs",
+      "lineNumber": 1166,
+      "codeSnippet": "catch (IOException)\n                            {\n                                // The capture is best effort and so is its cleanup.\n                            }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-10T12:01:31.1147559+00:00"
+    },
+    {
+      "hash": "bda9433ecdfe856a",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.Mobile/MobileSurface.Video.cs",
+      "lineNumber": 342,
+      "codeSnippet": "catch (Exception)\n        {\n            // The session is going away either way.\n        }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-10T12:01:31.114758+00:00"
+    },
+    {
+      "hash": "2a429565e7a9879f",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.Mobile/MobileSurface.Video.cs",
+      "lineNumber": 368,
+      "codeSnippet": "catch (Exception) when (!cancellationToken.IsCancellationRequested)\n                {\n                    // The shared stop failed: it is sent again below.\n                }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-10T12:01:31.1147609+00:00"
+    },
+    {
+      "hash": "99499479d725b3a0",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.Mobile/MobileSurface.Video.cs",
+      "lineNumber": 376,
+      "codeSnippet": "catch (Exception)\n        {\n            // The session is going away either way.\n        }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-10T12:01:31.1147624+00:00"
+    },
+    {
+      "hash": "ba92cc5bfec0dae0",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.Mobile/MobileSurface.cs",
+      "lineNumber": 320,
+      "codeSnippet": "catch (Exception)\n        {\n            // The trace is a reader of the attempt, never a reason it fails.\n        }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-10T12:01:31.1147654+00:00"
+    },
+    {
+      "hash": "f16bdb135d945f24",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.Mobile/MobileSurface.cs",
+      "lineNumber": 780,
+      "codeSnippet": "catch (Exception) when (!cancellationToken.IsCancellationRequested)\n                {\n                    // A command that never settles is abandoned here, as upstream's settle is; the stop goes on. A caller's cancel is not\n                    // absorbed: it surfaces as cancellation.\n                }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-10T12:01:31.1147702+00:00"
+    },
+    {
+      "hash": "07ac69c1b40ba042",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.Mobile/MobileSurface.cs",
+      "lineNumber": 903,
+      "codeSnippet": "catch (Exception)\n        {\n            // The session is going away either way.\n        }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-10T12:01:31.1147726+00:00"
+    },
+    {
+      "hash": "77dce32dd0d75250",
+      "ruleId": "SW003",
+      "filePath": "src/E2E.Mobile/MobileSurface.cs",
+      "lineNumber": 1305,
+      "codeSnippet": "catch (AggregateException)\n                        {\n                            // A callback of the client's own registration threw; the caller is leaving either way.\n                        }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-10T12:01:31.1147747+00:00"
     }
   ]
 }

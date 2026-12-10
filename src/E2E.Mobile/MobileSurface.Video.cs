@@ -8,7 +8,7 @@ using E2E.Engine;
 
 namespace E2E.Mobile;
 
-public sealed partial class DeviceSession
+internal sealed partial class MobileSurface
 {
     /// <summary>What the worker records its device through when its provider records: the provider, and the lease the slot rides.</summary>
     private readonly LeaseRecorder? _leaseRecorder;

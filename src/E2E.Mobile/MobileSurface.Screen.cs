@@ -8,7 +8,7 @@ using E2E.Engine;
 
 namespace E2E.Mobile;
 
-/// <summary>Who acts through a <see cref="DeviceSession"/>. Replaced by the <see cref="OperationContext"/> every action carries.</summary>
+/// <summary>Who acts through a <see cref="MobileSurface"/>. Replaced by the <see cref="OperationContext"/> every action carries.</summary>
 [Obsolete(
     "Every action now carries an OperationContext; the session no longer has an origin of its own. Removed in the next release."
 )]
@@ -41,7 +41,7 @@ internal sealed record NodeBinding(
     ViewportSize? CaptureViewport
 );
 
-public sealed partial class DeviceSession
+internal sealed partial class MobileSurface
 {
     /// <summary>
     /// How far the dismissing drag travels, as a share of the viewport: short enough that a list under the finger

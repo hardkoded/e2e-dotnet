@@ -68,18 +68,18 @@ public sealed class InstallPathsTests
         var before = h.Fake.Calls.Count;
         Assert.Equal(
             "INVALID_ARGUMENT",
-            (await Assert.ThrowsAsync<TestException>(() => session.InstallAppAsync(""))).Code
+            (await Assert.ThrowsAsync<TestException>(() => session.Surface.InstallAppAsync(""))).Code
         );
         Assert.Equal(
             "INVALID_ARGUMENT",
-            (await Assert.ThrowsAsync<TestException>(() => session.InstallAppAsync("daemon.apk", options))).Code
+            (await Assert.ThrowsAsync<TestException>(() => session.Surface.InstallAppAsync("daemon.apk", options))).Code
         );
         Assert.Equal([], h.Fake.Calls.Skip(before).ToList());
 
         var installed = new InstalledApp(app, app);
-        Assert.Equal(installed, await session.InstallAppAsync());
-        Assert.Equal(installed, await session.InstallAppAsync("runner.apk", options));
-        Assert.Equal(installed, await session.InstallAppAsync(daemonBuild, options));
+        Assert.Equal(installed, await session.Surface.InstallAppAsync());
+        Assert.Equal(installed, await session.Surface.InstallAppAsync("runner.apk", options));
+        Assert.Equal(installed, await session.Surface.InstallAppAsync(daemonBuild, options));
         var method = reinstall ? DeviceMethods.AppsReinstall : DeviceMethods.AppsInstall;
         Assert.Equal(
             [DeviceMethods.AppsInstall, method, method],

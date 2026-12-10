@@ -623,7 +623,7 @@ public sealed class ObservationTests
         var session = await Screens.OpenAttempt(h, actionTimeout: TimeSpan.FromSeconds(2));
         var about = await Screens.Observed(session, "About");
         var onNode = await Assert.ThrowsAsync<EngineException>(() =>
-            session.LongPressAsync(about, TimeSpan.FromSeconds(3))
+            session.Surface.LongPressAsync(about, TimeSpan.FromSeconds(3))
         );
         Assert.Equal("NOT_ACTIONABLE", onNode.Code);
         var atPoint = await Assert.ThrowsAsync<EngineException>(() =>
@@ -760,9 +760,9 @@ public sealed class ObservationTests
             dragged.TrySetResult();
             return Never();
         });
-        var dismiss = session.DismissKeyboardAsync(
+        var dismiss = session.Surface.DismissKeyboardAsync(
             CancellationToken.None,
-            session.InputBudget("keyboard dismiss", TimeSpan.FromMilliseconds(300), CancellationToken.None)
+            session.Surface.InputBudget("keyboard dismiss", TimeSpan.FromMilliseconds(300), CancellationToken.None)
         );
         await dragged.Task;
         await h.Clock.SpendUntil(dismiss, TimeSpan.FromMilliseconds(350));

@@ -28,7 +28,7 @@ public static class MobileTools
 
         var platforms = engines.Select(engine => engine.Platform).Distinct().ToList();
 
-        DeviceSession Active() => RunningSession(engines);
+        MobileSurface Active() => RunningSession(engines);
 
         var tools = new (string Name, AgentTool Tool)[]
         {
@@ -197,7 +197,7 @@ public static class MobileTools
     }
 
     /// <summary>The app the target pins for <c>app.open()</c>, which <c>open_app</c> returns to when the model names none.</summary>
-    private static string AppUnderTest(DeviceSession session) =>
+    private static string AppUnderTest(MobileSurface session) =>
         session.PinnedApp
         ?? throw new EngineException(
             EngineErrorCodes.InvalidState,
@@ -241,9 +241,9 @@ public static class MobileTools
     }
 
     /// <summary>The one session whose attempt is running. A worker runs one attempt at a time, so a tool call made inside a step belongs to that attempt.</summary>
-    private static DeviceSession RunningSession(MobileEngineAdapter[] engines)
+    private static MobileSurface RunningSession(MobileEngineAdapter[] engines)
     {
-        var running = engines.SelectMany(engine => engine.ActiveSessions).ToList();
+        var running = engines.SelectMany(engine => engine.ActiveSurfaces).ToList();
         return running.Count == 1
             ? running[0]
             : throw new EngineException(

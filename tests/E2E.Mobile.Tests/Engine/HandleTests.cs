@@ -75,7 +75,7 @@ public sealed class HandleTests
             }
         );
         var session = Assert.Single(harness.Engine.ActiveSessions);
-        Assert.Equal(("ios", 2), session.Slot);
+        Assert.Equal(("ios", 2), session.Surface.Slot);
         await handle.EndAttempt!(new EngineCleanupContext(CancellationToken.None, TimeSpan.FromSeconds(5)));
         Assert.Empty(harness.Engine.ActiveSessions);
         await handle.Dispose!(

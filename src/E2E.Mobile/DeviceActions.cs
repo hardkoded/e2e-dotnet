@@ -8,11 +8,11 @@ using E2E.Engine;
 namespace E2E.Mobile;
 
 /// <summary>
-/// What a <see cref="DeviceSession"/> does for each action of the contract: the translation of a node and an action
+/// What a <see cref="MobileSurface"/> does for each action of the contract: the translation of a node and an action
 /// into agent-device commands, the transition wait a test's step makes, and the pointer dispatch that agrees with the
 /// kinds a device declares.
 /// </summary>
-public sealed class DeviceActions : IDeviceActions
+internal sealed class DeviceActions : IDeviceActions
 {
     /// <summary>
     /// How long a long press holds when the caller names no duration: the agent's <c>long_press</c> tool and a test's
@@ -59,14 +59,14 @@ public sealed class DeviceActions : IDeviceActions
     public static IReadOnlyList<string> PointerActionKinds { get; } = ["tap", "doubleTap", "longPress", "swipeTo"];
 
     public Task PerformAsync(
-        DeviceSession session,
+        MobileSurface session,
         SemanticNode node,
         LocatorAction action,
         CancellationToken cancellationToken
     ) => PerformAsync(session, node, action, session.DefaultContext, cancellationToken);
 
     public async Task PerformAsync(
-        DeviceSession session,
+        MobileSurface session,
         SemanticNode node,
         LocatorAction action,
         OperationContext context,
@@ -198,7 +198,7 @@ public sealed class DeviceActions : IDeviceActions
                             target,
                             action,
                             settle,
-                            DeviceSession.GestureStabilization(context),
+                            MobileSurface.GestureStabilization(context),
                             input,
                             token
                         )
@@ -220,7 +220,7 @@ public sealed class DeviceActions : IDeviceActions
         );
 
     private static async Task RunAsync(
-        DeviceSession session,
+        MobileSurface session,
         IDeviceClient client,
         NodeBinding target,
         LocatorAction action,
@@ -234,7 +234,7 @@ public sealed class DeviceActions : IDeviceActions
         {
             case LocatorAction.Tap:
                 await input
-                    .PressAsync(client, Args(settle, DeviceSession.ActionTarget(target, control: true)))
+                    .PressAsync(client, Args(settle, MobileSurface.ActionTarget(target, control: true)))
                     .ConfigureAwait(false);
                 break;
             case LocatorAction.Focus:
@@ -247,13 +247,13 @@ public sealed class DeviceActions : IDeviceActions
                     );
                 }
 
-                await input.PressAsync(client, Args(settle, DeviceSession.ActionTarget(target))).ConfigureAwait(false);
+                await input.PressAsync(client, Args(settle, MobileSurface.ActionTarget(target))).ConfigureAwait(false);
                 break;
             case LocatorAction.DoubleTap:
                 await input
                     .PressAsync(
                         client,
-                        Args(settle, DeviceSession.ActionTarget(target), ("count", JsonValue.Create(2)))
+                        Args(settle, MobileSurface.ActionTarget(target), ("count", JsonValue.Create(2)))
                     )
                     .ConfigureAwait(false);
                 break;
@@ -261,12 +261,12 @@ public sealed class DeviceActions : IDeviceActions
                 await input
                     .PressAsync(
                         client,
-                        Args(settle, DeviceSession.ActionTarget(target), ("count", JsonValue.Create(multi.Count)))
+                        Args(settle, MobileSurface.ActionTarget(target), ("count", JsonValue.Create(multi.Count)))
                     )
                     .ConfigureAwait(false);
                 break;
             case LocatorAction.Fill fill:
-                await DeviceSession
+                await MobileSurface
                     .SendInputAsync(
                         input,
                         () =>
@@ -274,7 +274,7 @@ public sealed class DeviceActions : IDeviceActions
                                 DeviceMethods.InteractionsFill,
                                 Args(
                                     settle,
-                                    DeviceSession.ActionTarget(target),
+                                    MobileSurface.ActionTarget(target),
                                     ("text", JsonValue.Create(fill.Value))
                                 ),
                                 cancellationToken
@@ -284,13 +284,13 @@ public sealed class DeviceActions : IDeviceActions
                     .ConfigureAwait(false);
                 break;
             case LocatorAction.Clear:
-                await DeviceSession
+                await MobileSurface
                     .SendInputAsync(
                         input,
                         () =>
                             client.CallAsync(
                                 DeviceMethods.InteractionsFill,
-                                Args(settle, DeviceSession.ActionTarget(target), ("text", JsonValue.Create(""))),
+                                Args(settle, MobileSurface.ActionTarget(target), ("text", JsonValue.Create(""))),
                                 cancellationToken
                             ),
                         cancellationToken
@@ -310,7 +310,7 @@ public sealed class DeviceActions : IDeviceActions
                 if (isChecked != (action is LocatorAction.Check))
                 {
                     await input
-                        .PressAsync(client, Args(settle, DeviceSession.ActionTarget(target, control: true)))
+                        .PressAsync(client, Args(settle, MobileSurface.ActionTarget(target, control: true)))
                         .ConfigureAwait(false);
                 }
 
@@ -360,7 +360,7 @@ public sealed class DeviceActions : IDeviceActions
     /// <see cref="Keyboard.SoftKeyOf"/>. A field that is not focused is tapped first.
     /// </summary>
     private static async Task PressKeyAsync(
-        DeviceSession session,
+        MobileSurface session,
         IDeviceClient client,
         NodeBinding entry,
         string key,
@@ -396,10 +396,10 @@ public sealed class DeviceActions : IDeviceActions
         // input is sent on its own, so no keystroke follows a focus tap that used the budget up.
         if (field && !(entry.States.TryGetValue("focused", out var focused) && focused))
         {
-            await input.PressAsync(client, Args(settle, DeviceSession.ActionTarget(entry))).ConfigureAwait(false);
+            await input.PressAsync(client, Args(settle, MobileSurface.ActionTarget(entry))).ConfigureAwait(false);
         }
 
-        await DeviceSession
+        await MobileSurface
             .SendInputAsync(input, () => Keyboard.SendSoftKeyAsync(client, sent, cancellationToken), cancellationToken)
             .ConfigureAwait(false);
     }
@@ -431,7 +431,7 @@ public sealed class DeviceActions : IDeviceActions
             direction,
             momentum
         );
-        await DeviceSession
+        await MobileSurface
             .SendInputAsync(
                 input,
                 () =>
@@ -439,8 +439,8 @@ public sealed class DeviceActions : IDeviceActions
                         DeviceMethods.InteractionsSwipe,
                         Args(
                             stabilization,
-                            ("from", DeviceSession.PointNode(from)),
-                            ("to", DeviceSession.PointNode(to))
+                            ("from", MobileSurface.PointNode(from)),
+                            ("to", MobileSurface.PointNode(to))
                         ),
                         cancellationToken
                     ),
@@ -450,7 +450,7 @@ public sealed class DeviceActions : IDeviceActions
     }
 
     private static async Task ScrollScreenAsync(
-        DeviceSession session,
+        MobileSurface session,
         ScrollDirection direction,
         OperationContext context,
         InputBudget? input,
@@ -468,14 +468,14 @@ public sealed class DeviceActions : IDeviceActions
             .CommandAsync(
                 "swipe",
                 (client, token) =>
-                    DeviceSession.SendInputAsync(
+                    MobileSurface.SendInputAsync(
                         input,
                         () =>
                             client.CallAsync(
                                 DeviceMethods.InteractionsScroll,
                                 Args(
                                     session.ActionSettle(context),
-                                    DeviceSession.GestureStabilization(context),
+                                    MobileSurface.GestureStabilization(context),
                                     ("direction", JsonValue.Create(DirectionName(direction)))
                                 ),
                                 token
@@ -489,10 +489,10 @@ public sealed class DeviceActions : IDeviceActions
         session.MarkAction(before);
     }
 
-    public Task PressAsync(DeviceSession session, string key, CancellationToken cancellationToken) =>
+    public Task PressAsync(MobileSurface session, string key, CancellationToken cancellationToken) =>
         PressAsync(session, key, "press", cancellationToken);
 
-    public Task PressAsync(DeviceSession session, string key, string budgetLabel, CancellationToken cancellationToken)
+    public Task PressAsync(MobileSurface session, string key, string budgetLabel, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(session);
         return PressFocusedAsync(session, key, session.InputBudget(budgetLabel, cancellationToken), cancellationToken);
@@ -500,7 +500,7 @@ public sealed class DeviceActions : IDeviceActions
 
     /// <summary>One key to the focused field, with the same reach as a node press: see <see cref="Keyboard.SoftKeyOf"/>.</summary>
     private static async Task PressFocusedAsync(
-        DeviceSession session,
+        MobileSurface session,
         string key,
         InputBudget input,
         CancellationToken cancellationToken
@@ -512,18 +512,18 @@ public sealed class DeviceActions : IDeviceActions
             .CommandAsync(
                 "keyboard.press",
                 (client, token) =>
-                    DeviceSession.SendInputAsync(input, () => Keyboard.SendSoftKeyAsync(client, sent, token), token),
+                    MobileSurface.SendInputAsync(input, () => Keyboard.SendSoftKeyAsync(client, sent, token), token),
                 cancellationToken
             )
             .ConfigureAwait(false);
         session.MarkAction(before);
     }
 
-    public Task SwipeAsync(DeviceSession session, ScrollDirection direction, CancellationToken cancellationToken) =>
+    public Task SwipeAsync(MobileSurface session, ScrollDirection direction, CancellationToken cancellationToken) =>
         SwipeAsync(session, direction, session.DefaultContext, cancellationToken);
 
     public Task SwipeAsync(
-        DeviceSession session,
+        MobileSurface session,
         ScrollDirection direction,
         OperationContext context,
         CancellationToken cancellationToken
@@ -540,14 +540,14 @@ public sealed class DeviceActions : IDeviceActions
         );
     }
 
-    public Task<EngineScreenshot> ScreenshotAsync(DeviceSession session, CancellationToken cancellationToken)
+    public Task<EngineScreenshot> ScreenshotAsync(MobileSurface session, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(session);
         return session.MaskedScreenshotAsync(session.InputBudget("screenshot", cancellationToken), cancellationToken);
     }
 
     public Task<EngineScreenshot> ScreenshotAsync(
-        DeviceSession session,
+        MobileSurface session,
         TimeSpan timeout,
         CancellationToken cancellationToken
     )
@@ -563,7 +563,7 @@ public sealed class DeviceActions : IDeviceActions
 
     /// <summary>A hold on a node. Without a duration it holds <see cref="DefaultLongPress"/>.</summary>
     internal static Task LongPressAsync(
-        DeviceSession session,
+        MobileSurface session,
         SemanticNode node,
         TimeSpan? duration,
         CancellationToken cancellationToken
@@ -585,14 +585,14 @@ public sealed class DeviceActions : IDeviceActions
         InputBudget input,
         CancellationToken token
     ) =>
-        DeviceSession.SendInputAsync(
+        MobileSurface.SendInputAsync(
             input,
             () =>
                 client.CallAsync(
                     DeviceMethods.InteractionsLongPress,
                     Args(
                         settle,
-                        DeviceSession.ActionTarget(target),
+                        MobileSurface.ActionTarget(target),
                         ("durationMs", JsonValue.Create((duration ?? DefaultLongPress).TotalMilliseconds))
                     ),
                     token
@@ -602,7 +602,7 @@ public sealed class DeviceActions : IDeviceActions
         );
 
     /// <summary>A pointer hover over a node. agent-device sends no settle wait with it.</summary>
-    internal static Task HoverAsync(DeviceSession session, SemanticNode node, CancellationToken cancellationToken) =>
+    internal static Task HoverAsync(MobileSurface session, SemanticNode node, CancellationToken cancellationToken) =>
         RunNodeAsync(
             session,
             node,
@@ -617,12 +617,12 @@ public sealed class DeviceActions : IDeviceActions
         InputBudget input,
         CancellationToken token
     ) =>
-        DeviceSession.SendInputAsync(
+        MobileSurface.SendInputAsync(
             input,
             () =>
                 client.CallAsync(
                     DeviceMethods.InteractionsHover,
-                    DeviceArgs.Of(DeviceSession.ActionTarget(target)),
+                    DeviceArgs.Of(MobileSurface.ActionTarget(target)),
                     token
                 ),
             token
@@ -630,7 +630,7 @@ public sealed class DeviceActions : IDeviceActions
 
     /// <summary>A drag from one node to another.</summary>
     internal static Task DragToAsync(
-        DeviceSession session,
+        MobileSurface session,
         SemanticNode node,
         SemanticNode destination,
         CancellationToken cancellationToken
@@ -645,7 +645,7 @@ public sealed class DeviceActions : IDeviceActions
         );
 
     private static Task DragNodeAsync(
-        DeviceSession session,
+        MobileSurface session,
         IDeviceClient client,
         NodeBinding target,
         NodeBinding destination,
@@ -657,14 +657,14 @@ public sealed class DeviceActions : IDeviceActions
         // from the newest one only.
         var source = session.Current(target);
         var to = session.Current(destination);
-        return DeviceSession.SendInputAsync(
+        return MobileSurface.SendInputAsync(
             input,
             () =>
                 client.CallAsync(
                     DeviceMethods.InteractionsDrag,
                     DeviceArgs.Of(
-                        ("source", DeviceSession.ActionTarget(source).Value),
-                        ("destination", DeviceSession.ActionTarget(to).Value)
+                        ("source", MobileSurface.ActionTarget(source).Value),
+                        ("destination", MobileSurface.ActionTarget(to).Value)
                     ),
                     token
                 ),
@@ -674,7 +674,7 @@ public sealed class DeviceActions : IDeviceActions
 
     /// <summary>A swipe inside a node's bounds, as far as <paramref name="momentum"/> says.</summary>
     internal static Task SwipeAsync(
-        DeviceSession session,
+        MobileSurface session,
         SemanticNode node,
         ScrollDirection direction,
         Momentum? momentum,
@@ -699,7 +699,7 @@ public sealed class DeviceActions : IDeviceActions
                             target,
                             direction,
                             momentum,
-                            DeviceSession.GestureStabilization(OperationContext.Test),
+                            MobileSurface.GestureStabilization(OperationContext.Test),
                             input,
                             token
                         )
@@ -711,7 +711,7 @@ public sealed class DeviceActions : IDeviceActions
 
     /// <summary>One action the fixture methods above run: a test's own step, as upstream marks every action a test performs.</summary>
     private static async Task RunNodeAsync(
-        DeviceSession session,
+        MobileSurface session,
         SemanticNode node,
         string kind,
         Func<IDeviceClient, NodeBinding, JsonObject, InputBudget, CancellationToken, Task> run,
@@ -796,8 +796,8 @@ public sealed class DeviceActions : IDeviceActions
                             DeviceMethods.InteractionsSwipe,
                             Args(
                                 stabilization,
-                                ("from", DeviceSession.PointNode(point)),
-                                ("to", DeviceSession.PointNode(swipe.Target))
+                                ("from", MobileSurface.PointNode(point)),
+                                ("to", MobileSurface.PointNode(swipe.Target))
                             ),
                             token
                         ),
