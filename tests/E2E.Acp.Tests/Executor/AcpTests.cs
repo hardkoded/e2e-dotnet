@@ -1590,9 +1590,9 @@ public sealed class AcpTests : IDisposable
     }
 
     [Fact]
-    public async Task Runs_none_of_a_listed_tools_code_its_schemas_included_in_a_step_that_does_not_offer_it()
+    public async Task Partial_Runs_none_of_a_listed_tools_code_its_schemas_included_in_a_step_that_does_not_offer_it()
     {
-        // The schema's own code has no .NET form (a zod refine): its half is checked by the tool's body not running.
+        // Partial: the schema's own code has no .NET form (a zod refine), so only the tool's body not running is checked.
         var runs = 0;
         var lookup = new AgentTool("Looks up", EmptySchema(), mutates: false, (_, _) =>
         {

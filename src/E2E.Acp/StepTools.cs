@@ -72,7 +72,7 @@ internal static class StepTools
                                     await RunAsync(
                                             active,
                                             name,
-                                            Validated(listed.Definition.Parameters, arguments),
+                                            ValidatedFor(active, name, listed.Definition.Parameters, arguments),
                                             token
                                         )
                                         .ConfigureAwait(false)
@@ -142,7 +142,7 @@ internal static class StepTools
                                 var result = await RunAsync(
                                         active,
                                         name,
-                                        Validated(project.Definition.Parameters, arguments),
+                                        ValidatedFor(active, name, project.Definition.Parameters, arguments),
                                         token
                                     )
                                     .ConfigureAwait(false);
@@ -413,6 +413,20 @@ internal static class StepTools
         ProviderKeys.RedactStepText(context, text);
 
     /// <summary>
+    /// <see cref="Validated"/> for a tool of the step. A session lists the tools of earlier steps of its attempt too: one this step does not
+    /// offer runs none of its code, its schema's included, so the availability check comes first (upstream's <c>serve</c>).
+    /// </summary>
+    private static JsonElement ValidatedFor(
+        ActiveStep active,
+        string name,
+        JsonElement schema,
+        JsonElement arguments
+    ) =>
+        ToolsOf(active).ContainsKey(name)
+            ? Validated(schema, arguments)
+            : throw new InvalidOperationException(Unavailable(name));
+
+    /// <summary>
     /// The arguments as the tool's schema accepts them. Validated here, not by the MCP server, so the call's error is masked like any other.
     /// Upstream's <c>validated</c>: a call that fails its schema never runs, and the agent reads <c>invalid input: path: message</c>.
     /// </summary>
@@ -438,9 +452,18 @@ internal static class StepTools
         var issues = new List<string>();
         foreach (var detail in (results.Details ?? []).Where(detail => !detail.IsValid && detail.Errors is not null))
         {
+            // A JSON Pointer escapes "~" and "/" in a name as "~0" and "~1"; an empty segment is a property named "".
             var path = string.Join(
                 ".",
-                detail.InstanceLocation.ToString().Split('/', StringSplitOptions.RemoveEmptyEntries)
+                detail
+                    .InstanceLocation.ToString()
+                    .Split('/')
+                    .Skip(1)
+                    .Select(segment =>
+                        segment
+                            .Replace("~1", "/", StringComparison.Ordinal)
+                            .Replace("~0", "~", StringComparison.Ordinal)
+                    )
             );
             foreach (var message in detail.Errors!.Values)
             {
