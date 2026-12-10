@@ -96,6 +96,12 @@ public sealed class ScreenMatcher
 /// </summary>
 public class WindowContext : Context
 {
+    /// <summary>A title as <c>JSON.stringify</c> writes it: only a quote, a backslash, and a control character escaped.</summary>
+    private static readonly System.Text.Json.JsonSerializerOptions TitleLiteral = new()
+    {
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
     private readonly LocatorEngine _engine;
     private readonly WindowScreen _first;
     private readonly Dictionary<string, WindowScreen> _held = new(StringComparer.Ordinal);
@@ -292,7 +298,7 @@ public class WindowContext : Context
                 {
                     var message = match is null
                         ? "context.waitForScreen: no new screen was open in time; the trigger must open a tab or a window, and one that closes itself right after it opens is missed"
-                        : $"context.waitForScreen: no screen with {match.Describe()} was open in time; open: {(last.Count == 0 ? "none" : string.Join(", ", last.Select(each => System.Text.Json.JsonSerializer.Serialize(each.Title))))}";
+                        : $"context.waitForScreen: no screen with {match.Describe()} was open in time; open: {(last.Count == 0 ? "none" : string.Join(", ", last.Select(each => System.Text.Json.JsonSerializer.Serialize(each.Title, TitleLiteral))))}";
                     throw cut is null
                         ? new TestException("ACTION_FAILED", message)
                         : new TestException("ACTION_FAILED", message, cut);
