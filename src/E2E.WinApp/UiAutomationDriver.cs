@@ -663,7 +663,10 @@ internal sealed partial class UiAutomationDriver : IWindowDriver
             IsInvokable = element.IsInvokable,
             IsPassword = null,
             HasMoreChildren = element.HasMoreChildren,
-            Children = [.. nested.Select(child => ToRaw(child, children, target, read, selection, isRoot: false, takesInput))],
+            Children =
+            [
+                .. nested.Select(child => ToRaw(child, children, target, read, selection, isRoot: false, takesInput)),
+            ],
         };
     }
 
