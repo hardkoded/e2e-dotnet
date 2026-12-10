@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -18,6 +19,8 @@ namespace E2E.Acp;
 /// <param name="Mode">A session mode id to select.</param>
 /// <param name="SessionMeta"><c>_meta</c> for <c>session/new</c>.</param>
 /// <param name="SignIn">How the user signs the agent in, for a session it refuses until they do.</param>
+/// <param name="IsSignInError">Narrows the startup authentication code for agents that reuse it for other errors.</param>
+/// <param name="ToolIdentity">Reads a preset's tool identity format. Null means the format is absent.</param>
 /// <param name="LoginRefused">What to tell the user when the agent refuses a prompt for its credentials: a saved login that no longer works.</param>
 internal sealed record AgentLaunch(
     string Command,
@@ -27,7 +30,9 @@ internal sealed record AgentLaunch(
     string? Mode = null,
     IReadOnlyDictionary<string, object?>? SessionMeta = null,
     string? SignIn = null,
-    string? LoginRefused = null
+    string? LoginRefused = null,
+    Func<Exception, bool>? IsSignInError = null,
+    ToolIdentityReader? ToolIdentity = null
 );
 
 /// <summary>What an agent reports of a prompt turn's token use. ACP's <c>Usage</c>.</summary>
@@ -82,22 +87,11 @@ internal sealed partial class AcpSession
     /// <summary>The most stderr kept, raw and far longer than what is shown of it, so a key in pieces across two writes is whole again. Upstream's <c>STDERR_KEPT</c>.</summary>
     private const int StderrLimit = 65_536;
 
-    /// <summary>Tool kinds an agent uses for its own tools and subagents; never a call of ours without an adapter's mark.</summary>
-    private static readonly HashSet<string> BuiltInKinds = new(
-        ["read", "edit", "delete", "move", "search", "execute", "fetch", "think", "switch_mode"],
-        StringComparer.Ordinal
-    );
-
-    /// <summary>The fields of an MCP call's raw input as adapters report it.</summary>
-    private static readonly HashSet<string> McpCallFields = new(
-        ["server", "serverName", "server_name", "tool", "toolName", "tool_name", "arguments", "args", "input"],
-        StringComparer.Ordinal
-    );
-
     private static readonly UTF8Encoding Utf8 = new(false);
 
     private readonly AgentLaunch _launch;
     private readonly HashSet<string> _ours;
+    private readonly string _serverName = $"e2e{Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8))}";
     private readonly IReadOnlyList<ServedTool> _tools;
     private readonly Action<string> _onOwnTool;
     private readonly CancellationTokenSource _lifetime = new();
@@ -130,6 +124,9 @@ internal sealed partial class AcpSession
     public string? ModelId { get; private set; }
 
     public string? AgentName { get; private set; }
+
+    /// <summary>The name of the MCP server the session injects, distinct from MCP servers the agent configures itself.</summary>
+    public string ServerName => _serverName;
 
     /// <summary>Whether the agent takes images in a prompt.</summary>
     public bool AcceptsImages { get; private set; }
@@ -164,12 +161,15 @@ internal sealed partial class AcpSession
                 throw new InvalidOperationException("the step ended while the agent was starting", error);
             }
 
-            if (error is AcpRequestException { Code: AuthRequired })
+            if (
+                error is AcpRequestException { Code: AuthRequired } refused
+                && (
+                    launch.IsSignInError?.Invoke(refused)
+                    ?? (launch.SignIn is not null || SignInMessage().IsMatch(refused.Message))
+                )
+            )
             {
-                throw new InvalidOperationException(
-                    $"the agent is not signed in{(launch.SignIn is null ? "" : $": {launch.SignIn}")}",
-                    error
-                );
+                throw SignedOut(launch, error);
             }
 
             throw WithDetails(error);
@@ -304,6 +304,19 @@ internal sealed partial class AcpSession
         }
     }
 
+    /// <summary>The sign-in instructions for a request the agent refused with <c>AUTH_REQUIRED</c>. Upstream's <c>signedOut</c>.</summary>
+    private static InvalidOperationException SignedOut(AgentLaunch launch, Exception cause) =>
+        new(
+            $"the agent is not signed in: {launch.SignIn ?? "sign in with the agent CLI or configure its credentials. See https://www.hardkoded.com/e2e-dotnet/features/acp/"}",
+            cause
+        );
+
+    [GeneratedRegex(
+        @"^(?:Authentication required|Please (?:log|sign) in)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant
+    )]
+    private static partial Regex SignInMessage();
+
     private static string? Text(JsonElement element, string name) =>
         element.ValueKind == JsonValueKind.Object
         && element.TryGetProperty(name, out var value)
@@ -402,7 +415,7 @@ internal sealed partial class AcpSession
 
     private async Task OpenAsync(CancellationToken token)
     {
-        _server = McpToolServer.Start(_tools);
+        _server = McpToolServer.Start(_tools, _serverName);
         StartProcess();
 
         var initialize = await RequestAsync(
@@ -435,13 +448,6 @@ internal sealed partial class AcpSession
             && mcp.ValueKind == JsonValueKind.Object
             && mcp.TryGetProperty("http", out var flag)
             && flag.ValueKind == JsonValueKind.True;
-        if (!http)
-        {
-            throw new ConfigurationException(
-                "INVALID_CONFIG",
-                $"{_launch.Command} does not accept MCP servers over HTTP, which the step tools need"
-            );
-        }
 
         _canClose =
             capabilities.TryGetProperty("sessionCapabilities", out var sessionCapabilities)
@@ -459,13 +465,15 @@ internal sealed partial class AcpSession
         {
             ["cwd"] = _directory,
             ["mcpServers"] = new JsonArray(
-                new JsonObject
-                {
-                    ["type"] = "http",
-                    ["name"] = McpToolServer.ServerName,
-                    ["url"] = _server.Url,
-                    ["headers"] = new JsonArray(),
-                }
+                http
+                    ? new JsonObject
+                    {
+                        ["type"] = "http",
+                        ["name"] = _serverName,
+                        ["url"] = _server.Url,
+                        ["headers"] = new JsonArray(),
+                    }
+                    : _server.StdioConfig()
             ),
         };
         if (_launch.SessionMeta is not null)
@@ -504,6 +512,7 @@ internal sealed partial class AcpSession
             modelOption is { } current
             && Text(current, "type") == "select"
             && current.TryGetProperty("currentValue", out var value)
+            && DisplayOf(value) != ""
         )
         {
             ModelId = DisplayOf(value);
@@ -588,12 +597,15 @@ internal sealed partial class AcpSession
             start.ArgumentList.Add(argument);
         }
 
-        AgentEnvironment(start, _launch.Env);
+        var env = AgentEnvironment(ProcessEnvironment(), _launch.Env);
+        start.Environment.Clear();
+        foreach (var (name, value) in env)
+        {
+            start.Environment[name] = value;
+        }
 
         // A key the agent gets from its own Env and not the runner's is one the run has not seen yet.
-        ProviderKeys.RegisterProviderKeys(
-            start.Environment.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)
-        );
+        RegisterAgentProviderKeys(env);
         var process = new Process { StartInfo = start, EnableRaisingEvents = true };
         process.Exited += (_, _) => _ = Task.Run(OnExitedAsync);
         _process = process;
@@ -604,6 +616,19 @@ internal sealed partial class AcpSession
         catch (Exception error)
             when (error is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
         {
+            if (
+                error
+                is System.ComponentModel.Win32Exception { NativeErrorCode: 2 }
+                    or FileNotFoundException
+                    or DirectoryNotFoundException
+            )
+            {
+                throw new InvalidOperationException(
+                    $"ACP executable {_launch.Command} was not found. Install the agent's CLI or adapter and put its executable on PATH, or set command to its absolute path. See https://www.hardkoded.com/e2e-dotnet/features/acp/",
+                    error
+                );
+            }
+
             throw new InvalidOperationException($"could not start {_launch.Command}: {error.Message}", error);
         }
 
@@ -622,29 +647,69 @@ internal sealed partial class AcpSession
     private static partial Regex SecretVariable();
 
     /// <summary>
-    /// Sets <paramref name="env"/> on top of this process's environment for <paramref name="start"/>, without the variables e2e reads secrets from,
-    /// wherever they came from, and without <c>NODE_DEBUG</c>, which makes a Node agent print the environment of each process it starts in turn,
-    /// keys included, to its log or to the run's output. Upstream's <c>agentEnvironment</c> (<c>session.ts</c>).
+    /// The environment an agent starts with: <paramref name="inherited"/> with <paramref name="overrides"/> on top, without the variables e2e
+    /// reads secrets from, wherever they came from, and without <c>NODE_DEBUG</c>, which makes a Node agent print the environment of each
+    /// process it starts in turn, keys included, to its log or to the run's output. On Windows, where names are not case-sensitive, an
+    /// inherited alias of an override is dropped first. Upstream's <c>agentEnvironment</c> (<c>session.ts</c>).
     /// </summary>
-    internal static void AgentEnvironment(ProcessStartInfo start, IReadOnlyDictionary<string, string>? env)
+    internal static Dictionary<string, string> AgentEnvironment(
+        IReadOnlyDictionary<string, string> inherited,
+        IReadOnlyDictionary<string, string>? overrides = null,
+        bool? windows = null
+    )
     {
-        if (env is not null)
+        var comparer =
+            (windows ?? OperatingSystem.IsWindows()) ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var env = new Dictionary<string, string>(StringComparer.Ordinal);
+        var overridden = new HashSet<string>(overrides?.Keys ?? [], comparer);
+        foreach (var (name, value) in inherited)
         {
-            foreach (var (name, value) in env)
+            if (!overridden.Contains(name))
             {
-                start.Environment[name] = value;
+                env[name] = value;
             }
         }
 
-        foreach (
-            var name in start
-                .Environment.Keys.Where(name =>
-                    SecretVariable().IsMatch(name) || name.Equals("NODE_DEBUG", StringComparison.OrdinalIgnoreCase)
-                )
-                .ToList()
-        )
+        foreach (var (name, value) in overrides ?? new Dictionary<string, string>())
         {
-            start.Environment.Remove(name);
+            env[name] = value;
+        }
+
+        return env.Where(pair =>
+                !SecretVariable().IsMatch(pair.Key)
+                && !pair.Key.Equals("NODE_DEBUG", StringComparison.OrdinalIgnoreCase)
+            )
+            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+    }
+
+    /// <summary>The environment of this process, as <see cref="AgentEnvironment"/> takes it.</summary>
+    internal static Dictionary<string, string> ProcessEnvironment() =>
+        Environment
+            .GetEnvironmentVariables()
+            .Cast<System.Collections.DictionaryEntry>()
+            .Where(entry => entry.Value is string)
+            .ToDictionary(entry => (string)entry.Key, entry => (string)entry.Value!, StringComparer.Ordinal);
+
+    /// <summary>
+    /// The provider keys an agent sees, including on peers that predate these two names. Upstream's <c>registerAgentProviderKeys</c>
+    /// (<c>session.ts</c>).
+    /// </summary>
+    internal static void RegisterAgentProviderKeys(IReadOnlyDictionary<string, string> env, bool? windows = null)
+    {
+        ProviderKeys.RegisterProviderKeys(
+            env.ToDictionary(pair => pair.Key, pair => (string?)pair.Value, StringComparer.Ordinal)
+        );
+        // Windows passes the first spelling of a key in lexicographic order to the child.
+        var sorted = (windows ?? OperatingSystem.IsWindows()) ? env.Keys.Order(StringComparer.Ordinal).ToList() : null;
+        foreach (var key in new[] { "GEMINI_API_KEY", "WINDSURF_API_KEY" })
+        {
+            var name = sorted is null
+                ? key
+                : sorted.FirstOrDefault(entry => entry.Equals(key, StringComparison.OrdinalIgnoreCase));
+            if (name is not null && env.TryGetValue(name, out var value))
+            {
+                ProviderKeys.RegisterProviderKey(key, value);
+            }
         }
     }
 
@@ -825,7 +890,7 @@ internal sealed partial class AcpSession
         }
     }
 
-    /// <summary>Allows calls of the step tools; rejects everything else, and when a request does not read, cancels it: it fails closed.</summary>
+    /// <summary>Allows calls of the step tools and an adapter's supported MCP discovery; rejects everything else, and when a request does not read, cancels it: it fails closed.</summary>
     private JsonNode AnswerPermission(JsonElement parameters)
     {
         try
@@ -845,7 +910,7 @@ internal sealed partial class AcpSession
                     call = _calls.GetValueOrDefault(callId)?.Merged(requested) ?? CallFields.From(requested);
                 }
 
-                var allowed = IsOurs(
+                var allowed = AllowsTool(
                     call,
                     parameters.TryGetProperty("_meta", out var requestMeta) ? requestMeta : default
                 );
@@ -903,7 +968,7 @@ internal sealed partial class AcpSession
                         && !turn.Allowed.Contains(callId)
                         && !turn.Rejected.ContainsKey(callId)
                         && !turn.Ran.ContainsKey(callId);
-                    if (ran && !IsOurs(call, default))
+                    if (ran && !AllowsTool(call, default))
                     {
                         title = call.Title;
                         turn.Ran[callId] = title;
@@ -951,78 +1016,10 @@ internal sealed partial class AcpSession
         }
     }
 
-    /// <summary>
-    /// Whether a tool call is one of ours. ACP has no standard field for the MCP server behind a call, so this reads what the adapters
-    /// fill in, never text the agent wrote: the Claude adapter's <c>_meta.claudeCode.toolName</c>; the server and tool of a call the Codex
-    /// adapter marks as an MCP call; and otherwise, for a call of no built-in kind, a raw input that is just a server, a tool, and its
-    /// arguments. Anything else is not ours. Upstream's <c>isOurs</c>.
-    /// </summary>
-    private bool IsOurs(CallFields call, JsonElement requestMeta)
-    {
-        var meta = call.Meta;
-        if (meta is { ValueKind: JsonValueKind.Object } && meta.Value.TryGetProperty("claudeCode", out var claude))
-        {
-            var prefix = $"mcp__{McpToolServer.ServerName}__";
-            return Text(claude, "toolName") is { } name
-                && name.StartsWith(prefix, StringComparison.Ordinal)
-                && _ours.Contains(name[prefix.Length..]);
-        }
-
-        var marked =
-            meta is { ValueKind: JsonValueKind.Object }
-            && meta.Value.TryGetProperty("is_mcp_tool_call", out var flag)
-            && flag.ValueKind == JsonValueKind.True;
-        var approval =
-            requestMeta.ValueKind == JsonValueKind.Object
-            && requestMeta.TryGetProperty("is_mcp_tool_approval", out var approved)
-            && approved.ValueKind == JsonValueKind.True;
-        if (marked || approval)
-        {
-            return IsMcpCall(call.RawInput);
-        }
-
-        if (call.Kind is { } kind && BuiltInKinds.Contains(kind))
-        {
-            return false;
-        }
-
-        return IsMcpCall(call.RawInput);
-    }
-
-    /// <summary>Whether a raw input is an MCP call of one of our tools: our server, the tool's name, and its arguments, nothing else.</summary>
-    private bool IsMcpCall(JsonElement? rawInput)
-    {
-        if (rawInput is not { ValueKind: JsonValueKind.Object } fields)
-        {
-            return false;
-        }
-
-        if (fields.EnumerateObject().Any(field => !McpCallFields.Contains(field.Name)))
-        {
-            return false;
-        }
-
-        var server = First(fields, "server", "serverName", "server_name");
-        var tool = First(fields, "tool", "toolName", "tool_name");
-        return server is { ValueKind: JsonValueKind.String }
-            && server.Value.GetString() == McpToolServer.ServerName
-            && tool is { ValueKind: JsonValueKind.String }
-            && _ours.Contains(tool.Value.GetString()!);
-    }
-
-    /// <summary>The first of these fields that is set: JavaScript's <c>??</c> over them.</summary>
-    private static JsonElement? First(JsonElement fields, params string[] names)
-    {
-        foreach (var name in names)
-        {
-            if (fields.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null)
-            {
-                return value;
-            }
-        }
-
-        return null;
-    }
+    /// <summary>Whether a session allows the tool named by a structured ACP call. Upstream's <c>AllowsTool</c>.</summary>
+    private bool AllowsTool(CallFields call, JsonElement requestMeta) =>
+        _launch.ToolIdentity?.Invoke(call, requestMeta, _serverName, _ours)
+        ?? ToolIdentity.AllowsStepTool(call, requestMeta, _serverName, _ours);
 
     /// <summary>What the session gathers over one prompt turn.</summary>
     private sealed class TurnState
@@ -1034,35 +1031,5 @@ internal sealed partial class AcpSession
         public Dictionary<string, string> Rejected { get; } = new(StringComparer.Ordinal);
 
         public Dictionary<string, string> Ran { get; } = new(StringComparer.Ordinal);
-    }
-
-    /// <summary>What a tool call is known by so far: a call's updates add to what its start said.</summary>
-    private sealed record CallFields(
-        string? Kind,
-        string? Status,
-        string? RawTitle,
-        JsonElement? RawInput,
-        JsonElement? Meta
-    )
-    {
-        public string Title => RawTitle ?? Kind ?? "tool";
-
-        public static CallFields From(JsonElement call) => new CallFields(null, null, null, null, null).Merged(call);
-
-        public CallFields Merged(JsonElement call) =>
-            new(
-                Text(call, "kind") ?? Kind,
-                Text(call, "status") ?? Status,
-                Text(call, "title") ?? RawTitle,
-                Set(call, "rawInput") ?? RawInput,
-                Set(call, "_meta") ?? Meta
-            );
-
-        private static JsonElement? Set(JsonElement call, string name) =>
-            call.ValueKind == JsonValueKind.Object
-            && call.TryGetProperty(name, out var value)
-            && value.ValueKind != JsonValueKind.Null
-                ? value
-                : null;
     }
 }

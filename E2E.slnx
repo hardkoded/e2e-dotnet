@@ -19,6 +19,7 @@
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/E2E.Acp/E2E.Acp.csproj" />
+    <Project Path="src/E2E.Acp.McpStdioRelay/E2E.Acp.McpStdioRelay.csproj" />
     <Project Path="src/E2E.BrowserStack/E2E.BrowserStack.csproj" />
     <Project Path="src/E2E.Cli/E2E.Cli.csproj" />
     <Project Path="src/E2E.Decision/E2E.Decision.csproj" />

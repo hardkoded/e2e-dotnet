@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- A helper process, not a library: it stays on one framework. -->
+    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks />
+    <RootNamespace>E2E.Acp.McpStdioRelay</RootNamespace>
+    <AssemblyName>E2E.Acp.McpStdioRelay</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+</Project>

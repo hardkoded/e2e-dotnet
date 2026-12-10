@@ -10,10 +10,10 @@ when `System` and project tools are not enough.
 | --- | --- | --- |
 | `ToolLoop.CreateToolLoopExecutor` | The tools and the prompt. The loop adds only `complete_step`. | Budgets, loop guards, verdicts, and usage counts |
 | `IStepExecutor` | `RunStepAsync(context, token)`. A model is optional. | The step deadline, redacted observations, checked actions, and the verdict |
-| `AcpExecutor.ClaudeCode(options)`, `AcpExecutor.Codex(options)`, `AcpExecutor.Create(command, args, options)` (`E2E.Acp`) | Nothing for a preset. | The same as `IStepExecutor`; the agent gets the built-in action tools as an MCP server |
+| `AcpExecutor.ClaudeCode(options)`, `AcpExecutor.Codex(options)`, `AcpExecutor.Devin(options)`, `AcpExecutor.Antigravity(options)`, `AcpExecutor.Create(command, args, options)` (`E2E.Acp`) | Nothing for a preset. | The same as `IStepExecutor`; the agent gets the built-in action tools as an MCP server |
 
 A coding agent the user already signs in to runs agent steps with no model
-provider (`AcpExecutor.ClaudeCode(...)`, `AcpExecutor.Codex()`), and answers
+provider (`AcpExecutor.ClaudeCode(...)`, `AcpExecutor.Codex()`, `AcpExecutor.Devin(...)`, `AcpExecutor.Antigravity()`), and answers
 `WaitForAsync` and `ExtractAsync` itself (`IStepExecutor.Answers`).
 
 `AcpExecutor.Codex()` also redacts the login Codex saved in `CODEX_HOME/auth.json`

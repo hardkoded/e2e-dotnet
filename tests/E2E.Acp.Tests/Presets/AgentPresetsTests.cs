@@ -584,7 +584,8 @@ public sealed class AgentPresetsTests : PresetsTestBase
             ),
             genericLog
         );
-        Assert.Contains("the agent is not signed in\nAuthentication required", generic, StringComparison.Ordinal);
+        Assert.Contains("the agent is not signed in: sign in with the agent CLI", generic, StringComparison.Ordinal);
+        Assert.Contains("\nAuthentication required", generic, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -357,8 +357,10 @@ Full reference: docs/features/project-tools.md.
 
 An executor runs the `ActAsync` and `AssertAsync` steps of an agent. Write one
 when `System` and project tools are not enough: `ToolLoop.CreateToolLoopExecutor`,
-an `IStepExecutor`, or `AcpExecutor.ClaudeCode(...)` / `AcpExecutor.Codex()` to run
-steps through a coding agent the user already signs in to. Set it as
+an `IStepExecutor`, or `AcpExecutor.ClaudeCode(...)`, `AcpExecutor.Codex()`,
+`AcpExecutor.Devin(new NativeAcpOptions { Model = "swe" })`, or `AcpExecutor.Antigravity()` to run
+steps through a coding agent the user already signs in to. Install and sign in to the agent first. For another
+coding agent, pass its stdio ACP command to `AcpExecutor.Create(command, args, options)`. Set it as
 `AgentOptions.Executor`, `E2ESessionOptions.AgentExecutor`, or override
 `AgentExecutor` in the fixture.
 
